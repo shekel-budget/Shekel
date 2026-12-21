@@ -44,11 +44,8 @@ never judged.
 
 **A trial merge GitHub has not made** reads ``UNKNOWN`` while GitHub makes it in the
 background, which the read itself starts (measured on #626 and #628: a read seconds later held
-it); GitHub's documentation directs a re-read after a wait.  The run waits for every such pull
-request together (:meth:`_OnGitHub.made`, ruling plan#2764): each still unmade is read again in
-rounds, up to :data:`REREADS` of them :data:`REREAD_SECONDS` apart, so the run sleeps that many
-times at most however many there are, beside one read a round of each still unmade, and each is
-judged once the rounds end, after the others.
+it); GitHub's documentation directs a re-read after a wait, which is the one every host shares
+(:func:`tools.update.judge._waited`).
 
 Usage, at the root of a checkout whose ``origin`` is this repository, which serves each trial
 merge with no credential, being public::
@@ -78,7 +75,7 @@ import requests
 from tools.ci.arcs import REPO
 from tools.ci.gitcmd import MAIN, git
 from tools.ci.plan_door import Answer, Route, posted
-from tools.quill.door import GitHub, GitHubError, described, paged, reading
+from tools.quill.door import GitHub, GitHubError, paged, reading
 from tools.update import judge
 from tools.update.app import (
     INTO,
@@ -94,10 +91,6 @@ from tools.update.teller import UPDATE, told
 DEPENDABOT = "dependabot"
 #: The branch a security update is moved off.
 OFF = MAIN.partition("/")[2]
-#: How many rounds the run reads again each trial merge GitHub has not made, and how many
-#: seconds apart.
-REREADS = 6
-REREAD_SECONDS = 10
 
 #: GitHub's ``mergeable`` for a trial merge it has made, for one it is still making, and for
 #: a head that conflicts with its base.
@@ -204,8 +197,8 @@ class Queue:
     """One run of the queue: ``github``, under the App's token; the ``repository`` it reads;
     ``app``, the App's slug, as GraphQL names the bot that opens its pull requests; ``root``,
     the checkout it judges each trial merge in; ``sleep``, its wait between reads of a trial
-    merge GitHub has not made; and ``send``, how it posts what it tells to the plan tracker's
-    door (:func:`tools.ci.plan_door.posted`)."""
+    merge GitHub has not made (:class:`tools.update.judge.Judge`); and ``send``, how it posts what
+    it tells to the plan tracker's door (:func:`tools.ci.plan_door.posted`)."""
 
     github: GitHub
     repository: str
@@ -213,36 +206,6 @@ class Queue:
     root: Path
     sleep: Callable[[float], None]
     send: Callable[[Route, object], Answer]
-
-
-def _making(pull: Pull) -> bool:
-    """Whether GitHub was still making ``pull``'s trial merge when it was read."""
-    return pull.mergeable == _MAKING
-
-
-def _made(queue: Queue, pulls: Sequence[Pull]) -> tuple[list[Pull], list[tuple[Pull, str]]]:
-    """``pulls``, each read while GitHub was making its trial merge, waited for together
-    (ruling plan#2764): each still :func:`_making` read again in rounds, up to :data:`REREADS`
-    of them :data:`REREAD_SECONDS` apart, so the run sleeps that many times at most however
-    many there are.  Each as last read, in order; and each whose read failed, read no more,
-    with why."""
-    last: list[Pull] = list(pulls)
-    unread: list[tuple[Pull, str]] = []
-    for _ in range(REREADS):
-        if not any(_making(pull) for pull in last):
-            break
-        queue.sleep(REREAD_SECONDS)
-        read = []
-        for pull in last:
-            if not _making(pull):
-                read.append(pull)
-                continue
-            try:
-                read.append(_read(queue.github, queue.repository, pull.number))
-            except (GitHubError, requests.RequestException) as error:
-                unread.append((pull, described(error)))
-        last = read
-    return last, unread
 
 
 def _onto(root: Path, pull: Pull) -> str | None:
@@ -284,7 +247,7 @@ class _OnGitHub(judge.Host[Pull]):
     refusals = (GitHubError, requests.RequestException)
     passed, failed = _PASSED, _FAILED
     moves = "a Dependabot rebase, or the next Monday's update"
-    waited = f" after {REREADS} reads {REREAD_SECONDS} s apart"
+    untried = "had made no trial merge of it"
 
     def __init__(self, queue: Queue) -> None:
         """Ask GitHub as ``queue`` does."""
@@ -315,7 +278,7 @@ class _OnGitHub(judge.Host[Pull]):
         """GitHub's own trial merge of ``pull``, fetched into ``root`` (:func:`_onto`)."""
         if pull.mergeable == _CONFLICTS:
             return f"it conflicts with {INTO}"
-        if _making(pull):
+        if self.trying(pull):
             return None
         if pull.mergeable != _MADE or pull.merge is None:
             return self.unmade()
@@ -324,9 +287,13 @@ class _OnGitHub(judge.Host[Pull]):
                     f"{pull.head[:12]}")
         return judge.Trial(onto, pull.merge)
 
-    def made(self, pulls: Sequence[Pull]) -> tuple[list[Pull], list[tuple[Pull, str]]]:
-        """``pulls``, waited for together (:func:`_made`)."""
-        return _made(self._queue, pulls)
+    def trying(self, pull: Pull) -> bool:
+        """Whether GitHub was still making its trial merge."""
+        return pull.mergeable == _MAKING
+
+    def again(self, pull: Pull) -> Pull:
+        """All of it, read again (:func:`_read`)."""
+        return _read(self._queue.github, self._queue.repository, pull.number)
 
     def enqueue(self, pull: Pull) -> None:
         """:func:`_enqueue`."""
@@ -342,7 +309,7 @@ def run(queue: Queue) -> int:
     pinned versions alone in the merge queue, or tell the plan tracker why not
     (:func:`tools.update.judge.run`); exit as the module says."""
     return judge.run(judge.Judge(_OnGitHub(queue), queue.repository, queue.root,
-                                 partial(told, UPDATE, send=queue.send)))
+                                 partial(told, UPDATE, send=queue.send), queue.sleep))
 
 
 def main(argv: Sequence[str] | None = None, root: Path = REPO,

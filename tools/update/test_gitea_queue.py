@@ -3,8 +3,9 @@ read into the decisions every host shares, whose order :mod:`test_queue` grades 
 
 Gitea's API is faked (:class:`_Forge`), answering as its source does (read 2026-12-20 at 28.4.0
 and on ``main``): a listing's page past its last empty, the timeline's ``null``, and the merge
-queue refusing a head that moved with a 409.  Git is real: ``origin`` holds each pull request's
-head at ``refs/pull/N/head``, as Gitea does, and no trial merge."""
+queue refusing a head that moved with a 409, and with a 405 one Gitea has not tried to merge, which
+it does once that one is read alone and never for a listing.  Git is real: ``origin`` holds each
+pull request's head at ``refs/pull/N/head``, as Gitea does, and no trial merge."""
 from __future__ import annotations
 
 import pytest
@@ -17,6 +18,7 @@ from tools.update import gitea_queue, host_teller
 from tools.update.app import mark
 from tools.update.gitea import Credential, Gitea, GiteaError, credential, opened
 from tools.update.gitea_queue import RENOVATE
+from tools.update.judge import REREAD_SECONDS, REREADS
 from tools.update.teller import Untaken
 
 _ADDRESS = "http://127.0.0.1:3000"
@@ -26,6 +28,8 @@ _UPDATES = "shekel-updates"
 _COMPOSE = "docker-compose.yml"
 #: A commit no repository holds: judging one fails the pull request.
 _NOWHERE = "f" * 40
+#: More reads than a run makes of a pull request: Gitea never finds that it merges.
+_NEVER = REREADS + 2
 
 
 def _image(version, digest="a"):
@@ -50,13 +54,15 @@ class _Response:
 class _Forge:
     """Gitea's API over ``pulls``, as a ``requests`` session, ``page`` entries at a time whatever
     is asked for.  What else it ``held``: ``statuses`` by commit and ``timelines`` by number; the
-    numbers ``waiting`` in the merge queue; and ``refuse``, a status to answer a path with.  Each
+    numbers ``waiting`` in the merge queue; ``untried``, by number, how many reads of a pull
+    request alone find it not tried yet; and ``refuse``, a status to answer a path with.  Each
     write is kept in ``writes`` and each path read in ``reads``."""
 
     def __init__(self, pulls, page=50, **held):
         """Hold what Gitea answers."""
         self.pulls, self.page = pulls, page
-        self.held = {"statuses": {}, "timelines": {}, "waiting": (), "refuse": {}} | held
+        self.held = {"statuses": {}, "timelines": {}, "waiting": (), "untried": {},
+                     "refuse": {}} | held
         self.writes, self.reads = [], []
 
     def request(self, method, url, **sent):
@@ -69,15 +75,14 @@ class _Forge:
         if method == "POST":
             return self._queued(path, sent["json"])
         self.reads.append(path)
-        if path.endswith("/merge-queue"):
-            queued = int(path.split("/")[2]) in self.held["waiting"]
-            return _Response(*((200, {"position": 1}) if queued
-                               else (404, {"message": "not found"})))
+        if path.startswith("/pulls/"):
+            return self._one(path)
         query = sent["params"]
         start = (query["page"] - 1) * self.page
         if path == "/pulls":
             assert (query["state"], query["sort"]) == ("open", "oldest")
-            return _Response(200, self.pulls[start:start + self.page])
+            return _Response(200, [self._shown(pull)
+                                   for pull in self.pulls[start:start + self.page]])
         if path.endswith("/timeline"):
             events = self.held["timelines"].get(int(path.split("/")[2]), [])
             return _Response(200, events[start:start + self.page] or None)
@@ -86,11 +91,31 @@ class _Forge:
         return _Response(200, {"state": "pending", "statuses": checks[start:start + self.page]
                                or None})
 
+    def _shown(self, pull):
+        """``pull``, and whether Gitea has found that it merges."""
+        return pull | {"mergeable": not self.held["untried"].get(pull["number"])}
+
+    def _one(self, path):
+        """A pull request's entry in the merge queue; or itself read alone, which brings Gitea's
+        try of it one read nearer."""
+        number = int(path.split("/")[2])
+        if path == f"/pulls/{number}/merge-queue":
+            queued = number in self.held["waiting"]
+            return _Response(*((200, {"position": 1}) if queued
+                               else (404, {"message": "not found"})))
+        assert path == f"/pulls/{number}"
+        shown = self._shown(next(pull for pull in self.pulls if pull["number"] == number))
+        if self.held["untried"].get(number):
+            self.held["untried"][number] -= 1
+        return _Response(200, shown)
+
     def _queued(self, path, body):
-        """Take a pull request into the merge queue, only at its head."""
+        """Take a pull request into the merge queue, only at its head and once it is tried."""
         number = int(path.split("/")[2])
         assert path == f"/pulls/{number}/merge-queue"
         self.writes.append((number, body))
+        if self.held["untried"].get(number):
+            return _Response(405, {"message": "Please try again later"})
         head = next(pull["head"]["sha"] for pull in self.pulls if pull["number"] == number)
         if body != {"head_commit_id": head}:
             return _Response(409, {"message": "head out of date"})
@@ -118,11 +143,11 @@ def _pull(number, head, /, **fields):
 
 
 class _World:
-    """The clone the queue judges in, and what it told the plan."""
+    """The clone the queue judges in, what it told the plan, and each wait it made."""
 
     def __init__(self, work, base):
         """Hold the clone and ``dev``'s first commit."""
-        self.work, self.base, self.told = work, base, []
+        self.work, self.base, self.told, self.slept = work, base, [], []
 
     def head(self, number, files):
         """Pull request ``number``'s head writing ``files`` on ``dev``'s first commit, pushed to
@@ -135,7 +160,7 @@ class _World:
     def queue(self, forge):
         """The queue's run over ``forge``: its exit status."""
         return gitea_queue.run(Gitea(_ADDRESS, "owner/shekel", "secret", session=forge),
-                               _UPDATES, self.work)
+                               _UPDATES, self.work, self.slept.append)
 
 
 @pytest.fixture(name="world")
@@ -165,7 +190,7 @@ def test_a_version_only_update_is_queued_at_the_head_judged(world, capsys):
     forge = _Forge([_pull(7, head)])
     assert world.queue(forge) == 0
     assert forge.writes == [(7, {"head_commit_id": head})]
-    assert not world.told
+    assert (world.told, world.slept) == ([], [])
     assert capsys.readouterr().out.splitlines() == [
         f"#7 (renovate/7): queued at {head[:12]}",
         "update queue: 1 of 1 open pull requests are by shekel-renovate or shekel-updates; "
@@ -282,7 +307,7 @@ def test_a_removal_counts_until_a_push_follows_it(world, timeline, at_head):
 @pytest.mark.parametrize(("fields", "said", "reads"), [
     ({"draft": True}, "left: a draft", 0),
     ({"base": {"ref": "main", "repo_id": 1}}, "left: it merges into main, not dev", 0),
-    ({}, "left: in the merge queue already", 4),
+    ({}, "left: in the merge queue already", 5),
 ], ids=["a draft", "into main", "queued already"])
 def test_one_the_queue_cannot_take_is_left_unjudged(world, capsys, fields, said, reads):
     """Nothing is fetched (its head is a commit no repository holds) or written."""
@@ -294,13 +319,54 @@ def test_one_the_queue_cannot_take_is_left_unjudged(world, capsys, fields, said,
 
 
 def test_one_that_conflicts_with_dev_is_left(world, capsys):
-    """``dev`` moved the same line since."""
+    """``dev`` moved the same line since.  Gitea never finds that it merges, and nothing waits for
+    that."""
     head = world.head(7, {_COMPOSE: _image("18.2", "b")})
     land(world.work, "dev", {_COMPOSE: _image("18.3", "c")})
-    forge = _Forge([_pull(7, head)])
+    forge = _Forge([_pull(7, head)], untried={7: _NEVER})
+    assert world.queue(forge) == 0
+    assert (forge.writes, world.told, world.slept) == ([], [], [])
+    assert "left: it conflicts with dev\n" in capsys.readouterr().out
+
+
+def test_one_gitea_has_not_tried_to_merge_is_queued_once_it_has(world, capsys):
+    """#7, untouched for a week, which Gitea tries only once it is read alone: queued after two
+    waits, at the head judged and never before, and after #8, which waited for none."""
+    first = world.head(7, {_COMPOSE: _image("18.2", "b")})
+    second = world.head(8, {_COMPOSE: _image("18.3", "c")})
+    forge = _Forge([_pull(7, first), _pull(8, second)], untried={7: 2})
+    assert world.queue(forge) == 0
+    assert forge.writes == [(8, {"head_commit_id": second}), (7, {"head_commit_id": first})]
+    assert world.slept == [REREAD_SECONDS] * 2
+    assert capsys.readouterr().out.splitlines()[:2] == [
+        f"#8 (renovate/8): queued at {second[:12]}", f"#7 (renovate/7): queued at {first[:12]}"]
+
+
+def test_those_gitea_never_finds_to_merge_are_left_after_one_wait(world, capsys):
+    """Two, waited for together: left until tomorrow, and neither asked to be queued."""
+    forge = _Forge([_pull(number, world.head(number, {_COMPOSE: _image("18.2", "b")}))
+                    for number in (7, 8)], untried={7: _NEVER, 8: _NEVER})
     assert world.queue(forge) == 0
     assert (forge.writes, world.told) == ([], [])
-    assert "left: it conflicts with dev\n" in capsys.readouterr().out
+    assert world.slept == [REREAD_SECONDS] * REREADS
+    out = capsys.readouterr().out
+    for number in (7, 8):
+        assert (f"#{number} (renovate/{number}): left: Gitea had not found that it merges after "
+                f"{REREADS} reads {REREAD_SECONDS} s apart\n") in out
+
+
+@pytest.mark.parametrize(("version", "state", "marked"), [
+    ("19.0", "success", "card postgres 19"), ("18.2", "failure", "red {head}"),
+    ("18.2", "pending", None),
+], ids=["a new major", "red", "still checked"])
+def test_one_not_ready_to_queue_never_waits_for_gitea(world, version, state, marked):
+    """What is told of it needs no try of Gitea's, so it is told though Gitea never tries it."""
+    head = world.head(7, {_COMPOSE: _image(version, "b")})
+    forge = _Forge([_pull(7, head)], untried={7: _NEVER}, statuses={head: [_status(state)]})
+    assert world.queue(forge) == 0
+    assert (forge.writes, world.slept) == ([], [])
+    assert [told["marks"] for told in world.told] == (
+        [[mark(marked.format(head=head))]] if marked else [])
 
 
 def test_a_head_that_moves_while_it_is_read_is_left(world, capsys):
@@ -316,7 +382,9 @@ def test_a_head_that_moves_while_it_is_read_is_left(world, capsys):
 @pytest.mark.parametrize(("method", "path", "status"), [
     ("POST", "/pulls/7/merge-queue", 409), ("POST", "/pulls/7/merge-queue", 404),
     ("GET", "/pulls/7/merge-queue", 500), ("GET", "/issues/7/timeline", 403),
-], ids=["the head moved", "no merge queue, as 28.4.0", "its entry unread", "its timeline unread"])
+    ("GET", "/pulls/7", 500),
+], ids=["the head moved", "no merge queue, as 28.4.0", "its entry unread", "its timeline unread",
+        "itself unread"])
 def test_one_gitea_refuses_fails_alone(world, capsys, method, path, status):
     """#7's line says why, #8 is still queued, and the run fails."""
     first = world.head(7, {_COMPOSE: _image("18.2", "b")})

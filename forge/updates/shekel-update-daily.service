@@ -31,9 +31,11 @@ LoadCredential=gitea:/etc/shekel-update/gitea
 PrivateTmp=yes
 ExecStart=/usr/local/lib/shekel-update/update.sh daily
 # 5 minutes: twice the longest run, up to a whole 5 (ruling plan#2330). It took 7.7 s against a
-# throwaway Gitea, telling the plan of 17 pull requests (2026-12-20); it has not run as this unit,
-# nor against a real queue (plan#4381). A run of another unit's that hangs holding the clone's lock
-# is cut off at 5 minutes too, so it can fail this one beside it, and each is told.
+# throwaway Gitea, telling the plan of 17 pull requests (2026-12-20). Since then it also sleeps up
+# to a minute a run, however many they are, until Gitea has tried their merges
+# (tools/update/judge.py). It has not run as this unit, nor against a real queue (plan#4381). A run
+# of another unit's that hangs holding the clone's lock is cut off at 5 minutes too, so it can fail
+# this one beside it, and each is told.
 TimeoutStartSec=5min
 Nice=10
 StandardOutput=journal

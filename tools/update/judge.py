@@ -20,6 +20,14 @@ decision is here, once, so the two cannot come to differ.
 6. One that moves pinned versions alone: put in the merge queue, at the head judged and no other,
    once every check there passed; told where one failed; left until tomorrow otherwise.
 
+**The one wait** (:func:`_waited`, ruling plan#2764).  A host tries each pull request's merge for
+itself, in the background, and a run can come before it has (:meth:`Host.trying`): GitHub's try is
+the trial merge step 4 needs, and Gitea's stands between step 6 and its queue.  The run waits for
+every such pull request together, once it has been through the rest: each is read again in rounds,
+up to :data:`REREADS` of them :data:`REREAD_SECONDS` apart, so the run sleeps that many times at
+most however many there are, beside one read a round of each its host has not tried yet.  Then
+each is judged, and one not tried by then is left until tomorrow.
+
 **What is told** goes to the plan tracker, one ``told`` alert for each pull request that waits
 (:func:`_told`), by the run's own way to it (:attr:`Judge.tell`).  The tracker files a card for
 the pull request, or puts what is new on the card open for it, and takes nothing it took before
@@ -49,6 +57,11 @@ from tools.ci.gitcmd import GitError
 from tools.quill.door import Reason, described, unversioned_between
 from tools.update.app import mark
 from tools.update.teller import Untaken, block, capped
+
+#: How many rounds a run reads again each pull request whose merge its host is still trying, and
+#: how many seconds apart.
+REREADS = 6
+REREAD_SECONDS = 10
 
 
 @dataclass(frozen=True)
@@ -98,8 +111,9 @@ class Host[P: Pull](ABC):
     failed: ClassVar[frozenset[str]]
     #: What gives a pull request a new commit, for one that waits for it.
     moves: ClassVar[str]
-    #: How long :meth:`made` waits, as a sentence ends with it; nothing where it waits for none.
-    waited: ClassVar[str] = ""
+    #: What the host had not done for a pull request the run waited for in vain, as the rest of a
+    #: sentence that opens with the host's name.
+    untried: ClassVar[str]
 
     @property
     @abstractmethod
@@ -125,21 +139,25 @@ class Host[P: Pull](ABC):
     @abstractmethod
     def trial(self, root: Path, pull: P) -> Trial | str | None:
         """``pull``'s trial merge, its commits held in the checkout at ``root``; why it has none
-        to judge; or None while the host is still making it (:meth:`made`)."""
+        to judge; or None while the host is still making it (:meth:`trying`)."""
 
-    def made(self, pulls: Sequence[P]) -> tuple[list[P], list[tuple[P, str]]]:
-        """``pulls``, each read while the host was making its trial merge, waited for together
-        and as last read; and each whose read failed, with why.  A host that makes none, its
-        trial merges being made here, leaves this as it is: it has nothing to wait for."""
-        return list(pulls), []
+    @abstractmethod
+    def trying(self, pull: P) -> bool:
+        """Whether the host had still to try ``pull``'s merge for itself when it was last read, so
+        the run waits for it (:func:`_waited`) before it does what needs that."""
+
+    @abstractmethod
+    def again(self, pull: P) -> P:
+        """``pull`` read again, for whether the host has tried its merge since."""
 
     def unmade(self) -> str:
-        """Why a pull request still has no trial merge once :meth:`made` has waited for it."""
-        return f"{self.name} had made no trial merge of it{self.waited}"
+        """Why a pull request is left once the run has waited for it in vain."""
+        return f"{self.name} {self.untried} after {REREADS} reads {REREAD_SECONDS} s apart"
 
     @abstractmethod
     def enqueue(self, pull: P) -> None:
-        """Put ``pull`` in its base branch's merge queue, only at its head as read."""
+        """Put ``pull``, whose merge the host has tried, in its base branch's merge queue, only at
+        its head as read."""
 
     @abstractmethod
     def by_hand(self, pull: P) -> str:
@@ -149,14 +167,16 @@ class Host[P: Pull](ABC):
 @dataclass(frozen=True)
 class Judge[P: Pull]:
     """One run: the ``host`` that holds the pull requests; the ``repository`` they are in, as
-    what is told names it; ``root``, the checkout each trial merge is judged in; and ``tell``,
-    how an alert's inputs reach the plan tracker, which answers with what the plan did and
-    raises :class:`~tools.update.teller.Untaken` where it took nothing."""
+    what is told names it; ``root``, the checkout each trial merge is judged in; ``tell``, how an
+    alert's inputs reach the plan tracker, which answers with what the plan did and raises
+    :class:`~tools.update.teller.Untaken` where it took nothing; and ``sleep``, its wait between
+    rounds (:func:`_waited`)."""
 
     host: Host[P]
     repository: str
     root: Path
     tell: Callable[[Mapping[str, object]], str]
+    sleep: Callable[[float], None]
 
 
 def _body(judge: Judge, pull: Pull, words: str) -> str:
@@ -226,21 +246,24 @@ def _red(judge: Judge, pull: Pull) -> str:
             f"{pull.checks}; {said}")
 
 
-def _checked(judge: Judge, pull: Pull) -> str:
+def _checked(judge: Judge, pull: Pull) -> str | None:
     """What the run does with ``pull``, whose trial merge moves pinned versions alone, by its
-    checks at its head: its line's text."""
+    checks at its head: its line's text; None where it is ready to queue but for the host still
+    trying its merge."""
     if pull.checks in judge.host.failed:
         return _red(judge, pull)
     if pull.checks != judge.host.passed:
         return (f"left: it moves pinned versions alone, but its checks at {pull.head[:12]} "
                 f"are {pull.checks or 'not reported'}")
+    if judge.host.trying(pull):
+        return None
     judge.host.enqueue(pull)
     return f"queued at {pull.head[:12]}"
 
 
 def _judged(judge: Judge, pull: Pull) -> str | None:
-    """What the run does with ``pull`` by its trial merge: its line's text; None while the host
-    is still making that merge."""
+    """What the run does with ``pull`` by its trial merge: its line's text; None where that waits
+    for the host, still trying its merge."""
     trial = judge.host.trial(judge.root, pull)
     if trial is None:
         return None
@@ -251,10 +274,10 @@ def _judged(judge: Judge, pull: Pull) -> str | None:
     return _checked(judge, pull)
 
 
-def queued(judge: Judge, pull: Pull) -> str | None:
+def queued(judge: Judge, pull: Pull) -> str | Pull:
     """What ``judge`` does with ``pull``, one of the updates' pull requests, in the module's
-    order: its line's text; None while the host is still making its trial merge, which the run
-    waits for beside every other such (:meth:`Host.made`).
+    order: its line's text; or ``pull`` as it was read, where it waits for the host to try its
+    merge, which the run waits for beside every other such (:func:`_waited`).
 
     Raises:
         tools.ci.gitcmd.GitError: when git cannot fetch, merge or read it.
@@ -270,7 +293,7 @@ def queued(judge: Judge, pull: Pull) -> str | None:
         return "left: in the merge queue already"
     if pull.removed is not None:
         return _removed(judge, pull)
-    return _judged(judge, pull)
+    return _judged(judge, pull) or pull
 
 
 def _failed(pull: Pull, why: str) -> int:
@@ -279,39 +302,60 @@ def _failed(pull: Pull, why: str) -> int:
     return 1
 
 
-def _tried(judge: Judge, pull: Pull, act: Callable[[], str | None]) -> int | None:
+def _tried(judge: Judge, pull: Pull, act: Callable[[], str | Pull]) -> int | Pull:
     """Do ``act``, what the run does with ``pull``, printing its line: 0 done; 1 where a read or
     a write failed, or the plan took nothing told of it (:func:`_failed`), each other pull
-    request still tried; None, printing nothing, where ``act`` says the host is still making its
-    trial merge."""
+    request still tried; or the pull request ``act`` says waits for the host, printing nothing."""
     try:
-        line = act()
+        done = act()
     except Untaken as error:
         return _failed(pull, str(error))
     except (*judge.host.refusals, GitError) as error:
         return _failed(pull, described(error))
-    if line is None:
-        return None
-    print(f"#{pull.number} ({pull.branch}): {line}")
+    if isinstance(done, Pull):
+        return done
+    print(f"#{pull.number} ({pull.branch}): {done}")
     return 0
 
 
+def _waited(judge: Judge, pulls: Sequence[Pull]) -> tuple[list[Pull], list[tuple[Pull, str]]]:
+    """``pulls``, each last read while the host was trying its merge, waited for together (the
+    module's one wait, ruling plan#2764).  Each as last read, in order; and each whose read
+    failed, read no more, with why."""
+    last, unread = list(pulls), []
+    for _ in range(REREADS):
+        if not any(judge.host.trying(pull) for pull in last):
+            break
+        judge.sleep(REREAD_SECONDS)
+        read = []
+        for pull in last:
+            if not judge.host.trying(pull):
+                read.append(pull)
+                continue
+            try:
+                read.append(judge.host.again(pull))
+            except judge.host.refusals as error:
+                unread.append((pull, described(error)))
+        last = read
+    return last, unread
+
+
 def _each(judge: Judge, pulls: Sequence[Pull]) -> int:
-    """Do with each of ``pulls`` what :func:`queued` says, each whose trial merge the host is
-    making waited for beside every other such and judged after them: how many failed, each other
-    still tried."""
-    failed, making = 0, []
+    """Do with each of ``pulls`` what :func:`queued` says, each that waits for the host waited for
+    beside every other such and judged after them: how many failed, each other still tried."""
+    failed, waiting = 0, []
     for pull in pulls:
-        if (done := _tried(judge, pull, partial(queued, judge, pull))) is None:
-            making.append(pull)
+        done = _tried(judge, pull, partial(queued, judge, pull))
+        if isinstance(done, Pull):
+            waiting.append(done)
         else:
             failed += done
-    made, unread = judge.host.made(making)
+    waited, unread = _waited(judge, waiting)
     for pull, why in unread:
         failed += _failed(pull, why)
-    for pull in made:
+    for pull in waited:
         failed += _tried(judge, pull, lambda pull=pull: (
-            _judged(judge, pull) or f"left: {judge.host.unmade()}")) or 0
+            _judged(judge, pull) or f"left: {judge.host.unmade()}"))
     return failed
 
 

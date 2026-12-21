@@ -9,11 +9,15 @@ Monday refresh and is on ``dev``'s list of who may merge.  So Renovate's token l
 **What differs from GitHub**, read in Gitea's source on 2026-12-20, at 28.4.0, which this computer
 runs, and on ``main``, which becomes 29, the first with a merge queue:
 
-- **The trial merge is made here** (:meth:`_OnGitea.trial`).  28.4.0 makes none, and one made here
-  from the head fetched and ``dev`` as it is now is a merge of that head by construction, with
-  nothing to wait for.
+- **The trial merge is made here** (:meth:`_OnGitea.trial`).  28.4.0 hands out none, and one made
+  here from the head fetched and ``dev`` as it is now is a merge of that head by construction.
 - **The merge queue takes the head judged**: ``POST /pulls/{index}/merge-queue`` with
   ``head_commit_id``, refused with a 409 where the head has moved since.
+- **It takes none that Gitea has not tried to merge for itself**, and answers 405 for one.  Each
+  move of ``dev`` leaves every open pull request untried.  Gitea then tries one untouched for 7
+  days (``DELAY_CHECK_FOR_INACTIVE_DAYS``) only once it is read alone, which a listing is not
+  (``services/pull/check.go``).  So each is read alone (:meth:`_OnGitea.again`), and one ready to
+  queue waits for Gitea's try of it (:func:`tools.update.judge._waited`).
 - **A removal names no commit** (:func:`_removal`).  The pull request's timeline holds it, with a
   word for why, among the pushes: one with a push after it was of an earlier head, and so was one
   whose word is that the head changed.
@@ -40,8 +44,9 @@ from __future__ import annotations
 import argparse
 import os
 import sys
-from collections.abc import Mapping, Sequence
-from dataclasses import replace
+import time
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
 
@@ -96,16 +101,26 @@ def _removal(timeline: Sequence[Mapping[str, object]]) -> str | None:
     return str(last["body"])
 
 
-def _pull(listed: Mapping) -> judge.Pull:
+@dataclass(frozen=True)
+class Pull(judge.Pull):
+    """An open pull request as the run reads it from Gitea, beside what the decisions read of it
+    (:class:`tools.update.judge.Pull`): ``mergeable``, whether Gitea has tried to merge it into its
+    base as that is now, and could."""
+
+    mergeable: bool
+
+
+def _pull(listed: Mapping) -> Pull:
     """A pull request as Gitea's listing describes it, what the listing leaves out
     (:meth:`_OnGitea.read`) not read yet."""
-    return judge.Pull(
+    return Pull(
         number=listed["number"], url=listed["html_url"], title=listed["title"],
         branch=listed["head"]["label"], draft=listed["draft"], queued=False,
-        base=listed["base"]["ref"], head=listed["head"]["sha"], checks=None, removed=None)
+        base=listed["base"]["ref"], head=listed["head"]["sha"], checks=None, removed=None,
+        mergeable=listed["mergeable"])
 
 
-class _OnGitea(judge.Host[judge.Pull]):
+class _OnGitea(judge.Host[Pull]):
     """Gitea, as the decisions ask it (:class:`tools.update.judge.Host`)."""
 
     name = "Gitea"
@@ -113,6 +128,7 @@ class _OnGitea(judge.Host[judge.Pull]):
     passed, failed = _PASSED, frozenset({_FAILED})
     moves = ("the next Monday's update, if dev or the update itself has moved by then; Renovate "
              "leaves a branch that holds another's commit")
+    untried = "had not found that it merges"
 
     def __init__(self, gitea: Gitea, account: str) -> None:
         """Ask ``gitea`` as ``account``, whose token it sends."""
@@ -124,25 +140,26 @@ class _OnGitea(judge.Host[judge.Pull]):
         """Renovate's, and the one this runs as."""
         return frozenset({RENOVATE, self._account})
 
-    def opened(self) -> tuple[list[judge.Pull], int]:
+    def opened(self) -> tuple[list[Pull], int]:
         """Each open pull request by one of :attr:`accounts` from a branch of the repository's
         own, the oldest first, and how many are open in all."""
         pulls = self._gitea.listed("/pulls", state="open", sort="oldest")
         return [_pull(pull) for pull in pulls if pull["user"]["login"] in self.accounts
                 and pull["head"]["repo_id"] == pull["base"]["repo_id"]], len(pulls)
 
-    def placed(self, pull: judge.Pull) -> str | None:
+    def placed(self, pull: Pull) -> str | None:
         """One into any branch but ``dev`` left: neither account opens one."""
         return None if pull.base == INTO else f"left: it merges into {pull.base}, not {INTO}"
 
-    def read(self, pull: judge.Pull) -> judge.Pull:
-        """``pull`` with its checks, whether it is in the merge queue, and its removal from it."""
+    def read(self, pull: Pull) -> Pull:
+        """``pull`` with its checks, whether it is in the merge queue, its removal from it, and
+        whether Gitea finds that it merges."""
         return replace(
-            pull, queued=self._queued(pull),
+            self.again(pull), queued=self._queued(pull),
             checks=_checks(self._statuses(pull.head)),
             removed=_removal(self._gitea.listed(f"/issues/{pull.number}/timeline")))
 
-    def _queued(self, pull: judge.Pull) -> bool:
+    def _queued(self, pull: Pull) -> bool:
         """Whether ``pull`` is in the merge queue: Gitea holds an entry of it there, and answers
         404 where it holds none, as 28.4.0, with no merge queue, does for every one."""
         try:
@@ -162,7 +179,7 @@ class _OnGitea(judge.Host[judge.Pull]):
             found += page["statuses"]
         return found
 
-    def trial(self, root: Path, pull: judge.Pull) -> judge.Trial | str | None:
+    def trial(self, root: Path, pull: Pull) -> judge.Trial | str:
         """The merge of ``pull``'s head onto ``dev`` as it is now, both fetched into ``root``, made
         there as Gitea makes its own (``git merge-tree --write-tree``)."""
         ref = f"refs/remotes/origin/pull/{pull.number}"
@@ -179,12 +196,24 @@ class _OnGitea(judge.Host[judge.Pull]):
             raise GitError(f"git merge-tree {onto} {head}: {merged.stderr.strip()}")
         return judge.Trial(onto, merged.stdout.strip())
 
-    def enqueue(self, pull: judge.Pull) -> None:
+    def trying(self, pull: Pull) -> bool:
+        """Whether Gitea had not found that it merges.  Its answer is the same where it has yet to
+        try, and where its try failed or conflicted (``PullRequest.Mergeable``); the trial merge
+        made here has already left one that conflicts."""
+        return not pull.mergeable
+
+    def again(self, pull: Pull) -> Pull:
+        """``pull`` with whether Gitea finds that it merges now, by a read of it alone, which has
+        Gitea try one it has not."""
+        alone = self._gitea.ask("GET", f"/pulls/{pull.number}")
+        return replace(pull, mergeable=alone["mergeable"])
+
+    def enqueue(self, pull: Pull) -> None:
         """Put ``pull`` in ``dev``'s merge queue, only at its head as read."""
         self._gitea.ask("POST", f"/pulls/{pull.number}/merge-queue",
                         body={"head_commit_id": pull.head})
 
-    def by_hand(self, pull: judge.Pull) -> str:
+    def by_hand(self, pull: Pull) -> str:
         """The page's own button."""
         return "the merge button on its page"
 
@@ -194,12 +223,13 @@ def _named(repository: str) -> str:
     return f"Gitea's {repository}"
 
 
-def run(gitea: Gitea, account: str, root: Path) -> int:
+def run(gitea: Gitea, account: str, root: Path,
+        sleep: Callable[[float], None] = time.sleep) -> int:
     """Put each open update of ``gitea``'s repository that moves pinned versions alone in the merge
-    queue as ``account``, or tell the plan tracker why not, judged in the clone at ``root``
-    (:func:`tools.update.judge.run`); exit as the module says."""
+    queue as ``account``, or tell the plan tracker why not, judged in the clone at ``root`` and
+    waiting by ``sleep`` (:func:`tools.update.judge.run`); exit as the module says."""
     return judge.run(judge.Judge(_OnGitea(gitea, account), _named(gitea.repository), root,
-                                 partial(host_teller.told, UPDATE)))
+                                 partial(host_teller.told, UPDATE), sleep))
 
 
 def main(argv: Sequence[str] | None = None, root: Path = REPO) -> int:

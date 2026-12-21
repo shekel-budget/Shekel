@@ -167,7 +167,7 @@
 # lock" of four CI runs, 2026-12-16), and a week in which uv refuses a package
 # takes two: under 2 minutes in all, twice which its 5 hold.  The queue's own
 # wait is not among them: for the trial merges GitHub has not made,
-# tools/update/queue.py sleeps ``REREADS`` times ``REREAD_SECONDS`` a run at most, however many pull
+# tools/update/judge.py sleeps ``REREADS`` times ``REREAD_SECONDS`` a run at most, however many pull
 # requests it judges, beside one read a round of each still unmade (ruling
 # plan#2764).  Nor is the door's: its client waits up to 210 s on a tracker
 # that hangs, for each request (tools/ci/plan_door.py, TIMEOUT_SECONDS), so a

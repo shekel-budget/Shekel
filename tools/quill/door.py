@@ -45,14 +45,14 @@ Each name, and who reads it:
   it prepares as a change of its own moves, from a lock made with ``pyproject.toml`` edited,
   which ``lock_change`` refuses (ruling plan#2450), and for the package each requirement of
   ``pyproject.toml`` names, by PEP 503's one reading of a project's name.  ``lock_pins``:
-  ``tools/update.publish``, for the release of a package a held-back change proposes in
+  ``tools/update.publishing``, for the release of a package a held-back change proposes in
   the lock it carries, the change's own and a closed pull request's head's, by the reading
   ``pinned`` makes of a lock (rulings plan#2774, plan#2776); ``tools/update.install`` too, for
   the name of every package a lock holds, to ask uv to install one alone (plan#4406).
 - ``unversioned_between`` and ``Reason``: ``tools/update.judge``, the daily update queue's rules,
   which puts a bot's pull request in the merge queue only when the landing check's own walk finds
   its trial merge moves pinned versions alone, none across a major, over every file it changes,
-  and mentions the developer once for each thing one waits for a card on, as each reason names it
+  and tells the plan tracker each thing one waits for a card on, as each reason names it
   (``_versions``; rulings plan#2449, plan#2450).  ``GitHub``, ``paged`` and ``reading``:
   ``tools/update.queue``, the queue on GitHub, for its reads and writes of the repository's pull
   requests under the update App's token, through quill's one HTTP path to GitHub, its one walk of

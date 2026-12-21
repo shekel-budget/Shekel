@@ -221,6 +221,10 @@ def update_transfer(xfer_id):
     # :mod:`app.routes._authored_figure` for why the payload carries it and why
     # a figure with no companion is refused.
     amount_authored = figure_was_authored(data, "amount")
+    # A typed amount asks whether the card's typed balance already includes the
+    # payment (ruling plan#5127): this says the page could answer, and did not.
+    if amount_authored:
+        data.setdefault("balance_answer", None)
     # The companion is popped HERE because it is not a field: ``update_transfer``
     # silently ignores unknown kwargs, so leaving it in the bag would let a key
     # this door is responsible for vanish without anyone noticing.

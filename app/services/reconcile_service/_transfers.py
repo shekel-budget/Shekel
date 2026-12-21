@@ -83,8 +83,13 @@ Architecture (``CLAUDE.md``):
     boundary.
 """
 
+from collections.abc import Mapping
+from dataclasses import replace
+from functools import partial
+
 from sqlalchemy.orm import selectinload
 
+from app.exceptions import PageOutOfDate
 from app.models.transfer import Transfer
 from app.services import transaction_service, transfer_legs, transfer_service
 from app.services.cash_ledger import AmountBasis
@@ -105,6 +110,7 @@ def _settle_one(
     submitted: StatedFigure | None,
     statement: _rows.Statement,
     press: Press,
+    answers: Mapping[int, transfer_service.BalanceAnswer] | None = None,
 ) -> bool:
     """Settle one leg's transfer through the service; say if a human's figure won.
 
@@ -163,6 +169,14 @@ def _settle_one(
             balance:X-db's.  A leg's tick that would free a line no row's
             caption named is refused rather than freeing it unannounced, so
             the arm needs no caption and no named silence.
+        answers: As :func:`arm_hearing`.  An answer is stored before the settle,
+            which dates the card's side by it.  Whether one was OWED is asked after:
+            only the verb says whether the figure it booked was a person's.
+
+    Raises:
+        PageOutOfDate: A person's amount was booked over a payoff whose card had a
+            balance typed since, and nobody said whether that balance includes it
+            (ruling **plan#5127**), or the answer is about another balance.
 
     Returns:
         Whether the verb booked *submitted* as a human's correction -- the
@@ -172,6 +186,13 @@ def _settle_one(
         predicate asked beforehand is also what stops the loan freeze being
         resolved twice for one tick.
     """
+    question = None
+    if answers is not None and not leg.is_income:
+        answer = answers.get(leg.transfer.id)
+        if answer is None:
+            question = transfer_service.balance_question(leg.transfer)
+        else:
+            transfer_service.record_balance_answer(leg.transfer, answer)
     corrected = transfer_service.settle_transfer(
         leg.transfer.id, statement.owner_id,
         submitted=submitted,
@@ -182,6 +203,8 @@ def _settle_one(
         ),
         press=press,
     )
+    if corrected and question is not None and question.already_in is None:
+        raise PageOutOfDate(question.unanswered)
     # WHICH statement showed THIS LEG (ruling **R-FL**), through the transfer
     # service, the one door onto a side's payment record (``CLAUDE.md``'s
     # transfer invariant 4).  Only this leg takes it, even though the settle
@@ -269,6 +292,21 @@ ARM = _rows.Arm(
     settle=_settle_one,
     event=EVT_TRANSFERS_RECONCILED,
 )
+
+
+def arm_hearing(
+    answers: Mapping[int, transfer_service.BalanceAnswer] | None,
+) -> _rows.Arm:
+    """Return :data:`ARM` for one save, its settles hearing what the owner answered.
+
+    Args:
+        answers: ``{transfer id: answer}``, or ``None`` for a door that asks nobody
+            (:func:`~._assemble.record_reconciliation`).
+
+    Returns:
+        The arm.
+    """
+    return replace(ARM, settle=partial(_settle_one, answers=answers))
 
 
 def outstanding_transfers(
@@ -376,6 +414,12 @@ def outstanding_transfers(
             # No transfer tick takes a payment out of its matches once a
             # ``$0.00`` box is refused (ruling R-CC125; ``_settle_one``), so
             # the offer keeps its default, naming no line.
+            #
+            # Not on the card's own list: its balance showed the payment.
+            balance_question=(
+                None if leg.is_income
+                else transfer_service.balance_question(leg.transfer)
+            ),
         )
         groups.append(OutstandingGroup(
             key=leg.cell_key,

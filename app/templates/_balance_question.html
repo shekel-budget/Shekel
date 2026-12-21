@@ -1,0 +1,43 @@
+{% from "_money_macros.html" import money %}
+{# "Is this payment already in the $800.00 you typed for Jan 17?" (ruling plan#5127)
+
+   Asked of a person typing another amount over a card's payoff, in the payment's
+   popup and on the paying account's reconcile list; one rendering, so the two cannot
+   ask it differently.  ``question`` is ``transfer_service.balance_question``'s answer
+   and is never None here.
+
+   A payoff still at the figure it asks draws the question hidden and disabled, so it
+   posts nothing and blocks no save; ``static/js/balance_question.js`` opens it once the
+   box ``amount_id`` names holds another amount and, on the list, the tick ``tick_id``
+   names is on.  Neither answer is chosen, and ``required`` holds the save until one is.
+   A payment already typed over or paid draws it open with what the app now counts
+   chosen, so it can be changed.
+
+   Each value names the balance as well as the answer
+   (``transfer_service.BalanceAnswer.posted``), so an answer about a balance that is no
+   longer the card's last is refused. #}
+{% macro balance_question_fields(question, field, amount_id, tick_id=none) %}
+<div aria-live="polite">
+  <fieldset class="mb-2 small"
+            {%- if not question.decides %}
+            data-asks-of-amount="{{ amount_id }}"
+            {%- if tick_id is not none %} data-asks-of-tick="{{ tick_id }}"{% endif %}
+            hidden disabled
+            {%- endif %}>
+    <legend class="form-label mb-1 small">
+      Is this payment already in the {{ money(question.owed) }} you typed for
+      {{ question.balance.observed_on.strftime('%b %-d') }}?
+    </legend>
+    {% for already_in, label in [(true, 'Yes, already in it'), (false, 'No, not in it')] %}
+    {%- set answer_id = amount_id ~ ('-in' if already_in else '-out') %}
+    <div class="form-check">
+      <input class="form-check-input" type="radio" required
+             name="{{ field }}" id="{{ answer_id }}"
+             value="{{ question.answer(already_in).posted }}"
+             {%- if question.already_in is not none and question.already_in == already_in %} checked{% endif %}>
+      <label class="form-check-label" for="{{ answer_id }}">{{ label }}</label>
+    </div>
+    {% endfor %}
+  </fieldset>
+</div>
+{% endmacro %}

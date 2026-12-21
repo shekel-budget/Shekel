@@ -63,7 +63,7 @@ from app.routes.accounts._cash_page import (
 )
 from app.schemas.validation import ShownLinesSchema
 from app.schemas.validation.transactions import MarkDoneSchema
-from app.services import cash_ledger, reconcile_service
+from app.services import cash_ledger, reconcile_service, transfer_service
 from app.services.account_projection import is_revolving
 from app.services.balance_at import BalanceContext
 from app.services.pay_calendar import PayCalendar, calendar_for
@@ -158,6 +158,33 @@ def _submitted_corrections(
         if amount is not None:
             corrections[row_id] = amount
     return corrections
+
+
+def _submitted_balance_answers(
+    form,
+) -> "dict[int, transfer_service.BalanceAnswer]":
+    """Return ``{transfer id: answer}`` for the answers the panel posted.
+
+    Whether the balance typed for a card already includes a payment whose amount the
+    owner typed over (ruling **plan#5127**).  A value that spells no answer is dropped,
+    and the save is then refused as unanswered where the question stands.
+
+    Args:
+        form: The submitted ``request.form``.
+
+    Returns:
+        The answers, those of unticked transfers among them, which no settle reads.
+    """
+    prefix = reconcile_service.BALANCE_ANSWER_PREFIX
+    answers = {}
+    for field, raw in form.items():
+        if not field.startswith(prefix):
+            continue
+        transfer_id = parse_row_id(field[len(prefix):])
+        answer = transfer_service.BalanceAnswer.read(raw)
+        if transfer_id is not None and answer is not None:
+            answers[transfer_id] = answer
+    return answers
 
 
 def _submitted_shown_lines(form) -> "dict[int, frozenset[int]]":
@@ -734,6 +761,7 @@ def record_reconciliation(account_id):
                     shared=_submitted_shared_lines(request.form),
                 ),
             ),
+            balance_answers=_submitted_balance_answers(request.form),
         )
         db.session.commit()
     except PageOutOfDate as exc:

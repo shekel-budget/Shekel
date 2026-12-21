@@ -19,6 +19,7 @@ from app.schemas.validation._helpers import (
     reject_figure_without_its_rendered_companion,
 )
 from app.schemas.validation._recurrence import RecurrenceFormFieldsMixin
+from app.services.transfer_service import BalanceAnswer
 
 
 SAME_ACCOUNT_TRANSFER_MESSAGE: str = "From and To accounts must be different."
@@ -180,6 +181,37 @@ class TransferCreateSchema(BaseSchema):
         _reject_same_account_transfer(data)
 
 
+class BalanceAnswerField(fields.Field):
+    """Whether a typed balance already includes a payment, as its radios post it.
+
+    Loads a :class:`~app.services.transfer_service.BalanceAnswer`, which spells the
+    value for the page too, so the balance asked about and the answer are one posted
+    value and cannot disagree (ruling **plan#5127**).
+    """
+
+    default_error_messages = {"invalid": "Say whether the balance already includes it."}
+
+    def _deserialize(self, value, attr, data, **kwargs):
+        """Return the answer *value* spells.
+
+        Args:
+            value: The submitted value.
+            attr: The field name being loaded (marshmallow's contract).
+            data: The whole payload being loaded (marshmallow's contract).
+            **kwargs: Unused; marshmallow's contract.
+
+        Returns:
+            The :class:`~app.services.transfer_service.BalanceAnswer`.
+
+        Raises:
+            ValidationError: When it spells none.
+        """
+        answer = BalanceAnswer.read(value) if isinstance(value, str) else None
+        if answer is None:
+            raise self.make_error("invalid")
+        return answer
+
+
 class TransferUpdateSchema(BaseSchema):
     """Validates PATCH data for updating a transfer (inline edit).
 
@@ -249,6 +281,10 @@ class TransferUpdateSchema(BaseSchema):
         in either direction.
         """
         reject_figure_without_its_rendered_companion(data, "amount")
+    # Whether the card's typed balance already includes this payment, asked where
+    # another amount is typed over a payoff (ruling plan#5127).  Absent where the
+    # popup did not ask or nobody answered; the service refuses the second.
+    balance_answer = BalanceAnswerField()
     status_id = RowId()
     pay_period_id = RowId()
     name = fields.String(validate=validate.Length(max=200))

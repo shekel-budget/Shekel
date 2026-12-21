@@ -53,6 +53,7 @@ from app.services.balance_at import BalanceContext
 from app.services.match_press import Press, Shown
 from app.services.pay_calendar import DerivedPeriod, FiledRow
 from app.services.transfer_legs import key_order
+from app.services.transfer_service import BalanceAnswer
 
 from . import _purchases, _rows, _transactions, _transfers
 from ._offers import (
@@ -471,7 +472,11 @@ def outstanding_set(
     return _summarise(_sectioned(groups))
 
 
-def record_reconciliation(submission: ReconcileSubmission) -> int:
+def record_reconciliation(
+    submission: ReconcileSubmission,
+    *,
+    balance_answers: dict[int, BalanceAnswer] | None = None,
+) -> int:
     """Record everything a statement settled, in the ONE order that works.
 
     The write union.  Each arm still owns what a tick MEANS for its own rows
@@ -546,6 +551,11 @@ def record_reconciliation(submission: ReconcileSubmission) -> int:
     Args:
         submission: The :class:`ReconcileSubmission` -- one statement's worth of
             ticks, already parsed and owner-scoped by the route.
+        balance_answers: ``{transfer id: answer}``, what the owner said of a payment
+            whose amount they typed over: whether the balance typed for the card
+            already includes it (ruling **plan#5127**).  A door that could ask passes
+            a map, empty where nobody answered, and an unanswered question refuses
+            the save.  ``None`` is a door that asks nobody.
 
     Returns:
         How many of the submitted ticks actually LANDED, across all three arms
@@ -567,7 +577,9 @@ def record_reconciliation(submission: ReconcileSubmission) -> int:
             the whole save, at its close -- so a tick whose settle reaches no
             match step, its purchase deleted in another tab, still refuses
             the save when its row's caption named a line, ledger row
-            **BAL-597**).
+            **BAL-597**), or an amount typed over a payoff with nobody saying
+            whether the card's typed balance includes it (``PageOutOfDate``,
+            ruling **plan#5127**).
         RuntimeError: A ticked row names a pay period the submission's calendar
             does not hold
             (:meth:`~app.services.pay_calendar.PayCalendar.require_period`, via
@@ -606,7 +618,7 @@ def record_reconciliation(submission: ReconcileSubmission) -> int:
                     submission.transaction_ids, submission.corrections,
                 ),
                 (
-                    _transfers.ARM,
+                    _transfers.arm_hearing(balance_answers),
                     submission.transfer_ids, submission.transfer_corrections,
                 ),
             )

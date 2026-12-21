@@ -86,6 +86,12 @@ Architecture:
     database transaction boundary.
 """
 
+from app.services.transfer_service._balance_question import (
+    BalanceAnswer,
+    BalanceQuestion,
+    balance_question,
+    record_balance_answer,
+)
 from app.services.transfer_service._create import (
     TransferSpec,
     create_transfer,
@@ -107,14 +113,18 @@ from app.services.transfer_service._update import (
 )
 
 __all__ = [
+    "BalanceAnswer",
+    "BalanceQuestion",
     "PayoffMove",
     "SideDay",
     "TransferSpec",
     "another_transfer_answers",
+    "balance_question",
     "create_transfer",
     "date_after_move",
     "delete_transfer",
     "payoff_moves",
+    "record_balance_answer",
     "restore_transfer",
     "record_leg_clearing",
     "settle_transfer",

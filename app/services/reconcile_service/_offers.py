@@ -27,6 +27,7 @@ from app.services.pay_calendar import DerivedPeriod
 from app.services.reconcile_service._named import NamedLines, SharedMatch
 from app.services.reconcile_service._rows import Statement
 from app.services.transfer_legs import is_leg_key
+from app.services.transfer_service import BalanceQuestion
 
 
 class OfferKind(enum.Enum):
@@ -252,17 +253,24 @@ class Section:
     note: "str | None"
 
 
+#: The form field a transfer's :attr:`OutstandingTransaction.balance_question` posts
+#: under, followed by the transfer's id.
+BALANCE_ANSWER_PREFIX = "transfer_balance_answer-"
+
+
 @dataclass(frozen=True)
 class OutstandingTransaction:  # pylint: disable=too-many-instance-attributes
     """A settle tick offered -- an envelope's close, a bill, or a transfer's leg.
 
-    Pylint: ``too-many-instance-attributes`` (10/7) -- the eighth is
+    Pylint: ``too-many-instance-attributes`` (11/7) -- the eighth is
     :attr:`closes_envelope` (ruling **R-CC119**), the ninth
     :attr:`withdraws` (plan step ``credit_card:CC-5-4a-5``, ruling
-    **R-CC76**) and the tenth :attr:`shared` (leaf 5c-2c-1, ruling
-    **R-CC135**), and these ten ARE one tick: what it names, when it lands,
+    **R-CC76**), the tenth :attr:`shared` (leaf 5c-2c-1, ruling
+    **R-CC135**) and the eleventh :attr:`balance_question` (ruling
+    **plan#5127**), and these ARE one tick: what it names, when it lands,
     what it books and what the statement shows, whether a figure may be
-    typed, which tally and section it counts in, and what the tick DOES --
+    typed and what typing one asks, which tally and section it counts in, and
+    what the tick DOES --
     to a budget line, and to the bank lines a match explains, alone and with
     other ticks.  None of the last three can be read off the section once a
     section names where a row is planned (``OfferKind.SETTLEMENT``), and
@@ -370,6 +378,11 @@ class OutstandingTransaction:  # pylint: disable=too-many-instance-attributes
             :attr:`withdraws`; empty for every tick but that same shape, and
             for every leg.
 
+        balance_question: Whether the balance typed for the card already includes
+            this payment, asked where another amount is typed in the box (ruling
+            **plan#5127**, ``transfer_service.balance_question``).  ``None`` for
+            every offer but a payoff's on the account that pays it.
+
     :attr:`withdraws` and :attr:`shared` DEFAULT to a tick that frees
     nothing: the one arm that reads them adds them to the offer it built
     (``_transactions.outstanding_transactions``), and a tick an arm leaves
@@ -388,6 +401,7 @@ class OutstandingTransaction:  # pylint: disable=too-many-instance-attributes
     closes_envelope: bool
     withdraws: MatchWithdrawal | None = None
     shared: "tuple[SharedMatch, ...]" = ()
+    balance_question: BalanceQuestion | None = None
 
     @property
     def tick_form(self) -> TickForm:
@@ -421,6 +435,15 @@ class OutstandingTransaction:  # pylint: disable=too-many-instance-attributes
             :attr:`TickForm.amount_prefix` followed by :attr:`tick_id`.
         """
         return f"{self.tick_form.amount_prefix}{self.tick_id}"
+
+    @property
+    def answer_field(self) -> str:
+        """Return the form field name of this offer's :attr:`balance_question`.
+
+        Returns:
+            :data:`BALANCE_ANSWER_PREFIX` followed by :attr:`tick_id`.
+        """
+        return f"{BALANCE_ANSWER_PREFIX}{self.tick_id}"
 
     @property
     def control_id(self) -> str:

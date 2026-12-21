@@ -128,12 +128,7 @@ def _resolved_days(
         None)``, for a pair in or entering the settled band.
     """
     transfer = legs[0].transfer
-    held = tuple(
-        None if leg.record is None else recorded_settle_day(leg.record)
-        for leg in legs
-    )
-    current = PairDays(expense=held[0], income=held[1])
-    fallback_day = pair_fallback_day(held, _fallback_day(transfer))
+    current, fallback_day = _days_now(legs)
     # Off the RELATIONSHIPS: an endpoint move earlier in this act has assigned
     # them, and the columns read the old accounts until a flush.
     accounts = (transfer.from_account, transfer.to_account)
@@ -155,6 +150,46 @@ def _resolved_days(
     return resolve_pair_days(
         current, stated, fallback_day, pair_card_dates(legs, accounts, after),
     ), after
+
+
+def _days_now(legs: "tuple[TransferLeg, TransferLeg]") -> "tuple[PairDays, date]":
+    """Return each side's day as its record holds it, and the day the pair shares.
+
+    Args:
+        legs: The ``(expense, income)`` legs with their records.
+
+    Returns:
+        ``(both sides' recorded days, the day they borrow when neither has evidence)``
+        (:func:`~._side_days.pair_fallback_day`).
+    """
+    held = tuple(
+        None if leg.record is None else recorded_settle_day(leg.record)
+        for leg in legs
+    )
+    return (
+        PairDays(expense=held[0], income=held[1]),
+        pair_fallback_day(held, _fallback_day(legs[0].transfer)),
+    )
+
+
+def days_by_date(legs: "tuple[TransferLeg, TransferLeg]") -> PairDays:
+    """Return the days a settled pair's dates alone give it, whatever balance it names.
+
+    What :func:`_resolved_days` starts from, for a reader asking whether the dates put
+    the payment inside a balance (:mod:`._balance_question`).
+
+    Args:
+        legs: The ``(expense, income)`` legs of a settled transfer, with their records.
+
+    Returns:
+        Both sides' days.
+    """
+    transfer = legs[0].transfer
+    current, fallback_day = _days_now(legs)
+    return resolve_pair_days(
+        current, NO_DAYS, fallback_day,
+        pair_card_dates(legs, (transfer.from_account, transfer.to_account), None),
+    )
 
 
 def _fallback_day(transfer: Transfer) -> date:

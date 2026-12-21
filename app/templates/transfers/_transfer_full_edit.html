@@ -1,4 +1,5 @@
 {% from "_money_macros.html" import money %}
+{% from "_balance_question.html" import balance_question_fields %}
 {% from "_withdrawal_macros.html" import frees_lines, page_refusal_banner, shown_line_ids %}
 {# Transfer full edit popover -- renders inside #txn-popover container.
    Contains amount, status, category, notes, and quick status action buttons.
@@ -9,6 +10,7 @@
    ``routes._render_helpers.transfer_budgets``; ``settled`` and ``retained``
    come from ``transfer_settlement_amounts``.  Two producers rather than one
    because the quick edit renders a plan and no record.
+   ``balance_question`` is ``transfer_service.balance_question``'s answer.
    Optional: leg_account_id -- when opened from a transfer LEG's grid cell
    (plan step balance:X-bi-6-1, ruling R-BAL87: the account that leg is on),
    the form and the quick buttons target that cell,
@@ -122,6 +124,7 @@
             reaches the door, which refuses it with its own words
             (``routes/transfers/_gates._reject_a_typed_amount_of_nothing``). -#}
         <input type="number" step="0.01" min="0" name="amount"
+               id="transfer-amount-{{ xfer.id }}"
                value="{{ budgets[xfer.id] }}"
                class="form-control form-control-sm"
                placeholder="Amount"
@@ -213,6 +216,9 @@
       </div>
       {% endif %}
     </div>
+    {% if balance_question %}
+    {{ balance_question_fields(balance_question, "balance_answer", "transfer-amount-" ~ xfer.id) }}
+    {% endif %}
 
     {# The figure a re-settle will RE-BOOK, on the surface that tells the user to
        revert (plan step X-au-c3, developer 2026-08-17).  This card's own notice

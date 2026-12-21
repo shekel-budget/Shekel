@@ -26,10 +26,12 @@ balance by the day the money left, where the plan had the payment outside it and
 dates alone would put it inside.  That is a payoff sent at the figure the card worked
 out from the balance (ruling plan#4906's exception: "A payoff row you didn't type
 over, when you trued up after its date: it still comes off the card on the day you
-mark it"), and any payment dated after the balance and sent early, on its day.  An
-amount somebody typed over a payoff, and a payment dated by the balance, are money it
-held (ruling plan#2963).  *Until then the exception was decided again at every save,
-from who had written the figure*, so correcting the amount put the payment back in.
+mark it"), and any payment dated after the balance and sent early, on its day.  A
+payment dated by the balance is money it held (ruling plan#2963).  An amount somebody
+typed over a payoff could be either, so the person typing it is asked and the key keeps
+the answer (ruling plan#5127, :mod:`._balance_question`); nobody asked, the dates hold
+it.  *Until then the exception was decided again at every save, from who had written the
+figure*, so correcting the amount put the payment back in.
 
 This leaf READS those facts; the rule over the days is :mod:`._side_days`', which
 stays pure.  Flask-isolated like the rest of the package, and it writes nothing.
@@ -38,7 +40,6 @@ stays pure.  Flask-isolated like the rest of the package, and it writes nothing.
 from dataclasses import dataclass
 from datetime import date
 
-from app.enums import SettledDayBasisEnum
 from app.models.account import Account
 from app.models.transfer import Transfer
 from app.services.balance_at import card_books_open_on, tick_day_on_a_card
@@ -169,16 +170,6 @@ class DatedPayment:
     first_dated: bool
     ticked_on_card: bool
 
-    @property
-    def typed_day(self) -> bool:
-        """Whether the card's day is one a person typed, for the card or for the other side."""
-        expense, income = self.by_date
-        basis = (
-            expense.basis if income.basis is SettledDayBasisEnum.BORROWED
-            else income.basis
-        )
-        return basis is SettledDayBasisEnum.ENTERED
-
 
 def balance_it_came_after(payment: DatedPayment) -> CashAnchorFact | None:
     """Return the last balance typed for the card that *payment* is not in, or ``None``.
@@ -187,11 +178,12 @@ def balance_it_came_after(payment: DatedPayment) -> CashAnchorFact | None:
     payment is marked paid; where nothing says it came after a balance then, and at
     every later save, the transfer keeps what it says.  So a corrected amount and a
     bank line matched later move nothing, and a revert and a second Paid lose
-    nothing.
+    nothing.  What a person says in the act itself, an answer or a day, the transfer
+    already holds by now (:func:`~._balance_question.balance_after_this_save`).
 
     ``None``, whatever the transfer says, for a close at ``$0.00``, which moved no
-    money; for a tick on the card's own list, whose balance showed the payment
-    (ruling plan#3046); and where a person types a day before the balance's own.
+    money, and for a tick on the card's own list, whose balance showed the payment
+    (ruling plan#3046).
 
     Args:
         payment: The act.
@@ -214,14 +206,7 @@ def balance_it_came_after(payment: DatedPayment) -> CashAnchorFact | None:
             and _planned_after(transfer, payment.settlement, latest)
         ):
             return latest
-    named = named_balance(transfer)
-    if (
-        named is not None
-        and payment.typed_day
-        and payment.by_date.income.day < named.observed_on
-    ):
-        return None
-    return named
+    return named_balance(transfer)
 
 
 def _last_by(card: Account, day: date) -> CashAnchorFact | None:

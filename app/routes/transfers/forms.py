@@ -175,6 +175,9 @@ def render_full_edit(xfer, leg_account_id, *, page_refusal):
         payoff_moves=transfer_service.payoff_moves(xfer, periods),
         leg_account_id=leg_account_id,
         budgets=transfer_budgets(xfer),
+        # Whether the card's typed balance already includes this payment, asked
+        # where another amount is typed (ruling plan#5127).
+        balance_question=transfer_service.balance_question(xfer),
         settled=amounts.settled, retained=amounts.retained,
         # One date box per side (ruling **R-BAL108**), each prefilled with
         # its side's OWN day or left empty for a side borrowing the other's

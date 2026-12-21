@@ -34,6 +34,9 @@ from app.services.transfer_service._amount import (
     apply_amount_ownership,
     grade_amount_ownership,
 )
+from app.services.transfer_service._balance_question import (
+    balance_after_this_save,
+)
 from app.services.transfer_service._endpoints import (
     _apply_endpoint_move,
     _resolve_endpoints,
@@ -314,7 +317,10 @@ def _apply_remaining_fields(
         None if submitted is None
         else correction_record(settled_figure(transfer), submitted)
     )
-    if "status_id" in updates or correction is not None or stated != NO_DAYS:
+    if (
+        "status_id" in updates or correction is not None or stated != NO_DAYS
+        or updates.get("balance_answer") is not None
+    ):
         apply_status_to_all_three(
             transfer, new_status_id, stated=stated, settlement=correction,
             press=press,
@@ -541,6 +547,10 @@ def _apply_transfer_updates(transfer_id, user_id, updates, *, settle_only=False,
         updates.get("status_id", transfer.status_id), stated,
     )
 
+    # Which of its card's typed balances the payment is not in, as this save says it:
+    # an unanswered question is refused here, before the first write.
+    updates["after_balance_id"] = balance_after_this_save(transfer, updates, stated)
+
     # A PLACED transfer's typed figure RESTATES its definition (ruling
     # **R-BAL92**; **R-BAL96** as amended): the first write of this update,
     # placed after every refusal and BEFORE the ownership arm and the settle
@@ -565,6 +575,10 @@ def _apply_transfer_updates(transfer_id, user_id, updates, *, settle_only=False,
     # derivation comes after all of them.
     if "is_override" in updates:
         transfer.is_override = bool(updates["is_override"])
+
+    # A caller-stated fact too: the settle below dates the card's side by it.  Before
+    # the endpoint move, which lets go of a balance of the card it leaves.
+    transfer.after_balance_id = updates.pop("after_balance_id")
 
     # ── from_account_id / to_account_id ────────────────────────────
     # A caller-stated fact like the flag above, and applied with it for the
@@ -836,6 +850,12 @@ def update_transfer(transfer_id, user_id, *, press=None, **kwargs):
                           follows; beside a status that settles nothing it is
                           refused.  It replaced the pair's ``settle_day`` (plan
                           step ``balance:X-bi-6-4c-3``), now ignored.
+        balance_answer -- What a person said of whether the last balance typed
+                          for the card already includes this payment
+                          (:class:`~._balance_question.BalanceAnswer`, ruling
+                          **plan#5127**), or ``None`` for a figure typed over a
+                          payoff with no answer, which is refused where the
+                          question stands.  OMITTED by a door that asks nobody.
         is_override    -- Override flag on the transfer.  It no
                           longer says anything about who owns the amount; since
                           plan step X-au-h it means exactly *this row is the

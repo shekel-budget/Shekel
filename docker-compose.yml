@@ -7,7 +7,7 @@
 #   frontend: Nginx (externally accessible)
 #   backend:  Nginx + App + Migrate + DB (internal only)
 #   Valkey joins none: the app reaches it over a socket file in the
-#   valkey-socket volume the two share.
+#   valkey-socket-65520 volume the two share.
 #
 # Quick start and updates: README.md, "Quick Start (Docker)" and its
 # "Updating".  A release changes the image and this file together, so
@@ -174,9 +174,9 @@ services:
   # workers and survive app-container restarts.  See audit finding
   # F-034 and remediation Commit C-06; Valkey replaced Redis under
   # ruling R-BAL298.  It joins no network and listens on no port: it
-  # makes a socket file in the valkey-socket volume (below), and only a
-  # container that mounts that volume, the app alone, can reach it
-  # (ruling plan#2612).  Persistence is off: rate-limit counters are
+  # makes a socket file in the valkey-socket-65520 volume (below), and
+  # only a container that mounts that volume, the app alone, can reach
+  # it (ruling plan#2612).  Persistence is off: rate-limit counters are
   # short-lived state, and deploy/valkey/start.sh, which starts the
   # server, holds each flag and its reason.
   valkey:
@@ -224,14 +224,14 @@ services:
         bind:
           create_host_path: false
       # The folder start.sh makes the server's socket in, which the app
-      # mounts too (the valkey-socket volume says who may connect).
+      # mounts too (the valkey-socket-65520 volume says who may connect).
       # nocopy: the valkey image holds a /run/valkey of its own (1777),
       # which docker would otherwise copy over the volume's root, mode
       # and setgid bit included, whenever this container is created on
       # the volume while the app holds it empty (a recreate after a
       # clean stop).
       - type: volume
-        source: valkey-socket
+        source: valkey-socket-65520
         target: /run/valkey
         volume:
           nocopy: true
@@ -275,7 +275,7 @@ services:
     # privilege escalation, and run with a read-only root filesystem.
     # Valkey writes only to /tmp (start.sh's generated ACL file), /data
     # (its working directory, a tmpfs since persistence is off) and
-    # /run/valkey (its socket, in the valkey-socket volume).
+    # /run/valkey (its socket, in the valkey-socket-65520 volume).
     #
     # ``user: valkey`` is load-bearing.  The image's entrypoint, when it
     # sees uid 0 and the command ``valkey-server``, chowns /data and
@@ -421,7 +421,7 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       SLOW_REQUEST_THRESHOLD_MS: ${SLOW_REQUEST_THRESHOLD_MS:-500}
       # Flask-Limiter storage: the valkey service above, over its socket
-      # file in the valkey-socket volume (mounted below; ruling
+      # file in the valkey-socket-65520 volume (mounted below; ruling
       # plan#2612).  The app names that address in its own code
       # (app/config.py, ruling plan#2633), since this deployment fixes
       # it, so no setting here can move it.  What varies is the password
@@ -459,18 +459,29 @@ services:
       PYTHONUNBUFFERED: "1"
     volumes:
       # Shared volume: app copies static files here for Nginx to serve.
-      - static_files:/var/www/static
+      # Production's override mounts none, since its shared Nginx serves
+      # nothing from it.
+      - static-files-65520:/var/www/static
       # Valkey's socket, the rate limiter's store, at the path the app's
       # code names.  Read-only: the app connects to the socket, which a
       # read-only mount allows, and can neither remove it nor put a file
       # of its own beside it.  nocopy: nothing of the app's image is
       # copied into it (the valkey service says why that matters).
       - type: volume
-        source: valkey-socket
+        source: valkey-socket-65520
         target: /run/valkey
         read_only: true
         volume:
           nocopy: true
+    # The socket's group, which the valkey-socket-65520 volume (below)
+    # admits alone, given to the app's container whatever group its image
+    # runs as (ruling#5385), so the group is this file's, never the
+    # image's.  The image runs as 65520 (its Dockerfile); an image from
+    # before ruling#5382 runs as group 1000, and production's automatic
+    # rollback starts one, as a by-hand rollback to an older release
+    # does, under this file.
+    group_add:
+      - "65520"
     networks:
       - backend
     # Container logs rotate locally so the host disk cannot fill from
@@ -521,7 +532,8 @@ services:
     # /opt/venv -- restarting the container reverts to the
     # last-deployed image.  Writable surfaces:
     #   - /tmp:                              tmpfs (Python/cryptography temps)
-    #   - /var/www/static:                   shared volume (entrypoint copies static files)
+    #   - /var/www/static:                   shared volume (entrypoint copies static files;
+    #                                        none in production)
     # (/run/valkey, Valkey's socket, is mounted read-only.)
     # PYTHONDONTWRITEBYTECODE=1 above suppresses the __pycache__
     # write attempts that would otherwise log "permission denied" on
@@ -613,7 +625,7 @@ services:
       # The seed sentinel, which the deploy writes after the first seed
       # (scripts/deploy.sh), so later deploys skip that step.  Internal:
       # nginx never reads it.  See audit finding F-022.
-      - shekel-prod-app-state:/home/shekel/app/state
+      - app-state-65520:/home/shekel/app/state
     networks:
       - backend
     # The image's HEALTHCHECK asks gunicorn's /health, which a deploy never
@@ -694,7 +706,7 @@ services:
       # deploy/nginx-shared/.  See deploy/README.md for the mapping.
       - ./deploy/nginx-bundled/nginx.conf:/etc/nginx/nginx.conf:ro
       # Static files served directly by Nginx (populated by app).
-      - static_files:/var/www/static:ro
+      - static-files-65520:/var/www/static:ro
     networks:
       - frontend
       - backend
@@ -777,30 +789,39 @@ volumes:
   # External volumes are NEVER deleted by "docker compose down -v".
   shekel-prod-pgdata:
     external: true
+  # The three volumes the app's user shares are named for its number,
+  # 65520 (ruling#5382), and were named anew when it moved from 1000
+  # (ruling#5383): a volume keeps the owner it was made with, and the
+  # options it was made with, since compose keeps a same-named volume
+  # whose options changed (measured with Docker Compose 5.8.1: it asks
+  # whether to make it again, and with no terminal answers no and exits
+  # 0).  So an update by the README's steps meets only volumes made for
+  # 65520, never one of 1000's.  A new number takes new names again.
+  #
   # Static files shared between app and Nginx containers.
-  static_files:
+  static-files-65520:
   # The deploy's mutable state (writable on a read-only rootfs), mounted
   # by the migrate service alone.  Currently holds only the seed-complete
   # sentinel.  Compose auto-creates this volume on first ``up`` -- not
   # external because losing the sentinel only causes the next deploy to
   # re-run the idempotent seed script.  Audit finding F-022 / Commit C-34.
-  shekel-prod-app-state:
+  app-state-65520:
   # Valkey's socket file, the one way to reach it (ruling plan#2612):
   # mounted by the valkey service, which makes the socket, and the app
   # alone, read-only.  A tmpfs, so the socket lives in memory, never on
   # disk.  Its root belongs to the valkey user (uid 999 in the valkey
-  # image) and the app's group (gid 1000, the Dockerfile's USER
-  # 1000:1000), mode 2710: Valkey makes the socket, the app's group may
-  # pass through to it but not list the folder, and no one else may
-  # enter.  The setgid bit (the 2) hands the folder's group to the
-  # socket, so the app's group is named here once, whatever group the
-  # valkey image gives its own user; start.sh's --unixsocketperm 660
-  # then lets that group connect.
-  valkey-socket:
+  # image) and the socket's group, 65520, the one the app service is
+  # given (its group_add, ruling#5385), mode 2710: Valkey makes the
+  # socket, the group may pass through to it but not list the folder,
+  # and no one else may enter.  The setgid bit (the 2) hands the folder's
+  # group to the socket, so the socket's group is this file's, whatever
+  # group the valkey image gives its own user; start.sh's
+  # --unixsocketperm 660 then lets that group connect.
+  valkey-socket-65520:
     driver_opts:
       type: tmpfs
       device: tmpfs
-      o: uid=999,gid=1000,mode=2710
+      o: uid=999,gid=65520,mode=2710
 
 networks:
   # Frontend network: Nginx only.  Externally accessible via port mapping

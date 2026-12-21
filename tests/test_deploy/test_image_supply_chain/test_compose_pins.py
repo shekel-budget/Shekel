@@ -11,7 +11,8 @@ import re
 import pytest
 import yaml
 
-from tests.test_deploy._compose import production_compose_environment, render_production_compose
+from tests.test_deploy._compose import (load_compose, production_compose_environment,
+                                        render_production_compose)
 from tests.test_deploy._repository import image_address
 
 from ._helpers import (
@@ -47,8 +48,7 @@ class TestProdComposeOverridePinsByDigest:
         Class-scoped so the YAML is parsed once and reused across
         every test in this class.
         """
-        with PROD_COMPOSE_OVERRIDE.open(encoding="utf-8") as fh:
-            return yaml.safe_load(fh)
+        return load_compose(PROD_COMPOSE_OVERRIDE)
 
     def test_app_service_overrides_image(self, parsed: dict) -> None:
         """The app service in the override declares an ``image:`` key.

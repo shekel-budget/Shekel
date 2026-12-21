@@ -36,12 +36,24 @@ the form reader grades with.
 from flask import abort, request
 
 from app.routes.accounts._statement_doors import (
+    purchase_creation,
     refusal_sentence,
     submitted_match,
 )
-from app.schemas.validation.statement_reconcile import reconcile_match_payload
-from app.schemas.validation.statements import StatementMatchSchema
-from app.services.statement_match import MatchSubmission, OpenedAsk, Tab
+from app.schemas.validation.statement_reconcile import (
+    reconcile_creation_payload,
+    reconcile_match_payload,
+)
+from app.schemas.validation.statements import (
+    StatementMatchSchema,
+    StatementPurchaseSchema,
+)
+from app.services.statement_match import (
+    MatchSubmission,
+    OpenedAsk,
+    PurchaseCreation,
+    Tab,
+)
 from app.utils.digit_strings import parse_row_id
 
 #: The schema that grades ONE card's MATCH tab, constructed at import like
@@ -50,6 +62,10 @@ from app.utils.digit_strings import parse_row_id
 #: a card priced by the live fragment, the same card priced by the page on
 #: Apply, and the same card the pass applies are graded by one set of rules.
 _match_schema = StatementMatchSchema()
+
+#: The same for ONE card's ADD tab, whose held rows are listed again when the
+#: owner picks another envelope.
+_purchase_schema = StatementPurchaseSchema()
 
 
 def requested_tab() -> Tab:
@@ -227,6 +243,34 @@ def read_match(
     if errors:
         return None, refusal_sentence(errors)
     return submitted_match(_match_schema.load(payload)), None
+
+
+def read_creation(
+    form, line_id: int,
+) -> "tuple[PurchaseCreation | None, str | None]":
+    """Return what *form* holds for one card's ADD tab, graded.
+
+    :func:`read_match`'s twin for the other tab, and Apply's own reading of it:
+    one payload reader, one schema and one construction.
+
+    Args:
+        form: The request's ``MultiDict``.
+        line_id: The bank line whose card to read.
+
+    Returns:
+        ``(creation, refusal)``: the
+        :class:`~app.services.statement_match.PurchaseCreation` and ``None``;
+        ``None`` twice where the owner has picked nowhere to put the line; or
+        ``None`` and the schema's own sentence where the body is not one this
+        page could have rendered.
+    """
+    payload = reconcile_creation_payload(form, str(line_id))
+    if payload is None:
+        return None, None
+    errors = _purchase_schema.validate(payload)
+    if errors:
+        return None, refusal_sentence(errors)
+    return purchase_creation(_purchase_schema.load(payload)), None
 
 
 def opened_ask(line_id: "int | None", submitted=None) -> "OpenedAsk | None":

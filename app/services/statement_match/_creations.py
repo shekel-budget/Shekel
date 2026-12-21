@@ -45,6 +45,8 @@ from ._outcome import FiledMerchant
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from app.services.pay_calendar import DerivedPeriod
 
+    from ._submission import ReviewedLine, ReviewedRow
+
 
 @dataclass(frozen=True)
 class PurchaseDestination:
@@ -364,12 +366,20 @@ class PurchaseCreation:
         template_id: A rule-less definition to PLACE a row of, in the line's
             period, or ``None`` -- the arm a TEMPLATE merchant answer comes to
             where the paycheck holds none of its rows (leaf 7b-3).
+        reviewed_line: The bank line as the card showed it, its made day
+            included, or ``None`` where no card did: a standing rule filed it,
+            or the page did not say.
+        separate_from: The rows the owner was shown and answered are not this
+            line (:meth:`~._already_held.AlreadyHeld.is_answered_by`).  Empty
+            where they answered nothing.
     """
 
     line_id: int
     transaction_id: "int | None" = None
     new_envelope: "NewEnvelope | None" = None
     template_id: "int | None" = None
+    reviewed_line: "ReviewedLine | None" = None
+    separate_from: "frozenset[ReviewedRow]" = frozenset()
 
 
 @dataclass(frozen=True)
@@ -521,8 +531,8 @@ class CreatedPurchase:  # pylint: disable=too-many-instance-attributes
 class IncomeCreation:
     """What the owner submitted to record one bank line as an income row.
 
-    Ruling **bank_import:R-GW**, plan step ``bank_import:X-gf-1``.  **One id
-    and nothing else**, and the emptiness is the design rather than a stub: a
+    Ruling **bank_import:R-GW**, plan step ``bank_import:X-gf-1``.  **One id,
+    and what the owner was shown**: a
     purchase needs a container to be filed against and asks the owner which
     (:class:`PurchaseCreation`), while a deposit reserves nothing, so there is
     no arm to choose between and no name or category to state.  The figure and
@@ -538,8 +548,8 @@ class IncomeCreation:
     *Add as Interest income* and its OK wrote an UNCATEGORIZED row: two
     answers to one question, on the door that moves money.  The classification
     is derived by :func:`~._income.record_income_from_line` from the stored
-    rule now, so both consents reach ONE derivation and this value goes back to
-    being the one id it was.
+    rule now, so both consents reach ONE derivation and this value names no
+    category.
 
     **It is a value rather than a bare id, for the reason its sibling is one**:
     the batch carries two lists of acts, and a list of ints beside a list of
@@ -549,7 +559,7 @@ class IncomeCreation:
 
     **The Reconcile card renders no category picker, and that is a developer
     ruling of 2026-08-31 rather than an omission.**  The rule is the answer, so
-    the form posts one id and the door reads the rule.  A picker was considered
+    the form names no category and the door reads the rule.  A picker was considered
     and refused because a category typed at the card is a fact the app does not
     remember -- next month's deposit from the same signature would ask again,
     which is the ask-the-same-question-many-times shape ruling **R-GA** exists
@@ -557,9 +567,13 @@ class IncomeCreation:
 
     Attributes:
         line_id: The bank line to record.
+        reviewed_line: See :attr:`PurchaseCreation.reviewed_line`.
+        separate_from: See :attr:`PurchaseCreation.separate_from`.
     """
 
     line_id: int
+    reviewed_line: "ReviewedLine | None" = None
+    separate_from: "frozenset[ReviewedRow]" = frozenset()
 
 
 @dataclass(frozen=True)

@@ -248,6 +248,8 @@ from ._submission import (
     ReviewedRow,
     as_reviewed,
     as_reviewed_line,
+    row_tokens,
+    rows_token,
 )
 from ._near import NEAR_MISS_BOUND
 from ._pairing import DAY_WINDOW
@@ -438,6 +440,8 @@ __all__ = [
     "SkipRequest",
     "skip_line",
     "unskip_line",
+    "row_tokens",
+    "rows_token",
     "rule_filed_acts",
     "rule_creating",
     "rule_naming",

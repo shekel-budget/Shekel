@@ -1,6 +1,6 @@
 {% from "_money_macros.html" import money %}
 {% from "accounts/_statement_undo_macros.html" import undo_form, undo_removals %}
-{% from "accounts/_statement_queue_macros.html" import held_alert %}
+{% from "accounts/_statement_queue_macros.html" import held_answer %}
 
 {# THE THREE CARDS THIS PAGE IS MADE OF, and the panel one click behind one of
    them.
@@ -201,12 +201,6 @@ under <strong>{{ add.income_category }}</strong>.
     <span class="font-mono">{{ card.line.happened_on }}</span>.
   </p>
   {% endif %}
-  {# WHAT THE BOOKS MAY ALREADY HOLD THIS AS (ruling bank_import:R-BI19, plan
-     step X-f6b-2): the rows named for this merchant or inside the envelope
-     the rule would file into, printed above the control that would record
-     the line a second time.  The income branch below has had its twin since
-     X-gj-2b; this side had NO positive signal at all (finding N-381). #}
-  {% if card.already_held %}{{ held_alert(card.already_held) }}{% endif %}
   <div class="rec-add" data-rec-add>
     <label class="form-label small mb-1" for="destination-{{ card.line.line_id }}">
       Where does it go?
@@ -217,9 +211,19 @@ under <strong>{{ add.income_category }}</strong>.
        review queue this select IS the tick, so it has to open on "leave this
        line alone"; here OK is the tick and this says only WHERE. #}
     {% set chosen = card.panel.add.placement.select_value if card.panel.add.placement else none %}
+    {# PICKING AN ENVELOPE ASKS THE SERVER WHAT IT HOLDS (ruling#5151): a
+       purchase already in it could be this line, so the list below the control
+       is asked for again.  The `unset` stops the Apply form's own
+       hx-disabled-elt from reaching here, as it does on the MATCH pane. #}
     <select class="form-select form-select-sm" data-destination
             id="destination-{{ card.line.line_id }}"
-            name="destination-{{ card.line.line_id }}">
+            name="destination-{{ card.line.line_id }}"
+            hx-post="{{ url_for('accounts.statement_reconcile_held', account_id=account.id, line_id=card.line.line_id) }}"
+            hx-trigger="change"
+            hx-include="closest .rec-card"
+            hx-target="#held-{{ card.line.line_id }}"
+            hx-swap="innerHTML"
+            hx-disabled-elt="unset">
       <option value=""{% if not chosen %} selected{% endif %}>-- choose where this goes --</option>
       {% for destination in card.panel.add.destinations %}
       <option value="{{ destination.transaction_id }}"{% if chosen == destination.transaction_id|string %} selected{% endif %}>
@@ -277,6 +281,14 @@ under <strong>{{ add.income_category }}</strong>.
        written anyway.  The offer is on the RECEIPT now, once per merchant,
        about what the door actually applied. #}
   </div>
+  {# WHAT THE BOOKS MAY ALREADY HOLD THIS AS (ruling bank_import:R-BI19 and
+     ruling#5151): the rows named for this merchant or inside the envelope the line
+     would go in, BELOW the control that says which envelope that is, because
+     picking another one redraws them.  The element is always here, so there is
+     somewhere to draw them on a card that opened with none. #}
+  <div class="rec-held mt-2" id="held-{{ card.line.line_id }}">
+    {% if card.already_held %}{{ held_answer(card.line, card.panel.add, card.already_held, ()) }}{% endif %}
+  </div>
 
   {% elif offer.is_add and card.panel.add.records_income %}
   <p class="small mb-2">
@@ -289,7 +301,7 @@ under <strong>{{ add.income_category }}</strong>.
      rather than left to be inferred from a missing destination, which is the
      defect plan step X-f6a-3c-2 corrected on the purchase side. #}
   <input type="hidden" name="destination-{{ card.line.line_id }}" value="income">
-  {% if card.already_held %}{{ held_alert(card.already_held) }}{% endif %}
+  {% if card.already_held %}{{ held_answer(card.line, card.panel.add, card.already_held, ()) }}{% endif %}
 
   {% elif offer.is_add and card.panel.add.credits_this_card %}
   {# THE SAME ARM ON A CREDIT CARD, worded for what the row is there
@@ -300,7 +312,7 @@ under <strong>{{ add.income_category }}</strong>.
     {{ filed_under(card.panel.add) }}
   </p>
   <input type="hidden" name="destination-{{ card.line.line_id }}" value="income">
-  {% if card.already_held %}{{ held_alert(card.already_held) }}{% endif %}
+  {% if card.already_held %}{{ held_answer(card.line, card.panel.add, card.already_held, ()) }}{% endif %}
 
   {% elif offer.is_skip %}
   {# THE FOURTH VERB, LIT (plan step bank_import:X-gj-4b, rulings R-JG and
@@ -443,10 +455,11 @@ under <strong>{{ add.income_category }}</strong>.
              id="ok-{{ card.line.line_id }}" name="ok" value="{{ card.line.line_id }}"
              data-rec-ok>
       {% if card.offers_ok %}
-      {# The ONE-CLICK OK, on the summary, and only where a verb was justified
-         AND its door exists (R-HS, R-HX).  A card with neither shows its
-         caret and the panel's own button instead, so the two are exclusive. #}
-      <label class="btn btn-sm btn-outline-primary rec-ok-btn"
+      {# The ONE-CLICK OK, on the summary, and only where a verb was justified,
+         its door exists (R-HS, R-HX) and no row the books hold could be this
+         line (ruling#5151).  Any other card shows its caret and the panel's
+         own button instead, so the two are exclusive. #}
+      <label class="btn btn-sm btn-outline-primary rec-ok-btn" data-rec-one-click
              for="ok-{{ card.line.line_id }}">OK</label>
       {% endif %}
       {% endif %}

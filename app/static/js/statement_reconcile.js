@@ -260,8 +260,15 @@
       all[at].open = !all[at].open;
       event.preventDefault();
     } else if (event.key === "Enter" && at >= 0) {
+      // Enter presses the OK this card is SHOWING: the summary's, or an open
+      // panel's own button.  A shut card with neither is opened instead,
+      // because what it still needs is in there -- and a tick the owner cannot
+      // see on it would be submitted.
       const ok = all[at].querySelector("[data-rec-ok]");
-      if (ok) {
+      if (!all[at].open && !all[at].querySelector("[data-rec-one-click]")) {
+        all[at].open = true;
+        event.preventDefault();
+      } else if (ok) {
         ok.checked = !ok.checked;
         const form = all[at].closest("[data-rec-form]");
         if (form) {

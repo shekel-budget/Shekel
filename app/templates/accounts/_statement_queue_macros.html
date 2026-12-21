@@ -12,7 +12,8 @@
    rather than a missing link.  It is PRUNED here rather than left for
    bank_import:X-gi-3, which is the obligation bank_import:X-gi-1 recorded
    against this step.  The FILE survives both: `_statement_reconcile_macros`
-   imports `held_alert` below, which wraps `books_already_hold`. #}
+   and `_statement_reconcile_held` import `held_answer` below, which wraps
+   `held_alert`, which wraps `books_already_hold`. #}
 
 {% macro books_already_hold(held) %}
 {# WHAT THE BOOKS ALREADY HOLD for one line, whichever way its money moves
@@ -65,5 +66,29 @@
 <div class="alert rec-risk d-flex gap-2 align-items-start py-2 mb-2" role="alert">
   <i class="bi bi-exclamation-triangle mt-1"></i>
   <div class="small">{{ books_already_hold(held) }}</div>
+</div>
+{%- endmacro %}
+
+{% macro held_answer(line, add, held, separate_from) %}
+{# THE ROWS A LINE COULD ALREADY BE, AND THE ONE BOX THAT SAYS IT IS NONE OF
+   THEM (ruling#5151).
+
+   Every ADD pane draws it, and `accounts.statement_reconcile_held` draws it
+   again when another envelope is picked.  `separate_from` is the rows the owner
+   has already answered for: empty on a page they have not answered on.
+
+   THE BOX CARRIES THE ROWS THEMSELVES, each as this page shows it, so ticking
+   it says something about these rows and nothing about one that arrives later.
+   Unticked, a browser sends nothing.  It comes back ticked only where every row
+   still listed is one the owner had answered for, unchanged (R-BI3). #}
+{{ held_alert(held) }}
+<div class="form-check mb-2">
+  <input class="form-check-input" type="checkbox" autocomplete="off"
+         id="separate-{{ line.line_id }}" name="separate-{{ line.line_id }}"
+         value="{{ held.rows | reviewed_rows_token }}"
+         {% if held.is_answered_by(separate_from) %}checked{% endif %}>
+  <label class="form-check-label small" for="separate-{{ line.line_id }}">
+    {{ add.separate_words }}, not any of those rows.
+  </label>
 </div>
 {%- endmacro %}

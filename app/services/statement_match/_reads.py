@@ -54,6 +54,7 @@ from ._already_held import (
     already_held,
 )
 from ._bars import BarredLine, CreationBars, MerchantAnswers
+from ._creations import PurchaseCreation
 from ._gaps import ReviewBounds, search_gap
 from ._leftovers import CreatableLine, RecordableInflow, leftovers
 from ._propose import propose
@@ -392,6 +393,73 @@ class ReviewSet:  # pylint: disable=too-many-instance-attributes
                     return CardSubject(line=line, proposal=proposal)
         return None
 
+    def creatable_line(self, line_id: int) -> "CreatableLine | None":
+        """Return the line this pass would let ADD file as a purchase, if it is one.
+
+        Args:
+            line_id: The bank line a card is about.
+
+        Returns:
+            Its :class:`~._leftovers.CreatableLine`, or ``None`` where this
+            pass has none for it: the line is a deposit, is barred, is already
+            answered, or has a suggestion of its own.
+        """
+        return next(
+            (item for item in self.creatable if item.line.line_id == line_id),
+            None,
+        )
+
+    def held_if_added(self, creation: PurchaseCreation) -> "AlreadyHeld | None":
+        """Return what the books may already hold a line as, filed where it says.
+
+        :attr:`~._leftovers.CreatableLine.already_held` searches the envelope
+        the merchant's rule names.  The owner may file the line in another, and
+        a purchase already in THAT one could be this line just as well
+        (ruling#5151), so it is searched beside the rule's.
+
+        Args:
+            creation: The line, and where the owner would put it.
+
+        Returns:
+            The :class:`~._already_held.AlreadyHeld`, or ``None`` where no row
+            could be this line, or where :meth:`creatable_line` has none for
+            it.
+        """
+        item = self.creatable_line(creation.line_id)
+        if item is None:
+            return None
+        return already_held(
+            self.held_rows, item.line,
+            EnvelopeHome(envelopes={
+                **_rule_envelope(item), **self._picked_envelope(item, creation),
+            }),
+        )
+
+    def _picked_envelope(
+        self, item: CreatableLine, creation: PurchaseCreation,
+    ) -> "dict[int, str]":
+        """Return the envelope the owner picked for one line, as a home names it.
+
+        Args:
+            item: The line.
+            creation: Where the owner would put it.
+
+        Returns:
+            ``{definition id: its name}``.  Empty for a new envelope, which
+            holds nothing yet, and for one this pass does not offer, which the
+            door refuses by name.
+        """
+        if creation.template_id is not None:
+            return {
+                template_id: name for template_id, name in self.merchants.templates
+                if template_id == creation.template_id
+            }
+        return {
+            destination.template_id: destination.name
+            for destination in item.destinations
+            if destination.transaction_id == creation.transaction_id
+        }
+
     def search_gap_for(self, line: BankLine) -> "str | None":
         """Return why this pass cannot say *line* has no counterpart, or ``None``.
 
@@ -612,6 +680,21 @@ def _unexplained(
     return [line for line in bank_lines if line.line_id not in explained]
 
 
+def _rule_envelope(item: CreatableLine) -> "dict[int, str]":
+    """Return the envelope the merchant's rule files one line in.
+
+    Args:
+        item: The line, carrying the placement its merchant's rule comes to.
+
+    Returns:
+        ``{definition id: its name}``, or empty where no rule names one
+        (:attr:`~._placement.Placement.definition_id`).
+    """
+    placement = item.placement
+    named = None if placement is None else placement.definition_id
+    return {} if named is None else {named: placement.home_name}
+
+
 def _already_held_by_line(
     creatable: "tuple[CreatableLine, ...]", held_rows: HeldRows,
 ) -> "dict[int, AlreadyHeld]":
@@ -633,13 +716,8 @@ def _already_held_by_line(
     """
     held_by_line = {}
     for item in creatable:
-        placement = item.placement
-        named = None if placement is None else placement.definition_id
         held = already_held(
-            held_rows, item.line,
-            EnvelopeHome(
-                envelopes={} if named is None else {named: placement.home_name},
-            ),
+            held_rows, item.line, EnvelopeHome(envelopes=_rule_envelope(item)),
         )
         if held is not None:
             held_by_line[item.line.line_id] = held

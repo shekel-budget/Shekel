@@ -49,9 +49,11 @@ from typing import TYPE_CHECKING, ClassVar
 from ._near import names_the_merchant
 from ._pairing import within_window
 from ._rules import is_inflow
+from ._submission import as_reviewed
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from ._offers import BankLine
+    from ._submission import ReviewedRow
     from ._subjects import CandidateRow
 
 
@@ -399,6 +401,19 @@ class AlreadyHeld:
             f"{self.which}, {' or '.join(found)}, so recording it "
             f"automatically could count the same money twice"
         )
+
+    def is_answered_by(self, separate_from: "frozenset[ReviewedRow]") -> bool:
+        """Return whether the owner has said this line is none of these rows.
+
+        Args:
+            separate_from: The rows they were shown when they said it, each as
+                the page showed it.
+
+        Returns:
+            Whether every row found is among them, unchanged since.  A row
+            that has moved, or one they were never shown, is not answered for.
+        """
+        return all(as_reviewed(row) in separate_from for row in self.rows)
 
     def suggested_for(self, row: "CandidateRow") -> "BankLine | None":
         """Return the other line the app has suggested *row* for, or ``None``.

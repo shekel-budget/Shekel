@@ -46,7 +46,6 @@ from typing import TYPE_CHECKING
 
 from ._bars import CreationBar
 from ._panel import AddAct, AddTab, VerbPanel
-from ._rules import is_inflow
 from ._sentence import NAMED_ROW_LIMIT, Span, choose
 from ._sentence import for_card_payment, for_income_placement
 from ._sentence import for_parked_transfer, for_placement, for_proposal
@@ -274,13 +273,17 @@ class LineCard:
         is not what withholds their OK and claiming it were would be a guard
         taking credit for a state it cannot reach.
 
+        **Nor where the books may already hold the line** (ruling#5151): what
+        one click would add could be money counted twice, and the rows it could
+        be are in the panel, beside the box that answers for them.
+
         Returns:
-            ``True`` exactly when a verb was justified AND that verb has a
-            door.  A card with neither shows *Choose*, which opens the panel,
-            so the two controls are exclusive and a template asks one
-            question.
+            ``True`` exactly when a verb was justified, that verb has a door,
+            and no row the books hold could be this line.  Any other card is
+            finished in its panel, so the two controls are exclusive and a
+            template asks one question.
         """
-        if self.suggested is None:
+        if self.suggested is None or self.already_held is not None:
             return False
         return self.panel.offer_for(self.suggested).is_open
 
@@ -386,9 +389,7 @@ class LineCard:
             :attr:`risk_class` when this card carries a working verb, no
             withheld sentence and no money at risk; ``None`` otherwise.
         """
-        if not self.offers_ok:
-            return None
-        if self.panel.notes or self.already_held is not None:
+        if not self.offers_ok or self.panel.notes:
             return None
         return self.risk_class
 
@@ -678,18 +679,7 @@ def creatable_card(
             # so asking again would print the same words twice.
             notes=() if creatable.warning is None else (creatable.warning,),
             answer_door=None,
-            add=AddTab(
-                act=AddAct.PURCHASE,
-                destinations=creatable.destinations,
-                placement=placement,
-                # Money ARRIVING that a rule files as a purchase is a REFUND
-                # (ruling **R-II**).  Stated here, where the line is in hand,
-                # so no template restates the partition -- and asked through
-                # :func:`~._rules.is_inflow`, which is the ONE statement of the
-                # bank's sign convention this package has.
-                records_a_refund=is_inflow(creatable.line.amount),
-                income_category=None,
-            ),
+            add=AddTab.for_purchase(creatable),
             proposal=None,
         ),
     )

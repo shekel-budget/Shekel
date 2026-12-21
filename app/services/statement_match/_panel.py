@@ -68,10 +68,12 @@ import enum
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from ._rules import is_inflow
 from ._verbs import Verb, VerbOffer
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from ._creations import PurchaseDestination
+    from ._leftovers import CreatableLine
     from ._offers import BankLine, MatchProposal
     from ._placement import Placement
     from ._reads import ReviewSet
@@ -107,6 +109,14 @@ class AddAct(enum.Enum):
     PURCHASE = "purchase"
     INCOME = "income"
     CARD_CREDIT = "card_credit"
+
+
+#: What :attr:`AddTab.separate_words` says for each act that is not a refund.
+_SEPARATE_WORDS: "dict[AddAct, str]" = {
+    AddAct.PURCHASE: "This is a separate purchase",
+    AddAct.INCOME: "This is separate income",
+    AddAct.CARD_CREDIT: "This is a separate credit",
+}
 
 
 @dataclass(frozen=True)
@@ -161,6 +171,44 @@ class AddTab:
     #: envelope's.  Required, because the pane says *no category* for ``None``:
     #: it said so over a rule that named one until task#5115.
     income_category: "str | None"
+
+    @classmethod
+    def for_purchase(cls, item: "CreatableLine") -> "AddTab":
+        """Return what ADD offers for one line it would file as a purchase.
+
+        The one builder of it, for the card and for the list its pane asks for
+        again when another envelope is picked.
+
+        Args:
+            item: The line, its destinations and what a rule comes to for it.
+
+        Returns:
+            The :class:`AddTab`.
+        """
+        return cls(
+            act=AddAct.PURCHASE,
+            destinations=item.destinations,
+            placement=item.placement,
+            # Money ARRIVING that a rule files as a purchase is a REFUND
+            # (ruling **R-II**).  Stated here, where the line is in hand, so no
+            # template restates the partition -- and asked through
+            # :func:`~._rules.is_inflow`, which is the ONE statement of the
+            # bank's sign convention this package has.
+            records_a_refund=is_inflow(item.line.amount),
+            income_category=None,
+        )
+
+    @property
+    def separate_words(self) -> str:
+        """Return what the owner ticks to say none of the rows listed is this line.
+
+        Returns:
+            A sentence's opening that names what ADD would write, because one
+            wording over all four would call a refund a purchase.
+        """
+        if self.records_a_refund:
+            return "This is a separate refund"
+        return _SEPARATE_WORDS[self.act]
 
     @property
     def records_a_purchase(self) -> bool:

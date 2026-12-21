@@ -634,24 +634,26 @@ class StatementPurchaseSchema(BaseSchema):
         validate=validate.Length(min=1, max=200),
     )
     category_id = RowId(required=False, load_default=None)
+    #: The line as the card showed it, and the rows the owner was shown and
+    #: answered are not it, as :class:`StatementMatchSchema` carries ``lines``
+    #: and ``rows``.  **Neither is required, and the door judges what is
+    #: missing**: refused here, one card's unticked box would refuse every other
+    #: act in the pass.  An absent one loads as absent, and the creation's own
+    #: default says what that means.
+    reviewed_line = ReviewedLineField(required=False)
+    separate_from = fields.List(ReviewedRowField(), required=False)
 
 
 class StatementIncomeSchema(BaseSchema):
     """Validate ONE bank line becoming an income row (ruling **bank_import:R-GW**).
 
-    **One line id and nothing else, and the emptiness is the design.**  Its
-    sibling :class:`StatementPurchaseSchema` needs a destination because a
+    **One line id and what the owner was shown, and no destination.**  Its
+    sibling :class:`StatementPurchaseSchema` needs one because a
     purchase is filed against a container the owner chooses between; an income
     row is filed against nothing, so there is no arm to name and no name or
     category to state.  The figure and the day come from the recorded LINE
     inside the same transaction (:mod:`app.services.statement_match._income`),
     so a stale page cannot commit a number the bank did not state.
-
-    **A one-field schema still earns its place** rather than the list holding
-    bare ids: it is what refuses a forged ``line_id`` -- a negative, a
-    thousand-digit string, a word -- through the same :class:`RowId` every
-    other id on this pass is graded by, and it is the shape a second fact
-    about a deposit would be added to.
 
     **Which lines may be recorded this way is the DOOR's question, not this
     schema's**: that the line is on this account, that nothing already claims
@@ -665,6 +667,9 @@ class StatementIncomeSchema(BaseSchema):
         required=True,
         error_messages={"required": "Which statement line are you recording?"},
     )
+    #: What the owner was shown, on :class:`StatementPurchaseSchema`'s terms.
+    reviewed_line = ReviewedLineField(required=False)
+    separate_from = fields.List(ReviewedRowField(), required=False)
 
 
 class StatementSkipSchema(BaseSchema):
@@ -673,13 +678,13 @@ class StatementSkipSchema(BaseSchema):
     Ruling **bank_import:R-JG**, plan step ``bank_import:X-gj-4b``.
 
     **One line id and nothing else, and the emptiness goes further than its
-    sibling's.**  :class:`StatementIncomeSchema` has one field because an
+    sibling's.**  :class:`StatementIncomeSchema` names no destination because an
     income row is filed against no container; a SKIP is filed against nothing
     at all -- no container, no row, no figure and no reason, because the
     decision IS *explained by nothing*.  There is no second fact about a skip
     for this schema to grow.
 
-    **A one-field schema still earns its place**, for its sibling's reason: it
+    **A one-field schema still earns its place**: it
     is what refuses a forged ``line_id`` -- a negative, a thousand-digit
     string, a word -- through the same :class:`RowId` every other id on this
     pass is graded by, before any of it reaches a door.

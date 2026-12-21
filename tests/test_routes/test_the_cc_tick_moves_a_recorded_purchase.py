@@ -36,6 +36,7 @@ from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.services import cash_ledger, entry_service, transaction_service
 from app.services.cash_ledger import account_opening_fact
+from app.services.row_valuation import settled_figure
 from app.services.settle_day import SettleDay, record_settle_day
 from app.services.statement_match import accept_match, matched_subjects
 from tests._cards import add_card
@@ -350,12 +351,21 @@ class TestTheTickMovesThePurchase:
             )
             assert _stored(kroger.id) == (txn.account_id, False, None)
 
-    def test_a_settled_envelope_draws_no_tick_and_refuses_a_crafted_one(
+    def test_a_paid_envelope_recording_its_purchases_draws_the_tick_and_moves_one(
         self, app, auth_client, seed_user,
     ):
-        """Its purchases are closed: no tick drawn, and a crafted one refused, nothing moved."""
+        """Groceries paid from its $12.34 Kroger: the tick is drawn, and moves Kroger to the Visa.
+
+        Ruling plan#5018, under ruling plan#4901: a paid envelope that records
+        its purchases takes an add, a correction and a delete in place, and
+        the tick is a correction of which account a purchase's money went
+        through.  This case refused the tick on any paid envelope until the
+        merge of plan#4901 (task plan#5011).  Groceries still records what its
+        purchases add up to, 12.34, and stays Paid; what moves is the account
+        the 12.34 is in flight on, checking's to the Visa's.
+        """
         with app.app_context():
-            add_card(seed_user, "Visa")
+            visa = add_card(seed_user, "Visa")
             txn = _groceries(seed_user)
             kroger = _purchase(seed_user, txn, "12.34", "Kroger")
             transaction_service.apply_requested_status(
@@ -363,19 +373,25 @@ class TestTheTickMovesThePurchase:
                 ref_cache.status_id(StatusEnum.DONE),
             )
             db.session.commit()
+            scenario_id = seed_user["scenario"].id
             fields, url = _edit_form(_list(auth_client, txn.id, editing=kroger.id))
-            assert all(name != "is_credit" for name, _value in fields)
+            assert ("is_credit", "false") in fields
+            assert ("is_credit", "true") not in fields
 
-            response = auth_client.patch(url, data=MultiDict(
-                [*fields, ("is_credit", "true"), ("tick_drawn", "true")],
-            ))
+            response = auth_client.patch(url, data=MultiDict(_ticked(fields)))
 
-            assert response.status_code == 400
-            assert "Groceries has settled; its purchases are closed" in (
-                response.get_data(as_text=True)
-            )
-            account_id, _flag, _day_stored = _stored(kroger.id)
-            assert account_id == txn.account_id
+            assert response.status_code == 200, response.get_data(as_text=True)
+            assert _stored(kroger.id) == (visa.id, False, None)
+            paid = db.session.get(Transaction, txn.id)
+            assert paid.status_id == ref_cache.status_id(StatusEnum.DONE)
+            assert settled_figure(paid) == Decimal("12.34")
+            assert [
+                (m.entry_id, m.delta)
+                for m in cash_ledger.in_flight_movements(visa.id, scenario_id)
+            ] == [(kroger.id, Decimal("-12.34"))]
+            assert cash_ledger.in_flight_movements(
+                seed_user["account"].id, scenario_id,
+            ) == []
 
     def test_an_old_flagged_line_un_ticked_loses_its_flag_and_its_payback(
         self, app, auth_client, seed_user,

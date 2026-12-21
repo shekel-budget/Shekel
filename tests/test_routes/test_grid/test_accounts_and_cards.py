@@ -25,6 +25,8 @@ from tests._test_helpers import (
     one_off_row_of,
 )
 
+from ._helpers import _row_figures
+
 
 class TestTheGridReadsCheckingAndItsCards:
     """Plan step credit_card:CC-4-1's rows, and task#2932's totals.
@@ -88,16 +90,8 @@ class TestTheGridReadsCheckingAndItsCards:
 
     @staticmethod
     def _figures(html, label):
-        """Return every money figure in the ``<tr>`` labelled *label*, in order.
-
-        Read per ROW rather than by substring over a section, so ``$710``
-        cannot be satisfied by ``-$710`` in another row and a fixture anchor
-        (``-$500.00``) cannot satisfy a ``$500`` the test means for a
-        different line.
-        """
-        start = html.index(label)
-        row = html[start:html.index("</tr>", start)]
-        return re.findall(r"-?\$[\d,]+(?:\.\d\d)?", row)
+        """Return every money figure in the ``<tr>`` labelled *label* (:func:`._helpers._row_figures`)."""
+        return _row_figures(html, label)
 
     def test_the_page_shows_the_cards_row_and_the_balance_accounts_own_subtotals(
         self, app, auth_client, seed_user, seed_periods_today,

@@ -27,6 +27,8 @@ from app.services.statement_match import (
     RowKind,
     as_reviewed,
     as_reviewed_line,
+    row_tokens,
+    rows_token,
 )
 
 
@@ -93,6 +95,28 @@ class TestTheTokenIsOneFormatReadBothWays:
 
         assert "E" not in row.token
         assert ReviewedRow.from_token(row.token).cash_amount == Decimal("1000")
+
+    def test_SEVERAL_rows_in_one_value_come_apart_into_the_same_rows(self):
+        """ADD's one box answers for every row its pane lists (ruling#5151).
+
+        Over figures a grouped spelling would put a comma in, because a comma
+        is what stands between two rows.
+        """
+        rows = [
+            _row(kind=kind, row_id=row_id, cash_amount=Decimal(figure))
+            for row_id, (kind, figure) in enumerate([
+                (RowKind.TRANSACTION, "-1234567.89"),
+                (RowKind.PURCHASE, "2473.38"),
+                (RowKind.PURCHASE, "-0.01"),
+            ], start=1)
+        ]
+
+        read = [
+            ReviewedRow.from_token(token)
+            for token in row_tokens(rows_token(rows))
+        ]
+
+        assert read == [as_reviewed(row) for row in rows]
 
     def test_a_token_carrying_a_FIFTH_field_is_refused_BY_NAME(self):
         """The designed refusal, not an incidental unpack.

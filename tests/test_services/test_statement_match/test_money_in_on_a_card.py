@@ -29,12 +29,10 @@ from app.services.entry_service import compute_remaining
 from app.services.statement_match import (
     CreationBar,
     IncomeCreation,
-    MintedEnvelopes,
     PurchaseCreation,
     RuleAnswer,
     file_new_swipes,
     merchant_directory,
-    record_income_from_line,
     review_set,
     skip_line,
     state_rules,
@@ -50,6 +48,8 @@ from app.services.statement_match._verbs import (
 )
 from tests._test_helpers import create_account_of_type, create_transfer
 from tests.test_services.test_statement_match._builders import (
+    add_purchase,
+    add_income,
     a_bank_line,
     a_rule,
     a_scope,
@@ -142,18 +142,16 @@ def _income_rows():
 
 def _record_as_income(seed_user, card, line):
     """Send *line* to the income door."""
-    return record_income_from_line(
-        IncomeCreation(line_id=line.id), a_scope(seed_user, card),
-        an_answers(seed_user, card),
+    return add_income(
+        seed_user, IncomeCreation(line_id=line.id), account=card,
     )
 
 
 def _record_as_purchase(seed_user, card, line, **destination):
     """Send *line* to the purchase door."""
-    return statement_match.create_purchase_from_line(
-        PurchaseCreation(line_id=line.id, **destination),
-        a_scope(seed_user, card), MintedEnvelopes.none_yet(),
-        an_answers(seed_user, card), applied_by_rule=False,
+    return add_purchase(
+        seed_user, PurchaseCreation(line_id=line.id, **destination),
+        account=card,
     )
 
 

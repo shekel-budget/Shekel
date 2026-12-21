@@ -18,6 +18,7 @@ from app.services.statement_match import PurchaseCreation, Consent, ReviewedBatc
 from app.services.statement_match import _create
 
 from tests.test_services.test_statement_match._builders import (
+    answered,
     a_bank_line,
     a_purchase,
     a_rule,
@@ -243,8 +244,10 @@ class TestOnePressRecordsONEContainer:
         first_line = _a_swipe(seed_user, sequence=0)
         second_line = _a_swipe(seed_user, sequence=1, amount="-18.64")
 
+        scope = a_scope(seed_user)
         outcome = statement_match.apply_reviewed(
-            ReviewedBatch(skips=(), consent=Consent.TICKED, matches=(), incomes=(), creations=(
+            ReviewedBatch(skips=(), consent=Consent.TICKED, matches=(), incomes=(), creations=answered(
+                scope,
                 PurchaseCreation(
                     line_id=first_line.id, new_envelope=answer,
                 ),
@@ -252,7 +255,7 @@ class TestOnePressRecordsONEContainer:
                     line_id=second_line.id, new_envelope=answer,
                 ),
             )),
-            a_scope(seed_user),
+            scope,
         )
         db.session.flush()
 

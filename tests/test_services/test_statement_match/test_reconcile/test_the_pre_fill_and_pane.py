@@ -2,7 +2,13 @@
 
 from decimal import Decimal
 
-from app.services.statement_match import OpenedAsk, RowKind, Tab, reconcile_page
+from app.services.statement_match import (
+    FormEcho,
+    OpenedAsk,
+    RowKind,
+    Tab,
+    reconcile_page,
+)
 from app.services.statement_match._preview import NOTHING_TICKED
 from app.services.statement_match._submission import ReviewedDifference
 
@@ -139,7 +145,7 @@ class TestTheOpenedPaneIsPricedFromTheAsk:
     def _opened(self, seed_user, ask):
         """Return the Transfers tab's opened pane for *ask*."""
         page = reconcile_page(
-            a_scope(seed_user), None, Tab.TRANSFERS, opened=ask,
+            a_scope(seed_user), None, Tab.TRANSFERS, echo=FormEcho(opened=ask),
         )
         assert page.opened is not None, "the card did not open at all"
         return page.opened

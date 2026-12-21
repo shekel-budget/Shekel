@@ -173,8 +173,9 @@ def names_the_merchant(line: BankLine, row: CandidateRow) -> bool:
 
     **PUBLIC since plan step ``bank_import:X-f6b-2`` (ruling
     **bank_import:R-BI19**), and the second reader is the OPPOSITE kind of
-    question.**  :func:`~._already_held.spending_already_held` asks it of
-    every unexplained row at ANY figure -- *does the book already hold a row
+    question.**  :func:`~._already_held.already_held` asks it at ANY figure
+    of the rows near the line that no accepted match claims, one suggested for
+    another line included -- *does the book already hold a row
     named for this merchant near this day* -- because a hand-logged purchase
     or a bill at another amount is exactly the row this tier's figure bound
     throws away unreported (``TOO_FAR`` is not in :data:`_FIGURE_ADMITTED`),

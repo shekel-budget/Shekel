@@ -43,11 +43,15 @@ deleted since plan step ``credit_card:CC-5-4a-5``, leaf 5c-2c-1, as
 unreachable: a row holding a purchase is worth ``$0.00`` to the offer,
 ruling **R-BAL81**; finding **CC-386**, ruling **R-CC144**.)*
 
-**So a price is never taken off this scope.**  What the scope holds is WHICH
-rows may be offered, which no act changes;
-:func:`~._valuation.repriced` re-reads and re-values every row an act names,
-and :func:`~._resolve.resolve_rows` then refuses one that has moved since the
+**So no act WRITES a price taken off this scope.**  What no act can change is
+WHICH rows it offers, and that is what an act takes from it.  A match re-reads
+and re-values every row it names (:func:`~._valuation.repriced`), and
+:func:`~._resolve.resolve_rows` then refuses one that has moved since the
 screen described it (finding **N-336**, plan step ``bank_import:X-f6d-3``).
+An ADD writes the bank line's own figure, and reads the prices here only to ask
+about them: it compares each row it asks about with what the page showed, and
+says in a refusal what they come to
+(:meth:`~._adding.AddPass.reject_unreviewed`).
 The 3.593 s this step exists to save belongs to the 827-row SCAN, which is
 still derived once; an act names one to four rows.  This paragraph asserted the
 refuted reason until an adversarial review found it 2026-08-23.

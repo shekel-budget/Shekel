@@ -30,9 +30,10 @@ writers, and X-ew's third leaf (plan#2915) dropped its tables.
   :meth:`~app.services.ledger_lines.LedgerLine.filed_period_id`): a
   movement's its parent's paycheck, a loan payment split's its payment's, an
   opening's or true-up's by its day on the owner's calendar as the window
-  asks (ruling plan#2519).  Only that window asks a calendar (finding
-  plan#2875), so the balance sheet reads an owner whose calendar could file
-  nothing.
+  asks (ruling plan#2519).  Only that window asks a calendar to file a line
+  (finding plan#2875), so the balance sheet reads an owner whose calendar
+  could file nothing, unless they hold a card: its books are its fold's,
+  which places its plan on the calendar (task plan#4583).
 * **A calendar window and an as-of date take the lines by their day** (C-3):
   a movement's ``settled_on``, which IS the owner's civil day (the decided L9
   rule -- an 8:05pm-Eastern Dec-31 settle attributes to Dec 31, not the Jan 1

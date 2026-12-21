@@ -105,9 +105,10 @@ class CardDays:
             **No later one is held**: a row is never due before its occurrence, so the
             books hold no later row whatever day it came on, and the walk asks nothing
             else of the day.
-        added: The save this pass is, for the occurrences no row answers; ``None`` on
-            every other pass and on every screen, where such an occurrence keeps its
-            repeat's own day and so is never named by the day a row would have had.
+        added: The save this pass is, or the save a form's preview shows, for the
+            occurrences no row answers; ``None`` on every other pass and screen, where
+            such an occurrence keeps its repeat's own day and so is never named by the
+            day a row would have had.
     """
 
     answered: tuple[tuple[date, date], ...]

@@ -119,12 +119,14 @@ class StrandedRow:
             **R-PC93**), naming the definition so the sentence cannot be read
             as unarchiving the opening or the row.  Both are true for every
             row these refusals name (developer, 2026-09-23, round 9's M1):
-            R-PC88's "or move it later" could never work, since every such
-            row was made by a recurring schedule -- its due day is the
-            schedule's, which the form refuses to change, and a move to a
-            later paycheck keeps it, so the refusal came back unchanged -- and
+            R-PC88's "or move it later" could not work for a row off a card,
+            which a recurring schedule made -- its due day is the schedule's,
+            which the form refuses to change, and a move to a later paycheck
+            keeps it, so the refusal came back unchanged -- and
             R-PC93's "or delete "Rent" for good" is refused for any definition
-            with payment history (round 8's M-1).
+            with payment history (round 8's M-1).  On a card a move to a later
+            paycheck does date a row by it (ruling **plan#2991**), so there it
+            is a third way out the clause leaves unsaid.
         """
         if self.is_hidden:
             return f'Unarchive "{self.name}", mark that item paid or cancel it'

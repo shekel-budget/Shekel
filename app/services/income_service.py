@@ -652,13 +652,13 @@ def derived_paycheck_pricing(user_id: int) -> PaycheckPricing:
     """Return a pricer for a producer that holds NO read pass.
 
     **The interim that goes when every producer holds its pass, stated as
-    such.**  Five call sites build an amount basis from an owner and a scenario
+    such.**  Four call sites build an amount basis from an owner and a scenario
     with no :class:`~app.services.balance_at.BalanceContext` in reach -- the
-    row settle door, the transaction template chooser, the companion, the
-    credit workflow and the profile archive
-    (greppable as ``cash_ledger.derived_amount_basis``; ledger row
-    **BAL-491**, owned by balance:X-i6) -- and until each takes its pass,
-    this is the pricer their basis is built over: :func:`paycheck_pricing` with
+    row settle door, the status seam's refusal of a spent carry's revert, the
+    companion and the profile archive (greppable as
+    ``cash_ledger.derived_amount_basis``; ledger row **BAL-491**, owned by
+    balance:X-i6) -- and until each takes its pass, this is the pricer their
+    basis is built over: :func:`paycheck_pricing` with
     :func:`~app.services.pay_calendar.calendar_for` bound to the owner.  It
     derives the calendar on the first paycheck it prices and never before,
     which is exactly the laziness

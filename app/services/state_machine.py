@@ -421,7 +421,7 @@ def finalised_edit_rejection(current_status, new_status, context="transaction"):
     except Projected) must not have its money / period / category /
     due-date fields silently rewritten through the manual edit routes --
     the same lock the recurrence engine
-    (:mod:`app.services._recurrence_common`), carry-forward
+    (:mod:`app.services._recurrence_maintain`), carry-forward
     (:mod:`app.services.carry_forward_service`), and
     ``transaction_service.settle_from_entries`` already enforce against
     *programmatic* mutation.  Without it, an owner (or a replayed stale

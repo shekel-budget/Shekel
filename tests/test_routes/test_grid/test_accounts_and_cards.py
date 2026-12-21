@@ -150,7 +150,7 @@ class TestTheGridReadsCheckingAndItsCards:
         # The page's footer and the partial's are the same rendered rows.
         assert self._tfoot(page).strip() == balance_row.strip()
 
-    def test_the_mobile_summary_partial_reads_the_set_too(
+    def test_the_mobile_summary_partial_reads_the_net_of_checking(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
         """``/grid/this-period-summary`` reads checking's own net for its one period."""
@@ -171,10 +171,10 @@ class TestTheGridReadsCheckingAndItsCards:
         assert bar("Net Cash Flow") == ["-$665"]
         assert self._ROW not in html
 
-    def test_an_override_naming_the_card_moves_the_balance_line_only(
+    def test_an_override_naming_the_card_moves_the_balance_line_and_the_totals(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """``?account_id=<card>``: the card's balance and header; the same paycheck's rows.
+        """``?account_id=<card>``: the card's balance, header and totals; the same rows.
 
         From the card's side the totals are the card's own: the payment in,
         Total Income ``$165``, and the phone bill out, Total Expenses ``$45``;

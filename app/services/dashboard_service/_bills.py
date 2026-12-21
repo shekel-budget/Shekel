@@ -77,9 +77,9 @@ def _query_unpaid_expense_rows(
 
     **The due-soon list draws every item; the still-due totals count only
     the balance account's** (ruling plan#3524, plan task plan#3528):
-    :meth:`~app.services.cash_flow_set.CashFlowSet.other_member` names the
-    member a bill on the card is on, which the list marks it with, and the
-    card's payment out of checking is what the totals count for it.
+    :meth:`~app.services.cash_flow_set.CashFlowSet.other_member` answers the
+    member a bill on the card is on, and the card's payment out of checking is
+    what the totals count for it.
 
     **The dashboard's scope, stated once** (plan step **plan#2130**): the
     set, the scenario, these paychecks, still projected, expenses only --

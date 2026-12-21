@@ -345,11 +345,13 @@ def _budget_legs(
     the sum by paycheck of what each item moves on this account
     (:func:`~._item_cash.item_cash`), settled money at the confirmed cash leg
     the walk already valued it at and still-projected money at the figure the
-    plan carries for each (:attr:`~._cash_plan._CashPlan.deltas`, the amount
-    model's one answer for the whole plan, ruling plan#4568).
-    :func:`~._cash_plan._planned_day_nets` adds up the very same figures on the
-    other clock, which is why the two groupings reconcile to the cent.  The analytics calendar sums
-    the same figures by the day each item is drawn on (ruling plan#4938).
+    plan carries for each (:attr:`~._cash_plan._CashPlan.assembled_deltas`, the
+    amount model's one answer for the whole plan, ruling plan#4568).  The fold's
+    day nets add up the very same figures on the other clock
+    (:func:`~._cash_plan._planned_day_nets`, and a card's own-dated items and
+    worked-out payments beside it), which is why the two groupings reconcile to
+    the cent.  The analytics calendar sums the same figures by the day each item
+    is drawn on (ruling plan#4938).
 
     **Every leg the account holds is its own** (plan task plan#2932).  From
     plan step CC-4-1 this took the far legs of a cash-flow set's intra-set
@@ -399,38 +401,6 @@ def _budget_legs(
         period_id: (income[period_id], expense[period_id])
         for period_id in income
     }
-
-
-def _file_on_its_type(
-    legs: "tuple[dict[int, Decimal], dict[int, Decimal]]",
-    period_id: int,
-    is_income: bool,
-    delta: Decimal,
-) -> None:
-    """Add one signed *delta* to its period's income or expense leg, by TYPE.
-
-    The ONE statement of :func:`_budget_legs`' split, for a settled fact and
-    a planned item alike (ruling plan#4568 made the planned half a figure
-    per item, signed as the walk signs a movement, so the two halves file
-    the same way).  The split asks the TYPE, never the sign: an expense's
-    delta is NEGATIVE (money leaves), so negating it puts the row on screen
-    the right way up, and a delta that inverted -- a correction below the
-    card entries, or an envelope its refunds carried below zero (ruling
-    **bank_import:R-II**) -- comes out as a NEGATIVE expense rather than as
-    income.
-
-    Args:
-        legs: The ``(income, expense)`` accumulators, each ``{period_id:
-            Decimal}``, mutated in place.
-        period_id: The budget column the item is attributed to.
-        is_income: The item's type.
-        delta: Its signed figure: positive in, negative out.
-    """
-    income, expense = legs
-    if is_income:
-        income[period_id] += delta
-    else:
-        expense[period_id] -= delta
 
 
 def _cash_sums(

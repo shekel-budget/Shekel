@@ -197,7 +197,7 @@ def render_full_edit(txn, *, page_refusal):
     # **One read pass for the render** (plan task plan#3095): Undo CC's
     # credit line reads the card's balance on a pass, and a pass derives the
     # owner's calendar for itself (``BalanceContext.calendar``) and prices the
-    # row (``fragment_amounts``), so this render takes its one calendar and
+    # row (``amounts_against``), so this render takes its one calendar and
     # the row's amounts from that pass rather than deriving each a second
     # time beside it.  Still after the row: the pass derives nothing until
     # asked.

@@ -312,13 +312,12 @@ was the hardcoded `26` this table used to name.
 | Category | Tests Needed                                                                       | Status |
 | -------- | ---------------------------------------------------------------------------------- | ------ |
 | IDEM     | `mark_as_credit()` called twice → returns same payback (existing test covers this) | ✅     |
-| BE       | Payback uses `actual_amount` when set, `estimated_amount` when not                 | ✅     |
 | BE       | Auto-creates "Credit Card: Payback" category if missing                            | ✅     |
 | SM       | `unmark_credit()` reverts status to projected                                      | ✅     |
-| BE       | No next period → raises ValidationError                                            | ✅     |
 
-**New tests added: 3** (`test_payback_uses_actual_amount_when_set`,
-`test_auto_creates_cc_category_if_missing`, `test_no_next_period_raises_validation_error`)
+**New tests added: 3**, of which `test_auto_creates_cc_category_if_missing` is left. The other two
+graded a payback Credit no longer writes (plan task plan#2929) or a state no writer can make (plan
+step X-au-c3), and went with them.
 
 ---
 

@@ -82,8 +82,9 @@ class LedgerLine:
 
         Args:
             calendar: The line's owner's whole pay calendar.  The line names
-                no owner, so a caller handed another owner's would file it in
-                that owner's paychecks, and refuses one
+                no owner, so another owner's would file it in that owner's
+                paychecks; the one caller takes the lines and the calendar off
+                one read pass, which holds one owner
                 (:func:`app.services.ledger_report_service.compute_income_statement`).
 
         Returns:

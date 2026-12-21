@@ -58,8 +58,8 @@ def _payment_paying_jan_16s_phone(seed_user, card):
     """The card's whole balance each payday, with Jan 30's row the next, $100.00.
 
     The Jan 2 and Jan 16 rows work out $0.00 (the Jan 2 phone is inside the
-    card's opening) and stay unmarked, as a $0.00 worked-out row cannot be
-    marked Paid.  Read Jan 20 they are dated before the day, so neither is next
+    card's opening) and stay unmarked, as nobody pressed Paid on them.  Read
+    Jan 20 they are dated before the day, so neither is next
     (plan task plan#3700) and the definition's figure is Jan 30's row: the Jan 16
     phone's $100 the card owes on Jan 29.  Until then the Jan 2 row answered,
     $0.00, and this fixture cancelled both rows to reach Jan 30's.

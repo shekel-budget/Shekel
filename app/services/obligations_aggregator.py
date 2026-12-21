@@ -883,8 +883,9 @@ def committed_monthly(
             :func:`monthly_or_none`, and note that each figure this total
             stands for (the emergency-fund floor its caller publishes, the
             per-goal contribution floors its grouped form publishes and the
-            Recurring surface's subtotals, which equal it by construction) is
-            one a missing row would silently understate.
+            Recurring surface's subtotals, which sum the same filter over every
+            row but a payment into a card) is one a missing row would silently
+            understate.
         AmountUnresolvable: A template's rule has no price for the pass's
             day (:func:`todays_price`) -- refused whole for the same reason.
         RecurrenceGenerationError: See :func:`template_monthly_or_none`.

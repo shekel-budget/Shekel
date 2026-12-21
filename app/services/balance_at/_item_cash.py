@@ -127,7 +127,8 @@ def item_cash(
     Args:
         folded: The account's assembled fold.
         period_ids: The paychecks whose items to value.  An item outside them
-            is not priced.
+            is not returned; it is priced all the same, the plan's figures
+            being one answer for the whole plan.
 
     Returns:
         One :class:`ItemCash` per item with something on the account, keyed by

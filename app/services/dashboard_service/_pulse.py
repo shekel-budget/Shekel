@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING
 from app.models.user import UserSettings
 from app.services import balance_at, cash_ledger
 from app.services.entry_service import compute_remaining
-from app.services.grid_view_service import draws_blank
+from app.services.grid_view_service import draws_blank, other_accounts
 from app.services.transaction_service import retained_amounts_by_key
 from app.services.transfer_legs import PlanItem, cell_key
 from app.utils.money import round_money
@@ -851,7 +851,7 @@ def _due_soon(
 
     Reuses the shared row query and the shared :func:`txn_to_bill_dict`
     bill builder (the same dicts the live bills card renders), then adds
-    two fields each row needs for the street band and its mobile
+    three fields each row needs for the street band and its mobile
     fallback:
 
       * ``day_offset`` -- ``(due_date - current_period.start_date).days``
@@ -860,11 +860,13 @@ def _due_soon(
         an undated row.
       * ``undated`` -- ``True`` when the row has no ``due_date`` (it lands
         on the "anytime this period" shelf, not a day position).
-      * ``on_account`` -- the NAME of the member the item is on when that is
-        not the balance account (a bill on the card), which the template
-        draws as the item's account chip; ``None`` for the balance account's
-        own.  Such an item is listed but not in the still-due totals (ruling
-        plan#3524, :meth:`~app.services.cash_flow_set.CashFlowSet.other_member`).
+      * ``other_accounts`` -- the NAMES of the accounts the item's money is on
+        other than the balance account, each drawn as an account chip: the one
+        rule the grid's and the calendar's chips follow
+        (:func:`~app.services.grid_view_service.other_accounts`).  A bill ON
+        another member is listed but not in the still-due totals (ruling
+        plan#3524, :meth:`~app.services.cash_flow_set.CashFlowSet.other_member`);
+        an envelope on this one with purchases on the card is in both.
 
     Only the current period's unpaid rows are returned (the audit's
     Tier-2 scope: overdue + rest of current period; prior-period unpaid
@@ -915,8 +917,10 @@ def _due_soon(
         bill = txn_to_bill_dict(
             txn, section.balance_ctx.as_of, contributions[key], budgets[key],
         )
-        other = section.cash_flow.other_member(txn)
-        bill["on_account"] = None if other is None else other.name
+        bill["other_accounts"] = tuple(
+            account.name
+            for account in other_accounts(txn, section.cash_flow.balance)
+        )
         if txn.due_date is not None:
             bill["day_offset"] = (txn.due_date - current_period.start_date).days
             bill["undated"] = False

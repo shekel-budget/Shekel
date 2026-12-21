@@ -107,9 +107,10 @@ def statements_to_fall_due(
     plan#4116, plan#4117, plan#4118 and plan#4159): every statement falling due
     from the pass's day to the saved horizon, nearest first, with its balance,
     what is still to pay of it by its due date three ways, each the figure the
-    card would work out for a payment dated that day, and each true-up since
-    its balance was taken that lowered the card with no payment recorded
-    (:meth:`~._card_payment.CardPayments.statements_to_fall_due`).  Each
+    card would work out for a payment dated that day, and what the true-ups
+    since its balance was taken lowered the card by, added up
+    (:class:`~._statements_due.TrueUpDrop`;
+    :meth:`~._card_payment.CardPayments.statements_to_fall_due`).  Each
     names the first payment after its due date, saved or estimated (rulings
     plan#4546 and plan#4556), the estimate read off the card's own fold
     (:meth:`~._card_estimate.CardEstimate.payments_after`, ruling plan#4547).

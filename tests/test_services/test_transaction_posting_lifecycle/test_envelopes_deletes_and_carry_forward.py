@@ -179,8 +179,9 @@ class TestEnvelopePostingLifecycle:
         $1,000.00 opening; the card's -40 and Groceries' +40 count from the day
         it was bought, before the bank posts it (ruling plan#5044, task
         plan#4583: an in-flight card purchase was in no line until then).  The
-        card's day is read rather than its net: the fixture's card states $0.00
-        owed after that day, which books the +40 back.
+        fixture's card states $0.00 owed after that day, and a purchase nobody
+        has seen post is owed on top of it (ruling plan#5060), so the card's net
+        is -$40.00.
         """
         with app.app_context():
             visa = add_card(seed_user, "Visa")
@@ -208,6 +209,9 @@ class TestEnvelopePostingLifecycle:
                 for line in scenario_lines(db.session, seed_user["scenario"].id)
                 if line.key == linked_key(visa) and line.entry_date == moved.purchased_on
             ] == [Decimal("-40.00")]
+            assert account_net(
+                db.session, visa.id, seed_user["scenario"].id,
+            ) == Decimal("-40.00")
             assert account_net(
                 db.session, checking.id, seed_user["scenario"].id,
             ) == Decimal("1000.00")

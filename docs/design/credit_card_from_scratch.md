@@ -465,17 +465,18 @@ on the due date":
    payment.)
 
 The rows are priced by a **CARD rule** in `cash_ledger/_amount_rule.py` / `_amount_source.py`: a
-refinement of rule 3 read through the LINK (`template.card_payment_settings`, as `_is_loan_payment`
-reads `settings` at `_amount_rule.py:307-336`; `AmountRule.LOAN_PAYMENT` is the resolver's own
-refinement and no `AmountSourceEnum` member, `enums.py:583`) -- never a new enum member, which
-`X-au-l` deletes. The row stores no figure (R-FI). The pricing needs a balance-at-T from inside
-`cash_ledger`, which imports nothing of `balance_at` (grep: 0 hits, while `balance_at` imports
-`cash_ledger` ten times); the loan precedent prices from terms and needs no fold, so this is NEW
-ground: the read pass injects the deriver (the `_memoize_once` shape, `_positions.py:486-488`), and
-CC-6's design loop states it. The balance it reads is the fold at the END OF THE DAY BEFORE the
-row's day (the amendment below), which `sample_cumulative`'s on-or-before read answers and which
-excludes the row's own leg -- the fold's PLANNED tier carries every live projected transfer leg the
-account is on (`_facts.py:471-474`), so a row priced AT its own day would count itself.
+refinement of rule 3 read through the LINK (`template.card_payment_settings`, as
+`is_loan_payment_definition` reads the loan's settings row in `_amount_rule.py`;
+`AmountRule.LOAN_PAYMENT` is the resolver's own refinement and no `AmountSourceEnum` member,
+`enums.py:583`) -- never a new enum member, which `X-au-l` deletes. The row stores no figure (R-FI).
+The pricing needs a balance-at-T from inside `cash_ledger`, which imports nothing of `balance_at`
+(grep: 0 hits, while `balance_at` imports `cash_ledger` ten times); the loan precedent prices from
+terms and needs no fold, so this is NEW ground: the read pass injects the deriver (the
+`_memoize_once` shape, `_positions.py:486-488`), and CC-6's design loop states it. The balance it
+reads is the fold at the END OF THE DAY BEFORE the row's day (the amendment below), which
+`sample_cumulative`'s on-or-before read answers and which excludes the row's own leg -- the fold's
+PLANNED tier carries every live projected transfer leg the account is on (`_facts.py:471-474`), so a
+row priced AT its own day would count itself.
 
 **RULED 2026-09-18 (developer): (i), `credit_card:R-CC18`, which AMENDS R-CC3.** The option text as
 picked:

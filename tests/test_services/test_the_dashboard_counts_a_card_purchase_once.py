@@ -34,8 +34,8 @@ def _pulse(seed_user, monkeypatch, day):
 
 
 def _bills(pulse):
-    """The due-soon list as ``(name, amount, on_account)`` triples."""
-    return [(b["name"], b["amount"], b["on_account"]) for b in pulse["due_soon"]]
+    """The due-soon list as ``(name, amount, other_accounts)`` triples."""
+    return [(b["name"], b["amount"], b["other_accounts"]) for b in pulse["due_soon"]]
 
 
 def test_bought_in_one_paycheck_and_paid_off_in_the_next(
@@ -65,8 +65,8 @@ def test_bought_in_one_paycheck_and_paid_off_in_the_next(
     assert pulse["still_due"]["current_period"] == Decimal("300.00")
     assert pulse["still_due"]["next_period"] == Decimal("800.00")
     assert _bills(pulse) == [
-        ("Groceries", Decimal("800.00"), "Visa"),
-        ("Rent", Decimal("300.00"), None),
+        ("Groceries", Decimal("800.00"), ("Visa",)),
+        ("Rent", Decimal("300.00"), ()),
     ]
     # Checking's balance at the end of the Jan 2 paycheck: $1,000 less the
     # $300 rent, which is what "still due" now agrees with.
@@ -83,6 +83,6 @@ def test_bought_and_paid_off_in_one_paycheck(seed_user, seed_periods, monkeypatc
 
     assert pulse["still_due"]["current_period"] == Decimal("800.00")
     assert _bills(pulse) == [
-        ("Groceries", Decimal("800.00"), "Visa"),
-        ("Transfer to Visa", Decimal("800.00"), None),
+        ("Groceries", Decimal("800.00"), ("Visa",)),
+        ("Transfer to Visa", Decimal("800.00"), ()),
     ]

@@ -720,7 +720,6 @@ def settle_onto_card(
         ValidationError: From :func:`settle_transaction`'s own refusals but
             the tender gate's: a deleted row, an illegal transition, the
             seam's settle-day refusals.
-        PostingError: From the ledger reconcile, on a broken invariant.
     """
     reject_unsettleable(txn)
     _settle(
@@ -736,13 +735,13 @@ def _settle(
     txn: Transaction, *, submitted: StatedFigure | None,
     settle_day: SettleDay | None, tender: int | None, press: Press | None,
 ) -> bool:
-    """Settle *txn* on a tender its entry has read and gated: the verb's three acts.
+    """Settle *txn* on a tender its entry has read and gated: the verb's two acts.
 
     The body of :func:`settle_transaction` and :func:`settle_onto_card`
     below each one's tender gate (plan task plan#3232): the identity no-op,
-    the amount and the status in one seam pass, and the ledger.  Its
-    arguments are :func:`settle_transaction`'s, the tender already admitted
-    by the entry that read it, or ``None`` for the seam's default.
+    then the amount and the status in one seam pass.  Its arguments are
+    :func:`settle_transaction`'s, the tender already admitted by the entry
+    that read it, or ``None`` for the seam's default.
 
     Returns:
         Whether the settle booked a human's figure (:func:`settle_transaction`).

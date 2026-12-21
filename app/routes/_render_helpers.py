@@ -114,9 +114,7 @@ class RenderAmounts:
     retained: "dict[int | tuple[int, int], Decimal | None]"
 
 
-def fragment_amounts(
-    item: PlanItem, *, ctx: BalanceContext | None = None,
-) -> RenderAmounts:
+def fragment_amounts(item: PlanItem) -> RenderAmounts:
     """Return all three amount maps for ONE fragment's item, a row or a transfer side.
 
     The single-row door onto the amount model (plan step X-au-c2b), for the HTMX
@@ -162,10 +160,6 @@ def fragment_amounts(
 
     Args:
         item: The row or transfer side the fragment renders.
-        ctx: The read pass the caller already opened for the item's owner,
-            when it reads more than this item (the full-edit popover, which
-            reads the card a row's Undo CC leaves, plan task plan#3095), so
-            one render opens one pass; ``None`` opens one here.
 
     Returns:
         A :class:`RenderAmounts` whose three maps hold one entry each, keyed
@@ -173,29 +167,26 @@ def fragment_amounts(
         which all index a map.
 
     Raises:
-        AmountUnresolvable: From the amount model, when *ctx* is another
-            owner's pass: its basis prices that owner's scenario, which the
-            row is not in (``resolve_transaction_amount``; measured for a row
-            at plan task plan#3095).
+        AmountUnresolvable: From the resolver, for a parent whose rule cannot
+            answer (:func:`amounts_against`).
+        BaselineMissingError: The owner has no baseline scenario (ruling R-BW).
     """
-    return amounts_against(item, fragment_basis(item, ctx=ctx))
+    return amounts_against(item, fragment_basis(item))
 
 
-def fragment_basis(
-    item: PlanItem, *, ctx: BalanceContext | None = None,
-) -> AmountBasis:
+def fragment_basis(item: PlanItem) -> AmountBasis:
     """Return the basis ONE fragment's item is priced against.
 
-    The read pass's, opened for the item's parent's owner where the caller
-    hands none (:func:`fragment_amounts` says why).  Asked on its own by a
-    fragment that prices its item under more than one question (the edit card:
-    what the row is worth, and what its own figure is), so one request derives
-    one basis.
+    A read pass's, opened here for the item's parent's owner
+    (:func:`fragment_amounts` says why).  Asked on its own by a fragment that
+    prices its item under more than one question (the quick edit: what the
+    row is worth, and what its own figure is), so one request derives one
+    basis.  A render that reads more than its item opens the pass itself and
+    asks :func:`amounts_against` for that pass's basis (the full-edit popover,
+    whose Undo CC line reads the card's balance, plan task plan#3095).
 
     Args:
         item: The row or transfer side the fragment renders.
-        ctx: The read pass the caller already opened for the item's owner
-            (:func:`fragment_amounts`); ``None`` opens one here.
 
     Returns:
         The pass's :class:`AmountBasis`, pricing the owner's baseline scenario.
@@ -212,20 +203,16 @@ def fragment_basis(
     # whole pay-period set.  Measured on the 2026-09-02 production clone: 8
     # statements, and one basis, for one row.
     #
-    # It opens its own read pass where its caller hands it none: this is the
-    # one-row render path, reached by an HTMX swap that loaded nothing else
-    # (the full-edit popover, which reads more, hands it its own).  It
-    # needs a pass rather than a bare basis because a card's worked-out payment
-    # is priced off the pass's fold (plan#2859), and it is opened here, after
-    # whatever the door wrote, so it reads that write.  A pass-shaped caller
+    # It opens its own read pass: this is the one-row render path, reached by
+    # an HTMX swap that loaded nothing else.  It needs a pass rather than a
+    # bare basis because a card's worked-out payment is priced off the pass's
+    # fold (plan#2859), and it is opened here, after whatever the door wrote,
+    # so it reads that write.  A pass-shaped caller
     # (the grid, the fold, the reconcile panel) already builds one basis for
     # everything it loaded, which is what findings N-228 / N-268 / N-309 are
     # about; this is the shape those findings do not cover and the cost is one
     # derivation rather than one per row.
-    parent = parent_of(item)
-    if ctx is None:
-        ctx = BalanceContext.build(parent.user_id)
-    return ctx.amounts()
+    return BalanceContext.build(parent_of(item).user_id).amounts()
 
 
 def amounts_against(item: PlanItem, basis: AmountBasis) -> RenderAmounts:
@@ -233,7 +220,8 @@ def amounts_against(item: PlanItem, basis: AmountBasis) -> RenderAmounts:
 
     Args:
         item: The row or transfer side the fragment renders.
-        basis: The item's own (:func:`fragment_basis`).
+        basis: The item's own (:func:`fragment_basis`), or that of the read
+            pass the render already holds for the item's owner.
 
     Returns:
         A :class:`RenderAmounts`, one entry per map.

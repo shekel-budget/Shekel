@@ -38,7 +38,7 @@ published two option sets of its own until plan#4236
 Recurring and savings pages' loaders; those pages price their definitions as
 one set since then, the definition doors load what they price, and the two
 sets had no caller left.
-:mod:`app.services.cash_ledger._amount_source` owns the four rules; this owns
+:mod:`app.services.cash_ledger._amount_source` owns the five rules; this owns
 the relationship graph those rules traverse, so a rule that starts reading a new
 relationship adds it here in the same edit, and the amount model's loader gets
 it.

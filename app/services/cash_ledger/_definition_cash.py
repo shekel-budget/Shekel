@@ -506,8 +506,8 @@ def _card_payment_refusal(
 ) -> NoReturn:
     """The card's rule, which this leaf cannot state, refused by name.
 
-    A card's worked-out payment is ``max(0, A - X)`` off the card's own
-    balance (ruling **R-CC22**), and each priced payment joins what the next
+    A card's worked-out payment is ``max(0, min(A - X, B - Y))`` off the card's
+    own balance (rulings **R-CC22** and plan#2887), and each priced payment joins what the next
     one reads, so the payments are one walk in date order on the card's
     balance (ruling plan#4547), never a function of one occurrence's four
     values.  The card's balance prices them (``balance_at._card_payment``),

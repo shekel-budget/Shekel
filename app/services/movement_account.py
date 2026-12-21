@@ -401,9 +401,9 @@ def tick_cards(txn: Transaction, owner: OwnerAccounts) -> tuple[Account, ...]:
     could only name the account the purchase is on, and a control that can
     change nothing is not drawn (ruling **R-CC34**'s reason for the "Paid
     from" picker); since plan task plan#3234 :func:`credit_cards` leaves out
-    the row's own card there, so the tick could name another, and whether it
-    should be drawn so, as Credit is, is question plan#3411.  With no card
-    the tick is not drawn either: the door would refuse it in words
+    the row's own card there, so the tick could name another, and ruling
+    plan#3411 draws it so, as Credit is, which step plan#4602 builds.  With
+    no card the tick is not drawn either: the door would refuse it in words
     (:func:`the_card`), after the owner had typed the purchase.
 
     Args:
@@ -550,10 +550,11 @@ def the_card(
     owner's only card there is no other to put it on (Credit is not drawn
     there, ``transaction_service.credit_offered``), and with two or more
     others the count is of those.  No screen's tick there reaches this: the
-    add form draws none (:func:`tick_cards`, question plan#3411), and the
-    edit form draws one only on a purchase already on another card or an old
-    flagged line, which ``entry_service._details.tick_edit`` answers before
-    asking it.  Posted by hand, a tick there reads the same choices.
+    add form draws none (:func:`tick_cards`, until step plan#4602 builds
+    ruling plan#3411), and the edit form draws one only on a purchase
+    already on another card or an old flagged line, which
+    ``entry_service._details.tick_edit`` answers before asking it.  Posted by
+    hand, a tick there reads the same choices.
 
     Args:
         txn: The row pressed, or the purchase's row.

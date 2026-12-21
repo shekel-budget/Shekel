@@ -6,8 +6,9 @@ it back, or delete it for good, each ONE function every door performing it
 calls (task plan#3697, plan step ``credit_card:CC-6``):
 
 * :func:`archive_transfer_definition` -- the transfer archive door, the
-  transfer hard-delete's history arm, and an account's archive, which takes a
-  card's one payment with it.
+  transfer hard-delete's history arm, an account's archive, which takes a
+  card's one payment with it, and the re-type of an archived account into a
+  card, which archives the payment it just made.
 * :func:`unarchive_transfer_definition` -- the transfer unarchive door, and an
   account's unarchive, which brings the card's payment back.
 * :func:`destroy_transfer_definition` -- the transfer hard-delete's

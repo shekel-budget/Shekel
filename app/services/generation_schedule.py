@@ -218,9 +218,9 @@ class GenerationSchedule:
         there UNDER-GENERATES in silence: measured on the review's probe, a
         pass resolved before two periods were recorded generated 10 rows and
         left both new paychecks empty, with no exception.  What keeps that
-        unreachable today is not this type -- it is that none of the six
-        ``for_pass`` callers creates a pay period, and all six build the pass
-        and use it in the same breath.  A caller that ever does both owes
+        unreachable today is not this type -- it is that no caller of
+        ``for_pass`` creates a pay period, and each builds the schedule and
+        uses it in the same breath.  A caller that ever does both owes
         itself a pass opened after its write, exactly as the repopulation
         paths take one from
         :func:`app.routes._period_population.populate_new_periods`.

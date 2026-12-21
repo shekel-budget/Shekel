@@ -29,8 +29,8 @@ def flash_retained_notice(retained) -> None:
     came to store no figure (plan steps X-au-e and X-au-f): a new price reaches it
     through its own due date, held by the owner before this save or not.  The words
     are true at every door that flashes them: a bill's or transfer's edit, one that
-    does not repeat, a paycheck's regeneration, and a card's payments, which are
-    worked out.
+    does not repeat, a paycheck's regeneration, and a change of the dates a card's
+    payments follow, whether the card works a payment out or the owner priced it.
 
     **It takes the IDS, not the exception.**  It read ``conflict.retained`` off
     a :class:`~app.exceptions.RecurrenceConflict` until plan step R10-b, whose

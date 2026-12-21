@@ -269,7 +269,7 @@ def authorable_cadences() -> tuple[AuthorableCadence, ...]:
             # ``RecurrenceSpec.placement`` defaults to and what an edit form
             # preselects for a stored pay-period rule.  Asserted rather than
             # left to the ordering by ``test_recurrence_frequency
-            # .test_the_offer_set_is_exactly_these_seven_readings``, which names
+            # .test_the_offer_set_is_exactly_these_eight_readings``, which names
             # the pair.
             if emits_period_starts(unit) or follows_card_due_dates(unit):
                 break

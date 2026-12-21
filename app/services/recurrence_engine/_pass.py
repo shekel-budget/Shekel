@@ -35,8 +35,8 @@ already imports ``resolve_generation_plan`` from this
 package and its own docstring calls itself "a deliberate parallel" of it, so
 the direction is established rather than new.  ``_recurrence_common`` and
 ``_recurrence_maintain`` keep what is genuinely model-agnostic and free of a plan:
-the claims and the ownership checks in the first, the classification and the row
-fetch in the second.
+the ownership checks in the first, the classification and the row fetch in the
+second.
 
 Boundary discipline (``CLAUDE.md`` Architecture / B6-01): ORM rows and plain
 data in, plain data out; no Flask import.  It FLUSHES (both engines' writers

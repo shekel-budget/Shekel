@@ -48,9 +48,10 @@ plan#4556): it names the first payment into the card after the statement's
 due date, saved or estimated, at the figure the card's balance takes in
 (:meth:`CardEstimate.payments_after`).  Past the last saved paycheck it reads
 as far as the payment's first day there and the money that payment counts,
-and no further: that payment pays what the card owes less that money, so
-where neither pays anything the card owes nothing by then, and no later
-payment pays the statement.  A Jan 27 statement short, Jan 16's payoff
+and no further: that payment is worked out from a balance holding what is
+still unpaid of the statement, less that money, so where neither pays
+anything nothing is left of the statement, and no later payment pays it.
+A Jan 27 statement short, Jan 16's payoff
 cancelled, the last saved paycheck ending Jan 29: the estimated Jan 30 payday
 is named at the $800.00 it pays, and with $800 sent monthly from Feb 2 it
 pays $0.00 and Feb 2's $800.00 is named, as it would be were that paycheck

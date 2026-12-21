@@ -390,8 +390,9 @@ class TestACardRefundNeverDestroysThePayback:
     def _envelope_with_a_card_charge(self, db, seed_user, seed_entry_template):
         """Return a Projected envelope carrying one $100 card purchase.
 
-        Built through ``entry_service`` rather than by hand, so the payback is
-        created by the same door the refund will later re-enter.
+        Planted as the deleted CC checkbox left it
+        (``tests._legacy_credit.plant_old_flagged_purchase``), its payback made
+        by the sync the refund will later re-enter.
         """
         txn = seed_entry_template["transaction"]
         plant_old_flagged_purchase(
@@ -1184,7 +1185,7 @@ class TestEntryServiceHooks:
             )
             assert payback is None
 
-    def test_update_entry_toggle_credit_creates_payback(
+    def test_update_entry_ticking_cc_moves_the_purchase_and_creates_no_payback(
         self, app, db, seed_user, seed_periods, seed_entry_template,
     ):
         """update_entry ticking CC moves the purchase onto the card and creates NO payback.

@@ -431,7 +431,9 @@ class CardPayments:
             day: The latest day it can be.
 
         Returns:
-            That day, the books' opening among them; ``date.min`` with none.
+            That day, the account's first statement among them, on the day it
+            was stated for (never ``budget.account_openings``' day, which a
+            restated opening moves); ``date.min`` with none.
         """
         return max(
             (

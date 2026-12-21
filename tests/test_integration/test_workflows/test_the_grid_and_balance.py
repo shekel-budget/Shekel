@@ -263,7 +263,7 @@ def _payoff_rows_in(db, card, period, *, as_of):
     """The card's payoff rows filed in *period*: ``(date, price, is projected)``, by date.
 
     Priced by a read pass held at *as_of*, the figure every reader of the row
-    reaches (``cash_ledger.resolve_transfer_amount``).
+    reaches (``cash_ledger.amounts_by_key``).
     """
     template = db.session.query(TransferTemplate).filter_by(
         to_account_id=card.id,

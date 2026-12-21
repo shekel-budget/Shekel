@@ -194,7 +194,7 @@ class TestTheReportReadsTheCashFlowSet:
             )
             assert report.hero.spent_total == Decimal("545.00")
 
-    def test_a_transfer_between_members_is_counted_once_from_the_lines_side(
+    def test_a_transfer_between_members_is_no_spending_from_the_lines_side(
         self, app, seed_user, seed_periods, db,
     ):
         """Ruling R-CC23 on the report: the far leg is not spending.
@@ -231,7 +231,7 @@ class TestTheReportReadsTheCashFlowSet:
         (ruling R-BAL167 class 1).  The savings account is not a member of
         the set.  The plant carries its own tell, the transfer's endpoints,
         because an UN-planted fixture (helper -> checking, never re-pointed)
-        reads the same $165.00 with or without the far-leg arm and would
+        reads the same $0.00 with or without the far-leg arm and would
         grade nothing.
         """
         with app.app_context():

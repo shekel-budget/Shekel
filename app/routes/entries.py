@@ -355,8 +355,12 @@ def _entry_shown(
         txn: The purchase's row, on a request the door has already admitted.
         data: The schema-loaded payload; its ``shown_lines`` is taken out.
         refusal: The companion's sentence -- the X's names the PURCHASE
-            (ruling **R-CC132**'s words); an edit's can free only the
-            payback's line, so its is ``entry_credit_workflow.payback_refusal``.
+            (ruling **R-CC132**'s words); an edit's names the PAYBACK, whose
+            line an old flagged line's un-tick or re-price frees
+            (``entry_credit_workflow.payback_refusal``), and the service
+            rewords it to name the purchase where the CC tick moves one,
+            freeing the purchase's own line
+            (``entry_service._details.move_press``).
 
     Returns:
         A :class:`~app.services.match_press.Shown` or

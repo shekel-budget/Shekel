@@ -212,11 +212,13 @@ class CashFlowSet:
         (``calendar_items._estimated_flows`` draws each from the member whose
         side it shows).  A screen draws every member's items behind one
         account's balance line, and its totals are that account's own, so such
-        an item on another member is drawn, marked with that member's name,
-        and not added in.  A purchase on the card is then counted once, by the
-        card's payment out of checking.  A leg is on the account of the side
-        the set drew (:func:`leg_accounts_shown`), so a checking -> card
-        payment seen from checking's line is checking's.
+        an item on another member is drawn and not added in.  The chip naming
+        the member is this answer for an estimated occurrence, and for a row
+        ``grid_view_service.other_accounts``', which reads its movements too.
+        A purchase on the card is then counted once, by the card's payment out
+        of checking.  A leg is on the account of the side the set drew
+        (:func:`leg_accounts_shown`), so a checking -> card payment seen from
+        checking's line is checking's.
 
         **It never answers where an item's money MOVED.**  A checking row
         bought in part on the card is on checking here and on both accounts in

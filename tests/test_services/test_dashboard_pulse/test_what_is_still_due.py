@@ -350,8 +350,8 @@ class TestTheBillsAreThePaychecksAcrossTheSet:
 
             result = dashboard_service.compute_pulse_section(section)
             assert result["still_due"]["current_period"] == Decimal("300.00")
-            assert [(b["name"], b["on_account"]) for b in result["due_soon"]] == [
-                ("Rent", None), ("Phone", "Rewards Card"),
+            assert [(b["name"], b["other_accounts"]) for b in result["due_soon"]] == [
+                ("Rent", ()), ("Phone", ("Rewards Card",)),
             ]
             assert result["hero"]["account_id"] == seed_user["account"].id
 

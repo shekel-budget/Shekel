@@ -176,7 +176,8 @@ def is_revolving_type(acct_type) -> bool:
     :func:`is_revolving` asked of a TYPE, for a door that holds the type before
     the account exists: account creation settles a new card's payment before
     the card's own row is written (``card_payoff.plan_payoff``, task plan#2933).
-    :func:`is_revolving` delegates here, so the flag is read in one place.
+    :func:`is_revolving` delegates here, so the flag is read off a loaded type
+    in one place; the queries that select an owner's cards filter on its column.
 
     Args:
         acct_type: An :class:`~app.models.ref.AccountType`, or ``None``.

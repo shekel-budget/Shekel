@@ -69,6 +69,7 @@ from app.schemas.validation import (
     InterestParamsUpdateSchema,
 )
 from app.services.account_category import is_liability_category
+from app.services.account_projection import is_revolving_type
 from app.services.card_payoff import card_payment_on
 from app.services.ledger_lines import accounts_hold_lines
 from app.services.recurring_transfer_query import due_date_repeats_into
@@ -377,7 +378,7 @@ def _validate_account_type_change(account, new_type_id, balance_ctx):
     )
     if goal_refusal is not None:
         return goal_refusal
-    if not new_type.has_revolving_credit:
+    if not is_revolving_type(new_type):
         card_refusal = _refuse_leaving_the_card_kind(account)
         if card_refusal is not None:
             return card_refusal

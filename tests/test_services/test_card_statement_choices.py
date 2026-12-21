@@ -444,7 +444,11 @@ class TestAFigureThatRises:
 
 
 class TestTheSearch:
-    """The least payment that leaves nothing, found over a figure that never rises."""
+    """The least payment that leaves nothing, stepped to by what is planned plus what is left.
+
+    That sum never falls as the payment grows; what is left can rise
+    (:func:`~app.services.balance_at._least_payment._least_payment_paying_it`).
+    """
 
     @staticmethod
     def _counted(figure):

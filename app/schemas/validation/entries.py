@@ -173,10 +173,11 @@ class EntryUpdateSchema(BaseSchema):
     # money).  Read here and dropped (:meth:`drop_the_declaration`).
     tick_drawn = fields.Boolean()
     # The bank lines the edit form's CC caption NAMED (plan step
-    # ``credit_card:CC-5-4a-5``, rulings **R-CC80** / **R-CC127**): what
-    # un-ticking the envelope's last card purchase frees when it deletes a
-    # payback a match names.  Posted by the owner's edit form, empty when it
-    # names none.  ``allow_none`` is presence:
+    # ``credit_card:CC-5-4a-5``, rulings **R-CC80** / **R-CC127**): what the
+    # tick frees by moving the purchase out of a match naming it (plan task
+    # plan#3142), or what un-ticking the envelope's last old flagged line frees
+    # when it deletes a payback a match names.  Posted by the owner's edit
+    # form, empty when it names none.  ``allow_none`` is presence:
     # :class:`~app.schemas.validation._helpers.ShownIds` says why.
     shown_lines = ShownIds(allow_none=True)
 

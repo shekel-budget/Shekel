@@ -66,8 +66,9 @@ def add_card_by_its_door(
     The door makes the card's one payment with it (plan task plan#2933) on its
     read pass for today, so the payment repeats from the paycheck holding
     today.  *owed_on* is the day the $0.00 owed is true, which is the day its
-    books open too: a purchase put on the card after it is owed, and one dated
-    on or before it is inside that $0.00.
+    books open too: a purchase put on the card is owed on top of it whatever
+    its day (ruling plan#5060), from its own day after *owed_on*, and from the
+    day after *owed_on* when it is dated by then.
 
     Args:
         auth_client: The owner's logged-in client.

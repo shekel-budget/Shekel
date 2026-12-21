@@ -113,8 +113,8 @@ class RecurrenceSpec:  # pylint: disable=too-many-instance-attributes
             a pay-period cadence -- :func:`~._resolution.resolve` NORMALISES it onto the
             paycheck that hosts it, so what is stored is always a real
             occurrence.  For the card's due dates it is the first day the
-            repeat covers (plan step credit_card:CC-6; the module
-            docstring).
+            repeat covers (plan step credit_card:CC-6;
+            :mod:`._resolution`'s docstring).
         interval_n: How many *unit*\\ s pass between occurrences.  Meaningful
             for EVERY unit since plan step R7b, which is the point: it was
             read only for ``Every N Periods`` while the other three cadences

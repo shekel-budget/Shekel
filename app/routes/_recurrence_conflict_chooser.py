@@ -217,7 +217,7 @@ def build_conflict_choices(
     The basis is the pass's (``ctx.amounts()``), the one the regeneration
     that raised ran under: every conflicted row is the pass's owner's and in
     the scenario the regeneration selected it from
-    (``_recurrence_common._rows_in_periods`` filters on it), so the pass's
+    (``_recurrence_maintain._rows_in_periods`` filters on it), so the pass's
     basis prices each as a basis pinned off the row's own columns would.
     Each kind supplied a one-row resolver (``RecurrenceConflictKind
     .resolve_amount``) until then, building a basis per row, so N conflicted

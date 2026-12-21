@@ -229,7 +229,9 @@ def other_accounts(item: GridItem, balance: Account) -> tuple[Account, ...]:
     A Jinja global of the same name, read by the grid's ``account_chips``
     macro, which spelled this walk itself until plan task plan#4808 gave it a
     second reader, the analytics calendar's entries
-    (:func:`~app.services.calendar_day_flows.build_day_entry`).
+    (:func:`~app.services.calendar_day_flows.build_day_entry`); the dashboard's
+    street is its third (plan task plan#5096), which chipped only a bill filed
+    on another account until then.
 
     Accounts are compared by id and an :class:`Account` is loaded only for a
     named one: ``Transaction.account`` is a joined load, and a movement's is

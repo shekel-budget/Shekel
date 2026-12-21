@@ -119,9 +119,9 @@ kill.
   plan#2648), as the stored ledger's writer did from plan task plan#2525, so
   the ledger's corrections and the fold's are one walk where they were two:
   until then that writer had summed its own STORED postings.  A card's fold
-  also lays its unmarked rows on that walk (ruling plan#2926) and the ledger's
-  framing does not, so there the two differ until the row is marked (task
-  plan#4583).  See
+  also lays its unmarked rows on that walk (ruling plan#2926), so the ledger
+  frames a card's corrections off that fold, through :func:`card_books` below
+  (task plan#4583), and the two are one there too.  See
   :mod:`._assertions`.
 * The CARD-BOOKS entry (:func:`card_books`) is published for the same LEDGER:
   the plan items a card counts from their own dates, each with its parent, its

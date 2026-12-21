@@ -158,8 +158,8 @@
 {% macro account_chip(name, chip_class='ms-1') -%}
 {#- The ONE spelling of the chip naming the account an item's money is on
     when that is not the balance line's: `account_chips` below draws it on
-    the grid's surfaces, and the dashboard's due-soon street draws it for a
-    bill on a card (plan task plan#3528, ruling plan#3524).  The shared
+    the grid's surfaces, and the dashboard's due-soon street and the
+    analytics calendar draw it by the same rule (plan task plan#5096).  The shared
     non-money marker's NEUTRAL variant (`.flag-chip--neutral`,
     components.css), told apart by its text, never by colour; it emits no
     whitespace of its own. -#}
@@ -171,7 +171,7 @@
     the desktop cell, the mobile card and the Plan row (plan steps
     credit_card:CC-4-2 and CC-5-2, rulings R-CC16 and R-CC15).  WHICH accounts
     is `other_accounts`' answer (`grid_view_service`), the one rule the
-    analytics calendar's chips follow too.
+    analytics calendar's and the dashboard's chips follow too.
 
     `account` is the balance line's Account and is read with `is not none`
     rather than by truth: a surface that forgets to publish it RAISES on

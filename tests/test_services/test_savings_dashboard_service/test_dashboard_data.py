@@ -191,7 +191,7 @@ class TestTheRecentAverageReadsATransferAsItsFromLeg:
         """Five settled transfers; two count, once each.
 
         The pass is pinned to the first period's start, so the window is that
-        period alone (``len(recent_periods) == 1``), and the owner is paid
+        period alone, and the owner is paid
         biweekly (26 paychecks a year).  In the window period, baseline
         scenario:
 

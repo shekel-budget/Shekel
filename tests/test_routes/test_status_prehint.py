@@ -67,10 +67,10 @@ class TestTransactionCardPreHint:
         revert beside it does not.
 
         It was written from PROJECTED, where ``Settled`` was the one disabled
-        option.  Plan step **balance:X-am** deleted that status, and Projected
-        now reaches every status the enum has -- so a from-Projected card has
-        nothing disabled to assert, and the case moves to the row state that
-        does.  ``test_projected_offers_every_status_but_credit`` below is the other half.
+        option.  Plan step **balance:X-am** deleted that status, which left a
+        from-Projected card no refused move to assert (Credit is one again
+        since plan task plan#3057), and the case moved to the row state that
+        had one.  ``test_projected_offers_every_status_but_credit`` below is the other half.
         """
         with app.app_context():
             txn = _create_expense(seed_user, seed_periods_today)

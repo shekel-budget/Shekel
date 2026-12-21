@@ -73,8 +73,8 @@ def definition_card_days(
             (:attr:`~._definition_books.DefinitionBooks.opened_on`); ``None`` compares
             nothing, so nothing is read.
         memo: The pass's :class:`CardRowMemo`, filled here.
-        comes_on: What the save this pass is says of the rows it adds; ``None`` for any
-            other pass and for every screen.
+        comes_on: What the save this pass is, or a form's preview of one, says of the
+            rows it adds; ``None`` for any other pass and screen.
 
     Returns:
         The :class:`~app.services.recurrence.CardDays`; ``None`` where no card counts

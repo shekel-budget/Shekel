@@ -124,26 +124,32 @@ from ._withholding import _bracket_tax_lines, _WageBasis
 class StubTotals:
     """What a stub's figures ADD UP to -- derived, never stored.
 
+    The stub's base pay and lines added up the way a priced paycheck's are
+    (:func:`~._breakdown.pay_totals`, **ruling#5263**), and its own four
+    taxes.  Each figure of the pay is read off :attr:`pay` and never copied
+    here, so a stub's totals and a paycheck's have one arithmetic and one
+    home; they were copied, field by field, until task#5277 (step#2638)
+    added the taxed gross to them.
+
     Attributes:
-        gross: Base pay plus the taxable earnings: the money paid
-            (**ruling#5262**), never the "Taxed, not paid to you" lines.
-        pre_tax: The pre-tax deductions, both pre-tax kinds.
-        pre_fica: The "Pre-tax, all payroll taxes" deductions alone: what
-            leaves the Social Security and Medicare wages (plan step
-            salary:S11-e).
+        pay: The base pay and lines added up: the gross, the money paid
+            (**ruling#5262**); the taxed gross, which adds the "Taxed, not
+            paid to you" lines and is what the stub counts in the Gross Pay
+            it prints; both pre-tax totals; the post-tax deductions; and the
+            after-tax earnings.
         taxes: The four taxes.
-        post_tax: The post-tax deductions.
-        after_tax: The after-tax earnings.
-        net: :meth:`~._breakdown.PayTotals.net` of the taxes, the rule a priced
-            paycheck's net uses too.
     """
-    gross: Decimal
-    pre_tax: Decimal
-    pre_fica: Decimal
+    pay: PayTotals
     taxes: Decimal
-    post_tax: Decimal
-    after_tax: Decimal
-    net: Decimal
+
+    @property
+    def net(self) -> Decimal:
+        """Return the net the figures make: :meth:`~._breakdown.PayTotals.net` of the taxes.
+
+        The rule a priced paycheck's net uses too, and the figure the entry
+        door checks a stub's printed net against.
+        """
+        return self.pay.net(self.taxes)
 
 
 def stub_totals(base_pay: Decimal, kinded: Iterable, taxes: Iterable[Decimal]) -> StubTotals:
@@ -152,7 +158,7 @@ def stub_totals(base_pay: Decimal, kinded: Iterable, taxes: Iterable[Decimal]) -
     Ruling **R-SAL58**: a stub line and a one-off each carry their own kind,
     so nothing here reads a paycheck line.  The arithmetic is
     :func:`~._breakdown.pay_totals`', the one a priced paycheck reads; this
-    adds the stub's own taxes and the net they leave.
+    adds the stub's own taxes.
 
     Args:
         base_pay: The base pay the stub prints.
@@ -164,13 +170,7 @@ def stub_totals(base_pay: Decimal, kinded: Iterable, taxes: Iterable[Decimal]) -
     Returns:
         The :class:`StubTotals`.
     """
-    totals = pay_totals(base_pay, kinded)
-    total_taxes = sum(taxes, ZERO)
-    return StubTotals(
-        gross=totals.gross, pre_tax=totals.pre_tax, pre_fica=totals.pre_fica,
-        taxes=total_taxes, post_tax=totals.post_tax, after_tax=totals.after_tax,
-        net=totals.net(total_taxes),
-    )
+    return StubTotals(pay=pay_totals(base_pay, kinded), taxes=sum(taxes, ZERO))
 
 
 def tax_years_for(basis, periods) -> set[int]:

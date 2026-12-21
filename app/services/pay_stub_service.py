@@ -30,7 +30,9 @@ and the switch takes a stub out of pricing.
   not: decomposition item 2, "the four taxes required");
 * a printed GROSS that base pay and the taxable earnings do not add up to, to
   the cent (ruling **R-SAL99**, "Check the gross too", closing finding
-  **SAL-590**, which reads the printed gross as exactly that sum): a gross
+  **SAL-590**, which reads the printed gross as exactly that sum), with every
+  amount taxed but not paid to you, which the stub counts in its gross and
+  never in its net (step#2638, **ruling#5262**): a gross
   typed into the Base pay box counts every taxable earning twice, and an
   earning moved between taxable and after-tax moves the gross but not the
   net, so only this check sees it -- typed once like the net, never stored.
@@ -39,10 +41,12 @@ and the switch takes a stub out of pricing.
   are added too, and that job's check cannot see the taxable / after-tax
   slip.  How a miss is worded is read off the net's miss beside it, naming
   the job's setting where the pair allows it (rulings **R-SAL104**,
-  **R-SAL106**, **R-SAL108**, **R-SAL110**, **R-SAL111**;
+  **R-SAL106**, **R-SAL108**, **R-SAL110**, **R-SAL111**, **ruling#5392**;
   :mod:`app.services.pay_stub_gross`);
 * a printed net the lines do not add up to, to the cent (ruling **R-SAL42**,
-  decomposition item 2: typed once as a check, never stored);
+  decomposition item 2: typed once as a check, never stored), worded beside
+  an exact gross for the two slips an amount taxed but not paid to you
+  invites (**ruling#5392**, :func:`app.services.pay_stub_gross.net_refusal`);
 * a one-off named like one of the profile's paycheck lines or a tax, or like
   another one-off on the same stub (ruling **R-SAL45**, compared ignoring
   capitals and extra spaces, **R-SAL51** (b)) -- the line and tax clash asked
@@ -103,7 +107,7 @@ from app.models.pay_stub import (
 from app.models.paycheck_line import PaycheckLine
 from app.models.salary_profile import SalaryProfile
 from app.services import paycheck_line_kinds, withholding_kinds
-from app.services.pay_stub_gross import gross_refusals
+from app.services.pay_stub_gross import gross_refusals, net_refusal
 from app.services.paycheck_calculator import (
     StubTotals,
     one_offs_change_taxes,
@@ -184,7 +188,9 @@ class PrintedTotals:
     Attributes:
         gross: The gross pay the stub prints, which R-SAL99 reads as base pay
             plus every taxable earning, and R-SAL102 as that plus every
-            after-tax earning on a job whose stub prints them in its gross.
+            after-tax earning on a job whose stub prints them in its gross;
+            either holds every amount taxed but not paid to you too
+            (step#2638).
         net: The net pay the stub prints.
     """
     gross: Decimal
@@ -678,10 +684,9 @@ def _refuse(
     # The net is checked only over a COMPLETE set of taxes: without one, the
     # lines' sum leaves it out and the check would blame figures that are right.
     if not missing_tax and totals.net != printed.net:
-        errors["printed_net"] = (
-            f"The lines add up to ${totals.net:,.2f}, but the stub prints "
-            f"${printed.net:,.2f} (a difference of ${abs(totals.net - printed.net):,.2f}).  "
-            f"Check each figure against the stub."
+        errors["printed_net"] = net_refusal(
+            totals, printed, (*figures.line_amounts.values(), *figures.one_offs),
+            includes_after_tax=profile.stub_gross_includes_after_tax,
         )
     if errors:
         raise PayStubRefused(errors)

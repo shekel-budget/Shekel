@@ -801,3 +801,86 @@ class TestTheLineDelete:
         assert auth_client.post(f"/salary/lines/{vision}/delete").status_code == 302
         db.session.expire_all()
         assert db.session.get(PaycheckLine, vision) is None
+
+
+def _two_one_offs(world, first, second, **overrides):
+    """The worked example posting two one-off rows, each ``(name, kind member, amount)``.
+
+    A new stub's form renders two one-off rows, so two is all a browser can
+    post on it.
+    """
+    payload = _payload(world, **overrides)
+    payload["one_off_name"] = [first[0], second[0]]
+    payload["one_off_kind"] = [
+        str(ref_cache.paycheck_line_kind_id(first[1])),
+        str(ref_cache.paycheck_line_kind_id(second[1])),
+    ]
+    payload["one_off_amount"] = [first[2], second[2]]
+    return payload
+
+
+class TestAnAmountTaxedButNotPaid:
+    """The form records a "Taxed, not paid to you" amount and words its slips (ruling#5392)."""
+
+    def test_the_form_records_one_against_the_gross_that_holds_it(self, auth_client, world):
+        """Retro pay and a $4.14 "Group life" of the kind: Gross Pay 3003.76, Net Pay 2102.62.
+
+        2999.62 + 4.14 = 3003.76; the net leaves the amount out.
+        """
+        response = auth_client.post(
+            f"/salary/{world['profile_id']}/stubs",
+            data=_two_one_offs(
+                world,
+                ("Retro pay", PaycheckLineKindEnum.TAXABLE_EARNING, "55.00"),
+                ("Group life", PaycheckLineKindEnum.IMPUTED_INCOME, "4.14"),
+                printed_gross="3003.76",
+            ),
+        )
+        assert response.status_code == 302, response.data.decode()[:2000]
+        imputed = ref_cache.paycheck_line_kind_id(PaycheckLineKindEnum.IMPUTED_INCOME)
+        assert sorted(
+            (o.name, o.paycheck_line_kind_id, o.amount) for o in _stub().one_offs
+        ) == [
+            ("Group life", imputed, Decimal("4.14")),
+            ("Retro pay", ref_cache.paycheck_line_kind_id(PaycheckLineKindEnum.TAXABLE_EARNING),
+             Decimal("55.00")),
+        ]
+
+    def test_the_take_back_line_entered_too_is_asked_under_the_net_box(
+        self, auth_client, world,
+    ):
+        """Group life, and its take-back as a $4.14 post-tax one-off: a 422 under Net Pay.
+
+        Gross Pay 2884.62 + 60.00 + 4.14 = 2948.76, exact.  The stub's net is
+        2944.62 - 315.00 - 472.00 - 110.00 = 2047.62; the lines take 4.14 more,
+        2043.48, short by exactly what is marked Taxed, not paid to you.
+        Nothing is written.
+        """
+        response = auth_client.post(
+            f"/salary/{world['profile_id']}/stubs",
+            data=_two_one_offs(
+                world,
+                ("Group life", PaycheckLineKindEnum.IMPUTED_INCOME, "4.14"),
+                ("Group life offset", PaycheckLineKindEnum.POST_TAX_DEDUCTION, "4.14"),
+                printed_gross="2948.76", printed_net="2047.62",
+            ),
+        )
+        assert response.status_code == 422
+        html = unescape(response.data.decode())
+        assert (
+            "The lines add up to $2,043.48, but the stub prints $2,047.62 (a difference "
+            "of $4.14), the same as what you marked Taxed, not paid to you.  Did you also "
+            "enter the stub's line that takes it back out, as a deduction?  Remove that "
+            "line: the app already keeps it out of your Net Pay.  Or is it paid to you?  "
+            "Then choose Taxable earning for it."
+        ) in html
+        net_input = html[html.index('name="printed_net"'):]
+        assert "is-invalid" in net_input[:net_input.index(">")]
+        assert "is-invalid" not in _gross_input(html)
+        assert db.session.query(PayStub).count() == 0
+
+
+def _gross_input(html):
+    """The printed-gross input's own tag."""
+    tag = html[html.index('name="printed_gross"'):]
+    return tag[:tag.index(">")]

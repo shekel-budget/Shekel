@@ -14,6 +14,11 @@ payoff (``grid_view_service.draws_blank``).  The cell keeps the click, the
 width and the label finding N-344 gave a zero
 (``test_transaction_crud.py::test_a_zero_row_still_draws_a_click_target``):
 its ``$0`` is drawn invisible, so it holds its space.
+
+The dashboard and the calendar leave the same payoff out (ruling plan#5174);
+their figures are
+:mod:`tests.test_services.test_a_card_payment_with_nothing_to_pay_is_not_listed`,
+and the last test here grades the pages.
 """
 
 import re
@@ -253,3 +258,43 @@ def test_only_a_projected_card_payoff_showing_zero_draws_blank(
             "an extra payment": False,
             "a $0.00 bill": False,
         }
+
+
+def test_the_dashboard_and_the_calendar_do_not_list_it(
+    app, auth_client, seed_user, seed_periods_today,
+):
+    """This paycheck's $0.00 payoff is on neither page, and an amount typed over it is on both.
+
+    The $75.00 Restaurant on the Visa stays listed on the calendar.  Each page
+    is read again with $20.00 typed over the payoff through the grid's own
+    save, which is what shows the page would name it.
+    """
+    with app.app_context():
+        _card, (now, *_) = payoffs_around_a_charge(
+            auth_client, seed_user, seed_periods_today,
+        )
+        day = now.due_date
+        month = f"/analytics/calendar?view=month&year={day.year}&month={day.month}"
+
+        def shown():
+            """The dashboard's pulse and the payday's month, as their pages draw them."""
+            return (
+                auth_client.get("/dashboard").get_data(as_text=True),
+                auth_client.get(
+                    month, headers={"HX-Request": "true"},
+                ).get_data(as_text=True),
+            )
+
+        dashboard, calendar = shown()
+        assert "still due" in dashboard and "Transfer to Visa" not in dashboard
+        before = calendar.count("Transfer to Visa")
+
+        assert auth_client.patch(f"/transfers/instance/{now.id}", data={
+            "amount": "20.00", "amount_as_rendered": "0.00",
+            "version_id": str(db.session.get(Transfer, now.id).version_id),
+        }).status_code == 200
+
+        dashboard, calendar = shown()
+        assert "Transfer to Visa" in dashboard and "$20.00" in dashboard
+        assert calendar.count("Transfer to Visa") > before
+        assert "$20.00" in calendar

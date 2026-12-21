@@ -46,8 +46,9 @@ def test_bought_in_one_paycheck_and_paid_off_in_the_next(
     This paycheck owes checking's rent alone, $300.00: the groceries are on the
     card and nothing leaves checking for them until Jan 16.  Next paycheck
     owes the payment, which works out the $800 the card owes on Jan 15.  The
-    list draws all three, the groceries chipped to the card; the Jan 2
-    payment works out $0.00, the card owing nothing on Jan 1.  It read
+    list draws both, the groceries chipped to the card, and not the Jan 2
+    payment, which works out $0.00, the card owing nothing on Jan 1 (ruling
+    plan#5174; it was listed at $0.00 until plan task plan#5095).  It read
     $1,100.00 and $800.00 before the ruling.
     """
     card = _card(seed_user)
@@ -64,7 +65,6 @@ def test_bought_in_one_paycheck_and_paid_off_in_the_next(
     assert pulse["still_due"]["current_period"] == Decimal("300.00")
     assert pulse["still_due"]["next_period"] == Decimal("800.00")
     assert _bills(pulse) == [
-        ("Transfer to Visa", Decimal("0.00"), None),
         ("Groceries", Decimal("800.00"), "Visa"),
         ("Rent", Decimal("300.00"), None),
     ]

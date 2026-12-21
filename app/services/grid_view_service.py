@@ -34,7 +34,8 @@ Architecture (per CLAUDE.md "Architecture" and
     :func:`draws_blank` asks a transfer's definition for its card-payment
     settings, which pricing the row has already loaded: ``GET /grid`` issued
     60 statements with it and without it (measured 2026-11-13, plan task
-    plan#3698).
+    plan#3698).  The dashboard's due list and the calendar ask it too, and
+    leave out what it answers for (ruling plan#5174).
   * No monetary arithmetic.  Status / category / income-vs-expense
     filtering only; every displayed dollar amount still flows through
     ``balance_resolver`` per mobile-first v3 plan Section 1 rule 2.
@@ -54,6 +55,8 @@ from app.extensions import db
 from app.models.account import Account
 from app.models.category import Category
 from app.models.ref import Status
+from app.models.transaction_template import TransactionTemplate
+from app.models.transfer_template import TransferTemplate
 from app.services.cash_ledger import is_card_payment_definition
 from app.services.pay_calendar import DerivedPeriod
 from app.services.status_seam import drawn_status_id
@@ -250,6 +253,25 @@ def other_accounts(item: GridItem, balance: Account) -> tuple[Account, ...]:
     return tuple(others)
 
 
+def pays_nothing(
+    definition: TransactionTemplate | TransferTemplate | None, figure: Decimal,
+) -> bool:
+    """Return whether *definition* is a card's worked-out payment coming to ``$0.00``.
+
+    :func:`draws_blank`'s question of a payment with no row yet: the calendar's
+    estimated occurrences past the last saved paycheck, which are never paid
+    and keep no figure from a close (ruling plan#5174).
+
+    Args:
+        definition: The definition the payment is an occurrence of, or ``None``.
+        figure: What it comes to.
+
+    Returns:
+        ``True`` when the card owes nothing for it.
+    """
+    return figure == Decimal("0.00") and is_card_payment_definition(definition)
+
+
 def draws_blank(
     item: GridItem, shown: Decimal, will_book: Decimal | None,
 ) -> bool:
@@ -264,6 +286,11 @@ def draws_blank(
     ``$0.00`` with nothing a tick would book instead.  The grid cell, the
     mobile card and the Plan row ask it, each drawing the figure a screen
     reader still reads and the click the cell still takes.
+
+    **A list of what will move leaves such an item out** (ruling plan#5174):
+    the dashboard's due list (``dashboard_service._pulse``) and the calendar
+    (``calendar_items``), which drew it "overdue, $0.00" and "$0".  The grid
+    keeps its cell because the payment's line is there whichever paycheck owes.
 
     False for every other item, a zero included: a ``$0.00`` bill still prints
     its zero (finding N-344), a ``$0.00`` payoff marked Paid is a record
@@ -282,9 +309,8 @@ def draws_blank(
     return (
         isinstance(item, TransferLeg)
         and is_projected(item.transfer)
-        and shown == Decimal("0.00")
         and will_book is None
-        and is_card_payment_definition(item.transfer.template)
+        and pays_nothing(item.transfer.template, shown)
     )
 
 

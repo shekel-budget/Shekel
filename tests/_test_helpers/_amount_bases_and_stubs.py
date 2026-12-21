@@ -304,7 +304,7 @@ def build_pay_stub_world(owner):
     (pre-tax, every paycheck), Dental ``$35.00`` (pre-tax, 12 a year: a
     month's first paycheck), Roth IRA ``$100.00`` (post-tax) and Phone
     Allowance ``$60.00`` (taxable earning).  Both of the door's suites
-    (``test_pay_stub_service.py``, ``test_salary_stubs.py``) price their
+    (``test_pay_stub_service.py``, the ``test_salary_stubs`` package) price their
     worked example over it; the owner needs pay periods for the Dental rule.
 
     Args:

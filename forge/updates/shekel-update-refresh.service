@@ -60,10 +60,9 @@ RestrictSUIDSGID=yes
 LockPersonality=yes
 SystemCallArchitectures=native
 SystemCallFilter=@system-service
-# A whole run, its install of the week's lock and its psycopg-c build included, took 22 s as
-# another account on this host's network (2026-12-20). 35 minutes is the limit GitHub's refresh
-# job had (.github/workflows/updates.yml, rulings plan#2761-plan#2765), not measured here.
-TimeoutStartSec=35min
+# 5 minutes: twice the longest run, up to a whole 5 (ruling plan#2330). It took 22.3 s on this
+# host, its install of the week's lock and its psycopg-c build included (2026-12-20).
+TimeoutStartSec=5min
 Nice=10
 StandardOutput=journal
 StandardError=journal

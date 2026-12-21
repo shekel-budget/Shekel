@@ -22,8 +22,8 @@ Environment=PATH=/home/josh/.local/bin:/usr/local/bin:/usr/bin
 # The clone's lock, which update.sh takes on the same folder, so no run moves the checkout while
 # the alert's modules are read.
 ExecStart=/usr/bin/flock /var/lib/shekel-update/clone /usr/bin/python3 -S -m tools.update.host_alert
-# One `quill alert`, at most 300 s (tools/update/host_teller.py, ALERT_SECONDS), beside the lock,
-# which a daily run holds for at most its own limit.
-TimeoutStartSec=70min
+# 10 minutes: one `quill alert`, at most 5 (tools/update/host_teller.py, ALERT_SECONDS), and the
+# lock's wait, as a run that holds it is cut off at 5.
+TimeoutStartSec=10min
 StandardOutput=journal
 StandardError=journal

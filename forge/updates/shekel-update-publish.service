@@ -34,10 +34,10 @@ Environment=UV_PYTHON_INSTALL_DIR=/var/lib/shekel-update/keyed/python
 LoadCredential=gitea:/etc/shekel-update/gitea
 PrivateTmp=yes
 ExecStart=/usr/local/lib/shekel-update/update.sh publish /var/lib/shekel-update/share /var/lib/shekel-update/refresh
-# 45 minutes is the limit GitHub's publish job had (.github/workflows/updates.yml, rulings
-# plan#2761-plan#2765), not measured here, beside the lock, which a daily run holds for at most
-# its own limit.
-TimeoutStartSec=105min
+# 5 minutes: twice the longest run, up to a whole 5 (ruling plan#2330). It took 4.1 s on this host,
+# opening three pull requests (2026-12-20). A run of another unit's that hangs holding the clone's
+# lock is cut off at 5 minutes too, so it can fail this one beside it, and each is told.
+TimeoutStartSec=5min
 Nice=10
 StandardOutput=journal
 StandardError=journal

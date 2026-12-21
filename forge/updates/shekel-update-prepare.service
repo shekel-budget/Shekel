@@ -27,10 +27,10 @@ Environment=DOCKER_HOST=unix:///run/user/1000/docker.sock
 LoadCredential=gitea:/etc/shekel-update/gitea
 PrivateTmp=yes
 ExecStart=/usr/local/lib/shekel-update/update.sh prepare /var/lib/shekel-update/share
-# A fetch from Gitea on this host, and the export, 0.97 s with BuildKit's cache warm (measured
-# 2026-11-03), a pull of uv's image when it is cold. None is bounded on its own: 15 minutes,
-# unmeasured, beside the lock, which a daily run holds for at most its own limit.
-TimeoutStartSec=75min
+# 5 minutes: twice the longest run, up to a whole 5 (ruling plan#2330). It took 2.3 s on this host
+# (2026-12-20). A run of another unit's that hangs holding the clone's lock is cut off at 5 minutes
+# too, so it can fail this one beside it, and each is told.
+TimeoutStartSec=5min
 Nice=10
 StandardOutput=journal
 StandardError=journal

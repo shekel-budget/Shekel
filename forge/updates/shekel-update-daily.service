@@ -30,11 +30,11 @@ Environment=UV_PYTHON_INSTALL_DIR=/var/lib/shekel-update/keyed/python
 LoadCredential=gitea:/etc/shekel-update/gitea
 PrivateTmp=yes
 ExecStart=/usr/local/lib/shekel-update/update.sh daily
-# 60 minutes, the limits GitHub's queue and due jobs had together (35 and 25,
-# .github/workflows/updates.yml, rulings plan#2761-plan#2765), not measured here. Each
-# `quill alert` takes at most 300 s (tools/update/host_teller.py, ALERT_SECONDS). Every unit that
-# waits on the clone's lock allows for this limit.
-TimeoutStartSec=60min
+# 5 minutes: twice the longest run, up to a whole 5 (ruling plan#2330). It took 7.7 s against a
+# throwaway Gitea, telling the plan of 17 pull requests (2026-12-20); it has not run as this unit,
+# nor against a real queue (plan#4381). A run of another unit's that hangs holding the clone's lock
+# is cut off at 5 minutes too, so it can fail this one beside it, and each is told.
+TimeoutStartSec=5min
 Nice=10
 StandardOutput=journal
 StandardError=journal

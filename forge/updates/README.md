@@ -146,6 +146,13 @@ sudo systemctl start shekel-update-daily.service
 journalctl -u 'shekel-update-*' --since today
 ```
 
+The whole of it but the daily run was installed, run and removed so on this host, 2026-12-20, on a
+repository made for it: Renovate opened 17 pull requests in 39 s, and the publish 3, the preparation
+2 s, the refresh 22 s and the publish 4 s. Under the refresh's unit a program reached PyPI and
+GitHub, and none of Gitea, production's app and database, the Docker API, an edge network, this
+host's own addresses, its local sockets, the tokens, the clone or josh's home, each of which but the
+tokens josh reached.
+
 A failure files a card in the plan ("The weekly update on this computer failed"), and a failure to
 file one pushes its log to Josh's phone (`notify-failure@`).
 

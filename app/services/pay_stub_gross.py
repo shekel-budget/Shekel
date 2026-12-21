@@ -88,20 +88,11 @@ def _counted(includes_after_tax: bool, not_paid: Decimal) -> str:
 
     Args:
         includes_after_tax: The job's ``stub_gross_includes_after_tax``.
-        not_paid: The stub's :func:`_not_paid` total.
+        not_paid: The stub's not-paid total
+            (:attr:`~app.services.paycheck_calculator.PayTotals.not_paid`).
     """
     earnings = _earnings(includes_after_tax)
     return f"{earnings} and {_NOT_PAID}" if not_paid > ZERO else earnings
-
-
-def _not_paid(totals: StubTotals) -> Decimal:
-    """Return the stub's "Taxed, not paid to you" total: its taxed gross less its gross.
-
-    The amounts the stub counts in its Gross Pay and never in its Net Pay
-    (step#2638): what ``taxed_gross`` holds beyond ``gross``.  Never below
-    ``$0.00``, since the door takes no amount below it.
-    """
-    return totals.pay.taxed_gross - totals.pay.gross
 
 
 def checked_gross(totals: StubTotals, *, includes_after_tax: bool) -> Decimal:
@@ -249,7 +240,7 @@ def gross_refusals(
     if gross_miss == ZERO:
         return {}
     opening = (
-        f"Base pay plus your {_counted(includes_after_tax, _not_paid(totals))} come to "
+        f"Base pay plus your {_counted(includes_after_tax, totals.pay.not_paid)} come to "
         f"${checked:,.2f}, but the stub's Gross Pay is ${printed.gross:,.2f}"
     )
     net_miss = totals.net - printed.net
@@ -273,7 +264,7 @@ def _net_exact(
     """
     taxable = LABELS[PaycheckLineKindEnum.TAXABLE_EARNING]
     after_tax = totals.pay.after_tax
-    not_paid = _not_paid_check(gross_miss, _not_paid(totals))
+    not_paid = _not_paid_check(gross_miss, totals.pay.not_paid)
     if not includes_after_tax and gross_miss == -after_tax:
         return {
             "printed_gross": (
@@ -320,7 +311,8 @@ def _not_paid_check(gross_miss: Decimal, not_paid: Decimal) -> str:
 
     Args:
         gross_miss: What the checked lines make less the printed gross, not ``$0.00``.
-        not_paid: The stub's :func:`_not_paid` total.
+        not_paid: The stub's not-paid total
+            (:attr:`~app.services.paycheck_calculator.PayTotals.not_paid`).
 
     Returns:
         The sentence with its two leading spaces, or ``""``.
@@ -434,7 +426,7 @@ def net_refusal(
             f"{not_paid_label} for it.  If it is paid to you, check each figure "
             f"against the stub."
         )
-    not_paid = _not_paid(totals)
+    not_paid = totals.pay.not_paid
     if gross_exact and not_paid > ZERO and net_miss == -not_paid:
         return (
             f"{opening}, the same as what you marked {not_paid_label}.  Did you also "

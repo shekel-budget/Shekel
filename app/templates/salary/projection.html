@@ -68,7 +68,11 @@
         <th scope="col" class="text-end">Post-Tax Ded.</th>
         {# After-tax EARNINGS join the deposit outside the gross (plan step
            salary:R18-b), so the row adds up only with them shown; a taxable
-           earning is already inside Gross. #}
+           earning is already inside Gross.  An amount taxed but never paid
+           (step#2638) joins neither Gross nor Net, only the tax charged on it
+           joins Taxes, so the row adds up without a column for it; the
+           cockpit's card, which each period's label links to, states it
+           beside the gross (ruling#5262). #}
         <th scope="col" class="text-end">After-Tax Earn.</th>
         <th scope="col" class="text-end">Net</th>
         <th scope="col">3rd</th>

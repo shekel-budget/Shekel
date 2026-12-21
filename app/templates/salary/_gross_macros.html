@@ -1,0 +1,18 @@
+{% from "_money_macros.html" import money %}
+{# What the salary cockpit shows beside a paycheck's Gross: the amounts taxed
+   and never paid to you (step#2638).  Ruling#5262's own words: "Gross stays
+   $3,631.70, with '+ $4.14 taxed, not paid' beside it so you can match it to
+   the stub".  The Gross is the money paid; a stub prints the two together as
+   its Gross Pay.  One macro because the hero's Gross chip and the "Where this
+   paycheck goes" card's footer both say it.
+
+   Usage, where the producer's figure is above $0.00 (a caller with none shows
+   nothing):
+     {% from "salary/_gross_macros.html" import taxed_not_paid %}
+     {{ taxed_not_paid(chips.not_paid) }}
+
+   *amount* is ``Earnings.total_not_paid``, through the cockpit producer. #}
+
+{% macro taxed_not_paid(amount) -%}
++ <span class="font-mono">{{ money(amount) }}</span> taxed, not paid
+{%- endmacro %}

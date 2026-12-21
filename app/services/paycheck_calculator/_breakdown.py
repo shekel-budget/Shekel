@@ -213,6 +213,21 @@ class PayTotals:
         return self.base_pay + _summed(self.by_kind, TAXED_GROSS_KINDS)
 
     @property
+    def not_paid(self) -> Decimal:
+        """Return what is taxed and never paid: the :attr:`taxed_gross` less the :attr:`gross`.
+
+        The "Taxed, not paid to you" lines' total (step#2638): what a stub
+        counts in its Gross Pay and never in its Net Pay, and what the salary
+        pages show beside the gross, which stays the money paid
+        (**ruling#5262**).  The one spelling of it: the pay stub door's
+        printed-gross check words its slips with it, and a priced paycheck's
+        :attr:`Earnings.total_not_paid` reads it.  It was the stub door's own
+        until the salary pages needed it too.  Never below ``$0.00``: no
+        line's amount is.
+        """
+        return self.taxed_gross - self.gross
+
+    @property
     def pre_tax(self) -> Decimal:
         """Return the pre-tax deductions, both pre-tax kinds: what leaves the income-tax wage."""
         return _summed(self.by_kind, PRE_TAX_KINDS)
@@ -459,6 +474,19 @@ class Earnings:
     def total_after_tax(self) -> Decimal:
         """Return the sum of the after-tax earning lines."""
         return _summed(totals_by_kind(self.lines), AFTER_TAX_KINDS)
+
+    @property
+    def total_not_paid(self) -> Decimal:
+        """Return the "Taxed, not paid to you" lines' sum: this paycheck's not-paid total.
+
+        :attr:`PayTotals.not_paid` of its base pay and lines, through the one
+        totals function, so it is the taxed gross the engine charged the
+        taxes on less the gross it paid.  What the salary pages show beside
+        :attr:`gross_biweekly`, which never holds it (step#2638,
+        **ruling#5262**: "Gross stays $3,631.70, with '+ $4.14 taxed, not
+        paid' beside it").
+        """
+        return pay_totals(self.base_biweekly, self.lines).not_paid
 
     @property
     def take_home_rate_pct(self) -> Decimal | None:

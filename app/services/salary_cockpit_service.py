@@ -272,17 +272,25 @@ def build_chips(
 ) -> dict[str, object]:
     """Build the hero chip-row data for the focused period.
 
+    **The Gross chip states what is taxed and never paid beside it**
+    (step#2638, **ruling#5262**: "Gross stays $3,631.70, with '+ $4.14
+    taxed, not paid' beside it so you can match it to the stub"):
+    ``not_paid`` is the focused paycheck's
+    :attr:`~app.services.paycheck_calculator.Earnings.total_not_paid`, and
+    ``gross`` stays the money paid, as ``take_home_rate_pct`` reads it.
+
     Args:
         pairs: The full ordered ``(period, breakdown)`` list.
         focused_breakdown: The breakdown for the focused period.
         today: The reference date (drives the "next" lookups).
 
     Returns:
-        A dict with keys ``gross`` (Decimal), ``annual_salary`` (Decimal),
-        ``take_home_rate_pct`` (Decimal | None), ``next_raise`` (dict |
-        None: ``banner`` + ``period_start``), and ``third_paycheck`` (dict |
-        None: ``period_start`` + ``delta``).  Each "next" value is ``None``
-        when the projection carries no such future event.
+        A dict with keys ``gross`` (Decimal), ``not_paid`` (Decimal,
+        ``$0.00`` for a paycheck with no such line), ``annual_salary``
+        (Decimal), ``take_home_rate_pct`` (Decimal | None), ``next_raise``
+        (dict | None: ``banner`` + ``period_start``), and ``third_paycheck``
+        (dict | None: ``period_start`` + ``delta``).  Each "next" value is
+        ``None`` when the projection carries no such future event.
     """
     third = next_third_after(pairs, today)
     third_chip = None
@@ -293,6 +301,7 @@ def build_chips(
         }
     return {
         "gross": focused_breakdown.earnings.gross_biweekly,
+        "not_paid": focused_breakdown.earnings.total_not_paid,
         "annual_salary": focused_breakdown.earnings.annual_salary,
         "take_home_rate_pct": focused_breakdown.earnings.take_home_rate_pct,
         "next_raise": next_raise_after(pairs, today),
@@ -318,6 +327,14 @@ def build_composition(breakdown: PaycheckBreakdown) -> dict[str, object]:
     line every added key is ``$0.00`` / equals ``net``, and the card renders
     exactly as before.
 
+    **An amount taxed and never paid is outside the spine too, and stated
+    beside the gross** (step#2638, **ruling#5262**).  A "Taxed, not paid to
+    you" line joins neither the gross nor the deposit, so no segment holds
+    it: its whole effect is the tax charged on it, already inside the taxes
+    segment.  The footer's taxable figure starts from the TAXED gross, so
+    without ``not_paid_total`` beside the gross the line would not add up
+    (gross + not paid - pre-tax = taxable).
+
     **The card names what priced the paycheck's taxes** (plan step
     salary:S11-c-2c, ruling **R-SAL100**, its words **R-SAL121**):
     ``tax_stub_payday`` is the payday
@@ -340,8 +357,8 @@ def build_composition(breakdown: PaycheckBreakdown) -> dict[str, object]:
 
     Returns:
         A dict with the gross/base/taxable/net/pre_tax_total/taxes_total/
-        post_tax_total/taxable_earnings_total/after_tax_total/kept_from_gross
-        Decimals, the ``pct_net`` (of ``kept_from_gross``) / ``pct_pre_tax``
+        post_tax_total/taxable_earnings_total/not_paid_total/after_tax_total/
+        kept_from_gross Decimals, the ``pct_net`` (of ``kept_from_gross``) / ``pct_pre_tax``
         / ``pct_taxes`` / ``pct_post_tax`` one-decimal percentages of gross,
         ``tax_stub_payday`` (a :class:`~datetime.date` or ``None``) and
         ``tax_rules`` (a :class:`~app.services.tax_config_service.TaxLawBasis`).
@@ -357,6 +374,7 @@ def build_composition(breakdown: PaycheckBreakdown) -> dict[str, object]:
         "gross": gross,
         "base": breakdown.earnings.base_biweekly,
         "taxable_earnings_total": breakdown.earnings.total_taxable,
+        "not_paid_total": breakdown.earnings.total_not_paid,
         "taxable": breakdown.earnings.taxable_income,
         "net": net,
         "kept_from_gross": kept_from_gross,
@@ -377,8 +395,9 @@ def build_line_rows(breakdown: PaycheckBreakdown) -> list[dict[str, object]]:
     """Build the proportional payroll-line bar-list for the focused period.
 
     Every line of every kind, grouped in WATERFALL order -- taxable
-    earnings, the two pre-tax kinds, post-tax deductions, after-tax earnings
-    (plan step salary:R18-b, ruling **R-SAL38**; ``build_deduction_rows``
+    earnings, the amounts taxed but not paid to you (step#2638), the two
+    pre-tax kinds, post-tax deductions, after-tax earnings (plan step
+    salary:R18-b, ruling **R-SAL38**; ``build_deduction_rows``
     over the two deduction groups until then) -- each group sorted by amount
     DESCENDING (largest-first per group; equal amounts keep the calculator's
     stable order).  ``bar_pct`` is scaled so the largest single line across

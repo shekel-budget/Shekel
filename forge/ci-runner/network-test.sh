@@ -17,8 +17,10 @@
 # The record is what shows a refusal to be the table's.  This host first tries
 # the same targets itself, and each verdict prints what it saw, so a reader can
 # tell which of them were answering; no verdict rests on that.  The test also
-# checks the switches of every tap there is, the slots' own among them, and that
-# a relay refuses a connection from outside CI's range.
+# checks the switches of every tap there is, the slots' own among them, that a
+# relay refuses a connection from outside CI's range, and that the plan tracker's
+# front's socket is in a folder in memory, the front's own (network.sh,
+# FRONT_FOLDER).
 #
 # Its output names this host's addresses: it is recorded in shekel-audits
 # (ruling#4448), never in this tree.
@@ -173,6 +175,7 @@ ci_held="$(ip -o addr show dev "${ADDR_DEV}" to "${CI_ADDR}/32" 2>/dev/null || t
 for port in "${CI_PORTS[@]}"; do
     systemctl is-active --quiet "${RELAY}@${port}.socket" || die "${RELAY}@${port}.socket is not listening"
 done
+systemctl is-active --quiet "${FOLDER_UNIT}" || die "${FRONT_FOLDER} is not mounted: run network.sh apply"
 # The test deletes the taps and jails of its slots when it ends, so it starts
 # only where none is left from anything else.
 for slot in "${PROBER}" "${SIBLING}"; do
@@ -195,8 +198,10 @@ work="$(mktemp -d /run/shekel-ci-network-test.XXXXXX)"
 chmod 0711 "${work}"
 declare -A console=() pid=()
 made_taps=() made_jails=() standins=()
+# The inode of the stand-in's socket on the front's, once it listens.
+standin_socket=''
 cleanup() {
-    local slot
+    local slot socket
     set +e
     for slot in "${!console[@]}"; do
         { printf 'exit\n' >&"${console[${slot}]}"; } 2>/dev/null
@@ -218,6 +223,12 @@ cleanup() {
     for slot in "${standins[@]}"; do
         kill "${slot}" 2>/dev/null
     done
+    # A stand-in killed leaves its socket.  The front's own, made there since
+    # by a front that started, is the front's to keep.
+    if [[ -n ${standin_socket} ]]; then
+        socket="$(stat -c %i "${FRONT_SOCKET}" 2>/dev/null)"
+        [[ ${socket} != "${standin_socket}" ]] || rm -f "${FRONT_SOCKET}"
+    fi
     rm -rf "${work}"
 }
 trap cleanup EXIT
@@ -241,8 +252,52 @@ standin() {
     done
     die "the stand-in on $1:$2 did not start"
 }
+
+# standin_front: an HTTP listener on the front's socket, as the front's own user
+# in its folder, unless the front listens there.  It refuses a socket left with
+# nothing listening, as a killed front leaves.  Its socket is writable by all,
+# as nginx makes the front's.  It logs nothing: the log names the caller's
+# address, which a socket's caller lacks, and its error ends the request.
+standin_front() {
+    local served
+    served="$(ss -lxH src "${FRONT_SOCKET}")"
+    if [[ -n ${served} ]]; then
+        echo "the front's socket is served already: it answers for itself"
+        return
+    fi
+    [[ ! -e ${FRONT_SOCKET} ]] \
+        || die "${FRONT_SOCKET} is left with nothing listening on it: start the front, which removes it"
+    setpriv --reuid="${FRONT_ID}" --regid="${FRONT_ID}" --clear-groups -- python3 -I -c '
+import os, socketserver, sys
+from http.server import BaseHTTPRequestHandler
+class Answer(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(204)
+        self.end_headers()
+    def log_message(self, *_):
+        pass
+os.umask(0o111)
+socketserver.ThreadingUnixStreamServer(sys.argv[1], Answer).serve_forever()
+' "${FRONT_SOCKET}" >/dev/null 2>&1 &
+    standins+=("$!")
+    for _ in {1..20}; do
+        served="$(ss -lxH src "${FRONT_SOCKET}")"
+        if [[ -n ${served} ]]; then
+            standin_socket="$(stat -c %i "${FRONT_SOCKET}")"
+            return 0
+        fi
+        sleep 0.25
+    done
+    die "the stand-in on ${FRONT_SOCKET} did not start"
+}
+
+# The plan's port leads to the front's socket (network.sh, PLAN_PORT).
 for port in "${CI_PORTS[@]}"; do
-    standin 127.0.0.1 "${port}"
+    if [[ ${port} == "${PLAN_PORT}" ]]; then
+        standin_front
+    else
+        standin 127.0.0.1 "${port}"
+    fi
 done
 standin "${CI_ADDR}" "${UNLISTED_PORT}"
 
@@ -497,6 +552,12 @@ for port in "${CI_PORTS[@]}"; do
     [[ ${code} == 000 ]] && ok=true
     verdict "${ok}" "relay ${port} refuses a connection from ${lan}, outside CI's range (HTTP ${code})"
 done
+# A mount of its own: findmnt names a folder's file system only where one is
+# mounted, so a plain folder in /run, itself in memory, names none.
+folder_system="$(findmnt -n -o FSTYPE "${FRONT_FOLDER}" || true)"
+folder_owner="$(stat -c '%u:%g %a' "${FRONT_FOLDER}" 2>/dev/null || true)"
+check "the front's folder ${FRONT_FOLDER}: its file system, owner and mode" \
+    "${folder_system} ${folder_owner}" "tmpfs ${FRONT_ID}:${FRONT_ID} 755"
 # Every tap there is: a write to the host's own forwarding changes the slots'
 # taps, and this test's two were made only now.  A slot between machines deletes
 # its tap, so one that is gone is passed over.

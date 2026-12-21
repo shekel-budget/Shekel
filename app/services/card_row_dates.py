@@ -57,16 +57,20 @@ from app.services.recurrence import RowsComeOn, compute_due_date, day_on_a_card
 
 
 class RowDates(NamedTuple):
-    """The two dates a definition's pass writes on one row.
+    """The dates a definition's pass writes on one row.
 
     Attributes:
         due_date: The day the row is due.
         on_card_from: The day it came onto its card, ``None`` for a row no card counts
             from its date.
+        first_due_on: The day its repeat first gave it, before any card moved that day
+            later (ruling **plan#5109**); ``None`` for a row no repeat wrote.  Stated for
+            a row a repeat writes or takes up, and handed back as it is to every other.
     """
 
     due_date: date
     on_card_from: date | None
+    first_due_on: date | None
 
 
 def destination_id(side: object) -> int | None:
@@ -167,10 +171,10 @@ class RowDating:
         """
         rule_day = compute_due_date(self.rule, occurrence, period)
         if self.today is None:
-            return RowDates(rule_day, None)
+            return RowDates(rule_day, None, rule_day)
         stated = None if self.comes_on is None else self.comes_on.of(occurrence, period)
         return _dates_since(
-            min(self.today, rule_day) if stated is None else stated, rule_day,
+            min(self.today, rule_day) if stated is None else stated, rule_day, rule_day,
         )
 
     def came_on(self, on_account: int, saved: date | None) -> date:
@@ -203,13 +207,16 @@ class RowDating:
                 it sits in when its owner moved it.
 
         Returns:
-            Its :class:`RowDates`, on the card since :meth:`came_on`'s day.
+            Its :class:`RowDates`, on the card since :meth:`came_on`'s day.  The day its
+            repeat first gave it stands, and a row no repeat wrote (a one-time item given
+            a repeat that names its date) takes this one's: the first to give it any.
         """
         rule_day = compute_due_date(self.rule, row.occurs_on, period)
+        first = rule_day if row.first_due_on is None else row.first_due_on
         if self.today is None:
-            return RowDates(rule_day, None)
+            return RowDates(rule_day, None, first)
         return _dates_since(
-            self.came_on(destination_id(row), row.on_card_from), rule_day,
+            self.came_on(destination_id(row), row.on_card_from), rule_day, first,
         )
 
     def of_a_row_put_here(self, row: Transaction | Transfer) -> RowDates:
@@ -227,15 +234,15 @@ class RowDating:
             Its :class:`RowDates`; *row*'s own where it is on that account already.
         """
         if destination_id(row) == self.account_id:
-            return RowDates(row.due_date, row.on_card_from)
+            return RowDates(row.due_date, row.on_card_from, row.first_due_on)
         if self.today is None:
-            return RowDates(row.due_date, None)
-        return _dates_since(self.today, row.due_date)
+            return RowDates(row.due_date, None, row.first_due_on)
+        return _dates_since(self.today, row.due_date, row.first_due_on)
 
 
-def _dates_since(since: date, day: date) -> RowDates:
+def _dates_since(since: date, day: date, first_due_on: date | None) -> RowDates:
     """Return the dates of a row on its card since *since*, due on *day* off one."""
-    return RowDates(day_on_a_card(day, since), since)
+    return RowDates(day_on_a_card(day, since), since, first_due_on)
 
 
 __all__ = ["RowDates", "RowDating", "destination_id"]

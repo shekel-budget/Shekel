@@ -379,6 +379,12 @@ def _apply_remaining_fields(
     if "on_card_from" in updates:
         transfer.on_card_from = updates["on_card_from"]
 
+    # ── first_due_on ───────────────────────────────────────────────
+    # Sent only for a one-time transfer its new repeat takes up, which held none
+    # (``card_row_dates.RowDating.of_a_kept_row``, ruling plan#5109).
+    if "first_due_on" in updates:
+        transfer.first_due_on = updates["first_due_on"]
+
 
 def _reject_unowned_references(
     user_id: int, updates: "dict[str, object]",
@@ -820,6 +826,9 @@ def update_transfer(transfer_id, user_id, *, press=None, **kwargs):
         on_card_from   -- The day a repeating transfer came onto the card it
                           pays, or None off one (ruling **plan#4836**).  The
                           maintain pass's alone: no form states it.
+        first_due_on   -- The day a repeating transfer's repeat first gave it
+                          (ruling **plan#5109**).  The maintain pass's alone,
+                          and only onto a transfer holding none.
         side_days      -- The day the money moved on an ACCOUNT, per side (a
                           tuple of :class:`~._side_days.SideDay`, at most one
                           per endpoint; ruling **R-BAL142**).  On a settled

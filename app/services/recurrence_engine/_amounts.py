@@ -139,6 +139,10 @@ class DerivedRowFields(NamedTuple):
             is derived although it is also what a kept row already holds: the pass
             hands a row back the day it has, writes the edit's on one arriving, and
             clears one leaving, so an account move is one write and not two.
+        first_due_on: The day the repeat that WROTE the row gave it, or ``None`` for a
+            row no repeat wrote (ruling **plan#5109**).  Carried for a new row's sake:
+            on an existing one the pass hands back what the row holds, so no edit
+            changes it.
     """
 
     account_id: int
@@ -148,6 +152,7 @@ class DerivedRowFields(NamedTuple):
     amount_ownership: AmountOwnership
     due_date: date
     on_card_from: date | None
+    first_due_on: date | None
 
 
 def _derive_row_fields(template, dates: RowDates) -> DerivedRowFields:
@@ -181,6 +186,7 @@ def _derive_row_fields(template, dates: RowDates) -> DerivedRowFields:
         amount_ownership=derived_ownership(AmountSourceEnum.TEMPLATE),
         due_date=dates.due_date,
         on_card_from=dates.on_card_from,
+        first_due_on=dates.first_due_on,
     )
 
 
@@ -191,7 +197,7 @@ def unruled_row_fields(template, due_date: date) -> DerivedRowFields:
     with no recurrence places no occurrence, so it states no DUE DATE: the row's is the
     owner's to state under ruling **R-BAL22** (its placed paycheck's start unless they
     say otherwise, and on a card today), and no later pass works it out again, so the row
-    records no day it came onto a card.
+    records no day it came onto a card, and no day a repeat gave it.
 
     Args:
         template: The rule-less
@@ -203,7 +209,7 @@ def unruled_row_fields(template, due_date: date) -> DerivedRowFields:
     Returns:
         The :class:`DerivedRowFields` this definition says about such a row.
     """
-    return _derive_row_fields(template, RowDates(due_date, None))
+    return _derive_row_fields(template, RowDates(due_date, None, None))
 
 
 def _derive_unruled_fields(template, row) -> DerivedRowFields:
@@ -226,4 +232,6 @@ def _derive_unruled_fields(template, row) -> DerivedRowFields:
     Returns:
         The :class:`DerivedRowFields` this definition says about *row*.
     """
-    return _derive_row_fields(template, RowDates(row.due_date, row.on_card_from))
+    return _derive_row_fields(
+        template, RowDates(row.due_date, row.on_card_from, row.first_due_on),
+    )

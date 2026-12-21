@@ -457,6 +457,10 @@ class Transfer(
     # **plan#4836**).  NULL into any other account, and on a card's own worked-out
     # payment, whose rows its repeat places (rulings plan#2669, plan#2671).
     on_card_from = db.Column(db.Date, nullable=True)
+    # The day the transfer's repeat gave it when it was written, the parallel of
+    # ``Transaction.first_due_on``, which carries the full statement (ruling
+    # **plan#5109**).  NULL on a transfer no repeat wrote.
+    first_due_on = db.Column(db.Date, nullable=True)
     # version_id + its version_id_col mapper config: from OptimisticLockMixin.
 
     # Relationships

@@ -67,7 +67,7 @@ class TransferSpec:  # pylint: disable=too-many-instance-attributes
     -- this is one "transfer to create" request, mirroring the columns
     of the ``Transfer`` row it produces.
 
-    Pylint: ``too-many-instance-attributes`` (14/7) -- these are the
+    Pylint: ``too-many-instance-attributes`` (15/7) -- these are the
     irreducible inputs of one creation request, read as a flat unit by
     the single consumer; there is NO cohesive sub-group to nest, so
     splitting would fragment one concept for no gain.  Mirrors the
@@ -111,6 +111,9 @@ class TransferSpec:  # pylint: disable=too-many-instance-attributes
         on_card_from: The day a repeating transfer came onto the card it pays
             (ruling **plan#4836**), from the transfer recurrence engine;
             ``None`` from every other caller.
+        first_due_on: The day the repeat writing this transfer gives it (ruling
+            **plan#5109**), from the transfer recurrence engine; ``None`` from every
+            other caller.
     """
 
     user_id: int
@@ -127,6 +130,7 @@ class TransferSpec:  # pylint: disable=too-many-instance-attributes
     due_date: date | None = None
     occurs_on: date | None = None
     on_card_from: date | None = None
+    first_due_on: date | None = None
 
 
 def create_transfer(spec: TransferSpec) -> Transfer:
@@ -248,6 +252,7 @@ def create_transfer(spec: TransferSpec) -> Transfer:
         due_date=spec.due_date,
         occurs_on=spec.occurs_on,
         on_card_from=spec.on_card_from,
+        first_due_on=spec.first_due_on,
         is_override=False,
         is_deleted=False,
     )

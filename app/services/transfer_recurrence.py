@@ -174,6 +174,9 @@ class DerivedTransferFields(NamedTuple):
         on_card_from: The day the transfer came onto the card it pays, or
             ``None`` into any other account
             (:class:`~app.services.card_row_dates.RowDating`).
+        first_due_on: The day the repeat that WROTE the transfer gave it, or ``None``
+            for one no repeat wrote (ruling **plan#5109**); handed back unchanged to a
+            transfer that exists.
     """
 
     from_account_id: int
@@ -183,6 +186,7 @@ class DerivedTransferFields(NamedTuple):
     amount_ownership: AmountOwnership
     due_date: date
     on_card_from: date | None
+    first_due_on: date | None
 
 
 def _derive_row_fields(template, dates: RowDates) -> DerivedTransferFields:
@@ -216,6 +220,7 @@ def _derive_row_fields(template, dates: RowDates) -> DerivedTransferFields:
         amount_ownership=derived_ownership(AmountSourceEnum.TEMPLATE),
         due_date=dates.due_date,
         on_card_from=dates.on_card_from,
+        first_due_on=dates.first_due_on,
     )
 
 

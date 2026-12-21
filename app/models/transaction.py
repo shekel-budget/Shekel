@@ -463,6 +463,19 @@ class Transaction(
     # NULL where no card counts the row from a date its rule gives it: off a card, on an
     # envelope, and on a row no rule dates (a one-off, whose date is its owner's).
     on_card_from = db.Column(db.Date, nullable=True)
+    # The day the row's repeat gave it when it was WRITTEN (ruling **plan#5109**), which
+    # nothing changes afterwards: not a move, not an edit of the repeat, not a card moving
+    # ``due_date`` later.  It says which paycheck funded the row when it was written, the
+    # one holding this day (``recurrence._row_day.date_row`` answers the occurrence inside
+    # its paycheck, or that paycheck's payday).  An edit overwrites the repeat that placed
+    # the row, so no later read of the repeat can answer that, and an edit must not delete
+    # a bill left over from an ended paycheck (ruling **plan#4960**).  Written and not yet
+    # read: the edit's pass still asks the repeat (task plan#5092 has it ask this).
+    #
+    # A DATE, not a ``pay_periods.id``: a schedule change deletes and re-creates paychecks.
+    # NULL on a row no repeat wrote (a one-off, an envelope's rolled-on remainder): its own
+    # ``due_date`` stands for it.
+    first_due_on = db.Column(db.Date, nullable=True)
     # settled_on, settled_day_basis_id and reconciled_by_id are provided by
     # SettleDatedMixin -- the three columns that ARE this row's ASSERTION, and
     # its ``settled_on`` validator refuses a ``datetime`` on every write path

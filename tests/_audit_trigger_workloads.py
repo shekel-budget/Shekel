@@ -814,11 +814,27 @@ def audit_triggers_off():
 #   insert      6.6 -  10.7 %      base 24.4-28.3 ms  (52 rows)
 #   update    132.9 - 160.6 %      base  5.4-6.3 ms   (260 rows)
 #   delete     28.0 -  31.0 %      base  5.2-5.3 ms   (52 rows)
+#
+# 2026-12-21, FIVE runs (load average 3.3-4.8 over the minute before each run,
+# falling from this session's own tests; no other pytest live as the first
+# began), PostgreSQL 18.6 (the test image), after task plan#5092 added
+# ``budget.transactions.first_due_on`` (migration ``b3d7f1a9c5e2``), a date the
+# generate workload writes on every row.  Against the 2026-12-20 block, update
+# stays inside it, regenerate starts 2.3 points below it and ends inside it,
+# and generate, insert and delete top out 2.2, 2.3 and 2.1 points above it, the
+# generate top being the run whose base was slowest (37.1 ms; the other four
+# read 20.7-21.5):
+#
+#   generate    3.4 -  11.1 %      base 20.7-37.1 ms  (25 rows)
+#   regenerate  8.7 -  14.5 %      base 21.5-27.2 ms  (25 rows)
+#   insert      6.6 -  13.0 %      base 24.0-26.3 ms  (52 rows)
+#   update    137.5 - 145.8 %      base  5.7-6.1 ms   (260 rows)
+#   delete     26.3 -  33.1 %      base  5.2-5.5 ms   (52 rows)
 
 #: :func:`fingerprint_of` the :func:`cost_surface` of the database the
-#: 2026-12-20 block above was measured on, the test image (PostgreSQL 18.6).
-#: Of what the surface reads, the two columns that block's merge brought
-#: together change only the audited table's column list, by one line each.  A
-#: PostgreSQL upgrade that re-renders the catalogue's text moves the
-#: fingerprint too, and a re-measure is the right answer then as well.
-PINNED_COST_FINGERPRINT = "3ee7510f7508d0e1fbf546ded880ab4772744f0d883f1961d1697885db65440c"
+#: 2026-12-21 block above was measured on, the test image (PostgreSQL 18.6).
+#: Of what the surface reads, the column that block names changes only the
+#: audited table's column list, by one line.  A PostgreSQL upgrade that
+#: re-renders the catalogue's text moves the fingerprint too, and a re-measure
+#: is the right answer then as well.
+PINNED_COST_FINGERPRINT = "fe7ea269181c52d8da3f6d58cea1d3991ef9c7c590a693ff216400fb16354991"

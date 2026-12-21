@@ -181,6 +181,7 @@ def purchase_candidate(
         states_own_figure=True,
         parent_id=entry.transaction_id,
         envelope_definition_id=entry.transaction.template_id,
+        category_id=entry.transaction.category_id,
         # WHERE it is budgeted: its envelope's paycheck, read off the parent
         # this label already reads (plan step ``bank_import:X-gz``).
         period=calendar.period_by_id(entry.transaction.pay_period_id),
@@ -299,6 +300,7 @@ def transaction_candidate(
         settled_on=txn.settled_on,
         is_settled=txn.status.is_settled,
         states_own_figure=_states_own_figure(txn),
+        category_id=txn.category_id,
         is_envelope=txn.tracks_purchases,
         # Its own paycheck, whole: ``expected_on`` / ``expected_through`` are
         # its two ends, derived.
@@ -512,6 +514,7 @@ def settlement_candidate(
         # The ROW's answer: the row's door refuses a figure on a row whose
         # figure is not its own to state, and this is that row's record.
         states_own_figure=_states_own_figure(txn),
+        category_id=txn.category_id,
         is_envelope=txn.tracks_purchases,
         parent_id=txn.id,
         period=period,

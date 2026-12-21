@@ -17,6 +17,7 @@ from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import derived_amount_basis
 from app.services import statement_match
 from app.services.statement_match import (
+    AddPass,
     CreationBars,
     MerchantAnswers,
     MatchSubmission,
@@ -24,6 +25,7 @@ from app.services.statement_match import (
     NewEnvelope,
     PurchaseCreation,
     ReviewScope,
+    RuleView,
     ReviewedDifference,
     ReviewedLine,
     ReviewedRow,
@@ -131,7 +133,19 @@ def an_unexplained_outflow(
     )
 
 
-def filed_by(seed_user, line, envelope, *, by_rule, scope=None, answers=None):
+def as_shown(line):
+    """Return *line* as a page drawn now would send it back: its id and its day.
+
+    Args:
+        line: The bank line row.
+
+    Returns:
+        The :class:`~app.services.statement_match.ReviewedLine`.
+    """
+    return ReviewedLine(line_id=line.id, happened_on=day_made(line))
+
+
+def filed_by(seed_user, line, envelope, *, by_rule, adds=None):
     """Record one bank *line* as a purchase in *envelope*, and say WHO did it.
 
     **The one fact under test in several places is ``by_rule``** (ruling
@@ -153,18 +167,18 @@ def filed_by(seed_user, line, envelope, *, by_rule, scope=None, answers=None):
         envelope: The budget line to file it into.
         by_rule: Whether a STANDING RULE performed the act rather than a
             person ticking it.
-        scope: The pass to file against, or ``None`` to derive one.
-        bars: The creation bars, or ``None`` to derive them.
+        adds: What the pass's ADDs read
+            (:class:`~app.services.statement_match.AddPass`), or ``None`` to
+            derive one.
 
-            **Both exist so a caller staging MANY acts can derive ONCE**, and
+            **It exists so a caller staging MANY acts can derive ONCE**, and
             that is a cost the register's own bound case has already paid for
             in as many words: at 51 rows a per-row derivation ran the pass 53
             times and made that the slowest test in the suite, timing it out in
             CI at the 30 s per-test budget.  A caller staging one line takes
             the default and reads exactly as before.
 
-            **It is also what the app does.**  A render builds ONE
-            :class:`~app.services.statement_match._scope.ReviewScope` and files
+            **It is also what the app does.**  A press reads ONE and files
             every line of a pass against it; a fresh pass per line is a shape
             no door has, so a case built that way is measuring something the
             app never does.
@@ -172,12 +186,17 @@ def filed_by(seed_user, line, envelope, *, by_rule, scope=None, answers=None):
     Returns:
         The created purchase.
     """
+    if adds is None:
+        adds = AddPass.after_the_matches(
+            a_scope(seed_user), applied_by_rule=by_rule,
+        )
     return statement_match.create_purchase_from_line(
-        PurchaseCreation(line_id=line.id, transaction_id=envelope.id),
-        a_scope(seed_user) if scope is None else scope,
-        MintedEnvelopes.none_yet(),
-        an_answers(seed_user) if answers is None else answers,
-        applied_by_rule=by_rule,
+        PurchaseCreation(
+            line_id=line.id, transaction_id=envelope.id,
+            # What the page showed.  A rule reads none, and is asked for none.
+            reviewed_line=as_shown(line),
+        ),
+        adds, MintedEnvelopes.none_yet(),
     )
 
 
@@ -242,12 +261,11 @@ def filed_acts(seed_user, how_many, *, by_rule):
     db.session.commit()
     # ONE derivation for all of them, which is what the app does and what
     # keeps this affordable -- see :func:`filed_by`.
-    scope, answers = a_scope(seed_user), an_answers(seed_user)
+    adds = AddPass.after_the_matches(
+        a_scope(seed_user), applied_by_rule=by_rule,
+    )
     purchases = [
-        filed_by(
-            seed_user, line, pot, by_rule=by_rule, scope=scope,
-            answers=answers,
-        )
+        filed_by(seed_user, line, pot, by_rule=by_rule, adds=adds)
         for pot, line in zip(pots, lines)
     ]
     db.session.commit()
@@ -433,6 +451,23 @@ def no_bars():
     )
 
 
+def nothing_said():
+    """Return the answers of an owner who has given none, over :func:`no_bars`.
+
+    Returns:
+        A :class:`~app.services.statement_match.MerchantAnswers` holding no
+        rule and barring nothing.
+    """
+    return MerchantAnswers(
+        view=RuleView(
+            rules={}, template_names={}, active_categories={},
+            stale_templates={}, stale_categories={},
+            placeable_templates={}, placed_periods={},
+        ),
+        bars=no_bars(),
+    )
+
+
 def an_answers(seed_user, account=None):
     """Return what the owner has said about this account's merchants.
 
@@ -482,11 +517,10 @@ def a_purchase_in_a_minted_envelope(seed_user, amount="-25.00", statement=None):
                 name="Public Library",
                 category_id=seed_user["categories"]["Groceries"].id,
             ),
+            reviewed_line=as_shown(line),
         ),
-        a_scope(seed_user),
+        AddPass.after_the_matches(a_scope(seed_user), applied_by_rule=False),
         MintedEnvelopes.none_yet(),
-        an_answers(seed_user),
-        applied_by_rule=False,
     )
     db.session.flush()
     return line, created

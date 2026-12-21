@@ -337,7 +337,7 @@ def offers_for(
             reason ``add_waits`` is**, and with a sharper edge: the ONE line
             class it is ever set for (ruling **bank_import:R-JI**) is not
             derivable from any of the pass's lists, which is argued once on
-            :attr:`~._reads.ReviewSet.bars`.
+            :attr:`~._reads.ReviewSet.answers`.
 
     Returns:
         One :class:`VerbOffer` per :class:`Verb`, in the enum's own order,

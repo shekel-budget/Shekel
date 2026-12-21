@@ -110,6 +110,7 @@ from app.services import balance_at, bank_agreement
 from app.services.category_service import list_active_categories
 from app.services.statement_match import (
     REGISTER_LIMIT,
+    FormEcho,
     MatchAsk,
     MatchReach,
     ReviewScope,
@@ -118,6 +119,7 @@ from app.services.statement_match import (
     apply_reviewed,
     opened_match,
     reconcile_page,
+    refused_adds,
     refused_match,
     review_set,
     rules_worth_offering,
@@ -230,10 +232,14 @@ class ReconcilePass:
             submission**, which is what makes a rule for a refused creation
             unconstructible rather than merely avoided.  Empty for a pass that
             filed no spending.
+        refused_adds: The ADDs it refused, as they were submitted
+            (:func:`~app.services.statement_match.refused_adds`), whose cards
+            the answer draws open again.
     """
 
     batch: object
     offers: tuple
+    refused_adds: tuple
 
 
 @dataclass(frozen=True)
@@ -315,10 +321,14 @@ def _reconcile_context(account, scope, tab, answer: _Answer, opened) -> dict:
         # read it and the template never asks.  *It said "only the two settled
         # tabs" until that ruling.*
         None if show_all else REGISTER_LIMIT,
-        # **WHICH card renders its rows in the document, and what it holds**
-        # (plan steps ``bank_import:X-gi-1`` and ``X-gi-2a``, rulings
-        # **R-KA**, **R-BI1** and **R-BI3**).
-        opened=opened,
+        # What this request's form holds for the cards: the open one, and every
+        # ADD the pass refused, which comes back as its owner left it.
+        echo=FormEcho(
+            opened=opened,
+            refused_adds=(
+                () if answer.outcome is None else answer.outcome.refused_adds
+            ),
+        ),
     )
     return {
         "account": account,
@@ -537,9 +547,11 @@ def apply_statement_reconcile(account_id):
             The :class:`ReconcilePass` -- what landed, and what that earns the
             right to ask about.
         """
-        outcome = apply_reviewed(submitted_batch(submitted), scope)
+        batch = submitted_batch(submitted)
+        outcome = apply_reviewed(batch, scope)
         return ReconcilePass(
             batch=outcome,
+            refused_adds=refused_adds(batch, outcome),
             # **From what the door APPLIED, which is the whole of
             # ``bank_import:R-IB``.**  ``AppliedItem.line_ids`` is documented
             # as a correlation key for exactly this: saying WHICH submitted

@@ -69,16 +69,15 @@ def _cards(seed_user):
         seed_user: The seeded user bundle.
 
     Returns:
-        A ``(cards, candidates)`` pair -- the cards in section order, and the
-        index they were built from, so a case can assert the two agree.
+        A ``(cards, candidates)`` pair -- the cards in section order, and a
+        function from one card's line to the rows its MATCH pane may offer.
     """
     scope = a_scope(seed_user)
     review = review_set(scope)
-    candidates = MatchCandidates.of(scope, review)
     sections = to_explain_sections(review)
     return (
         [card for section in sections for card in section.cards],
-        candidates,
+        lambda line: MatchCandidates.of(scope, review, line),
     )
 
 
@@ -193,7 +192,6 @@ class TestTheADDVerbSaysWHICHActItPerforms:
 
         scope = a_scope(seed_user)
         review = review_set(scope)
-        candidates = MatchCandidates.of(scope, review)
         # pylint: disable-next=shekel-private-module-import
         from app.services.statement_match._cards import parked_card
         card = parked_card(review, review.parked[0])
@@ -360,7 +358,7 @@ class TestTheMatchTabOffersThePeriodAndTheSearchReachesFurther:
 
         cards, candidates = _cards(seed_user)
         labels = {
-            row.label for row in candidates.for_line(cards[0].line)
+            row.label for row in candidates(cards[0].line).in_period
         }
         assert cards[0].line.line_id == line.id, (
             "the deposit is not the first card, so this asks about the wrong "
@@ -384,7 +382,7 @@ class TestTheMatchTabOffersThePeriodAndTheSearchReachesFurther:
 
         **The second bank line is what makes the case real rather than
         arranged**: the pass offers a PLANNED row only inside the span its
-        statements cover (``_rows_the_bank_never_showed``), so one in a period no
+        statements cover (``_held_rows``), so one in a period no
         statement reaches is a candidate NOWHERE -- and a case that skipped
         the line would have been asserting against that bound instead of
         against this one.
@@ -412,9 +410,11 @@ class TestTheMatchTabOffersThePeriodAndTheSearchReachesFurther:
             card for card in cards if card.line.amount > 0
         )
         on_the_card = {
-            row.label for row in candidates.for_line(deposit.line)
+            row.label for row in candidates(deposit.line).in_period
         }
-        found = {row.label for row in candidates.matching("Rogue")}
+        found = {
+            row.label for row in candidates(deposit.line).matching("Rogue")
+        }
 
         assert "Rogue Equipment Payback" not in on_the_card
         assert "Rogue Equipment Payback" in found
@@ -425,9 +425,10 @@ class TestTheMatchTabOffersThePeriodAndTheSearchReachesFurther:
         """An owner knows a row by its money as often as by its name."""
         self._a_deposit_and_two_rows(seed_user, db)
 
-        _, candidates = _cards(seed_user)
+        cards, candidates = _cards(seed_user)
+        offered = candidates(cards[0].line)
 
-        assert {row.label for row in candidates.matching("2473.38")} == {
+        assert {row.label for row in offered.matching("2473.38")} == {
             "Data Manager",
         }
 
@@ -435,10 +436,11 @@ class TestTheMatchTabOffersThePeriodAndTheSearchReachesFurther:
         """An empty search is not a search; the caller renders the period."""
         self._a_deposit_and_two_rows(seed_user, db)
 
-        _, candidates = _cards(seed_user)
+        cards, candidates = _cards(seed_user)
+        offered = candidates(cards[0].line)
 
-        assert candidates.matching("") == ()
-        assert candidates.matching("   ") == ()
+        assert offered.matching("") == ()
+        assert offered.matching("   ") == ()
 
     def test_the_index_answers_for_EVERY_line_the_page_cards(
         self, app, db, seed_user,
@@ -466,7 +468,7 @@ class TestTheMatchTabOffersThePeriodAndTheSearchReachesFurther:
 
         assert cards
         for card in cards:
-            assert candidates.for_line(card.line) is not None
+            assert candidates(card.line).in_period is not None
 
 
 class TestARuleNamesTheDestinationTheCardChose:
@@ -706,13 +708,13 @@ class TestTheSKIPVerbIsLitAndShutWhereTheDoorWouldRefuse:
         # proposed" is trivially true when there is nothing to propose
         # against, so this case is worthless unless the counterpart the tier
         # would have paired is demonstrably in the pass.  *A first version
-        # wrote ``review.unmatched_rows or review.parked``, which
+        # wrote ``review.held_rows.unexplained or review.parked``, which
         # short-circuits on the parked list asserted three lines down and so
         # graded nothing about the row at all.*  Named by adversarial review
         # 2026-09-05.
         assert any(
             row.cash_amount == Decimal("-793.23")
-            for row in review.unmatched_rows
+            for row in review.held_rows.unexplained
         ), "the purchase row the tier would have paired is not in the pass"
         assert not any(
             one.lines[0].line_id == line.id for one in review.proposals

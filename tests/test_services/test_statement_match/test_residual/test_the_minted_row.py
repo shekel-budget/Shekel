@@ -414,7 +414,7 @@ class TestTheMintedRowIsAMemberOfTheMatch:
         # movement's.  Compared with ``row.id`` that could never match, so the
         # assertion would hold whether or not the row came back.
         assert not [
-            r for r in review.unmatched_rows if r.transaction_id == row.id
+            r for r in review.held_rows.unexplained if r.transaction_id == row.id
         ]
 
     def test_releasing_the_match_REMOVES_the_row_it_created(
@@ -538,5 +538,5 @@ class TestTheMintedRowIsAMemberOfTheMatch:
         review = statement_match.review_set(a_scope(seed_user))
         # By ROW: the settle day survives the undo, so each is offered as its
         # payment, whose ``row_id`` is the movement's.
-        offered = {row.transaction_id for row in review.unmatched_rows}
+        offered = {row.transaction_id for row in review.held_rows.unexplained}
         assert {salary.id, allowance.id} <= offered

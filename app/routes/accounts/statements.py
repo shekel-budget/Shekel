@@ -56,11 +56,15 @@ write to :mod:`app.services.statement_import`.
 
 import logging
 
-from flask import flash, redirect, render_template, request, url_for
+from flask import abort, flash, redirect, render_template, request, url_for
 from flask_login import current_user
 
 from app.enums import StatementSourceEnum
-from app.exceptions import BaselineMissingError, ValidationError
+from app.exceptions import (
+    BaselineMissingError,
+    NotFoundError,
+    ValidationError,
+)
 from app.routes.accounts._bp import accounts_bp
 from app.routes.accounts._statement_doors import (
     StatementDoorContext,
@@ -86,6 +90,7 @@ from app.services.statement_import import (
     bank_record,
     delete_import,
     import_history,
+    last_import_page,
     recent_lines,
     record_statement,
     recorded_span,
@@ -99,6 +104,7 @@ from app.services.statement_match import (
     rule_filed_acts,
 )
 from app.utils.auth_helpers import require_owner
+from app.utils.digit_strings import parse_row_id
 from app.utils.log_events import (
     BUSINESS,
     EVT_STATEMENT_IMPORT_DELETED,
@@ -112,9 +118,46 @@ _logger = logging.getLogger(__name__)
 #: The form field the file arrives in.
 _FILE_FIELD = "statement_file"
 
+#: The query argument naming which page of imports the table shows.
+_PAGE_ARG = "page"
+
 #: One schema instance each, constructed at import like every sibling's.
 _upload_schema = StatementUploadSchema()
 _delete_schema = StatementImportDeleteSchema()
+
+
+def _asked_page() -> int:
+    """Return which page of imports this request is about, 1 when it names none.
+
+    **ONE reader for the page and the delete that posts from it**, over
+    ``request.args``: the GET carries the page as a query argument and the
+    delete form carries it in its ACTION's query string, so a delete comes back
+    to the page it was pressed on.  :func:`~.statement_merchants._asked` reads
+    its arguments the same way, for the same reason.
+
+    **Read by** :func:`~app.utils.digit_strings.parse_row_id`: a page number
+    has a row id's domain exactly, a decimal from 1 spelled as ``url_for``
+    spells it, so the one parser of that domain reads it rather than a second
+    spelling of the rule.  Whether the page EXISTS is the reader's to say
+    (:func:`~app.services.statement_import.import_history`).
+
+    Returns:
+        The page number, from 1.
+
+    Raises:
+        werkzeug.exceptions.NotFound: When the argument names no page number
+            at all (``0``, ``-1``, ``01``, ``two``).  **A 404 rather than a
+            rendered apology**, :func:`~.statement_merchants._asked`'s answer
+            for the same shape: nothing composes this URL by hand, so a value
+            that does not resolve is a tampered or stale request.
+    """
+    asked = request.args.get(_PAGE_ARG)
+    if asked is None:
+        return 1
+    page = parse_row_id(asked)
+    if page is None:
+        abort(404)
+    return page
 
 
 @accounts_bp.route("/accounts/<int:account_id>/statements")
@@ -128,19 +171,26 @@ def statements(account_id):
     Returns:
         The rendered page, or a 404 when the account is not the caller's or is
         a kind that has no bank statement -- the security response rule's
-        answer for both "not found" and "not yours".
+        answer for both "not found" and "not yours" -- or when the page of
+        imports asked for is not one of the account's (:func:`_asked_page`),
+        stale or tampered alike.
     """
     account = load_cash_account_or_404(account_id)
+    page = _asked_page()
     # Read once: what the page says is covered and what each import's balance
     # came to are both read off it.
     record = bank_record(account_id)
+    try:
+        imports = import_history(current_user.id, account_id, record, page)
+    except NotFoundError:
+        abort(404)
 
     return render_template(
         "accounts/statements.html",
         account=account,
         sources=available_sources(account),
         span=recorded_span(account_id, record),
-        imports=import_history(current_user.id, account_id, record),
+        imports=imports,
         lines=recent_lines(account_id),
         evidence_copy=EVIDENCE_COPY,
         not_placed_copy=NOT_PLACED_COPY,
@@ -514,6 +564,17 @@ def delete_statement_import(account_id):
     unlike the review screen's batch: it names ONE act and either does it or
     refuses it, so a flash carries the whole answer.
 
+    **It comes back to the page of imports it was pressed on, or to the last
+    page when that one is gone** (step#1241): deleting the only import on the
+    last page takes that page with it, and the page reader 404s a page that is
+    not there.  So where it lands is worked out twice from one rule: before
+    the act, for a refusal or a database error, which roll back to that
+    state; and after the commit, for the delete that worked
+    (:attr:`~._statement_doors.StatementDoorContext.landing`).  A page that
+    is already gone when the form is posted -- another tab deleted its last
+    import first -- is not a reason to refuse this delete, so it lands on the
+    last page too rather than 404ing.
+
     Args:
         account_id: The account whose import to delete.
 
@@ -522,7 +583,20 @@ def delete_statement_import(account_id):
         what was removed.
     """
     account = load_cash_account_or_404(account_id)
-    target = url_for("accounts.statements", account_id=account_id)
+    asked = _asked_page()
+
+    def landing() -> str:
+        """Return the page asked for, or the last page when it is gone.
+
+        Returns:
+            The URL of that page of the statements screen.
+        """
+        return url_for(
+            "accounts.statements", account_id=account_id,
+            page=min(asked, last_import_page(account_id)),
+        )
+
+    target = landing()
 
     payload = form_payload(request.form, _delete_schema)
     errors = _delete_schema.validate(payload)
@@ -542,6 +616,7 @@ def delete_statement_import(account_id):
                 "changed."
             ),
             target=target,
+            landing=landing,
         ),
         lambda: delete_import(import_id, current_user.id, account.id),
         lambda removal: _removal_flash(account.id, removal),

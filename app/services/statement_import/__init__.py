@@ -116,12 +116,14 @@ from ._line import (
     pair_by_statement,
 )
 from ._reads import (
+    ImportPage,
     ImportRecord,
     ImportRemovalPreview,
     RecordedSpan,
     SourceOption,
     available_sources,
     import_history,
+    last_import_page,
     recent_lines,
     recorded_span,
 )
@@ -140,6 +142,7 @@ __all__ = [
     "ImportOutcome",
     "ImportedBalance",
     "KnownOpening",
+    "ImportPage",
     "ImportRecord",
     "ImportRemovalPreview",
     "ImportRemoval",
@@ -170,6 +173,7 @@ __all__ = [
     "group_indexes",
     "group_key",
     "import_history",
+    "last_import_page",
     "opening_balance",
     "pair_by_statement",
     "plan_statement",

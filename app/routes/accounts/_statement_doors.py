@@ -89,7 +89,18 @@ class StatementDoorContext:
             gives.
         target: Where to send the user afterwards, whatever happened.  ONE
             destination for all three outcomes, because a door that redirected
-            somewhere else on failure would lose the flash it just set.
+            somewhere else on failure would lose the flash it just set.  A
+            door naming a :attr:`landing` goes there instead once its act has
+            committed.
+        landing: Where to send the user once the act has COMMITTED, worked
+            out then, or ``None`` for :attr:`target`.  For a door whose act
+            can remove what :attr:`target` shows: deleting the only import on
+            the last page of imports takes that page with it (step#1241).
+            Worked out after the commit because only then does the state say
+            where that is; a refusal or a database error rolls back to the
+            state :attr:`target` was worked out from, so those keep it.  It
+            names a page of the same screen, which shows the flash as
+            :attr:`target` would.
     """
 
     logger: logging.Logger
@@ -98,6 +109,7 @@ class StatementDoorContext:
     log_args: tuple
     flash_message: str
     target: str
+    landing: "Callable[[], str] | None" = None
 
 
 def run_statement_door(
@@ -117,7 +129,9 @@ def run_statement_door(
             something that has actually happened.
 
     Returns:
-        A redirect to ``ctx.target``, with exactly one flash set.
+        A redirect to ``ctx.target`` -- or, once the act has committed, to
+        ``ctx.landing()`` where the door names one -- with exactly one flash
+        set.
     """
     try:
         result = act()
@@ -137,7 +151,7 @@ def run_statement_door(
         ))
     message, category = on_success(result)
     flash(message, category)
-    return redirect(ctx.target)
+    return redirect(ctx.target if ctx.landing is None else ctx.landing())
 
 
 def log_refusal(logger: logging.Logger, exc: Exception) -> None:

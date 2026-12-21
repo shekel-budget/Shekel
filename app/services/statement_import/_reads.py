@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
 
+from app.exceptions import NotFoundError
 from app.extensions import db
 from app.models.account import Account
 from app.models.merchant_rule import MerchantRule
@@ -555,10 +556,109 @@ class ImportRecord:  # pylint: disable=too-many-instance-attributes
     balance: "ImportedBalance | None"
 
 
+#: How many imports one page of the statements page's imports table lists.
+#:
+#: 20, the bound the table held before it had pages (finding#1458): a page
+#: section an owner reads at a glance.  Until step#1241 it was the ONLY page,
+#: so an import older than the twentieth could not be reached at all -- and
+#: the oldest import is the one that first sighted nearly every line, which
+#: is the one the import refusals most often send the owner to delete.
+IMPORTS_PER_PAGE: int = 20
+
+
+def _pages_for(import_count: int) -> int:
+    """Return how many pages *import_count* imports fill, which is at least one.
+
+    Ceiling division by :data:`IMPORTS_PER_PAGE`: 20 imports fill one page and
+    21 fill two.  **At least one**, because an account nobody has imported into
+    still has its one page, which shows that nothing is recorded; the last
+    page is never page 0.
+
+    Args:
+        import_count: How many imports the account has.
+
+    Returns:
+        The number of the last page.
+    """
+    return max(1, (import_count + IMPORTS_PER_PAGE - 1) // IMPORTS_PER_PAGE)
+
+
+def _import_count(account_id: int) -> int:
+    """Return how many imports *account_id* has, every page's together.
+
+    Narrowed by account alone, as :func:`import_history` narrows its rows: an
+    import belongs to one account, and the route has already proved that
+    account is the caller's.
+
+    Args:
+        account_id: The account whose imports to count.
+
+    Returns:
+        The count, zero for an account nobody has imported into.
+    """
+    return (
+        db.session.query(db.func.count(StatementImport.id))
+        .filter(StatementImport.account_id == account_id)
+        .scalar()
+    )
+
+
+def last_import_page(account_id: int) -> int:
+    """Return the number of the last (oldest) page of *account_id*'s imports.
+
+    For the delete door, which comes back to the page it was pressed on or to
+    this one when that page is gone: deleting the only import on the last page
+    takes that page with it.  The same count and the same arithmetic
+    :func:`import_history` pages by, so the door can never land on a page
+    the reader would refuse.
+
+    Args:
+        account_id: The account whose imports to count.
+
+    Returns:
+        The last page's number, from 1.
+    """
+    return _pages_for(_import_count(account_id))
+
+
+@dataclass(frozen=True)
+class ImportPage:
+    """One page of an account's imports, newest first, and where it sits.
+
+    step#1241 (finding#1458, ruling#5281): the table listed the 20 newest
+    imports and no more, so an older one could not be reached to be deleted.
+
+    Attributes:
+        records: The imports on this page, newest first by
+            :meth:`~app.models.statement_import.StatementImport.act_order`,
+            at most :data:`IMPORTS_PER_PAGE` of them.  Empty only on the one
+            page of an account nobody has imported into.
+        number: Which page this is, the newest being 1.
+        import_count: How many imports the account has, every page's
+            together.
+    """
+
+    records: "list[ImportRecord]"
+    number: int
+    import_count: int
+
+    @property
+    def page_count(self) -> int:
+        """Return how many pages the account's imports fill, at least one.
+
+        Derived from :attr:`import_count` rather than stored beside it, by the
+        one arithmetic :func:`last_import_page` uses.
+
+        Returns:
+            The number of the last page.
+        """
+        return _pages_for(self.import_count)
+
+
 def import_history(
-    owner_id: int, account_id: int, record: BankRecord, limit: int = 20,
-) -> "list[ImportRecord]":
-    """Return *account_id*'s most recent imports, newest first.
+    owner_id: int, account_id: int, record: BankRecord, page: int = 1,
+) -> ImportPage:
+    """Return one page of *account_id*'s imports, newest first.
 
     Args:
         owner_id: The user the route proved owns the account.  **Taken
@@ -571,37 +671,45 @@ def import_history(
             stands and how firmly, and which was withdrawn and why.  ONE read
             for every import on the page (plan step ``balance:X-bj-1``), and the
             caller's, because :func:`recorded_span` states its days from it.
-        limit: How many to return.  Bounded rather than unbounded because this
-            feeds a page section, and an account imported weekly for years
-            would otherwise render thousands of rows.
-            **The page SAYS SO, and until 2026-08-20 this docstring claimed it
-            did while the section heading was the bare word "Imports".**  That
-            became load-bearing when plan step ``bank_import:X-f6a-4`` put a
-            destructive control inside the truncated table and wrote two
-            refusal messages promising it is there: the oldest import is
-            the one that first sighted nearly every line and is the first
-            to fall off a newest-first list.  Finding
-            **N-330** owns raising or paging the bound; saying it is what stops
-            the truncation being silent meanwhile.  Found by adversarial
-            financial review 2026-08-20.
+        page: Which page, the newest being 1 (:data:`IMPORTS_PER_PAGE` to a
+            page).  **Paged rather than bounded since step#1241**
+            (finding#1458): the table listed the 20 newest and stopped,
+            while two import refusals promised a repair inside it, and the
+            oldest import -- the one that first sighted nearly every line --
+            is the first to fall off a newest-first list.  Saying the bound
+            on the page (finding **N-330**, 2026-08-20) stopped the
+            truncation being silent; pages make every import reachable.
 
     Returns:
-        One :class:`ImportRecord` per import, newest first.  **Values rather
-        than ORM rows** (plan step ``bank_import:X-f6a-4``): the page needs two
-        facts that are not columns -- what an import still owns, and what
-        undoing it would release -- and a template reaching through a mapped
-        row for one and a passed-in map for the other is two shapes for one
-        table section.
+        The :class:`ImportPage`: one :class:`ImportRecord` per import on the
+        page, newest first, with how many imports there are in all.
+        **Values rather than ORM rows** (plan step ``bank_import:X-f6a-4``):
+        the page needs two facts that are not columns -- what an import still
+        owns, and what undoing it would release -- and a template reaching
+        through a mapped row for one and a passed-in map for the other is two
+        shapes for one table section.
+
+    Raises:
+        NotFoundError: When *page* is not one of the account's pages, from 1
+            to :func:`last_import_page`.  An account with no import has page
+            1, empty.
     """
+    import_count = _import_count(account_id)
+    if not 1 <= page <= _pages_for(import_count):
+        raise NotFoundError(
+            f"Account {account_id} has no page {page} of imports: it has "
+            f"{_pages_for(import_count)}."
+        )
     imports = (
         db.session.query(StatementImport)
         .filter(StatementImport.account_id == account_id)
         .order_by(*(column.desc() for column in StatementImport.act_order()))
-        .limit(limit)
+        .offset((page - 1) * IMPORTS_PER_PAGE)
+        .limit(IMPORTS_PER_PAGE)
         .all()
     )
     if not imports:
-        return []
+        return ImportPage(records=[], number=page, import_count=import_count)
     # ONE aggregate for the two counts of every import on the page (plan
     # step ``bank_import:X-f6b-1``); an import absent from it wrote no
     # sighting, which is the file showing no line that R-BAL71 admits.
@@ -615,12 +723,17 @@ def import_history(
     # ONE derivation, shared with the act: the delete releases every match
     # naming one of this import's lines, and what each release removes is that
     # door's answer rather than this page's guess.  **Bounded to the acts the
-    # rendered imports actually name**, because this page shows at most
-    # *limit* of them and an unbounded fold cost 475 queries on a 230-act
-    # account (adversarial security review 2026-08-24).
+    # imports on THIS page name**, because an unbounded fold cost 475 queries
+    # on a 230-act account (adversarial security review 2026-08-24).  *Until
+    # step#1241 this comment said so while the fold read every import's acts,
+    # the page's and every one past it.*
     removals = removals_by_match(
         owner_id, account_id,
-        {match_id for ids in by_import.values() for match_id in ids},
+        {
+            match_id
+            for row in imports
+            for match_id in by_import.get(row.id, ())
+        },
     )
     # ONE aggregate for every rendered import, shared with the act that
     # performs the delete -- see :func:`skips_by_import`.
@@ -641,7 +754,7 @@ def import_history(
     balances = _imported_balances(imports, record)
     owned = lines_by_import(account_id)
     orphans = orphan_merchants_by_import(account_id)
-    return [
+    records = [
         ImportRecord(
             import_id=row.id,
             created_at=row.created_at,
@@ -667,6 +780,7 @@ def import_history(
         )
         for row in imports
     ]
+    return ImportPage(records=records, number=page, import_count=import_count)
 
 
 def _imported_balances(

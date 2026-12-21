@@ -206,7 +206,13 @@
                 <th scope="col">Covers</th>
                 <th scope="col">Bank said</th>
                 <th scope="col" class="text-end">New</th>
-                <th scope="col" class="text-end">In file</th>
+                {# The lines this file showed that are still recorded
+                   (ImportRecord.line_count). It read "In file" until
+                   step#1241, which made it false: a line removed on its own
+                   takes its sighting from every import that showed it, so
+                   this count drops below what the file held. #}
+                <th scope="col" class="text-end"
+                    title="Recorded lines this file shows. A line removed on its own is no longer counted.">Lines</th>
                 <th scope="col"><span class="visually-hidden">Delete</span></th>
               </tr>
             </thead>
@@ -242,9 +248,10 @@
                      listing both -- the sentence bank_import:X-gr had to
                      write while the release stored nothing (R-BI6).  The
                      cause reads NULL only once the import responsible has
-                     been deleted, and the sentence says that instead. #}
+                     been deleted, or for a line removed on its own
+                     (step#1241), and the sentence names both instead. #}
                   <span class="badge text-bg-warning"
-                        title="This figure had been placed on {{ row.balance.release.placed_on }} and was released on {{ row.balance.release.released_at | local_datetime }}: {% if row.balance.release.by_file_name %}the import of &quot;{{ row.balance.release.by_file_name }}&quot; recorded a line on {{ row.balance.release.lines_changed_from }}, which this placement had been worked out without{% else %}the recorded lines from {{ row.balance.release.lines_changed_from }} changed and the import responsible has since been deleted{% endif %}. A later import can place a balance again.">released</span>
+                        title="This figure had been placed on {{ row.balance.release.placed_on }} and was released on {{ row.balance.release.released_at | local_datetime }}: {% if row.balance.release.by_file_name %}the import of &quot;{{ row.balance.release.by_file_name }}&quot; recorded a line on {{ row.balance.release.lines_changed_from }}, which this placement had been worked out without{% else %}the recorded lines from {{ row.balance.release.lines_changed_from }} changed and the import responsible has since been deleted, or a line recorded on {{ row.balance.release.lines_changed_from }} was removed on its own{% endif %}. A later import can place a balance again.">released</span>
                   {% else %}
                   <span class="text-muted">as of {{ row.balance.stated_on }}</span>
                   <br>

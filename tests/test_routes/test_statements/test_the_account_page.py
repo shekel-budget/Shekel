@@ -9,7 +9,7 @@ import re
 import pytest
 
 from app.models.statement_import import BankStatementLine, StatementImport
-from app.services.statement_import import bank_levels
+from app.services.statement_import import bank_levels, remove_line
 from app.utils.log_events import EVT_STATEMENT_IMPORTED
 from tests.test_services.test_statement_import import _csv_builder as build
 
@@ -774,6 +774,41 @@ class TestTheAccountPageLinksHere:
             "responsible has since been deleted" in badge.group(1)
         )
         assert "inserted.csv" not in badge.group(1)
+
+    def test_the_RELEASED_badge_names_a_line_REMOVED_on_its_own(
+        self, auth_client, db, seed_user,
+    ):
+        """The third event that leaves a release with no cause (step#1241).
+
+        Removing one line withdraws every balance worked out over its day,
+        the import's own among them, and the release names no import because
+        every import that showed the line had its balance worked out over
+        it.  The badge names that event beside the deleted import's, rather
+        than claiming an import was deleted when none was.  The door is
+        called directly: the page that presses Remove is task#5288's.
+        """
+        _upload(auth_client, seed_user["account"].id, _payload())
+        doomed = db.session.query(BankStatementLine).filter(
+            BankStatementLine.posted_on == date(2026, 3, 2),
+        ).one()
+        remove_line(doomed.id, seed_user["user"].id, seed_user["account"].id)
+        db.session.commit()
+
+        page = auth_client.get(
+            f"/accounts/{seed_user['account'].id}/statements"
+        ).get_data(as_text=True)
+
+        badge = re.search(
+            r'<span class="badge text-bg-warning"\s+title="([^"]*)">released</span>',
+            page,
+        )
+        assert badge is not None
+        assert (
+            "the recorded lines from 2026-03-02 changed and the import "
+            "responsible has since been deleted, or a line recorded on "
+            "2026-03-02 was removed on its own" in badge.group(1)
+        )
+        assert db.session.query(StatementImport).count() == 1
 
     def test_the_NOT_PLACED_badge_names_both_causes(
         self, auth_client, db, seed_user,

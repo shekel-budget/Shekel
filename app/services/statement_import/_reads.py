@@ -14,6 +14,8 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
 
+from sqlalchemy.orm import InstrumentedAttribute
+
 from app.exceptions import NotFoundError
 from app.extensions import db
 from app.models.account import Account
@@ -305,24 +307,73 @@ def lines_by_import(account_id: int) -> "dict[int, OwnedLines]":
     }
 
 
+def _orphan_merchants_by(
+    account_id: int, holder: "InstrumentedAttribute[int]",
+) -> "dict[int, list[int]]":
+    """Return which merchants each value of *holder* is the ONLY one still naming.
+
+    **THE one spelling of the question both removal doors ask** (step#1241,
+    ``CLAUDE.md`` rule 14): a merchant is forgotten when no surviving sighting
+    names it and no standing rule is about it (plan step
+    ``bank_import:X-gd-1``; the key moved onto the sighting at
+    ``bank_import:X-f6b-1b``, ruling **R-BI16**).  A removal takes every
+    sighting sharing one value of a column -- an import's, or a line's -- so
+    it orphans exactly the unanswered merchants whose naming sightings ALL
+    share that value.  ONE distinct value across them means the removal of
+    that value takes the last; a merchant two values name survives either
+    removal and is absent here.  Served by
+    ``idx_statement_line_sightings_account_merchant``.
+
+    Args:
+        account_id: The account whose sightings to read.  The sightings'
+            account is what scopes it; a sighting's merchant is held to its
+            account by ``fk_statement_line_sightings_merchant_account``.
+        holder: The sighting column a removal empties of sightings:
+            :attr:`~app.models.statement_import.StatementLineSighting.import_id`
+            or ``.line_id``.
+
+    Returns:
+        ``{holder_value: [merchant_id, ...]}``, each list ascending, covering
+        only the values whose removal would orphan a merchant.
+    """
+    answered = (
+        db.session.query(MerchantRule.merchant_id)
+        .filter(MerchantRule.account_id == account_id)
+    )
+    rows = (
+        db.session.query(db.func.min(holder), StatementLineSighting.merchant_id)
+        .filter(
+            StatementLineSighting.account_id == account_id,
+            StatementLineSighting.merchant_id.isnot(None),
+            StatementLineSighting.merchant_id.notin_(answered),
+        )
+        .group_by(StatementLineSighting.merchant_id)
+        .having(db.func.count(db.distinct(holder)) == 1)
+        .order_by(StatementLineSighting.merchant_id)
+        .all()
+    )
+    by_holder: "dict[int, list[int]]" = {}
+    for value, merchant_id in rows:
+        by_holder.setdefault(value, []).append(merchant_id)
+    return by_holder
+
+
 def orphan_merchants_by_import(account_id: int) -> "dict[int, list[int]]":
     """Return which merchants each import is the ONLY thing still naming.
 
-    Plan step ``bank_import:X-gr``, finding **BI-490**.  A merchant is swept
-    when no surviving sighting names it and no standing rule is about it
-    (plan step ``bank_import:X-gd-1``; the key moved onto the sighting at
-    ``bank_import:X-f6b-1b``, ruling **R-BI16**), so deleting an import
-    orphans exactly the unanswered merchants that only its own sightings
-    name.  **ONE derivation for the confirmation and the act**,
-    :func:`matches_by_import`' rule: :func:`import_history` takes ``len()``
-    of each list to say what a delete would forget, and
-    :func:`~._undo.delete_import` deletes the list.  The act swept the table
-    AFTER the rows were gone until this step, which answered a different
-    question -- *what is orphaned now* -- and a preview could only have
-    agreed with it by an invariant rather than by being the same read.  Over
-    one stored state the two are one count; across the window between the
-    page's GET and the act's POST a concurrent write makes the act REFUSE
-    rather than diverge (:func:`~._undo._forget_merchants`).
+    Plan step ``bank_import:X-gr``, finding **BI-490**: deleting an import
+    takes its sightings, so it orphans exactly the unanswered merchants that
+    only its own sightings name (:func:`_orphan_merchants_by`).  **ONE
+    derivation for the confirmation and the act**, :func:`matches_by_import`'
+    rule: :func:`import_history` takes ``len()`` of each list to say what a
+    delete would forget, and :func:`~._undo.delete_import` deletes the list.
+    The act swept the table AFTER the rows were gone until this step, which
+    answered a different question -- *what is orphaned now* -- and a preview
+    could only have agreed with it by an invariant rather than by being the
+    same read.  Over one stored state the two are one count; across the
+    window between the page's GET and the act's POST a concurrent write makes
+    the act REFUSE rather than diverge
+    (:func:`~._merchants.forget_merchants`).
 
     **Read over the SIGHTINGS and not over the lines' derived merchant**,
     because that is the question: an import's deletion takes its sightings,
@@ -340,45 +391,36 @@ def orphan_merchants_by_import(account_id: int) -> "dict[int, list[int]]":
     named by no line.
 
     Args:
-        account_id: The account whose imports to read.  The sightings'
-            account is what scopes it; a sighting's merchant is held to its
-            account by ``fk_statement_line_sightings_merchant_account``.
+        account_id: The account whose imports to read.
 
     Returns:
         ``{import_id: [merchant_id, ...]}``, each list ascending, covering
         only the imports that would orphan a merchant.  An import with none is
         absent, and both callers read that as the empty list.
     """
-    answered = (
-        db.session.query(MerchantRule.merchant_id)
-        .filter(MerchantRule.account_id == account_id)
-    )
-    # ONE distinct import across every sighting naming the merchant means
-    # that import's sightings are all that name it, so its deletion takes the
-    # last one.  A merchant two imports' sightings name survives either
-    # import's deletion and is absent here.  Served by
-    # ``idx_statement_line_sightings_account_merchant``.
-    rows = (
-        db.session.query(
-            db.func.min(StatementLineSighting.import_id),
-            StatementLineSighting.merchant_id,
-        )
-        .filter(
-            StatementLineSighting.account_id == account_id,
-            StatementLineSighting.merchant_id.isnot(None),
-            StatementLineSighting.merchant_id.notin_(answered),
-        )
-        .group_by(StatementLineSighting.merchant_id)
-        .having(
-            db.func.count(db.distinct(StatementLineSighting.import_id)) == 1,
-        )
-        .order_by(StatementLineSighting.merchant_id)
-        .all()
-    )
-    by_import: "dict[int, list[int]]" = {}
-    for import_id, merchant_id in rows:
-        by_import.setdefault(import_id, []).append(merchant_id)
-    return by_import
+    return _orphan_merchants_by(account_id, StatementLineSighting.import_id)
+
+
+def orphan_merchants_by_line(account_id: int) -> "dict[int, list[int]]":
+    """Return which merchants each recorded line is the ONLY thing still naming.
+
+    step#1241 (ruling#5281): removing one line takes every sighting of it,
+    whichever imports wrote them, so it orphans the unanswered merchants that
+    only that line's sightings name (:func:`_orphan_merchants_by`).  ONE
+    derivation for the confirmation and the act, as
+    :func:`orphan_merchants_by_import` is for an import:
+    :func:`~._line_removal.line_removals` previews the list and
+    :func:`~._line_removal.remove_line` deletes it.
+
+    Args:
+        account_id: The account whose lines to read.
+
+    Returns:
+        ``{line_id: [merchant_id, ...]}``, each list ascending, covering only
+        the lines that would orphan a merchant.  A line with none is absent,
+        and both callers read that as the empty list.
+    """
+    return _orphan_merchants_by(account_id, StatementLineSighting.line_id)
 
 
 @dataclass(frozen=True)
@@ -529,7 +571,11 @@ class ImportRecord:  # pylint: disable=too-many-instance-attributes
         file_name: What was uploaded.
         declared_start: The first day the import declared it answers for.
         declared_end: The last.
-        line_count: Lines the file held -- the sightings this import wrote.
+        line_count: Lines this file showed that are still recorded -- the
+            sightings this import wrote that stand.  What the file held
+            until a line it showed is removed on its own (step#1241): that
+            takes the line's every sighting, so the count of each import
+            that showed it drops by one while the file is unchanged.
         recorded_count: Lines this act was the first to sight.  The
             difference from :attr:`line_count` is the overlap with what was
             already known, and showing it is what makes idempotency VISIBLE.
@@ -830,7 +876,8 @@ def _imported_balances(
             evidence=record.evidence[row.id] if stands else None,
             release=None if release is None else PlacementRelease(
                 placed_on=level.observed_on,
-                # ``None`` once the import responsible is deleted.
+                # ``None`` once the import responsible is deleted, and for
+                # a line removed on its own, whose release names no import.
                 by_file_name=causes.get(release.released_by_import_id),
                 lines_changed_from=release.lines_changed_from,
                 released_at=release.created_at,

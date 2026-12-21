@@ -173,17 +173,26 @@ def _true_up_holding(
 ) -> "int | None":
     """Return the assertion a recorded movement is inside, or ``None``.
 
-    The clearing rule for every movement but two on a card, whose day is the day
-    the money was spent and not the day it posted, so the date rule would put
-    either in the first balance typed from that day, which may have left it out:
+    The clearing rule for every movement but two on a card, a purchase ticked CC
+    and a row Credit put there, while only the owner has dated it
+    (:attr:`~app.services.cash_ledger.CashSourceFact.on_the_owners_word`).  The day
+    is then the day the money was spent and not the day it posted, so the date rule
+    would put it in the first balance typed from that day, which may have left it
+    out:
 
-    * **a ticked purchase is inside the balance it was ticked on, that one
-      exactly** (ruling plan#5060; its tick keeps the day it was bought,
-      plan#2958).  With a posting day and no tick it goes by that day;
-    * **a row Credit put on the card is inside none until its tick, and then
-      inside that one** (ruling plan#5061;
-      :attr:`~app.services.cash_ledger.CashSourceFact.on_the_owners_word`).  A
-      bank line matched to it states the posting day, and it goes by that day.
+    * **ticked, it is inside the balance it was ticked on, that one exactly**
+      (rulings plan#5060 and plan#5061; its tick keeps the day it was bought,
+      plan#2958);
+    * **a row Credit put on the card is inside none until then**, where a purchase
+      with no tick is dated only by a posting day the owner typed, and goes by it.
+
+    **A bank line matched to either states the day it posted, and it goes by that
+    day, ticked or not** (task plan#5094).  Bought Jan 18, $250.00 typed for Jan 20,
+    $305.00 for Jan 22 and ticked there: Jan 20 owes $305.00.  Matched to a line
+    posted Jan 18, the $250.00 held it, and Jan 20 owes $250.00.  *The purchase's
+    tick was read before its day's basis until then, so it stayed at $305.00 and the
+    payment due on what Jan 20 owed asked $55.00 too much, where a Credit row in the
+    same state read $250.00.*
 
     A bill that lives on the card goes by its own date, ticked or not (ruling
     plan#2926, "marked or not").  Every such line, recorded or planned, asks the one
@@ -198,10 +207,10 @@ def _true_up_holding(
     Returns:
         The assertion's id, or ``None`` where no assertion holds it.
     """
-    if on_a_card and (source.is_purchase or source.on_the_owners_word):
+    if on_a_card and source.on_the_owners_word:
         if source.reconciled_by_id is not None:
             return coverage.named_anchor_id(source)
-        if source.on_the_owners_word:
+        if not source.is_purchase:
             return None
     return coverage.anchor_holding(source, source.after_balance_id)
 
@@ -216,12 +225,15 @@ class _Line:
         held_by: The assertion's id, or ``None`` where no assertion holds it.
         came_after: Whether it is a payment into a card known to have come after a
             balance typed for the card.
+        movement_id: The ``budget.transaction_entries`` row it is, recorded or in
+            flight; ``None`` for a planned row or payment, which has none yet.
     """
 
     day: date
     amount: Decimal
     held_by: int | None
     came_after: bool
+    movement_id: int | None
 
 
 class OnTop(NamedTuple):
@@ -233,10 +245,14 @@ class OnTop(NamedTuple):
             or positive where refunds outweigh them.
         payments: The payments into the card that came after its last balance by
             the day (task plan#5093): positive.
+        purchase_ids: The movements :attr:`purchases` sums, which the card's tick
+            list offers (:func:`~._card_books.movements_on_top`), so the list and
+            the balance read one rule (task plan#5094).
     """
 
     purchases: Decimal
     payments: Decimal
+    purchase_ids: frozenset[int]
 
 
 def _lines(
@@ -263,6 +279,7 @@ def _lines(
                 source, coverage, on_a_card=card_items is not None,
             ),
             came_after=source.after_balance_id is not None,
+            movement_id=source.entry_id,
         )
         for source in walk.source_facts
     ]
@@ -274,6 +291,7 @@ def _lines(
                 _PlannedLine(item.day), item.after_balance_id,
             ),
             came_after=item.after_balance_id is not None,
+            movement_id=item.item.entry_id if item.counts_on_top else None,
         )
         for item in card_items or ()
     )
@@ -315,13 +333,13 @@ def on_top_by(
         line for line in _lines(walk, card_items)
         if line.day <= day and line.held_by not in typed_by_then
     ]
+    purchases = [line for line in on_top if not line.came_after]
     return OnTop(
-        purchases=sum(
-            (line.amount for line in on_top if not line.came_after), _ZERO_MONEY,
-        ),
+        purchases=sum((line.amount for line in purchases), _ZERO_MONEY),
         payments=sum(
             (line.amount for line in on_top if line.came_after), _ZERO_MONEY,
         ),
+        purchase_ids=frozenset(line.movement_id for line in purchases),
     )
 
 

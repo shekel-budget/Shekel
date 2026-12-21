@@ -29,7 +29,9 @@ to another account's statement unrepresentable (migration ``d5b8e2c74a19``).
 an envelope or put there by Credit (rulings plan#5060 and plan#5061): one nobody has
 seen post is NOT CLEARED by any balance typed for the card until it is ticked, and
 ticked it is cleared by the statement it names,
-that one exactly (:meth:`StatementCoverage.named_anchor_id`).  Which lines those
+that one exactly (:meth:`StatementCoverage.named_anchor_id`).  A posting day, the
+bank line's or for a purchase the owner's, ends the state, and the date rule answers
+(task plan#5094).  Which lines those
 are is the fold's to say (``balance_at._assertions``), because this package asks
 no account's kind (ruling **R-J**).
 

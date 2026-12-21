@@ -107,14 +107,15 @@ def _in_flight() -> ColumnElement[bool]:
 def on_the_owners_word(entry: TransactionEntry, parent: PlanItem) -> bool:
     """Return whether only its owner says *entry*'s money moved on its account, and when.
 
-    A row's own payment on another account than the row is planned on, dated by
-    the owner (``entered``) and not by a bank line (``observed``): a row Credit put
-    on a card, or a refund planned on checking and Received into it.  Its day is
-    the day he bought it, which says nothing of whether the card company had
-    posted it, so on a card no typed balance is taken to hold it until its tick
-    (ruling **plan#5061**; ``balance_at._assertions._true_up_holding``).  A bill
-    paid on the account it lives on is not one of these (ruling **plan#2926**), nor
-    is a transfer's side, whose leg is on its record's own account.
+    A purchase, or a row's own payment on another account than the row is planned
+    on (a row Credit put on a card, or a refund planned on checking and Received
+    into it), dated by the owner (``entered``) and not by a bank line
+    (``observed``).  On a card its tick says which balance typed for the card holds
+    it (rulings **plan#5060** and **plan#5061**;
+    ``balance_at._assertions._true_up_holding``); a bank line's own day outranks
+    the tick.  A bill paid on the account it lives on is not one of these (ruling
+    **plan#2926**), nor is a transfer's side, whose leg is on its record's own
+    account.
 
     True off a card too, for a bill planned on Savings and paid from checking,
     where nothing reads it: only the fold may say which account is a card
@@ -125,33 +126,12 @@ def on_the_owners_word(entry: TransactionEntry, parent: PlanItem) -> bool:
         parent: Its plan row, or the transfer leg whose record it is.
 
     Returns:
-        ``True`` for such a payment, ticked or not.
+        ``True`` for such a movement, ticked or not.
     """
     return (
-        entry.covers_settlement
-        and entry.account_id != parent.account_id
+        (not entry.covers_settlement or entry.account_id != parent.account_id)
         and entry.settled_day_basis_id
         == ref_cache.settled_day_basis_id(SettledDayBasisEnum.ENTERED)
-    )
-
-
-def on_the_owners_word_clause() -> ColumnElement[bool]:
-    """Return the SQL form of :func:`on_the_owners_word`, over plan rows' movements.
-
-    For the card's tick list, which offers the ones no statement is recorded as
-    showing (``reconcile_service._purchases``), so the list and the balance read
-    one rule.  It asks no transfer's side: a side names no plan row.
-
-    Returns:
-        The clause over ``TransactionEntry``, correlated to its parent row.
-    """
-    return and_(
-        TransactionEntry.covers_settlement.is_(True),
-        TransactionEntry.settled_day_basis_id
-        == ref_cache.settled_day_basis_id(SettledDayBasisEnum.ENTERED),
-        TransactionEntry.transaction.has(
-            Transaction.account_id != TransactionEntry.account_id,
-        ),
     )
 
 

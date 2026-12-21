@@ -393,13 +393,15 @@ class CashSourceFact:  # pylint: disable=too-many-instance-attributes
         is_purchase: Whether the movement is a purchase recorded against an
             envelope rather than its parent's own payment, a bill's, a paycheck's
             or a transfer side's (``covers_settlement``).  Its one reader is the
-            fold's assertion replay, where a ticked purchase on a card is inside
-            the balance it was ticked on alone (ruling plan#5060;
+            fold's assertion replay, where a purchase on a card whose posting day
+            the owner typed goes by that day with no tick (ruling plan#5060;
             ``balance_at._assertions``).
         on_the_owners_word: Whether only its owner says the money moved here, and
-            when (:func:`._movement_scope.on_the_owners_word`): a row Credit put on
-            a card.  Its one reader is that replay too, where no typed balance of
-            a card holds it until its tick (ruling plan#5061).
+            when (:func:`._movement_scope.on_the_owners_word`): a purchase, or a
+            row Credit put on a card, that no bank line has dated.  Its one reader
+            is that replay too, where such a movement ticked on a card is inside
+            the balance it was ticked on alone (rulings plan#5060 and
+            plan#5061).
         after_balance_id: The last balance typed for this account that the movement
             is known not to be in, for a payment into a card marked paid after it
             (:attr:`app.services.transfer_legs.TransferLeg.after_balance_id`);

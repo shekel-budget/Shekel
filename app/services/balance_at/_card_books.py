@@ -1,4 +1,4 @@
-"""Balance-at-T seam -- a card's books beyond its recorded movements, for the ledger.
+"""Balance-at-T seam -- a card's books beside its records: the ledger's, and the tick list's.
 
 Plan step ``credit_card:CC-6``, task plan#4582 (ruling plan#4578, from the
 root-cause check of plan#2960).  A card counts some of its plan from each item's
@@ -9,17 +9,22 @@ plan#5060).  The worked-out ledger the Statements read books both, and reads
 them here, off the fold every balance of the card is read from, so it neither
 prices an item nor replays a true-up a second time.
 
+The card's tick list reads the same fold (:func:`movements_on_top`, task
+plan#5094): what it offers is what that balance counts on top, so the list never
+states the rule itself.
+
 Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
 :class:`~decimal.Decimal`.
 """
 
 from dataclasses import dataclass
+from datetime import date
 from typing import TYPE_CHECKING
 
 from app.models.account import Account
 
 from . import _cash_fold
-from ._assertions import CashAnchorCorrection
+from ._assertions import CashAnchorCorrection, on_top_by
 from ._cash_plan import OwnDatedItem
 from ._inputs import _require_scenario
 
@@ -78,3 +83,34 @@ def card_books(account: Account, ctx: "BalanceContext") -> CardBooks:
         on_their_dates=folded.plan.priced_on_their_dates,
         corrections=tuple(folded.corrections),
     )
+
+
+def movements_on_top(
+    account: Account, ctx: "BalanceContext", day: date,
+) -> frozenset[int]:
+    """Return the movements a card owes on top of the balance typed for *day*.
+
+    The purchases ticked CC and the rows Credit put there that no balance typed by
+    *day* holds (rulings plan#5060 and plan#5061), by their
+    ``budget.transaction_entries`` ids: the rows behind the figure the balance form
+    says counts on top (:attr:`~._records.RecordsBalance.on_top`).  The card's tick
+    list offers them (``reconcile_service._purchases``).  *It spelled the rule for a
+    Credit row in SQL until task plan#5094, beside the balance's own in Python, and
+    dropping a condition from the SQL alone failed no test.*
+
+    Empty off a card, whose balance holds everything dated by it.
+
+    Args:
+        account: The account to read.  Must be session-attached.
+        ctx: The read pass, opened after whatever the caller has locked or written.
+        day: A day a balance was typed for (:func:`~._assertions.on_top_by`).
+
+    Returns:
+        The movements' ids.
+
+    Raises:
+        BaselineMissingError: When ``ctx`` carries no scenario.
+    """
+    _require_scenario(ctx)
+    folded = _cash_fold.assembled_fold(account, ctx)
+    return on_top_by(folded.walk, folded.plan.card_items, day).purchase_ids

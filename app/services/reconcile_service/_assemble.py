@@ -413,7 +413,7 @@ def outstanding_set(
         siblings said 53 and 46, so one package held two answers to one count.
         Finding **N-227** owns that bound.
     """
-    blocks = _purchases.outstanding_purchases(statement)
+    blocks = _purchases.outstanding_purchases(statement, ctx)
     # **ONE amount basis for the whole panel** (plan step X-au-j, finding
     # **N-295**).  Both source-row arms price their offered rows through the
     # settle composition (``transaction_service.settle_amounts_by_key``, one

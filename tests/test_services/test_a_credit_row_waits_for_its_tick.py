@@ -77,11 +77,14 @@ _BILL = reconcile_service.OfferKind.BILL
 _DEPOSIT = reconcile_service.OfferKind.DEPOSIT
 
 
-def _pharmacy(seed_user, period, on, *, amount="55.00", account=None, is_income=False):
-    """The $55.00 Pharmacy row planned in *period*, dated *on*, committed."""
+def _pharmacy(seed_user, period, on, *, amount="55.00", **planned):
+    """The $55.00 Pharmacy row planned in *period*, dated *on*, committed.
+
+    *planned* is ``add_txn``'s own: the ``account`` it is planned on, ``is_income``.
+    """
     row = add_txn(
         db.session, seed_user, period, "Pharmacy", Decimal(amount),
-        due_date=on, account=account, is_income=is_income,
+        due_date=on, **planned,
     )
     db.session.commit()
     return row
@@ -114,19 +117,21 @@ def _offers(seed_user, account):
 class TestItCountsOnTopOfATypedBalance:
     """Not ticked, no balance typed for the card holds it."""
 
-    @pytest.mark.parametrize("dated,jan_16,jan_30", [
-        (_JAN_20, "0.00", "305.00"), (_JAN_5, "55.00", "250.00"),
+    @pytest.mark.parametrize("dated,paid", [
+        (_JAN_20, ("0.00", "305.00")), (_JAN_5, ("55.00", "250.00")),
     ], ids=["that_day", "before"])
     @pytest.mark.parametrize("pressed_first", [True, False])
     def test_the_card_owes_what_was_typed_plus_it(
-        self, seed_user, seed_periods, dated, jan_16, jan_30, pressed_first,
+        self, seed_user, seed_periods, dated, paid, pressed_first,
     ):
         """$250.00 typed Jan 20: $305.00 owed and paid, $195.00 left in checking.
 
         The same whether Credit was pressed before or after the balance was typed, and for
         a row dated that day or two weeks before.  Dated Jan 5 the card owed it by Jan 16
         too, so that payday's payoff, not marked, pays the $55.00 and Jan 30's the $250.00.
+        *paid* is what the two ask, Jan 16's then Jan 30's.
         """
+        jan_16, jan_30 = paid
         card = _card(seed_user)
         template = _payoff(seed_user, card)
         _envelope(seed_user, seed_periods[1], "500.00")
@@ -190,16 +195,18 @@ class TestItCountsOnTopOfATypedBalance:
 class TestATickPutsItInsideThatBalance:
     """Ticked, it is inside the balance it was ticked on, that one exactly."""
 
-    @pytest.mark.parametrize("dated,jan_19,jan_16,jan_30", [
-        (_JAN_20, "0.00", "0.00", "250.00"), (_JAN_5, "55.00", "55.00", "195.00"),
+    @pytest.mark.parametrize("dated,jan_19,paid", [
+        (_JAN_20, "0.00", ("0.00", "250.00")), (_JAN_5, "55.00", ("55.00", "195.00")),
     ])
     def test_the_card_owes_what_was_typed(
-        self, seed_user, seed_periods, dated, jan_19, jan_16, jan_30,
+        self, seed_user, seed_periods, dated, jan_19, paid,
     ):
         """$250.00 typed Jan 20 and ticked there: $250.00 owed, paid, and left in checking.
 
         Dated Jan 5, Jan 16's payoff pays $55.00 of the $250.00 and Jan 30's the $195.00.
+        *paid* is what the two ask, Jan 16's then Jan 30's.
         """
+        jan_16, jan_30 = paid
         card = _card(seed_user)
         template = _payoff(seed_user, card)
         _envelope(seed_user, seed_periods[1], "500.00")
@@ -320,9 +327,9 @@ class TestTheListOffersIt:
     def test_the_lists_total_is_what_counts_on_top(self, seed_user, seed_periods):
         """A $40.00 purchase and the $55.00 row: $95.00 listed, and $250.00 + 95 owed.
 
-        The list reads the rule in SQL and the balance reads it in Python, so this holds
-        the two spellings together: each kind of row the rule leaves out is here as well,
-        a $30.00 bill that lives on the card and a $20.00 row bought after the balance.
+        The balance hands the list what it counts on top (task#5094), and each kind of row
+        the rule leaves out is here as well: a $30.00 bill that lives on the card and a
+        $20.00 row bought after the balance.
         """
         card = _card(seed_user)
         _bought(seed_user, seed_periods, card, _JAN_18, amount="40.00")

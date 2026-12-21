@@ -303,7 +303,7 @@ from ._facts import (
     resolve_anchor,
 )
 from ._flows import planned_deltas
-from ._movement_scope import on_the_owners_word_clause, rows_moving_money_on
+from ._movement_scope import rows_moving_money_on
 from ._openings import (
     BooksStart,
     BooksStartKind,
@@ -380,7 +380,6 @@ __all__ = [
     "movement_cash_leg",
     "movement_figure_for",
     "off_statement_sum",
-    "on_the_owners_word_clause",
     "own_amounts_by_key",
     "own_amounts_by_key_or_none",
     "owner_cash_records",

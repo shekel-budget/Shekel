@@ -126,7 +126,9 @@ kill.
 * The CARD-BOOKS entry (:func:`card_books`) is published for the same LEDGER:
   the plan items a card counts from their own dates, each with its parent, its
   day and its one price, and the corrections that fold booked with them in
-  (task plan#4582, ruling plan#4578).  See :mod:`._card_books`.
+  (task plan#4582, ruling plan#4578).  :func:`movements_on_top` is published
+  beside it for the card's tick list: which movements that fold counts on top of
+  the balance typed for a day, by id (task plan#5094).  See :mod:`._card_books`.
 * The FORWARD entry (:func:`forward_balances`) answers what every account
   HOLDS at a list of FORWARD calendar dates in one pass, its feeds loaded once
   for the set -- the shape a long-horizon chart needs, which neither the
@@ -348,7 +350,7 @@ from ._cash_flow import (
     rows_counted_from_their_date,
 )
 from ._cash_plan import OwnDatedItem, OwnDay, card_books_open_on, tick_day_on_a_card
-from ._card_books import CardBooks, card_books
+from ._card_books import CardBooks, card_books, movements_on_top
 from ._item_cash import cash_moved_by_item, expenses_paid_from
 from ._plan_item_day import plan_item_day
 from ._context import BalanceContext
@@ -564,6 +566,7 @@ __all__ = [
     "loan_what_if_owed_at_dates",
     "loan_principal_paid_in_year",
     "money_account_columns",
+    "movements_on_top",
     "next_card_payment",
     "plan_item_day",
     "positions",

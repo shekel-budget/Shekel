@@ -55,8 +55,9 @@ readonly REGISTRAR=shekel-ci
 # /etc/credstore.encrypted, which only the slot unit imports.
 readonly CREDENTIAL=shekel-ci.registration-token
 readonly GITEA_URL=http://${CI_ADDR}:${GITEA_PORT}
-# Jobs run on the machine itself, as GitHub's runners run them.
-readonly RUNNER_LABELS=shekel-ci:host
+# The label the workflows ask for (runs-on), GitHub's own, so both hosts read the
+# same files; and jobs run on the machine itself, as GitHub's runners run them.
+readonly RUNNER_LABELS=ubuntu-26.04:host
 readonly SCRATCH_SIZE=20G
 
 # CI's slice.  It is top-level, beside system.slice, where production's

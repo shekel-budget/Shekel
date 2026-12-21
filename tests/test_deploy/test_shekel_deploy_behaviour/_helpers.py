@@ -193,6 +193,26 @@ def _write_fake_docker(bin_dir: pathlib.Path) -> None:
         }}
         held() {{ grep -qxF -- "$1" "$FAKE_HELD_FILE"; }}
         served() {{ grep -qxF -- "$1" "$FAKE_SERVED_FILE"; }}
+        # An image's ID, as _image_id derives it: unlike its reference.
+        image_id() {{
+            printf 'sha256:%s\\n' "$(printf '%s' "$1" | sha256sum | cut -d' ' -f1)"
+        }}
+        # The image a container runs: what the last `up` after the deploy's
+        # own started, once one has, written beside this stub; before then
+        # what the deploy's own `up` left, FAKE_CONTAINER_IMAGE_ID for the app
+        # and FAKE_MIGRATE_IMAGE_ID for the migrate container.
+        running() {{
+            local role=app answer="$FAKE_CONTAINER_IMAGE_ID"
+            if [ "$1" = "$FAKE_MIGRATE_CONTAINER" ]; then
+                role=migrate
+                answer="$FAKE_MIGRATE_IMAGE_ID"
+            fi
+            if [ -f "${{BASH_SOURCE[0]%/*}}/../running-$role" ]; then
+                cat "${{BASH_SOURCE[0]%/*}}/../running-$role"
+            else
+                printf '%s\\n' "$answer"
+            fi
+        }}
 
         case "$1" in
         info) exit 0 ;;
@@ -208,10 +228,11 @@ def _write_fake_docker(bin_dir: pathlib.Path) -> None:
             exit 0
             ;;
         image)
-            # `docker image inspect --format {{{{.Id}}}} <ref>`: the target's
-            # image ID once it is held (an empty FAKE_TARGET_IMAGE_ID models
-            # one that cannot be read), refused in docker's words for one
-            # the daemon does not hold, or resolving :latest to its digests.
+            # `docker image inspect --format {{{{.Id}}}} <ref>`: a held
+            # image's ID, the target's FAKE_TARGET_IMAGE_ID (an empty one
+            # models one that cannot be read), refused in docker's words for
+            # one the daemon does not hold, or resolving :latest to its
+            # digests.
             for arg in "$@"; do
                 if [ "$arg" = '{{{{.Id}}}}' ]; then
                     ref=$(named "$@") || exit 1
@@ -219,7 +240,10 @@ def _write_fake_docker(bin_dir: pathlib.Path) -> None:
                         printf 'Error response from daemon: No such image: %s\\n' "$ref" >&2
                         exit 1
                     fi
-                    [ "$ref" = "$FAKE_NEW_REF" ] || exit 1
+                    if [ "$ref" != "$FAKE_NEW_REF" ]; then
+                        image_id "$ref"
+                        exit 0
+                    fi
                     [ -z "$FAKE_TARGET_IMAGE_ID" ] && exit 1
                     printf '%s\\n' "$FAKE_TARGET_IMAGE_ID"
                     exit 0
@@ -272,8 +296,8 @@ def _write_fake_docker(bin_dir: pathlib.Path) -> None:
             exit 0
             ;;
         inspect)
-            # The db running-check, the health poll, and the app container's
-            # image ID (an empty FAKE_CONTAINER_IMAGE_ID models no container).
+            # The db running-check, the health poll, and the image ID a
+            # container runs (`running`; an empty one models no container).
             for arg in "$@"; do
                 case "$arg" in
                 *State.Running*)
@@ -290,8 +314,9 @@ def _write_fake_docker(bin_dir: pathlib.Path) -> None:
                     ;;
                 *State.Health*)  printf '%s\\n' "$FAKE_HEALTH";     exit 0 ;;
                 '{{{{.Image}}}}')
-                    [ -z "$FAKE_CONTAINER_IMAGE_ID" ] && exit 1
-                    printf '%s\\n' "$FAKE_CONTAINER_IMAGE_ID"
+                    image=$(running "${{@: -1}}")
+                    [ -z "$image" ] && exit 1
+                    printf '%s\\n' "$image"
                     exit 0
                     ;;
                 esac
@@ -387,7 +412,23 @@ def _write_fake_docker(bin_dir: pathlib.Path) -> None:
             else
                 printf 'compose-saw-NO-dump\\n' >>"$FAKE_LOG"
             fi
-            exit "$FAKE_COMPOSE_RC"
+            # The deploy's own `up` exits FAKE_COMPOSE_RC and leaves what
+            # `running` answers first.  A later one, the re-pin's, exits
+            # FAKE_REPIN_COMPOSE_RC and, when it succeeds, starts the image
+            # .env pins, or FAKE_REPIN_IMAGE_ID's when that is set, in both
+            # containers.
+            if [ "$(grep -c '^compose up' "$FAKE_LOG")" -le 1 ]; then
+                exit "$FAKE_COMPOSE_RC"
+            fi
+            [ "$FAKE_REPIN_COMPOSE_RC" != "0" ] && exit "$FAKE_REPIN_COMPOSE_RC"
+            image="$FAKE_REPIN_IMAGE_ID"
+            if [ -z "$image" ]; then
+                image=$(image_id "$(sed -n 's/^SHEKEL_IMAGE=//p' "$FAKE_ENV_FILE")")
+            fi
+            for role in app migrate; do
+                printf '%s\\n' "$image" >"${{BASH_SOURCE[0]%/*}}/../running-$role"
+            done
+            exit 0
             ;;
         esac
         exit 0
@@ -508,7 +549,10 @@ class _Stack:
             compose_rc: str = "0",
             container_log: str = "fake container log",
             logs_rc: str = "0", container_image_id: str | None = None,
+            migrate_image_id: str | None = None,
             target_image_id: str | None = None,
+            repin_compose_rc: str = "0",
+            repin_image_id: str = "",
             stop_rc: str = "0",
             stamp_reread_rc: str = "0",
             pull_latest: bool = False,
@@ -550,15 +594,22 @@ class _Stack:
             stamped_after: The revision it holds once the deploy has run
                 (defaults to *stamped*, i.e. nothing migrated).
             dry_run: Pass ``--dry-run``.
-            compose_rc: Exit status for ``docker compose``.
+            compose_rc: Exit status for the deploy's own ``docker compose up``.
             container_log: What ``docker logs`` prints for the container.
             logs_rc: Exit status for ``docker logs`` (non-zero: no log).
-            container_image_id: The image ID the app container runs, as
-                ``docker inspect`` reports it; ``""`` for no container.
-                Defaults to the TARGET's, the container a failed deploy
-                leaves.
+            container_image_id: The image ID the app container runs once the
+                deploy's own ``up`` has run, as ``docker inspect`` reports it;
+                ``""`` for no container.  Defaults to the TARGET's, the
+                container a deploy starts.
+            migrate_image_id: The same of the migrate container; defaults to
+                *container_image_id*.
             target_image_id: The pulled target's image ID; ``""`` for one
                 that cannot be read.  Defaults to the TARGET's.
+            repin_compose_rc: Exit status for every later ``docker compose
+                up``, a re-pin's.
+            repin_image_id: The image ID both containers run after a later
+                ``up`` that succeeds; defaults to that of the reference
+                ``.env`` then pins.
             stop_rc: Exit status for ``docker stop``.
             stamp_reread_rc: Exit status for every stamp read once the deploy
                 has run (non-zero: the re-read fails).
@@ -633,8 +684,14 @@ class _Stack:
         serving.write_text(
             "".join(f"{reference}\n" for reference in served), encoding="utf-8",
         )
+        for role in ("app", "migrate"):
+            (self.root / f"running-{role}").unlink(missing_ok=True)
+        container = (
+            _image_id(target_reference) if container_image_id is None else container_image_id
+        )
         answers = {
             "FAKE_LOG": str(self.log),
+            "FAKE_ENV_FILE": str(self.env_file),
             "FAKE_BACKUP_DIR": str(self.backup_dir),
             "FAKE_REPO_DIGESTS_FILE": str(digests),
             "FAKE_HELD_FILE": str(holding),
@@ -655,12 +712,12 @@ class _Stack:
                 stamped if stamped_after is None else stamped_after
             ),
             "FAKE_COMPOSE_RC": compose_rc,
+            "FAKE_REPIN_COMPOSE_RC": repin_compose_rc,
+            "FAKE_REPIN_IMAGE_ID": repin_image_id,
             "FAKE_CONTAINER_LOG": container_log,
             "FAKE_LOGS_RC": logs_rc,
-            "FAKE_CONTAINER_IMAGE_ID": (
-                _image_id(target_reference) if container_image_id is None
-                else container_image_id
-            ),
+            "FAKE_CONTAINER_IMAGE_ID": container,
+            "FAKE_MIGRATE_IMAGE_ID": container if migrate_image_id is None else migrate_image_id,
             "FAKE_TARGET_IMAGE_ID": (
                 _image_id(target_reference) if target_image_id is None
                 else target_image_id

@@ -322,8 +322,8 @@ preflight_layout() {
     fi
 }
 
-# shellcheck disable=SC2154 ## new_ref and new_short are the run's, set by
-# deploy/shekel-deploy.sh before any failure path can call this.
+# shellcheck disable=SC2154 ## old_ref, old_short and new_short are the
+# run's, set by deploy/shekel-deploy.sh before any failure path can call this.
 stop_failed_container() {
     # Stop what a failed deploy left running, before the stamp is re-read.
     #
@@ -347,21 +347,25 @@ stop_failed_container() {
     # read skips the stop, and that read is then as final as every read was
     # before X-cv.
     #
-    # Then the app container running the TARGET image, so a failed release is
-    # never left serving (ruling#3539): an app that came up unhealthy, or
-    # slower than the health window, is stopped, and a refused rollback leaves
-    # it so.  It runs no migration and cannot move the stamp, so a stop that
-    # fails is a warning, and the decision goes on.  It runs `restart:
-    # unless-stopped`, so a manual stop holds.
+    # Then the app container, unless it runs the PREVIOUS image, so a failed
+    # release is never left serving (ruling#3539): an app that came up
+    # unhealthy, or slower than the health window, is stopped, and a refused
+    # rollback leaves it so.  So is one running an image that is neither, as
+    # a compose file reading its image from anywhere but the pin starts
+    # (`runs_release`, step#5223): that image passed no check here.  It runs
+    # no migration and cannot move the stamp, so a stop that fails is a
+    # warning, and the decision goes on.  It runs `restart: unless-stopped`,
+    # so a manual stop holds.
     #
-    # Only the target image's app, told apart by IMAGE ID, not by the
+    # The previous image's app is told apart by IMAGE ID, not by the
     # reference spelling the compose file happens to use.  On the
     # compose-failure path compose can fail BEFORE replacing the running
     # previous container, which still serves a release that did not fail:
     # stopping it would buy only downtime.  An absent container needs no stop.
-    # A target whose ID cannot be read is no reason to leave a failed release
-    # serving, so the container is stopped then: downtime is the cheaper error.
-    local running target
+    # A previous image whose ID cannot be read is no reason to leave a failed
+    # release serving, so the container is stopped then: downtime is the
+    # cheaper error.
+    local running previous
     # shellcheck disable=SC2310 ## boolean predicate; see image_listing_or_die.
     if container_running "$MIGRATE_CONTAINER"; then
         log "stopping ${MIGRATE_CONTAINER}, still running the deploy, so the stamp read is final ..."
@@ -375,12 +379,12 @@ stop_failed_container() {
         log "no ${CONTAINER_NAME} container to stop."
         return 0
     fi
-    target=$(docker image inspect --format '{{.Id}}' "$new_ref" 2>/dev/null || true)
-    if [ -n "$target" ] && [ "$running" != "$target" ]; then
-        log "${CONTAINER_NAME} runs another image than ${new_short}; left running."
+    previous=$(docker image inspect --format '{{.Id}}' "$old_ref" 2>/dev/null || true)
+    if [ -n "$previous" ] && [ "$running" = "$previous" ]; then
+        log "${CONTAINER_NAME} runs ${old_short}, the release before; left running."
         return 0
     fi
-    log "stopping ${CONTAINER_NAME} (running ${new_short}, or an image whose ID could not be read) so the failed release is not left serving ..."
+    log "stopping ${CONTAINER_NAME} (running ${new_short} or another image than ${old_short}, or ${old_short}'s ID could not be read) so the failed release is not left serving ..."
     if ! docker stop "$CONTAINER_NAME" >/dev/null; then
         log "WARN: could not stop ${CONTAINER_NAME}; it may still be serving ${new_short}."
         log "      It runs no migration, so the stamp it cannot move is read as usual."
@@ -804,4 +808,32 @@ wait_healthy() {
 
 compose_up() {
     (cd "$SHEKEL_DIR" && docker compose up -d "$COMPOSE_SERVICE")
+}
+
+runs_release() {
+    # runs_release <reference>: 0 when the migrate container and the app's
+    # both run the image the reference names, asked after each `up`
+    # (step#5223): a release is what the containers run, not what the pin
+    # says, and the signature check and the record were of the reference.  A
+    # compose file whose app or migrate service reads its image from anywhere
+    # but the pin would start another image under a pin that names this one.
+    # Each is told apart by image ID, as `stop_failed_container` tells the
+    # app apart; measured on production's daemon 2026-12-21, each container's
+    # `.Image` is the `.Id` its pin's reference inspects to.  The migrate
+    # container has exited by the time `up` returns, and keeps its image.
+    # An ID that cannot be read compares with nothing, so it is a mismatch.
+    local reference="$1" wanted running container
+    if ! wanted=$(docker image inspect --format '{{.Id}}' "$reference") || [ -z "$wanted" ]; then
+        log "could not read the image ID of ${reference}, so what the containers run"
+        log "  cannot be compared with it."
+        return 1
+    fi
+    for container in "$MIGRATE_CONTAINER" "$CONTAINER_NAME"; do
+        running=$(docker inspect --format '{{.Image}}' "$container" 2>/dev/null || true)
+        if [ "$running" != "$wanted" ]; then
+            log "${container} runs the image ${running:-(none: no container)},"
+            log "  not ${reference}, whose image is ${wanted}."
+            return 1
+        fi
+    done
 }

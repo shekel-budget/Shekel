@@ -821,21 +821,33 @@ if ! compose_up; then
     save_failed_container_log
     write_env_pin "$old_ref"
     # shellcheck disable=SC2310 ## deliberate: the WARN is the handling.
-    compose_up || log "WARN: revert compose up also failed; container state unknown."
+    if ! compose_up || ! runs_release "$old_ref"; then
+        log "WARN: the revert's compose up failed, or its containers do not run"
+        log "  ${old_short}; container state unknown."
+    fi
     ntfy_notify 5 "Shekel deploy FAILED (compose)" \
         "compose up rejected ${new_short}; reverted to ${old_short}. Failed containers' logs: ${FAILED_LOG_PATH:-in Loki only}"
     exit 1
 fi
 
-log "waiting for $CONTAINER_NAME to report healthy (timeout ${HEALTH_TIMEOUT_S}s) ..."
+# The release is what the containers run, so another image than the target
+# under its pin is a failure, met as an unhealthy release is (`runs_release`,
+# step#5223); every `up` below is asked the same.
 # shellcheck disable=SC2310 ## deliberate: a boolean predicate, and its
 # own failure is the branch being taken -- not an error to propagate.
-if wait_healthy; then
-    log "deploy OK: ${old_short} -> ${new_short}"
-    log "pre-deploy dump kept at: ${DUMP_PATH}"
-    ntfy_notify 3 "Shekel deployed" \
-        "${old_short} -> ${new_short}"
-    exit 0
+if ! runs_release "$new_ref"; then
+    failure="the containers do not run ${new_short}."
+else
+    log "waiting for $CONTAINER_NAME to report healthy (timeout ${HEALTH_TIMEOUT_S}s) ..."
+    # shellcheck disable=SC2310 ## as above.
+    if wait_healthy; then
+        log "deploy OK: ${old_short} -> ${new_short}"
+        log "pre-deploy dump kept at: ${DUMP_PATH}"
+        ntfy_notify 3 "Shekel deployed" \
+            "${old_short} -> ${new_short}"
+        exit 0
+    fi
+    failure="${new_short} did not report healthy within ${HEALTH_TIMEOUT_S}s."
 fi
 
 # ── Rollback ───────────────────────────────────────────────────────
@@ -848,14 +860,14 @@ fi
 # so a step 3 still in flight cannot commit behind the read (ruling R-BAL115).
 # shellcheck disable=SC2310 ## boolean predicate, failure is the branch.
 if ! stop_failed_container; then
-    refuse_unstoppable "${new_short} did not report healthy within ${HEALTH_TIMEOUT_S}s."
+    refuse_unstoppable "$failure"
 fi
 if ! $OLD_RUNS_HERE; then
-    refuse_layout "${new_short} did not report healthy within ${HEALTH_TIMEOUT_S}s."
+    refuse_layout "$failure"
 fi
 # shellcheck disable=SC2310 ## boolean predicate, failure is the branch.
 if ! repin_is_safe; then
-    refuse_to_repin "${new_short} did not report healthy within ${HEALTH_TIMEOUT_S}s."
+    refuse_to_repin "$failure"
 fi
 
 log "rolling back to $old_ref ..."
@@ -863,12 +875,12 @@ save_failed_container_log
 write_env_pin "$old_ref"
 # shellcheck disable=SC2310 ## deliberate: a boolean predicate, and its
 # own failure is the branch being taken -- not an error to propagate.
-if compose_up && wait_healthy; then
+if compose_up && runs_release "$old_ref" && wait_healthy; then
     log "rollback healthy. Failed target: $new_ref"
     log "pre-deploy dump kept at: ${DUMP_PATH}"
     log "failed containers' logs: ${FAILED_LOG_PATH:-in Loki only}"
     ntfy_notify 5 "Shekel deploy FAILED, rolled back" \
-        "${new_short} did not become healthy. Reverted to ${old_short}. Failed containers' logs: ${FAILED_LOG_PATH:-in Loki only}"
+        "${failure} Reverted to ${old_short}. Failed containers' logs: ${FAILED_LOG_PATH:-in Loki only}"
     exit 1
 fi
 
@@ -878,7 +890,8 @@ fi
 # not record, the data, or the environment).  The dump is the recovery only
 # when the failed release's step 3 committed what the previous image now
 # refuses; docs/runbook/2_deployment.md s.2.3.  Also reached when the re-pin's own
-# `compose up` failed and usually nothing started (finding BAL-540).
+# `compose up` failed and usually nothing started (finding BAL-540), and when
+# its containers run another image than the previous pin (`runs_release`).
 log "pre-deploy dump kept at: ${DUMP_PATH}"
 log "failed containers' logs: ${FAILED_LOG_PATH:-in Loki only}"
 ntfy_notify 5 "Shekel deploy FAILED, rollback UNHEALTHY" \

@@ -159,15 +159,19 @@ sudo systemctl start shekel-update-daily.service
 journalctl -u 'shekel-update-*' --since today
 ```
 
-The whole of it but the daily run was installed, run and removed so on this host, 2026-12-20, on a
-repository made for it: Renovate opened 17 pull requests in 39 s, and the publish 3, the preparation
-2 s, the refresh 22 s and the publish 4 s. Under the refresh's unit a program reached PyPI and
-GitHub, and none of Gitea, production's app and database, the Docker API, an edge network, this
-host's own addresses, its local sockets, the tokens, the clone or josh's home, each of which but the
-tokens josh reached.
+The whole of it but the daily run was installed, run and removed so on this host, 2026-12-21, on a
+repository made for it. Renovate opened 18 pull requests in 42 s, the pull of its image included,
+and once `dev` had moved it moved all 18 onto it, in 62 s. The preparation, started alone, took 0.6
+s; the refresh followed it and took 21 s, then the publish, which opened 3, 4 s. Under the refresh's
+unit a program reached PyPI and GitHub, and none of Gitea, a database, production's app, the Docker
+API, an edge network, this host's own addresses or its local sockets; nothing was in its root but
+what the unit lists, and no token, the clone, a home or another service's file could be read.
 
 A failure files a card in the plan ("The weekly update on this computer failed"), and a failure to
-file one pushes its log to Josh's phone (`notify-failure@`).
+file one pushes its log to Josh's phone (`notify-failure@`). Both ran there that day. With its
+network card renamed the refresh failed in 51 s, the publish did not run, and one alert filed one
+card, naming the refresh and that run. Before the alert had files of its own, the same failure on a
+fresh install crashed it, and the push went out (ruling plan#5159).
 
 Renovate exits 0 for a run that found or proposed nothing, a registry being down, say, so its unit
 fails unless its log says that it finished, looked up every pin and pushed every update

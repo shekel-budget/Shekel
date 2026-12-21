@@ -26,10 +26,10 @@ LoadCredential=renovate:/etc/shekel-update/renovate
 # No PrivateTmp=: the system daemon mounts the settings from where the run unpacked them, under
 # /tmp, which it resolves in the host's own mounts, not this unit's.
 ExecStart=/usr/local/lib/shekel-update/update.sh renovate
-# 5 minutes: twice the longest run, up to a whole 5 (ruling plan#2330). It took 38.6 s on this
-# host, 8 of them the pull of its image, opening 17 pull requests (2026-12-20). A run of another
-# unit's that hangs holding the clone's lock is cut off at 5 minutes too, so it can fail this one
-# beside it, and each is told.
+# 5 minutes: twice the longest run, up to a whole 5 (ruling plan#2330). It took 62.3 s on this
+# host, pulling its image and moving 18 open pull requests onto a new dev (2026-12-21). A run of
+# another unit's that hangs holding the clone's lock is cut off at 5 minutes too, so it can fail
+# this one beside it, and each is told.
 TimeoutStartSec=5min
 Nice=10
 StandardOutput=journal

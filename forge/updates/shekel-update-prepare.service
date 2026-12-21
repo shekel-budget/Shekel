@@ -35,8 +35,8 @@ Environment=DOCKER_HOST=unix:///run/user/1000/docker.sock
 LoadCredential=gitea:/etc/shekel-update/gitea
 PrivateTmp=yes
 ExecStart=/usr/local/lib/shekel-update/update.sh prepare /var/lib/shekel-update/share
-# 5 minutes: twice the longest run, up to a whole 5 (ruling plan#2330). It took 2.3 s on this host
-# (2026-12-20). A run of another unit's that hangs holding the clone's lock is cut off at 5 minutes
+# 5 minutes: twice the longest run, up to a whole 5 (ruling plan#2330). It took 3.1 s on this host
+# (2026-12-21). A run of another unit's that hangs holding the clone's lock is cut off at 5 minutes
 # too, so it can fail this one beside it, and each is told.
 TimeoutStartSec=5min
 Nice=10

@@ -70,8 +70,8 @@ RestrictSUIDSGID=yes
 LockPersonality=yes
 SystemCallArchitectures=native
 SystemCallFilter=@system-service
-# 5 minutes: twice the longest run, up to a whole 5 (ruling plan#2330). It took 22.3 s on this
-# host, its install of the week's lock and its psycopg-c build included (2026-12-20).
+# 5 minutes: twice the longest run, up to a whole 5 (ruling plan#2330). It took 21.1 s on this
+# host, its install of the week's lock and its psycopg-c build included (2026-12-21).
 TimeoutStartSec=5min
 Nice=10
 # What package code that runs away or means harm may take beside production. The refresh held

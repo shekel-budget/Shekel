@@ -25,6 +25,7 @@ from app.services.tax_config_service import (
     StateWithholdingRules,
     TaxLawBasis,
     configs_by_year,
+    no_certificate_status,
     profile_tax_series,
     resolve_tax_year,
 )
@@ -238,7 +239,7 @@ class TestProfileTaxSeries:
                 assert rules.child_deduction_tiers == tiers[status], status
 
     def test_the_state_withholding_figures_are_the_ones_for_each_status(
-        self, app, db, seed_user, tax_law,
+        self, app, seed_user, tax_law,
     ):
         """A profile's withholding rules are its own status's, with the no-certificate deduction.
 
@@ -289,7 +290,7 @@ class TestProfileTaxSeries:
         assert rules.withholding is None
 
     def test_the_federal_rules_are_each_status_with_the_years_credits(
-        self, app, db, seed_user, tax_law,
+        self, app, seed_user, tax_law,
     ):
         """A profile's federal rules are its OWN status's, with the year's ONE set of credits.
 
@@ -729,3 +730,54 @@ class TestWithholdingRules:
         credit_only = self._rules(withholding_child_credit_amount=Decimal("1800.00"))
         assert credit_only.withholding_rules.standard_deduction == Decimal("15000.00")
         assert credit_only.withholding_rules.child_credit_amount == Decimal("1800.00")
+
+
+class TestNoCertificateStatus:
+    """``no_certificate_status``: what a blank NC-4 allowances box means, from the law (task#5409).
+
+    The salary form names this status under the box, so the words are the
+    law's rule rather than a second spelling of it (ruling#5241).
+    """
+
+    @staticmethod
+    def _state(status):
+        """Return a made-up taxed state withholding an employee with no certificate as *status*."""
+        return dataclasses.replace(
+            made_up_state(Decimal("0.0450")),
+            withholding=StateWithholding(
+                rate_addition=Decimal("0.0010"),
+                standard_deduction={},
+                allowance=Decimal("2000.00"),
+                no_certificate_status=status,
+            ),
+        )
+
+    def test_the_status_is_the_resolved_years_law(self, tax_law):
+        """2026 states single, 2027 head of household: each year and those beyond read theirs.
+
+        2030 is priced on 2027's law and 2020 on 2026's, by the one
+        substitution rule (``resolve_tax_year``), so the form names the rule
+        the paychecks of its year are priced on.
+        """
+        tax_law(TaxLaw(years=(
+            made_up_year(2026, states={"NC": self._state(FilingStatusEnum.SINGLE)}),
+            made_up_year(
+                2027, states={"NC": self._state(FilingStatusEnum.HEAD_OF_HOUSEHOLD)},
+            ),
+        )))
+        assert no_certificate_status("NC", 2026) is FilingStatusEnum.SINGLE
+        assert no_certificate_status("NC", 2027) is FilingStatusEnum.HEAD_OF_HOUSEHOLD
+        assert no_certificate_status("NC", 2030) is FilingStatusEnum.HEAD_OF_HOUSEHOLD
+        assert no_certificate_status("NC", 2020) is FilingStatusEnum.SINGLE
+
+    def test_a_state_with_no_income_tax_states_none(self, tax_law):
+        """Nothing is withheld for an untaxed state, so no certificate rule exists."""
+        tax_law(NO_TAX_LAW)
+        assert no_certificate_status("NC", 2026) is None
+
+    def test_a_state_no_year_lists_states_none(self, tax_law):
+        """A state the law does not list has no law to read."""
+        tax_law(TaxLaw(years=(
+            made_up_year(2026, states={"NC": self._state(FilingStatusEnum.SINGLE)}),
+        )))
+        assert no_certificate_status("SC", 2026) is None

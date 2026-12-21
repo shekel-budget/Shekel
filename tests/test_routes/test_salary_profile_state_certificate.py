@@ -26,6 +26,7 @@ The edit door is posted the WHOLE form as the page renders it, so a template
 whose controls the schema cannot read fails here.
 """
 
+import dataclasses
 import re
 from datetime import date
 from decimal import Decimal
@@ -34,6 +35,7 @@ import pytest
 from marshmallow import ValidationError
 from marshmallow.exceptions import SCHEMA
 
+from app.enums import FilingStatusEnum
 from app.extensions import db
 from app.models.ref import FilingStatus
 from app.models.salary_profile import SalaryProfile
@@ -42,9 +44,10 @@ from app.schemas.validation import (
     SalaryProfileUpdateSchema,
     state_certificate_refusal,
 )
+from app.tax_law import StateWithholding, TaxLaw
 from tests._salary_forms import create_through_the_form, rendered_page_form
 from tests._stub_period import stub_period_on
-from tests._test_helpers import freeze_today
+from tests._test_helpers import NO_TAX_LAW, freeze_today, made_up_state, made_up_year
 
 _ALLOWANCES = "state_withholding_allowances"
 _ADDITIONAL = "state_extra_withholding"
@@ -132,6 +135,50 @@ class TestTheForm:
             "with no allowances."
         ) in page
         assert "NC-4 line 2, in whole dollars" in page
+
+    def test_the_words_for_a_blank_box_are_the_forms_years_law(
+        self, auth_client, seed_user, tax_law,
+    ):
+        """Head of household in 2026's law alone: both forms, on a 2026 day, name it.
+
+        What a blank box means is read from the law for the form's year
+        (task#5409), never typed in the template.  2025 and 2027 state
+        single, so a form reading any year but its own says "single".
+        """
+        def state(status):
+            return dataclasses.replace(
+                made_up_state(Decimal("0.0450")),
+                withholding=StateWithholding(
+                    rate_addition=Decimal("0.0010"), standard_deduction={},
+                    allowance=Decimal("2000.00"), no_certificate_status=status,
+                ),
+            )
+
+        tax_law(TaxLaw(years=tuple(
+            made_up_year(year, states={"NC": state(status)})
+            for year, status in (
+                (2025, FilingStatusEnum.SINGLE),
+                (2026, FilingStatusEnum.HEAD_OF_HOUSEHOLD),
+                (2027, FilingStatusEnum.SINGLE),
+            )
+        )))
+        sentence = (
+            "NC-4 line 1. Leave blank if you have not given your employer an "
+            "NC-4: North Carolina then has it withhold as if you were head of "
+            "household with no allowances."
+        )
+        assert sentence in auth_client.get("/salary/new").data.decode()
+        profile = _create(auth_client, seed_user)
+        assert sentence in auth_client.get(f"/salary/{profile.id}/edit").data.decode()
+
+    def test_an_untaxed_state_states_no_rule_for_a_blank_box(self, auth_client, tax_law):
+        """North Carolina with no income tax withholds nothing: the sentence stops at the NC-4."""
+        tax_law(NO_TAX_LAW)
+        page = auth_client.get("/salary/new").data.decode()
+        assert (
+            "NC-4 line 1. Leave blank if you have not given your employer an NC-4.</div>"
+        ) in page
+        assert "withhold as if you were" not in page
 
     def test_the_edit_form_shows_what_is_stored(self, auth_client, seed_user):
         """A job with 4 allowances and $20 shows both; a blank job shows a blank box."""

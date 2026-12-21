@@ -444,6 +444,43 @@ def _state_rules(
     )
 
 
+def no_certificate_status(
+    state_code: str, tax_year: int,
+) -> FilingStatusEnum | None:
+    """Return the filing status a state's employers withhold under with no certificate on file.
+
+    **What a blank allowances box on the salary form means** (ruling#5241,
+    step#2682), read from the law so the form says what the paycheck prices
+    (task#5409): a paycheck with no certificate takes this status's
+    deduction and no allowances (:func:`_state_rules`'s
+    ``no_certificate_deduction``), the Settings tax page lists the status for
+    each year, and the form names it.  The form typed "single" beside the
+    law until task#5409, a second spelling of the rule that a booklet
+    changing it would have left behind.
+
+    The year's law is the one :func:`resolve_tax_year` picks among the years
+    listing the state, the law a paycheck of *tax_year* is priced on.
+
+    Args:
+        state_code: The two-letter state.
+        tax_year: The year the answer is for.
+
+    Returns:
+        The status, or ``None`` where the law states no withholding for the
+        state that year: a state with no income tax, or one no year lists.
+    """
+    _, state_year = _pick(
+        {
+            year.tax_year: year.states[state_code]
+            for year in tax_law.LAW.years_listing(state_code)
+        },
+        tax_year,
+    )
+    if state_year is None or state_year.withholding is None:
+        return None
+    return state_year.withholding.no_certificate_status
+
+
 def resolve_tax_year(tax_year: int, configured: tuple[int, ...]) -> int | None:
     """Return which configured year's rules apply to ``tax_year``, or None.
 

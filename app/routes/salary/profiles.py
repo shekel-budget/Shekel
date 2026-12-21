@@ -37,6 +37,7 @@ from app.services import (
     salary_pay_period,
     salary_paydays,
     salary_profile_service,
+    tax_config_service,
     template_amount_service,
 )
 from app.services import pay_schedule_service, pay_stub_service
@@ -69,6 +70,12 @@ from app.routes.salary._helpers import (
 )
 
 logger = logging.getLogger(__name__)
+
+#: The state whose withholding certificate the salary form's NC-4 card asks:
+#: North Carolina's, as the card's title says (step#2682), the one state the
+#: law lists (ruling salary:R-SAL128).  What the card says a blank allowances
+#: box means is that state's rule, read from the law (task#5409).
+_NC4_STATE = "NC"
 
 
 @salary_bp.route("/salary/new")
@@ -104,6 +111,11 @@ def new_profile():
     one whose schedule holds no payday.  Neither holds a payday the create
     door would take for the first entry.
 
+    **Under the NC-4's allowances box the form says what a blank one means**
+    (ruling#5241): the law's no-certificate status in the year of that same
+    civil day (:func:`~app.services.tax_config_service.no_certificate_status`,
+    task#5409), so the words are the rule a paycheck is priced on.
+
     **The schedule row is read once, and softly** (``resolve_schedule``),
     with the calendar derived from it (``calendar_at_schedule``, the shape
     ``routes/settings`` uses for the same reason): a form must not 500 on the
@@ -112,13 +124,12 @@ def new_profile():
     schedule row (ruling **R-PC45**).
     """
     filing_statuses = db.session.query(FilingStatus).all()
+    today = display_today()
     current_payday = paychecks_per_year = None
     facts = pay_schedule_service.resolve_schedule(current_user.id)
     if facts is not None:
         calendar = calendar_at_schedule(current_user.id, facts)
-        current_payday = salary_paydays.first_entry_payday(
-            calendar, display_today(),
-        )
+        current_payday = salary_paydays.first_entry_payday(calendar, today)
         if current_payday is not None:
             paychecks_per_year = int(
                 cadence_on(calendar, current_payday).periods_per_year,
@@ -133,6 +144,9 @@ def new_profile():
         paychecks_per_year=paychecks_per_year,
         current_payday=current_payday,
         pay_period=None,
+        no_certificate_status=tax_config_service.no_certificate_status(
+            _NC4_STATE, today.year,
+        ),
     )
 
 
@@ -485,6 +499,11 @@ def edit_profile(profile_id):
         stub_summaries=pay_stub_service.stub_summaries(profile),
         pay_period=salary_pay_period.pay_period_view(
             ctx.calendar(), profile.period_end_days_before_payday, ctx.as_of,
+        ),
+        # What a blank NC-4 allowances box means, in the form's year's law
+        # (task#5409; ``new_profile`` says why it is read, not typed).
+        no_certificate_status=tax_config_service.no_certificate_status(
+            _NC4_STATE, ctx.as_of.year,
         ),
         **_line_cadence_context(profile, ctx.calendar),
         # What recorded pay holds of each raise, off the basis the pay list

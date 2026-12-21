@@ -257,6 +257,9 @@
          NC-4 on file.  A stored blank renders blank, never 0, so re-saving
          the form keeps it, and clearing the box saves a blank over a number
          (the update door reads an empty box as "none", not as "leave it").
+         What a blank means is the law's no-certificate status for the
+         form's year, read by the route (task#5409), never typed here; a
+         state with no income tax states none, and the sentence stops short.
          Line 2 is whole dollars, as the certificate asks (ruling#5240). #}
       <div class="card mb-3">
         <div class="card-header">
@@ -272,7 +275,7 @@
               <input type="number" step="1" min="0" max="99" id="state_withholding_allowances" name="state_withholding_allowances"
                      class="form-control"
                      value="{{ profile.state_withholding_allowances if profile and profile.state_withholding_allowances is not none else '' }}">
-              <div class="form-text">NC-4 line 1. Leave blank if you have not given your employer an NC-4: North Carolina then has it withhold as if you were single with no allowances.</div>
+              <div class="form-text">NC-4 line 1. Leave blank if you have not given your employer an NC-4{% if no_certificate_status is not none %}: North Carolina then has it withhold as if you were {{ no_certificate_status.value|replace('_', ' ') }} with no allowances{% endif %}.</div>
             </div>
             <div class="col-md-6">
               <label for="state_extra_withholding" class="form-label">Additional Amount / Period</label>

@@ -245,7 +245,7 @@ class ImportedBalance:
             has since been withdrawn, and where its day was guessed outright.  A
             receipt reading the level alone reports those identically, which is
             what
-            :func:`~app.routes.accounts.statements._import_flash` was measured
+            :func:`~app.routes.accounts._statement_receipt.import_flash` was measured
             doing on 2026-08-25: the developer's 2026-01-02..2026-03-31 export,
             whose header names a day **145 days** past its last line and
             `$255.41` from what its own 139 lines imply, reported as an

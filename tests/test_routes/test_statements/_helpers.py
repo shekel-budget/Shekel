@@ -52,7 +52,7 @@ def _flash_toasts(body):
     review of this step's own tests, 2026-08-23.
 
     **It returns the CATEGORY as well, because the colour is half the
-    message.**  ``_import_flash`` exists to say that a green tick over an
+    message.**  ``import_flash`` exists to say that a green tick over an
     unconfirmed balance tells the owner the opposite of what happened, and the
     same review measured that flipping every category to ``success`` -- or to
     ``warning`` -- left all 32 tests of the one file these parts were split

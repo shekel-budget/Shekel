@@ -253,7 +253,7 @@ def build_entry_lists_dict(
     transactions are silently skipped.
 
     **The filter comes FIRST, before any other question is asked of an item**
-    (finding plan#2050), so a caller hands this every item it draws, rows and
+    (finding#2050), so a caller hands this every item it draws, rows and
     transfer sides alike.  The controls read below asked its question of every
     item and the filter ran after it: a transfer side, which tracks no
     purchase and has no ``id`` of its own, could not be handed in, and a bill
@@ -487,7 +487,7 @@ def entry_list_view(
             owner's bank lines (rulings **R-CC130** / **R-CC132**).
           - ``purchases_closed`` (str | None): the purchase doors' own
             refusal, printed where the add form would stand, or ``None``
-            where they admit a change (ruling **plan#4901**).
+            where they admit a change (**ruling#4901**).
     """
     return {
         "removals": {

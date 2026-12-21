@@ -23,8 +23,8 @@ module limit as the Build-Order Step 2-4 posting-ledger wiring lands -- the
 same split that moved the ownership loaders into ``_ownership``.
 :func:`assert_restorable` joined them at plan step X-aj1 (ruling **R-DR**),
 bringing ``restore_transfer``'s preconditions to the module whose single
-responsibility they already were.  **The loan refusals joined them at plan
-task plan#3075**, from ``_loan_posting``, the loan's genesis-ledger glue they
+responsibility they already were.  **The loan refusals joined them at
+task#3075**, from ``_loan_posting``, the loan's genesis-ledger glue they
 had shared a module with since the split: that glue went with the stored
 ledger's transfer doors, and what it left were preconditions a mutation asks
 before it touches a row, which is this module's responsibility.
@@ -38,7 +38,7 @@ Flask-isolated like the parent service: plain data in, ORM objects out, no
 ``request`` / ``session`` imports.
 
 **Each act takes the** :class:`~app.models.transfer.Transfer` **itself since
-finding plan#2043**, which deleted the ``TransferRows`` wrapper that stood
+finding#2043**, which deleted the ``TransferRows`` wrapper that stood
 here.  It came in at plan step X-f2-c3 as Transfer Invariant 1 made a TYPE --
 a parent and exactly two shadow transactions, whose statuses and periods were
 kept equal -- because threading the three through the settle's signature put
@@ -49,7 +49,7 @@ transfer with another's shadows could break the invariant by typo.  Plan step
 queried them (``load_transfer_rows``) and the arms of ``_update``,
 ``_amount`` and ``_endpoints`` that wrote the mirrors over them.  Its last
 field beside the transfer, ``expense_leg``, went with its last reader at
-plan#2019 (ruling **plan#1983**), which left a wrapper of one field: no
+task#2019 (**ruling#1983**), which left a wrapper of one field: no
 ceiling to stay under and no pair to keep together.
 """
 
@@ -92,8 +92,8 @@ logger = logging.getLogger(__name__)
 # pre-origination row (legacy data the C9a purge deliberately left, e.g. a
 # settled one) editable in every other respect.
 #
-# **It was ``_POSTING_RELEVANT_INSTALLMENT_FIELDS`` until plan task
-# plan#3075**, which deleted the posting reconcile that followed an update and
+# **It was ``_POSTING_RELEVANT_INSTALLMENT_FIELDS`` until
+# task#3075**, which deleted the posting reconcile that followed an update and
 # measured what the set still answers: the trigger of
 # :func:`_reject_installment_move_before_loan`, and of ``._update``'s one
 # resolution of the paycheck an edit leaves the transfer in, which that refusal
@@ -139,7 +139,7 @@ def _is_loan(account: Account) -> bool:
     The stored ledger's transfer doors asked it too -- the settle, revert,
     edit and restore sync and the delete's re-sync, through a
     ``_pays_a_loan`` beside it, and the vacated-destination re-sync -- until
-    plan task plan#3075 deleted them.
+    task#3075 deleted them.
 
     Args:
         account: The account, its ``account_type`` loaded.
@@ -216,7 +216,7 @@ def _reject_transfer_out_of_revolving(from_account: Account) -> None:
     touches a row.  It was written here rather than beside the loan refusal
     because that one lived in ``_loan_posting``, the loan's genesis-ledger
     glue, and a card has none -- it classifies PLAIN and rides the cash fold;
-    plan task plan#3075 deleted the glue and brought the loan refusals here.
+    task#3075 deleted the glue and brought the loan refusals here.
     It reads :func:`app.services.account_projection.is_revolving`, the ONE
     predicate every card feature gates on (plan step CC-1, ruling
     ``credit_card:R-CC14``).

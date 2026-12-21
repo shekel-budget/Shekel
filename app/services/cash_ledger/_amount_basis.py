@@ -169,7 +169,7 @@ def amount_basis(
     no clock.**  The scenario went at plan step X-au-g-2c-2 with the config map
     it scoped, since a loan's terms are not scenario-scoped, and came back at
     plan step recurrence:R16-f: a term's LAST installment bills what closes
-    the loan on its record (ruling plan#3980), and the record's settled
+    the loan on its record (ruling#3980), and the record's settled
     payments live in a scenario, so that installment's price reads the record
     under this basis's own (see :class:`._loan_pricing.LoanPricing`).  Pricing
     a row against another scenario's basis is refused by
@@ -243,7 +243,7 @@ def derived_amount_basis(user_id: int, scenario_id: int) -> AmountBasis:
     reads ``ctx.amounts()`` instead, each site moved deletes one call here,
     and this constructor goes with the last.  The two template-conflict
     choosers were twelfth and eleventh, building one basis per conflicted
-    row while the edit's pass stood beside them, until plan step plan#4093
+    row while the edit's pass stood beside them, until step#4093
     priced their rows as one set against that pass.
 
     Args:

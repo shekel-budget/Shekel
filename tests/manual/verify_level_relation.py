@@ -99,22 +99,24 @@ def _plain(value):
 def _bank_side(account_id):
     """Every figure the import package answers about one account."""
     runs = statement_import.covered_runs(account_id)
-    span = statement_import.recorded_span(account_id)
+    span = statement_import.recorded_span(
+        account_id, statement_import.bank_record(account_id),
+    )
     folded = None
-    if span.first_day is not None:
+    if runs:
         days = []
-        day = span.first_day - timedelta(days=1)
-        while day <= span.last_day + timedelta(days=1):
+        day = runs[0][0] - timedelta(days=1)
+        while day <= runs[-1][1] + timedelta(days=1):
             days.append(day)
             day += timedelta(days=1)
         folded = statement_import.fold_bank_balances(account_id, days)
     opening_before = None
-    if span.first_day is not None:
+    if runs:
         opening_before = statement_import.window_opening(
             account_id,
             statement_import.ParsedStatement(
                 external_account_id="", lines=[],
-                declared_start=span.first_day, declared_end=span.first_day,
+                declared_start=runs[0][0], declared_end=runs[0][0],
             ),
         )
     return {
@@ -197,7 +199,9 @@ def _with_context(account, ctx):
 
 def _statements_page(user_id, account_id):
     """The statements page's read model, every row."""
-    records = statement_import.import_history(user_id, account_id)
+    records = statement_import.import_history(
+        user_id, account_id, statement_import.bank_record(account_id),
+    )
     return [
         {
             "import_id": r.import_id,

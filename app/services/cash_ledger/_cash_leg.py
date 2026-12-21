@@ -60,7 +60,7 @@ shows it, flag or no flag.
 **Where ``gross`` comes from is the CALLER'S, and it must be.**  A projected
 row is worth what settling it would book, which is
 ``transaction_service.settle_amounts_by_key``'s answer for its parent -- the
-row, or a transfer leg's transfer (ruling **plan#1983**).  Asking this
+row, or a transfer leg's transfer (**ruling#1983**).  Asking this
 module to resolve it would put the settle verbs' own composition in a second
 place, and it cannot import it without a cycle.
 

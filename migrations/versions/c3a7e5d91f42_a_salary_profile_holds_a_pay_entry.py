@@ -1,7 +1,7 @@
 """a salary profile holds a pay entry: the database refuses one with none
 
-Task **plan#3167** under plan step **salary:X-av-3b** (card plan#1152), from
-the card's ``X-ez`` amendment (plan#2025), ruling **R-SAL68**.  MOVES NO
+**task#3167** under plan step **salary:X-av-3b** (card step#1152), from
+the card's ``X-ez`` amendment (step#2025), ruling **R-SAL68**.  MOVES NO
 MONEY and alters no table, column or row: it installs
 :mod:`app.pay_entry_infrastructure`'s deferred constraint triggers, so that at
 COMMIT a salary profile that still exists holds at least one pay entry::
@@ -44,7 +44,7 @@ from app.pay_entry_infrastructure import (
 revision = "c3a7e5d91f42"
 # The head of ``dev`` at ``21ddd9963``, measured on this branch after its merge
 # (merge commit ``592523c77``).  It was ``5f2c46a35a79`` at authoring, until
-# plan#1245 landed ``08fda2e0b18b`` on it first.  Another lane landing a
+# step#1245 landed ``08fda2e0b18b`` on it first.  Another lane landing a
 # revision first makes two heads, which git merges cleanly and ``flask db
 # upgrade`` refuses: re-point this at the measured head as the last edit before
 # the pull request.

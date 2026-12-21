@@ -289,8 +289,8 @@ class TestCarryForwardEnvelopeBalanceInvariant:
             # settled rather than reading its plan column (finding BAL-465).
             # ``_contribution_of`` is the producer for a row that may not have
             # settled, and it always was.  The rows are asked of its set door,
-            # ``contributions_by_key``, as one set against one basis since plan
-            # step plan#4093 (ruling plan#4123: callers price a set), where
+            # ``contributions_by_key``, as one set against one basis since
+            # step#4093 (ruling#4123: callers price a set), where
             # each was valued alone against a basis of its own.
             period_1_txns = [
                 t for t in txns

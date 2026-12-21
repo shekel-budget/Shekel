@@ -4,7 +4,7 @@ Plan step **salary:X-at-2** (``5f2c46a35a79``) dropped them.  A test whose
 subject is an EARLIER revision's shipped SQL that names them -- C-42's index on
 ``salary.tax_brackets``, C-43's keys on ``salary.state_tax_configs`` and
 ``salary.tax_bracket_sets`` -- would meet ``UndefinedTable`` on the head
-template, so it runs X-at-2's own ``downgrade()`` first (ruling **plan#3235**),
+template, so it runs X-at-2's own ``downgrade()`` first (**ruling#3235**),
 the shape :func:`tests._test_helpers.rewind_paycheck_lines_rename` gives the
 tables a later rename moved.  Kept out of ``tests/_test_helpers.py``, which was
 past the 1,000-line bound then.

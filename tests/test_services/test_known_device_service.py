@@ -1,6 +1,6 @@
 """The known-device service: who is trusted, until when, and who may forget.
 
-Plan#2173, ruling **plan#2406**; plan#2772, ruling **plan#2994**.  A trusted
+step#2173, **ruling#2406**; step#2772, **ruling#2994**.  A trusted
 device skips only the two-factor code, and
 :mod:`app.services.known_device_service` holds the record's acts.  Every
 boundary here is exact, to the second, because the predicate is the whole of
@@ -34,7 +34,7 @@ from tests._test_helpers import capture_sql_statements, freeze_today
 #: depends on the day the suite runs; the service never reads the calendar.
 _T0 = datetime(2026, 3, 1, 12, 0, tzinfo=timezone.utc)
 
-#: Thirty days: ruling plan#2406's trust lifetime, spelled here on purpose
+#: Thirty days: ruling#2406's trust lifetime, spelled here on purpose
 #: rather than imported, so the test is an oracle the model's constant cannot
 #: move silently.
 _THIRTY_DAYS = timedelta(days=30)
@@ -205,7 +205,7 @@ class TestTrustingADevice:
     def test_a_bump_purges_nothing(self, app, db, acts, seed_user):
         """At T0 + 3 days, a row trusted before a bump stays: it is still known.
 
-        Ruling plan#2997: no bump ends a browser's known standing, so the bump
+        ruling#2997: no bump ends a browser's known standing, so the bump
         leaves its row for the age to purge.  The row no longer holds a live
         trust; that half is :class:`TestTheEndOfTrusts`'s.
         """
@@ -363,10 +363,10 @@ class TestTheToken:
 class TestWhoTheBrowserIsKnownTo:
     """``/login``'s first question: every cookie the browser sent, in one statement.
 
-    Ruling plan#3130.  Each cookie is judged as :func:`find_browser` judges
+    ruling#3130.  Each cookie is judged as :func:`find_browser` judges
     one, so a user is in the answer only when the cookie named for them
     carries a token of their live record.  A known browser's thirty days run
-    from its last sign-in (ruling plan#2995), which :meth:`_Acts.trust` makes.
+    from its last sign-in (ruling#2995), which :meth:`_Acts.trust` makes.
     """
 
     def test_a_live_cookie_answers_and_a_made_up_one_does_not(
@@ -450,7 +450,7 @@ class TestWhoTheBrowserIsKnownTo:
 class TestWhichRecordTheBrowserNames:
     """The rate limits' question of a signed-in request: its browser's record, by id.
 
-    Ruling plan#3108.  The cookie is judged as :func:`find_browser` judges
+    ruling#3108.  The cookie is judged as :func:`find_browser` judges
     it, so the answer is the record's id exactly when that would answer a
     standing.  It is asked before the owner's lock, so it loads no record.
     """
@@ -600,7 +600,7 @@ class TestForgettingADevice:
     ):
         """The trust goes and the row stays, so the browser is still known.
 
-        Ruling plan#2997: forgetting takes no password, so it must not be a
+        ruling#2997: forgetting takes no password, so it must not be a
         way to make the owner's browser a stranger.
         """
         user_id = seed_user["user"].id
@@ -654,7 +654,7 @@ class TestForgettingADevice:
 class TestCountingAWrongGuess:
     """A wrong guess counts on the browser's record, and the threshold deletes it.
 
-    Ruling plan#2996: the browser is then a stranger, and the user's other
+    ruling#2996: the browser is then a stranger, and the user's other
     browsers are untouched.  The clock plays no part, so the acts here are the
     service's own, called directly.
     """

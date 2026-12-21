@@ -1,6 +1,6 @@
 """Money a loan's projected bills do not state: the day it is there, and the bill it joins.
 
-Plan step **recurrence:R16-f** (plan task plan#4955).  Two screens let an owner
+Plan step **recurrence:R16-f** (task#4955).  Two screens let an owner
 try out money no bill asks for: the loan page, an extra amount a month (its
 extra-payment and target-date answers), and the debt strategy page, that and
 what a paid-off loan frees.  Such money is a hypothesis about the loan's
@@ -9,9 +9,9 @@ BILLS, so it is added to them before the replay
 no rule about it.  Two questions decide it, each with its one answer here:
 
 * **Which bills it reaches** (:func:`money_per_bill`): the first due on or
-  after the day it is there (ruling **plan#4931**).
+  after the day it is there (**ruling#4931**).
 * **When an extra a month starts** (:func:`monthly_money`): with the first bill
-  not due yet (:func:`first_bill_ahead`, ruling **plan#4952**), never joining
+  not due yet (:func:`first_bill_ahead`, **ruling#4952**), never joining
   one already overdue, which has often gone out at its usual amount and is
   only not marked paid.
 
@@ -67,7 +67,7 @@ def _ahead_of(stream: LoanEventStream, as_of: date) -> date:
 def first_bill_ahead(stream: LoanEventStream, as_of: date) -> date | None:
     """Return the due date of *stream*'s first bill that is not due yet, or ``None``.
 
-    The bill a tried-out extra starts with (ruling **plan#4952**): the first
+    The bill a tried-out extra starts with (**ruling#4952**): the first
     projection due after the read and after the loan's latest recorded fact.
     A bill due on the read day is due already, as it counts from the day after
     (:func:`app.utils.plan_landing.landing_day`).
@@ -134,7 +134,7 @@ def money_per_bill(
     """Return what of *money* joins each of *bills*.
 
     Each amount joins the first bill due on or after the day it is there
-    (ruling **plan#4931**), so it is never counted toward a bill already past
+    (**ruling#4931**), so it is never counted toward a bill already past
     and never paid as a payment of its own between two bills.  Of bills due
     the same day the first listed takes it.  Money no bill is left to take
     joins nothing.

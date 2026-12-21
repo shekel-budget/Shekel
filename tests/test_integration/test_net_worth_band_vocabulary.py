@@ -7,7 +7,7 @@ import can hold together:
 * **Python** -- ``_display._CATEGORY_ORDER``, from which
   ``_net_worth._COMPOSITION_BANDS`` is now derived (that half is a real
   deletion, not a gate).  ``_horizon`` held ``_ENGINE_BANDS`` and its derived
-  ``_PARAM_GROWTH_BANDS`` as well until plan task plan#4147, which routes its
+  ``_PARAM_GROWTH_BANDS`` as well until task#4147, which routes its
   accounts by category and sums them through the ``2 years`` reduction, so it
   holds no band key now;
 * **JavaScript** -- ``net_worth_cockpit.js``: ``ASSET_BANDS`` +
@@ -308,8 +308,8 @@ class TestBandVocabulary:
             "takes a live money-display rule with it."
         )
 
-    # **``test_the_horizon_projects_every_band_it_publishes`` was deleted at plan
-    # task plan#4147**, with the two names it imported, on the developer's rule-5
+    # **``test_the_horizon_projects_every_band_it_publishes`` was deleted at
+    # task#4147**, with the two names it imported, on the developer's rule-5
     # confirmation (2026-11-14).  It was the gate's fifth
     # home: ``_horizon`` assembled the annual composition from three producers
     # keyed by BAND (the /retirement engine's ``_ENGINE_BANDS``, the param-growth
@@ -317,7 +317,7 @@ class TestBandVocabulary:
     # held their bands disjoint and exhaustive so no band was published as a
     # permanent zero beside a ``2 years`` range showing the money.  The Horizon
     # routes ACCOUNTS now, by the category enum and its complement, and sums them
-    # through the reduction the ``2 years`` range uses (ruling plan#4135), so it
+    # through the reduction the ``2 years`` range uses (ruling#4135), so it
     # holds no band key to drift from this vocabulary.  What the arm protected is
     # graded by behaviour instead, in ``test_horizon_seam.py``:
     # ``TestTheHorizonReadsTheSeam.test_every_band_carries_its_own_accounts_today``.

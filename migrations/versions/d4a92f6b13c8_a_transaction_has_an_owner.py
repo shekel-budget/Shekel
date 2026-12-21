@@ -42,7 +42,7 @@ unconstructible rather than merely unwritten.
 which is the claim this revision is entitled to.  ``SET session_replication
 _role = 'replica'`` suppresses referential triggers and a superuser can still
 force the row -- ``shekel_app`` is not one (``rolsuper = f``), nor is
-``shekel_owner``, which runs the migrations since card plan#2166, but
+``shekel_owner``, which runs the migrations since card step#2166, but
 ``shekel_user``, which ran them before it and which the test suite connects
 as, is, and ``tests/test_scripts/test_integrity_check.py`` uses exactly that
 technique on purpose.  A constraint bounds the application, never the DBA.

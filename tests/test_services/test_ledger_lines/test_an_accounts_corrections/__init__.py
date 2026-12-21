@@ -14,7 +14,7 @@ by instant, which decided the question by click order and cost production
 $4,001.42 (ruling R-DH).
 
 These were the store's writer's unit tests (``account_posting_service``) until
-plan step plan#2914 deleted the writer: each case whose figures were also read
+step#2914 deleted the writer: each case whose figures were also read
 off the worked-out ledger kept them, and lost the writer's call and the stored
 entries it read; each whose subject was the writer itself (an entry's count, a
 repeat sync, the per-user resync, the writer's reversal of what it had posted,

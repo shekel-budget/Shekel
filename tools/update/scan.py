@@ -1,10 +1,10 @@
-"""The daily scan of the image production is running (plan#2444; rulings plan#3786, plan#3820,
-plan#3822, plan#3825), and its judge (ruling plan#3720).  Its findings stay off GitHub: no
-issue, log or artifact there holds them, as an open security finding is never public (ruling
-plan#3785).  ``tools/update/scan_alerts.py`` runs it (:func:`scanned`), says what it found, and
-tells the plan tracker (rulings plan#3787, plan#4317).
+"""The daily scan of the image production is running (step#2444; ruling#3786, ruling#3820,
+ruling#3822, ruling#3825), and its judge (ruling#3720).  Its findings stay off GitHub: no
+issue, log or artifact there holds them, as an open security finding is never public
+(ruling#3785).  ``tools/update/scan_alerts.py`` runs it (:func:`scanned`), says what it found, and
+tells the plan tracker (ruling#3787, ruling#4317).
 
-**The scan reads production and writes nothing there** (ruling plan#3822).  Production's app
+**The scan reads production and writes nothing there** (ruling#3822).  Production's app
 container runs on the system daemon (:data:`PRODUCTION`), under the name main's deploy script
 gives it (:func:`container`), and the scan's only acts on that daemon are reads: the inspect
 that names the image the container runs, by its digest, and the save of that image to a file
@@ -13,17 +13,17 @@ the developer's rootless daemon, once that daemon says it is rootless
 (``scripts/private_cluster.py``'s ``asked_rootless``, the one spelling of that question), so
 nothing the scan starts, no container, network or scanner image, lands on production's
 daemon; and the scanner holds that file and the one it writes its catalog to alone, no socket
-(rulings plan#3706, plan#3875).  The image's own python runs on that daemon too, in a copy of
-the file loaded there (ruling plan#3876) under a name of the run's own (:data:`PROBED`), and
-that name is removed, no other (ruling plan#4274), however the scan ends but one way: a load,
+(ruling#3706, ruling#3875).  The image's own python runs on that daemon too, in a copy of
+the file loaded there (ruling#3876) under a name of the run's own (:data:`PROBED`), and
+that name is removed, no other (ruling#4274), however the scan ends but one way: a load,
 a tag or a probe that SIGTERM or its time limit ends mid-command can leave the copy, or the
-run's name for it, standing, as docker goes on with what its killed command asked (plan#4400).
+run's name for it, standing, as docker goes on with what its killed command asked (step#4400).
 That daemon is shared, and a lane may hold production's image there under names of its own:
 docker deletes the copy only where the run's name was its last, so a lane's names are never
 removed with it, and never refuse the removal, as they refused one by the image's ID.  The
 scanner's own compose project is taken down there however the scan's runs in it end, so the
 network compose makes for the scanner, which ``run --rm`` leaves standing, goes with it
-(plan#3864).  A scan systemd stops ends so too, but for that one way: systemd stops a run by
+(task#3864).  A scan systemd stops ends so too, but for that one way: systemd stops a run by
 SIGTERM, at its unit's limit or at a shutdown, and Python's own action for that signal ends the
 process with none of those removals run, so :func:`scanned` takes the signal as an exit
 (:func:`_stopped`) for as long as it runs.  The
@@ -32,7 +32,7 @@ commit the image was built from is read from the scanner's own record of the fil
 2026-11-13 on production's image: the save, a 98 MB archive, in 0.8 s; the load in 2 s and
 the image's python's run in 2 s; and the scan, its database downloaded fresh, in 42 s.
 
-**What it saw** (rulings plan#3788, plan#3875, plan#3876, plan#4063, plan#4163, plan#4180).
+**What it saw** (ruling#3788, ruling#3875, ruling#3876, ruling#4063, ruling#4163, ruling#4180).
 Grype's JSON lists only
 what it matched, so an interpreter with no CVE leaves no trace there.  So the scanner's one run
 writes too its catalog of every package it read (:func:`catalogued`), and the image's own python
@@ -48,27 +48,27 @@ version: a scan that stopped recognizing the release would match none of Debian'
 read clean too, and one that read a package's source otherwise would search other records than
 its own, which Grype searches a Debian package under.  :func:`held` refuses it unless the Python
 packages the catalog lists in that venv are the lock's set for the image exactly, each at its
-locked version (ruling plan#3877): the set the developer's uv works out (:func:`locked`) from
+locked version (ruling#3877): the set the developer's uv works out (:func:`locked`) from
 the lock at the commit the image was built from, for the groups that commit's Dockerfile
-installs (:func:`chosen`, ruling plan#3884), filtered to the platform and version the image's
+installs (:func:`chosen`, ruling#3884), filtered to the platform and version the image's
 python reported (:func:`told`).  A set worked out wrong refuses the scan, never passes it,
 unless Grype misses the very package the set does.
 
 **The one judge.**  A match counts when Grype knows its fix (its ``fix.state`` is ``fixed``) and
-the highest rating any source gives it is HIGH or CRITICAL (ruling plan#3720): the match's own,
+the highest rating any source gives it is HIGH or CRITICAL (ruling#3720): the match's own,
 which for a Debian package is Debian's, or that of any record related to it, NVD's among them.
 A match Grype marks known exploited, on its own record or on a related one, counts at any
-rating, with a fix or without one (ruling plan#3819).  Grype marks it from CISA's list of CVEs
+rating, with a fix or without one (ruling#3819).  Grype marks it from CISA's list of CVEs
 known to be exploited, which its database holds as the provider :data:`KEV`; a scan whose
 database names no such provider could mark nothing, so it is refused, never read as one in
 which nothing is exploited.  Each match counted is one :class:`Counted` for each package it
-was found in, its CVE as Grype names it.  A finding is one CVE in one component (ruling
-plan#4167): the package's own, or, for a Debian package, the source package it was built
+was found in, its CVE as Grype names it.  A finding is one CVE in one component
+(ruling#4167): the package's own, or, for a Debian package, the source package it was built
 from, which the scan's result names from the image's own dpkg record (:class:`Scanned`,
-ruling plan#4166), so a CVE found in ``libc6`` and ``libc-bin`` is one finding in glibc.
+ruling#4166), so a CVE found in ``libc6`` and ``libc-bin`` is one finding in glibc.
 
-**Its sources** (ruling plan#4064).  Grype refuses a database built longer ago than the age
-``docker-compose.scan.yml`` allows it (ruling plan#3708), but a source that stopped updating
+**Its sources** (ruling#4064).  Grype refuses a database built longer ago than the age
+``docker-compose.scan.yml`` allows it (ruling#3708), but a source that stopped updating
 rides inside a database built today.  So :func:`judged` refuses the scan unless its database
 names each source the scan relies on (:data:`SOURCES`), each captured no longer before the scan
 than that age, read back from the scan's record of how Grype was run, so the age has one home.
@@ -86,7 +86,7 @@ never read as a clean one.
 
 **It imports the standard library alone**, with :mod:`tools.update._scan_data`,
 :mod:`tools.update.scan_seen`, :mod:`tools.ci.gitcmd` and ``scripts/private_cluster.py``, which
-do too, so it runs on an interpreter given no installed package (ruling plan#3825).
+do too, so it runs on an interpreter given no installed package (ruling#3825).
 """
 from __future__ import annotations
 
@@ -115,7 +115,7 @@ from tools.update.scan_seen import (REPORT, Catalogued, Interpreter, Reported, c
 #: other spelling deciding a match is refused, as a rating this scale does not hold, ``Important``
 #: say, could be a HIGH one read as nothing.
 RATINGS = ("unknown", "negligible", "low", "medium", "high", "critical")
-#: The lowest rating that turns the scan red (ruling plan#3720).
+#: The lowest rating that turns the scan red (ruling#3720).
 RED = RATINGS.index("high")
 #: The fix state of a match whose fix Grype knows.
 FIXED = "fixed"
@@ -128,7 +128,7 @@ FIX_STATES = frozenset({FIXED, "not-fixed", "wont-fix", "unknown", ""})
 #: (``cmd/grype/cli/commands/root.go``'s ``dbInfo``, read 2026-12-16 at v0.122.1; Grype writes
 #: no provider at all where it could not read them).
 KEV = "kev"
-#: The providers whose records the scan relies on (ruling plan#4064), each with what a database
+#: The providers whose records the scan relies on (ruling#4064), each with what a database
 #: built without them could not do: Debian's match the image's Debian packages, NVD's match the
 #: interpreter and give a CVE NVD's rating, GitHub's advisories match the venv's Python
 #: packages, and CISA's list marks a CVE known to be exploited.
@@ -155,18 +155,18 @@ PRODUCTION = "unix:///var/run/docker.sock"
 #: SKILL.md``, its step 1).
 DEPLOY_SCRIPT = "deploy/shekel-deploy.sh"
 #: The branch whose deploy script production is deployed with, by its remote-tracking ref as
-#: the scan's one fetch brings it in (ruling plan#3970): ``main`` (ruling plan#4069).
+#: the scan's one fetch brings it in (ruling#3970): ``main`` (ruling#4069).
 DEPLOYED = tracking(MAIN)
 #: That line, the name in it as docker allows a container's (a letter or digit, then those and
 #: ``_``, ``.`` and ``-``).
 _CONTAINER = re.compile(r'^CONTAINER_NAME="\$\{SHEKEL_CONTAINER_NAME:-'
                         r'(?P<name>[A-Za-z0-9][A-Za-z0-9_.-]*)\}"$', re.MULTILINE)
-#: The scanner's compose file (ruling plan#3706), from the checkout's root.
+#: The scanner's compose file (ruling#3706), from the checkout's root.
 COMPOSE = "docker-compose.scan.yml"
 #: An image's digest as docker names the image a container runs.
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 #: The label naming the commit an image was built from, which ``docker/metadata-action`` writes
-#: (``.github/workflows/docker-publish.yml``; ruling plan#3786).
+#: (``.github/workflows/docker-publish.yml``; ruling#3786).
 REVISION = "org.opencontainers.image.revision"
 #: A commit as that label names it: its whole sha.
 _COMMIT = re.compile(r"[0-9a-f]{40}")
@@ -184,16 +184,16 @@ IMPLEMENTATION = "cpython"
 #: ``<machine>-unknown-linux-gnu``.  uv refuses a machine it does not name so (measured
 #: 2026-11-13: ``armv7l`` refused, exit 2).
 PLATFORM = ("linux", "glibc")
-#: The files of the commit the image was built from that ``uv tree`` reads (ruling plan#3877):
+#: The files of the commit the image was built from that ``uv tree`` reads (ruling#3877):
 #: the project, which declares its groups, and its lock.  ``.python-version`` is not among
 #: them: it names the interpreter uv finds, which ``--python`` names instead (measured
 #: 2026-11-13: the same 42 entries with it and without it).
 LOCK_FILES = ("pyproject.toml", "uv.lock")
 #: The file of that commit that built the image: its one ``uv sync`` chooses the groups the
-#: image installs (ruling plan#3884).
+#: image installs (ruling#3884).
 DOCKERFILE = "Dockerfile"
 #: A RUN instruction's own flags, which stand before its command and are Docker's, not the
-#: shell's: the secrets the Dockerfile mounts for a CI machine's downloads (plan#4458), say.
+#: shell's: the secrets the Dockerfile mounts for a CI machine's downloads (step#4458), say.
 _RUN_FLAGS = re.compile(r"(?:--\S+\s+)*")
 #: The flags of that ``uv sync`` that change nothing the lock's set holds: two change how it
 #: installs, and ``--no-install-project`` leaves out the project, which the lock holds as a
@@ -220,7 +220,7 @@ _VIRTUAL = "virtual"
 #: (measured 2026-11-13: each tool spelled every one of the venv's 41 names normalized).
 _FOLDED = re.compile(r"[-_.]+")
 #: The repository the scan names its loaded copy of production's image under on the rootless
-#: daemon, each run under a tag of its own (:func:`_read`; ruling plan#4274), so the name it
+#: daemon, each run under a tag of its own (:func:`_read`; ruling#4274), so the name it
 #: removes is one it made and no other lane's.
 PROBED = "shekel-scan-probe"
 #: The longest an inspect, a save, a load, a tag, the probe's run, a removal or the scanner's
@@ -229,7 +229,7 @@ PROBED = "shekel-scan-probe"
 #: answering.
 DOCKER_SECONDS = 120
 #: The longest the scanner may take: 42 s on 2026-11-13, most of it its database's download
-#: (ruling plan#3708), so a run past this is one whose download or scan has stalled.
+#: (ruling#3708), so a run past this is one whose download or scan has stalled.
 SCAN_SECONDS = 1800
 #: The longest ``uv tree`` may take: 9 ms on 2026-11-13, reading the lock offline, so a uv
 #: still running after this is one that has hung.
@@ -278,7 +278,7 @@ class Scanned:
     production's container names it; ``revision``, the commit it was built from; ``found``,
     each match that counts (:func:`judged`), in its order; and ``sources``, each Debian package
     the image holds, by name, to the source package dpkg records it built from
-    (:attr:`tools.update.scan_seen.Release.sources`, ruling plan#4166).  ``sources`` names
+    (:attr:`tools.update.scan_seen.Release.sources`, ruling#4166).  ``sources`` names
     every Debian package ``found`` does, as :func:`scanned` refuses a scan whose matches are
     not of its catalog (:func:`seen`) or whose catalog's Debian packages are not dpkg's
     (:func:`seen_debian`)."""
@@ -487,7 +487,7 @@ def held(catalog: Sequence[Catalogued], venv: str, lock: frozenset[tuple[str, st
 
 def locked(answer: bytes) -> frozenset[tuple[str, str]]:
     """The lock's set for the image, each package by its normalized name and its version, as
-    ``uv tree``'s ``answer``, its JSON, lists it (ruling plan#3877): each entry of the kind
+    ``uv tree``'s ``answer``, its JSON, lists it (ruling#3877): each entry of the kind
     package, but one whose source is virtual, which uv never installs (the project itself).  The
     workspace's entry, and that of a package's extra or of the project's group, name no package
     of their own.
@@ -524,7 +524,7 @@ def locked(answer: bytes) -> frozenset[tuple[str, str]]:
 
 def chosen(dockerfile: str) -> tuple[str, ...]:
     """The flags choosing the groups the image installs, in their order, as ``dockerfile``, the
-    Dockerfile of the commit the image was built from, runs ``uv sync`` (ruling plan#3884):
+    Dockerfile of the commit the image was built from, runs ``uv sync`` (ruling#3884):
     read by Docker's rules for its default ``\\`` escape, a comment line and a blank one dropped
     wherever they stand, and each RUN instruction's commands, past its own flags
     (:data:`_RUN_FLAGS`), parted where the shell parts them.
@@ -576,7 +576,7 @@ def chosen(dockerfile: str) -> tuple[str, ...]:
 
 def told(interpreter: Interpreter) -> tuple[str, ...]:
     """What ``uv tree`` is told of the image, as ``interpreter``, its own python, reports it
-    (ruling plan#3877): the implementation it works the lock's set out for
+    (ruling#3877): the implementation it works the lock's set out for
     (:data:`IMPLEMENTATION`), the platform, ``<machine>-unknown-linux-gnu`` (:data:`PLATFORM`),
     and the version.
 
@@ -599,7 +599,7 @@ def told(interpreter: Interpreter) -> tuple[str, ...]:
 def container(root: Path) -> str:
     """The name of production's app container, as the deploy script (:data:`DEPLOY_SCRIPT`) at
     :data:`DEPLOYED`, main, in the git of the checkout at ``root`` defaults
-    ``SHEKEL_CONTAINER_NAME`` to it (ruling plan#4069): the script production is deployed with,
+    ``SHEKEL_CONTAINER_NAME`` to it (ruling#4069): the script production is deployed with,
     not the checkout's own, which on the timer is dev's tip, so a rename landing in dev before
     a release fails no scan.
 
@@ -651,8 +651,8 @@ def _docker(daemon: str, arguments: Sequence[str], added: Mapping[str, str],
 
 
 def _uv(directory: Path, arguments: Sequence[str], seconds: int) -> bytes:
-    """The scan's :data:`Uv`: the developer's ``uv``, the first on the path (ruling
-    plan#3877), run with ``arguments`` in ``directory``, its standard output.
+    """The scan's :data:`Uv`: the developer's ``uv``, the first on the path
+    (ruling#3877), run with ``arguments`` in ``directory``, its standard output.
 
     Raises:
         ScanFailed: uv exits other than 0, saying its last line of error, or does not finish
@@ -664,12 +664,12 @@ def _uv(directory: Path, arguments: Sequence[str], seconds: int) -> bytes:
 
 def _locks(root: Path, commit: str, interpreter: Interpreter,
            uv: Uv) -> frozenset[tuple[str, str]]:
-    """The lock's set for the image built from ``commit`` (:func:`locked`; ruling plan#3877):
+    """The lock's set for the image built from ``commit`` (:func:`locked`; ruling#3877):
     the commit's :data:`LOCK_FILES`, read from the git of the checkout at ``root``, which
-    the scan's one fetch of ``dev`` and ``main`` brings it into first (ruling plan#3970),
+    the scan's one fetch of ``dev`` and ``main`` brings it into first (ruling#3970),
     written to a directory of the scan's own, deleted however the run ends, where ``uv tree``
     works the set out from the lock alone, offline, for the groups the commit's
-    :data:`DOCKERFILE` chooses (:func:`chosen`, ruling plan#3884) and the image :func:`told`
+    :data:`DOCKERFILE` chooses (:func:`chosen`, ruling#3884) and the image :func:`told`
     tells it of.
 
     Raises:
@@ -689,7 +689,7 @@ def _locks(root: Path, commit: str, interpreter: Interpreter,
 
 
 def _rootless() -> str:
-    """The daemon the scanner runs on (ruling plan#3822): the one ``scripts/private_cluster.py``
+    """The daemon the scanner runs on (ruling#3822): the one ``scripts/private_cluster.py``
     names (``DOCKER_HOST``, else the rootless daemon's socket), once it says it is rootless.
     No sanction lets the scanner run on another.
 
@@ -722,12 +722,12 @@ def _undone(undo: Callable[[], bytes], left: str, after: Exception | None) -> No
 
 def _probed(docker: Docker, daemon: str, run: Sequence[str], added: Mapping[str, str],
             image: str) -> bytes:
-    """What the image's own python answers (:data:`REPORT`; ruling plan#3876), run with
+    """What the image's own python answers (:data:`REPORT`; ruling#3876), run with
     ``run``, the compose command, and ``added``, its variables: the saved file they hand the
     scanner (``SCAN_IMAGE``) loaded onto ``daemon``, the image it loads checked to be
     ``image``, production's, then given the name they hand the probe (``SCAN_PROBE``), the
     run's own, so the probe runs what was loaded; that name removed, and no other, however the
-    run ends but the one way the module's second paragraph names (plan#4400).  A load that
+    run ends but the one way the module's second paragraph names (step#4400).  A load that
     names another image made no name, nor did a tag that fails with an error, so nothing is
     removed; a tag its time limit ends may have made one, which is left standing.
 
@@ -828,7 +828,7 @@ def scanned(root: Path, docker: Docker = _docker, uv: Uv = _uv) -> Scanned:
     (:func:`seen`), the Debian release and packages it runs (:func:`seen_debian`) and every
     package the lock installs there, at its locked version (:func:`held`), the lock's set worked
     out by ``uv`` (:func:`_locks`); and returned with each Debian package's source package as
-    the image's dpkg records it (ruling plan#4166).  SIGTERM, while it runs, is an exit
+    the image's dpkg records it (ruling#4166).  SIGTERM, while it runs, is an exit
     (:func:`_stopped`); the action before it is restored as it returns.
 
     Raises:
@@ -836,7 +836,7 @@ def scanned(root: Path, docker: Docker = _docker, uv: Uv = _uv) -> Scanned:
             load, a tag or a probe mid-command can leave the copy of production's image or
             the run's name for it, and one that stops the probe can raise
             :class:`ScanFailed` instead, its removal refused (the module's second paragraph,
-            plan#4400).
+            step#4400).
         ScanFailed: the scan could not run (:class:`ScanFailed`).
         NotAScan: the scanner's answer is no scan, names no commit, or saw not what the image
             runs, or its catalog, the image's python's report, its dpkg status file, uv's tree

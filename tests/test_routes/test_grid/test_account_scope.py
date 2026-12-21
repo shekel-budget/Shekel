@@ -591,7 +591,7 @@ class TestAccountScopedGrid:
         A row on checking is a cell while checking is active.  Archived, the
         owner holds no active grid-eligible account, the resolver answers no
         set, and the grid draws no item: the set's items are what it draws
-        (plan step plan#2130, decided under ruling R-BAL207).  Until that step
+        (step#2130, decided under ruling R-BAL207).  Until that step
         the grid ran its row query with no account filter in this state and
         listed the archived account's row under a balance line with no account
         to place it on.

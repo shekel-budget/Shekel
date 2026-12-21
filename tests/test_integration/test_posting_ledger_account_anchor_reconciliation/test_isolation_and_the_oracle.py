@@ -72,7 +72,7 @@ class TestScenarioAndOwnerIsolation:
         and the store's baseline carried its corrections from account-create
         time -- so this is the guard for the scenario-clone feature that would
         otherwise ship on top of it.  The defect was the store's self-heal;
-        since plan#2914 this grades the ledger worked out from the records,
+        since step#2914 this grades the ledger worked out from the records,
         which opens the fresh scenario's ledger from the opening record.
         """
         with app.app_context():
@@ -83,7 +83,7 @@ class TestScenarioAndOwnerIsolation:
             # step X-f3c-2b, ruling **R-HG**), the production shape.  This
             # comment named a second settle between the books and the
             # assertion, which this case never had; the sibling that had one
-            # went at plan task plan#3132.  This case's one settle, after the
+            # went at task#3132.  This case's one settle, after the
             # assertion, needs only the books open before it.
             restate_account_opening(db.session, checking, date(2025, 11, 30))
             db.session.commit()
@@ -297,7 +297,7 @@ class TestSettledTransferAttributionMutation:
         the new one (R2), the account total is unchanged (350.00, no
         double-count), and the absolute invariant still holds.  Before F1 the
         period edit skipped the reconcile, stranding the STORED cash in the old
-        period; since plan#2914 this grades the worked-out read, which files
+        period; since step#2914 this grades the worked-out read, which files
         the cash in the record's period.
         """
         with app.app_context():
@@ -357,7 +357,7 @@ class TestSettledTransferAttributionMutation:
         (Savings 200, Checking 1000): the transfer is absorbed, nothing rides
         on top.  Before F1 the STORED openings stayed at their ride-on-top
         values (Savings 350) while the invariant's RHS dropped to 200 -- a
-        silently stale correction; since plan#2914 this grades the worked-out
+        silently stale correction; since step#2914 this grades the worked-out
         read, which derives the openings from the records.
         """
         with app.app_context():

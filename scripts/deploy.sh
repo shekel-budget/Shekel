@@ -1,7 +1,7 @@
 #!/bin/bash
 # The deploy: the migrate service's command, run by scripts/owner_entrypoint.sh
 # as the database owner, shekel_owner, once per deploy and before the web
-# server starts (rulings plan#3412, plan#3413).
+# server starts (ruling#3412, ruling#3413).
 #
 #   1. The schemas                 scripts/init_db.sql
 #   2. The web login's grants      scripts/init_db_role.sql
@@ -82,25 +82,25 @@ echo "Schemas ready."
 # owner grants it data reads and writes on what the owner owns, and the
 # default privileges for what the migrations below create.
 #
-# The file runs as ONE transaction (psql's --single-transaction; ruling
-# plan#3534): a statement that fails leaves the web login's privileges as
+# The file runs as ONE transaction (psql's --single-transaction;
+# ruling#3534): a statement that fails leaves the web login's privileges as
 # they were, and no other session ever sees part of them.  One can be
 # looking: a `docker compose up` that leaves the app's container in place
-# runs this deploy while gunicorn serves (measured 2026-11-11, plan#3490).
+# runs this deploy while gunicorn serves (measured 2026-11-11, task#3490).
 echo "Granting shekel_app its privileges..."
 _owner_psql --single-transaction -f "${_scripts}/init_db_role.sql"
 echo "Grants ready."
 
 # ── 3. Initialize database (fresh) or run migrations (existing) ─
 # The deploy's configuration (FLASK_ENV=deploy, app/config.py's
-# DeployConfig; ruling plan#3451), which scripts/owner_entrypoint.sh sets
+# DeployConfig; ruling#3451), which scripts/owner_entrypoint.sh sets
 # for everything run in this container.  It connects by DATABASE_URL, the
 # owner, alone, and asks for no web secret.
 #
 # ONE transaction, committed once (plan step balance:X-cv): the fresh
 # build or the migrations, the reference-data seed and the audit-trigger
 # check commit together or not at all (rulings R-BAL105, R-BAL122).
-# (Three ledger hooks ran inside it until plan task plan#3077, and a
+# (Three ledger hooks ran inside it until task#3077, and a
 # tax-law copy into every user's rows until plan step salary:X-at-1 gave
 # the law one home in the code, app/tax_law/, which no deploy copies.)
 # A failure here leaves alembic_version unmoved, so

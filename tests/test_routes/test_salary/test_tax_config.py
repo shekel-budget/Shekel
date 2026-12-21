@@ -141,13 +141,13 @@ class TestTaxConfigLayout:
     def test_a_year_stating_withholding_figures_shows_them(
         self, app, auth_client, seed_user, tax_law,
     ):
-        """A year whose withholding documents print other figures shows them (ruling plan#3213).
+        """A year whose withholding documents print other figures shows them (ruling#3213).
 
         The made-up 2025 states a 13,850.00 withholding deduction for every
         filing status beside the return's 14,600.00, and a 1,800.00
         withholding child credit beside the return's 2,000.00; the made-up
         2026 states none, so its card shows no withholding line.  The child
-        credit is the year's, stated once for every filer (ruling plan#3340),
+        credit is the year's, stated once for every filer (ruling#3340),
         so the card shows it once where it showed it under each status.
         """
         tax_law(TaxLaw(years=(

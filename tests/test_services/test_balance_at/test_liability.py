@@ -1,8 +1,8 @@
 """Balance-at seam tests: the scalar and the per-period map agreeing on seven loan shapes.
 
 Split from ``tests/test_services/test_balance_at.py`` by ``tools/split`` (ruling R-BAL301).
-The forward view's tests it held beside these moved to ``test_forward.py`` at plan
-task plan#4146, with the view they test.
+The forward view's tests it held beside these moved to ``test_forward.py`` at
+task#4146, with the view they test.
 """
 
 from datetime import date

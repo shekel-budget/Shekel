@@ -18,7 +18,7 @@ Tests fall into two categories:
 The entrypoints' secret loader, `_load_secret`, and its behavioural
 tests live with the entrypoints, in `test_entrypoints.py`.  The backup
 verification script's, `scripts/verify_backup.sh`, read the database
-master password until ruling plan#3607 deleted the read: its guards live
+master password until ruling#3607 deleted the read: its guards live
 in `tests/test_scripts/test_verify_backup.py`.
 
 Style note: this file follows the test_seed_credential_hygiene.py

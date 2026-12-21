@@ -94,12 +94,15 @@ def _audited_writes_since(db, watermark):
     }
 
 
-def _record(seed_user, payload, file_name="statement.csv", account=None):
-    """Run the door for the seeded user's checking account."""
+def _record(
+    seed_user, payload, file_name="statement.csv", account=None,
+    source=_SOURCE,
+):
+    """Run the door for the seeded user's checking account, or for *account*."""
     return record_statement(
         account_id=(account or seed_user["account"]).id,
         user_id=seed_user["user"].id,
-        source=_SOURCE,
+        source=source,
         file_name=file_name,
         payload=payload,
     )

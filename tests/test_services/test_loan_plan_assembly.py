@@ -5,9 +5,9 @@ Plan step **C6a** (``docs/audits/balance_architecture/README.md``).  Companion t
 pins the ASSEMBLY -- that :func:`app.services.balance_at._plan.loan_plan` turns a
 loan's projected transfers into PLANNED records and, for a loan with no recurring
 payment, fills every installment its contract still bills that no record covers
-with an ESTIMATED one, the term's last closing the loan (ruling **plan#3982**: the
+with an ESTIMATED one, the term's last closing the loan (**ruling#3982**: the
 plan is the contract line), a missed installment billed the day after the read
-(rulings **plan#3983**, **plan#4029**).  Until plan step recurrence:R16-f it never
+(**ruling#3983**, **ruling#4029**).  Until plan step recurrence:R16-f it never
 synthesized a strictly-PAST installment (B-9's "a missed installment with no record
 pays nothing") and carried sixty level payments past the term (finding N-16).
 """
@@ -64,7 +64,7 @@ _LEVEL = Decimal("2035.15")
 # Read the loan mid-life: installments due 02-01, 03-01, 04-01 are PAST; 05-01,
 # 06-01, 07-01 are FUTURE.  No recurring payment is configured, so the plan is
 # the contract line: every installment ESTIMATED, the three missed ones billed
-# the day after the read (rulings plan#3982, plan#3983).
+# the day after the read (ruling#3982, ruling#3983).
 _AS_OF = date(2026, 4, 15)
 
 
@@ -84,10 +84,10 @@ def test_a_loan_with_no_recurring_payment_is_planned_as_its_contract_line(
 ):
     """No projected records -> the plan is the contract line, its last installment closing.
 
-    Ruling **plan#3982**.  Nothing is paid, so the contract still bills every
+    **ruling#3982**.  Nothing is paid, so the contract still bills every
     installment after the opening, each ESTIMATED at the level $2,035.15:
     02-01, 03-01 and 04-01, missed before the 04-15 read, count from 04-16
-    (ruling **plan#3983**); 05-01 and 06-01 count on their own dates; and
+    (**ruling#3983**); 05-01 and 06-01 count on their own dates; and
     07-01, the term's last, is a closing payment the replay resolves to
     whatever the loan then owes.  Nothing follows it.  Until the ruling this
     plan held 05-01, 06-01 and 07-01 alone, the last at the from-origination
@@ -124,7 +124,7 @@ def test_a_loan_with_no_recurring_payment_is_planned_as_its_contract_line(
 def test_missed_installments_are_billed_the_day_after_the_read(seed_user, db):
     """A missed installment pays the loan down from the day after the read.
 
-    Rulings **plan#3983** and **plan#4029**, through ruling **plan#3982**: a
+    **ruling#3983** and **ruling#4029**, through **ruling#3982**: a
     loan with no recurring payment is planned as its contract line, which
     bills an installment nothing paid the day after the read and splits it as
     if paid on its due date.  Nothing is paid and the read is 04-15, so the
@@ -156,7 +156,7 @@ def test_missed_installments_are_billed_the_day_after_the_read(seed_user, db):
 def test_a_loan_paid_500_short_is_planned_to_close_on_its_balloon(
     seed_user, db, monkeypatch, seed_periods,
 ):
-    """Ruling plan#3982's example: $12,000 at 6% over 12 months, $500 short in February.
+    """ruling#3982's example: $12,000 at 6% over 12 months, $500 short in February.
 
     The level payment is $1,032.80, and Feb 1 settled $532.80.  The loan has
     no recurring payment, so its plan is its contract line: Mar 1 through
@@ -244,10 +244,10 @@ def test_a_payment_planned_on_the_last_installment_leaves_the_closing_payment_th
 ):
     """The closing payment pays what a one-off planned on the same installment leaves.
 
-    Ruling **plan#3982**: a loan with no recurring payment is paid off on the
+    **ruling#3982**: a loan with no recurring payment is paid off on the
     contract's date.  $1,023.10 closes this one on Jul 1; a payment planned
     that day pays first, and the closing payment pays the rest, or is not made
-    at all once nothing is left.  Until plan task plan#4953 the planned
+    at all once nothing is left.  Until task#4953 the planned
     payment REPLACED the closing one, as it replaces any other installment's
     bill, so $500.00 planned there left $523.10 owing and the loan with no
     payoff.
@@ -281,7 +281,7 @@ def test_a_payment_planned_after_the_last_installment_meets_a_loan_already_close
 
     The lender's last bill is due Jul 1 for the whole $1,023.10, so a payment
     planned for Jul 15 finds nothing owing and the plan ends before it
-    (finding **REC-539**).  Until plan task plan#4953 it took the Jul 1
+    (finding **REC-539**).  Until task#4953 it took the Jul 1
     closing payment's place, being due inside that installment's interval,
     and $1,018.01 grew for two weeks with nothing to close it.
     """
@@ -360,7 +360,7 @@ def test_a_projected_loan_payment_is_priced_by_the_plan_tier(
     :func:`test_a_projected_record_makes_its_slot_planned_not_estimated`.  It
     also asserted a twin built derived (``PARENT_TRANSFER``) refused, until
     plan step balance:X-bi-6-5 dropped the column the twin named its transfer
-    by; that refusal went with it (ruling plan#1850), and the case was renamed
+    by; that refusal went with it (ruling#1850), and the case was renamed
     from ``test_a_projected_loan_payment_is_priced_and_its_derived_twin_refused``.
     It is kept beside that case as the record of finding N-266(a)'s second
     caller, not as a control the other lacks.
@@ -645,7 +645,7 @@ def test_the_window_ends_on_the_due_day_after_a_short_month():
     dates listed past the from-origination schedule's last row
     (``_extension_dates``), whose first three, Mar 31, Apr 30 and May 31,
     2027, were this test's subject; that list went with the schedule
-    (ruling plan#4107).
+    (ruling#4107).
     """
     calendar = LoanCalendar(
         origination_date=date(2026, 1, 31), payment_day=31,

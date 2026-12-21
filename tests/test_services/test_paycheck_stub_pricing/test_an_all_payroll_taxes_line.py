@@ -1,5 +1,5 @@
 """An all-payroll-taxes line through a stub: both sides leave it out of the Social Security and
-Medicare wages (plan step salary:S11-e, ruling plan#2639).
+Medicare wages (plan step salary:S11-e, ruling#2639).
 """
 
 from datetime import date
@@ -15,7 +15,7 @@ from ._helpers import _taxes, _priced, _four
 
 
 class TestAnAllPayrollTaxesLineThroughAStub:
-    """Plan step salary:S11-e (ruling plan#2639): both sides leave the line out of FICA wages.
+    """Plan step salary:S11-e (ruling#2639): both sides leave the line out of FICA wages.
 
     Each case re-picks the owner's Health line as "Pre-tax, all payroll
     taxes", so the formulas on the owner's paycheck read::

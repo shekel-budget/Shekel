@@ -1,10 +1,10 @@
 """``scripts/verify_backup.sh`` checks a backup's copy as the owner, and holds no password.
 
-Ruling plan#3607 (A): the script read the database master password out of the
+ruling#3607 (A): the script read the database master password out of the
 database container and handed it into the web container, or to a host python.
 In production that read had come back empty since the passwords moved into
-files, and in dev it put the master password into the web container (ruling
-plan#3412 forbids it).  Now the copy is made ``OWNER shekel_owner``, its schemas
+files, and in dev it put the master password into the web container
+(ruling#3412 forbids it).  Now the copy is made ``OWNER shekel_owner``, its schemas
 and its restore run as the owner over the database container's socket, which
 asks no password, and the integrity check runs in the migrate service of the
 stack the database container belongs to, read from its own compose labels,
@@ -204,7 +204,7 @@ class TestTheCheckRunsInTheMigrateService:
 
 
 class TestNoPasswordLeavesAnyContainer:
-    """Ruling plan#3607: the script reads no password, so none can travel."""
+    """ruling#3607: the script reads no password, so none can travel."""
 
     def test_a_run_reads_no_password_and_writes_no_file(self, tmp_path):
         """No call reads a password or carries a URL, the web container is

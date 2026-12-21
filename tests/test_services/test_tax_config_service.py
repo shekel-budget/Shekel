@@ -97,7 +97,7 @@ def _federal_slice(year_law, status=FilingStatusEnum.SINGLE):
     """Return the federal rules *year_law* holds for *status*, as the resolver hands them back.
 
     The status's deduction and ladder with the year's credits beside them
-    (ruling plan#3340): the expected value a resolved ``bracket_set`` is
+    (ruling#3340): the expected value a resolved ``bracket_set`` is
     compared against, as :func:`_state_slice` is for the state.
     """
     rules = year_law.federal[status]
@@ -233,7 +233,7 @@ class TestProfileTaxSeries:
         """A profile's federal rules are its OWN status's, with the year's ONE set of credits.
 
         The law states the standard deduction and ladder per filing status
-        and the per-child credits once for every filer (ruling plan#3340).
+        and the per-child credits once for every filer (ruling#3340).
         Every status here carries a different made-up deduction, so rules
         taken from the wrong status show as a different figure; the year's
         credits, stated once, reach every status alike.
@@ -566,7 +566,7 @@ class TestTheBasis:
         Federal and FICA resolve on 2027, NC on 2026, so there is no one
         rules year -- yet unlike 2027 itself no part is the year asked for.
         The Taxes tab's note says "all of" only when some part is
-        (plan#3363), so this case is the one that tells the two apart.
+        (task#3363), so this case is the one that tells the two apart.
         """
         tax_law(TaxLaw(years=(_nc_year(2026, Decimal("0.0399")), made_up_year(2027))))
         with app.app_context():
@@ -610,7 +610,7 @@ class TestTheBasis:
             assert configs["state_config"] == _state_slice(year_2026)
 
 class TestWithholdingRules:
-    """``FederalTaxRules.withholding_rules``: what a paycheck withholds on (ruling plan#3213).
+    """``FederalTaxRules.withholding_rules``: what a paycheck withholds on (ruling#3213).
 
     The ONE producer of the withholding figures: the return's rules
     themselves where the year states none, else a copy with each stated

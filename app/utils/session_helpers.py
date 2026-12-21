@@ -10,7 +10,7 @@ What the session carries
 Each signed-in session carries, in the signed session cookie:
 
   * ``_session_token`` (``SESSION_TOKEN_KEY``) -- the token naming its
-    sign-in's record on the server (ruling plan#3925,
+    sign-in's record on the server (ruling#3925,
     ``app.services.sign_in_service``).  ``load_user`` refuses a session
     whose token names no live record of the user it loads
     (:func:`sign_in_is_live`).
@@ -31,29 +31,29 @@ Each signed-in session carries, in the signed session cookie:
     Set on a sign-in, on a successful ``/reauth`` and on a password
     change -- every code path that requires the user to type a password.
 
-**A session is live exactly while its sign-in's record is** (rulings
-plan#3925, plan#3927).  The cookie is signed, but a copy of it is as good as
+**A session is live exactly while its sign-in's record is**
+(ruling#3925, ruling#3927).  The cookie is signed, but a copy of it is as good as
 the original, so the server holds a row per finished sign-in and only
 deleting the row ends the session.  Signing out deletes this browser's
 (:func:`end_this_sign_in`), and every act that signs a user out everywhere
 deletes all of theirs, through the one act
 (``app.services.sign_in_service.sign_out_everywhere``).  The two a signed-in
 browser presses, "Log out all other sessions" and Change password, keep that
-browser signed in under a new token (:func:`end_every_other_sign_in`, ruling
-plan#4010), so every copy of its old cookie dies with the rest.  Nothing on
+browser signed in under a new token (:func:`end_every_other_sign_in`,
+ruling#4010), so every copy of its old cookie dies with the rest.  Nothing on
 the account and nothing else in the cookie can keep a session alive past its
 record.
 
 **A session ends** :data:`~app.utils.sign_in_lifetimes.KNOWN_LIFETIME` **after
-its sign-in, however active** (ruling plan#3069), read from the row's
+its sign-in, however active** (ruling#3069), read from the row's
 ``signed_in_at``, which nothing after the sign-in moves: the act that keeps
 the pressing browser replaces its record's token and not its instant.  The
 sign-in renews the browser's record from the same instant, so a browser that
-is signed in is a known one (plan#2772), unless ten wrong guesses on its
+is signed in is a known one (step#2772), unless ten wrong guesses on its
 cookie, its own or a copy's, removed its record.
 
 **A session is signed in only by the app's own sign-in, and only as the
-user that sign-in named** (plan#2173, finding S-02 of the 2026-10-29
+user that sign-in named** (step#2173, finding S-02 of the 2026-10-29
 security review).  The sign-in's record holds its user, and ``load_user``
 asks for a live record of the user it loads, so a token from another user's
 sign-in signs nobody in.  It reads a session without
@@ -68,14 +68,14 @@ into the CURRENT session and calls the loader again.  That session may be
 empty, carrying no token, or it may be another user's, refused for that
 user but still carrying that user's token and timestamps, which would pass
 for the cookie's user were the token not asked whose sign-in it named.
-Before plan#2173 both happened: a copied cookie signed a browser in past
+Before step#2173 both happened: a copied cookie signed a browser in past
 every "log out all sessions" (the 2026-10-29 review), and then, with the
 timestamps required, a copied cookie riding another user's signed-out or
 deactivated session signed in as the cookie's user (the 2026-10-31 review
-of plan#2173, measured).  Flask-Login's own ``_user_id`` cannot say whose
+of step#2173, measured).  Flask-Login's own ``_user_id`` cannot say whose
 sign-in the session was, because the restore rewrites it; the record's
 user is written by the app's sign-in alone.  The rule refuses every such
-cookie ever issued, with no ``SECRET_KEY`` rotation (ruling plan#2406,
+cookie ever issued, with no ``SECRET_KEY`` rotation (ruling#2406,
 which also deleted the checkbox).
 
 The two timestamps are deliberately distinct.  An idle-but-not-stale
@@ -163,7 +163,7 @@ def session_stamp(key: str) -> datetime | None:
     """Return the moment this session's stamp *key* holds, or ``None``.
 
     The one parse of every ISO-8601 stamp the session holds, whichever check
-    reads it (plan#3157).  ``None``, never an exception, for a missing key, a
+    reads it (task#3157).  ``None``, never an exception, for a missing key, a
     value that is not an ISO-8601 string and a naive one: ``flask.session`` is
     signed but not encrypted, so no stamp the app never wrote may answer with
     a 500 (commit C-10, F-006).  What ``None`` means, and what a stamp in the
@@ -210,21 +210,21 @@ def sign_in_is_live(user_id: int) -> bool:
     """Return True while this session's token names a live sign-in of *user_id*.
 
     The ONE door the session's sign-in is read through, and the one rule for
-    whether a session is signed in (rulings plan#3925, plan#3927): the
+    whether a session is signed in (ruling#3925, ruling#3927): the
     server's record answers, never the cookie, so a session whose record a
     sign-out deleted is refused however good its cookie looks.  ``load_user``
     asks it, and a signed-in request asks it again once it holds its owner's
     write lock, since a sign-out can end the record while the request waits
-    (:mod:`app.db_transaction`, ruling plan#4070).
+    (:mod:`app.db_transaction`, ruling#4070).
     The record is live for :data:`~app.utils.sign_in_lifetimes.KNOWN_LIFETIME`
-    after its sign-in, however active (ruling plan#3069), at the boundary the
+    after its sign-in, however active (ruling#3069), at the boundary the
     browser's record keeps: a sign-in thirty days old to the second is too old
     (``app.services.sign_in_service._live``).
 
     False for a session carrying no token, which every session signed in
     before the record existed is, so each is signed out once; and for a token
     naming another user's sign-in, which is what a remember-me restore onto
-    another user's session would carry (plan#2173).
+    another user's session would carry (step#2173).
 
     Args:
         user_id: The ``auth.users.id`` being loaded.
@@ -243,8 +243,8 @@ def sign_in_is_live(user_id: int) -> bool:
 def end_this_sign_in() -> None:
     """End this session's sign-in on the server, then drop its token.
 
-    What ``/logout`` does before Flask-Login clears its own keys (ruling
-    plan#3925): the record goes first, committed, so every copy of this
+    What ``/logout`` does before Flask-Login clears its own keys
+    (ruling#3925): the record goes first, committed, so every copy of this
     cookie is refused from the commit on.  The token leaves the cookie only
     after the commit: a commit that failed with the token already gone would
     leave this browser unable to name the record a retry must delete, while
@@ -265,8 +265,8 @@ def end_this_sign_in() -> None:
 def end_every_other_sign_in(user: User, now: datetime) -> None:
     """End every sign-in of *user* but this browser's, and every trust; commit.
 
-    What "Log out all other sessions" and Change password do (rulings
-    plan#3927, plan#4010), through the one act
+    What "Log out all other sessions" and Change password do
+    (ruling#3927, ruling#4010), through the one act
     (:func:`~app.services.sign_in_service.sign_out_everywhere`): every other
     browser's session is refused at its next request, and this browser's
     sign-in goes on under a new token, with its thirty days unchanged, so a
@@ -335,8 +335,8 @@ def stamp_reauth_session(now: datetime) -> None:
     change, which checks the current password the same way: the user just
     proved who they are, so ``_fresh_login_at`` restarts the step-up window,
     and the request is activity.  Neither is a sign-in, so the token stays
-    and the session's thirty days run on from its own sign-in (ruling
-    plan#3069).  A sign-in (login, MFA verify) calls
+    and the session's thirty days run on from its own sign-in
+    (ruling#3069).  A sign-in (login, MFA verify) calls
     :func:`stamp_login_session` instead.
 
     Args:

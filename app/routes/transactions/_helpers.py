@@ -5,7 +5,7 @@ The Marshmallow schema singletons, the credit-payback unique-index name
 constant, and the private render / ownership / FK helpers shared across the
 transaction route sub-modules.  The response-surface bundle and the phone
 card they answer with are shared with the transfer routes
-(:mod:`app.routes._mobile_card`, ruling **plan#1983**).  Schema
+(:mod:`app.routes._mobile_card`, **ruling#1983**).  Schema
 instances are constructed once at import time so every handler reuses the
 same instance (Marshmallow contract), preserving the pre-split monolith's
 behaviour.

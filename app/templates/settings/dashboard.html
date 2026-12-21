@@ -47,7 +47,7 @@
         Companions
       </a>
     </li>
-    {# Security is a page of its own for every user (ruling plan#3435);
+    {# Security is a page of its own for every user (ruling#3435);
        Settings keeps its link, never active here. #}
     <li class="nav-item">
       <a class="nav-link" href="{{ url_for('auth.security') }}">
@@ -85,7 +85,7 @@
          class="list-group-item list-group-item-action{{ ' active' if active_section == 'companions' }}">
         <i class="bi bi-people"></i> Companions
       </a>
-      {# Security is a page of its own for every user (ruling plan#3435). #}
+      {# Security is a page of its own for every user (ruling#3435). #}
       <a href="{{ url_for('auth.security') }}"
          class="list-group-item list-group-item-action">
         <i class="bi bi-shield-lock"></i> Security

@@ -99,11 +99,11 @@ class TestAMovementsParentIsTheLeg:
     A reader holding a loaded movement asks ONE function what its parent is
     (``movement_parent``): the purchase doors' payment-record refusal,
     statement match and the match withdrawal, as the stored ledger's writer
-    did until plan step plan#2914 deleted it.  The answer reads the movement's
+    did until step#2914 deleted it.  The answer reads the movement's
     side links in Python (``transfer_legs._side_of``), the twin of the join's
     SQL expressions, so these cases pin the twin to the join.  The writer
     walked a transfer's family through a loader of its own,
-    ``transfer_family_movements``, deleted at plan task plan#3155.  Until plan step
+    ``transfer_family_movements``, deleted at task#3155.  Until plan step
     ``balance:X-bi-6-4d-2`` they also pinned it over a hidden shadow and a
     stray entry under a live one, and pinned the one dated-leg clause its
     three readers share (the plan half, the loan settled half and the deploy
@@ -151,7 +151,7 @@ class TestAMovementsParentIsTheLeg:
         for every one, with the movement as its leg's record; the second
         transfer's from-side movement is its leg's record, on Checking.  The
         movements came from the family loader (``transfer_family_movements``)
-        until plan task plan#3155 deleted it, and its movement-order case went
+        until task#3155 deleted it, and its movement-order case went
         with it.  Renamed from
         ``test_the_python_twin_agrees_with_the_join_live_and_dead_shadows_alike``:
         until plan step ``balance:X-bi-6-4d-2`` the second transfer's

@@ -1,6 +1,6 @@
 """What becomes of carried money when one of its two rows leaves the plan.
 
-Plan step balance:X-ax, task plan#3993 (ruling plan#3979).  Carry Forward Unpaid settles an
+Plan step balance:X-ax, task#3993 (ruling#3979).  Carry Forward Unpaid settles an
 envelope and links it to the next paycheck's row, which is worth its own amount plus what the
 envelope did not spend.  Either row can leave afterwards:
 
@@ -122,7 +122,7 @@ def _assert_the_source_stands_paid(source_id, spent="40.00"):
 
 
 class TestTheNextRowLeaves:
-    """Ruling plan#3979: allowed, and the carried money goes with it."""
+    """ruling#3979: allowed, and the carried money goes with it."""
 
     def test_cancelled(self, app, auth_client, seed_user, seed_periods):
         """Cancelled, it holds back nothing; the old envelope stays paid at `$40.00`."""
@@ -317,7 +317,7 @@ class TestTheOldEnvelopeLeaves:
     def test_the_dialog_is_silent_about_an_envelope_spent_whole(
         self, app, auth_client, seed_user, seed_periods,
     ):
-        """Linked (ruling plan#3976) and carrying `$0.00`: nothing to say."""
+        """Linked (ruling#3976) and carrying `$0.00`: nothing to say."""
         with app.app_context():
             source, _target = _carried(seed_user, seed_periods, spent="100.00")
 

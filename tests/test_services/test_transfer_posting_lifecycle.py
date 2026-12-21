@@ -5,12 +5,12 @@ into the transfer service's mutation chokepoints (``update_transfer`` /
 ``delete_transfer`` / ``restore_transfer``), so settling, reverting,
 cancelling, deleting, and restoring a transfer kept the append-only
 double-entry ledger in step WITHOUT any caller touching ``posting_service``
-directly, until plan task plan#3075 deleted those syncs: the ledger these
+directly, until task#3075 deleted those syncs: the ledger these
 tests read is worked out from the records, so nothing follows a write.  These
 tests drive transfers END TO END through ``transfer_service``
 only (the way the mark-done / cancel / delete routes do) and assert the
 resulting ledger state, read from the ledger worked out from the records (the
-store's own entries are not graded here since plan step plan#2914).  **A
+store's own entries are not graded here since step#2914).  **A
 settled transfer books each side's covering movement against the owner's
 Transfers-in-transit account since plan step ``balance:X-bi-6-3``** (rulings
 **R-BAL45** and **R-BAL101**).  The truth table:
@@ -25,7 +25,7 @@ Transfers-in-transit account since plan step ``balance:X-bi-6-3``** (rulings
   * a double mark-done never double-books;
   * settling and setting the figure in ONE call books the RECORDED figure
     (what the sides' covering movements record; a reconcile at the end of
-    ``update_transfer`` read it until plan task plan#3075).
+    ``update_transfer`` read it until task#3075).
 
 After each mutation the per-account reconciliation invariant is asserted in
 its Build-Order Step 5 ABSOLUTE form: the account's worked-out net ``== opening
@@ -149,7 +149,7 @@ def savings(app, db, seed_user):  # pylint: disable=unused-argument
     returned account stays bound to the live session, the pattern ``seed_user``
     uses.  It pairs no ledger-account row: the read keys the account by its
     own id (``ledger_lines.linked_key``), and the sync hook that paired one
-    went at plan task plan#3133.
+    went at task#3133.
     """
     acct = create_account_of_type(
         seed_user, _db.session, "Savings", "Lifecycle Savings",
@@ -414,8 +414,8 @@ class TestDeleteAndRestore:
         transfer row (the removal act deletes the sides' covering movements
         first; a side's key no longer cascades to them since plan step
         ``credit_card:CC-5-4a-4``), so Savings is back on its 100.00 opening.
-        The name is the stored entries' survival, links nulled, which plan
-        step plan#2914 took off the suite's grading;
+        The name is the stored entries' survival, links nulled, which
+        step#2914 took off the suite's grading;
         ``test_transfer_service/test_the_delete_door.py`` cites this case by
         it for the row being gone.
         """
@@ -457,10 +457,10 @@ class TestZeroCorrectionWithdrawsTheLegs:
         The status seam WITHDRAWS a covering movement a ``$0.00`` record lands
         on (no movement can carry a zero figure), and reversed its leg first
         through the one removal act's ``posting_service.reverse_leaving_movements``
-        (``reverse_purchase_postings_before_delete`` until plan task plan#2557)
+        (``reverse_purchase_postings_before_delete`` until task#2557)
         -- the reversal that RETURNED for a shadow's movement through ruling
         R-BAL45's interval and reached it from plan step
-        ``balance:X-bi-6-3`` (ruling **R-BAL101**) until plan task plan#3097
+        ``balance:X-bi-6-3`` (ruling **R-BAL101**) until task#3097
         deleted the act's reversal.  Arithmetic: settle +100
         on Savings / -100 on Checking (via transit); the correction withdraws
         both movements; Savings back on its 100.00 opening, Checking on its
@@ -557,7 +557,7 @@ class TestSettleWithActualSameCall:
         it on the transfer through ``apply_status_to_all_three``.  The read books
         what each side's covering movement records, so the case grades that the
         movements carry the FINAL settled figure.  (A reconcile at the END of
-        ``update_transfer`` read it until plan task plan#3075.)
+        ``update_transfer`` read it until task#3075.)
 
         Arithmetic: nominal $100, settled figure $88.00 -> each side's
         covering movement records $88.00, so the lines are -88.00 on

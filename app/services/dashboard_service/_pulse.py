@@ -251,8 +251,8 @@ def compute_pulse_section(
     # salary half indeed answers nothing, but the legs are priced off their
     # parents (a loan payment's through rule 4), so the LOAN half is asked
     # and resolves its config map.  Each map is ONE call over every item,
-    # keyed by ``cell_key`` and valued by the item's parent (ruling
-    # plan#1983) -- an ``int`` and a tuple cannot collide, so one dict serves
+    # keyed by ``cell_key`` and valued by the item's parent
+    # (ruling#1983) -- an ``int`` and a tuple cannot collide, so one dict serves
     # both shapes (``routes/grid/_items.build_amount_maps``).
     contributions = cash_ledger.contributions_by_key(
         unpaid, balance_ctx.amounts(),

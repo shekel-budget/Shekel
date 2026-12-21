@@ -15,7 +15,7 @@ whose signature the step changes -- the installment price, which took a
 ``_LoanCashBasis`` and escrow lines and takes the loan's ``LoanCalendar`` --
 is reached through :func:`_price`, which dispatches on what the tree HAS.  The
 card statement's three functions, which take the card's dated terms SERIES
-since plan#2331 (ruling plan#2333), are reached the same way, through
+since step#2331 (ruling#2333), are reached the same way, through
 :func:`_card_due_date`, :func:`_card_cycle` and :func:`_card_statements`: on a
 one-version series every answer is the bare day's, so the digests stand.  So is
 the month walk, which takes a coordinate's day since plan step recurrence:R8-c
@@ -139,7 +139,7 @@ def _price(origination, payment_day, periods, lines, due, period_start, extra):
 
     A tree is handed the fields of :data:`_SWEEP_NOTE` its ``LoanCalendar``
     has: the note's term since plan step recurrence:R16-f, its amount lent on
-    that step's trees before plan task plan#4950 deleted it, and neither on
+    that step's trees before task#4950 deleted it, and neither on
     the R25 base and branch this harness compares.
     """
     params = list(inspect.signature(_loan_installment._installment_cash).parameters)
@@ -164,7 +164,7 @@ def _price(origination, payment_day, periods, lines, due, period_start, extra):
                 calendar, due, period_start, extra, _no_record,
             )
         # Pylint: ``no-value-for-parameter`` -- the signature of a tree before
-        # plan task plan#4002, which took no ``record``; this tree takes the
+        # task#4002, which took no ``record``; this tree takes the
         # branch above, and the harness runs on both.
         return _loan_installment._installment_cash(  # pylint: disable=no-value-for-parameter
             calendar, due, period_start, extra,
@@ -178,7 +178,7 @@ def _price(origination, payment_day, periods, lines, due, period_start, extra):
 
 
 #: Whether this tree's card statement takes the card's dated terms series
-#: (plan#2331) rather than a bare close or due day.
+#: (step#2331) rather than a bare close or due day.
 _CARD_TAKES_SERIES = (
     list(inspect.signature(card_statement.cycle_containing).parameters)[0]
     == "versions"
@@ -335,7 +335,7 @@ def pure_loan_engines():
 
     The schedule-slot walk (``amortization_engine.schedule_dates``) was
     digested here too, between the projection and the payoff calculator,
-    until plan task plan#3389 deleted it (plan step recurrence:R16-e), and
+    until task#3389 deleted it (plan step recurrence:R16-e), and
     the projection and both calculators until plan step recurrence:R16-f
     deleted them (see the note below), so this tree prints four ``PURE``
     lines fewer than R25's base and branch.

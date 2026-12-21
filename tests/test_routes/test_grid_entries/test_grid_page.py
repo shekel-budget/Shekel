@@ -275,7 +275,7 @@ class TestTheAmountFenceIsGone:
         whatever is typed over a figure the user never saw.  It was a scalar
         ``budget`` for one commit, which renders ``value=""`` and says nothing.
 
-        The form reads two maps since plan step balance:X-ax (ruling plan#3978):
+        The form reads two maps since plan step balance:X-ax (ruling#3978):
         ``own_budgets``, the row's own figure, which the box states, and
         ``carried_in``, the money said beside it.  Each is missing in turn: a
         form that lost the second in silence would show an own figure as though

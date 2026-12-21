@@ -99,7 +99,7 @@ class TestTheSpanADestinationCarriesIsDERIVED:
 
             offered = {
                 d.transaction_id: d for d in statement_match.destinations_for(
-                    seed_user["account"].id, handed,
+                    (seed_user["account"].id,), handed,
                 )
             }
 
@@ -278,10 +278,10 @@ class TestTheSpanADestinationCarriesIsDERIVED:
             )
 
             assert statement_match.destinations_for(
-                seed_user["account"].id, empty,
+                (seed_user["account"].id,), empty,
             ) == []
             assert statement_match.destinations_for(
-                seed_user["account"].id,
+                (seed_user["account"].id,),
                 pay_calendar.calendar_for(seed_user["user"].id),
             ) != []
 

@@ -1,6 +1,6 @@
 """Auth route tests: the two-step two-factor sign-in and /mfa/verify's security cases.
 
-No account can turn two-factor off (ruling plan#3604), so the tests of
+No account can turn two-factor off (ruling#3604), so the tests of
 ``/mfa/disable`` went with it.
 """
 
@@ -20,7 +20,7 @@ class TestMfaLogin:
     def _its_two_factor(self, user_id, known_codes=None):
         """Give the shared account's two-factor known backup codes; return them and its secret.
 
-        The account is made with two-factor (plan#3600), so its secret is its
+        The account is made with two-factor (task#3600), so its secret is its
         row's.
 
         Args:
@@ -294,7 +294,7 @@ class TestMfaLogin:
 
         The account's two-factor is reset first, so it has none, as after
         ``scripts/reset_mfa.py``.  The password alone finishes the sign-in:
-        no code form.  Every account must have two-factor (plan#3452), so the
+        no code form.  Every account must have two-factor (step#3452), so the
         signed-in browser's next page is setup, which an anonymous browser is
         refused: the sign-in did finish.
         """
@@ -427,7 +427,7 @@ class TestMfaVerifySecurity:
     def _its_two_factor(self, user_id):
         """Give the shared account's two-factor one known backup code; return its secret.
 
-        The account is made with two-factor (plan#3600), so its secret is its
+        The account is made with two-factor (task#3600), so its secret is its
         row's.
 
         Args:

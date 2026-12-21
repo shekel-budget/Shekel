@@ -3,9 +3,7 @@
 Split out of the flat ``app/ref_cache.py`` at plan step
 **bank_import:X-f6e-1** (see :mod:`._state` for why).  **The move is pure**:
 every function below stands exactly as it stood, comments and pragmas
-included.  The one addition is that step's own
-:func:`statement_balance_evidence_id`, the twenty-sixth of them.
-:mod:`app.ref_cache` re-exports all of them, so no caller changed.
+included.  :mod:`app.ref_cache` re-exports all of them, so no caller changed.
 
 **Every one of them returns an ID and never a ``name``**, which is the
 project-wide invariant these exist to serve: reference tables drive logic by
@@ -40,7 +38,6 @@ from app.enums import (
     RecurrenceUnitEnum,
     RoleEnum,
     SettledDayBasisEnum,
-    StatementBalanceEvidenceEnum,
     StatementSourceEnum,
     StatusEnum,
     TxnTypeEnum,
@@ -93,7 +90,7 @@ def transaction_type_is_income(transaction_type_id):
     to enforce that ``is_envelope`` (envelope rollover semantics) is
     only set on expense templates, and the ONE body of the comparison
     ``Transaction.is_income`` and ``TransactionTemplate.is_income`` ask of a
-    row and of a definition (task plan#4154).
+    row and of a definition (task#4154).
 
     Args:
         transaction_type_id: Integer primary key of a
@@ -210,7 +207,7 @@ def recurrence_unit_months(member: RecurrenceUnitEnum) -> int | None:
     """Return how many months one *member* unit spans, or ``None``.
 
     The ONE statement of which recurrence units are measured in months, and
-    how many (plan step plan#2302, ruling plan#2748): the unit's
+    how many (step#2302, ruling#2748): the unit's
     ``ref.recurrence_units.months_per_unit``.  The occurrence engine's month
     stride reads it (``recurrence._months.months_per_step``).
 
@@ -813,43 +810,3 @@ def movement_figure_source_id(member):
     """
     require_init()
     return cache().enum_ids[MovementFigureSourceEnum][member]
-
-
-def statement_balance_evidence_member(evidence_id):
-    """Return the StatementBalanceEvidenceEnum member for a stored id, or None.
-
-    :func:`statement_balance_evidence_id`'s inverse, and the reason it exists
-    is the project's own rule rather than convenience: a reader holding
-    ``budget.account_anchor_history.evidence_id`` needs the MEMBER to
-    dispatch on, and the only other way to get one is
-    ``StatementBalanceEvidenceEnum(<ref row>.name)`` -- constructing
-    logic out of a column whose strings are for display.  That is the subtler
-    half of the IDs-for-logic rule, the half ``shekel-refname-compare`` cannot
-    see because it is a constructor rather than a comparison, and it moves
-    reference drift from a ``ValueError`` on every render of the statements
-    page to the ``RuntimeError`` at boot where this project makes it fail.
-
-    Args:
-        evidence_id: A ``ref.statement_balance_evidence`` primary key.
-
-    Returns:
-        The member, or ``None`` when no row carries that id -- the answer
-        :func:`acct_category_member` gives for the same shape.
-    """
-    require_init()
-    return cache().enum_members[StatementBalanceEvidenceEnum].get(evidence_id)
-
-
-def statement_balance_evidence_id(member):
-    """Return the integer primary key for a StatementBalanceEvidenceEnum member.
-
-    The level relation's evidence rank (plan step **X-f6e-1**, ruling
-    **R-GF**; the column moved to ``budget.account_anchor_history.evidence_id``
-    at ``balance:X-bj-1``).  Stamped by the import door for a bank level and
-    by the column's own default for an owner's, via the integer ID and never
-    the string ``name``.  What the three members MEAN is
-    :class:`app.enums.StatementBalanceEvidenceEnum`'s to say and is not
-    restated here.
-    """
-    require_init()
-    return cache().enum_ids[StatementBalanceEvidenceEnum][member]

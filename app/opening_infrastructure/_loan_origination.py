@@ -1,6 +1,6 @@
 """The LOAN-ORIGINATION arm: the writes that decide whether an account is a loan.
 
-Installed by revision ``e5b2c8a41f73`` (ruling plan#3954), which censuses the
+Installed by revision ``e5b2c8a41f73`` (ruling#3954), which censuses the
 movements and matched lines already in the way before turning it on.  The
 package docstring (:mod:`app.opening_infrastructure`) carries the argument.
 

@@ -6,7 +6,7 @@ law, the W-2's Social Security cap and the marginal-rate chip off
 ``ProfilePaychecks.law``, the same set the primary's paychecks are priced on.
 Before that the report resolved the year itself beside the pricer, and the
 adversarial review of that step measured one single-profile 2026 report at
-two slices of the law and two resolutions of 2026 (plan#3364).  Two calls of
+two slices of the law and two resolutions of 2026 (task#3364).  Two calls of
 one producer for the same inputs in one request is the duplication this
 counts.
 

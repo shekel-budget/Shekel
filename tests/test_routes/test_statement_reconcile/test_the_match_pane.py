@@ -101,10 +101,11 @@ class TestTheMatchPanePricesWhatIsTicked:
         tokens = _row_tokens(first, line.id)
 
         assert len(tokens) >= 2, "the pane offered fewer than two rows"
+        page = _page(auth_client, seed_user)
         priced = auth_client.post(
             _match_url(seed_user["account"].id, line.id),
             data=MultiDict(
-                [("csrf_token", "x"), (f"line-{line.id}", _line_token(first, line.id))]
+                [("csrf_token", "x"), (f"line-{line.id}", _line_token(page, line.id))]
                 + [(f"rows-{line.id}", token) for token in tokens]
             ),
         ).get_data(as_text=True)
@@ -367,15 +368,14 @@ class TestAProposedCardAppliesFromThisPageAndItsPaneLoads:
             "the card did not carry the line as the screen showed it"
         )
 
-    def test_an_OPENED_card_carries_the_token_once_from_the_pane(
+    def test_an_OPENED_card_carries_the_token_once(
         self, auth_client, db, seed_user,
     ):
         """The include arm: ``?open=<line>`` renders the pane in the document.
 
-        The waiting element and the pane each carry one token and the two
-        are exclusive by the template's own branch; this measures the arm
-        the sibling case above does not reach, so "exactly one at every
-        moment" is graded on both.
+        The card's header carries the one token and the pane adds none
+        (task#5055); this measures the arm the sibling case above does not
+        reach, so "exactly one" is graded with the pane in the document too.
         """
         line, _ = self._near_miss(seed_user, db)
 

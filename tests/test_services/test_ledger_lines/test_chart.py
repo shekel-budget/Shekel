@@ -1,21 +1,21 @@
-"""Tests for the chart worked out from the records (plan task plan#2523).
+"""Tests for the chart worked out from the records (task#2523).
 
-Ruling plan#2518 works the chart of accounts out instead of storing it: a
+ruling#2518 works the chart of accounts out instead of storing it: a
 ledger line names a :class:`~app.services.ledger_lines.ChartKey` -- its kind,
 its class and the record behind it -- and two pure rules answer its class and
 its label.  These tests build, for every kind the records can name, the key
 from a fixture's RECORDS and grade its kind, its class and the label a
-statement shows (:func:`chart_label`'s since plan task plan#2771), each
-written out by hand.  Until plan step plan#2914 they also graded the key
+statement shows (:func:`chart_label`'s since task#2771), each
+written out by hand.  Until step#2914 they also graded the key
 against the row the store's writer (``ledger_account_service``) kept for the
 same thing; that grade went with the store.
 
-Beside them, the side each class's balance grows on (plan task plan#4781).
+Beside them, the side each class's balance grows on (task#4781).
 Then the ruled difference (a rename relabels a worked-out line, where the
 store's rows kept the name they were minted with), the deleted category no key
 names, the refusals the constructors and the label rule raise, and ruling R-FO's
 dispatch of what a true-up's difference was, which moved here from the chart
-writer's own tests when the writer went (plan#2914).
+writer's own tests when the writer went (step#2914).
 """
 
 import pytest
@@ -214,7 +214,7 @@ class TestTheSideEachClassGrowsOn:
 
 
 class TestLabelsAreTodaysNames:
-    """Ruling plan#2518: "Statements show current names"."""
+    """ruling#2518: "Statements show current names"."""
 
     def test_a_rename_relabels_counter_and_loan_lines(
         self, app, seed_user,
@@ -411,7 +411,7 @@ class TestTheLabelRefusesARecordTheKeyDoesNotName:
 
 
 class TestEachKeyNamesOneTypeOfRecord:
-    """:func:`chart_record_type`: the table a key's label is read from (plan#2771)."""
+    """:func:`chart_record_type`: the table a key's label is read from (task#2771)."""
 
     @pytest.mark.parametrize("key,expected", [
         (ChartKey(

@@ -78,8 +78,8 @@
       {% for period, bd in projection_data %}
       {# A row holding a cut is amber, any other banner's green (R-SAL85);
          each change keeps its own badge, so a recorded cut and a raise the
-         paycheck is the first to pay show one amber and one green (task
-         plan#3168). #}
+         paycheck is the first to pay show one amber and one green
+         (task#3168). #}
       {% set banner = bd.period.banner %}
       {% set has_banner = banner.events|length > 0 %}
       <tr class="{{ ('sal-row-cut' if banner.cuts.events else 'sal-row-raise') if has_banner }}{{ ' sal-row-third' if bd.period.is_third_paycheck and not has_banner }}">

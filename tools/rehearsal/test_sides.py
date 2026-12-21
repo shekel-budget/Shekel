@@ -44,7 +44,7 @@ def test_the_side_environment_is_built_whole_from_the_side_s_tree(tmp_path, monk
     configuration, URL, key, a store password no store holds, and the seed, and the side's
     venv first: nothing else, so a variable of the shell that runs the kit never reaches the
     side, the store's password among them, and no store address, which the app names in its
-    own code (plan#2634; ruling plan#2473)."""
+    own code (task#2634; ruling#2473)."""
     monkeypatch.setenv("DATABASE_URL_APP", "postgresql:///operator")
     monkeypatch.setenv("SHEKEL_FAKE_TODAY", "2026-01-01")
     monkeypatch.setenv("RATELIMIT_STORAGE_URI", "redis://operator:6379/0")
@@ -69,7 +69,7 @@ def test_the_side_environment_is_built_whole_from_the_side_s_tree(tmp_path, monk
 ], ids=["no TZ", "TZ in an earlier stage alone"])
 def test_a_side_whose_dockerfile_sets_no_tz_is_refused(tmp_path, dockerfile):
     """No zone is guessed: a side whose image sets no ``TZ``, in its last stage, the one the
-    image runs, is refused by name (rulings plan#3807, plan#3811)."""
+    image runs, is refused by name (ruling#3807, ruling#3811)."""
     with pytest.raises(bench.BenchError, match=r"Dockerfile sets no TZ, so the zone production "
                                                "runs the app in is not known"):
         sides.image_environment(_side(tmp_path, dockerfile))
@@ -81,8 +81,8 @@ def test_a_side_whose_dockerfile_sets_no_tz_is_refused(tmp_path, dockerfile):
     "services:\n  app:\n    environment:\n      TZ: UTC\n",
 ], ids=["an anchor and its alias", "another zone"])
 def test_a_side_s_zone_is_its_image_s_whatever_its_compose_file_sets(tmp_path, compose):
-    """Finding plan#3772: the zone is read from the image alone (ruling plan#3807), so a
-    production compose file beside it, its ``TZ`` an anchor and its alias, as plan#3422 wrote
+    """finding#3772: the zone is read from the image alone (ruling#3807), so a
+    production compose file beside it, its ``TZ`` an anchor and its alias, as task#3422 wrote
     it, or another zone, changes nothing: the kit reads New York, the Dockerfile's."""
     tree = _side(tmp_path, _DOCKERFILE)
     (tree / "deploy").mkdir()

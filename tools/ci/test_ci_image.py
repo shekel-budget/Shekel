@@ -1,7 +1,7 @@
 """Controls for ``ci.yml``'s ``image`` job: the app image is built and checked before a merge.
 
 ``docker-publish.yml`` builds the release image only from ``main`` (on a push and weekly), so
-before task plan#2366 a change that broke the build landed in ``dev`` and failed only at the
+before task#2366 a change that broke the build landed in ``dev`` and failed only at the
 release.  The
 job builds the image on every pull request, queue group and push to ``main`` by the release's
 own recipe (:mod:`tools.ci.test_build_image_action`), never pushes it, and checks that it runs
@@ -28,8 +28,8 @@ from tools.ci.test_dockerfile_uv_action import USES as DOCKERFILE_UV
 
 class TestTheImageIsBuiltAndCheckedBeforeAMerge:
     """The ``image`` job: the app image built from the Dockerfile on every pull request,
-    queue group and push to ``main``, never pushed, and what it holds checked (task
-    plan#2366).
+    queue group and push to ``main``, never pushed, and what it holds checked
+    (task#2366).
 
     Its four ``run`` steps in the image are RUN here with a stand-in ``docker``, its deploys'
     step with a stand-in ``python``, and its uv is the one recipe's
@@ -91,12 +91,12 @@ class TestTheImageIsBuiltAndCheckedBeforeAMerge:
 
     def test_the_image_is_built_as_the_release_builds_it_and_never_pushed(self):
         """The image built by the release's own recipe, ``.github/actions/build-image`` by the
-        ``$/`` form (ruling plan#2752; :mod:`tools.ci.test_build_image_action` holds the
+        ``$/`` form (ruling#2752; :mod:`tools.ci.test_build_image_action` holds the
         action and the release's call), loaded into the runner's docker under :attr:`IMAGE`
         and never pushed.  The job holds no secret and widens no permission, and its steps run
         in this order; neither it nor the release's build job uses
-        ``docker/setup-buildx-action``, whose builder pulls a BuildKit image (ruling
-        plan#2742).  Another way of setting up a builder is not read here: review holds that
+        ``docker/setup-buildx-action``, whose builder pulls a BuildKit image
+        (ruling#2742).  Another way of setting up a builder is not read here: review holds that
         line."""
         job = _jobs()["image"]
         assert set(job) == {"runs-on", "timeout-minutes", "env", "steps"}

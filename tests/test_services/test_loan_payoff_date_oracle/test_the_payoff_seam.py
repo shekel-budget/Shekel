@@ -26,7 +26,7 @@ from ._helpers import (
 #: The fixture loan's level P&I, STATED as an underpaying loan's payment:
 #: 300,000.00 x 0.005 / (1 - 1.005^-360) = $1,798.65.  A DERIVE-mode payment
 #: bills the term's last installment what closes the loan on its record
-#: (ruling plan#3980), so a loan it pays as billed clears at maturity
+#: (ruling#3980), so a loan it pays as billed clears at maturity
 #: whatever it has drifted to; only a stated figure keeps paying the level
 #: payment past the term, or never clears.
 _STATED_LEVEL_PI = "1798.65"
@@ -188,16 +188,16 @@ class TestPayoffTailExtension:
     """C8c (N-16): a recurring payment pays past the contractual date until the loan clears.
 
     A loan with NO recurring payment is planned as its contract line, whose
-    last installment closes it at maturity (ruling **plan#3982**), and a
+    last installment closes it at maturity (**ruling#3982**), and a
     DERIVE-mode payment bills that installment what closes the loan on its
-    record (ruling **plan#3980**), so the window past the contract is a
+    record (**ruling#3980**), so the window past the contract is a
     STATED payment's: every underpaying case here pays the level P&I as a
     manual figure (:func:`_attach_stated_level_payment`), and the healthy one
     a derive-mode payment with no extra.  Until plan step recurrence:R16-f
     these fixtures had no recurring payment, and the contract-priced estimate
     carried sixty level payments past the term instead; within that step
     they paid by a derive-mode payment, until its last installment closed
-    the loan (ruling plan#3980).
+    the loan (ruling#3980).
     """
 
     def test_underpaying_loan_clears_in_the_extension(
@@ -249,7 +249,7 @@ class TestPayoffTailExtension:
     ):
         """The same $500 behind, with no recurring payment: paid off on the contract's date.
 
-        Ruling **plan#3982**: the loan is planned as its contract line, so
+        **ruling#3982**: the loan is planned as its contract line, so
         every installment bills the level P&I and the term's last closes it
         with the balloon, whatever the residue has grown to.  The payoff is
         the contractual date, and the balance there 0.00; until plan step
@@ -286,7 +286,7 @@ class TestPayoffTailExtension:
         force a date by absorbing the grown balance in a phantom final payment;
         the fold does not, and nor does the plan of a loan its STATED recurring
         payment pays.  A derive-mode one bills that balance on the term's last
-        installment, a real bill rather than a phantom, ruling plan#3980.)
+        installment, a real bill rather than a phantom, ruling#3980.)
         """
         with app.app_context():
             today = date.today()
@@ -370,9 +370,9 @@ class TestPayoffCutover:
         schedule, clears two installments LATER than the resolver's
         ``is_last_month``-forced contractual payoff (the C8c window), so the two
         answers differ and the figure must carry the fold's.  The payment is a
-        STATED level payment: a loan with no recurring payment (ruling
-        plan#3982) and one a derive-mode payment pays as billed (ruling
-        plan#3980) both close at maturity, where the two answers agree.
+        STATED level payment: a loan with no recurring payment
+        (ruling#3982) and one a derive-mode payment pays as billed
+        (ruling#3980) both close at maturity, where the two answers agree.
         """
         with app.app_context():
             today = date.today()

@@ -1,6 +1,6 @@
-"""How much more each paycheck could put in is the tightest year's room (plan#4918).
+"""How much more each paycheck could put in is the tightest year's room (task#4918).
 
-Ruling **plan#4915**: the lever adds one amount to every paycheck from now to
+**ruling#4915**: the lever adds one amount to every paycheck from now to
 retirement, and a contribution limit is a calendar year's, so the room is the
 smallest any year has: what the plan leaves of that year's limit, over that
 year's paychecks still ahead.

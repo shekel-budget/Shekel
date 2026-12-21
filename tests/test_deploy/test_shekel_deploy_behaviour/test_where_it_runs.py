@@ -122,7 +122,7 @@ class TestTheRunningCheckIsReadFromTheScriptsCheckout:
     ):
         """The running-check beside it but not its functions: it refuses the same way.
 
-        Ruling plan#3544 moved the run's helpers (all but three the script
+        ruling#3544 moved the run's helpers (all but three the script
         keeps) into ``deploy/_shekel_deploy_lib.sh``, which the script loads from beside
         itself as it loads the running-check, and refuses without.
         """
@@ -161,7 +161,7 @@ class TestTheRunningCheckIsReadFromTheScriptsCheckout:
 
 
 class TestTheMigrateServiceIsTheComposeFiles:
-    """Card plan#2166: the migrate service, as the script names it, is ``docker-compose.yml``'s.
+    """Card step#2166: the migrate service, as the script names it, is ``docker-compose.yml``'s.
 
     The script stops the migrate container by name, saves its log, and asks
     each image for the entrypoint that service runs.  Each default is

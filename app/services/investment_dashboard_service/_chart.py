@@ -5,7 +5,7 @@ the owner's own paychecks to the horizon, the modeled-history series behind
 it, the Today and
 retirement markers between them, and the optional what-if overlay.  Both
 forward lines are the account's own balance read further on
-(:func:`~app.services.balance_at.growth_line`, plan task plan#4846), the
+(:func:`~app.services.balance_at.growth_line`, task#4846), the
 what-if's with the typed contribution, so the two differ by it alone.  Split from
 the cards at this package's module-size ceiling on plan step D1c's cohesion
 line -- that half answers "what does this account look like right now", this one

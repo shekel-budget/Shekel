@@ -259,7 +259,7 @@ class TestWhatIsNOTCaughtPerItem:
                 seed_user, name="Electricity", amount="180.00",
             )
 
-            # A walk raises a RuntimeError on one (cash_ledger's readers).  Until plan#3132
+            # A walk raises a RuntimeError on one (cash_ledger's readers).  Until task#3132
             # it was the stored ledger's PostingError, which no door raises without its writers.
             def _boom(*_args, **_kwargs):
                 raise RuntimeError("the ledger does not balance")

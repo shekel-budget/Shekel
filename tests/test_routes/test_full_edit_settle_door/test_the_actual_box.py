@@ -160,7 +160,7 @@ class TestTheActualBoxExistsOnlyWhereTheSettleHonoursIt:
         **The estimate is NOT touched by this**, which is the half the developer
         named: the two boxes are two facts, and editing one may not move the
         other.  The plan is asked of ``amounts_by_key`` with the row a set of
-        one since plan step plan#4093 (ruling plan#4123: callers price a set).
+        one since step#4093 (ruling#4123: callers price a set).
         """
         with app.app_context():
             txn = create_envelope_txn(
@@ -312,8 +312,8 @@ class TestWhatAReSettleBooksIsWhatTheOfferSHOWED:
         a reverted row.
 
         The offer is asked of the settle's set door,
-        ``settle_amounts_by_key``, with the row a set of one since plan step
-        plan#4093 (ruling plan#4123: callers price a set); it asked
+        ``settle_amounts_by_key``, with the row a set of one since
+        step#4093 (ruling#4123: callers price a set); it asked
         ``settle_amount`` until then.
         """
         with app.app_context():

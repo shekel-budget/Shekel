@@ -224,7 +224,7 @@ class TestTheContributionTier:
     def test_a_withdrawal_gives_none_of_the_years_limit_back(
         self, db, seed_user, seed_periods,
     ):
-        """Ruling plan#4200: what is taken out does not make room to put more in.
+        """ruling#4200: what is taken out does not make room to put more in.
 
         $500.00 off each paycheck against a $4,000.00 limit, at 0%, with
         $1,000.00 planned out of the 03-27 paycheck.  The limit takes eight
@@ -273,8 +273,8 @@ class TestTheContributionTier:
 
         With the recorded half ignored the match would size off $100.00 alone
         and pay ``round(100.00 * 0.50) = $50.00``, so the two answers differ.
-        **The deduction must sit under the cap for that to hold** (ruling
-        plan#3553): at $200.00 it alone exceeds $181.15, both readings pay
+        **The deduction must sit under the cap for that to hold**
+        (ruling#3553): at $200.00 it alone exceeds $181.15, both readings pay
         $90.58, and the case stops catching the defect it names.
         """
         account = _401k(
@@ -427,7 +427,7 @@ class TestTheContributionWalksLimit:  # pylint: disable=protected-access
     def _credits(plan, periods, reconciled_through):
         """Walk *plan* and return its ``[(payday, credited amount)]``, zeros left out.
 
-        The walk answered exactly this list until plan task plan#4843, when it
+        The walk answered exactly this list until task#4843, when it
         began answering every payday; the cases below grade what is credited,
         so each keeps the figures it was written with.
         """
@@ -612,7 +612,7 @@ class TestTheContributionWalksLimit:  # pylint: disable=protected-access
     def test_payroll_the_balance_already_contains_uses_the_years_limit(self):
         """26 paydays of $500 against $10,000, the balance entered June 30.
 
-        Ruling plan#4868, finding plan#4840.  Hand-computed: the thirteen paydays 01-02 through
+        ruling#4868, finding#4840.  Hand-computed: the thirteen paydays 01-02 through
         06-19 are inside the June 30 entry and paid ``13 * $500.00 =
         $6,500.00``, so ``$3,500.00`` of the year is left: the seven paydays
         07-03 through 09-25 pay $500.00 each and the last six pay nothing.

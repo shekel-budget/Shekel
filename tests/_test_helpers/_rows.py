@@ -38,7 +38,7 @@ def add_txn(  # pylint: disable=too-many-arguments,too-many-positional-arguments
     suites need a row that STARTS settled, and the seam would refuse
     ``Projected -> Settled``, which is not a legal transaction transition but
     is a legitimate STARTING state for a fixture.  (They needed one the posting
-    writer had never seen too, until plan task plan#3097 deleted the syncs.)
+    writer had never seen too, until task#3097 deleted the syncs.)
     What it may not produce is an INCOHERENT row: a settled row with no settle
     day is the state ``balance_predicates.settled_day`` refuses, and every
     reader of it would raise -- **and since plan step ``balance:X-bi-4a`` a
@@ -464,7 +464,7 @@ def generate_transfer_of(template, period):
             moves money in, or one already claims it) or wrote more than one.
             An occurrence on or before a configured destination loan's
             origination is the walk's drop, never a refusal: the loan's books
-            open on its origination (rulings R-PC85, plan#3954).
+            open on its origination (rulings R-PC85, ruling#3954).
         RecurrenceWindowError: *period* is not one of the owner's saved
             periods.
         BaselineMissingError: The owner has no baseline scenario.

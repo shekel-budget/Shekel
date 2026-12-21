@@ -8,7 +8,7 @@ of the 2026-04-15 security remediation plan:
     ``salary.salary_raises (salary_profile_id, raise_type_id,
     effective_date)`` (F-051), keyed on the year and month with
     ``NULLS NOT DISTINCT`` semantics until migrations ``c9f1a7b3d2e8``
-    (DH-#57) and ``6740ce13e174`` (plan#3048, the start became a date).
+    (DH-#57) and ``6740ce13e174`` (step#3048, the start became a date).
   - ``uq_paycheck_lines_profile_name`` on
     ``salary.paycheck_lines (salary_profile_id, name)`` (F-052).
 

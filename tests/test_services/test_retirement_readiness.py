@@ -192,7 +192,7 @@ def _build_scenario(db, seed_user, *, tax_rate=None, with_pension=True):
     Returns the created account.  The ``seed_periods_today`` fixture makes a
     current pay period exist, so the projection has a live current period
     (``account_service.create_account`` anchored against it until ruling R-EH,
-    and needs no period since ruling plan#3318).  With
+    and needs no period since ruling#3318).  With
     ``with_pension=False`` the horizon comes from the settings row instead
     (the meter-reconciliation test wants a zero-pension income mix).
     """

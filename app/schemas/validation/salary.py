@@ -128,7 +128,7 @@ class SalaryProfileCreateSchema(BaseSchema):
     # rulings R-SAL102 and R-SAL105): "no", the column's own default, unless
     # the form says otherwise.
     stub_gross_includes_after_tax = fields.Boolean(load_default=False)
-    # One stub's Pay Date and Period End (plan#3048, ruling plan#3096: "a new
+    # One stub's Pay Date and Period End (step#3048, ruling#3096: "a new
     # job asks for the two dates when you set it up").  Whether the Pay Date
     # is a payday, and what gap the two state, are the calendar's questions
     # (``salary_pay_period.days_before_payday``).
@@ -177,7 +177,7 @@ class SalaryProfileUpdateSchema(BaseSchema):
     # of exactly that: an unticked checkbox submits nothing, so "no" could
     # never be saved over a "yes" (plan step salary:S11-c-2b, R-SAL105).
     stub_gross_includes_after_tax = fields.Boolean()
-    # The pay-period pair (ruling plan#3096), absent together to leave the
+    # The pay-period pair (ruling#3096), absent together to leave the
     # stored gap alone like every field above.  One without the other states
     # no gap, which ``salary_pay_period.days_before_payday`` refuses in words:
     # this form flashes a schema error as "correct the highlighted errors"
@@ -249,7 +249,7 @@ class RaiseCreateSchema(BaseSchema):
         return _normalize_empty_inputs(self, data)
 
     raise_type_id = RowId(required=True)
-    # The day the raise starts (plan step salary plan#3048, ruling plan#3090):
+    # The day the raise starts (plan step salary step#3048, ruling#3090):
     # the window is ``ck_salary_raises_valid_effective_date``'s, built from the
     # one home of its years (``salary_raises.RAISE_YEAR_MIN`` / ``_MAX``).
     effective_date = fields.Date(required=True, validate=_RAISE_DATE_RANGE)
@@ -276,8 +276,8 @@ class RaiseCreateSchema(BaseSchema):
     # ``salary.salary_raises.flat_amount`` is ``Numeric(12, 2)``; the
     # DB CHECK ``flat_amount > 0`` rejects zero/negative.  The ceiling is
     # the named one the one-paycheck bound and ``_NON_NEGATIVE_MONETARY``
-    # take too, ``_MONETARY_INPUT_CEILING`` ($10M, read by name since task
-    # plan#3577) -- well above any realistic raise but below the column
+    # take too, ``_MONETARY_INPUT_CEILING`` ($10M, read by name since
+    # task#3577) -- well above any realistic raise but below the column
     # limit, so an order-of-magnitude typo is rejected with a clean 400
     # rather than being committed.
     flat_amount = fields.Decimal(
@@ -330,14 +330,14 @@ class RaiseCreateSchema(BaseSchema):
         generic failure; neither copy is the source of truth for the other,
         and the database's is the one that cannot be bypassed.
 
-        **Each message is said in its own words since task plan#3125**:
+        **Each message is said in its own words since task#3125**:
         ``salary.add_raise`` and ``update_raise`` load through the shared
         loader (:func:`~app.routes._form_errors.load_form_or_refuse`), whose
         allowlist carries ``raise_end_mode`` and ``terminal_year``.  Until then
         both doors flashed "Please correct the highlighted errors and try
         again." for every refusal, on a form that highlights nothing.
         Nothing is rendered ON the control: the message is the reason box
-        the Raises card is redrawn with on an htmx save (task plan#3136),
+        the Raises card is redrawn with on an htmx save (task#3136),
         and the flash on a plain post.
 
         Raises:
@@ -419,12 +419,12 @@ class RaiseCreateSchema(BaseSchema):
         """Refuse a RECURRING raise that starts on February 29.
 
         A recurring raise repeats on its start's month and day every year it
-        is believed (ruling **plan#3090**), and three years in four have no
+        is believed (**ruling#3090**), and three years in four have no
         February 29 to repeat on.  The form refuses it here, in words, before
         ``ck_salary_raises_recurring_not_on_february_29`` could.  The rule is
         the Recur box's and the date's together, so it lands under
         marshmallow's whole-form key, which the shared loader's allowlist
-        carries (rulings **plan#3135** and **plan#3137**, task plan#3125): the
+        carries (**ruling#3135** and **ruling#3137**, task#3125): the
         raise doors flash it, while a date merely missing keeps the generic
         prompt.
 
@@ -449,7 +449,7 @@ class RaiseCreateSchema(BaseSchema):
         never both and never neither; the two columns are mutually exclusive
         in ``salary.salary_raises``.  The refusal belongs to neither control,
         so it lands under marshmallow's whole-form key, which the shared
-        loader's allowlist carries (ruling **plan#3135**), and its words name
+        loader's allowlist carries (**ruling#3135**), and its words name
         the two boxes by their labels on the form.
 
         Raises:
@@ -651,7 +651,7 @@ class PaycheckLineCreateSchema(RecurrenceFormFieldsMixin, BaseSchema):
 
     @validates_schema
     def validate_cadence_picks_paychecks(self, data, **kwargs):
-        """Refuse a cadence a payroll line may not repeat by (ruling plan#2591).
+        """Refuse a cadence a payroll line may not repeat by (ruling#2591).
 
         A line's rule picks WHICH paychecks take it, and the salary page offers
         only the units that pick paychecks

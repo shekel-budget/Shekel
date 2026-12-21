@@ -15,7 +15,7 @@ def seam_confirmed_rows(loan_account_id, scenario_id, as_of):
 
     :func:`app.services.balance_at.loan_confirmed_rows`, what the loan page's
     confirmed rows are.  *It returned them inside a ``ConfirmedLedgerView``, or
-    ``None`` for a loan with no record to read, until plan task plan#4006
+    ``None`` for a loan with no record to read, until task#4006
     deleted the view: a loan with no record has no rows.*
 
     Pins the scenario and the as-of EXPLICITLY rather than through
@@ -52,8 +52,8 @@ def contract_forward_references(loan_params, scenario_id, as_of, extra):
     The reference the payoff-oracle suite grades the balance seam's forward
     fold against.  ``contract`` is the loan's contract line
     (:func:`app.services.balance_at.loan_contract_installments`): the record's
-    facts, then every installment from the first after its last event (ruling
-    plan#3382) at its level P&I, the term's last closing the loan.
+    facts, then every installment from the first after its last event
+    (ruling#3382) at its level P&I, the term's last closing the loan.
     ``with_extra`` is the same line with *extra* a month joined from its next
     bill not due yet (``balance_at._loan_stream.replayed_with``, the replay
     the raw target-date search probes).  So it is the one replay with a cash
@@ -71,7 +71,7 @@ def contract_forward_references(loan_params, scenario_id, as_of, extra):
     the two gave the same dates and balances through the payoff (measured
     2026-11-14 on the hand-stated notes ``test_the_contract_line_amortizes``
     re-cut from the engine's tests).  It started from the confirmed view's
-    balance until plan task plan#4165 deleted that second home of the same
+    balance until task#4165 deleted that second home of the same
     fold.  The composer produced this reference itself -- its ACCELERATED
     slice, ``compute_payoff_scenarios(extra_monthly=...)`` -- until plan step
     R7d-g-3 deleted the composer's planned slices (ruling **R-R88**), and the
@@ -200,7 +200,7 @@ def create_transfer(
     the fold splits it against.
 
     Flushes via the service; the caller commits.  It took the test
-    ``db.session`` as its second argument until plan task plan#3084, and read
+    ``db.session`` as its second argument until task#3084, and read
     nothing of it: the service owns the session.
 
     Args:
@@ -414,7 +414,7 @@ def create_settled_cash_transaction(  # pylint: disable=too-many-arguments
     transaction Paid / Received.
 
     Flushes; the caller commits.  It took the test ``db.session`` as its
-    second argument until plan task plan#3084, and read nothing of it.
+    second argument until task#3084, and read nothing of it.
 
     Args:
         seed_user: The ``seed_user`` (or ``seed_second_user``) fixture dict --
@@ -478,8 +478,8 @@ def settle_cash_row(
     callers needing the envelope debit-only effect attach credit entries
     separately (the lifecycle suites cover that path).  *It also reconciled
     the stored ledger to the row (``posting_service.sync_transaction_postings``,
-    as the mark-done route did) until plan task plan#3132 deleted that call
-    after plan task plan#3097 had deleted the route's.*
+    as the mark-done route did) until task#3132 deleted that call
+    after task#3097 had deleted the route's.*
 
     Args:
         txn: The Projected :class:`~app.models.transaction.Transaction`,
@@ -547,7 +547,7 @@ def settle_cash_row(
         )
         sync_covering_movement(txn, now_settled=True, settlement=None)
     # The flush the ledger sync's queries gave this helper by autoflush until
-    # plan task plan#3132, kept explicit so the row returns flushed, as the
+    # task#3132, kept explicit so the row returns flushed, as the
     # docstring says.
     db.session.flush()
     return txn

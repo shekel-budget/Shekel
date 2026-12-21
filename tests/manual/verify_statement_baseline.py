@@ -32,7 +32,7 @@ report fields that step ADDS are read through :func:`getattr` with a default,
 and section lines are keyed by LABEL rather than by ``ledger_account_id`` --
 a chart row minted by the new code has an id the old side never had, which
 would diff as a moved line even where the money did not move.  The day
-picker's read is bridged by its own signature across finding plan#2875,
+picker's read is bridged by its own signature across finding#2875,
 which took its calendar source away (:func:`_lines_on_this_side`).
 
 **What a clean diff does and does not prove.**  Identical output means no
@@ -166,8 +166,8 @@ def _balance_sheet(user_id, as_of):
 def _lines_on_this_side(user_id, scenario_id):
     """Return *user_id*'s worked-out lines in *scenario_id*, asked as this side asks.
 
-    Finding plan#2875 (57d2e0ee3) took the read's ``calendar_source`` away,
-    and plan#2915's proof runs this copy on a base without that commit too,
+    finding#2875 (57d2e0ee3) took the read's ``calendar_source`` away,
+    and step#2915's proof runs this copy on a base without that commit too,
     the commit before this leaf's merge (``run_statements_on_dump``'s "one
     instrument, two apps"), where the read requires one.  So whether to pass
     it is read off the read's own signature, the way
@@ -197,12 +197,12 @@ def _ledger_days(user_id, scenario_id):
     Sampling months would have walked straight past the ones plan step X-f3d
     moves.
 
-    **The ledger's own days are its lines' days** (finding plan#2953): the
+    **The ledger's own days are its lines' days** (finding#2953): the
     day of every line the worked-out read books
     (:func:`app.services.ledger_lines.worked_out_lines`, the public read both
     statements fold), so which record books a line on which day is stated
     once, by the read, and never again here.  This read
-    ``budget.journal_entries`` until plan task plan#3080, and on a copy whose
+    ``budget.journal_entries`` until task#3080, and on a copy whose
     stored ledger was emptied it found only the settle days.  Neither is the
     statements' attribution core (``ledger_report_service``'s private
     modules), which this harness must not reach into to decide what to ask:

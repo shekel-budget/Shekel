@@ -12,14 +12,14 @@ milestone flags a long chart raises (loan payoffs, debt-free, and every
 Where the ``2 years`` range (:func:`.._net_worth.compute_net_worth_series`)
 sums the engine-real biweekly period balances, this range models a distance
 the real pay-period calendar does not reach.  **Every account is valued by ONE
-producer, the balance seam's forward view** (rulings plan#4134 and plan#4198):
+producer, the balance seam's forward view** (ruling#4134 and ruling#4198):
 :func:`app.services.balance_at.forward_balances`, one call for the set, answers
 what each account HOLDS at every sample by the seam's own kind-correct rule.
 
 * **A configured loan** follows its forward plan fold.
 * **Every other account** follows its event replay: its planned rows, then,
   past the owner's last saved paycheck, the rows its recurring items would
-  write (plan#1097's estimated tier), plus whatever modelled tier its
+  write (step#1097's estimated tier), plus whatever modelled tier its
   parameters put on it: an interest account's interest, a Property's
   appreciation, a retirement or investment account's return and contributions.
 
@@ -27,24 +27,24 @@ So a transfer between any two of the owner's accounts is one row read on both,
 on one day, and moves net worth by nothing: a card payment funded from checking
 (finding BAL-520), and a transfer into or out of a retirement account, whether
 planned, overdue, over the year's contribution limit or estimated past the
-saved calendar (plan#4143).  The two legs of a loan payment can still land on
+saved calendar (step#4143).  The two legs of a loan payment can still land on
 different days: checking pays it in the pay period it is filed in, while the
 loan's principal drops on the installment's due date, so a sample valued
-between the two reads the payment as a loss (finding plan#4268, owned by
-plan#1081).
+between the two reads the payment as a loss (finding#4268, owned by
+step#1081).
 
 **It held two other models of a forward balance, and both are gone.**
 
-* A growth model of its own, until plan task plan#4147: each asset's today
+* A growth model of its own, until task#4147: each asset's today
   balance compounded to the sample at its ``apy`` or
   ``annual_appreciation_rate``, with plain cash flat.  It read no planned row,
   so only the liability side of a move between two accounts counted, and it was
   a second interest formula beside the seam's.
 * The /retirement engine for the Retirement and Investment categories, until
-  plan task plan#4845.  That engine read no transfer OUT of an account and
+  task#4845.  That engine read no transfer OUT of an account and
   capped the ones into it, so one transfer moved its two accounts by different
-  amounts.  /retirement's own projection became this same fold first (plan task
-  plan#4844), which is why the cutover here moved no figure.
+  amounts.  /retirement's own projection became this same fold first
+  (task#4844), which is why the cutover here moved no figure.
 
 **The loan asymmetry the Horizon always had (a loan amortizes, checking holds
 flat) ends wherever a recurring transfer pays the loan.**  Inside the saved
@@ -54,11 +54,11 @@ each payment the loan's own forward plan walks from that transfer, read off
 that plan (:mod:`app.services.balance_at._cash_estimate`), so the loan and the
 account paying it read one figure and the payments stop at the payoff.  A loan
 no recurring transfer pays still amortizes by its contract's own installments,
-with no account paying them.  Until plan#1097 merged, checking held its last
+with no account paying them.  Until step#1097 merged, checking held its last
 balance past the saved calendar while the loans it paid kept amortizing.
 
 Both ranges sum their bands and ``net`` through ONE reduction,
-:func:`.._net_worth._composition_series` (ruling plan#4135): a liability's band
+:func:`.._net_worth._composition_series` (ruling#4135): a liability's band
 is what it OWES (:func:`app.services.liability_sign.owed` of what it holds) on
 both, and the composition reconciles to ``net`` by construction.
 
@@ -66,7 +66,7 @@ The today point (index 0) is each account's real today balance, so the horizon
 net at index 0 equals the net-worth hero and the ``2 years`` series' current
 point by construction.  Every later sample is labelled with its year end and
 valued, on every band, at the end of the pay period holding that year end, or
-on the year end itself where no pay period holds it (ruling plan#4139,
+on the year end itself where no pay period holds it (ruling#4139,
 :func:`_build_frame`).
 
 No Flask imports; every function takes plain data (the loaded core data, the
@@ -154,7 +154,7 @@ class _HorizonFrame:
             the chart's labels.  A band is valued ON a year end only where no
             pay period holds it; see :attr:`valuation_dates`.
         valuation_dates: Parallel to :attr:`sample_dates`: the day each sample
-            is valued on, every band alike (ruling plan#4139).  Each is on or
+            is valued on, every band alike (ruling#4139).  Each is on or
             after :attr:`today`, the forward view's domain, whose splice
             answers :attr:`today` with each account's own today figure.
     """
@@ -170,8 +170,8 @@ def _build_frame(
     """Build the horizon's time frame: its samples and each sample's valuation day.
 
     **Every band values a sample at the end of the pay period holding it**
-    (ruling plan#4139), and this is the one place that period is found.  Until
-    plan task plan#4149 cash and debts were read on the year end itself while
+    (ruling#4139), and this is the one place that period is found.  Until
+    task#4149 cash and debts were read on the year end itself while
     retirement and investment accounts were read at the end of the period
     holding it, a few days apart, so a planned transfer into a 401(k) due in
     that gap read as a gain at that one sample: the 401(k) held it and checking
@@ -468,7 +468,7 @@ def _assemble_composition(
     ONE :func:`app.services.balance_at.forward_balances` call for the page's
     whole account set answers what each account HOLDS at every sample's
     valuation day, and the reduction the ``2 years`` range uses
-    (:func:`.._net_worth._composition_series`, ruling plan#4135) sums them.
+    (:func:`.._net_worth._composition_series`, ruling#4135) sums them.
     This module therefore holds no growth model and no balance-at-T boundary
     rule of its own, and a row between two accounts is read on both, because
     both are folds of the same rows.
@@ -477,8 +477,8 @@ def _assemble_composition(
     sums, handed to the view beside the account rather than re-read, so index 0
     reconciles to the hero by construction.
 
-    **Every account is valued once, by one producer, by construction** (plan
-    task plan#4845).  Retirement and Investment accounts went to the
+    **Every account is valued once, by one producer, by construction** (
+    task#4845).  Retirement and Investment accounts went to the
     /retirement engine until then, which selected its own accounts by a
     category filter in ``account_service``, so the two producers partitioned
     the set by two selections agreeing (plan step X-z8, ruling R-CV).
@@ -486,7 +486,7 @@ def _assemble_composition(
     Args:
         core: The loaded dashboard core data, whose ``balance_ctx`` is the
             render's one read pass.  A pass with no baseline is refused by the
-            seam (``BaselineMissingError``, ruling plan#4136), as every other
+            seam (``BaselineMissingError``, ruling#4136), as every other
             balance read on the page refuses it first.
         account_data: The per-account projections (each carrying its
             ``account``, its resolved ``category`` and its HELD

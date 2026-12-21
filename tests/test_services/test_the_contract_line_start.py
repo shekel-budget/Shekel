@@ -1,6 +1,6 @@
 """Where the contract line starts: the first installment after the record's last event.
 
-Ruling **plan#3382** (1A), plan step **recurrence:R16-e**.  The loan's
+**ruling#3382** (1A), plan step **recurrence:R16-e**.  The loan's
 contract line (``loan_ledger.contract_line``, the band chart's
 contract end and the lever's contract reference) bills every installment from
 the first one after the loan record's LAST EVENT -- its latest payment's own
@@ -11,7 +11,7 @@ last, so installment ``k`` of ``term`` leaves ``term - k + 1``.
 **These graded the payoff composer's contractual forward until plan step
 recurrence:R16-f** (ruling **R-R53**): ``PayoffScenarios.original_forward``,
 a walk of its own seeded at a confirmed view's balance from the record's last
-event (both of them the view's fields until plan task plan#4165), or at the
+event (both of them the view's fields until task#4165), or at the
 latest assertion when no view was supplied.
 The contract line is the one replay over the loan's facts with the contract's
 cash, so each case here states the FACTS that view or assertion stood for, and
@@ -19,7 +19,7 @@ the start is the contract's own rule
 (:func:`~app.services.loan_ledger.contract_projections`).  The figures are the
 composer's, unchanged, and both stop at the installment that clears the loan.
 *The contract line ran on past it, each later installment paid into a zero
-balance, until plan task plan#4004 (finding **REC-539**).*
+balance, until task#4004 (finding **REC-539**).*
 
 Until plan step recurrence:R16-e the start was the deleted walk 3's
 (``rate_period_engine.replay_schedule``): one contractual step per payment
@@ -49,7 +49,7 @@ from app.services.balance_at import BalanceContext
 # line's projections alone (``balance_at.loan_contract_installments``), so a
 # test of where the from-origination line starts over a hand-stated stream
 # reaches the seam module that composes it, as ``test_the_contract_line``
-# does; the line itself is the leaf's since plan task plan#4002.
+# does; the line itself is the leaf's since task#4002.
 # pylint: disable-next=shekel-private-module-import
 from app.services.balance_at._loan_stream import origination_contract_line
 from app.services.loan_ledger import (
@@ -301,8 +301,8 @@ class TestTheLineStartsAfterAnEarlySettledPayment:
     whose cash left 2026-07-30, read on 2026-07-30 the projected balance was
     $310.81 low the following month, growing to $1,789.69 at the tail.
 
-    **Since plan step recurrence:R16-e the cut has ONE home** (ruling
-    plan#3382): the walk holds the payments visible by the pass's date, and
+    **Since plan step recurrence:R16-e the cut has ONE home**
+    (ruling#3382): the walk holds the payments visible by the pass's date, and
     the record's last event is the August installment's own due date; the
     contract line starts at the installment after it.  These pinned the
     composer's forward, seeded at a confirmed view's balance, until plan step
@@ -385,12 +385,12 @@ def test_the_resolver_takes_no_payment_feed_and_no_assertion():
     nothing else (plan step recurrence:R16-e); a bundle without it cannot
     route a payment record back into the contract line.  Its third, the
     loan's anchor events, seeded the composer's contractual forward where no
-    confirmed view was supplied, and went at plan task plan#4165 with nothing
+    confirmed view was supplied, and went at task#4165 with nothing
     reading it once that forward was deleted (plan step recurrence:R16-f): the
     contract line starts after the record's last event, which the pass's walk
     holds.  The bundle itself (``LoanInputs``, the loan's params and its rate
     changes by then) went when the periods built from them began to arrive
-    built (plan step recurrence:R16-f, ruling plan#3984).
+    built (plan step recurrence:R16-f, ruling#3984).
     """
     assert list(inspect.signature(resolve_loan).parameters) == [
         "periods", "as_of",
@@ -426,7 +426,7 @@ class TestTheSeamCarriesTheRecordsLastEvent:
         the last of them clearing the loan a month inside its term.  It read
         the resolved schedule's unconfirmed rows until plan step
         recurrence:R16-f deleted ``LoanState.schedule``, and the balance and
-        the last event off the confirmed view until plan task plan#4165: the
+        the last event off the confirmed view until task#4165: the
         balance is the seam's at the read (``balance_at.positions``) and the
         last event the pass's walk's (``loan_ledger.latest_recorded_on``).
         """
@@ -466,10 +466,10 @@ class TestTheSeamCarriesTheRecordsLastEvent:
         """A read of 2026-06-01 while today is 2026-02-10 answers the same record.
 
         The confirmed rows were withheld from a pass after today until plan step
-        recurrence:R16-e (ruling plan#3382).  Nothing is recorded after
+        recurrence:R16-e (ruling#3382).  Nothing is recorded after
         Jan 30, so the later pass folds the same 9,994.40 and the same last
         event: the seam's balance at the read, which the confirmed view carried until
-        plan task plan#4165, and the pass's walk's last event.  No installment
+        task#4165, and the pass's walk's last event.  No installment
         the plan bills from Mar 1 counts before the day after the read, so
         June 1's balance is the record's alone.
         """

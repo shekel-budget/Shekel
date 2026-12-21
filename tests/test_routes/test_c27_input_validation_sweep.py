@@ -686,7 +686,7 @@ class TestUpdateTransferTemplateFkOwnership:
     **The flash is what grades the ownership check**, because every refusal
     before it answers the same way: the update schema's refusal of the
     payload redirects to the same edit form and writes nothing either.  Until
-    plan step X-bp's review (plan#2738) these cases asserted only the 302 and
+    plan step X-bp's review (task#2738) these cases asserted only the 302 and
     the unchanged column, and X-bp's column drop left ``_create_template``
     stating no price, so the posted Amount was the string ``"None"``, the
     schema refused it, and both cases passed with the ownership refusal

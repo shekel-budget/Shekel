@@ -388,9 +388,9 @@ class TestALoanGoalReReadsItsStart:
         """An archived debt has no projection; its goal reads 12,000 owed, 0.00%.
 
         Not ``$0.00`` owed and "met".  Nothing is planned or paid, so its plan
-        is its contract line (ruling plan#3982): the 02-01, 03-01 and 04-01
+        is its contract line (ruling#3982): the 02-01, 03-01 and 04-01
         installments, missed by the 04-15 read, count on 04-16 at $500 each
-        (ruling plan#3983), so it owes 10,500 then, under the goal's 11,000 on
+        (ruling#3983), so it owes 10,500 then, under the goal's 11,000 on
         the goal's projected date.  Until plan step recurrence:R16-f the plan
         billed no missed installment, and the date was 06-01 ($500 on 05-01
         and 06-01).
@@ -448,9 +448,9 @@ class TestTheProjectedDateIsTheTilesFirstDayUnder:
         fold counts it from the day after the read (ruling D1), 03-21, so its
         tile first shows under 11,000 then -- the date the goal names -- while
         its due date is past.  The loan has no recurring payment, so its plan
-        is its contract line beside the record (ruling plan#3982): the 02-01
+        is its contract line beside the record (ruling#3982): the 02-01
         installment, missed and covered by no record, is billed the day after
-        the read too, at its $500 (ruling plan#3983), and the planned $1,000
+        the read too, at its $500 (ruling#3983), and the planned $1,000
         covers 03-01's.  The seam's positions grade it: 12,000 on 03-20,
         10,500 on 03-21 (it read 11,000 until plan step recurrence:R16-f,
         when the plan billed no missed installment).

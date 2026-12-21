@@ -1,7 +1,7 @@
 """Many loans' records at once: each kind a loan's walk folds, loaded once.
 
-The owner's half of :mod:`app.services.loan_loaders` (plan task plan#2649,
-ruling **plan#2623**: "load each kind of record once for the owner ... then
+The owner's half of :mod:`app.services.loan_loaders` (task#2649,
+**ruling#2623**: "load each kind of record once for the owner ... then
 work every line out in memory, each walk over its own account's slice").  A
 loan's walk folds four kinds of record -- its standing statements, its rate
 history, its escrow lines and its settled payments -- and each loader of a

@@ -499,7 +499,7 @@ class TestDeductionCadenceForm(_TestDeductionCadenceFormMembers):
 
 
 class TestWeeksStayOffTheSalaryPage:
-    """Ruling plan#2591: a payroll line repeats by paychecks, months or years.
+    """ruling#2591: a payroll line repeats by paychecks, months or years.
 
     A line's rule picks WHICH paychecks take it -- the paycheck engine asks one
     yes/no per paycheck -- so a weekly line would be taken once per paycheck

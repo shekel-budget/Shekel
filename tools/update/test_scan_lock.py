@@ -1,5 +1,5 @@
 """The lock's set the daily image scan holds Grype's venv packages to (:mod:`tools.update.scan`;
-rulings plan#3788, plan#3877, plan#3884): the groups the Dockerfile's ``uv sync`` chooses, what
+ruling#3788, ruling#3877, ruling#3884): the groups the Dockerfile's ``uv sync`` chooses, what
 ``uv tree`` is told of the image, its JSON read as data, and the refusal of a scan whose catalog
 of the venv is not that set.  The tree read is a trimmed copy of a real one,
 ``recorded/tree.json``: seven of the 46 entries uv 0.13.7 wrote 2026-11-13 for the lock at
@@ -106,7 +106,7 @@ def test_uv_is_told_cpython_on_linux_with_glibc_at_the_image_s_machine_and_versi
 def test_an_image_uv_cannot_be_told_of_is_refused_never_worked_out_as_another(change, said):
     """uv reads the lock's implementation conditions off the interpreter it runs on, which the
     scan names CPython, and its platform off the platform it is told: an image the scan cannot
-    tell it of is refused (ruling plan#3877)."""
+    tell it of is refused (ruling#3877)."""
     with pytest.raises(scan.NotAScan, match=said):
         scan.told(replace(_RUNS, **change))
 
@@ -219,7 +219,7 @@ def _refusal(*said: str) -> str:
 ], ids=["a_locked_package_missing", "at_another_version", "one_the_lock_does_not_hold",
         "each_named"])
 def test_a_venv_that_is_not_the_lock_s_set_is_refused_naming_each_package(change, said):
-    """Ruling plan#3788's case: a locked package missing, at another version, or one the lock
+    """ruling#3788's case: a locked package missing, at another version, or one the lock
     does not hold, each refused, naming it; a package at another version is named on both
     sides."""
     catalog = _catalog()

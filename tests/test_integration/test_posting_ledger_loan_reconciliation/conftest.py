@@ -21,6 +21,6 @@ def _freeze_today(monkeypatch):
     every payment period used (P1/P2/P3 in Jan-Mar), so each settled payment is
     historical regardless of the wall-clock date.  (``create_settled_transfer``
     also fired the stored ledger's Commit-5 wiring, which synced as of the same
-    date, until plan step plan#2914 stopped saves writing the stored ledger.)
+    date, until step#2914 stopped saves writing the stored ledger.)
     """
     freeze_today(monkeypatch, _AS_OF)

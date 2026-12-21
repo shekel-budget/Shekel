@@ -49,7 +49,7 @@ TODAY = date(2026, 2, 1)
 #: 2026-09-11).  It was still one installment late -- the derive arm billed
 #: the level payment where the contract bills the residual, plan ledger row
 #: **REC-517** -- until plan step R16-f billed the last installment what
-#: closes the loan on its record (ruling plan#3980); that case is
+#: closes the loan on its record (ruling#3980); that case is
 #: ``test_the_fixed_point``'s.
 ORIGINATION = date(2026, 1, 15)
 

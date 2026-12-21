@@ -35,7 +35,7 @@ def test_a_cut_after_the_cutover_is_judged_by_its_cards_labels(repo):
     planned.add(41)
     verdict = judge(repo, base, cut, planned).verdict
     assert [(s.key, s.money, s.undone) for s in verdict.carried.steps] == [
-        ("plan#40", True, False), ("plan#41", False, False)]
+        ("step#40", True, False), ("step#41", False, False)]
     assert verdict.status == CLEAN
 
 
@@ -59,7 +59,7 @@ def test_two_money_cards_refuse_and_the_cut_with_one_is_offered(repo):
     planned.add(41, money=True)
     judged = plan(repo.root, base, cut, Inputs(readers=Readers(cards=planned, journal=fresh)))
     assert judged.verdict.refusals == (
-        "it carries 2 steps that move money (plan#40, plan#41); a release carries one at most",)
+        "it carries 2 cards that move money (step#40, step#41); a release carries one at most",)
     assert judged.passing.cut == first
     assert len(planned.asked) == 1
 
@@ -70,8 +70,8 @@ def test_an_unrehearsed_money_card_is_refused(repo):
     cut = pull_request(repo, cutover, ship(40))
     planned = FakePlan()
     planned.add(40, money=True)
-    assert judge(repo, base, cut, planned, ["plan#40"]).verdict.refusals == (
-        "plan#40 moves money and has no rehearsal kit",)
+    assert judge(repo, base, cut, planned, ["step#40"]).verdict.refusals == (
+        "step#40 moves money and has no rehearsal kit",)
 
 
 # -- an undo (R-BAL288) ----------------------------------------------------------------------
@@ -88,9 +88,9 @@ def test_an_undone_money_card_counts_as_a_money_change(repo):
     planned.add(41, money=True)
     verdict = judge(repo, base, cut, planned).verdict
     assert [(s.key, s.undone) for s in verdict.carried.steps] == [
-        ("plan#40", True), ("plan#41", False)]
+        ("step#40", True), ("step#41", False)]
     assert verdict.status == REFUSED
-    assert verdict.refusals[0].startswith("it carries 2 steps that move money (plan#40, ")
+    assert verdict.refusals[0].startswith("it carries 2 cards that move money (step#40, ")
 
 
 def test_a_card_shipped_again_after_its_undo_is_carried_and_not_undone(repo):
@@ -124,7 +124,7 @@ def test_a_hotfix_on_main_the_cut_lacks_is_no_undo(repo):
     planned.add(41, money=True)
     planned.add(42, money=True)
     verdict = judge(repo, base, cut, planned).verdict
-    assert [(s.key, s.undone) for s in verdict.carried.steps] == [("plan#42", False)]
+    assert [(s.key, s.undone) for s in verdict.carried.steps] == [("step#42", False)]
     assert verdict.status == CLEAN
 
 
@@ -142,7 +142,7 @@ def test_a_hotfix_a_resync_brought_to_dev_is_not_carried_again(repo):
     for number in (41, 42, 70):
         planned.add(number)
     verdict = judge(repo, base, cut, planned).verdict
-    assert [s.key for s in verdict.carried.steps] == ["plan#41", "plan#42"]
+    assert [s.key for s in verdict.carried.steps] == ["step#41", "step#42"]
     assert verdict.status == CLEAN
 
 
@@ -155,10 +155,10 @@ def test_a_released_card_undone_and_claimed_again_is_carried_as_shipped_again(re
     cut = pull_request(repo, pull_request(repo, base, undo(40)), ship(40))
     planned = FakePlan()
     planned.add(40, money=True)
-    verdict = judge(repo, base, cut, planned, ["plan#40"]).verdict
+    verdict = judge(repo, base, cut, planned, ["step#40"]).verdict
     assert [(s.key, s.money, s.undone) for s in verdict.carried.steps] == [
-        ("plan#40", True, False)]
-    assert verdict.refusals == ("plan#40 moves money and has no rehearsal kit",)
+        ("step#40", True, False)]
+    assert verdict.refusals == ("step#40 moves money and has no rehearsal kit",)
 
 
 def test_an_offered_cut_carries_a_card_the_cut_shipped_and_undid(repo):
@@ -175,10 +175,10 @@ def test_an_offered_cut_carries_a_card_the_cut_shipped_and_undid(repo):
     for number in (40, 41, 42):
         planned.add(number, money=True)
     judged = plan(repo.root, base, cut, Inputs(readers=Readers(cards=planned, journal=fresh)))
-    assert [s.key for s in judged.verdict.carried.steps] == ["plan#41", "plan#42"]
+    assert [s.key for s in judged.verdict.carried.steps] == ["step#41", "step#42"]
     assert judged.verdict.status == REFUSED
     assert judged.passing.cut == first
-    assert [(s.key, s.undone) for s in judged.passing.carried.steps] == [("plan#40", False)]
+    assert [(s.key, s.undone) for s in judged.passing.carried.steps] == [("step#40", False)]
     assert planned.asked == [{"cards": [40, 41, 42], "shipped": [41, 42]}]
 
 
@@ -234,7 +234,7 @@ def test_an_earlier_cut_conflicting_on_a_marker_is_refused_and_the_release_judge
                                                                  journal=fresh)))
     assert judged.verdict.status == REFUSED
     assert judged.passing.cut == first
-    assert [s.key for s in judged.passing.carried.steps] == ["plan#42"]
+    assert [s.key for s in judged.passing.carried.steps] == ["step#42"]
     known = _cards.read(repo.root, base, cut, planned)
     for conflicting in (both, shipped):
         assert _cards.carried(repo.root, base, conflicting, known).unreadable == (
@@ -278,8 +278,8 @@ def test_an_old_form_reopens_merged_after_the_cutover_is_prose(repo):
                          trailers=("Reopens: balance:A-1",), parents=(cutover,))
     planned = FakePlan()
     planned.add(41, money=True)
-    assert judge(repo, base, revert, planned, ["plan#41"]).verdict.refusals == (
-        "plan#41 moves money and has no rehearsal kit",)
+    assert judge(repo, base, revert, planned, ["step#41"]).verdict.refusals == (
+        "step#41 moves money and has no rehearsal kit",)
 
 
 @pytest.mark.parametrize("kind", ["ruling", "question", "task"])
@@ -294,8 +294,8 @@ def test_a_marker_naming_a_card_that_is_no_work_is_refused(repo, kind):
     verdict = judge(repo, base, typo, planned).verdict
     assert not verdict.carried.steps
     assert verdict.refusals == (
-        f"plan#12 (its marker changed at {typo[:12]}) is a {kind}, which no commit ships, so "
-        "it names no work whose flag can be read; no command of the plan makes a step or a "
+        f"plan/ships/12 (changed at {typo[:12]}) names {kind}#12, which no commit ships, so it "
+        "names no work whose flag can be read; no command of the plan makes a step or a "
         "finding another kind, and the landing check refuses such a marker, so it landed "
         "under the GitHub tracker",)
 
@@ -312,7 +312,7 @@ def test_a_step_reverted_and_split_since_is_judged_by_its_own_label(repo):
     replan(planned, 60, (61, 62))
     verdict = judge(repo, base, cut, planned).verdict
     assert [(s.key, s.money, s.undone) for s in verdict.carried.steps] == [
-        ("plan#60", True, True)]
+        ("step#60", True, True)]
     assert verdict.status == CLEAN
 
 
@@ -330,7 +330,7 @@ def test_a_step_undone_and_replanned_into_a_money_leaf_is_one_money_change(repo)
     planned.add(512, under=51)
     verdict = judge(repo, base, cut, planned).verdict
     assert [(s.key, s.money, s.undone) for s in verdict.carried.steps] == [
-        ("plan#51", False, True), ("plan#511", True, False), ("plan#512", False, False)]
+        ("step#51", False, True), ("step#511", True, False), ("step#512", False, False)]
     assert verdict.status == CLEAN
 
 
@@ -357,7 +357,7 @@ def test_a_marker_naming_a_card_the_plan_does_not_hold_is_refused(repo):
     verdict = judge(repo, base, typo, FakePlan()).verdict
     assert not verdict.carried.steps
     assert verdict.refusals == (
-        f"plan#999 (its marker changed at {typo[:12]}) is a card the plan does not hold, so "
+        f"plan/ships/999 (changed at {typo[:12]}) names a card the plan does not hold, so "
         "whether it moves money cannot be read (R-BAL289); no command of the plan deletes a "
         "card, and the landing check refuses such a marker, so it landed under the GitHub "
         "tracker",)
@@ -375,7 +375,7 @@ def test_plan_prints_an_undone_card(repo, capsys):
     assert release.main(["plan", "--base", base, "--cut", cut], root=repo.root,
                         readers=Readers(cards=planned, journal=fresh)) == CLEAN
     out = capsys.readouterr().out.splitlines()
-    assert out[3].startswith("  plan#40  moves money: no  UNDONE: its marker deleted  "
+    assert out[3].startswith("  step#40  moves money: no  UNDONE: its marker deleted  "
                              "(deleted at ")
 
 

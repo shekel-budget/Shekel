@@ -87,7 +87,7 @@ def _create_small_loan(seed_user, name="Test Loan",
     months is comfortably positive (~21 from April 2026).  The factory writes
     the loan as ``loan.create_params`` does in production.  *The hand-rolled
     block this replaced never opened the stored ledger's genesis postings,
-    which the factory did until plan task plan#3132, so these cards rendered a
+    which the factory did until task#3132, so these cards rendered a
     loan in a state production could not produce.*
     """
     return create_loan_account(

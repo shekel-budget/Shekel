@@ -1,21 +1,21 @@
 """Balance-at-T seam -- the cash fold's ESTIMATED tier, past the last saved paycheck.
 
-Plan step ``pay_calendar:C9``, task plan#3941.  Past the owner's last saved
+Plan step ``pay_calendar:C9``, task#3941.  Past the owner's last saved
 paycheck no row exists for a generate pass to have written, so the PLANNED
 tier (:func:`~._cash_fold._cash_plan`) ends there and, until this tier, every
 account's balance froze on that day while the loans it paid kept amortizing.
 Three rulings say what replaces the freeze:
 
-* **plan#3930**: past the last saved paycheck, money comes from the RECURRING
+* **ruling#3930**: past the last saved paycheck, money comes from the RECURRING
   ITEMS, each occurrence priced the way its row would be -- a paycheck through
   its salary profile, a bill at its stated amount, a loan payment stopping
   when the loan is paid off.  Worked out on each read; nothing is saved.
-* **plan#3932**: only paychecks AFTER the last saved one are estimated
+* **ruling#3932**: only paychecks AFTER the last saved one are estimated
   (:attr:`~._definition_walk.WalkedPaychecks.PROJECTED`).  Inside the saved
   schedule the saved rows are the plan, so every balance step there stays
   explained by a row.  A loan payment's paying side follows the LOAN's own
   figures, so the loan and the account paying it agree.
-* **plan#4036**: the estimate runs as far as each read asks.  No date is
+* **ruling#4036**: the estimate runs as far as each read asks.  No date is
   refused and none freezes, and no page states a range up front: a reader of
   the fold names the last day it samples
   (:meth:`~._cash_fold.AssembledCashFold.through`) and the tier is
@@ -33,9 +33,9 @@ is worth: the amount model's own arms,
 transaction template and
 :func:`~app.services.cash_ledger.definition_cash_by_row` for a transfer
 template, each a set door asked once for every definition a reader walks
-(plan step plan#4093, ruling plan#4162).  What pricing them reads is loaded
+(step#4093, ruling#4162).  What pricing them reads is loaded
 before, once a pass for every definition the owner has
-(:mod:`._owner_definitions`, ruling plan#4826), so a door finds nothing to
+(:mod:`._owner_definitions`, ruling#4826), so a door finds nothing to
 load.  WHEN it lands: the
 day its row would land, the
 paycheck's :meth:`~app.services.pay_calendar.DerivedPeriod.attribution_day`
@@ -58,9 +58,9 @@ it stops at the payoff, where the loan's own plan carries later occurrences
 as excess.
 
 **The read pass loads and walks the OWNER's definitions, once, and each
-account's tier takes its part** (:mod:`._owner_definitions`, card plan#4524,
-ruling **plan#4626**), so loading the definitions and what pricing them
-reads (ruling plan#4826), and asking which of their occurrences a saved row
+account's tier takes its part** (:mod:`._owner_definitions`, card step#4524,
+**ruling#4626**), so loading the definitions and what pricing them
+reads (ruling#4826), and asking which of their occurrences a saved row
 answers, take the same statements however many definitions the owner has and
 however many accounts the page reads.
 
@@ -72,10 +72,10 @@ account and on demand: each account's tier prices the definitions it reads
 in one ask of the amount model's set doors, so one that states no price
 refuses only a read of an account it is on.  The modelled
 fold's contribution tier reads the same walk for the transfers into an
-investment account (:meth:`EstimatedCashTier.transfers_in_by_payday`, task
-plan#3943), so its annual limit and its employer match count the figure the
+investment account (:meth:`EstimatedCashTier.transfers_in_by_payday`,
+task#3943), so its annual limit and its employer match count the figure the
 account is credited.  The analytics month card reads each occurrence itself
-(:class:`EstimatedFlow`, task plan#3945), from the same list the day nets fold.
+(:class:`EstimatedFlow`, task#3945), from the same list the day nets fold.
 
 Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
 :class:`~decimal.Decimal`.  Seam-PRIVATE.
@@ -136,7 +136,7 @@ class EstimatedFlow(NamedTuple):
     The record the tier's day nets fold (:meth:`EstimatedCashTier
     .day_nets_through`) and a reader showing the occurrences themselves reads
     (:func:`~app.services.balance_at.cash_estimated_flows`, the analytics month
-    card, task plan#3945), so the card's day entries and the balance beside
+    card, task#3945), so the card's day entries and the balance beside
     them are one list read twice.
 
     Attributes:
@@ -213,8 +213,8 @@ def priced_occurrences(
     through *through* are priced, however far that walk runs.
 
     **The definitions one ask prices are priced together**
-    (:func:`_priced_walks`, ruling plan#4162): one ask of each set door.
-    What pricing them reads is the owner's load's (ruling plan#4826), so the
+    (:func:`_priced_walks`, ruling#4162): one ask of each set door.
+    What pricing them reads is the owner's load's (ruling#4826), so the
     doors find nothing to load; a set missing an input would load it in one
     statement per input, never once per definition.
 
@@ -361,7 +361,7 @@ def _loan_payments(
     The loan's forward plan holds every occurrence of every definition paying
     it, priced (:attr:`~._plan_records.PlannedPayment.unwritten`), so this
     reads the figure the loan folds rather than pricing the occurrence again
-    (ruling plan#3932).  It keeps the ones generation would write and the
+    (ruling#3932).  It keeps the ones generation would write and the
     cash tier estimates: on a PROJECTED paycheck, through *through*, and
     admitted by the stop the loan's closing date states, which is the stop
     generation applies (``loan_recurrence_sync.loan_payment_window``).
@@ -514,7 +514,7 @@ class EstimatedCashTier:
         """Return ``{payday: total}`` of the estimated transfers INTO the account.
 
         The estimated half of the contribution tier's base (ruling R-R
-        consequence (a), task plan#3943): what an investment account's annual
+        consequence (a), task#3943): what an investment account's annual
         limit and its employer match count as already contributed on a
         projected paycheck.  Each occurrence files under the payday of the
         paycheck its row would live in, as a written transfer files under its

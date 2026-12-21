@@ -111,7 +111,7 @@ class MerchantRule(AccountScopedMixin, UserScopedMixin, TimestampMixin,
     reference a ``ref`` row's id, so a ref-keyed answer could sit on a row
     whose columns contradicted it -- readable only under a sole-writer trust
     contract, which the stored ledger's ``ledger_accounts.kind_id`` accepted
-    until plan step plan#2915 dropped it.  The boolean is
+    until step#2915 dropped it.  The boolean is
     also the shape that SURVIVES plan step ``bank_import:X-f6c`` collapsing (2)
     into a template id, where a ref table would need a data migration.
 
@@ -137,9 +137,14 @@ class MerchantRule(AccountScopedMixin, UserScopedMixin, TimestampMixin,
     Columns:
         account_id -- the account whose statements this governs
             (:class:`~app.models.mixins.AccountScopedMixin`).  **Per account
-            and not per owner**, because a destination is: a Checking rule
-            naming a Checking template is meaningless on a card statement, and
-            the same merchant legitimately goes somewhere else there.
+            and not per owner**, because the MERCHANT is: its name is one
+            bank's word for who was paid, held to this account below, and the
+            same shop is spelled another way on another bank's statement.
+            *This said a destination is per account, a Checking template being
+            meaningless on a card statement, until task#5051*: a
+            card's groceries come out of the Groceries envelope on Checking,
+            so what a card's rule names is a Checking template
+            (finding#1511).
         user_id -- its owner (:class:`~app.models.mixins.UserScopedMixin`),
             held equal to the account's by ``fk_merchant_rules_owner``
             so it is a co-located key rather than a copy.  The same
@@ -152,7 +157,12 @@ class MerchantRule(AccountScopedMixin, UserScopedMixin, TimestampMixin,
             independently-declared 100-character columns; the merchant is a row
             now, so the two tables agree by id and *which merchants may be
             asked about* is that table rather than a union of two derivations.
-        template_id -- answer (1), else NULL.
+        template_id -- answer (1), else NULL.  **On any account of this
+            owner's by its key, and on one the statement's spending is
+            BUDGETED on by the door**
+            (:class:`~app.services.statement_match._accounts.PassAccounts`):
+            which accounts those are is derived from the owner's checking and
+            cards, so no key can state it.
         envelope_name / category_id -- answer (2), else both NULL.
         income_category_id -- answer (5), else NULL.  **What a DEPOSIT from
             this merchant is**, not where its spending goes, which is why it
@@ -276,21 +286,23 @@ class MerchantRule(AccountScopedMixin, UserScopedMixin, TimestampMixin,
             name="fk_merchant_rules_owner",
             ondelete="CASCADE",
         ),
-        # ...and the TEMPLATE it names is on that same account, structurally.
-        # A statement is one bank's record of ONE account, so a rule pointing
-        # at another account's recurring envelope is not a destination at all.
-        # Composite rather than a bare ``template_id`` FK for the reason
-        # ``fk_statement_match_members_entry_account`` is composite:
-        # otherwise "is this template on this account" is a reader's check that
-        # can be forgotten, and the row it protects is one a crafted request
-        # reaches.  ``MATCH SIMPLE`` (PostgreSQL's default) is what lets it sit
-        # beside the nullable arms -- a row whose ``template_id`` is NULL
-        # satisfies it whatever ``account_id`` says.
+        # ...and the TEMPLATE it names is this owner's, structurally.
+        # **The OWNER's and not this ACCOUNT's since task#5051**
+        # (finding#1511): it held the template to the statement's own
+        # account while every statement was a checking account's, and a card's
+        # spending comes out of envelopes on Checking, so that key refused the
+        # one answer a card's merchant has.  Composite rather than a bare
+        # ``template_id`` FK for the reason the two category keys below are:
+        # another owner's template satisfies a bare key perfectly well, and the
+        # row it would protect is one a crafted request reaches.  ``MATCH
+        # SIMPLE`` (PostgreSQL's default) is what lets it sit beside the
+        # nullable arms -- a row whose ``template_id`` is NULL satisfies it
+        # whatever ``user_id`` says.
         db.ForeignKeyConstraint(
-            ["template_id", "account_id"],
+            ["template_id", "user_id"],
             ["budget.transaction_templates.id",
-             "budget.transaction_templates.account_id"],
-            name="fk_merchant_rules_template_account",
+             "budget.transaction_templates.user_id"],
+            name="fk_merchant_rules_template_owner",
             ondelete="CASCADE",
         ),
         # ...and the CATEGORY it names is this owner's.  Categories carry only

@@ -345,7 +345,7 @@ class TestAStopStatedForANewLoanPayment:
         same fact asked of a written ROW, which generation never reaches for
         a configured loan (the walk drops each occurrence on or before the
         loan's books, which open on its origination: rulings R-PC85,
-        plan#3954); the door refuses the DATE.  Both the
+        ruling#3954); the door refuses the DATE.  Both the
         boundary day and one before it, because the service's boundary is
         ``<=`` and this must match it; the day after is the control.
         """

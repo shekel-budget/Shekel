@@ -241,7 +241,7 @@ class TestOnePricingLink:
     CC paybacks, 28 with no link -- and 0 holding two of the three.  Its third
     term, a shadow's ``transfer_id``, went with that column at plan step
     ``balance:X-bi-6-5`` (migration ``c956c1d83108``), and with it the case
-    that planted a template row naming a transfer too (ruling plan#1850).
+    that planted a template row naming a transfer too (ruling#1850).
     """
 
     def test_a_payback_may_not_also_name_a_template(

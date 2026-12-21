@@ -174,19 +174,19 @@ def _regenerate_salary_transactions(
     here is the Flask half the service cannot carry: it FLASHES the rows the
     pass declined to touch.
 
-    **It takes the door's read pass, and opens none, since task plan#3106.**
+    **It takes the door's read pass, and opens none, since task#3106.**
     It built its own from ``current_user`` until then, so the profile update
     door, which asks the owner's calendar whether a stub's Pay Date is a
     payday, and the Fix door, which asks whether a changed payday is one,
     each derived the calendar twice in one POST.  A route builds the one pass
     and what it calls takes it as a required argument, never an optional one
     built when absent (ruling of 2026-08-16, plan step pay_calendar:C2-f2d-1).
-    The three raise doors build theirs before staging their write since task
-    plan#3169, because the add and edit doors' refusal reads its calendar
+    The three raise doors build theirs before staging their write since
+    task#3169, because the add and edit doors' refusal reads its calendar
     first.  Every other door builds its pass at this call, after its write is
     staged, which is when this adapter built it.  The two line doors and the
-    stub doors hold a pre-write pass beside that one, which is finding
-    plan#1589's.
+    stub doors hold a pre-write pass beside that one, which is
+    finding#1589's.
 
     Args:
         ctx: The door's :class:`~app.services.balance_at.BalanceContext`.
@@ -208,10 +208,10 @@ def _edit_page(profile_id: int) -> RedirectTarget:
 
     Twelve literal spellings of one target until plan step salary:R15-c
     added four more; one function is the answer to a review that counted them.
-    It moved here from ``items.py`` with task plan#3136, so the responders
+    It moved here from ``items.py`` with task#3136, so the responders
     below, which spelled the target twice more, reach the one home too.  The
-    pay list's doors take it since task plan#3579, and the profile and pay
-    stub doors, which spelled it fifteen more times, since task plan#3796.
+    pay list's doors take it since task#3579, and the profile and pay
+    stub doors, which spelled it fifteen more times, since task#3796.
     """
     return RedirectTarget("salary.edit_profile", {"profile_id": profile_id})
 
@@ -232,7 +232,7 @@ def _raise_form_bounds() -> dict[str, int]:
 
     The window's one home is ``salary_raises.RAISE_YEAR_MIN`` / ``_MAX``,
     which the schema's ``Range`` and the columns' CHECKs are built from; the
-    template typed the same two years a second time until task plan#3125.
+    template typed the same two years a second time until task#3125.
     Both renders of the Raises card (the edit page and the HTMX section) hand
     these in.
 
@@ -244,7 +244,7 @@ def _raise_form_bounds() -> dict[str, int]:
 
 @dataclass(frozen=True)
 class RefusedRaise:
-    """A refused raise form, as the Raises card redraws it (ruling plan#3134).
+    """A refused raise form, as the Raises card redraws it (ruling#3134).
 
     The card's form opens in the mode it was posted in, holding what was
     typed, under the reason.  What was typed rides on the reason's box as
@@ -276,15 +276,15 @@ class RefusedRaise:
 def _raise_card_context(
     profile: SalaryProfile, basis_source: "Callable[[], PayrollBasis]",
 ) -> dict[str, dict[int, RaiseInPay] | int]:
-    """The context both renders of the Raises card draw from (task plan#3169).
+    """The context both renders of the Raises card draw from (task#3169).
 
     ONE producer for the edit page and the HTMX fragment, as
     :func:`_line_cadence_context` is for the lines card, so a full load and a
     swap cannot word one raise two ways:
 
     * ``raises_in_pay`` -- ``{raise id: RaiseInPay}``, what recorded pay
-      already holds of each raise (ruling **R-SAL95**, worded by ruling
-      **plan#3375**), from
+      already holds of each raise (ruling **R-SAL95**, worded by
+      **ruling#3375**), from
       :meth:`~app.services.payroll_basis.PayrollBasis.raise_in_pay`, the one
       producer the add and edit doors refuse by.  The basis is asked for only
       when the profile has a raise, so a card with none derives no calendar;
@@ -362,7 +362,7 @@ def _respond_after_raise_change(
 
 @dataclass(frozen=True)
 class RaiseRefusal:
-    """How a raise door answers a refused form (task plan#3136, ruling plan#3134).
+    """How a raise door answers a refused form (task#3136, ruling#3134).
 
     The raise form saves in place (``hx-target="#raises-section"``), so on an
     htmx request the answer is the Raises card itself, at 422 and marked as a
@@ -477,7 +477,7 @@ def _line_cadence_context(
       render from, :func:`~app.services.recurrence.picker_model` over
       :func:`~app.services.payroll_line_cadence.line_cadences`: the set every
       recurrence form takes, narrowed to the units a payroll line may repeat
-      by (ruling plan#2591, amending **R-SAL37**'s "the whole set": a line's
+      by (ruling#2591, amending **R-SAL37**'s "the whole set": a line's
       rule picks which paychecks take it, so a weekly amount would be taken
       once a paycheck however many weeks the paycheck holds);
     * ``selected_cadences`` -- ``{deduction id: SelectedCadence | None}``,

@@ -9,8 +9,8 @@ Tests for the schema additions in Task 2 of the Transfer Architecture Rework:
 Task 2 also added Transaction.transfer_id (a nullable FK to Transfer, ON
 DELETE CASCADE) and its Transfer.shadow_transactions backref.  Plan step
 balance:X-bi-6-4d-2 made a row naming a transfer unstorable and plan step
-balance:X-bi-6-5 dropped both, so their four cases went with them (ruling
-plan#1850).
+balance:X-bi-6-5 dropped both, so their four cases went with them
+(ruling#1850).
 """
 
 from decimal import Decimal

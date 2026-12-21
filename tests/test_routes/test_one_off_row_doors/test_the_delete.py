@@ -98,7 +98,7 @@ class TestDelete:
     ):
         """R-BAL23: the delete would cascade an owner's stated answer away.
 
-        ``fk_merchant_rules_template_account`` is ON DELETE CASCADE, so the
+        ``fk_merchant_rules_template_owner`` is ON DELETE CASCADE, so the
         row's delete -- which disposes of the definition -- is refused with
         the sentence, on the card (the control is withheld and the sentence
         printed) and at the door (a designed 400); row, definition and rule

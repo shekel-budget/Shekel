@@ -1,6 +1,6 @@
 """The debt payoff strategies worked out DAY BY DAY, as an ORACLE.
 
-Plan step **recurrence:R16-f** (ruling plan#4930) put the debt-strategy page
+Plan step **recurrence:R16-f** (ruling#4930) put the debt-strategy page
 on the one loan replay: each loan is replayed WHOLE, once, over its own bills
 plus the money the other loans free, and the money is known before the replay
 because it reaches one loan at a time.  That argument is what could be wrong,
@@ -19,12 +19,12 @@ the rounding would grade the app on a formula it does not use.
 The rulings it states, in the order a day applies them:
 
 * a bill already due on the read is paid the day after, with no money but its
-  own (plan#3983);
+  own (ruling#3983);
 * the owner's extra falls on the first-priority loan's own due days after the
   read;
 * a loan that is paid off goes on setting aside its level payment on each of
   its due days after the read;
-* the pot waits for the next bill of the loan being paid off (plan#4931);
+* the pot waits for the next bill of the loan being paid off (ruling#4931);
 * a loan's last bill pays exactly what is owed, whatever was ready for it.
 
 Test infrastructure, never imported by ``app/``.

@@ -1,5 +1,5 @@
 #!/bin/bash
-# What job-test.sh's job does in its machine beside CI's own steps (task plan#4722): it asks the
+# What job-test.sh's job does in its machine beside CI's own steps (task#4722): it asks the
 # server of CI's inputs for each altered copy alter.sh made, by the client that fetches its kind, and
 # for two things the server must refuse.  It prints what each client said, and a line for each that
 # job-test.sh judges:

@@ -1,6 +1,6 @@
 """The reader of what a rendered form posts, as a browser posts it.
 
-Moved out of ``tests/_test_helpers.py`` (task plan#3125), which was over the
+Moved out of ``tests/_test_helpers.py`` (task#3125), which was over the
 1,000-line ceiling (ruling R-IR), so the reader can grow beside the tests that
 read it.  :func:`rendered_form_controls` is what a route test posts instead of
 a hand-picked payload; :class:`FormControls` is the parser, which a package
@@ -20,7 +20,7 @@ class FormControls(HTMLParser):
     checkbox or radio submits its ``value`` (``on`` when it states none) only
     while ``checked``, and every one, checked or not, is listed in
     :attr:`choices`, so a test can tick one the form renders and never one it
-    does not (task plan#3125, the raise form's Recur box and end-year
+    does not (task#3125, the raise form's Recur box and end-year
     answer).  A control without a name submits nothing.  It reads only those
     shapes: any other control inside the form -- an input of any type but
     hidden, text, number, date, checkbox or radio, a ``<textarea>``, a named

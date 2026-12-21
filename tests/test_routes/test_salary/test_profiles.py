@@ -116,7 +116,7 @@ class TestTodaysRhythmsCount:
     because each pay-list row already states its own."  Made-up throughout;
     today is 2026-03-20 (this package's freeze).  The default payday is the
     owner's current one, saved or projected, and before the first payday the
-    first (``salary_paydays.first_entry_payday``, task plan#3170).
+    first (``salary_paydays.first_entry_payday``, task#3170).
     """
 
     @staticmethod
@@ -136,7 +136,7 @@ class TestTodaysRhythmsCount:
         weekly rhythm recorded from 2026-06-05.
         Expected: the payday box holds 2026-03-13 and the count beside it is
         26, the count a pay from 03-13 is multiplied by.
-        Why: the form showed the LATEST rhythm's count until task plan#3170,
+        Why: the form showed the LATEST rhythm's count until task#3170,
         52 here, beside a pay list that prices the same pay at 26 (the
         ruling's own example).
         """
@@ -188,8 +188,8 @@ class TestTodaysRhythmsCount:
         Expected: the payday box holds 2026-03-13, the paycheck the calendar
         projects over today, and the count is 26; a create at that payday
         stores the entry there.
-        Why: the box read the SAVED period covering today until task
-        plan#3170 and was empty here, though the create door takes a
+        Why: the box read the SAVED period covering today until
+        task#3170 and was empty here, though the create door takes a
         projected payday (``salary_paydays.payday_refusal_for_door``).
         """
         with app.app_context():
@@ -215,7 +215,7 @@ class TestTodaysRhythmsCount:
         payday, and the count is 26; a create at that payday stores the entry
         there.
         Why: no pay has come yet, so the pay typed is the first paycheck's.
-        The box was empty here until task plan#3170.
+        The box was empty here until task#3170.
         """
         with app.app_context():
             _reschedule(seed_user["user"].id, date(2026, 4, 10), 5)

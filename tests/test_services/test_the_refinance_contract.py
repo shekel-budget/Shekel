@@ -59,7 +59,7 @@ class TestTheRefinanceIsTheOneReplay:
     ):
         """$3,000.00 at 5% over three months, read Jan 15 on a loan due the 15th.
 
-        Ruling plan#4029's loan, as a new note.  The level payment is M =
+        ruling#4029's loan, as a new note.  The level payment is M =
         3,000 x r(1 + r)^3 / ((1 + r)^3 - 1) at r = 0.05 / 12, $1,008.34.
 
         * Feb 15: 3,000.00 x 0.05 / 12 = $12.50 of interest, so $995.84 of

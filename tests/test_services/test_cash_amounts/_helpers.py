@@ -144,7 +144,7 @@ def _unsaved_row(
 ):
     """A real :class:`~app.models.transaction.Transaction`, never added to a session.
 
-    **It was ``_FakeRow``, a non-ORM stand-in, until plan#4093**, and the
+    **It was ``_FakeRow``, a non-ORM stand-in, until step#4093**, and the
     reason it is a mapped row now is the amount model's own loader: a set
     door asks SQLAlchemy's record of what is loaded before it prices
     (``cash_ledger._input_graph._inputs_missing``), and a plain object has

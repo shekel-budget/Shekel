@@ -15,8 +15,6 @@ from tests.test_services.test_statement_import._placement_builder import (
     _standing_placements,
 )
 
-from ._helpers import _FILE_CHAIN
-
 
 class TestTheDoorsThatChangeLinesReleaseTheAnchorsTheyUndercut:
     """An anchor is a conclusion drawn from the lines it was worked out over.
@@ -42,7 +40,7 @@ class TestTheDoorsThatChangeLinesReleaseTheAnchorsTheyUndercut:
         """A line recorded inside an anchor's window was not in its solve."""
         row = _seed_import(
             db, seed_user["account"], stated="1085.00",
-            effective_on=date(2026, 3, 3), evidence=_FILE_CHAIN,
+            effective_on=date(2026, 3, 3), proved=True,
             lines=[(date(2026, 3, 1), "100.00")],
             period=(date(2026, 3, 1), date(2026, 3, 3)),
         )
@@ -71,7 +69,7 @@ class TestTheDoorsThatChangeLinesReleaseTheAnchorsTheyUndercut:
         """A line after an anchor's day says nothing about days before it."""
         row = _seed_import(
             db, seed_user["account"], stated="1100.00",
-            effective_on=date(2026, 3, 1), evidence=_FILE_CHAIN,
+            effective_on=date(2026, 3, 1), proved=True,
             lines=[(date(2026, 3, 1), "100.00")],
             period=(date(2026, 3, 1), date(2026, 3, 3)),
         )
@@ -94,7 +92,7 @@ class TestTheDoorsThatChangeLinesReleaseTheAnchorsTheyUndercut:
         """It solved against its own COMPLETE line list, so nothing undercuts it."""
         row = _seed_import(
             db, seed_user["account"], stated="1085.00",
-            effective_on=date(2026, 3, 3), evidence=_FILE_CHAIN,
+            effective_on=date(2026, 3, 3), proved=True,
             lines=[(date(2026, 3, 1), "100.00")],
             period=(date(2026, 3, 1), date(2026, 3, 3)),
         )
@@ -113,7 +111,7 @@ class TestTheDoorsThatChangeLinesReleaseTheAnchorsTheyUndercut:
         """Another owner's anchors are not this owner's to release."""
         other = _seed_import(
             db, seed_second_user["account"], stated="9000.00",
-            effective_on=date(2026, 3, 3), evidence=_FILE_CHAIN,
+            effective_on=date(2026, 3, 3), proved=True,
             lines=[(date(2026, 3, 1), "8000.00")],
             period=(date(2026, 3, 1), date(2026, 3, 3)),
             file_name="other.csv",
@@ -139,7 +137,7 @@ class TestTheDoorsThatChangeLinesReleaseTheAnchorsTheyUndercut:
         """
         row = _seed_import(
             db, seed_user["account"], stated="1085.00",
-            effective_on=date(2026, 3, 3), evidence=_FILE_CHAIN,
+            effective_on=date(2026, 3, 3), proved=True,
             lines=[(date(2026, 3, 1), "100.00")],
             period=(date(2026, 3, 1), date(2026, 3, 3)),
         )
@@ -175,7 +173,7 @@ class TestTheDoorsThatChangeLinesReleaseTheAnchorsTheyUndercut:
         """
         row = _seed_import(
             db, seed_user["account"], stated="1085.00",
-            effective_on=date(2026, 3, 3), evidence=_FILE_CHAIN,
+            effective_on=date(2026, 3, 3), proved=True,
             lines=[(date(2026, 3, 1), "100.00")],
             period=(date(2026, 3, 1), date(2026, 3, 3)),
         )
@@ -228,7 +226,7 @@ class TestWhichPlacementsRestOnAChangedDay:
         """
         row = _seed_import(
             db, seed_user["account"], stated="1085.00",
-            effective_on=date(2026, 3, 3), evidence=_FILE_CHAIN,
+            effective_on=date(2026, 3, 3), proved=True,
             lines=[(date(2026, 3, 1), "100.00")],
             period=(date(2026, 3, 1), date(2026, 3, 3)),
         )
@@ -252,7 +250,7 @@ class TestWhichPlacementsRestOnAChangedDay:
         """
         placed = _seed_import(
             db, seed_user["account"], stated="1085.00",
-            effective_on=date(2026, 3, 3), evidence=_FILE_CHAIN,
+            effective_on=date(2026, 3, 3), proved=True,
             lines=[(date(2026, 3, 1), "100.00")],
             period=(date(2026, 3, 1), date(2026, 3, 3)),
         )
@@ -280,13 +278,13 @@ class TestWhichPlacementsRestOnAChangedDay:
         """Two placements rest on the day; naming one leaves exactly the other."""
         first = _seed_import(
             db, seed_user["account"], stated="1085.00",
-            effective_on=date(2026, 3, 3), evidence=_FILE_CHAIN,
+            effective_on=date(2026, 3, 3), proved=True,
             lines=[(date(2026, 3, 1), "100.00")],
             period=(date(2026, 3, 1), date(2026, 3, 3)),
         )
         second = _seed_import(
             db, seed_user["account"], stated="1095.00",
-            effective_on=date(2026, 3, 5), evidence=_FILE_CHAIN,
+            effective_on=date(2026, 3, 5), proved=True,
             lines=[(date(2026, 3, 5), "10.00")],
             period=(date(2026, 3, 4), date(2026, 3, 5)),
             file_name="second.csv",

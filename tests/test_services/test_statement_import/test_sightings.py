@@ -12,10 +12,9 @@ case where id order and the claimed order disagree.
 
 **The id step and the cross-source step are reached through
 :func:`~app.services.statement_import._plan._pair_group` directly**, the
-allowance ``test_anchor/test_the_release.py`` takes for ``resting_on``: the
-one adapter that
-exists carries no ids and there is one source, so no file can put either
-shape through the door.  The rows are still real -- built through the ORM,
+allowance ``test_anchor/test_the_release.py`` takes for ``resting_on``: these
+cases are on a checking account, whose one source carries no ids, so no file
+can put either shape through the door there.  The rows are still real -- built through the ORM,
 sightings and imports loaded the way the door loads them -- so the pairing is
 graded over the eager collection and the act order it actually reads.
 """
@@ -79,9 +78,10 @@ def _incoming(description, *, external_id=None, day=_DAY, amount="-25.00"):
 def _another_source(db):
     """Seed and return the id of a SECOND adapter in ``ref.statement_sources``.
 
-    One source ships today; the cross-source cases need a second, and what
-    the pairing reads is the import's ``source_id`` alone, so a catalogue row
-    with no parser behind it is exactly enough.
+    No two sources that ship are for one account's kind, and the cross-source
+    cases need two on one account.  What the pairing reads is the import's
+    ``source_id`` alone, so a catalogue row with no parser behind it is exactly
+    enough.
     """
     return db.session.execute(text(
         "INSERT INTO ref.statement_sources (name, display_name) "

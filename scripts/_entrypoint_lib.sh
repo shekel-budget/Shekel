@@ -3,7 +3,7 @@
 # SOURCE this file; do not execute it.
 #
 # Two entrypoints start a container from the app's image, and each loads its
-# own credential and no other (rulings plan#3412, plan#3413):
+# own credential and no other (ruling#3412, ruling#3413):
 #
 #   entrypoint.sh                 The web server's, the image's ENTRYPOINT:
 #                                 the web login, shekel_app.
@@ -39,7 +39,7 @@ DATABASE_CREDENTIAL_FILES=(postgres_password owner_role_password)
 #
 # The compose files are what keep them out of the web server, and they reach a
 # host apart from the image, so this image can be started by files from before
-# the migrate service (card plan#2166).  Those hand the web container the
+# the migrate service (card step#2166).  Those hand the web container the
 # superuser's password and have no service that runs the deploy: started all
 # the same, gunicorn would hold the password, on a schema nothing migrated,
 # with /health green.

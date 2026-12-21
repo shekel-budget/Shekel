@@ -1,8 +1,8 @@
 """
 Shekel Budget App -- A bank source's own id for a bank line (budget schema)
 
-One table, one subject (plan step plan#2232, rulings
-**plan#2233**, **plan#3209** and **plan#3220**): the id a source gives a bank
+One table, one subject (step#2232,
+**ruling#2233**, **ruling#3209** and **ruling#3220**): the id a source gives a bank
 transaction -- an OFX ``FITID``, a feed's transaction ``id`` -- and the ONE
 line it names.
 
@@ -19,8 +19,8 @@ second line under a held id, with a sentence, before it writes; this key
 refuses the state itself to any writer the door does not govern -- one
 outside it, or two imports racing through it.
 
-**The id stays with its LINE for as long as the line exists** (ruling
-**plan#2233**, 2026-11-10): the row goes only when its line does
+**The id stays with its LINE for as long as the line exists**
+(**ruling#2233**, 2026-11-10): the row goes only when its line does
 (``fk_line_source_ids_line_account``, CASCADE), never when the last import of
 its own source stops showing the line.  Worked: a feed records a $42.17 coffee
 on Oct 8 as ``TRN-881`` and a CSV later shows the same line; undoing the feed's
@@ -31,7 +31,7 @@ held only while a sighting from its own source carried it -- the sync would
 have been recorded, and Books vs bank would show $84.34 for Oct 8-9 where
 the bank moved $42.17.
 
-**One home for the id** (``CLAUDE.md`` rule 14; ruling **plan#3220**):
+**One home for the id** (``CLAUDE.md`` rule 14; **ruling#3220**):
 ``statement_line_sightings.external_id`` and its index were dropped in the
 same revision, so what a source calls a line is stored once, here, and no
 sighting carries a copy that must agree with it.
@@ -91,8 +91,8 @@ class LineSourceId(db.Model):
             name="uq_line_source_ids_account_source_external",
         ),
         # This id's account IS its line's, keyed onto
-        # ``uq_bank_statement_lines_id_account``.  CASCADE, and that is ruling
-        # **plan#2233**: the id goes when its line goes and at no other time.
+        # ``uq_bank_statement_lines_id_account``.  CASCADE, and that is
+        # **ruling#2233**: the id goes when its line goes and at no other time.
         # A line goes when its last sighting does
         # (``budget.remove_line_left_unsighted``), so undoing every import
         # that showed a line frees its ids, and undoing only some of them does

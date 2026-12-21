@@ -3,8 +3,8 @@
 A made-up year (:func:`tests._test_helpers.made_up_year`) carries one set of
 :class:`~app.tax_law.FederalRules` for every filing status and states its
 per-child credits once (:class:`~app.tax_law.FederalCredits`), as the law
-states them (ruling plan#3340).  These builders lived in
-``tests/_test_helpers.py`` until plan step plan#3206 took the credits off the
+states them (ruling#3340).  These builders lived in
+``tests/_test_helpers.py`` until step#3206 took the credits off the
 per-status rules; that module was over the 1,000-line ceiling (ruling
 R-BAL301), so the federal builders moved here rather than add lines to it.
 """
@@ -39,7 +39,7 @@ def made_up_federal():
     The same deduction and two rungs; the row's credits are
     :func:`made_up_credits`.  The rows' ladder STOPPED at $47,150, which a law
     refuses (income above a closed top would be taxed by nothing), so an open
-    rung carries it on, and since a ladder's rates climb (finding plan#3208)
+    rung carries it on, and since a ladder's rates climb (finding#3208)
     it taxes 22%, the rate of the rung above these two in the single filer's
     2024 table they match.  The tax on taxable income up to $47,150 is the
     rows' tax; above it these rules tax 22% where the rows taxed nothing, and

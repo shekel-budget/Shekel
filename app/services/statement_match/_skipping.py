@@ -84,7 +84,7 @@ from ._reads import as_bank_line
 from ._resolve import locked_for_write
 from ._undisposed import answered_by_a_match
 from ._verbs import SKIP_SHUT_PAYS_AN_ACCOUNT
-from ._vocabulary import account_payment_merchants
+from ._vocabulary import filed_merchants
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from ._offers import BankLine
@@ -344,15 +344,17 @@ def skip_line(line_id: int, owner_id: int, account_id: int) -> SkippedLine:
 
     # **The SOURCE's own observation, ruling R-JI, asked through the ONE
     # reader that owns this vocabulary** (:func:`~._vocabulary
-    # .account_payment_merchants`).  A line whose merchant a source files as
+    # .filed_merchants`).  A line whose merchant a source files as
     # paying an account the owner holds is not "explained by nothing" -- the
     # money moved, and the card arc will pair it -- so recording that decision
     # would store a claim the app already knows to be false.  Asked of the
     # LINE's merchant, and a line naming none contributes nothing, which is
-    # that reader's own totality rule rather than a guard restated here.
+    # that reader's own totality rule rather than a guard restated here.  A
+    # payment made TO this card is not refused: the app does pair one, with its
+    # transfer, so skipping it is the owner's to choose (task#5052).
     if (
         line.merchant_id is not None
-        and line.merchant_id in account_payment_merchants(account_id)
+        and line.merchant_id in filed_merchants(account_id).account_payments
     ):
         raise ValidationError(SKIP_SHUT_PAYS_AN_ACCOUNT)
 

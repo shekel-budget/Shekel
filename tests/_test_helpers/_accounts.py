@@ -318,3 +318,41 @@ def create_account_of_type(
     # not record against.
     open_books_before_the_first_assertion(db_session, account)
     return account
+
+
+def create_custom_debt(seed_user, db_session, name="Corner Store Tab"):
+    """Create a debt of the owner's OWN type: a liability that is not a card.
+
+    The one debt besides a card whose statements page renders
+    (``account_resolver.serves_cash_detail`` refuses an amortizing loan), so
+    the one other account a bank's file can be offered to with its balance's
+    sign unanswered for.
+
+    Args:
+        seed_user: The ``seed_user`` fixture dict.
+        db_session: The test ``db.session``.
+        name: The account name.
+
+    Returns:
+        The created :class:`~app.models.account.Account`, owing nothing
+        (flushed, uncommitted).
+    """
+    # Pylint: ``import-outside-toplevel`` -- this module's own pattern: a helper
+    # imports the app where it runs, so importing the helpers builds nothing.
+    # pylint: disable=import-outside-toplevel
+    from app import ref_cache
+    from app.enums import AcctCategoryEnum
+    from app.models.ref import AccountType
+    from app.services import account_service
+
+    debt_type = AccountType(
+        name="Store tab", user_id=seed_user["user"].id,
+        category_id=ref_cache.acct_category_id(AcctCategoryEnum.LIABILITY),
+    )
+    db_session.add(debt_type)
+    db_session.flush()
+    return account_service.create_account(account_service.AccountSpec(
+        user_id=seed_user["user"].id, account_type_id=debt_type.id,
+        name=name, anchor_balance=Decimal("0.00"),
+        observed_on=_real_date(2024, 1, 5),
+    ))

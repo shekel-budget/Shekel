@@ -260,8 +260,8 @@ class TestLoanCrossPageEquality:
         produces: a replay of the contract's $1,498.88 would owe 199,501.12, so
         "surfaces == ledger" is non-vacuous -- before the C8/C9/C11 switches
         these surfaces WERE that replay.  They were also asserted unequal to
-        the replay's own balance until plan task plan#3393 deleted its suite
-        assembly (ruling plan#3383); the literal carries that check.  This
+        the replay's own balance until task#3393 deleted its suite
+        assembly (ruling#3383); the literal carries that check.  This
         closes the C8 M1 deferral in full: the card, its own schedule table,
         the trend, and the year-end all agree off-schedule.
         """

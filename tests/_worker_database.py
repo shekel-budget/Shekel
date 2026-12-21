@@ -6,10 +6,10 @@ imported before any ``app`` module is: ``tests/conftest.py`` imports it right af
 profile harness, and it imports nothing from ``app``.  The ``db`` fixture
 (:mod:`tests._app_fixtures`) clones the database for every test with
 :func:`_clone_worker_database` and drops it with :func:`_drop_worker_database` when the test
-ends, so a test's database lives exactly as long as the test (ruling plan#3870).
+ends, so a test's database lives exactly as long as the test (ruling#3870).
 
 **Every clone, drop and catalog read goes over ONE admin connection per worker**
-(:data:`_ADMIN_CONNECTION`, ruling plan#3900), opened as this module is imported, before any
+(:data:`_ADMIN_CONNECTION`, ruling#3900), opened as this module is imported, before any
 test runs.  libpq reads its settings from the environment (``PGHOSTADDR``, ``PGSERVICE``,
 ``PGOPTIONS`` and dozens more) only when a connection opens, and a test sets them with
 ``monkeypatch`` on purpose to test code that reads them
@@ -223,8 +223,8 @@ def _bootstrap_worker_database():
             # ``'shekel_test_gw11' LIKE 'shekel_test_gw1\_%'`` is false and
             # ``'shekel_test_gw1__world_x' LIKE 'shekel_test_gw1\_%'`` is true.
             #
-            # **Only this worker's own names, never another's** (plan#3639,
-            # ruling plan#3660).  A third pattern once took every world
+            # **Only this worker's own names, never another's** (task#3639,
+            # ruling#3660).  A third pattern once took every world
             # snapshot on the cluster, ``{prefix}_%__world_%``, to collect
             # snapshots a killed run of another ``-n`` had left.  Every run now
             # has a cluster of its own (``scripts/test.sh``, ``balance:X-br-4``),
@@ -245,7 +245,7 @@ def _bootstrap_worker_database():
                 # snapshot: it is created by ``CREATE DATABASE ... TEMPLATE``
                 # with ``ALLOW_CONNECTIONS false`` and read only AS a
                 # template, by an admin-DSN connection to another database
-                # (ruling plan#3870).  So it never appears in
+                # (ruling#3870).  So it never appears in
                 # ``pg_stat_activity``, the filter can never spare it, and
                 # before this predicate a second invocation dropped a LIVE
                 # run's snapshot -- reproduced twice by review, once as 158
@@ -397,7 +397,7 @@ def _drop_worker_database(db_name):
     drops a name in order to clone over it: each name is cloned once
     and dropped once, so a drop that failed makes the next clone under
     that name refuse (``already exists``) rather than reuse what stood
-    there (ruling plan#3870).
+    there (ruling#3870).
 
     ``WITH (FORCE)`` (PostgreSQL 13+) terminates any backend that
     escaped this test's ``_db.engine.dispose()``, such as one a test

@@ -1,6 +1,6 @@
 """
 Shekel Budget App -- a definition's price on the Recurring and savings pages is
-TODAY's, by the rule that prices its rows (plan step X-bp, ruling plan#2693).
+TODAY's, by the rule that prices its rows (plan step X-bp, ruling#2693).
 
 ``obligations_aggregator.todays_price`` is the one producer of what a recurring
 definition costs on the read pass's day, and every figure those two pages show

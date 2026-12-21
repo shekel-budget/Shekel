@@ -9,7 +9,7 @@ the caller loads the card's terms
 through the seam, and every function here takes plain values and returns
 plain data -- the :mod:`app.services.rate_period_engine` discipline.
 
-**The terms are a DATED SERIES** (plan#2331, developer ruling **plan#2333**):
+**The terms are a DATED SERIES** (step#2331, developer **ruling#2333**):
 each :class:`~app.models.credit_card_params.CreditCardParams` version is in
 force from its ``effective_date`` until the next one's, and before the
 earliest the earliest (:func:`terms_in_effect`, the ONE walk every reader of
@@ -22,7 +22,7 @@ rule, and picks the version itself:
   TRANSITIONAL cycle, from the last close under the old day to the first under
   the new one -- short or long by the date the owner enters, as Regulation Z
   allows (official interpretation comment 2(a)(4)-3 exempts it from the
-  equal-cycle rule).  plan#2333's example: close 20 through February, close 5
+  equal-cycle rule).  ruling#2333's example: close 20 through February, close 5
   from Mar 1, so the Feb 20 statement is ``[Jan 20, Feb 20)`` and the next
   ``[Feb 20, Mar 5)``.  A month that holds a change can hold two closes, which
   is why nothing here is keyed by month.

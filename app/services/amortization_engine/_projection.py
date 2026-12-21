@@ -18,7 +18,7 @@ recurrence:R16-f deleted them: a loan's contract is the one replay with the
 contract's cash (:func:`app.services.loan_ledger.contract_projections`), which
 charges, allocates and closes it by the replay's own rules.  The
 schedule-slot helpers (``schedule_dates``, ``slotted_dates``) lived here until
-plan task plan#3389 deleted them with the payment-dates chain they served (plan
+task#3389 deleted them with the payment-dates chain they served (plan
 step recurrence:R16-e).*
 
 They are re-exported flat from the package ``__init__`` so consumers

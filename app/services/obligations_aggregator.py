@@ -37,7 +37,7 @@ The shared filter applied here, in one place, by every consumer:
      on the dev database today.
   3. Skip if what one occurrence commits is ``0`` -- nothing to contribute.
      That is the definition's price on the read pass's day, by the rule that
-     prices its rows (:func:`todays_price`, ruling plan#2693, plan step
+     prices its rows (:func:`todays_price`, ruling#2693, plan step
      **X-bp**): a salary profile's definition, its priced paycheck's net
      (ruling **R-SAL71**, plan step salary:X-av-2); a loan payment, amount
      rule 4 in either mode, its standing extra included; any other
@@ -104,7 +104,7 @@ handed in disagreeing -- which is the same reason every producer beside this
 one takes it.  Only a route builds one (developer ruling 2026-08-16); this
 module TAKES it.
 
-**The pricing entries take a SET since plan#4236** (ruling plan#4162):
+**The pricing entries take a SET since task#4236** (ruling#4162):
 :func:`todays_price`, :func:`template_monthly_or_none`, :func:`committed_monthly`
 and :func:`committed_monthly_by_key` each ask the amount model's definition
 doors ONCE for every definition they are handed, so the doors load what they
@@ -115,10 +115,10 @@ A caller holding one definition hands a set of one.
 
 Every function here is a read: ORM template instances and the pass in,
 Decimal results out.  No Flask imports.  **A template handed in must be an ORM
-instance** (ruling plan#4162), saved or not: the amount model's definition
+instance** (ruling#4162), saved or not: the amount model's definition
 doors load what they price by reading SQLAlchemy's own state off it, and the
 set entries key their answers by it.  The ``types.SimpleNamespace`` stand-ins
-the tests built until plan#4093 and plan#4236 are real unsaved templates now.
+the tests built until step#4093 and task#4236 are real unsaved templates now.
 """
 
 from dataclasses import dataclass
@@ -163,7 +163,7 @@ def template_rule(template: RecurringTemplate):
     both ORM kinds since plan step R2e-3 (which read as
     ``recurrence_rule_id IS NULL`` until plan step R-F6 moved the owning FK
     onto the rule).  It read the attribute through ``getattr`` with a
-    default until plan#4236, for the ``types.SimpleNamespace`` stand-ins the
+    default until task#4236, for the ``types.SimpleNamespace`` stand-ins the
     tests built; the last of them is a real unsaved template now, since the
     set entries key their answers by the template (the module docstring).
 
@@ -184,7 +184,7 @@ def template_rule(template: RecurringTemplate):
 class TodaysPrice:
     """What one occurrence of a definition commits on the read pass's day.
 
-    The value :func:`todays_price` answers (ruling plan#2693, plan step
+    The value :func:`todays_price` answers (ruling#2693, plan step
     **X-bp**).  The Recurring page's Amount column and the Archived drawer
     read :attr:`amount`; a monthly equivalent converts it at
     :meth:`pay_cadence`.  A value rather than a bare ``Decimal`` because the
@@ -238,11 +238,11 @@ def todays_price(
     """Return what one occurrence of each of *templates* commits on the read pass's day.
 
     **The ONE producer of a definition's figure on the Recurring and savings
-    pages** (ruling plan#2693, plan step **X-bp**): the Recurring page's
+    pages** (ruling#2693, plan step **X-bp**): the Recurring page's
     Amount and monthly columns, the Archived drawer's Amount, the
     emergency-fund floor and each goal's monthly contribution all read it.
 
-    **It prices a SET** (plan#4236, ruling plan#4162): the definitions no
+    **It prices a SET** (task#4236, ruling#4162): the definitions no
     paycheck prices are handed to the amount model's definition doors in one
     ask per door (:func:`_definition_prices`), and each door loads what it
     prices for the whole set before it prices, so a page's definitions cost
@@ -344,9 +344,9 @@ def _definition_prices(
     settings row, so it is rule 3 (:func:`~app.services.cash_ledger
     .stated_prices`), which needs no basis.  Splitting on the kind rather
     than on the settings row is what lets the question be asked after the
-    door's load rather than before it (ruling plan#4162).
+    door's load rather than before it (ruling#4162).
 
-    **Each door is asked ONCE, for every definition of its kind** (plan#4236),
+    **Each door is asked ONCE, for every definition of its kind** (task#4236),
     the transaction door first, so each loads the inputs of the whole set in
     one batched statement per input.  A door handed no definition issues no
     statement.  Each ask reads two columns of its definition beside the
@@ -573,14 +573,14 @@ def template_monthly_or_none(
 
     :func:`monthly_or_none` for a caller that holds the templates and the
     pass but has neither read nor priced the definitions: this prices them
-    (:func:`todays_price`, ONCE for the set, plan#4236), reads each one that
+    (:func:`todays_price`, ONCE for the set, task#4236), reads each one that
     commits something through the composed door
     (:func:`app.services.recurring_definition.read_definition`) and hands
     both down.  The ``/savings`` emergency-fund floor and the per-goal
     contribution floors take this entry through :func:`committed_monthly`
     and :func:`committed_monthly_by_key`; the Recurring surface, which has
     already read and priced every definition once, takes the one below it.
-    It took one template until plan#4236, so a total priced its definitions
+    It took one template until task#4236, so a total priced its definitions
     one at a time.
 
     The two skips that need no walk are asked FIRST, so a definition that
@@ -646,8 +646,8 @@ def committed_monthly(
     **It sums over *templates* as handed, so a definition handed twice counts
     twice**, as each group of :func:`committed_monthly_by_key` counts it and as
     the Recurring surface's subtotal counts a row: the set is priced once, and
-    the total reads each occurrence's figure off it.  From task plan#4236
-    until task plan#4592 it summed the priced map's values, and that map
+    the total reads each occurrence's figure off it.  From task#4236
+    until task#4592 it summed the priced map's values, and that map
     holds one entry per definition, so a repeat counted once here and twice
     everywhere else.
 
@@ -699,7 +699,7 @@ def committed_monthly_by_key(
 ) -> dict[_GroupKey, Decimal]:
     """Return :func:`committed_monthly` of each group in *groups*, priced as one set.
 
-    **The grouped form** (plan#4236, ruling plan#4162), for a page that
+    **The grouped form** (task#4236, ruling#4162), for a page that
     publishes one total per group: the ``/savings`` goal cards each show the
     committed monthly contribution into the goal's account.  Every group's
     definitions are priced and filtered in ONE ask of

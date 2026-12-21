@@ -135,7 +135,7 @@ class TestTransactionEffectiveAmount:
         :func:`~app.services.cash_ledger._amounts._contribution_of`, and it always was;
         the figure asserted is unchanged, and so is the rule under test.  It is
         asked of the set door, ``contributions_by_key``, with the row a set of
-        one since plan step plan#4093 (ruling plan#4123: callers price a set).
+        one since step#4093 (ruling#4123: callers price a set).
         """
         with app.app_context():
             txn = self._make_txn(seed_user, seed_periods, "Projected", Decimal("150.00"))
@@ -178,8 +178,8 @@ class TestTransactionEffectiveAmount:
         rule's transfer arm refuses a transfer hidden holding one, so the
         transfer is hidden by SQL with the payments left on, the Checking
         leg -- its transfer and its side's record -- is valued inside the
-        save (``settled_contribution`` of the leg's parent, ruling
-        **plan#1983**), and then the commit is refused.
+        save (``settled_contribution`` of the leg's parent,
+        **ruling#1983**), and then the commit is refused.
         """
         # pylint: disable=import-outside-toplevel
         from sqlalchemy import text
@@ -212,7 +212,7 @@ class TestTransactionEffectiveAmount:
                 transfer=xfer, account_id=seed_user["account"].id,
                 is_income=False,
             )
-            # Read off the transfer's list (ruling plan#1984), checked by its
+            # Read off the transfer's list (ruling#1984), checked by its
             # own SQL rather than handed to the leg.
             assert leg.record is db.session.query(TransactionEntry).filter(
                 TransactionEntry.expense_transfer_id == xfer.id,
@@ -371,14 +371,14 @@ class TestTransferAmountResolves:
 
     ``Transfer.effective_amount`` was deleted at plan step X-au-c2 and these
     cases were retargeted onto ``cash_ledger.resolve_transfer_amount`` (private
-    since plan step plan#4093), the rule that answers the same question under
+    since step#4093), the rule that answers the same question under
     the amount model.  They are NOT
     equivalent and the difference is the point: the property zeroed a Cancelled
     transfer, the resolver answers what the row's amount IS and leaves "does
     this count" to the caller -- the same split the transaction side already
     has between ``_resolve_transaction_amount`` and ``contributed_amount``.
     Each case asks it through the set door, ``amounts_by_key``, with the
-    transfer a set of one since plan step plan#4093 (ruling plan#4123).
+    transfer a set of one since step#4093 (ruling#4123).
 
     **The zeroing arm went with the property because it had no consumer.**  An
     AST census at X-au-c2 found ZERO reads of ``Transfer.effective_amount``

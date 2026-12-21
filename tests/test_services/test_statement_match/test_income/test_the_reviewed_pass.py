@@ -230,7 +230,7 @@ class TestWhichLinesGetAnActAndWhichSTILLDoNot:
         # ``unmatched``, so an enumeration missing one is a claim about three.
         assert [item.line.line_id for item in review.creatable] == [line.id]
         assert review.parked == ()
-        assert review.answered_never == ()
+        assert review.add_shut == ()
         assert review.recordable_inflows == ()
         assert [item.line_id for item in review.unmatched] == [line.id]
         assert review.creatable[0].withheld is not None

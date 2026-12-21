@@ -116,8 +116,8 @@ def _true_up(account, balance, days_after_opening=None):
     observed *days_after_opening* days after the opening's own day (defaulting
     to :data:`_TRUE_UP_DAYS_AFTER_OPENING`); the worked-out ledger books its
     correction from that row when read.  (It also ran the stored ledger's
-    all-scenarios sync, as the chokepoint did, until plan task plan#3132; the
-    chokepoint's went at plan task plan#3076.)  A case asserting TWICE passes
+    all-scenarios sync, as the chokepoint did, until task#3132; the
+    chokepoint's went at task#3076.)  A case asserting TWICE passes
     an explicit offset for the second, so the two land on different civil
     days and therefore in different correction keys.
 
@@ -198,9 +198,9 @@ def _retype(account, type_name):
     and the dispatch now names a different counter row for it.
     ``routes.accounts.crud.update_account`` assigns the type inside one
     request, and the worked-out ledger re-reads every true-up under the new
-    type (ruling plan#2880).  (Both the route and this helper then ran
+    type (ruling#2880).  (Both the route and this helper then ran
     ``sync_account_anchor_postings_all_scenarios`` on the stored ledger, until
-    plan tasks plan#3076 and plan#3132.)
+    task#3076 and task#3132.)
     """
     # Pylint: ``import-outside-toplevel`` -- lazy app import, as above.
     # pylint: disable=import-outside-toplevel
@@ -432,8 +432,8 @@ class TestARetypeRePointsTheTrueUp:
 
         The upgrade path this step shipped with: the migration seeds ref rows
         and moves no leg, because the stored ledger's reconcile read back EVERY
-        leg of a correction key and drove it to the new target (until plan task
-        plan#3076).  Reproduced by booking the true-up while the account still
+        leg of a correction key and drove it to the new target (until
+        task#3076).  Reproduced by booking the true-up while the account still
         classifies as Checking, then re-typing it to a Roth IRA -- which is
         exactly the state every production modelled account was in the moment
         this code deployed.
@@ -441,7 +441,7 @@ class TestARetypeRePointsTheTrueUp:
         Two things are asserted because either alone would pass a broken
         implementation: the true-up's $150.00 leaves equity for the gain line, and
         the linked ledger is UNCHANGED (the migration is balance-neutral).
-        Since plan#2914 both are graded on the worked-out read, which books the
+        Since step#2914 both are graded on the worked-out read, which books the
         true-up by the account's current type.
         """
         with app.app_context():
@@ -646,8 +646,8 @@ class TestTheDispatchIsNotVacuous:
         """
         # Pylint: ``import-outside-toplevel`` -- lazy app import, as above.
         # pylint: disable=import-outside-toplevel
-        # The dispatch table lives in the worked-out chart since plan task
-        # plan#2526 (it was ``ledger_account_service._counters``), so the
+        # The dispatch table lives in the worked-out chart since
+        # task#2526 (it was ``ledger_account_service._counters``), so the
         # planted regression is planted there.
         from app.services.ledger_lines import _chart
 

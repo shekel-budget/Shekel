@@ -3,21 +3,21 @@
 The governing :class:`~app.models.account_opening.AccountOpening` row of an
 account, as a fact (:class:`CashOpeningFact`), and its one load
 (:func:`_governing_openings`) over one account's ids or every account one
-owner holds (ruling **plan#2623**), with the two doors that read it -- the
+owner holds (**ruling#2623**), with the two doors that read it -- the
 WRITE door's question (:func:`governing_account_opening`, ``None`` for no
 row) and the READER's (:func:`account_opening_fact`, which refuses one).
 
 **And where an account's books START, which is not always that row**
 (:class:`BooksStart`, :func:`books_starts` over many accounts,
 :func:`books_start` and :func:`required_books_start` over one; card
-plan#2436, ruling **plan#3954**).  A configured loan's books start on
+step#2436, **ruling#3954**).  A configured loan's books start on
 its origination, owing its original principal, because that is where its
 balance starts; every other account's start on its governing opening record.
 The boundary every movement, line and recurring occurrence is judged against
 asks that, so a configured loan's opening record bounds nothing.  The fold's
 LEVEL is still the record: a configured loan is never folded as cash.
 
-They were :mod:`._events`' own until plan task plan#2648 gave the loads a
+They were :mod:`._events`' own until task#2648 gave the loads a
 scope, which took that module to one line under the 1,000-line ceiling: the
 opening is the one fact kind there that is no event in the stream but the
 level the stream starts from, and so the seam the ceiling was measuring, as
@@ -157,14 +157,14 @@ def _governing_openings(
     """Return the governing opening of each of *account_ids* that carries one.
 
     The ONE load of the opening table, over one account's ids or every
-    account one owner holds (ruling **plan#2623**: each loader of a fact kind
+    account one owner holds (**ruling#2623**: each loader of a fact kind
     takes one scope, as :mod:`._movement_scope` does for movements), so the
     per-account doors above and below and the owner's walks
     (:func:`~._walk.owner_cash_records`) read one statement of which row
     governs.  The rows arrive ``id`` DESC and the first per account is
     kept: the greatest id, :func:`governing_account_opening`'s order and its
-    reason (an ``ORDER BY id DESC LIMIT 1`` over one account until plan task
-    plan#2648).  One statement whatever the number of accounts, and none for
+    reason (an ``ORDER BY id DESC LIMIT 1`` over one account until
+    task#2648).  One statement whatever the number of accounts, and none for
     no account.
 
     Args:
@@ -278,8 +278,8 @@ class BooksStartKind(enum.Enum):
     """Which of the three starts an account's books have, and so its remedy.
 
     Read by the movement refusal (``_books._movement_refusal``), which sends
-    the owner to the one door that can move each kind of start (task
-    plan#4207).
+    the owner to the one door that can move each kind of start
+    (task#4207).
 
     Members:
         RESTATABLE_OPENING: The governing opening record of an account whose
@@ -304,11 +304,11 @@ class BooksStart:
     """Where an account's books START: the day, and the figure that day holds.
 
     The one answer to "from when may money move in this account?" (card
-    plan#2436, ruling **plan#3954**), with the balance's own dispatch: a
+    step#2436, **ruling#3954**), with the balance's own dispatch: a
     CONFIGURED loan's books start on its origination, owing its original
     principal, and every other account's on its governing opening record
     (:class:`CashOpeningFact`).  Either way the figure is the balance at the
-    CLOSE of :attr:`opened_on` (ruling **R-HG**; ruling **plan#4040** for a
+    CLOSE of :attr:`opened_on` (ruling **R-HG**; **ruling#4040** for a
     loan), so money may move only on a later day
     (:func:`~app.utils.books_boundary.books_hold`).
 
@@ -320,7 +320,7 @@ class BooksStart:
     production loans' rows by the app's own records.  Bounding a loan by that
     row refused the Van Loan's April payment on the bank's own day, three
     years after the loan began.  The database tier answers the same way
-    (``budget.account_books_opened_on``, plan task plan#3960), so the
+    (``budget.account_books_opened_on``, task#3960), so the
     service refuses exactly what a COMMIT would.
 
     Attributes:
@@ -343,7 +343,7 @@ def books_starts(account_ids: Collection[int]) -> dict[int, BooksStart]:
     """Return where each of *account_ids*' books start, for those that start.
 
     :class:`BooksStart`'s non-raising producer, over every account a caller
-    asks about at once (card plan#4524, ruling **plan#4626**): a read pass
+    asks about at once (card step#4524, **ruling#4626**): a read pass
     past the owner's last saved paycheck bounds every recurring definition the
     owner has by the books of the accounts it moves money in, and asking each
     account's start apart made a page's cost grow with the owner's accounts.

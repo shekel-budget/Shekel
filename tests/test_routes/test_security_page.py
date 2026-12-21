@@ -1,6 +1,6 @@
-"""The Security page is every user's own, out of Settings (ruling plan#3435).
+"""The Security page is every user's own, out of Settings (ruling#3435).
 
-Plan#2407, task plan#3444.  Each user's own sign-in, an owner's and a
+step#2407, task#3444.  Each user's own sign-in, an owner's and a
 companion's alike, is one page at ``/security``, opened from the menu under
 their name: password, two-factor, trusted devices and sessions.  Settings keeps
 a link to it, and its old ``?section=security`` link redirects there.
@@ -9,7 +9,7 @@ a link to it, and its old ``?section=security`` link redirects there.
 task each one ended on Settings > Security (or, for ``/reauth`` and the banner's
 dismissal, the owner's dashboard), which ``@require_owner`` answers a companion
 with 404: the backup-codes page's "I've Saved My Codes", the "was this you?"
-banner's link, a password change (ruling plan#3437: she changes her own),
+banner's link, a password change (ruling#3437: she changes her own),
 logging out her other sessions, forgetting a device, re-confirming her
 password, and dismissing the banner with no referring page.
 
@@ -81,7 +81,7 @@ class TestThePage:
     ):
         """A companion's page holds the same four cards, Change Password too.
 
-        Ruling plan#3437: she changes her own password here; the owner can
+        ruling#3437: she changes her own password here; the owner can
         still reset it from Companions.
         """
         with app.app_context():
@@ -137,9 +137,9 @@ class TestThePage:
 class TestWhatForgetsEveryDevice:
     """The Trusted Devices card names what forgets them for the reader's role.
 
-    Plan#3521: no account can turn two-factor off (ruling plan#3604, which
-    widened ruling plan#3434's rule for a companion), and the owner's reset
-    forgets her devices (ruling plan#3441).
+    task#3521: no account can turn two-factor off (ruling#3604, which
+    widened ruling#3434's rule for a companion), and the owner's reset
+    forgets her devices (ruling#3441).
     """
 
     _OWNERS = (
@@ -156,7 +156,7 @@ class TestWhatForgetsEveryDevice:
     def test_an_owner_is_told_what_forgets_them(self, app, auth_client):
         """The owner's card names no turning two-factor off, and no owner's reset.
 
-        No account can turn it off (ruling plan#3604).
+        No account can turn it off (ruling#3604).
         """
         with app.app_context():
             page = text_of(auth_client.get("/security").get_data(as_text=True))
@@ -215,7 +215,7 @@ class TestEveryReturnPathLandsOnAPageSheCanOpen:
     def test_changing_her_password_lands_on_her_page_and_changes_it(
         self, app, seed_companion,
     ):
-        """Her password change takes effect and lands on her page (ruling plan#3437)."""
+        """Her password change takes effect and lands on her page (ruling#3437)."""
         with app.app_context():
             companion_id = seed_companion["user"].id
             browser, _ = _companion_with_two_factor(app, companion_id)

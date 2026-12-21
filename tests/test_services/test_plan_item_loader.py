@@ -1,5 +1,5 @@
 """
-Shekel Budget App -- the ONE plan-item loader: a screen states its scope once (plan step plan#2130)
+Shekel Budget App -- the ONE plan-item loader: a screen states its scope once (step#2130)
 
 :func:`~app.services.cash_flow_set.load_plan_items` turns each part of a
 :class:`~app.services.cash_flow_set.PlanScope` -- the cash-flow set, the
@@ -345,7 +345,7 @@ class TestTheAttributionSpan:
 
 
 class TestTheListsOrder:
-    """Rows by id, then sides by transfer id: finding plan#2186."""
+    """Rows by id, then sides by transfer id: finding#2186."""
 
     def test_rows_load_in_id_order_whatever_the_heap_holds(
         self, app, db, seed_user, seed_periods,
@@ -356,7 +356,7 @@ class TestTheListsOrder:
         lands after the second's in the heap and in the period index alike:
         a scan with no ORDER BY, sequential or by index, returns the second
         first -- the planner-chosen order a grid cell drew before this step
-        (finding plan#2186).
+        (finding#2186).
         """
         with app.app_context():
             first = _row(seed_user, seed_periods[0], "First")
@@ -383,7 +383,7 @@ class TestTheListsOrder:
         so the first transfer's new version lands after the second's and a
         scan with no ORDER BY returns the second first.  Every other fixture
         creates its transfers in id order, which is why the sides' ORDER BY
-        stood ungraded until the adversarial review of plan#2130 deleted it
+        stood ungraded until the adversarial review of step#2130 deleted it
         and 869 tests stayed green.
         """
         with app.app_context():
@@ -433,8 +433,8 @@ class TestWhatTheLoaderIssues:
     ):
         """A row and a transfer come back with what the screen named loaded, and nothing more.
 
-        What pricing reads is the amount model's to load (task plan#4569,
-        ruling plan#4121), so the loader adds no load of its own to either
+        What pricing reads is the amount model's to load (task#4569,
+        ruling#4121), so the loader adds no load of its own to either
         table: it applied a transfer's whole pricing chain to every screen
         until that task.  Asked for nothing, a row's definition and a
         transfer's definition and period stay unloaded; asked for a row's

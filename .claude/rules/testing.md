@@ -14,7 +14,7 @@ Must-knows for the test suite. Full standards: `docs/testing-standards.md`
   OF ITS OWN** (`balance:X-br-4`) -- a container started from the image
   `scripts/build_test_db_image.py` bakes, on a rootless docker daemon, reached over a unix
   socket in a per-run directory and removed on every exit path including Ctrl-C. **Its data
-  directory is a tmpfs** (plan#4640): nothing in it reaches a disk. It exports the test DSNs at
+  directory is a tmpfs** (step#4640): nothing in it reaches a disk. It exports the test DSNs at
   that socket and defaults the marker expression. Two runs therefore never meet, in one
   worktree or in many, which is why the restart flag, the live-backend probe, `TEST_DB_PREFIX`
   and `TEST_TEMPLATE_DATABASE` are all gone rather than merely quieter.
@@ -27,14 +27,14 @@ Must-knows for the test suite. Full standards: `docs/testing-standards.md`
   every container on it. Start the isolated one with
   `systemctl --user start docker.service`; `SHEKEL_ALLOW_HOST_DOCKER=1` accepts the churn
   deliberately, and CI sanctions its own throwaway daemon.
-- **It runs what the tree's lock names** (ruling plan#2828). Where the tree holds `uv.lock`,
+- **It runs what the tree's lock names** (ruling#2828). Where the tree holds `uv.lock`,
   outside CI, it removes a `.venv` that is a link (an older lane's, never followed, since uv
   writes through one into the main checkout's venv), runs `uv sync --locked` before each run, and
   puts that venv first on `PATH`. The uv it syncs with, and the one the suite's tests find, is the
-  Dockerfile's, as CI's is, never the host's (ruling plan#4699): the first run on a Dockerfile
+  Dockerfile's, as CI's is, never the host's (ruling#4699): the first run on a Dockerfile
   exports it into `~/.cache/shekel-uv`. An export or a sync that fails stops it, exit 2, with no
   test run. A lane before the lock keeps its link, as its wrapper has no such step. The edit hooks
-  stay on the main checkout's venv (ruling plan#1848).
+  stay on the main checkout's venv (ruling#1848).
 - **It also defaults to `-m "not docker"`, which DESELECTS the container-spawning
   `tests/test_deploy` tests** -- deselected, not skipped, so they leave NO line in the
   report and a green run says nothing about them; CI's shards pass `-m ""` to the wrapper
@@ -72,7 +72,7 @@ Must-knows for the test suite. Full standards: `docs/testing-standards.md`
 - **Check for existing coverage** before writing a new test.
 - Tests are **independent** -- each sets up its own preconditions, no ordering or shared mutable
   state. **No test depends on running in the same worker, process or session as another**
-  (plan#2954): there is no `xdist_group` (collection refuses one), any test can run on any worker
+  (step#2954): there is no `xdist_group` (collection refuses one), any test can run on any worker
   and in any of CI's six shards (`tests/_shard.py`), and no test changes cluster state another
   worker reads (a test's databases carry its worker's name; the `shekel_app` role is the baked
   image's, for the whole run). A cost paid once per process is a session-scoped fixture.

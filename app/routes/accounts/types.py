@@ -134,7 +134,7 @@ def update_account_type(type_id):
             flash("An account type with that name already exists.", "warning")
             return redirect(url_for("settings.show", section="account-types"))
 
-    # The loan-boundary guard (ruling plan#2785): an in-place edit of
+    # The loan-boundary guard (ruling#2785): an in-place edit of
     # ``has_amortization`` that crosses between a loan type and a non-loan
     # type is refused while any account of this type holds a line of the
     # worked-out ledger -- the second crossing vector (C4 adversarial review
@@ -178,10 +178,10 @@ def update_account_type(type_id):
     # An ALLOWED crossing (an Asset/Liability one, or a loan one holding no
     # line, per the guard above) needs nothing more: the worked-out ledger
     # classes each line by its account's current type, and reads a kind flag
-    # such as ``has_interest`` the same way.  *Until plan task plan#3076 a
+    # such as ``has_interest`` the same way.  *Until task#3076 a
     # crossing re-classed each account's stored linked row and re-synced its
     # stored anchor corrections here, and a kind flag re-synced nothing, so the
-    # store held the old reading (finding plan#2883); no door writes the store
+    # store held the old reading (finding#2883); no door writes the store
     # now.*
     db.session.commit()
 

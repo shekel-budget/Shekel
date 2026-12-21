@@ -7,7 +7,7 @@ declaration lives in :mod:`app.routes.card._bp` (cycle-break), and each
 per-concern module imports it from there and registers its routes against it
 -- the ``app/routes/loan/`` package's shape.  Born at plan step
 **credit_card:CC-2** with one door, the card's terms; CC-3 added the two APR
-doors (set by date, remove); plan#2331 the terms' remove door; CC-11 adds the
+doors (set by date, remove); step#2331 the terms' remove door; CC-11 adds the
 card cockpit.
 
 The card's PAGE is not here yet: until CC-11 a card renders on the shared cash

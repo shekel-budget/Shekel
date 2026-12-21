@@ -10,8 +10,8 @@ Asserts that the rate-limit posture introduced by audit Commit C-06
 - The ``/health`` endpoint is exempt so the Docker / Nginx healthcheck
   loops do not burn through the per-IP budget every 30 seconds.
 - The configured key_func is ``rate_limit_key``, so each client has its
-  own counter (plan#2170), and each signed-in browser its known record's,
-  else its account's (ruling plan#3108).
+  own counter (step#2170), and each signed-in browser its known record's,
+  else its account's (ruling#3108).
 - A storage backend outage (Valkey unreachable in production)
   fail-closed surfaces as a server error, NOT a silent degradation
   to per-worker memory or to allowing the request through (which
@@ -367,7 +367,7 @@ class TestKeyFunctionIsTheOneKey:
     """The limiter counts by the one key: an account, or else a client.
 
     Without it every request would key on the same constant and rate limits
-    would be shared across all users, the defect plan#2170 fixed.
+    would be shared across all users, the defect step#2170 fixed.
     """
 
     def test_key_func_is_rate_limit_key(self):
@@ -394,7 +394,7 @@ def _through_nginx(client_address, arrived_with=None):
 
     The direct caller is an address on ``TestConfig.FORWARDED_ALLOW_IPS``.
     ``X-Forwarded-For`` is what nginx sends, the address it saw alone
-    (``$remote_addr``, ruling plan#4213), or, given *arrived_with*, what a
+    (``$remote_addr``, ruling#4213), or, given *arrived_with*, what a
     proxy that appends writes (``$proxy_add_x_forwarded_for``): the client's
     own claim, then the address the proxy saw.
 
@@ -457,7 +457,7 @@ class TestEachClientHasItsOwnCounter:
         """One client spending the login limit leaves another's untouched.
 
         This is the defect itself: both arrive from nginx's address, and
-        until plan#2170 they drained one counter.
+        until step#2170 they drained one counter.
         """
         _spend_the_login_limit(rate_client, **_through_nginx("8.8.8.8"))
 
@@ -540,7 +540,7 @@ class TestEachAccountHasItsOwnCounter:
     """A signed-in browser counts against its own budget, wherever it comes from.
 
     Each client here signs in at ``/login``, so it is a known browser and
-    spends its record's budget (ruling plan#3108); the account's, which a
+    spends its record's budget (ruling#3108); the account's, which a
     browser no record names spends, is
     ``tests/test_adversarial/test_a_signed_in_pages_budget.py``.
     """

@@ -475,7 +475,7 @@ class TestWhatTheDestinationSelectNAMES:
 class TestThePassIsBounded:
     """A crafted submission is bounded by nothing the screen is bounded by.
 
-    An import may carry 20,000 lines (``_secu_csv.MAX_LINES``), so an account
+    An import may carry 20,000 lines (``_payload.MAX_LINES``), so an account
     can in principle offer more acts than one request has time for: measured,
     an item costs about 43 ms against a 120 s gunicorn timeout.
 

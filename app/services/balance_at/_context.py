@@ -36,8 +36,8 @@ four producers agreeing.
 **Read pass, not request.**  This is deliberately NOT a request-scoped cache
 (``flask.g``), for two reasons.  It would break the Flask-free service boundary
 (``CLAUDE.md``), and -- the load-bearing one -- it would go STALE: a loan write
-path (``loan_recurrence_sync``; the transfer posting sync too, until plan task
-plan#3075) resolves loans in the
+path (``loan_recurrence_sync``; the transfer posting sync too, until
+task#3075) resolves loans in the
 middle of a mutation, and a request that writes and then re-renders must see the
 post-write loan.  A context is a plain value the caller constructs, so a write
 path simply builds a fresh one after its write.  There is no cache-invalidation
@@ -120,9 +120,9 @@ class BalanceContext(RecurrenceMemosMixin):  # pylint: disable=too-many-instance
     pay_calendar:**C18-a** (each account's books floor), 16 at
     recurrence:**R25** (the loan calendars its walk and its pricer share),
     17 at pay_calendar:**C9** (each recurring definition's priced occurrences
-    past the last saved paycheck), 18 at balance:**plan#4524** (the owner's
+    past the last saved paycheck), 18 at balance:**step#4524** (the owner's
     recurring definitions, loaded and walked once), 19 and 20 at
-    balance:**plan#4143** (each account's stored contribution feed, and each
+    balance:**step#4143** (each account's stored contribution feed, and each
     modelled fold per lever set), and 21 at recurrence:**R16-f** (each loan's
     record, parted by the pass's as-of); plan step
     **X-i1** raises it further, because that step's remaining inputs (the
@@ -158,8 +158,8 @@ class BalanceContext(RecurrenceMemosMixin):  # pylint: disable=too-many-instance
     omission the attribute-count note above records, one sentence over.  It
     read "three PUBLIC" and "ONE in a PRIVATE one" until plan step
     pay_calendar:C9, which added :attr:`estimates` and found the private count
-    already one short: R16-c-1's ``_timelines`` is the second, and plan task
-    plan#4878's ``_modelled_folds`` the third.*  The
+    already one short: R16-c-1's ``_timelines`` is the second, and
+    task#4878's ``_modelled_folds`` the third.*  The
     RESOLUTION, PLAN and PAYOFF caches (:attr:`loans` /
     :attr:`plans` / :attr:`payoffs`) are derived in the
     ``balance_at`` seam modules ABOVE it (``_resolution`` / ``_plan`` /
@@ -269,8 +269,8 @@ class BalanceContext(RecurrenceMemosMixin):  # pylint: disable=too-many-instance
             ACCOUNT: the templates reaching it are :attr:`definitions`', for
             an account that primitive has already bound.
         definitions: The OWNER's recurring definitions and what each still
-            owes past the last saved paycheck (card plan#4524, ruling
-            **plan#4626**), keyed by :attr:`user_id` and FILLED by the seam's
+            owes past the last saved paycheck (card step#4524,
+            **ruling#4626**), keyed by :attr:`user_id` and FILLED by the seam's
             :func:`~app.services.balance_at._owner_definitions
             .owner_definitions`, on the first read that reaches past it: one
             load and one walk for every account the pass reads.  The walk is
@@ -283,7 +283,7 @@ class BalanceContext(RecurrenceMemosMixin):  # pylint: disable=too-many-instance
             **REC-529**).  Facts, no balance-at-T; private for the reason
             ``_calendars`` is (below).
         contribution_inputs: The read pass's per-account contribution feed
-            (plan task plan#4844), keyed by ``account.id`` and FILLED by the
+            (task#4844), keyed by ``account.id`` and FILLED by the
             seam's ``_inputs._contribution_inputs_for_accounts``: the account's
             stored parameters and payroll feed, under NO lever.  A caller's
             levers are laid over a copy, so one page's what-if is never the
@@ -312,7 +312,7 @@ class BalanceContext(RecurrenceMemosMixin):  # pylint: disable=too-many-instance
             :class:`BalanceContext`, read a balance the W9910 fence exists to
             make unreachable -- and W9910 sees IMPORTS, ``protected-access``
             sees underscores, so a public dataclass FIELD passed every gate.
-        _modelled_folds: The pass's MODELLED-fold memo (plan task plan#4878),
+        _modelled_folds: The pass's MODELLED-fold memo (task#4878),
             keyed by ``account.id`` and the whole
             :class:`~app.services.balance_at._asset_contributions
             .ContributionInputs` folded under, so each lever set a page asks
@@ -337,8 +337,8 @@ class BalanceContext(RecurrenceMemosMixin):  # pylint: disable=too-many-instance
             (finding **REC-559**).  Since plan step recurrence:R16-f it holds
             each loan's RECORD too, loaded once for both: the walk takes the
             part this pass has seen, and the pricer bills a term's last
-            installment what closes the loan on the whole of it (ruling
-            plan#3980).  Private for the binding reason the paragraph on
+            installment what closes the loan on the whole of it
+            (ruling#3980).  Private for the binding reason the paragraph on
             :func:`~._memoize._memoize_once` above gives.
         _paycheck_pricing: The pass's PAYCHECK PRICER, keyed by ``user_id``
             and filled by :meth:`paychecks` (plan step **salary:S3-d**).
@@ -532,13 +532,13 @@ class BalanceContext(RecurrenceMemosMixin):  # pylint: disable=too-many-instance
 
         **It RAISES rather than returning ``None``** (plan step X-v2, ruling
         R-BX), which is what keeps the nullable from escaping this object.
-        Many callers read it (this said seventeen, which a grep at plan task
-        plan#3388 found stale at twenty-six), and the ones that make the raise
+        Many callers read it (this said seventeen, which a grep at
+        task#3388 found stale at twenty-six), and the ones that make the raise
         load-bearing are those that SCOPE A QUERY with it rather than read a
         balance -- the grid's transaction load, both calendar entries, the cash
         detail's anchor resolve, the tax report's profile load, the dashboard
         pulse's unpaid-bill query, the emergency-fund history.  The loan
-        route's payment-context load was one until plan task plan#3388 deleted
+        route's payment-context load was one until task#3388 deleted
         the payment list it scoped.  A nullable id reaching any of them is a query
         silently scoped to nothing (which reads exactly like an empty account)
         or an ``AttributeError`` on ``None``, which is a failure the
@@ -550,9 +550,9 @@ class BalanceContext(RecurrenceMemosMixin):  # pylint: disable=too-many-instance
         **The nullable itself is still :attr:`scenario`, and both callers
         ruling R-BY carved out are gone.**  The forward
         view ``liability_owed_at_dates`` held every debt flat with no baseline
-        until plan task plan#4146, whose successor
+        until task#4146, whose successor
         :func:`app.services.balance_at.forward_balances` refuses like every
-        other seam entry (ruling plan#4136).  The closing-bound writer
+        other seam entry (ruling#4136).  The closing-bound writer
         ``sync_recurring_payment_bounds``, where raising would have rolled back
         the user's edit, ended at plan step R7d-g: the bound it wrote is
         derived on every read now, and the opening-bound sync that survives
@@ -584,7 +584,7 @@ class BalanceContext(RecurrenceMemosMixin):  # pylint: disable=too-many-instance
         **TWO callers, both inside the seam**, and both because a missing
         baseline is the degenerate case of their own rule rather than an error.
         A third, ``retirement_projection``'s memo key, went with the memo at
-        plan task plan#4844.  A count is a claim; re-grep it rather than
+        task#4844.  A count is a claim; re-grep it rather than
         carrying it.
 
         * :meth:`amounts_or_none` -- the nullable form of this pass's amount
@@ -592,7 +592,7 @@ class BalanceContext(RecurrenceMemosMixin):  # pylint: disable=too-many-instance
           Recurring surface's salary row
           (``obligations_aggregator._todays_paycheck``; see that method).
           ``resolve_loan_bundle`` read THIS accessor directly until plan step
-          X-au-g-2c and that method from then until plan task plan#3388, for
+          X-au-g-2c and that method from then until task#3388, for
           one reason: a loan's payment list was the ONE scenario-scoped input
           to its resolution, while its params, anchors and rate history are
           contract facts, so with no baseline the list was empty and the
@@ -604,10 +604,10 @@ class BalanceContext(RecurrenceMemosMixin):  # pylint: disable=too-many-instance
           there are none and the rows are empty.
 
         A seam entry tested the nullable directly rather than its id until
-        plan task plan#4146: ``liability_owed_at_dates``, the one entry with no
+        task#4146: ``liability_owed_at_dates``, the one entry with no
         :func:`~._memoize.require_scenario` at all.  Its successor,
         :func:`app.services.balance_at.forward_balances`, runs the guard
-        (ruling plan#4136).
+        (ruling#4136).
 
         Anything else -- and in particular anything that SCOPES A QUERY with
         this id -- takes :attr:`scenario_id` and gets the raise, because a query
@@ -685,7 +685,7 @@ class BalanceContext(RecurrenceMemosMixin):  # pylint: disable=too-many-instance
         .loan_timeline`) -- its balance, payoff and projected interest all read
         it in a single ``/savings`` render, and the loan page's payment table
         and drift scorecard read it beside them (:mod:`app.services
-        .loan_walk_reads`, since plan task plan#3081).  The LOAD
+        .loan_walk_reads`, since task#3081).  The LOAD
         (:meth:`loan_record`) is the expensive
         part -- the loan's params, anchors, rate periods, escrow lines and
         settled shadows -- so re-loading per producer is exactly the redundant
@@ -919,8 +919,8 @@ class BalanceContext(RecurrenceMemosMixin):  # pylint: disable=too-many-instance
         into a configured loan.  :func:`._resolution.resolve_loan_bundle` was
         the other from plan step X-au-g-2c, pricing a loan's payment list --
         its one scenario-scoped input, empty with no baseline while the
-        CONTRACT terms still resolved (plan step C8e's rule) -- until plan task
-        plan#3388 deleted the list (ruling **R-R93**).
+        CONTRACT terms still resolved (plan step C8e's rule) -- until
+        task#3388 deleted the list (ruling **R-R93**).
 
         Returns:
             The pass's :class:`~app.services.cash_ledger.AmountBasis`, or

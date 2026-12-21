@@ -12,11 +12,11 @@ decides on, is listed in :func:`app.db_transaction._lock_the_open_transaction`
 -- and at a sign-in (:func:`app.db_transaction.bind_sign_in_owner`): the code
 step and a known browser's password step right after the account is found,
 before their checks, and a stranger's password step only once its check has
-committed and found the password right (ruling plan#3110); and this module's
+committed and found the password right (ruling#3110); and this module's
 :func:`lock_every_user_writes`, at the start of the two-factor reset script
-(ruling plan#3823).  *That form also took every owner's at the start of each
-of the deploy's three ledger reconciles, until plan task plan#3077 deleted
-them with the stored ledger's writes (plan step plan#2914).*  No service
+(ruling#3823).  *That form also took every owner's at the start of each
+of the deploy's three ledger reconciles, until task#3077 deleted
+them with the stored ledger's writes (step#2914).*  No service
 takes it for itself, and
 ``tests/test_arch/test_the_owner_lock_has_one_home.py`` refuses one that
 tries.  **The writers that take none, each named so it is not mistaken for
@@ -27,16 +27,16 @@ migrates only while no web server serves (the order stated below); and every
 script that writes an EXISTING user's rows holds no request, so nothing takes
 the lock for it.
 ``scripts/reset_mfa.py`` takes every owner's at its own start
-(``mfa_configs``, ruling plan#3823): unlocked, a reset landing between the
+(``mfa_configs``, ruling#3823): unlocked, a reset landing between the
 login gate's read of the two-factor row and Regenerate's write left new
-backup codes on the row it had cleared (measured 2026-11-13, plan#3775).
+backup codes on the row it had cleared (measured 2026-11-13, task#3775).
 Three operator scripts write rows the lock covers and take none --
 ``scripts/rotate_totp_key.py`` (every ``totp_secret_encrypted``),
 ``scripts/rotate_sessions.py`` (every ``users.trusts_ended_at`` and every
 ``auth.sign_ins`` row) and ``scripts/seed_companion.py``'s existing-user
 branch (``role_id`` and ``linked_owner_id``, the lock's key) --
 so each can race a sign-in or an MFA door that holds the lock (reported at
-plan step ``balance:X-bn``'s checkpoint 4 review, 2026-09-29; plan#1675).
+plan step ``balance:X-bn``'s checkpoint 4 review, 2026-09-29; question#1675).
 ``tools/dev_two_factor.py`` writes ``mfa_configs`` and takes none either; it
 writes only a dev copy, on this host's loopback.  *It was
 taken by sixteen calls in nine modules inside the write paths that needed it
@@ -62,8 +62,8 @@ It is one KEY per user, so no transaction has to order two of them against
 each other.
 
 *A third kind went with the stored ledger: every posting-ledger RECONCILE,
-until plan step plan#2914* stopped the doors and the deploy calling them, and
-plan task plan#3133 deleted them: the cash anchor reconcile
+until step#2914* stopped the doors and the deploy calling them, and
+task#3133 deleted them: the cash anchor reconcile
 (``account_posting_service``) and the loan reconcile
 (``loan_posting_service``), each reading what the ledger had posted,
 subtracting it from what the account's facts said it should hold, and writing
@@ -107,7 +107,7 @@ the reconcile tick among them.*  **It is now structural on every request
 path**: the lock is taken where each command transaction a signed-in request
 opens begins (:mod:`app.db_transaction`), so the only earlier statement is
 the signed-in user's own row, and no row lock rides on it.  *The deploy was
-the one place it was not first until plan task plan#3077*: its ledger
+the one place it was not first until task#3077*: its ledger
 reconciles took every owner's lock in the transaction that had already run
 the migrations, with their table locks, safe only because no web server was
 serving while a deploy migrated.  The deploy takes no owner's lock since that
@@ -119,7 +119,7 @@ docstring claiming the deadlock impossible was not, which is why this
 paragraph said so until the step that made it so.
 
 **Why the deploy needs no lock: an ORDER keeps a migration from meeting a
-request** (ruling plan#3534; measured 2026-11-11 on Docker Compose 5.7.0).
+request** (ruling#3534; measured 2026-11-11 on Docker Compose 5.7.0).
 The deploy runs in the migrate service, which the web server's service waits
 on, and a migration arrives only with a new image, which both services run.
 An ``up`` that moves the image makes every container it changes before it
@@ -147,7 +147,7 @@ held for the posting reconciles while they lived: each emitted the DIFFERENCE
 between target and posted, repeated deltas under one key being the design.*
 
 **Why the reconcile ever appeared to be safe** (a record of the cash and loan
-reconciles plan task plan#3133 deleted).  Until plan step X-f1c3c a cash
+reconciles task#3133 deleted).  Until plan step X-f1c3c a cash
 true-up also UPDATEd ``accounts``, and that UPDATE autoflushed and took a row
 lock BEFORE the walk -- serialising the reconcile by accident, through a column
 that had nothing to do with it.  Ruling R-EN deleted the column and with it the
@@ -167,7 +167,7 @@ in its next transaction (:mod:`app.db_transaction`).  A request's transaction
 takes it once: at its start, or, at a sign-in, where
 :func:`app.db_transaction.bind_sign_in_owner` takes it (above).  *The
 deploy's three reconciles each took every owner's lock again in its one
-transaction, relying on the lock being re-entrant, until plan task plan#3077
+transaction, relying on the lock being re-entrant, until task#3077
 deleted them; nothing takes it twice in one transaction since.*
 
 Flask-isolated -- takes and returns plain data, never imports ``request`` /
@@ -207,7 +207,7 @@ def take_owner_write_lock(connection: Connection, owner_id: int) -> None:
     signed-in request opens and at a sign-in, and
     :func:`lock_every_user_writes` for the two-factor reset script (the
     module docstring; that form served the deploy's three ledger reconciles
-    too, until plan task plan#3077 deleted them).  Blocks until any other
+    too, until task#3077 deleted them).  Blocks until any other
     transaction holding the same key commits or rolls back; PostgreSQL
     releases it automatically at this transaction's end.
 
@@ -225,7 +225,7 @@ def take_owner_write_lock(connection: Connection, owner_id: int) -> None:
     period count for the pay-period mutations, and since ruling **R-EQ** (plan
     step X-f1c4b) the governing assertion for the two anchor doors, whose
     duplicate rule moved out of a unique index for exactly that reason (a
-    posted SUM for the ledger reconciles, until plan step plan#2914 stopped
+    posted SUM for the ledger reconciles, until step#2914 stopped
     calling them).
 
     Args:
@@ -243,15 +243,15 @@ def lock_every_user_writes() -> None:
 
     The all-owners form, for ``scripts/reset_mfa.py``, which resets one
     account's two-factor but takes every account's lock before it reads that
-    account (ruling plan#3823), so no key is read unlocked to find the one: a
+    account (ruling#3823), so no key is read unlocked to find the one: a
     companion's is her owner's.  It waits for any save in flight, and no save
     starts until the caller's transaction ends.
 
     *It was written for the THREE deploy-time reconciles that between them
     touched every owner (the cash anchor and loan backfills and
     ``resync_all_cash_postings``), the only transactions in the app that
-    reconciled more than one owner's ledger, until plan task plan#3077
-    deleted them with the stored ledger's writes (plan step plan#2914).  It
+    reconciled more than one owner's ledger, until task#3077
+    deleted them with the stored ledger's writes (step#2914).  It
     returned the ids it locked, which no caller read.*
 
     Ascending, so two transactions taking every owner's lock at once take

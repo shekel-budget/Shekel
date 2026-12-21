@@ -193,7 +193,7 @@ class TestBaseRegularNet:
         assert svc.base_regular_net(pairs, 0) == Decimal("1400.00")
 
     def test_a_third_paycheck_straddling_a_raise_matches_a_regular_one_at_its_rate(self):
-        """The straddle third paycheck compares with a regular paycheck at its pay rate (plan#3123).
+        """The straddle third paycheck compares with a regular one at its pay rate (task#3123).
 
         Made-up: $2,000.00 a paycheck and 5% from a Wednesday, 2/10 of the
         third paycheck's weekdays at the old pay: its base is 2,000.00 x 2/10
@@ -235,7 +235,7 @@ class TestBaseRegularNet:
     def test_a_regular_paycheck_whose_rate_moved_before_its_pay_is_passed_over(self):
         """A regular paycheck at the new rate but the old base is not a match.
 
-        Made-up, as task plan#3122's weekend case: 3% from the Saturday that
+        Made-up, as task#3122's weekend case: 3% from the Saturday that
         ends the second paycheck's period, so its rate is 2,060.00 (53,560.00
         a year) while it pays 2,000.00 and nets 1,700.00.  The third paycheck
         after it pays 2,060.00 and skips its $300.00 line: it nets 2,060.00.
@@ -272,7 +272,7 @@ class TestNextEvents:
     def test_a_recorded_cut_after_today_is_the_next_and_says_so(self):
         """A recorded cut on 07-01 is the next banner, and the value says it is a cut (R-SAL85).
 
-        The chip read its words before task plan#3168 and named every banner
+        The chip read its words before task#3168 and named every banner
         a raise in green.  Made-up: $2,000.00 to $1,930.00.
         """
         cut = PayBanner((RecordedChange(Decimal("-70.00"), yearly=False),))
@@ -304,8 +304,8 @@ class TestNextEvents:
     def test_next_raise_is_the_next_badged_paycheck(self):
         """Today 07-03 and a July 1 raise: 07-16, the paycheck the engine badges.
 
-        The engine badges a raise on the one paycheck it first reaches (ruling
-        plan#3092): 07-02 pays for days before July 1 and carries nothing,
+        The engine badges a raise on the one paycheck it first reaches
+        (ruling#3092): 07-02 pays for days before July 1 and carries nothing,
         07-16 carries the raise, and 07-30 carries nothing.  Made-up figures.
         """
         pairs = [
@@ -325,7 +325,7 @@ class TestNextEvents:
         """Two equal raises reaching 08-01 and 08-15; today 08-05: 08-15.
 
         Each banner is its own raise.  The run-start filter this replaced
-        (task plan#3111) read 08-15 as the tail of a run that started on or
+        (task#3111) read 08-15 as the tail of a run that started on or
         before today and skipped it, answering None.
         """
         pairs = [
@@ -543,7 +543,7 @@ class TestBuildLineRows:
 
     Each row's ``group_label`` is the heading over its kind's group (plan step
     salary:S11-e, which split the pre-tax kind and gave the headings a map of
-    their own; ruling plan#2639 names the two pre-tax labels).
+    their own; ruling#2639 names the two pre-tax labels).
     """
 
     def test_rows_scaled_to_largest(self):
@@ -689,9 +689,9 @@ class TestBuildChartSeries:
     def test_each_badged_paycheck_emits_its_label(self):
         """Two equal raises back to back, then a different one: three labels.
 
-        The engine badges each raise on the paycheck it first reaches (ruling
-        plan#3092), so every badge is a raise and the chart paints each.  The
-        run-start filter this replaced (task plan#3111) painted one label for
+        The engine badges each raise on the paycheck it first reaches
+        (ruling#3092), so every badge is a raise and the chart paints each.  The
+        run-start filter this replaced (task#3111) painted one label for
         the two equal ones.  Made-up figures.
         """
         pairs = [

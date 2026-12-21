@@ -267,7 +267,7 @@ class TestTheCashFoldReadsTheParent:
 class TestThePlanDoorOverLegs:
     """The plan door values a leg as its parent, in the direction of its side.
 
-    ``sum_projected``'s cases until plan step plan#4541 (ruling plan#4568),
+    ``sum_projected``'s cases until task#4541 (ruling#4568),
     which moved its per-item rule into ``planned_deltas``.
     """
 

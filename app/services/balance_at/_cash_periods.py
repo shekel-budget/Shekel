@@ -393,7 +393,7 @@ def _budget_legs(
     still-projected transfer it is on (plan step **X-bi-6a**), and each
     movement in flight -- at the figure the plan carries for each
     (:attr:`~._cash_fold._CashPlan.deltas`, the amount model's one answer for
-    the whole plan, ruling plan#4568).  :func:`~._cash_fold._planned_day_nets`
+    the whole plan, ruling#4568).  :func:`~._cash_fold._planned_day_nets`
     adds up the very same figures on the other clock, which is why the two
     groupings reconcile to the cent.
 
@@ -484,7 +484,7 @@ def _file_on_its_type(
     """Add one signed *delta* to its period's income or expense leg, by TYPE.
 
     The ONE statement of :func:`_budget_legs`' split, for a settled fact and
-    a planned item alike (ruling plan#4568 made the planned half a figure
+    a planned item alike (ruling#4568 made the planned half a figure
     per item, signed as the walk signs a movement, so the two halves file
     the same way).  The split asks the TYPE, never the sign: an expense's
     delta is NEGATIVE (money leaves), so negating it puts the row on screen

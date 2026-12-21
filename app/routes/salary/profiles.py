@@ -80,7 +80,7 @@ def new_profile():
     owner's civil day, read once (ledger row **SAL-572**): the day the create
     door's payday rule reads (``create_profile`` hands ``display_today()`` to
     the pay list, ruling **R-SAL90**), so the payday offered is one the door
-    takes.  It was the read pass's ``as_of`` until task plan#3170, the
+    takes.  It was the read pass's ``as_of`` until task#3170, the
     process's day, which only the deployed ``TZ`` made the owner's.
 
     **Beside it the form states the paychecks a year in force on that payday**
@@ -168,11 +168,11 @@ def _paycheck_starts_on(created_on: date, first_payday: date) -> date:
     """Return the first occurrence of a new salary profile's paycheck rule.
 
     **The LATER of the day the profile is created and its first pay entry's
-    payday** (ruling plan#4245), which the every-paycheck cadence resolves to
+    payday** (ruling#4245), which the every-paycheck cadence resolves to
     the paycheck containing it.  The day it is created is the recurrence
     form's own answer for a definition whose author states no start
     (:func:`~app.routes._recurrence_form_render.new_definition_starts_on`,
-    ruling plan#4132), and it is what a first payday at or before today's
+    ruling#4132), and it is what a first payday at or before today's
     paycheck yields: the form's default, today's payday, or an older stub's,
     none of which writes a paycheck into a pay period that ended before today.
     The first payday wins when it is LATER: the door takes one up to the
@@ -184,7 +184,7 @@ def _paycheck_starts_on(created_on: date, first_payday: date) -> date:
     paycheck counted tomorrow (the adversarial review of plan step R7f).
 
     It started at the OPENING of the owner's schedule until plan step R7f
-    (finding plan#1388, ledger row **D34**), the value an absent opening bound
+    (finding#1388, ledger row **D34**), the value an absent opening bound
     resolved to before plan step R7c-b, so a new profile wrote a paycheck into
     every pay period the owner had, closed ones included: paychecks already
     received, each landed by the projection on tomorrow as income still to
@@ -337,13 +337,13 @@ def create_profile():
     calendar = ctx.calendar()
     # The owner's civil day, read ONCE (ledger row SAL-572's rule): the first
     # pay entry's payday is checked against it and the paycheck rule starts no
-    # earlier than it (rulings plan#4132, plan#4245), so the two cannot name
+    # earlier than it (ruling#4132, ruling#4245), so the two cannot name
     # different days.
     today = display_today()
 
     try:
-        # The job's pay periods from one stub's two dates (plan#3048, ruling
-        # plan#3096), off the pass's calendar; a refusal is the owner's to
+        # The job's pay periods from one stub's two dates (step#3048,
+        # ruling#3096), off the pass's calendar; a refusal is the owner's to
         # correct, reported below with the others.
         period_end_days = salary_pay_period.days_before_payday(
             calendar, data["stub_pay_date"], data["stub_period_end"],
@@ -377,7 +377,7 @@ def create_profile():
         )
 
         # The paycheck rule starts no earlier than the first entry's payday
-        # (ruling plan#4245), read off the entry as stored rather than off the
+        # (ruling#4245), read off the entry as stored rather than off the
         # payload, so the rule and the pay list name one first payday.
         template = _paycheck_template(
             data,
@@ -472,7 +472,7 @@ def edit_profile(profile_id):
         ),
         **_line_cadence_context(profile, ctx.calendar),
         # What recorded pay holds of each raise, off the basis the pay list
-        # is priced from (task plan#3169).
+        # is priced from (task#3169).
         **_raise_card_context(profile, lambda: basis),
     )
 
@@ -516,13 +516,13 @@ def update_profile(profile_id):
         )
         return _edit_page(profile_id).to_response()
 
-    # ONE read pass for the POST (task plan#3106): the calendar the pay-period
+    # ONE read pass for the POST (task#3106): the calendar the pay-period
     # pair is checked against below and the regeneration after the edits are
     # one value.  It reads only the calendar before the edits, which they do
     # not move, so the regeneration may take it.
     ctx = BalanceContext.build(current_user.id)
 
-    # The pay-period pair (plan#3048, ruling plan#3096), turned into the gap
+    # The pay-period pair (step#3048, ruling#3096), turned into the gap
     # BEFORE anything is staged, so a refusal leaves the profile as it was.
     # Neither posted leaves the stored gap alone; one alone is refused.
     if "stub_pay_date" in data or "stub_period_end" in data:
@@ -613,7 +613,7 @@ def delete_profile(profile_id):
     today = display_today()
     todays_paycheck = None
     if profile.template:
-        # A set of one: the definition this profile drives (plan#4236).
+        # A set of one: the definition this profile drives (task#4236).
         todays_paycheck = todays_price(
             [profile.template],
             BalanceContext.build(current_user.id, as_of=today),

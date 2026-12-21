@@ -1,6 +1,6 @@
-"""/retirement projects an account by running its own balance further (task plan#4844).
+"""/retirement projects an account by running its own balance further (task#4844).
 
-Ruling **plan#4198**: a real account's projection is the balance every other
+**ruling#4198**: a real account's projection is the balance every other
 page reads, at a later date, so what the fold knows the projection knows.
 
 **The schedule every case reads**, the ``seed_periods`` fixture: ten biweekly
@@ -138,7 +138,7 @@ class TestAPlannedWithdrawalReachesTheProjection:
 
 
 class TestTheCurrentPaychecksMoneyIsInTheProjection:
-    """What settled or was entered since the last payday counts (plan#4203).
+    """What settled or was entered since the last payday counts (finding#4203).
 
     Every account here returns 0%, so the projection is the balance itself.
     The seed was the balance of 02-26, the day before the current paycheck, so

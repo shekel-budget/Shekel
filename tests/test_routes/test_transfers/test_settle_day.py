@@ -291,7 +291,7 @@ class TestTransferSettleDayEditDoor:
         settled row's day and asserts the LEDGER followed.  Both sides' payment
         records take the corrected day, and the worked-out ledger books each
         side's line on that side's covering movement's day, so nothing is left
-        at the old one (finding **N-13**).  *Until plan task plan#3075 the
+        at the old one (finding **N-13**).  *Until task#3075 the
         posting writer filed each side's entry so (since plan step
         ``balance:X-bi-6-3``) and its reconcile reversed the stale-dated entries
         and re-posted them at the corrected day.*  The

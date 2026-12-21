@@ -45,7 +45,7 @@ class TestTheDropdownBooksWhatTheRowCost:
         was never spent and must not be booked either way.
 
         The plan is asked of ``amounts_by_key`` with the row a set of one
-        since plan step plan#4093 (ruling plan#4123: callers price a set).
+        since step#4093 (ruling#4123: callers price a set).
         """
         with app.app_context():
             txn = _gas_envelope(seed_user, seed_periods_today[3])

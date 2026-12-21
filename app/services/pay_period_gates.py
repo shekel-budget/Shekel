@@ -234,9 +234,9 @@ def gate_deletable_tail(
         # ruling R-PC116).  Whoever relaxes these locks MUST first take the
         # movements off the books (movement_removal.remove_movements, the one
         # act that deletes a movement, which reversed their stored postings
-        # until plan task plan#3097 / the loan sync).
-        # A correction, an opening or a true-up, locks nothing (ruling
-        # plan#2782): worked out from the records it files by its day on
+        # until task#3097 / the loan sync).
+        # A correction, an opening or a true-up, locks nothing
+        # (ruling#2782): worked out from the records it files by its day on
         # whichever paycheck stands, and the journal_entries.pay_period_id
         # cascade took only the stored copy, which the next re-sync rebuilt.
         raise PayPeriodLocked(
@@ -289,8 +289,8 @@ def gate_removable_head(
        ``transfer_legs`` clause since ruling **R-BAL157**); a transfer made
        by hand -- "items you entered or changed", the ruling's wording,
        naming each.  A row the owner never touched that holds money carried
-       from another paycheck is named for that instead (ruling
-       **plan#3979**).  **A row paid
+       from another paycheck is named for that instead
+       (**ruling#3979**).  **A row paid
        and set back to Projected is refused too** (ruling **R-PC115**): the
        revert keeps its payment, undated, which is history no bulk door
        deletes (**R-CC54**, **R-CC65**), and the database refuses to delete it
@@ -324,7 +324,7 @@ def gate_removable_head(
     in an added paycheck, and refusing on it made the
     undo die at the first loan payment (review 1 of C21, measured on the
     developer's data).  Nothing is asked of the totals after the delete
-    either (ruling **plan#2517**): worked out from the records, a total moves
+    either (**ruling#2517**): worked out from the records, a total moves
     only if a record holding money goes, the delete reaches only rows,
     transfers and journal entries, and (1) refuses a row or a transfer
     holding money.  A row the head holds that still holds a payment
@@ -872,7 +872,7 @@ def _regenerable(row) -> bool:
     A Projected row of a repeating definition that is not an override and
     that no envelope was carried into: the rule both destructive gates ask,
     stated once.  **A carry is not regenerable** (plan step ``balance:X-ax``,
-    ruling **plan#3979**): a rule writes the row back at its own price, so the
+    **ruling#3979**): a rule writes the row back at its own price, so the
     money rolled over from another paycheck would leave the plan unsaid.  A
     transfer is never carried into.  It was a nested function
     of :func:`count_discardable_items` until plan step ``pay_calendar:C21``

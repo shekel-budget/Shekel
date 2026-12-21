@@ -13,7 +13,7 @@ can reach the state, through the status seam itself) and read back as STORED:
   either, so a refused settle stages no record (review L1);
 * a move INTO the settled band with no record of what moved is refused
   before either side is written, by the predicate the row seam's refusal
-  asks (``balance_predicates.enters_settled_band``, plan#2140);
+  asks (``balance_predicates.enters_settled_band``, task#2140);
 * a hidden transfer is refused by its name, or "Transfer" when it has none,
   and "was archived" when its definition is (finding **BAL-547**);
 * a transfer whose twin row was deleted behind the app's back settled like
@@ -371,7 +371,7 @@ class TestASettleStatesWhatMoved:
     the row seam's twin asks (``test_settlement_record``'s
     ``TestTheSeamRefusesAnUnrecordedSettle``).  A ``ValueError``, as there:
     every door into the band hands the writer a record, so only a caller
-    around the doors can reach it.  Measured at plan#2140: the predicate
+    around the doors can reach it.  Measured at task#2140: the predicate
     answering False for Projected -> Paid fails this case and the row's
     together.
     """
@@ -411,7 +411,7 @@ class TestASettleStatesWhatMoved:
 class TestAHiddenTransferIsToldByItsName:
     """Finding BAL-547: the arm's refusal of a hidden transfer names its from-side's leg label.
 
-    The plan of record's wording (card plan#1174, step ``X-bi-6-4d``: "a hidden
+    The plan of record's wording (card step#1174, step ``X-bi-6-4d``: "a hidden
     transfer named by its leg label, never the nullable ``Transfer.name``");
     cp2b named it by ``Transfer.name`` with a "Transfer" fallback until cp2c
     (the cp2b-1 review's L-3).

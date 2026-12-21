@@ -4,10 +4,8 @@ Split out of the flat ``app/ref_cache.py`` at plan step
 **bank_import:X-f6e-1**, when a twenty-sixth reference table took the module
 past pylint's 1,000-line ceiling (996 lines before it, 1,013 after).
 
-**The MOVE is pure and the step's own addition rides with it**: every name
-below stands exactly as it stood in the flat module, and the one thing that is
-new is ``StatementBalanceEvidenceEnum``'s spec -- the table whose arrival forced
-the split.  :mod:`app.ref_cache` re-exports every name this package DEFINES, so
+**The move is pure**: every name below stands exactly as it stood in the flat
+module.  :mod:`app.ref_cache` re-exports every name this package DEFINES, so
 the 98 modules that ``from app import ref_cache`` are untouched.  What it no
 longer re-exports is the flat module's incidental import leakage: 26 enum
 classes and 6 stdlib bindings that were module-level names only because they
@@ -38,7 +36,6 @@ from app.enums import (
     AmountSourceEnum,
     SettledDayBasisEnum,
     MovementFigureSourceEnum,
-    StatementBalanceEvidenceEnum,
     BusinessDayShiftEnum,
     CalcMethodEnum,
     CompoundingFrequencyEnum,
@@ -82,8 +79,8 @@ class _RefState:
     PK}`` lookup; ``acct_type_meta`` maps an account-type PK to its
     presentation metadata; ``recurrence_unit_months`` maps each recurrence
     unit measured in months to its span, and ``recurrence_day_of_month_units``
-    holds the units whose row says ``has_day_of_month`` (plan step plan#2302,
-    ruling plan#2748); ``enum_members`` is the INVERSE of ``enum_ids``, so a
+    holds the units whose row says ``has_day_of_month`` (step#2302,
+    ruling#2748); ``enum_members`` is the INVERSE of ``enum_ids``, so a
     reader holding a stored ``*_id`` resolves its member in one lookup rather
     than scanning the enum.  Written once at startup (re-written in tests) and
     read-only thereafter via the accessor functions below.
@@ -246,7 +243,6 @@ def _build_ref_specs(ref_models) -> list[_RefSpec]:
         _RefSpec(StatementSourceEnum, ref_models.StatementSource),
         _RefSpec(SettledDayBasisEnum, ref_models.SettledDayBasis),
         _RefSpec(MovementFigureSourceEnum, ref_models.MovementFigureSource),
-        _RefSpec(StatementBalanceEvidenceEnum, ref_models.StatementBalanceEvidence),
         _RefSpec(WithholdingKindEnum, ref_models.WithholdingKind),
         _RefSpec(FilingStatusEnum, ref_models.FilingStatus),
     ]
@@ -259,7 +255,7 @@ def _load_row_meta(
 
     Each is a dedicated query, so a reader holding a stored ``*_id`` or an
     enum member branches on a cached column without a name compare.  Split
-    out of :func:`init` at plan step plan#2302, when the third of them took
+    out of :func:`init` at step#2302, when the third of them took
     that function past pylint's branch ceiling; the three bodies are as they
     stood there.
 
@@ -288,8 +284,8 @@ def _load_row_meta(
             }
 
     # Build the recurrence-unit month-span map and day-of-month set.  The row
-    # is the ONE home of which units are measured in months (ruling
-    # plan#2748): the occurrence engine walks ``months_per_unit`` and asks
+    # is the ONE home of which units are measured in months
+    # (ruling#2748): the occurrence engine walks ``months_per_unit`` and asks
     # ``has_day_of_month``, which the database GENERATES from it, so the
     # stride and the flag a rule's CHECKs read cannot disagree.  Keyed by
     # MEMBER, the shape of the code table they replace, so the engine keeps

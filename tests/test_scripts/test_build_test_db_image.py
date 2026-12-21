@@ -10,9 +10,9 @@ results rather than merely slowing them.
 constraint definitions *after* ``alembic upgrade``, deliberately, so the
 latest definition wins over the migration-frozen one.  So editing
 ``app/audit_infrastructure.py``, ``app/opening_infrastructure/`` or any other
-module it re-applies changes the template while ``migrations/`` stays byte-identical.  A migrations-only
-key would hand back a stale image and every suite thereafter would run
-against the wrong triggers, green.
+module it re-applies changes the template while ``migrations/`` stays
+byte-identical.  A migrations-only key would hand back a stale image and every
+suite thereafter would run against the wrong triggers, green.
 
 These tests pin that: each derived input must move the key, and every
 ``app`` module the builder imports must be covered.  That second assertion
@@ -133,7 +133,7 @@ class TestCacheKeyCoversEveryTemplateInput:
 
         The other cases here read their list from the key itself, so an input dropped
         from it drops out of them too, and they stay green.  The last two say how the
-        bake's cluster runs and where the image holds it (plan#4640): without them an
+        bake's cluster runs and where the image holds it (step#4640): without them an
         edit to either would reuse an image baked the old way.
 
         Args:
@@ -188,7 +188,7 @@ class TestCacheKeyCoversEveryTemplateInput:
 
         imported = set(_MODULE.REPO_IMPORT.findall(builder))
         # The derivation must SEE the comparison module, or this loop would
-        # pass vacuously over a key that never covered it (plan#1858).
+        # pass vacuously over a key that never covered it (finding#1858).
         assert "scripts.schema_parity" in imported
         for dotted in imported:
             relative = dotted.replace(".", "/")
@@ -218,7 +218,7 @@ class TestCacheKeyCoversEveryTemplateInput:
             tmp_path: pytest-provided scratch directory.
             monkeypatch: Used to repoint the module's repo root.
         """
-        for declared in _MODULE.KEY_INPUTS:
+        for declared in (*_MODULE.KEY_INPUTS, "docker-compose.yml"):
             source = _REPO_ROOT / declared
             target = tmp_path / declared
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -522,8 +522,8 @@ class TestTheBuilderLeavesNothingBehind:
     def test_the_verification_starts_as_a_run_does_and_stops_by_its_token(
         self, monkeypatch: pytest.MonkeyPatch, refused: bool, raised: str
     ) -> None:
-        """The checked image starts through ``scripts/private_cluster.py`` (ruling
-        plan#4660), so it owns no ``docker run`` of its own to leak, and it is
+        """The checked image starts through ``scripts/private_cluster.py``
+        (ruling#4660), so it owns no ``docker run`` of its own to leak, and it is
         stopped by the token it was started under on both arms: a start the
         module refuses, reported as a fault, and a verdict reached inside it.
 
@@ -574,7 +574,7 @@ class TestTheBuilderLeavesNothingBehind:
         ``docker run`` sat outside the ``try`` in both helpers, so a refused
         start left the container behind in ``Created`` state -- four of them
         accumulated during one session of probing the rootless daemon.  The
-        verification has no ``docker run`` of its own since ruling plan#4660
+        verification has no ``docker run`` of its own since ruling#4660
         (the case above).
         """
         tree = ast.parse(_SCRIPT.read_text(encoding="utf-8"))
@@ -605,7 +605,7 @@ class TestTheBuilderLeavesNothingBehind:
 
 
 class TestTheBakeRunsInMemory:
-    """The bake's cluster lives in memory, and only a whole one is saved (ruling plan#4660).
+    """The bake's cluster lives in memory, and only a whole one is saved (ruling#4660).
 
     Every ``app/**/*.py`` edit bakes, 130 times on 2026-12-15, so a bake that kept its
     cluster on the disk would go on writing beside a suite that no longer does.  The

@@ -16,20 +16,20 @@ a test until now:
 * ``scripts/reconcile_prod_to_canonical.sh``'s ``extract_env_value``.
 
 The reconcile's ``.env`` is graded here too, by its text: it holds every
-variable the compose files it copies in require (plan#4390, when the pin
+variable the compose files it copies in require (task#4390, when the pin
 became ``SHEKEL_IMAGE``).
 
-The restore script is graded further here, for task plan#3609 (ruling
-plan#3534): it hands the restored database to the owner login with the
+The restore script is graded further here, for task#3609
+(ruling#3534): it hands the restored database to the owner login with the
 database container's provisioning script, and starts the app the way docker
 compose made it, read from the app container's own labels, so the deploy
 runs before the app serves; its exit trap says where a failure left the
-restore.  And for task plan#3677 (ruling plan#3675): it takes a pre-deploy
+restore.  And for task#3677 (ruling#3675): it takes a pre-deploy
 dump too, validated before anything is changed and restored in one
 transaction that drops the app's schemas first.  What that transaction does
 to a real database, a table the dump lacks and a dump cut short, is graded
 in ``tests/test_deploy/test_provision_roles.py``, which starts a cluster.
-And for task plan#4713 (finding plan#4251): it refuses a safety dump
+And for task#4713 (finding#4251): it refuses a safety dump
 directory it cannot write by name, before it asks to confirm.
 
 **Neither the reconcile script nor the restore script is run here.**  One

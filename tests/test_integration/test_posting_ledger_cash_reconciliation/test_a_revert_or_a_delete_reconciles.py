@@ -53,8 +53,8 @@ from ._helpers import (
 # every day.  What it asserted: the two producers posted leg-for-leg identical
 # entries for one settled source, and the ledger reconciled either way.  Every
 # other case here still asserts the second half, of the ledger worked out from
-# the records since plan step plan#2913; the go-forward writer went at plan
-# task plan#3133, and the historical half has no future.
+# the records since step#2913; the go-forward writer went at
+# task#3133, and the historical half has no future.
 
 
 # ---------------------------------------------------------------------------
@@ -142,12 +142,12 @@ class TestRevertAndMoveReconciles:
         class): a Paid $50 expense in period P is reverted to Projected AND
         moved to a future period F in ONE PATCH (the finalised lock lifts on
         the revert), then re-settled.  The handler applies the revert first and
-        the new ``pay_period_id`` after it (ruling **R-BAL58**).  Until plan
-        task plan#3097 the handler reconciled the stored ledger after the move,
+        the new ``pay_period_id`` after it (ruling **R-BAL58**).  Until
+        task#3097 the handler reconciled the stored ledger after the move,
         and since that ruling the revert reconciled it first too; this case
         held either way.  Where the STORE's reversal of P's entry landed (in P,
-        by the R2 attribution rule) went off the grading at plan#2914, and the
-        reversal itself at plan task plan#3097; the worked-out read holds
+        by the R2 attribution rule) went off the grading at step#2914, and the
+        reversal itself at task#3097; the worked-out read holds
         no reversal, so while the row is reverted P and F hold no line of it,
         after the re-settle F carries exactly the -50/+50 and P still nothing,
         and the whole sweep ties after every step.
@@ -224,7 +224,7 @@ class TestRevertedTransactionReconcilesAtZero:
         nothing and drops from the source effect too: Groceries-Expense nets
         to zero and Checking lands back on its $1000.00 opening.
 
-        **The stored pair's LINK assertion went at plan#2914** with the suite's
+        **The stored pair's LINK assertion went at step#2914** with the suite's
         grading of the store; what stays of ruling **R-BAL61**'s clause "a
         revert UN-DATES the covering movement and keeps it" is the kept,
         un-dated movement asserted below.
@@ -527,8 +527,8 @@ class TestHardDeletedTransactionReconcilesAtZero:
         0.00 and Checking its opening.  This is the route-driven production path
         (``delete_transaction``) the oracle claims to cover; what that path did
         to the STORED postings (a reversal, then the FK SET NULL) went off the
-        grading at plan#2914, and its reversal with the doors' syncs at plan
-        task plan#3097.
+        grading at step#2914, and its reversal with the doors' syncs at
+        task#3097.
         """
         with app.app_context():
             scenario_id = seed_user["scenario"].id

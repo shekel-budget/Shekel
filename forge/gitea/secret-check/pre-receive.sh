@@ -1,6 +1,6 @@
 #!/bin/bash
-# Shekel's forge: the secret check (plan#4444, plan#4463, plan#4628, plan#4772; rulings plan#4437,
-# plan#4461, plan#4621, plan#4773; runbook: forge/gitea/README.md).
+# Shekel's forge: the secret check (task#4444, task#4463, task#4628, task#4772; ruling#4437,
+# ruling#4461, ruling#4621, ruling#4773; runbook: forge/gitea/README.md).
 #
 # Gitea runs this for each push into a repository holding the shim install-hook.sh writes, and
 # hands it the push's "<old> <new> <ref>" lines and, in its environment, its options. It refuses
@@ -8,12 +8,12 @@
 # a ref's name or in a push option, and whenever it cannot show that the scan ran in full: a check
 # that cannot run refuses, never passes.
 #
-# Before it reads anything it refuses a push no account made, a CI job's above all (ruling
-# plan#4773): what a branch here names, this computer fetches from the internet (forge/ci-inputs/),
-# so a job that could push could make it fetch. Gitea names the pusher in GITEA_PUSHER_ID, by git
-# and through its API alike: an account's id is above 0, and each of Gitea's own users' is below it
-# (a CI job's -2, a deploy key's -3; models/user/user_system.go at v28.4.0). So anything but a
-# number above 0 is refused, no name at all included.
+# Before it reads anything it refuses a push no account made, a CI job's above all
+# (ruling#4773): what a branch here names, this computer fetches from the internet
+# (forge/ci-inputs/), so a job that could push could make it fetch. Gitea names the pusher in
+# GITEA_PUSHER_ID, by git and through its API alike: an account's id is above 0, and each of
+# Gitea's own users' is below it (a CI job's -2, a deploy key's -3; models/user/user_system.go at
+# v28.4.0). So anything but a number above 0 is refused, no name at all included.
 #
 # What it reads, in three scans: the objects the pushed refs bring that no ref already in the
 # repository reaches (`<new> --not --all`: git moves no ref before a pre-receive hook passes), and
@@ -36,12 +36,12 @@
 #     accented letter (measured 2026-12-16). The name of a ref the push deletes is not read, or a
 #     branch named for a secret could not be deleted.
 # A blob or a tree that a pushed ref or tag names directly, which no scan reads (gitleaks's
-# `git log` reads nothing for one), refuses the push (plan#4467). git takes one for any ref but a
+# `git log` reads nothing for one), refuses the push (task#4467). git takes one for any ref but a
 # branch, and Gitea took one as a tag and under refs/notes/ and refs/probe/ (measured
 # 2026-12-14); nothing Shekel does needs one.
 #
 # What it reads them by: its own rules (gitleaks.toml, beside this file: gitleaks's rules with no
-# path exempt, ruling plan#4620; never Shekel's .gitleaks.toml, the working-tree scan's) and the
+# path exempt, ruling#4620; never Shekel's .gitleaks.toml, the working-tree scan's) and the
 # reviewed list of the findings already in Shekel's history (known-findings, beside this file),
 # both as the server's clone of Shekel holds them and never as the push carries them, so a push
 # cannot loosen its own check. For the same reason the inline `gitleaks:allow` comment, an

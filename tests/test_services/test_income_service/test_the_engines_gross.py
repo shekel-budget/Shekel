@@ -59,9 +59,9 @@ class TestThePerPeriodGrossIsTheENGINES:
         Hand arithmetic: ``104000 / 26 = 4000.00`` before the March 2026
         raise and ``104000 * 1.03 / 26 = 4120.00`` from it, which the
         paycheck of 03-27 pays.  The paycheck of 03-13 pays 02-22..03-07,
-        five weekdays each side of Sunday 03-01 (ruling plan#3089): 2000.00
+        five weekdays each side of Sunday 03-01 (ruling#3089): 2000.00
         + 2060.00 = 4060.00.  This case was named for the raise landing on
-        its payday, and read 03-13 at 4120.00, until task plan#3100.
+        its payday, and read 03-13 at 4120.00, until task#3100.
         Pre-Commit-17
         the off-engine sites returned $4,000.00 forever because the raise was
         silently dropped; the helper C17 replaced them with fixed that at ONE
@@ -185,7 +185,7 @@ class TestConsumerIntegration:
         $104,000 / 26, raised once).  The raise is effective February 2026:
         the pay entry is recorded on the window's first payday, 2026-01-19
         (today pinned to 2026-03-20), and holds every raise dated by the day
-        its paycheck opens, 12-31 (ruling plan#3091), so a raise dated before
+        its paycheck opens, 12-31 (ruling#3091), so a raise dated before
         then would be inside it; February lands after it, and before the
         days the current paycheck pays for.
         """

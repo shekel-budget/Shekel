@@ -275,8 +275,8 @@ class TestTheOtherTwoDerivedShapes:
 
         **The payment STATES that level figure** (plan step recurrence:R16-f).
         A DERIVE-mode payment priced it until then, and bills a term's last
-        installment what closes the loan on its record since (ruling
-        plan#3980): the growing balance's balloon, so it clears this loan at
+        installment what closes the loan on its record since
+        (ruling#3980): the growing balance's balloon, so it clears this loan at
         maturity (the case below).  A stated payment has no such arm, so it
         is the loan that never pays off.
         """
@@ -308,7 +308,7 @@ class TestTheOtherTwoDerivedShapes:
     def test_a_derive_mode_payment_closes_a_growing_loan_with_its_balloon(
         self, app, db, seed_user, seed_periods,
     ):
-        """Ruling plan#3980: the term's last installment bills what closes the loan.
+        """ruling#3980: the term's last installment bills what closes the loan.
 
         The same growing loan as above, paid by the loan door's DERIVE-mode
         payment: every installment but the last bills the $1,438.92 level

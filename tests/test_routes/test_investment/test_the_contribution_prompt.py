@@ -221,8 +221,8 @@ class TestContributionPrompt:
         since that step (ruling **R-BAL258**), so none can be stored: the
         income side is the transfer's to-side, read off ``budget.transfers``.
 
-        **The fan-out STARTS at the paycheck containing today** (ruling
-        plan#4132, plan step R7f): the rule's first occurrence is the day it is
+        **The fan-out STARTS at the paycheck containing today**
+        (ruling#4132, plan step R7f): the rule's first occurrence is the day it is
         created, the recurrence form's own answer for a definition whose
         author states none, and the cadence resolves it to that paycheck's
         payday.  ``seed_periods_today`` puts today in the fifth of its ten
@@ -288,7 +288,7 @@ class TestContributionPrompt:
             f"{sorted(xfer.pay_period_id for xfer in written)}; it writes one "
             "transfer into the paycheck containing today and each later one "
             f"({from_today_on}), none into a period that ended before today "
-            "(ruling plan#4132).  A period missing or doubled from today on is "
+            "(ruling#4132).  A period missing or doubled from today on is "
             "a cadence or generation regression"
         )
         assert {

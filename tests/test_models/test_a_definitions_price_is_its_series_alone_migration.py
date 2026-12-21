@@ -1,16 +1,16 @@
 """Tests for migration ``4d4eb9cd3850``: a definition's price is its series alone.
 
-Plan step **balance:X-bp** (card plan#1045, rulings **R-IY** and **R-BAL16**).
+Plan step **balance:X-bp** (card step#1045, rulings **R-IY** and **R-BAL16**).
 The upgrade drops ``default_amount`` and its CHECK from
 ``budget.transaction_templates`` and ``budget.transfer_templates``.  The
-downgrade is ruling **plan#2695**: each column comes back nullable, is
+downgrade is **ruling#2695**: each column comes back nullable, is
 restored -- a definition that states its price from its series' NEWEST
 version, a salary profile's definition from its latest non-deleted Received
 row's recorded figure -- then made ``NOT NULL`` with its CHECK; a loan payment
 that follows its loan, a paycheck no Received row records and a definition
 with no series are REFUSED, by name, and nothing changes; the refusal prints
 the command that finishes the undo, ``flask db downgrade`` with each such
-copy stated as ``-x <table>.<id>=<figure>`` (ruling **plan#2749**), and that
+copy stated as ``-x <table>.<id>=<figure>`` (**ruling#2749**), and that
 re-run writes them and finishes, or refuses a figure the copy cannot hold.
 
 **Both directions are EXECUTED** (``run_migration_callable``; the downgrade
@@ -245,7 +245,7 @@ class TestTheUpgrade:
 
 
 class TestTheDowngradeRestoresEachCopy:
-    """Ruling plan#2695's two restores, each arm's predicate able to fail."""
+    """ruling#2695's two restores, each arm's predicate able to fail."""
 
     def test_a_stated_price_comes_back_as_its_series_newest_version(
         self, app, db, seed_user, seed_periods,
@@ -441,7 +441,7 @@ class TestTheDowngradeRefuses:
         The message counts the three and names each with its reason, then
         prints the one command that finishes the undo: the downgrade again,
         with an ``-x`` per refused definition, in the order it names them,
-        down to the revision this one revises (ruling plan#2749).  The
+        down to the revision this one revises (ruling#2749).  The
         restorable ``Rent`` takes no ``-x``.  Afterwards neither column
         exists.
         """
@@ -543,7 +543,7 @@ class TestTheDowngradeRefuses:
         """Each ``-x`` names a refused definition and a figure its column admits.
 
         A figure for ``Rent``, which its series restores, would overwrite
-        the copy ruling plan#2695 restores; an ``-x`` naming no definition
+        the copy ruling#2695 restores; an ``-x`` naming no definition
         is a typo; and a figure that is not whole cents, does not fit
         ``Numeric(12, 2)``, or that the table's CHECK refuses (a negative
         paycheck, a $0.00 transfer) is refused by the code before the
@@ -603,7 +603,7 @@ def _series_of(transfer_template_id):
 
 
 class TestADormantSeriesDoesNotAnswerForATrackingPayment:
-    """A tracking payment's old price is refused, never handed back (ruling plan#2695)."""
+    """A tracking payment's old price is refused, never handed back (ruling#2695)."""
 
     def test_the_restores_leave_it_without_a_copy(
         self, app, db, tracked_after_fixed,

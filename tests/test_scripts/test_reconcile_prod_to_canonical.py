@@ -1,6 +1,6 @@
 """``scripts/reconcile_prod_to_canonical.sh`` lays production out for the owner login.
 
-Task plan#3611 of card plan#2166 (rulings plan#3412 and plan#3413).  The
+task#3611 of card step#2166 (ruling#3412 and ruling#3413).  The
 database container now makes the owner's and the web server's logins with
 ``deploy/postgres/provision_roles.sh``, reading their passwords as uid 70, and
 the migrate service logs in as the owner.  So the reconcile script:
@@ -18,7 +18,7 @@ the migrate service logs in as the owner.  So the reconcile script:
   already there, and its closing text runs it and names its rollback;
 * asks the pinned image whether it holds the migrate service's entrypoint
   before it says what to run next, and prints no recreate to a host whose
-  image does not (task plan#4771): under the files it just copied, that
+  image does not (task#4771): under the files it just copied, that
   recreate would leave nothing serving.
 
 **The script is never run whole here**: it writes production's
@@ -539,7 +539,7 @@ class TestTheClosingTextIsWhatThePinnedImageCanRun:
         assert "DO NOT RECREATE" not in ending
 
     def test_an_image_without_it_is_given_no_recreate_and_the_runbook(self, tmp_path):
-        """An image from before card plan#2166, under files whose migrate
+        """An image from before card step#2166, under files whose migrate
         service it cannot run: the text prints no docker command, says which
         image lacks which program, and names the runbook's section and the
         two paths that section's rollback needs.
@@ -558,7 +558,7 @@ class TestTheClosingTextIsWhatThePinnedImageCanRun:
         (snapshot,) = root.glob(".reconcile-snapshot-*")
         (backup,) = root.glob(".env.bak.*")
         assert lines.index(str(snapshot)) < lines.index(str(backup)), ending
-        heading = "The deploy moves out of the web container (plan#2166)"
+        heading = "The deploy moves out of the web container (step#2166)"
         assert f'docs/runbook/2_deployment.md, 2.6, "{heading}"' in " ".join(lines)
         assert f"#### {heading}\n" in _DEPLOYMENT_RUNBOOK.read_text(encoding="utf-8")
 

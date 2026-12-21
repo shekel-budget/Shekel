@@ -1,6 +1,6 @@
 """``auth.sign_ins`` refuses what no writer should be trusted to avoid.
 
-Plan#2171, ruling **plan#3925**: each finished sign-in has a row, and a
+step#2171, **ruling#3925**: each finished sign-in has a row, and a
 session is live only while its row is (migration ``764fd7dfb6d4``).
 
 * :class:`TestTheColumnsAreWhatTheRulingSaid` -- four columns, none nullable,

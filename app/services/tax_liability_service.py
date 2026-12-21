@@ -24,7 +24,7 @@ is the very set the primary profile's paychecks of that year were priced on,
 which the W-2's Social Security cap and the marginal-rate chip read too.  In a
 household with two jobs the second job's paychecks are priced on its own
 pricer's law, which may resolve on other years when the jobs are in
-different states (plan#3362).
+different states (step#3362).
 
 Liability basis (developer ruling 2026-07-04, worked-example fork):
 

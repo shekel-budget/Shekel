@@ -18,7 +18,7 @@ from datetime import timedelta
 from decimal import Decimal
 
 from app import ref_cache
-from app.enums import StatementBalanceEvidenceEnum, StatementSourceEnum
+from app.enums import StatementSourceEnum
 from app.extensions import db
 from app.models.account import AccountAnchorHistory
 from app.models.statement_import import StatementImport
@@ -47,9 +47,6 @@ def _bank_level(account, *, amount, day, period):
         account_id=account.id,
         anchor_balance=Decimal(amount),
         observed_on=day,
-        evidence_id=ref_cache.statement_balance_evidence_id(
-            StatementBalanceEvidenceEnum.FILE_CHAIN,
-        ),
         statement_import_id=statement.id,
     )
     db.session.add(level)

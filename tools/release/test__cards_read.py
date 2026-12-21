@@ -1,8 +1,8 @@
-"""The card reader's read of the plan (:func:`tools.release._cards.read`, ruling plan#4303):
+"""The card reader's read of the plan (:func:`tools.release._cards.read`, ruling#4303):
 the inputs it sends the plan server's ``release-cards`` read, the installed client run as the
 command line runs it (:func:`tools.release._cards.ask`, against a stand-in ``quill`` on PATH,
 never the real one), and the answer it refuses to judge by (:func:`tools.release._cards.
-answered`).  Since plan#4309 the reader no longer checks the plan's links: the plan reads every
+answered`).  Since step#4309 the reader no longer checks the plan's links: the plan reads every
 card in one statement and holds a step under a step alone, so the two checks that refused a
 torn read and a step hung under a card that is no step went with the GitHub tracker, and with
 them their tests.  Over throwaway repositories under tmp_path.  No network, no docker, never a
@@ -155,11 +155,11 @@ def _with(**changed):
     (_with(money="no"), "a card in the plan's answer is not the read's"),
     (_with(line=None), "a card in the plan's answer is not the read's"),
     (_with(kind=None), "a card in the plan's answer is not the read's"),
-    (_with(line=[40, "41"]), "plan#40's line in the plan's answer is no list of card numbers"),
+    (_with(line=[40, "41"]), "step#40's line in the plan's answer is no list of card numbers"),
     (_with(extra=1), "a card in the plan's answer is not the read's"),
-    (_with(card=41), "the plan answered for plan#41, and the release names plan#40"),
+    (_with(card=41), "the plan answered for card 41, and the release names card 40"),
     (json.dumps({**_FORTY, "cards": _FORTY["cards"] * 2}),
-     "the plan answered for plan#40, plan#40, and the release names plan#40"),
+     "the plan answered for cards 40, 40, and the release names card 40"),
     (json.dumps({**_FORTY, "groups": [{"card": 50, "steps": [51]}]}),
      "a group in the plan's answer is not the read's"),
     (json.dumps({**_FORTY, "groups": [{"card": "50", "steps": [], "leaves": []}]}),
@@ -173,7 +173,7 @@ def test_an_answer_not_the_reads_judges_nothing(repo, answer, why):
     """A document not of the read's shape, or answering for other cards than the release
     names, is refused whole: misread, it would judge a release by facts the plan never
     stated (a money flag read as text, a step's line read as null beside its flag).  What an
-    answer of that shape says is the plan's word, checked against no kind (ruling plan#4347)."""
+    answer of that shape says is the plan's word, checked against no kind (ruling#4347)."""
     base, cutover = after_cutover(repo)
     cut = pull_request(repo, cutover, ship(40))
     with pytest.raises(ReleaseError) as refused:

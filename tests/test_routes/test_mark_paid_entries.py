@@ -339,7 +339,7 @@ class TestCreditStatusGuard:
 
 
 class TestPostPaidEntryMutation:
-    """A Paid row closed from its purchases takes any change to them (plan#4901).
+    """A Paid row closed from its purchases takes any change to them (ruling#4901).
 
     What the row recorded IS the sum of its purchases, so an add, a correction
     and a removal each move it by exactly what the purchase moved.  A row
@@ -347,10 +347,10 @@ class TestPostPaidEntryMutation:
     follow and the purchase's own movement would be counted beside the covering
     movement that already carries the whole close (ruling **R-BAL80**).
 
-    A correction was refused from plan step X-au-c3 until ruling
-    **plan#4901**, while a carry kept a stored leftover in the next
-    paycheck's row; that leftover is worked out from this record now (ruling
-    **plan#3973**).
+    A correction was refused from plan step X-au-c3 until
+    **ruling#4901**, while a carry kept a stored leftover in the next
+    paycheck's row; that leftover is worked out from this record now
+    (**ruling#3973**).
 
     The service-level controls live in
     ``test_entry_service.test_a_settled_rows_purchases

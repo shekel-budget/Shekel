@@ -22,7 +22,7 @@ reader with an item set uses, and
 for a reader whose items have all SETTLED.  The BUDGET sibling
 of the batch is :func:`._amount_source.amounts_by_key`, which answers what an
 item's amount IS rather than what it is worth (ruling E-21, plan step X-au-c2b).
-**Every valuation here is a question about a PARENT** (ruling **plan#1983**):
+**Every valuation here is a question about a PARENT** (**ruling#1983**):
 a plan row is its own parent and a transfer leg's is its transfer
 (:func:`~app.services.transfer_legs.parent_of`), so a leg is worth what its
 transfer is and the leg twins this module carried (``leg_contribution_of``,
@@ -173,7 +173,7 @@ class ReconciledThrough:
     can tick, so the assertion legitimately outranks the model and the question
     really is "is this payday after the latest assertion".  (The posted
     self-heal's cost guard, which graded journal-entry DATES rather than lines,
-    was one more until plan task plan#3133 deleted the self-heal.)
+    was one more until task#3133 deleted the self-heal.)
 
     An adversarial review once found a seventh statement of the rule hiding
     behind a loose date (``balance_at._asset_contributions``: a payroll
@@ -327,7 +327,7 @@ def contributions_by_key(
 
     **The BATCH valuation every reader that can see a still-projected item
     uses** (plan step X-au-c2), keyed by the side and valued by its parent
-    (ruling **plan#1983**): a row by its id and its own worth, a transfer leg
+    (**ruling#1983**): a row by its id and its own worth, a transfer leg
     by its ``(transfer id, account id)`` and its transfer's, so the one
     ``contributions`` map the dashboard's bills and the calendar's day cells
     index holds rows and legs side by side.  ``contributions_by_id`` and its
@@ -351,8 +351,8 @@ def contributions_by_key(
     read.  There is deliberately no ``.get(key, default)`` shape: a default
     here is a fabricated figure in a money path.
 
-    **It loads what it values before it values** (plan step plan#4093,
-    ruling plan#4121), as :func:`~._amount_source.amounts_by_key` does, over
+    **It loads what it values before it values** (step#4093,
+    ruling#4121), as :func:`~._amount_source.amounts_by_key` does, over
     :data:`~._input_graph.VALUATION`: the pricing graph
     plus a settled row's entries, the record it is worth.  The load and the
     walk are the set door's one body (:func:`._inputs._priced_each`), which
@@ -389,7 +389,7 @@ def contributions_by_key_or_none(
 ) -> "dict[int | tuple[int, int], Decimal | None]":
     """Return :func:`contributions_by_key`'s map, ``None`` for an item it cannot value.
 
-    **Its per-item form** (ruling plan#4557), as
+    **Its per-item form** (ruling#4557), as
     :func:`~._amount_source.amounts_by_key_or_none` is the amounts door's:
     the same body (:func:`._inputs._priced_each`), one load for the whole
     set, and a refused item answers ``None`` alone where
@@ -422,7 +422,7 @@ def _contribution_of(parent: PlanParent, basis: AmountBasis) -> Decimal:
     """Value one parent against *basis*, resolving it only if it must.
 
     The per-parent body of :func:`contributions_by_key`, and the ONE
-    valuation of a plan row or a transfer (ruling **plan#1983**): what the
+    valuation of a plan row or a transfer (**ruling#1983**): what the
     parent is worth WITHOUT a producer -- ``0`` for one that does not
     contribute, the figure it RECORDED once it has settled
     (:func:`~app.services.row_valuation.fixed_contribution`) -- else its
@@ -437,7 +437,7 @@ def _contribution_of(parent: PlanParent, basis: AmountBasis) -> Decimal:
     ruling, and ``planned_leg_contribution`` restated the second alone for
     the cash fold's legs, which are never settled (plan step **X-bi-6a**).
 
-    **Private since plan#4093** (ruling plan#4123): it reads what it is
+    **Private since step#4093** (ruling#4123): it reads what it is
     handed and loads nothing, so a caller values a SET through
     :func:`contributions_by_key` (or the plan door,
     :func:`._flows.planned_deltas`), whose load runs first, one parent being
@@ -465,7 +465,7 @@ def _entry_aware_amount(txn: PlanParent, basis: AmountBasis) -> Decimal:
     """Compute the checking-balance impact of one still-planned expense parent.
 
     The parent is a row, or the transfer a cash-fold expense leg is priced as
-    (ruling **plan#1983**, ``_flows.planned_deltas``).  The reservation below is a
+    (**ruling#1983**, ``_flows.planned_deltas``).  The reservation below is a
     row's: a transfer holds no purchase (``Transfer.purchases``), so it takes
     the empty-purchases arm and is worth :func:`_contribution_of`, its resolved
     amount.
@@ -525,8 +525,8 @@ def _entry_aware_amount(txn: PlanParent, basis: AmountBasis) -> Decimal:
     production: the grid eager-loaded entries and computed the
     reduction; /savings did not and got back ``estimated_amount``
     unchanged.  E-25's correction put the eager load inside the
-    LOADER rather than leaving it to each consumer, and plan step
-    plan#4541 put it inside the amount model: every row this rule is
+    LOADER rather than leaving it to each consumer, and
+    task#4541 put it inside the amount model: every row this rule is
     handed comes through the plan door
     (:func:`app.services.cash_ledger._flows.planned_deltas`), which loads
     a still-Projected expense's entries over
@@ -612,7 +612,7 @@ def _entry_aware_amount(txn: PlanParent, basis: AmountBasis) -> Decimal:
     two arms of this function cannot come to price one row two ways.
 
     Args:
-        txn: The parent being valued (ruling **plan#1983**): a Transaction,
+        txn: The parent being valued (**ruling#1983**): a Transaction,
             whose ``entries`` relationship may be eager-loaded (canonical
             producer), unloaded (transitional caller; lazy-loads on demand),
             or absent (test fake); or a still-projected transfer, the parent

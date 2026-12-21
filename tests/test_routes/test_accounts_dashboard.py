@@ -315,7 +315,7 @@ class TestAccountHardDelete:
     ):
         """A non-zero-anchor account holding nothing else is deleted.
 
-        Ruling plan#2784: the $5000 opening books both its halves on the
+        ruling#2784: the $5000 opening books both its halves on the
         account's own lines, so it goes with the account.
         """
         with app.app_context():
@@ -371,7 +371,7 @@ class TestAccountHardDelete:
     ):
         """C-5A.5-24: a configured loan holding only its opening is deleted.
 
-        Ruling plan#2784: a loan's opening and true-ups book on its own lines, so
+        ruling#2784: a loan's opening and true-ups book on its own lines, so
         they go with it, and its per-loan chart rows are cleared ahead of their
         RESTRICT key.
 
@@ -455,7 +455,7 @@ class TestAccountHardDelete:
         grades that arm.  What this case grades is guard 3 itself.
 
         The definition states its price, through the helper's ``set_amount``,
-        as every create path in ``app/`` does (ruling plan#4531).  It was built
+        as every create path in ``app/`` does (ruling#4531).  It was built
         with the model's constructor and no price, and the redirect lands on
         /savings, whose Horizon prices it past the last saved paycheck: the
         estimate refuses a definition with no price (``AmountUnresolvable``).

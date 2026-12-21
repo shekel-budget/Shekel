@@ -232,7 +232,7 @@ class TestPaymentDrift:
         nothing changing between today and the due date, rule 4 prices the
         row at today's contract and ``_payment_drift`` answers ``None`` with
         or without the exclusion, which is how this case stayed green with
-        the exclusion deleted (plan#2686's review).
+        the exclusion deleted (task#2686's review).
         """
         acct = _create_mortgage(seed_user, db.session)
         checking = seed_user["account"]
@@ -532,7 +532,7 @@ class TestPaymentDrift:
         assert "short of the" in html
         # The page-top alerts are gone: the card is the one home, so the page
         # carries no warning alert.  The layout's two-factor banner, the one
-        # this count once allowed, went with plan#3452.
+        # this count once allowed, went with step#3452.
         assert "Switch to automatic payment" not in html
         assert "alert-warning" not in html
         assert "No recurring payment set up" not in html

@@ -21,20 +21,20 @@ running total it is a policy about, and each fold applies what its own kind
 needs: :mod:`._cash_fold` for PLAIN, :mod:`._asset_fold` for the modelled kinds.
 
 **The worked-out ledger reads this replay through the seam's public door**
-(:func:`app.services.ledger_lines._account_walk.account_corrections`, plan task
-plan#2648).  Each of these corrections is what that ledger books as a balanced
+(:func:`app.services.ledger_lines._account_walk.account_corrections`,
+task#2648).  Each of these corrections is what that ledger books as a balanced
 correction, and it could not reach them here: ``ledger_lines`` importing
 ``balance_at._assertions`` is a private-module import in every spelling (W9910,
 :mod:`tools.pylint.shekel_checkers.package_privacy` -- no allowlist, and
 ``TYPE_CHECKING`` is not exempt).  The stored ledger's writer met the same wall,
 so it kept a replay of its own, ``walk_account_ledger``, over its own STORED
 postings: two statements of one running total, which rule 14 forbids however
-well they agreed.  The choice this paragraph left plan step X-d was made at plan
-task plan#2525 the one way that keeps a single replay --
+well they agreed.  The choice this paragraph left plan step X-d was made at
+task#2525 the one way that keeps a single replay --
 :mod:`app.services.balance_at` re-exports :func:`assertion_corrections` and
 :class:`CashAnchorCorrection`, and the account's corrections are the opening
 plus one correction per element of this list (the writer's door
-``walk_account_ledger`` framed them so until plan task plan#3155 deleted it).
+``walk_account_ledger`` framed them so until task#3155 deleted it).
 Moving the replay DOWN into ``cash_ledger`` was the other spelling of
 "reachable" and the fence refuses it: ``balance_before`` is a balance-at-T, and
 that leaf's producer set is empty and stays empty (W9909).  The RESIDUE the
@@ -77,8 +77,8 @@ class CashAnchorCorrection:
     correction: :func:`app.services.ledger_lines._account_walk.account_corrections`
     wraps each one in an
     :class:`~app.services.ledger_lines.AccountAnchorCorrection`
-    behind the account's ``account_opening`` (plan task plan#2648, as the
-    stored ledger's writer framed them from plan task plan#2525; the module
+    behind the account's ``account_opening`` (task#2648, as the
+    stored ledger's writer framed them from task#2525; the module
     docstring says why it is reached through the seam's door).
 
     Attributes:

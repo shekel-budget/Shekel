@@ -151,7 +151,10 @@ class StatementImport(AccountScopedMixin, UserScopedMixin, CreatedAtMixin,
                         declares, so the rename moved no value.*
         stated_balance / stated_balance_on -- what the file's OWN header claims
                         the account held, and the day it names.  A CLAIM, kept
-                        verbatim and never rewritten.  Both-or-neither,
+                        verbatim and never rewritten, in the held sign:
+                        negative when a card owes (**finding#1512**; the
+                        reader's contract, ``statement_import
+                        .ParsedStatement.stated_balance``).  Both-or-neither,
                         enforced by
                         ``ck_statement_imports_stated_balance_paired``.
 
@@ -298,7 +301,7 @@ class BankStatementLine(AccountScopedMixin, db.Model):
     holds that source's wording, stated transaction day, running balance,
     category and the MERCHANT its word names (the source's own id for the
     line is a :class:`~app.models.line_source_id.LineSourceId` row, held
-    once, since plan step plan#2232).  A line lives while any
+    once, since step#2232).  A line lives while any
     sighting does
     (``budget.remove_line_left_unsighted``, :mod:`app.sighting_infrastructure`),
     which is what lets a second source start recording over the first's
@@ -369,7 +372,7 @@ class BankStatementLine(AccountScopedMixin, db.Model):
     source says it was.  A source's own id for a line is neither a column
     here nor a sighting's: it is a :class:`~app.models.line_source_id
     .LineSourceId` row, the one home whose unique key holds a source to one
-    line per id (plan step plan#2232), and no line property exposes it.
+    line per id (step#2232), and no line property exposes it.
 
     **A line's stored IDENTITY is ``(account_id, posted_on, amount,
     sequence_in_group)``**, and the ordinal is what makes that key total.  Two
@@ -864,7 +867,7 @@ def _stated_by_the_naming_sighting(column):
     scalar subquery auto-correlates every table the enclosing statement also
     selects from, and one reader encloses this in a statement that joins
     the sightings and the imports itself
-    (``statement_match._vocabulary.account_payment_merchants`` files a line
+    (``statement_match._vocabulary.filed_merchants`` files a line
     under a category by ANY of its sightings).  Measured 2026-09-18 on that
     reader, four ways: written with an IMPLICIT ``FROM`` (every table named
     only in the ``WHERE``) and left to auto-correlate, the inner sightings
@@ -878,7 +881,7 @@ def _stated_by_the_naming_sighting(column):
     shadows the outer one.  So the correlate is the guarantee and the join
     chain is the shape; a rewrite that drops both is what
     ``test_the_set_holds_the_LINES_merchant_not_the_filing_sightings``
-    (``tests/test_services/test_statement_match/test_bars.py``) fails on.
+    (``tests/test_services/test_statement_match/test_bars/``) fails on.
     The composite joins and the order are the model's own spellings
     (:meth:`StatementLineSighting.of_its_line`, :meth:`~StatementLineSighting
     .of_its_import`, :meth:`StatementImport.act_order`), not a second one.

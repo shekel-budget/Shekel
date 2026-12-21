@@ -33,8 +33,8 @@ the repository root's own (``gunicorn.conf.py``, ``run.py``):
   referenced only by its homes (:data:`_HOMES`): the one statement of the lock
   (``take_owner_write_lock``) by ``app/db_transaction.py`` and
   ``app/services/user_write_lock.py``; the every-owner form by the two-factor
-  reset script (``scripts/reset_mfa.py``, ruling plan#3823), and by the
-  deploy's three ledger reconciles until plan task plan#3077 deleted them;
+  reset script (``scripts/reset_mfa.py``, ruling#3823), and by the
+  deploy's three ledger reconciles until task#3077 deleted them;
   the lock's KEY
   (``_USER_WRITE_LOCK_NAMESPACE``)
   by ``user_write_lock.py`` alone, so no module can take the same lock under
@@ -124,10 +124,10 @@ _HOMES: dict[str, frozenset[str]] = {
     _PRIMITIVE: frozenset({_DB_TRANSACTION, _USER_WRITE_LOCK}),
     _EVERY_OWNER: frozenset({
         # A reset of an account's two-factor, before it reads anything
-        # (ruling plan#3823): a signed-in save holds its owner's lock while
+        # (ruling#3823): a signed-in save holds its owner's lock while
         # the login gate's read of the two-factor row stands.  The deploy's
-        # three ledger reconciles were its homes too, until plan task
-        # plan#3077 deleted them.
+        # three ledger reconciles were its homes too, until
+        # task#3077 deleted them.
         "scripts/reset_mfa.py",
     }),
     _NAMESPACE: frozenset({_USER_WRITE_LOCK}),
@@ -411,7 +411,7 @@ class TestTheOwnerLockHasOneHome:
             "The owner's write lock is taken where a writing transaction "
             "BEGINS (app/db_transaction.py), at a sign-in, and at the start "
             "of the two-factor reset script, and nowhere else (rulings "
-            "R-CC106, R-CC115, R-CC121, plan#3823).  An acquisition deeper in a "
+            "R-CC106, R-CC115, R-CC121, ruling#3823).  An acquisition deeper in a "
             "transaction can only repeat a lock already held -- or, off a "
             "request, be the only one, which is a writer that must take it "
             "at its own start instead.  Sites:\n" + "\n".join(violations)
@@ -482,7 +482,7 @@ class TestTheOwnerLockHasOneHome:
         statement in ``user_write_lock``, a second caller of the
         open-transaction locker in ``db_transaction``, and a new
         request-path function in ``posting_service`` taking every owner's
-        lock.  The fourth's home went at plan task plan#3077 with the
+        lock.  The fourth's home went at task#3077 with the
         deploy's ledger reconciles, so it is measured in the every-owner
         form's one home left, the reset script: a second function there
         taking every owner's lock.

@@ -304,7 +304,7 @@ class _TestTheRailSavesARaisesEndYearMembers:
         Every other caller grades the row's write, saving ``effective + 2`` or
         later: the entry can hold every landing through ``effective + 1``,
         and the Save refuses an end year that leaves no paycheck the raise
-        (ruling plan#3492).
+        (ruling#3492).
 
         Returns:
             ``(raise id, effective year, profile id)``.

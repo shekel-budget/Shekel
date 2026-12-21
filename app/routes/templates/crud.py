@@ -241,7 +241,7 @@ def edit_template(template_id):
     pass_ctx = BalanceContext.build(current_user.id)
     # The owner's day, once: the history panel names Current by it, and the
     # Amount box is read on it because a blank-date save restates the box on
-    # it (plan#2732; ``edit_form_amount`` says why it is not the pass's day).
+    # it (task#2732; ``edit_form_amount`` says why it is not the pass's day).
     today = display_today()
 
     return render_template(
@@ -271,7 +271,7 @@ def edit_template(template_id):
         ),
         # The Amount box prefilled with what the history states TODAY, or, for
         # a salary profile's definition, the line naming the profile with
-        # today's paycheck and no box (ruling plan#2694).
+        # today's paycheck and no box (ruling#2694).
         form_amount=edit_form_amount(template, pass_ctx, today),
         amount_version_delete_endpoint="templates.delete_amount_version",
     )
@@ -280,7 +280,7 @@ def edit_template(template_id):
 # The transaction-template kind for the shared regenerate-or-chooser flow:
 # how to regenerate, resolve, load, and re-edit an expense / income row.  What
 # a conflicted row is worth is not the kind's to say: the chooser prices its
-# rows as one set through the amount model (plan step plan#4093).
+# rows as one set through the amount model (step#4093).
 _TXN_TEMPLATE_KIND = RecurrenceConflictKind(
     model=Transaction,
     regenerate_fn=recurrence_engine.regenerate_for_template,
@@ -393,7 +393,7 @@ def update_template(template_id):
     # touches it (rulings R-PC93, R-PC95).
     stranding = StrandingCheck.before_the_edit(template, pass_ctx)
     # A salary profile's definition states no price and its form shows no
-    # Amount box (ruling plan#2694), so a typed amount is refused FIRST,
+    # Amount box (ruling#2694), so a typed amount is refused FIRST,
     # before the recurrence step below writes the rule.
     redirect_response = refuse_a_typed_worked_out_amount(
         template, data,
@@ -596,7 +596,7 @@ def _soft_delete_projected_rows(template):
     because a soft-deleted row's purchase postings would strand (plan step
     X-f3b, ruling **R-FM**); a row held a posting only through a DATED
     purchase, which is a movement, so every row this hides held none by
-    construction, and since plan task plan#3097 no transaction door writes the
+    construction, and since task#3097 no transaction door writes the
     stored ledger at all.  Routed through ``is_projected_clause`` (D6-09 / MED-02) as the
     unarchive's restore scope is.
 
@@ -760,7 +760,7 @@ def hard_delete_template(template_id):
     # pylint: disable=duplicate-code
     # **THREE reasons a permanent delete is refused, and each gets its own
     # sentence** (plan step ``bank_import:X-gd-2`` added the rule's).  The
-    # rule's was missing: ``fk_merchant_rules_template_account`` is ON DELETE
+    # rule's was missing: ``fk_merchant_rules_template_owner`` is ON DELETE
     # CASCADE, so deleting a template destroyed every standing merchant rule
     # filing into it, under a flash that mentioned only the template.  Under
     # ruling R-GS a rule is never un-stated by its owner, which made that

@@ -256,8 +256,8 @@ class TestTheAnchorsBookTheOwedBalance:
         STAYS -100000.00 == -(verified $100,000), the pre-trueup payment fully
         absorbed; the equity line re-bases to 250000 - 150250 = +99750.00.
         It was ``test_trueup_self_heals_when_a_pre_trueup_payment_is_added``,
-        the stored reconcile healing its posted true-up, until plan step
-        plan#2914 deleted the store.
+        the stored reconcile healing its posted true-up, until
+        step#2914 deleted the store.
         """
         with app.app_context():
             scenario_id = seed_user["scenario"].id
@@ -342,7 +342,7 @@ class TestTheAnchorsBookTheOwedBalance:
         interest line books (there is no payment).  It was
         ``test_posts_opening_for_a_payment_less_loan_in_the_baseline``, the
         stored all-scenarios sync adding the owner's baseline to an empty
-        payment set, until plan step plan#2914 deleted the store.
+        payment set, until step#2914 deleted the store.
         """
         with app.app_context():
             scenario_id = seed_user["scenario"].id  # the owner's baseline

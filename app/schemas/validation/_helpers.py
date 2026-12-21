@@ -103,7 +103,7 @@ _DAY_OF_MONTH_RANGE = validate.Range(min=1, max=31)
 # more than one bound takes it: ``_NON_NEGATIVE_MONETARY`` just below, and so
 # every field it validates and ``cards._POSITIVE_MONETARY``, built from its
 # ``max``; the one-paycheck bound below; and the raise form's flat raise
-# (``salary.RaiseCreateSchema.flat_amount``, task plan#3577).  The last two
+# (``salary.RaiseCreateSchema.flat_amount``, task#3577).  The last two
 # read this name.  A comment saying two bounds share a ceiling is an
 # agreement, and a name is one value.  It is not every monetary input's
 # ceiling: some fields state their own, from $100K to $100M (in
@@ -155,7 +155,7 @@ _EFFECTIVE_DATE_RANGE = validate.Range(
 # stub's, the stub dates a job learns its pay period from, and the four
 # pay-period doors' through ``pay_periods.payday_field`` (registration's last
 # payday, generate's start date, regenerate's and reset's corrected first
-# payday; task plan#3577).  It is the calendar's own reach
+# payday; task#3577).  It is the calendar's own reach
 # (``app.utils.dates``, which owns the numbers): an HTML date input accepts a
 # five-digit-year typo, and ``9999-12-31`` overflows the calendar's forward
 # projection.  One home since plan step salary:X-av-3b (finding **SAL-586**),
@@ -174,7 +174,7 @@ _PAYDAY_RANGE = validate.Range(min=CALENDAR_DATE_MIN, max=CALENDAR_DATE_MAX)
 # 14 names.
 _RAISE_YEAR_RANGE = validate.Range(min=RAISE_YEAR_MIN, max=RAISE_YEAR_MAX)
 # The same window as the days of those years, for the raise's START DATE (plan
-# step salary plan#3048, ruling plan#3090), mirroring
+# step salary step#3048, ruling#3090), mirroring
 # ``ck_salary_raises_valid_effective_date``.
 _RAISE_DATE_RANGE = validate.Range(
     min=date(RAISE_YEAR_MIN, 1, 1), max=date(RAISE_YEAR_MAX, 12, 31),

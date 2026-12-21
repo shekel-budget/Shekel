@@ -89,7 +89,7 @@ _OWNING_ARC_COLUMNS = frozenset({
 #: the unit, so the stored ceiling is the resolver's and not the request's.
 #: ``weekday_reading`` ARRIVED at plan step recurrence:R8-c on the footing of
 #: ``nominal_day`` beside it: the door writes the resolved value's.
-#: ``unit_has_day_of_month`` ARRIVED at plan step plan#2302, off the same
+#: ``unit_has_day_of_month`` ARRIVED at step#2302, off the same
 #: resolved unit.
 _DERIVED_COLUMNS = (
     "interval_n", "unit_id", "unit_has_day_of_month", "placement_id", "shift_id",

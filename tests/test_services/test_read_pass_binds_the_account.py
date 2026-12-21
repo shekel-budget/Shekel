@@ -328,7 +328,7 @@ class TestThePublicSeamInheritsTheBinding:
     docstring claiming it did).  An entry that early-outs BEFORE the funnel
     never reaches the rule: `forward_balances` asks the replay nothing for a
     non-loan account when no sample date is ahead of the pass
-    (`liability_owed_at_dates` until plan task plan#4146),
+    (`liability_owed_at_dates` until task#4146),
     `secured_loan_series` binds the loans and not the property account,
     `investment_growth_since_anchor` and `records_balance_at` return ``None``
     on the classifier gate, and every per-period entry answers an owner with no

@@ -17,7 +17,7 @@ from ._helpers import _C10_ENV_VARS, _reload_config_with_clean_env, _restore_con
 
 
 class TestFlasksCookieAge:
-    """Flask's cookie age is the thirty days a session lasts (ruling plan#3926)."""
+    """Flask's cookie age is the thirty days a session lasts (ruling#3926)."""
 
     @pytest.mark.parametrize("config_name", sorted(CONFIG_MAP))
     def test_every_config_sets_it_from_known_lifetime(self, config_name):

@@ -29,10 +29,10 @@
           <td>
             {{ r.effective_date.strftime('%b %-d, %Y') }}
             {# What recorded pay already holds of the raise (ruling R-SAL95,
-               worded by plan#3375): "In your pay from <payday>", or for a
+               worded by ruling#3375): "In your pay from <payday>", or for a
                yearly raise each run of years with the entry holding it.  The
                route's words (raises_in_pay, PayrollBasis.raise_in_pay), the
-               producer the add and edit doors refuse by (task plan#3169). #}
+               producer the add and edit doors refuse by (task#3169). #}
             {% for label in raises_in_pay[r.id].labels %}
             <small class="d-block text-muted">
               <i class="bi bi-check2-circle" aria-hidden="true"></i> {{ label }}
@@ -78,7 +78,7 @@
                     {# The end-year answer as the radios post it, so the edit
                        fill and the refused-form fill read one attribute: a
                        refused form may hold it unanswered, which no stored
-                       raise can (task plan#3136). #}
+                       raise can (task#3136). #}
                     data-raise-end-mode="{{ ('year' if r.terminal_year else 'none') if r.is_recurring else '' }}"
                     data-raise-terminal-year="{{ r.terminal_year if r.terminal_year else '' }}"
                     data-raise-version-id="{{ r.version_id }}"
@@ -109,8 +109,8 @@
     {# Add/edit raise form (collapsed) #}
     <div class="collapse mt-3" id="add-raise-form">
       <hr>
-      {# A refused save, redrawn where it was made (task plan#3136, ruling
-         plan#3134): an htmx answer carries no flash.  The box carries what
+      {# A refused save, redrawn where it was made (task#3136,
+         ruling#3134): an htmx answer carries no flash.  The box carries what
          was typed as the edit button's data-raise-* names, and app.js fills
          the form from it with the edit button's fill, which also opens the
          form and puts an edit back in edit mode.  Never as the controls'
@@ -151,12 +151,12 @@
               {% endfor %}
             </select>
           </div>
-          {# The day the raise starts (ruling plan#3090): the employer pays each
+          {# The day the raise starts (ruling#3090): the employer pays each
              weekday at the pay in force that day, so the day moves money.  No
              default, so the date is stated rather than assumed.  A raise that
              repeats does so on this month and day every year.  The window is
              salary_raises' RAISE_YEAR_MIN / _MAX, handed in by the route
-             (task plan#3125), the years the schema and the column take. #}
+             (task#3125), the years the schema and the column take. #}
           <div class="col-md-3">
             <label class="form-label" for="raise-effective-date">Starts on</label>
             <input type="date" name="effective_date" id="raise-effective-date"

@@ -89,10 +89,10 @@ must-knows; a fact lives in one tier and the other tiers point at it.
   wrapper prints any other live pytest it can see, with its worktree, and proceeds.
   **The cwd locates a peer and the argv does not** -- a lane still before the lock links the main
   checkout's venv, so its command line names the main checkout whatever tree it is testing.
-- **A suite runs what its tree's lock names** (ruling plan#2828). Each lane has its own venv:
+- **A suite runs what its tree's lock names** (ruling#2828). Each lane has its own venv:
   `tools/quill/lane.py` builds a new lane's, and where the tree holds `uv.lock`, outside CI, the
   wrapper replaces an older lane's `.venv` link and runs `uv sync --locked` before each run. The uv
-  is the Dockerfile's, as CI's is, never the host's (ruling plan#4699): the wrapper exports it by
+  is the Dockerfile's, as CI's is, never the host's (ruling#4699): the wrapper exports it by
   `scripts/dockerfile_uv.sh`, CI's recipe, into `~/.cache/shekel-uv`, in a directory named by the
   Dockerfile's sha256, and puts it on `PATH` after the venv. So the first run on a Dockerfile asks
   docker for it, and the network where the daemon does not hold its stage; later runs ask for
@@ -101,9 +101,9 @@ must-knows; a fact lives in one tier and the other tiers point at it.
   be deleted: the next run exports it again. Only what the wrapper runs takes that uv. Every other
   run of uv here is the host's: one typed by hand, the tools' own tests (`pytest tools/quill`, the
   commit hook's too), `tools/quill/lane.py`'s first sync, the rehearsal bench and the image scan
-  (ruling plan#3877). Measured 2026-11-04, this lock, three runs each: at most 0.04 s when nothing
-  moved and 0.06 s to build one with uv's cache warm, both also with no network; uv writes through a
-  link into its target, `rm` of the link leaves the target whole, a dangling link makes uv refuse
+  (ruling#3877). Measured 2026-11-04, this lock, three runs each: at most 0.04 s when nothing moved
+  and 0.06 s to build one with uv's cache warm, both also with no network; uv writes through a link
+  into its target, `rm` of the link leaves the target whole, a dangling link makes uv refuse
   (`File exists`), and with `VIRTUAL_ENV` naming another venv uv warns and writes only the
   project's. The wrapper puts the venv first on `PATH` as well, because it finds `pytest` on `PATH`,
   and a session an older lane's start began holds the main checkout's venv first there: replacing
@@ -153,8 +153,8 @@ must-knows; a fact lives in one tier and the other tiers point at it.
   in two shards, the container tests included). Quote none of these without the date.
 - **Test timeout:** 50 s per test, configured in `pytest.ini`; it covers setup + call + teardown,
   and anything past it raises a timeout error rather than hanging the suite. It is the one limit on
-  a test's idle time: the test cluster sets no idle-in-transaction limit (ruling plan#3027), so a
-  test idle on a seed fixture's open transaction is bounded only by this cap. One idle short of it
+  a test's idle time: the test cluster sets no idle-in-transaction limit (ruling#3027), so a test
+  idle on a seed fixture's open transaction is bounded only by this cap. One idle short of it
   passes; one idle past it fails on it, named. The cluster still bounds one statement and one lock
   wait (`scripts/private_cluster.py`, `_SETTINGS`), which raise PostgreSQL's own statement-timeout
   or lock-timeout error in the test.
@@ -219,7 +219,7 @@ nothing on a cluster with `fsync=off` and 20x on any cluster with durability on,
 affordable: with docker's default durability the same suite took 753 s against 356 s, because one
 drop+create cycle is 1618 ms with fsync on and 31 ms with it off.
 
-**The private cluster's data lives in memory** (plan#4640, ruling plan#4660):
+**The private cluster's data lives in memory** (step#4640, ruling#4660):
 `scripts/private_cluster.py` mounts a tmpfs at its data directory and copies the baked cluster in
 before postgres starts, since `fsync=off` stops PostgreSQL's syncs and not the kernel's write-back.
 Both figures for the disk are net of its background rate, measured just before each run. Measured
@@ -288,8 +288,8 @@ not the key, is the correctness argument.
 idempotent, dropping and recreating `shekel_test_template` on every run, and prints four steps --
 drop+create, populate (Alembic chain to `head` + audit infrastructure + reference seed +
 `TRUNCATE system.audit_log`), verify (account-type count, audit trigger count, `system.audit_log`
-row count), close (`ALLOW_CONNECTIONS false`, ruling plan#3870). Once closed, the template refuses
-every connection, a superuser's included, so inspect a copy:
+row count), close (`ALLOW_CONNECTIONS false`, ruling#3870). Once closed, the template refuses every
+connection, a superuser's included, so inspect a copy:
 `CREATE DATABASE ... TEMPLATE shekel_test_template`, as the image verifier does. It reads
 `TEST_ADMIN_DATABASE_URL` for the admin DSN (default `postgresql:///postgres`). The cluster must
 already hold the `shekel_app` role, which the bake creates before it builds
@@ -314,25 +314,25 @@ by the per-test clone: two xdist workers writing to `budget.transactions` cannot
 each writes to its own database. Cluster-scoped state (roles, tablespaces, replication slots,
 cluster-wide settings) is shared by every database on the cluster, so by every worker of the run.
 
-**No test changes cluster state another worker reads** (plan#2954). A database is itself a cluster
+**No test changes cluster state another worker reads** (step#2954). A database is itself a cluster
 object, and every test creates one and drops it when it ends, but only under its own worker's names:
 `shekel_test_<worker>` and that name's world snapshots (`tests/_worker_database.py`). The one
 cluster-scoped thing every worker reads, the `shekel_app` role, is created by the baked test-db
-image before the template is built (`scripts/build_test_db_image.py`, plan#3636), as production's
+image before the template is built (`scripts/build_test_db_image.py`, task#3636), as production's
 database container creates it (`deploy/postgres/provision_roles.sh`) before the deploy migrates. It
 exists for the whole run, and a test grants to it only inside its own clone, which goes with that
 clone. A test that needs other cluster state gets it from the image the same way: changed mid-run,
 it races every other worker, and there is no way to keep it on one worker.
 
 **No test checks that the per-test copies are separate, because PostgreSQL refuses every leak**
-(ruling plan#3870). No one can connect to a seed: the template and each world snapshot are created
-with connections switched off, so a test writes only to its own clone. A test's clone is created
-with no drop before it and dropped when the test ends, so one left standing makes the next clone
-under that name refuse (`already exists`) rather than be reused. A snapshot is created once, so a
-second world under its name is refused at its create rather than overwriting the first.
+(ruling#3870). No one can connect to a seed: the template and each world snapshot are created with
+connections switched off, so a test writes only to its own clone. A test's clone is created with no
+drop before it and dropped when the test ends, so one left standing makes the next clone under that
+name refuse (`already exists`) rather than be reused. A snapshot is created once, so a second world
+under its name is refused at its create rather than overwriting the first.
 
-**A test's environment never reaches the harness** (ruling plan#3900). A test may set any libpq
-setting (`PGHOSTADDR`, `PGSERVICE`, `PGOPTIONS` and the rest) with `monkeypatch`, as
+**A test's environment never reaches the harness** (ruling#3900). A test may set any libpq setting
+(`PGHOSTADDR`, `PGSERVICE`, `PGOPTIONS` and the rest) with `monkeypatch`, as
 `tests/test_scripts/test_dev_two_factor.py` does. pytest-flask's autouse fixtures take the shared
 `monkeypatch` before `db`, so the setting is still in force when `db`'s teardown drops the test's
 database. Every clone, drop and catalog read of the harness goes over one admin connection per
@@ -345,12 +345,12 @@ read the environment of that moment.
 only by the tests that happen to run on that worker, in whatever order they run, and any test can
 run on any worker and in any CI shard. A cost paid once per process belongs in a session-scoped
 fixture, as the seeded worlds are (`_seeded_snapshots` in `tests/_app_fixtures.py`, which builds
-every world the run declares in one pass, ruling plan#3767).
+every world the run declares in one pass, ruling#3767).
 
 The suite once kept such tests on one worker with `@pytest.mark.xdist_group` and `--dist=loadgroup`.
 pytest 9.2.0 with pytest-xdist 3.8.0 silently stopped honouring them, and the suite failed whenever
 the scheduler split a group whose tests collided. The groups are gone, and collection refuses a test
-that carries one (rulings plan#3768, plan#3814): `tests/conftest.py`'s `pytest_make_collect_report`
+that carries one (ruling#3768, ruling#3814): `tests/conftest.py`'s `pytest_make_collect_report`
 fails the file or class holding it, with an error saying where its state belongs. The error names
 each marked test, or each class when the mark is the module's own `pytestmark`. A marked class in a
 file whose other tests are also refused shows on the next run, once those are fixed, since pytest
@@ -440,8 +440,8 @@ reproducible in a dev shell:
 
 | site | was | is |
 |---|---|---|
-| `test_c19_credit_payback_unique.py` -- posted `entry_date` | `date.today()` | `display_today()` |
-| `test_c19_credit_payback_unique.py` -- period window | `date.today()` | `display_today()` |
+| `test_c19_credit_payback_unique/test_the_writers.py` -- posted `entry_date` | `date.today()` | `display_today()` |
+| `test_c19_credit_payback_unique/_helpers.py` -- period window | `date.today()` | `display_today()` |
 | `test_optimistic_locking_c18/_helpers.py::_make_entry` | `date.today()` | `display_today()` |
 | `test_account_anchor_invariant.py` -- signup period | `date.today()` | `display_today()` |
 

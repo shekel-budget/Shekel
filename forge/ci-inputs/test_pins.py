@@ -30,7 +30,7 @@ def _sha256(digit: str) -> str:
     return f"sha256:{digit * 64}"
 
 
-# A commit of every form the reader takes.  Its test database script fails if it is ever run.
+# A commit of every form the reader takes.
 SMALL = {
     "uv.lock": f"""
 version = 1
@@ -87,12 +87,6 @@ run apt-get update; apt-get install -y libpq5
   store:
     image: valkey/valkey:9@{_sha256('d')}
 """,
-    "scripts/build_test_db_image.py": f"""raise RuntimeError("the commit's code was run")
-_BASE_IMAGE = (
-    "postgres:18-alpine@sha256:"
-    "{'e' * 64}"
-)
-""",
     ".github/workflows/ci.yml": f"""jobs:
   one:
     steps:
@@ -124,7 +118,6 @@ SMALL_PINS = [
     Pin("git", "https://github.com/acme/second", "2" * 40),
     Pin("image", f"https://ghcr.io/v2/astral-sh/uv/manifests/{_sha256('a')}", _sha256("a")),
     Pin("image", f"{HUB}/library/postgres/manifests/{_sha256('c')}", _sha256("c")),
-    Pin("image", f"{HUB}/library/postgres/manifests/{_sha256('e')}", _sha256("e")),
     Pin("image", f"{HUB}/library/python/manifests/{_sha256('b')}", _sha256("b")),
     Pin("image", f"{HUB}/valkey/valkey/manifests/{_sha256('d')}", _sha256("d")),
     Pin("index", "https://pypi.org/simple/wheel/", _sha256("1")),
@@ -233,11 +226,6 @@ class TestWhatIsRefused:
         ("docker-compose.yml", "image: valkey", "image:\n      valkey", "image  is not pinned"),
         ("docker-compose.yml", "*app-image", "*other", "image *other is not pinned"),
         ("docker-compose.yml", "&app-image ", "", "image *app-image is not pinned"),
-        ("scripts/build_test_db_image.py", "e" * 64, "e" * 63, "is not pinned by digest"),
-        ("scripts/build_test_db_image.py", "_BASE_IMAGE", "_OTHER_IMAGE", "assigns no constant"),
-        ("scripts/build_test_db_image.py", "raise ", "raise raise ", "not Python"),
-        ("scripts/build_test_db_image.py", "raise ", f"{'-' * 100_000}1\nraise ",
-         "cannot be read: MemoryError"),
         (".github/workflows/ci.yml", "1" * 40, "v1", "action acme/first@v1 is not pinned"),
         (".github/actions/ours/action.yml", "acme/second/part", "docker://acme/second",
          "is not pinned by commit"),
@@ -345,4 +333,4 @@ class TestThisTree:
         images |= set(re.findall(r"^FROM (\S+)", (ROOT / "Dockerfile").read_text("utf-8"), re.M))
         digests = {image.rpartition("@")[2] for image in images}
         found = {pin.fingerprint for pin in pins if pin.kind == "image"}
-        assert digests < found and len(found - digests) == 1, "the tests' database is the one more"
+        assert digests == found

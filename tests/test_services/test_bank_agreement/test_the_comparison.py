@@ -14,7 +14,7 @@ from tests.test_services.test_cash_fold._helpers import _instant
 from tests.test_services.test_outstanding_difference import _settle
 from tests.test_services.test_statement_import._placement_builder import _seed_import
 
-from ._helpers import _FILE_CHAIN, _UNCORROBORATED, _ZERO, _settled, _agreement, _day
+from ._helpers import _ZERO, _settled, _agreement, _day
 
 
 class TestThereIsNothingToCompareWithoutAStatement:
@@ -45,7 +45,7 @@ class TestATrueUpCannotHideADisagreement:
         with app.app_context():
             _seed_import(
                 db, seed_user["account"], stated="1000.00",
-                effective_on=date(2026, 3, 4), evidence=_FILE_CHAIN,
+                effective_on=date(2026, 3, 4), proved=True,
                 lines=[(date(2026, 3, 2), "50.00"),
                        (date(2026, 3, 4), "-25.00")],
             )
@@ -80,7 +80,7 @@ class TestATrueUpCannotHideADisagreement:
         with app.app_context():
             _seed_import(
                 db, seed_user["account"], stated="1000.00",
-                effective_on=date(2026, 3, 4), evidence=_FILE_CHAIN,
+                effective_on=date(2026, 3, 4), proved=True,
                 lines=[(date(2026, 3, 2), "50.00"),
                        (date(2026, 3, 4), "-25.00")],
             )
@@ -119,7 +119,7 @@ class TestTheResidueIsWhatTheTwoRecordsDisagreeAbout:
         with app.app_context():
             _seed_import(
                 db, seed_user["account"], stated="1000.00",
-                effective_on=date(2026, 3, 3), evidence=_FILE_CHAIN,
+                effective_on=date(2026, 3, 3), proved=True,
                 lines=[(date(2026, 3, 2), "-60.00"),
                        (date(2026, 3, 3), "10.00")],
             )
@@ -139,7 +139,7 @@ class TestTheResidueIsWhatTheTwoRecordsDisagreeAbout:
         with app.app_context():
             _seed_import(
                 db, seed_user["account"], stated="1000.00",
-                effective_on=date(2026, 3, 3), evidence=_FILE_CHAIN,
+                effective_on=date(2026, 3, 3), proved=True,
                 lines=[(date(2026, 3, 3), "-40.00")],
             )
             _settled(
@@ -173,7 +173,7 @@ class TestTheSpanStopsAtTheReadersNow:
             beyond = ctx.as_of + timedelta(days=7)
             _seed_import(
                 db, seed_user["account"], stated="1000.00",
-                effective_on=ctx.as_of, evidence=_FILE_CHAIN,
+                effective_on=ctx.as_of, proved=True,
                 lines=[(ctx.as_of, "-10.00"), (beyond, "-99.00")],
             )
             db.session.commit()
@@ -199,7 +199,7 @@ class TestTheSpanStopsAtTheReadersNow:
             beyond = ctx.as_of + timedelta(days=5)
             _seed_import(
                 db, seed_user["account"], stated="1000.00",
-                effective_on=beyond, evidence=_FILE_CHAIN,
+                effective_on=beyond, proved=True,
                 lines=[(beyond, "-99.00"),
                        (beyond + timedelta(days=1), "-1.00")],
             )
@@ -227,7 +227,7 @@ class TestTheSpanStopsAtTheReadersNow:
             beyond = ctx.as_of + timedelta(days=7)
             _seed_import(
                 db, seed_user["account"], stated="1000.00",
-                effective_on=ctx.as_of, evidence=_FILE_CHAIN,
+                effective_on=ctx.as_of, proved=True,
                 lines=[(ctx.as_of, "-10.00"), (beyond, "-99.00")],
             )
             db.session.commit()
@@ -244,7 +244,7 @@ class TestTheSpanStopsAtTheReadersNow:
         with app.app_context():
             _seed_import(
                 db, seed_user["account"], stated="1000.00",
-                effective_on=date(2026, 3, 3), evidence=_FILE_CHAIN,
+                effective_on=date(2026, 3, 3), proved=True,
                 lines=[(date(2026, 3, 3), "-40.00")],
             )
             db.session.commit()
@@ -255,7 +255,7 @@ class TestTheSpanStopsAtTheReadersNow:
 
 
 class TestTheDrawnDaysRunToTheBooksLastRecord:
-    """Finding **BAL-651**, rulings plan#2346, plan#2399 and plan#2400.
+    """Finding **BAL-651**, ruling#2346, ruling#2399 and ruling#2400.
 
     The drawn days stopped at the last statement line, so a record made after
     every statement was never drawn and the Reconcile page read Done over it.
@@ -286,7 +286,7 @@ class TestTheDrawnDaysRunToTheBooksLastRecord:
         """
         _seed_import(
             db, seed_user["account"], stated="1000.00",
-            effective_on=lines[-1][0], evidence=_FILE_CHAIN, lines=list(lines),
+            effective_on=lines[-1][0], proved=True, lines=list(lines),
         )
 
     def test_rows_settled_after_every_statement_are_drawn_UNPRICED(
@@ -342,7 +342,7 @@ class TestTheDrawnDaysRunToTheBooksLastRecord:
     def test_a_TRUE_UP_after_every_statement_is_a_record(
         self, app, seed_user, seed_periods, db, declared, moved,
     ):
-        """Ruling plan#2400: a true-up speaks for the books on a day no statement priced.
+        """ruling#2400: a true-up speaks for the books on a day no statement priced.
 
         No row is recorded after Feb 2, only a true-up on Feb 20 declaring
         *declared*, and the drawn days run to it: Feb 3 through Feb 20 is 18
@@ -422,7 +422,7 @@ class TestTheDrawnDaysRunToTheBooksLastRecord:
     def test_the_LEVEL_summary_still_reads_through_the_banks_last_day(
         self, app, seed_user, seed_periods, db,
     ):
-        """Ruling plan#2399: the summary numbers stay as they were.
+        """ruling#2399: the summary numbers stay as they were.
 
         A row settled after the statement draws an unpriced day past it.  Read
         on the last DRAWN day, the standing gap would be ``None`` there and the
@@ -441,7 +441,7 @@ class TestTheDrawnDaysRunToTheBooksLastRecord:
             )
             _seed_import(
                 db, seed_user["account"], stated="500.00",
-                effective_on=second, evidence=_UNCORROBORATED,
+                effective_on=second,
                 lines=[(first, "-40.00"), (second, "-10.00")],
             )
             _settled(
@@ -469,7 +469,7 @@ class TestTheDrawnDaysRunToTheBooksLastRecord:
     def test_a_record_past_the_last_line_moves_NO_compared_day(
         self, app, seed_user, seed_periods, db,
     ):
-        """Ruling plan#2399, past two years: the window counts back from the bank's end.
+        """ruling#2399, past two years: the window counts back from the bank's end.
 
         The lines run 2024-01-10 to 2026-03-20, longer than the two-year
         bound, and a row settles 2026-04-19, after both.  The window starts

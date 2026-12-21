@@ -16,13 +16,13 @@ from app.models.mixins import (
 
 
 #: How many days a pay period may end before the payday payroll scheduled for
-#: it (``period_end_days_before_payday``, ruling plan#3096).  ZERO is a period
+#: it (``period_end_days_before_payday``, ruling#3096).  ZERO is a period
 #: that ends on its scheduled payday; below zero would be a period scheduled to
 #: be paid before it ends, which one gap cannot state for every paycheck (a
 #: month-anchored period paid on the 25th), so the job's form refuses a Period
 #: End after the payday its paycheck was scheduled for.  Not after the day it was PAID: a
 #: payday convention that pays early, by more days than the gap, pays before
-#: the period ends, and that stub is the job's to copy (task plan#3124).  A
+#: the period ends, and that stub is the job's to copy (task#3124).  A
 #: YEAR is the top: no payroll pays a period that ended over a year before,
 #: and the bound turns a mistyped year on a stub's date into a refusal rather
 #: than a stored fact.  ``ck_salary_profiles_period_end_days_range`` is built
@@ -184,7 +184,7 @@ class SalaryProfile(
     )
     # How many days each of this job's pay periods ends before the payday
     # payroll SCHEDULED for it, the grid day before any holiday moved it
-    # (plan#3048, ruling plan#3096).  The owner never types it: the form asks
+    # (step#3048, ruling#3096).  The owner never types it: the form asks
     # one stub's Pay Date and Period End and turns them into this through the
     # calendar's match of a paid day to its planned one
     # (``salary_pay_period.days_before_payday``).  Read by the one producer of
@@ -209,7 +209,7 @@ class SalaryProfile(
         backref=db.backref("salary_profiles", lazy="select"),
     )
     filing_status = db.relationship("FilingStatus", lazy="joined")
-    # By start date, then by id (task plan#3128): two raises of different
+    # By start date, then by id (task#3128): two raises of different
     # types may start on one day, and the order they load in is the order the
     # walk compounds them in and the banner names them in
     # (``salary_raises.applications_between`` keeps input order within a
@@ -233,7 +233,7 @@ class SalaryProfile(
     # The profile's payroll LINES -- every deduction, and from plan step
     # salary:R18-b every earning line too (ruling R-SAL38); which side a row
     # is on is its ``paycheck_line_kind_id``.  ``deductions`` until R18-a.
-    # By sort order, then by id (task plan#3148): no door sets a line's sort
+    # By sort order, then by id (task#3148): no door sets a line's sort
     # order, so every line holds 0 and the id, the order they were added in,
     # is what orders them.  By sort order alone, the salary page's lines
     # section, the pay stub form and its report listed them, and the

@@ -7,11 +7,11 @@ would: :func:`trust`, then :func:`move_trust_to` to date the trust where a
 test needs it.  :func:`is_trusted` reads a device's trust fresh from the
 database, as a later request would.  The Security page's tests, its trusted
 devices' tests and the owner's view of a companion's devices
-(ruling plan#3439) share these.
+(ruling#3439) share these.
 
 :func:`trust_browser` makes a test client one an account trusts, as that
 sign-in would leave it: the record and its cookie.  Every shared test sign-in
-starts from one (ruling plan#3621), so it types no code and leaves the test
+starts from one (ruling#3621), so it types no code and leaves the test
 every code of the account's thirty-second step.
 """
 

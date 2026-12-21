@@ -77,8 +77,8 @@ from app.services.transfer_service._side_days import PairDays
 from app.services.transfer_service._status import apply_status_to_all_three
 
 
-# ``_reject_unsettleable`` and ``leg_settle_amount`` stood here until ruling
-# **plan#1983**'s settle fold.  They were the transfer twins of
+# ``_reject_unsettleable`` and ``leg_settle_amount`` stood here until
+# **ruling#1983**'s settle fold.  They were the transfer twins of
 # ``transaction_service.reject_unsettleable`` and the settle composition
 # (``settle_amounts_by_key``, one-parent ``settle_amount`` then): the same
 # three rules -- refuse a deleted parent, honour a retained correction, else
@@ -133,8 +133,8 @@ def settle(
 
     1. **The figure, decided but not yet written.**  What settling the
        TRANSFER books (``transaction_service.settle_amounts_by_key``, the one
-       composition both settle verbs and every offer ask of a parent, ruling
-       **plan#1983**; the transfer a set of one, its from-side leg) is asked
+       composition both settle verbs and every offer ask of a parent,
+       **ruling#1983**; the transfer a set of one, its from-side leg) is asked
        ONCE, before anything moves -- after the status flip it would answer
        from the settled figure this act is about to write.  Inside it a
        RETAINED correction (the transfer's one settled figure, read off the
@@ -198,13 +198,13 @@ def settle(
 
     Mutates in place.  Does NOT flush or commit: ``update_transfer`` flushes
     and its caller commits, so a settle and an ordinary edit land through one
-    statement.  (That tail reconciled the posted ledger too, until plan task
-    plan#3075 deleted the reconcile.)
+    statement.  (That tail reconciled the posted ledger too, until
+    task#3075 deleted the reconcile.)
 
     Args:
         transfer: The transfer, at its pre-settle status.  The figure and
             the retained record are read off it, the parent both legs are
-            priced as (ruling **plan#1983**), so no leg is chosen to answer
+            priced as (**ruling#1983**), so no leg is chosen to answer
             for the pair.
         new_status_id: The settled status the transfer moves to, as the DOOR
             asked for it.  Verified by
@@ -247,8 +247,8 @@ def settle(
     # predicate, and by its fallback -- and each asking is a ``Transfer`` query
     # plus, for a derive-mode payment, a loan-basis resolve and an escrow load.
     basis = derived_amount_basis(transfer.user_id, transfer.scenario_id)
-    # Off the TRANSFER, the parent both legs are priced as (ruling
-    # plan#1983) -- never its side's record, never a twin row (plan step
+    # Off the TRANSFER, the parent both legs are priced as
+    # (ruling#1983) -- never its side's record, never a twin row (plan step
     # ``balance:X-bi-6-4d-2``): a twin's status is no longer kept, and a twin
     # left saying Paid under a reverted transfer would price at the sum of its
     # empty entries, ``$0.00``, and a ``$0.00`` settle takes the sides'
@@ -258,7 +258,7 @@ def settle(
     # the derivation inside it.  Asked of the transfer as a set of one, its
     # item (``transfer_legs.item_of``, the from-side leg the door values as
     # the transfer), since pricing one parent is private to the amount model
-    # (plan step plan#4093, ruling plan#4123); the door loads what the settle
+    # (step#4093, ruling#4123); the door loads what the settle
     # reads before it prices.
     item = item_of(transfer)
     booked = transaction_service.settle_amounts_by_key([item], basis)[
@@ -341,7 +341,7 @@ def record_leg_clearing(leg: TransferLeg, anchor_id: int) -> None:
     **R-BAL141**).  Until plan step ``balance:X-bi-6-4d-2`` it linked the
     side's twin row and that row's covering movement.  *leg* is passed as it
     is: a leg reads its record live off its transfer's list for the side
-    (ruling **plan#1984**), so the record the settle just wrote is what it
+    (**ruling#1984**), so the record the settle just wrote is what it
     reads, where this rebuilt the same leg from its transfer and side.
 
     Issues no flush and no commit -- the caller owns the session boundary.

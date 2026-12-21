@@ -70,7 +70,7 @@ _MOVEMENT_OBJECTS = (
     "ck_movement_after_books_open",
 )
 
-#: The loan-origination arm's own object names (plan task plan#3960).  Its
+#: The loan-origination arm's own object names (task#3960).  Its
 #: ``budget.loan_params`` trigger runs the openings dispatcher, which is no
 #: arm's, so that function is not here.
 _LOAN_ORIGINATION_OBJECTS = (
@@ -235,7 +235,7 @@ class TestAnArmSetInstallsExactlyItself:
             assert name in created, f"{name} missing from a full install"
 
     def test_without_the_loan_arm_the_books_day_reads_no_loan_terms(self):
-        """FIRING CONTROL for the BODY axis on the books day (plan#3960).
+        """FIRING CONTROL for the BODY axis on the books day (task#3960).
 
         Every revision before ``e5b2c8a41f73`` names its arms without
         :data:`LOAN_ORIGINATION_ARM`, so each must install the day its own

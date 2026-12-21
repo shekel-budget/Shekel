@@ -7,7 +7,7 @@ list, and for no other caller.
 
 ``NGINX`` is an address on ``TestConfig.FORWARDED_ALLOW_IPS``, production's
 bridge.  ``nginx_forwarded`` spells the header a proxy writes: nginx sends the
-client's address alone (``$remote_addr``, ruling plan#4213), and a proxy that
+client's address alone (``$remote_addr``, ruling#4213), and a proxy that
 appends (``$proxy_add_x_forwarded_for``) puts whatever arrived in front of it,
 which the app must still never believe.
 """
@@ -160,7 +160,7 @@ class TestWhoseHeaderIsBelieved:
         """Its address chosen, the header is gone, so no reader finds a second answer.
 
         Flask-Login reads the leftmost entry, here the forged one, for
-        itself (ruling plan#4213).
+        itself (ruling#4213).
         """
         seen = _environ_seen_by_the_app(
             {
@@ -271,7 +271,7 @@ class TestWhatALimitCountsASignedOutVisitorAs:
 class TestWhatALimitCountsASignedInPersonAs:
     """A signed-in request counts against its known browser's own budget, else its account's.
 
-    Wherever it arrives from (ruling plan#3108).  The browser's budget is its
+    Wherever it arrives from (ruling#3108).  The browser's budget is its
     record's, so only a cookie that names a live record of the signed-in
     user buys one.
     """

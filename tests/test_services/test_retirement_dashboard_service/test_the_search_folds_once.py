@@ -1,4 +1,4 @@
-"""The retire-later search folds each account once per lever set (task plan#4878).
+"""The retire-later search folds each account once per lever set (task#4878).
 
 The search pictures one plan at eight or more retirement dates.  Only the date
 differs between them, so every one of them is a sample of the same running

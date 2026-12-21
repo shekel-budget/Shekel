@@ -80,7 +80,7 @@ class TestApplyConflictDecisions:
             })
 
         return RecurrenceConflictKind(
-            # No amount rule rides on a kind since plan step plan#4093: the
+            # No amount rule rides on a kind since step#4093: the
             # chooser prices its rows as one set through the amount model.
             model=None, regenerate_fn=None,
             preview_fn=None, resolve_fn=fake_resolve, update_endpoint="x",

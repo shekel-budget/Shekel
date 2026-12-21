@@ -1,4 +1,4 @@
-"""The app image's entrypoints and the deploy (card plan#2166; rulings plan#3412, plan#3413).
+"""The app image's entrypoints and the deploy (card step#2166; ruling#3412, ruling#3413).
 
 ``entrypoint.sh`` is the web server's, ``scripts/owner_entrypoint.sh`` the migrate service's,
 ``scripts/deploy.sh`` that service's command, and ``scripts/_entrypoint_lib.sh`` what all three
@@ -383,7 +383,7 @@ class TestWebEntrypointSource:
 
     def test_loads_the_web_servers_secrets_and_no_other(self) -> None:
         """Exactly the web server's five, each from its own file: no superuser or owner
-        password among them (ruling plan#3412)."""
+        password among them (ruling#3412)."""
         assert _loaded(WEB_ENTRYPOINT) == _WEB_SECRETS
 
     def test_loader_invocations_precede_secret_key_validation(self) -> None:
@@ -436,7 +436,7 @@ class TestWebEntrypointSource:
         (``DATABASE_URL_APP``, the web login's URL, is a different name.)"""
         assert not re.search(rf"\b{name}\b", _text(WEB_ENTRYPOINT)), (
             f"entrypoint.sh names {name}: the web server holds no owner or superuser "
-            "credential (card plan#2166)"
+            "credential (card step#2166)"
         )
 
     @pytest.mark.parametrize("name", [
@@ -542,7 +542,7 @@ class TestWebEntrypointRun:
 
 
 class TestWebEntrypointRefusesADatabaseCredential:
-    """Compose files reach a host apart from the image, and those from before card plan#2166
+    """Compose files reach a host apart from the image, and those from before card step#2166
     hand the web container the superuser's password and run no deploy: started by them, or by
     an override that names one, the web server's entrypoint refuses, before it reads a secret
     or asks for the database."""
@@ -637,8 +637,8 @@ class TestOwnerEntrypointSource:
         "APP_ROLE_PASSWORD", "TOTP_ENCRYPTION_KEY", "VALKEY_PASSWORD", "shekel_user",
     ])
     def test_names_no_other_credential(self, name: str) -> None:
-        """No superuser password (it never leaves the database container, ruling plan#3412),
-        no web secret (ruling plan#3450) and no web login password."""
+        """No superuser password (it never leaves the database container, ruling#3412),
+        no web secret (ruling#3450) and no web login password."""
         assert not re.search(rf"\b{name}\b", _text(OWNER_ENTRYPOINT)), (
             f"scripts/owner_entrypoint.sh names {name}: the migrate service holds the "
             "owner's password and no other credential"
@@ -742,7 +742,7 @@ class TestDeployRun:
     def test_grants_the_web_login_its_privileges_in_one_transaction(
         self, image: _Image,
     ) -> None:
-        """psql runs the grants file as one transaction (ruling plan#3534): one that fails part
+        """psql runs the grants file as one transaction (ruling#3534): one that fails part
         way leaves the web login's privileges as they were, and an app serving beside the
         deploy never runs on part of them.  ``test_provision_roles.py`` runs the file so on a
         real cluster."""
@@ -817,7 +817,7 @@ class TestDeployRun:
 
 class TestRoleGrantsMakeNoLogin:
     """``scripts/init_db_role.sql`` grants; the logins and their passwords are made in the
-    database container alone (``deploy/postgres/provision_roles.sh``, ruling plan#3413)."""
+    database container alone (``deploy/postgres/provision_roles.sh``, ruling#3413)."""
 
     @pytest.mark.parametrize("pattern", [
         r"\bCREATE\s+ROLE\b", r"\bALTER\s+ROLE\b", r"\bPASSWORD\b", r"\\getenv",

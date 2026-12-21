@@ -129,7 +129,7 @@ class _WorkedOutWords:
 
     Attributes:
         source: The line the edit form shows in place of the Amount box,
-            naming what works the amount out (ruling plan#2694).
+            naming what works the amount out (ruling#2694).
         refusal: The flash for an edit that types an amount anyway.
     """
 
@@ -164,7 +164,7 @@ class EditFormAmount:
     """What a recurring definition's edit form shows for its amount.
 
     The ONE decision behind both edit forms' Amount row (plan step X-bp,
-    ruling plan#2694, fixing finding plan#2689): a definition that owns its
+    ruling#2694, fixing finding#2689): a definition that owns its
     price shows the Amount box, and one whose amount is worked out shows a
     line naming where it comes from, with no box.  The box was shown for
     both until then, prefilled for a worked-out one from its stored copy --
@@ -205,12 +205,12 @@ def edit_form_amount(
     on any other day, a box the owner leaves alone restates a price nobody
     stated.  It was read on the read pass's day (``BalanceContext.build``'s
     default, the process clock's ``date.today()``) from plan step X-bp's
-    task plan#2698 until plan#2732: where the process day ran ahead of the
+    task#2698 until task#2732: where the process day ran ahead of the
     owner's (CI at UTC+14, a process without the ``TZ`` pin), a price
     scheduled for the owner's tomorrow prefilled the box, and a plain
     rename restated it as of the owner's today, repricing today's rows.
     The worked-out line keeps the read pass, because its figure is the
-    Recurring page's (ruling plan#2693), priced by the same pass.
+    Recurring page's (ruling#2693), priced by the same pass.
 
     Args:
         template: The owner-checked transaction or transfer template.
@@ -232,7 +232,7 @@ def edit_form_amount(
             worked_out_by=None,
         )
     return EditFormAmount(
-        # A set of one: the form prices the definition it edits (plan#4236).
+        # A set of one: the form prices the definition it edits (task#4236).
         today=todays_price([template], ctx)[template].amount,
         worked_out_by=_WORKED_OUT_WORDS[type(template)].source,
     )

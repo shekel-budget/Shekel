@@ -174,7 +174,7 @@ class TestContractCharges:
         """A step to 12% on 03-01 reprices April onward, never March's own installment.
 
         March 1's installment covers February, so it bills the old rate
-        (ruling plan#4832; it took the 12% until then).
+        (ruling#4832; it took the 12% until then).
         """
         periods = [
             rate_period(_RATE, start_date=date(2026, 1, 1)),
@@ -333,7 +333,7 @@ class TestTheReplayOverTheContractsCalendar:
         Projected: April's overdue catch-up (pushed behind June) and July's
         installment, read June 1.  February through June are the facts'
         months, cleared by June's payment; the extra starts with July's bill,
-        the first not due yet (ruling plan#4952), so the catch-up is $500.00
+        the first not due yet (ruling#4952), so the catch-up is $500.00
         of principal with or without it and July carries exactly one $100.00
         helping.
         """
@@ -532,7 +532,7 @@ class TestInstallmentPaidBy:
 
 
 class TestInstallmentAfter:
-    """The first installment STRICTLY after a day: where the contract line starts (plan#3382).
+    """The first installment STRICTLY after a day: where the contract line starts (ruling#3382).
 
     The contract line hands it the date of the loan record's last event,
     a payment's own due date or an assertion's date, and starts the
@@ -604,7 +604,7 @@ def _no_record():
     """The record thunk for an installment before the term's last, which never reads it.
 
     ``_installment_cash`` loads a loan's record only to price the term's last
-    installment (ruling plan#3980), and every case in
+    installment (ruling#3980), and every case in
     :class:`TestAPaymentIsPricedOnItsInterval` prices one in 2026 of a
     360-month term; reaching this would mean an earlier installment read
     the record, so it refuses rather than answering.

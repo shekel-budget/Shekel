@@ -310,7 +310,7 @@ class TestRegistration:
 
         Registration writes no two-factor row at all, which makes it the
         commonest way an owner without two-factor reaches production
-        (plan#3452).  So this is the hold's no-row branch for an owner, where
+        (step#3452).  So this is the hold's no-row branch for an owner, where
         ``no_two_factor_client`` is an owner a reset left with a row that is
         off.  The password lands them on the dashboard, which the hold sends
         to setup; setup opens, and Settings sends them back to it.
@@ -356,7 +356,7 @@ class TestRegistration:
 
         Verifies complete data isolation: the new user's grid does not
         contain transactions from the seed user.  A new account meets
-        two-factor setup at its first sign-in (plan#3452), so the account is
+        two-factor setup at its first sign-in (step#3452), so the account is
         given two-factor first, as its setup would, and signs in through the
         shared sign-in.
         """

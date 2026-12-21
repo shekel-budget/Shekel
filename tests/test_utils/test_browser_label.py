@@ -1,4 +1,4 @@
-"""A browser's name, read from its User-Agent (plan#2173, ruling plan#2406).
+"""A browser's name, read from its User-Agent (step#2173, ruling#2406).
 
 Settings > Security names each trusted device by its browser.  Every case is
 a real header of its browser's current shape, and the ones that matter are

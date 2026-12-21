@@ -1,10 +1,10 @@
 """Each door loads the money carried into a row, to the end of its chain, before it prices.
 
-Plan step balance:X-ax, ruling plan#4052: the envelopes a carry-forward rolled
+Plan step balance:X-ax, ruling#4052: the envelopes a carry-forward rolled
 into a row (``Transaction.carried_from``) are an input of the row's amount, so
 they are a node of the amount model's declared graph
 (``cash_ledger._input_graph``) and each set door loads them as it loads the
-row's definition (rulings plan#4121, plan#4594).  Three things are particular to
+row's definition (ruling#4121, ruling#4594).  Three things are particular to
 this input, and each is a case here: the chain is followed through sources
 priced by different rules, a row can be an item of the set AND a source of
 another item, and a deleted source carries nothing so nothing of it is read.
@@ -272,7 +272,7 @@ class TestNothingIsLoadedThatNoPriceReads:
         """A target whose one source is deleted prices at `$100.00` with no statement.
 
         The source's `$100.00` budget left the plan with it, and so did its
-        link (plan task plan#3993): the target's loaded relation holds nothing
+        link (task#3993): the target's loaded relation holds nothing
         to read a purchase of.  Until that task a deleted source kept its link
         and each reader asked whether it still carried.
         """

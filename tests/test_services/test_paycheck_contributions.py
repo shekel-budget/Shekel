@@ -1,4 +1,4 @@
-"""What goes into an account per paycheck: "you $X / employer $Y" (task plan#4844).
+"""What goes into an account per paycheck: "you $X / employer $Y" (task#4844).
 
 :mod:`app.services.paycheck_contributions` and the balance seam's record of the
 current paycheck it reads (:func:`~app.services.balance_at
@@ -156,7 +156,7 @@ class TestWhatTheOwnerPutsIn:
 
 
 class TestTheAmountSetIsNotWhatThisPaycheckTook:
-    """Task plan#4916 (ruling plan#4915): the caps never reach the amount set."""
+    """task#4916 (ruling#4915): the caps never reach the amount set."""
 
     @pytest.mark.parametrize("capped_by", ["the account", "the deduction"])
     @pytest.mark.parametrize("as_of, this_paycheck", [
@@ -284,7 +284,7 @@ class TestWhatTheEmployerPutsIn:
         paycheck of 02-27 .. 03-12, so the employer matches nothing on it.  A
         $300.00 transfer filed under that paycheck is matched up to
         3,000.00 * 0.06 = 180.00, and 180.00 * 0.50 = 90.00.  It was sized on
-        the spread $138.46 until ruling plan#4915: $69.23, which no paycheck
+        the spread $138.46 until ruling#4915: $69.23, which no paycheck
         ever got.
         """
         account = _account(
@@ -367,7 +367,7 @@ class TestTheCurrentPaychecksRecord:
         Four paydays before this one took 4 * 300.00 = 1,200.00, so 200.00 is
         left for the fifth and it uses the year up.  A match of half of up to
         6% of 3,000.00 = 180.00 pays 90.00 on it.  The amount set is still
-        $300.00 (ruling plan#4915; the $200.00 was shown as both until then),
+        $300.00 (ruling#4915; the $200.00 was shown as both until then),
         and it starts again on the first payday of 2027: 2026-01-02 plus 26
         fourteen-day paychecks is 2027-01-01.
         """
@@ -404,9 +404,9 @@ class TestTheCurrentPaychecksRecord:
         in from checking this paycheck: 5 * 300.00 + 250.00 = 1,750.00.  Four
         of those paydays are on or before the balance entry, so the money is
         inside the $21,000.00 it states, and the year has still used it
-        (ruling plan#4868).  Counting from the entry would say 550.00, and
-        counting transfers alone, as the limit card did until plan task
-        plan#4846 (finding plan#4205), 250.00.
+        (ruling#4868).  Counting from the entry would say 550.00, and
+        counting transfers alone, as the limit card did until
+        task#4846 (finding#4205), 250.00.
         """
         account = _account(seed_user, seed_periods)
         _funded_by(seed_user, account, deduction="300.00")

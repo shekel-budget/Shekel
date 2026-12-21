@@ -1,6 +1,6 @@
 # Shekel Budget App -- the Dockerfile's uv, on the runner
 #
-# Where CI takes the uv it runs (task plan#2484): scripts/dockerfile_uv.sh,
+# Where CI takes the uv it runs (task#2484): scripts/dockerfile_uv.sh,
 # the one recipe, exports the Dockerfile's ``uv`` stage, the stage the image's
 # builder copies its uv from, so CI and the image's build run one uv binary,
 # as the local suite does by the same script.  No third-party action installs
@@ -23,7 +23,7 @@ runs:
   steps:
     # The script is the checkout's, as the Dockerfile it exports from is, and
     # it runs with the runner's Docker Engine and its own BuildKit: no job sets
-    # up a builder of its own (ruling plan#2742).
+    # up a builder of its own (ruling#2742).
     - name: Export the Dockerfile's uv stage
       id: export
       shell: bash

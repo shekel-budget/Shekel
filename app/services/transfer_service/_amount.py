@@ -106,8 +106,8 @@ def grade_amount_ownership(updates: "dict[str, object]") -> None:
 
     **READ rather than POPPED, and a first revision of this step popped it.**
     The audit's ``fields_changed`` reads ``updates.keys()`` downstream, and so
-    did the posting reconcile's ``_POSTING_RELEVANT_FIELDS`` test until plan
-    task plan#3075 deleted it.  Popping took the amount out of both, so a
+    did the posting reconcile's ``_POSTING_RELEVANT_FIELDS`` test until
+    task#3075 deleted it.  Popping took the amount out of both, so a
     settled transfer's re-price stopped reconciling its ledger and vanished
     from the audit trail. Nothing here applies fields by name, so the key
     rides harmlessly.

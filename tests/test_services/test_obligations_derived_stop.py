@@ -26,7 +26,7 @@ commits the contract's level payment a month while it commits anything:
 :data:`_CONTRACT`.  **It read ``$200.00`` until plan step X-bp**, the fixture's
 stored snapshot, because the aggregator read the template's
 ``default_amount``; it prices a definition by the rule that prices its rows
-now (ruling plan#2693: "a tracking payment's figure follows the loan"), and
+now (ruling#2693: "a tracking payment's figure follows the loan"), and
 the money each case is about -- whether the payment is IN the total at all --
 is unchanged.  Today is frozen mid-2026 so the loan fixtures do not drift with
 the calendar, and every pass is pinned to a day the case names.

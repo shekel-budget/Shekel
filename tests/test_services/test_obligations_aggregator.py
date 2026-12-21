@@ -144,7 +144,7 @@ def _fake_template(
     The stand-in this module's conversion cases build in place of a stored
     row: a real :class:`~app.models.transfer_template.TransferTemplate`,
     never added to a session, carrying a real rule and a real price series.
-    **It was a ``types.SimpleNamespace`` until plan#4093** (ruling plan#4162),
+    **It was a ``types.SimpleNamespace`` until step#4093** (ruling#4162),
     when the aggregator began pricing a definition through the amount
     model's set doors, which load what they price by reading SQLAlchemy's
     own state off the object -- a state a namespace does not have.  An
@@ -301,11 +301,11 @@ class TestObligationsAggregator:
     ):
         """A total sums what it is handed, a repeat included, in both forms.
 
-        Task plan#4592.  The set is priced once and keyed by the definition,
+        task#4592.  The set is priced once and keyed by the definition,
         so the priced map holds ONE entry for a definition handed twice;
-        ``committed_monthly`` summed that map's values from task plan#4236,
+        ``committed_monthly`` summed that map's values from task#4236,
         so a repeat counted once there while ``committed_monthly_by_key``
-        summed each group as handed and counted it twice.  Before plan#4236
+        summed each group as handed and counted it twice.  Before task#4236
         it summed every occurrence.  No caller repeats a definition today;
         the two forms must still give one answer for one input.
 
@@ -468,7 +468,7 @@ class TestObligationsAggregator:
             # Nothing but the missing rule: a definition that does not repeat
             # is skipped before it is priced, so it needs no price to skip.
             # An unsaved definition with no rule and no price series, where
-            # it was a ``types.SimpleNamespace`` until plan#4236: the
+            # it was a ``types.SimpleNamespace`` until task#4236: the
             # aggregator keys its answers by the template since then, and a
             # namespace is not hashable.
             no_rule = TransferTemplate(

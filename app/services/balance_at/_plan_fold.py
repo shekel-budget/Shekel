@@ -147,8 +147,8 @@ def required_extra(
     printed (``loan/_payoff_results.html`` renders it ``/mo``) and what a
     fortnightly payer was never given: added per RECORD it was 26 helpings of
     "a month".  It starts with the next bill not due yet, never joining an
-    overdue one (:func:`~app.services.loan_ledger.monthly_money`, ruling
-    **plan#4952**).
+    overdue one (:func:`~app.services.loan_ledger.monthly_money`,
+    **ruling#4952**).
     Where "done" is the date the BALANCE reaches zero -- so the figure and the
     payoff chip beside it rest on one forward model.
 

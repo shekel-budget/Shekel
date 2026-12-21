@@ -14,12 +14,12 @@ NO ACTION and a transfer still holding a record refuses its own delete; and a
 soft delete that took a settled transfer's payments off returns it to a plan
 only once it is hidden (ruling **R-BAL246**, through
 ``_status.return_to_plan``), because the books' revert refusal does not reach
-a hidden row (ruling **R-BAL248**).  Until plan task plan#3097 that act also
+a hidden row (ruling **R-BAL248**).  Until task#3097 that act also
 reversed the pair's stored postings while the rows still existed to link
 against and re-checked the anchor corrections once the records were gone
-(ruling **plan#2564**); the loan-payment split links no row (ruling
-**R-BAL102**) and was re-derived after the payment was gone until plan task
-plan#3075 deleted that re-sync (the loan's walk reads its remaining payments
+(**ruling#2564**); the loan-payment split links no row (ruling
+**R-BAL102**) and was re-derived after the payment was gone until
+task#3075 deleted that re-sync (the loan's walk reads its remaining payments
 as they stand).
 
 Flask-isolated like the rest of the package: plain data in, ORM rows out, no
@@ -89,8 +89,8 @@ def delete_transfer(transfer_id, user_id, soft=False, *, press=None):
     # the books (plan step ``credit_card:CC-5-4a-3``, ruling **R-CC54**): both
     # sides' records out of their matches and deleted (the act also reversed
     # the pair's stored postings and re-checked the anchor corrections after,
-    # from plan task plan#2557, ruling **plan#2564**, until plan task
-    # plan#3097) -- and FLUSHED before the
+    # from task#2557, **ruling#2564**, until
+    # task#3097) -- and FLUSHED before the
     # transfer goes.  Since plan step ``balance:X-bi-6-4d-2`` the records hang
     # off the TRANSFER by side keys that are NO ACTION (ruling **R-CC64**), so
     # a transfer still holding one REFUSES its own delete, and an order that
@@ -176,5 +176,5 @@ def delete_transfer(transfer_id, user_id, soft=False, *, press=None):
     # its payment set as the transfers INTO it, as they stand, so the later
     # payments' splits and any true-up it moved are worked out again on the
     # next read.  The stored ledger's re-sync of that loan stood here until
-    # plan task plan#3075.
+    # task#3075.
     return result

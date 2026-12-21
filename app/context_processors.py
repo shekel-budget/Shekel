@@ -5,7 +5,7 @@ The four processors Flask runs for each template the application renders, each
 adding its values to what the route passed: the welcome checklist, the
 companion role's id, the security-event banner and the tax-law notice.  The
 last reads the owner gate, :func:`_current_user_is_owner`.  The owner's
-two-factor enrolment banner was a fifth until plan#3452: every account must
+two-factor enrolment banner was a fifth until step#3452: every account must
 have two-factor, and the login gate holds one without it at setup, so no page
 it could show on is reached.  ``create_app`` calls
 :func:`register_context_processors` and owns nothing about what any of them
@@ -14,7 +14,7 @@ computes.
 **Its own module because the factory has a line ceiling and this is a concern,
 not plumbing**, the reason ``app/__init__.py`` already gave its Jinja filters
 (:mod:`app.jinja_filters`) and its error handlers (:mod:`app.error_handlers`)
-theirs.  Merging ``dev`` into plan#1183's branch on 2026-11-02 took the
+theirs.  Merging ``dev`` into step#1183's branch on 2026-11-02 took the
 factory to 1,001 lines against pylint's 1,000, and these processors were its
 largest single concern.
 

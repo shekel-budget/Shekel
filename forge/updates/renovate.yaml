@@ -1,0 +1,138 @@
+# What Renovate watches, and how it proposes an update (step#4379; ruling#4995, ruling#4998,
+# ruling#4999).  README.md says how it runs.
+#
+# Renovate finds each new version of an image, a CI action or a downloaded tool and opens a pull
+# request.  It merges nothing: our own daily judge (tools/update/) does, and only what moves pinned
+# versions alone.  Python's packages are the Monday refresh's, so no manager here reads uv.lock.
+#
+# It holds no GitHub account.  What GitHub publishes is read as git tags: Renovate asks GitHub's API
+# for them first, is refused for want of a token, says so in its log, and reads them by plain git.
+# Its own reader of workflows has no such second way, and skips every action (measured 2026-12-20).
+#
+# test_renovate.py holds the rules below to every pin in the repository.
+
+# These settings are the only ones: a file of settings in the repository is not read, so no pull
+# request can change what Renovate does.
+onboarding: false
+requireConfig: ignored
+enabledManagers: [dockerfile, docker-compose, custom.regex]
+# Renovate's own list leaves out folders such as tests/, where a pin would go unwatched.
+ignorePaths: []
+baseBranchPatterns: [dev]
+branchPrefix: renovate/
+gitAuthor: Shekel Renovate <shekel-renovate@forge.invalid>
+
+# It opens, and never merges.
+automerge: false
+platformAutomerge: false
+dependencyDashboard:
+  enabled: false
+# Read from GitHub's API, which refuses them without a token (measured 2026-12-20).
+fetchChangeLogs: "off"
+# No update waits because others are open.
+prHourlyLimit: 0
+prConcurrentLimit: 0
+branchConcurrentLimit: 0
+# Each run makes an open pull request again on dev as it is then, so one that Gitea removed from the
+# merge queue, which the judge leaves until it has a new commit (ruling#2468), gets one. One
+# whose branch holds another's commit is left as it is (both measured 2026-12-20).
+rebaseWhen: behind-base-branch
+
+# Renovate opens no second pull request with the title of one that was closed, so closing one skips
+# the release its title names (the first of packageRules).
+recreateWhen: never
+semanticCommits: disabled
+commitMessagePrefix: "chore(deps):"
+
+customDatasources:
+  kernel:
+    defaultRegistryUrlTemplate: https://www.kernel.org/releases.json
+    transformTemplates:
+      - '{"releases": releases.{"version": version, "releaseTimestamp": released.isodate}}'
+
+customManagers:
+  - description: CI's actions
+    customType: regex
+    managerFilePatterns: ['/^\.github/(workflows/[^/]+|actions/[^/]+/action)\.ya?ml$/']
+    matchStrings:
+      - 'uses: (?<depName>[\w.-]+/[\w.-]+)@(?<currentDigest>[0-9a-f]{40}) # (?<currentValue>v[0-9.]+)'
+    packageNameTemplate: https://github.com/{{{depName}}}
+    datasourceTemplate: git-tags
+
+  # The rest are downloads pinned by address and sha256.  Renovate finds the new version and
+  # rewrites the address; the sha256 is a session's, checked against the publisher's signature.
+  - description: The tools CI runs, and Firecracker, from GitHub's releases
+    customType: regex
+    managerFilePatterns: ['/^forge/ci-inputs/tools\.txt$/', '/^forge/ci-runner/Dockerfile$/']
+    matchStrings:
+      - 'https://github\.com/(?<depName>[\w.-]+/[\w.-]+)/releases/download/(?<currentValue>v[0-9.]+)/'
+    packageNameTemplate: https://github.com/{{{depName}}}
+    datasourceTemplate: git-tags
+  # Its tags name the package they release.
+  - description: Biome
+    customType: regex
+    managerFilePatterns: ['/^forge/ci-inputs/tools\.txt$/']
+    matchStrings:
+      - 'https://github\.com/(?<depName>biomejs/biome)/releases/download/@biomejs/biome@(?<currentValue>[0-9.]+)/'
+    packageNameTemplate: https://github.com/{{{depName}}}
+    datasourceTemplate: git-tags
+    extractVersionTemplate: '^@biomejs/biome@(?<version>.+)$'
+  - description: The CI machines' kernel
+    customType: regex
+    managerFilePatterns: ['/^forge/ci-runner/Dockerfile$/']
+    matchStrings: ['https://cdn\.kernel\.org/pub/linux/kernel/v\d+\.x/linux-(?<currentValue>[0-9.]+)\.tar\.xz']
+    depNameTemplate: linux
+    datasourceTemplate: custom.kernel
+  - description: Gitea's runner
+    customType: regex
+    managerFilePatterns: ['/^forge/ci-runner/Dockerfile$/']
+    matchStrings: ['https://dl\.gitea\.com/gitea-runner/(?<currentValue>[0-9.]+)/']
+    depNameTemplate: gitea-runner
+    packageNameTemplate: gitea/runner
+    registryUrlTemplate: https://gitea.com
+    datasourceTemplate: gitea-releases
+    extractVersionTemplate: '^v(?<version>.+)$'
+  # Docker's index gives some versions an epoch, 5:29.10.2, which the file's name leaves out.
+  - description: Docker's packages
+    customType: regex
+    managerFilePatterns: ['/^forge/ci-runner/Dockerfile$/']
+    matchStrings:
+      - 'https://download\.docker\.com/linux/ubuntu/dists/resolute/pool/stable/amd64/(?<depName>[a-z.-]+)_(?<currentValue>[^_]+)_amd64\.deb'
+    registryUrlTemplate: https://download.docker.com/linux/ubuntu?suite=resolute&components=stable&binaryArch=amd64
+    datasourceTemplate: deb
+    versioningTemplate: deb
+    extractVersionTemplate: '^(?:\d+:)?(?<version>.+)$'
+  - description: Node
+    customType: regex
+    managerFilePatterns: ['/^forge/ci-runner/Dockerfile$/']
+    matchStrings: ['https://nodejs\.org/dist/v(?<currentValue>[0-9.]+)/']
+    depNameTemplate: node
+    datasourceTemplate: node-version
+    versioningTemplate: node
+
+packageRules:
+  # Set here and not above: Renovate's own title for an image, which a setting above does not
+  # replace, names no digest, and of a major its number alone (measured 2026-12-20).
+  - description: A title names the one release it moves to, digest and all, a major's too (ruling#2774)
+    matchPackageNames: ['*']
+    commitMessageExtra: "to {{{newValue}}}{{#if newDigestShort}} ({{{newDigestShort}}}){{/if}}"
+  - description: Python's version moves by a change of its own, with .python-version (rulings R-BAL292, R-BAL297)
+    matchPackageNames: [python]
+    matchUpdateTypes: [minor, major]
+    enabled: false
+  - description: A new kernel series takes Firecracker's support and its config for that series (forge/ci-runner/README.md)
+    matchPackageNames: [linux]
+    matchUpdateTypes: [minor, major]
+    enabled: false
+  - description: Node is the major CI's actions declare
+    matchPackageNames: [node]
+    matchUpdateTypes: [major]
+    enabled: false
+  - description: CI's own configuration
+    matchFileNames: ['.github/**']
+    commitMessagePrefix: "ci(deps):"
+  # What forge/ pins is installed by hand, so it never rides with an update that lands by itself.
+  - description: The forge's own, apart from the app's
+    matchFileNames: ['forge/**']
+    additionalBranchPrefix: forge-
+    commitMessagePrefix: "chore(forge):"

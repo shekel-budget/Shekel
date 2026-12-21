@@ -18,7 +18,7 @@ from tests._test_helpers import (
 )
 from tests.test_services.test_statement_import._placement_builder import _seed_import
 
-from ._helpers import _FILE_CHAIN, _settled, _agreement, _day
+from ._helpers import _settled, _agreement, _day
 
 
 class TestTheDrillDownNamesWhatMakesUpADay:
@@ -36,7 +36,7 @@ class TestTheDrillDownNamesWhatMakesUpADay:
         with app.app_context():
             _seed_import(
                 db, seed_user["account"], stated="1000.00",
-                effective_on=date(2026, 3, 3), evidence=_FILE_CHAIN,
+                effective_on=date(2026, 3, 3), proved=True,
                 lines=[(date(2026, 3, 3), "-40.00")],
             )
             _settled(
@@ -65,7 +65,7 @@ class TestTheDrillDownNamesWhatMakesUpADay:
     ):
         """A line carries its statement line's id and a row its movement's.
 
-        Plan step ``balance:X-bk-2`` (plan#1192): the reconcile's act sheet
+        Plan step ``balance:X-bk-2`` (step#1192): the reconcile's act sheet
         cancels or matches exactly the movement and the line this lists, so
         each item names its own record -- two lines of one day and figure, or
         two rows of one name, could not otherwise be told apart.  The second
@@ -75,7 +75,7 @@ class TestTheDrillDownNamesWhatMakesUpADay:
         with app.app_context():
             _seed_import(
                 db, seed_user["account"], stated="1000.00",
-                effective_on=date(2026, 3, 3), evidence=_FILE_CHAIN,
+                effective_on=date(2026, 3, 3), proved=True,
                 lines=[(date(2026, 3, 3), "-40.00"),
                        (date(2026, 3, 3), "-40.00")],
             )
@@ -130,7 +130,7 @@ class TestTheDrillDownNamesWhatMakesUpADay:
         with app.app_context():
             _seed_import(
                 db, seed_user["account"], stated="1000.00",
-                effective_on=date(2026, 3, 3), evidence=_FILE_CHAIN,
+                effective_on=date(2026, 3, 3), proved=True,
                 lines=[(date(2026, 3, 3), "-40.00")],
             )
             for name, amount in (("A", "10.00"), ("B", "25.50"),
@@ -174,7 +174,7 @@ class TestTheDrillDownNamesWhatMakesUpADay:
         with app.app_context():
             _seed_import(
                 db, seed_user["account"], stated="1000.00",
-                effective_on=date(2026, 3, 3), evidence=_FILE_CHAIN,
+                effective_on=date(2026, 3, 3), proved=True,
                 lines=[(date(2026, 3, 3), "-40.00")],
             )
             db.session.commit()
@@ -212,7 +212,7 @@ class TestTheDrillDownSaysWhatIsALREADYEXPLAINED:
         with app.app_context():
             _seed_import(
                 db, seed_user["account"], stated="1000.00",
-                effective_on=date(2026, 3, 3), evidence=_FILE_CHAIN,
+                effective_on=date(2026, 3, 3), proved=True,
                 lines=[(date(2026, 3, 3), "-40.00")],
             )
             txn = _settled(
@@ -275,7 +275,7 @@ class TestTheDrillDownSaysWhatIsALREADYEXPLAINED:
         with app.app_context():
             _seed_import(
                 db, seed_user["account"], stated="1000.00",
-                effective_on=date(2026, 3, 3), evidence=_FILE_CHAIN,
+                effective_on=date(2026, 3, 3), proved=True,
                 lines=[(date(2026, 3, 3), line_amount)],
             )
             make = make_income_template if is_income else make_expense_template
@@ -332,7 +332,7 @@ class TestTheDrillDownSaysWhatIsALREADYEXPLAINED:
         with app.app_context():
             _seed_import(
                 db, seed_user["account"], stated="1000.00",
-                effective_on=date(2026, 3, 3), evidence=_FILE_CHAIN,
+                effective_on=date(2026, 3, 3), proved=True,
                 lines=[(date(2026, 3, 3), "-40.00")],
             )
             envelope = _settled(
@@ -368,7 +368,7 @@ class TestTheDrillDownSaysWhatIsALREADYEXPLAINED:
         with app.app_context():
             _seed_import(
                 db, seed_user["account"], stated="1000.00",
-                effective_on=date(2026, 3, 3), evidence=_FILE_CHAIN,
+                effective_on=date(2026, 3, 3), proved=True,
                 lines=[(date(2026, 3, 3), "-40.00")],
             )
             for name, amount in (("Small", "5.00"), ("Biggest", "900.00"),

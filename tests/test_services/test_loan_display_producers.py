@@ -189,7 +189,7 @@ class TestConfirmedLoanPaymentHistory:
     ):
         """The table's split equals the schedule's confirmed rows (same payments).
 
-        Both read a read pass's walk since plan task plan#3081 -- the table
+        Both read a read pass's walk since task#3081 -- the table
         read the ledger's walk until then -- and the schedule rows fold it
         (plan step E1d-b).  A payment's (principal, interest) must be identical
         between them, and this is where they are compared, each on a pass of
@@ -269,7 +269,7 @@ class TestConfirmedLoanPaymentHistory:
         """A loan account with no terms reads ``[]``, and so does its scorecard.
 
         It walks to nothing, so both surfaces read the empty list the page
-        hides (ruling plan#2917, which changed this test's answer from
+        hides (ruling#2917, which changed this test's answer from
         ``None`` and named it ``test_unconfigured_loan_returns_none``).  The
         page never asks: it sends a loan with no terms to its setup page.
         """
@@ -345,13 +345,13 @@ class TestConfirmedLoanPaymentHistory:
     ):
         """The table lists the walk's payment, read off the loan's terms.
 
-        Plan task plan#2779: whether the table shows is the walk's answer.  The
+        task#2779: whether the table shows is the walk's answer.  The
         statements are captured, and a load FROM the terms' table is what says
         the surface read the walk, which reads the terms by the loan's id: merely
         naming that table says nothing, since ``Account.loan_params`` joins it
         into any load of the account.  Each surface is asked on a pass of its
-        own, because a surface reads its pass's memoized walk (plan task
-        plan#3081): on one pass the second capture would hold no load at all.
+        own, because a surface reads its pass's memoized walk
+        (task#3081): on one pass the second capture would hold no load at all.
         """
         with app.app_context():
             scenario = seed_user["scenario"]
@@ -637,7 +637,7 @@ class TestLoanBalanceAnchorHistory:
     def test_unconfigured_loan_reads_an_empty_list(self, app, seed_user):
         """A non-loan account is not a configured loan, so the card reads ``[]``.
 
-        Ruling plan#2917 changed this test's answer from ``None`` and named it
+        ruling#2917 changed this test's answer from ``None`` and named it
         ``test_unconfigured_loan_returns_none``: the account walks to nothing.
         """
         with app.app_context():

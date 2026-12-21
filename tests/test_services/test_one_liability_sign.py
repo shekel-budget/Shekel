@@ -91,8 +91,8 @@ class TestAConfiguredLoanReportsTheHeldSign:
         Handed the loan's HELD balance as its today figure (what the hero
         sums), it answers what the loan holds at today and at a forward date --
         minus the owed figures ``positions`` states.  It answered the owed
-        figures themselves as ``liability_owed_at_dates`` until plan task
-        plan#4146 (ruling plan#4141).
+        figures themselves as ``liability_owed_at_dates`` until
+        task#4146 (ruling#4141).
         """
         with app.app_context():
             loan = _car_loan(seed_user, db.session)
@@ -153,7 +153,7 @@ class TestACardHoldingACreditIsACreditOnEveryNetWorthSurface:
             # projected to owe minus fifty -- the splice's projected half,
             # which read the credit as fifty owed under ``abs``.  Each sample
             # is valued at the end of the pay period holding its year end
-            # (ruling plan#4139, the developer's rule-5 confirmation for
+            # (ruling#4139, the developer's rule-5 confirmation for
             # moving this oracle off the year end), so the loan is read there.
             valued_on = [
                 ctx.calendar().span_containing(label).end_date

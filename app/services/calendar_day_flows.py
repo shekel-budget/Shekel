@@ -89,7 +89,7 @@ class DayEntry:  # pylint: disable=too-many-instance-attributes
             calendar draws a transfer as a leg of its parent rather than as
             the shadow row whose id this carried (as ``transaction_id``).
             An estimated occurrence past the last saved paycheck has no row,
-            and is an :class:`EstimateKey` (task plan#3945).
+            and is an :class:`EstimateKey` (task#3945).
         amount: What the item is WORTH, SIGNED.  **It can be negative for an
             expense** since ruling **bank_import:R-II**: a settled envelope is
             worth the sum of its entries, and a merchant refund is a negative
@@ -142,7 +142,7 @@ def build_day_entry(
         txn: The row or leg to convert.
         amount: What the item is WORTH, from the build's one
             :func:`~app.services.cash_ledger.contributions_by_key` call,
-            a leg valued by its parent transfer (ruling **plan#1983**).
+            a leg valued by its parent transfer (**ruling#1983**).
             It replaced ``txn.effective_amount`` at plan step X-au-c2: that
             model property could not answer for a row whose amount is DERIVED,
             because such a row stores no figure and resolving one needs a
@@ -177,7 +177,7 @@ def build_estimated_day_entry(
     """Create a DayEntry from an estimated occurrence past the last saved paycheck.
 
     The entry the row the occurrence would become would make (plan step
-    ``pay_calendar:C9``, task plan#3945; ruling plan#3930: priced as its row
+    ``pay_calendar:C9``, task#3945; ruling#3930: priced as its row
     would be).  A generated row takes its definition's name and category
     (``recurrence_engine._amounts``, ``transfer_recurrence``), and a
     transfer's is drawn as a leg named from its endpoints

@@ -103,7 +103,7 @@ def projection(profile_id):
 
     # Pair periods with breakdowns.  The ledger badges and tints each row
     # whose paycheck carries a banner: the engine badges a raise on the one
-    # paycheck it first reaches (ruling plan#3092), so the row is the step.
+    # paycheck it first reaches (ruling#3092), so the row is the step.
     projection_data = list(zip(periods, breakdowns))
 
     # Summary framing above the ledger (restyled in P3): the next raise,

@@ -19,6 +19,7 @@ from app.services.statement_match import RuleSubmission
 def an_import(
     seed_user, account=None, *, created_at=None,
     declared=(date(2026, 1, 1), date(2026, 12, 31)),
+    source=StatementSourceEnum.SECU_CHECKING_CSV,
 ):
     """Stage and return one statement import for an account.
 
@@ -34,6 +35,9 @@ def an_import(
         declared: The window the import DECLARES it answers for, as
             ``(first, last)`` (ruling **R-BAL71**).  Wide by default so a
             line staged on any seeded day falls inside it.
+        source: Which adapter read the file, whose own words are what its
+            lines' names and categories are read as
+            (:data:`~app.services.statement_match._vocabulary.SOURCE_WORDS`).
 
     **It states no count** since plan step ``bank_import:X-f6b-1``: what a
     file held and what it added are derived from the sightings its lines
@@ -46,9 +50,7 @@ def an_import(
     statement = StatementImport(
         account_id=(account or seed_user["account"]).id,
         user_id=seed_user["user"].id,
-        source_id=ref_cache.statement_source_id(
-            StatementSourceEnum.SECU_CHECKING_CSV
-        ),
+        source_id=ref_cache.statement_source_id(source),
         file_name="statement.csv",
         file_digest="c" * 64,
         declared_start=declared[0],

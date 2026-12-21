@@ -1,8 +1,8 @@
 """Unit tests for the card statement's pure derivations.
 
 Pure-function tests (no database) for :mod:`app.services.card_statement`
-(plan step **credit_card:CC-3**; since plan#2331, developer ruling
-**plan#2333**, every function takes the card's dated terms SERIES).  Every
+(plan step **credit_card:CC-3**; since step#2331, developer
+**ruling#2333**, every function takes the card's dated terms SERIES).  Every
 monetary expectation is hand-computed with the arithmetic shown in a comment.
 What is pinned:
 
@@ -28,7 +28,7 @@ What is pinned:
 * with one version every figure is the one close day's, due day's and
   minimum rule's (the cases above, each on a one-version series); with two or
   more, a day is a close when it is the clamped close day of the version in
-  force on it: plan#2333's changeover cycle, a changeover month holding two
+  force on it: ruling#2333's changeover cycle, a changeover month holding two
   closes, a change taking effect ON an old close date, a long transitional
   cycle, a version whose days hold no close at all, the earliest version's
   close day governing before its date, and a scan of every day against the
@@ -38,7 +38,7 @@ What is pinned:
   entered as its first close closes then: the issuer's convention); and an
   empty series is refused in words.
 
-The done-when of plan#2331 -- changing a card's terms leaves every statement
+The done-when of step#2331 -- changing a card's terms leaves every statement
 and reward before the change as it was, read as every statement closing before
 the change's date and every reward on a day before it -- is graded on saved
 versions in ``tests/test_services/test_card_terms.py``.
@@ -440,7 +440,7 @@ class TestGraceKept:
         assert grace_kept(Decimal("-50.00"), Decimal("0.00")) is True
 
 
-#: plan#2333's example: close 20, due 15, 2% with a $25.00 floor through
+#: ruling#2333's example: close 20, due 15, 2% with a $25.00 floor through
 #: February; from Mar 1 the close moves to the 5th, the due day to the 30th,
 #: and the minimum to 3% with a $35.00 floor (the floor and percent changed
 #: here so the minimum's version can be told apart).
@@ -536,7 +536,7 @@ class TestTheCloseFollowsTheVersionInForce:
               date(2026, 2, 20)]
 
     def test_the_input_order_does_not_matter(self):
-        """plan#2333's series newest first cuts the same cycles."""
+        """ruling#2333's series newest first cuts the same cycles."""
         reversed_series = PLAN_2333[::-1]
         assert cycle_containing(reversed_series, date(2026, 2, 25)) == _window((2, 20), (3, 5))
         assert statement_sequence(

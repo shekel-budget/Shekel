@@ -22,7 +22,7 @@ Flask-Login derives the per-request identifier from
 prefers the LEFTMOST ``X-Forwarded-For`` entry over
 ``request.remote_addr`` (see ``flask_login/utils.py:_get_remote_addr``).
 The app removes that header once it has chosen the client's address
-(``app/utils/client_address.py``, ruling plan#4213), so the address the
+(``app/utils/client_address.py``, ruling#4213), so the address the
 session check hashes is ``request.remote_addr``: the client nginx
 forwarded, for a request from nginx, and the socket's peer for any
 other caller.  Each drift test changes one input and verifies the
@@ -212,7 +212,7 @@ class TestStrongSessionProtection:
         with the owner's address forged leftmost in
         ``X-Forwarded-For``, must be treated as anonymous.
 
-        The attack ruling plan#4213 closes.  A proxy that appends
+        The attack ruling#4213 closes.  A proxy that appends
         (``$proxy_add_x_forwarded_for``) leaves the client's own claim
         leftmost, and Flask-Login reads the leftmost entry for itself,
         so a thief who knew the owner's address and browser passed the

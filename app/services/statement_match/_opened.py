@@ -319,6 +319,9 @@ class OpenedAsk:
             ``None``**: a body whose every box for this card is unticked
             submits no ``rows-<line>`` field, and that is the owner's answer
             -- nothing ticked -- rather than an absence to fall back from.
+            The page reads its rows and its consent, and prices them against
+            the line as its own header prints it, never as the form states it
+            (:func:`~._reconcile._opened_pane`, task#5106).
             **The route decides which it is, because only the route knows
             what its form carries**; a reader inferring "no form" from the
             absence of a field would read an owner who unticked everything as

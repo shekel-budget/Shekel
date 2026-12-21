@@ -1,7 +1,7 @@
 """
 Shekel Budget App -- Sign-in Service
 
-One finished sign-in, one record (ruling plan#3925).  The session cookie is
+One finished sign-in, one record (ruling#3925).  The session cookie is
 signed but the server used to keep nothing of it, so signing out could only
 edit the cookie the browser sent back.  Now each finished sign-in writes a row
 (:class:`~app.models.sign_in.SignIn`), the session carries the row's token,
@@ -12,14 +12,14 @@ This module owns the record's four acts: record a finished sign-in, answer
 whether a session's token names a live one, end one, and end every one of a
 user (:func:`sign_out_everywhere`).
 
-**A session is live exactly when its row is** (ruling plan#3927).  Signing out
+**A session is live exactly when its row is** (ruling#3927).  Signing out
 deletes one row; every act that signs a user out everywhere deletes all of
 theirs through :func:`sign_out_everywhere`, the one act, which also ends every
 trust of theirs.  So nothing in the cookie but the token decides whether a
 session is signed in, and nothing on the account does.
 
 **When a row is live is stated once**, in :func:`_live`: its sign-in is less
-than :data:`~app.utils.sign_in_lifetimes.KNOWN_LIFETIME` ago (ruling plan#3069), at
+than :data:`~app.utils.sign_in_lifetimes.KNOWN_LIFETIME` ago (ruling#3069), at
 the boundary the browser's record keeps
 (``app.services.known_device_service._known``), so a sign-in thirty days old to
 the second is dead.  The sign-in's instant is its caller's, handed to
@@ -79,7 +79,7 @@ def record_sign_in(user_id: int, old_token: str | None, *, now: datetime) -> str
         now: The sign-in's instant: the row's ``signed_in_at`` and the moment
             the purge is judged at.  Required, with no default reading the
             clock, because the browser's record is renewed from this same
-            instant (ruling plan#3069).
+            instant (ruling#3069).
 
     Returns:
         The new token, for the session.  This is the only place it exists:
@@ -143,7 +143,7 @@ def sign_out_everywhere(
 ) -> str | None:
     """End every sign-in of *user* and every trust of theirs, from *now*.
 
-    The ONE act of every sign-out-everywhere (ruling plan#3927), so none can
+    The ONE act of every sign-out-everywhere (ruling#3927), so none can
     end sessions without ending trusts, or the reverse: "Log out all other
     sessions" and Change password, which keep the browser that pressed them;
     a backup-code sign-in, which runs it before the sign-in it finishes; and,
@@ -152,16 +152,16 @@ def sign_out_everywhere(
 
     Every row of *user*'s sign-ins is deleted but the one *keeping* names, so
     each session whose token named one is refused at its next request.  The
-    kept sign-in goes on under a new token (ruling plan#4010): its row's hash
+    kept sign-in goes on under a new token (ruling#4010): its row's hash
     is replaced and its ``signed_in_at`` is not, so its thirty days run on
-    from its sign-in (ruling plan#3069), and every copy of the pressing
+    from its sign-in (ruling#3069), and every copy of the pressing
     browser's cookie, which still carries the old token, is refused with the
     rest.
 
     Every trust ends by the user's ``trusts_ended_at`` moving to *now*:
     a device is trusted only while it was trusted at or after it
     (``app.services.known_device_service._trusted``).  The browsers stay
-    known, which no act a person presses ends (ruling plan#2997).
+    known, which no act a person presses ends (ruling#2997).
 
     Args:
         user: The persistent user to sign out.

@@ -55,8 +55,8 @@ def _rewind(db_session):
 
     Plan step ``recurrence:R5-a`` dropped ``recurrence_rules.due_day_of_month``,
     which this revision's own SQL reads (``_DEDUCTION_RULES``, ``_unadorned``),
-    and plan step ``salary:R18-a``/``R18-b``'s rename rewind after it.  Plan step
-    plan#2302's NOT NULL flag goes first of all, being the newest: this revision's
+    and plan step ``salary:R18-a``/``R18-b``'s rename rewind after it.
+    step#2302's NOT NULL flag goes first of all, being the newest: this revision's
     INSERT states no such column.
 
     Args:

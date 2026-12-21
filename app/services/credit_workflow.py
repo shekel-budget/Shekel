@@ -168,7 +168,7 @@ def delete_payback_on_credit_revert(
         deleted_payback_id = payback.id
         # Its movements off the books through the ONE act (plan step
         # ``credit_card:CC-5-4a-3``, ruling **R-CC54**), which reversed their
-        # stored postings before it deleted them until plan task plan#3097.
+        # stored postings before it deleted them until task#3097.
         # A payback a bank line
         # was matched to stops existing here, so an act it was the last app row
         # of is withdrawn and that line is unexplained again (developer ruling
@@ -254,7 +254,7 @@ def delete_payback_on_source_delete(txn: Transaction, user_id: int) -> None:
     movement could not be deleted here at all -- the movement's key is NO
     ACTION (ruling **R-CC64**).  It called
     ``posting_service.reverse_postings_before_delete`` per level, a no-op
-    for a row holding nothing, until plan task plan#2557 deleted that door.
+    for a row holding nothing, until task#2557 deleted that door.
 
     Keyed on :func:`get_active_payback` rather than Credit status
     because entry-level credit sources carry a live payback while their
@@ -457,8 +457,8 @@ def mark_as_credit(transaction_id, user_id):
     # **N-243**): a payback is worth the credit entries it repays, and neither
     # of this line's two terms is that.
     #
-    # Asked of the amount model's set door with a set of one (plan step
-    # plan#4093, ruling plan#4123: pricing one row is private to the model),
+    # Asked of the amount model's set door with a set of one
+    # (step#4093, ruling#4123: pricing one row is private to the model),
     # which loads what pricing the row reads before it prices -- under the
     # session's autoflush, as the lazy loads it replaces were, so the status
     # flip above is flushed by the same statement that would have flushed it.

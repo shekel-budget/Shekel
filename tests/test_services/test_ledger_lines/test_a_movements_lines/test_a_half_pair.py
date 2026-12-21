@@ -1,8 +1,8 @@
 """A transfer holding one side's record reads that half into transit, and the band rule refuses it.
 
 The one case of the store writer's fail-loud tests that graded the read: the rest refused a
-missing chart row, a ``None`` scenario or an unbalanced entry, and went with the writer at plan
-step plan#2914.
+missing chart row, a ``None`` scenario or an unbalanced entry, and went with the writer at
+step#2914.
 """
 
 from __future__ import annotations

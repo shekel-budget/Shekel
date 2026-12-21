@@ -18,7 +18,7 @@ from ._helpers import _M_C43, _force_fk_to_legacy_state
 
 
 #: The tables two of C-43's ``REF_FK_SPECS`` are on, which plan step
-#: salary:X-at-2 dropped with their models (ruling plan#3235): no model is left
+#: salary:X-at-2 dropped with their models (ruling#3235): no model is left
 #: to declare those keys, so the model-contract check skips them by name.
 _TABLES_NO_MODEL_DECLARES = frozenset({
     ("salary", "state_tax_configs"),

@@ -94,7 +94,7 @@ ARM_WINDOW = 60
 # arrears bounded this (a loan with no recurring payment, never paid, dated a
 # payoff only while it cleared within ``_plan._PAYOFF_EXTENSION_MONTHS`` of
 # its contractual end, so between 2 and 8); that loan is planned as its
-# contract line now (ruling plan#3982).  The fixture reads the PROCESS clock
+# contract line now (ruling#3982).  The fixture reads the PROCESS clock
 # because ``BalanceContext.build`` defaults to ``date.today()``; if finding
 # N-138's fix moves that default to ``display_today()``, this fixture moves
 # with it in the same change, or it fails on month boundaries under CI's
@@ -134,7 +134,7 @@ def _create_arm_loan(seed_user, period, *, name="C17 ARM"):
     The shared factory carries no ARM knobs, so the ARM columns are set the way
     production's own ARM edit does (``loan.update_params``): assign the params,
     then commit.  (Both the door and this helper re-synced the stored ledger's
-    genesis postings before the commit until plan tasks plan#3076 and plan#3132.)
+    genesis postings before the commit until task#3076 and task#3132.)
 
     It originates :data:`ARM_STARTS_MONTHS_AGO` months before the first of TODAY's
     month, on the seam's own clock (``date.today()``, the default
@@ -377,7 +377,7 @@ def test_arm_payoff_date_consistent_across_surfaces(
     plus its arrears (ruling R-R71) at the next installment and cleared it
     LATER than 360 installments from there.  Such a loan is planned as its
     contract line now, a missed installment billed the day after the read
-    (rulings plan#3982, plan#3983), so its two answers are one; the chip
+    (ruling#3982, ruling#3983), so its two answers are one; the chip
     showing the fold's side of a real gap is the point of C8d.
     """
     with app.app_context():
@@ -598,7 +598,7 @@ def test_a_generated_rows_extra_is_paid_once_in_the_plan(
         ctx = BalanceContext.build(seed_user["user"].id, as_of=as_of)
         # Each generated row priced as the plan prices it: P&I + extra (rule 4),
         # the P&I the header's amortize(300000, 0.06, 360) (the deleted list's
-        # until plan task plan#3388).
+        # until task#3388).
         contractual_pi = Decimal("1798.65")
         generated = db.session.query(Transfer).filter(
             Transfer.transfer_template_id == template.id,

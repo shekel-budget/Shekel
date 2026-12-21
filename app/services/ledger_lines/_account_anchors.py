@@ -11,21 +11,21 @@ each correction books, keyed by chart key:
                           0
 
 ``ledger_before`` is the records' own running total just before the assertion
-(:func:`._account_walk.account_corrections`; the records' since plan task
-plan#2525).  The counter line is ruling **R-FO**'s dispatch over the account's
+(:func:`._account_walk.account_corrections`; the records' since
+task#2525).  The counter line is ruling **R-FO**'s dispatch over the account's
 projection kind (:func:`~._chart.anchor_correction_counter_kind`).  The one
 public answer is :func:`account_correction_lines`, which the worked-out read
 sums; it lived in the stored ledger's writer
-(``account_posting_service._anchors``) until plan task plan#2526 moved it
-here, and the writer reconciled to it until plan task plan#3133 deleted it.
+(``account_posting_service._anchors``) until task#2526 moved it
+here, and the writer reconciled to it until task#3133 deleted it.
 
 **WHEN is ONE fact, the assertion's day** (ruling R-DH: *"an assertion's
 period and the civil day it was true are two statements of one fact, and the
 moment they can be set independently they can disagree"*).  A correction's
 lines carry its ``observed_on`` and name no paycheck, and a reader that
 windows by paycheck files them by that day
-(:meth:`app.services.ledger_lines.LedgerLine.filed_period_id`, finding
-plan#2875), through the one clamp
+(:meth:`app.services.ledger_lines.LedgerLine.filed_period_id`,
+finding#2875), through the one clamp
 :meth:`app.services.pay_calendar.PayCalendar.filing_period` states for cash
 and loan alike.  So the balance sheet and the re-type refusal, which read no
 paycheck, ask no calendar.
@@ -41,7 +41,7 @@ data (finding N-161, ruling R-EO, which deleted the column); that the ledger's
 true-ups file where the grid shows them is pinned by
 ``TestLedgerAgreesWithTheGridOnAssertionPeriods``.
 
-**Each correction books lines of its own** (ruling plan#4779), two of one day
+**Each correction books lines of its own** (ruling#4779), two of one day
 included (:mod:`._line`).
 """
 
@@ -64,7 +64,7 @@ def account_correction_lines(
     """Return an account's opening and true-up lines, two for each correction.
 
     The ONE answer to "what does this account's anchor history book", which
-    the worked-out read sums (plan task plan#2526).  Each correction books the
+    the worked-out read sums (task#2526).  Each correction books the
     jump from what the records said just before it to what it declares,
     ``target_balance - ledger_before``, on the account's own line, and its
     negative on the counter line that NAMES what the difference was (ruling

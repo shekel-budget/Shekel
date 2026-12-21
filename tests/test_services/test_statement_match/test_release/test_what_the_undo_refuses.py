@@ -515,7 +515,7 @@ class TestTheUndoFreesNoLineAnotherActHolds:
     last card purchase only by a CC tick -- an EDIT, which moves its revision,
     and the Undo refuses an edited subject before it writes anything
     (``_subject_removal``).  An envelope the act minted is settled from that
-    purchase and takes the tick as an open one does (ruling **plan#4901**).
+    purchase and takes the tick as an open one does (**ruling#4901**).
     So the default press is a fence that does not fire here, and these cases
     are what hold that: with the revision test deleted, each Undo instead
     reaches the teardown and is refused as out of date.

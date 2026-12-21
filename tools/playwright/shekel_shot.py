@@ -23,7 +23,7 @@ The saved state contains a live dev auth cookie, so it is written to
 
 Credentials
 -----------
-Every account signs in with its password and then a two-factor code (plan#3452).
+Every account signs in with its password and then a two-factor code (step#3452).
 The dev copy's account has the dev key as its two-factor, written by
 ``tools/dev_two_factor.py``, and this helper signs in through that module's
 one sign-in, which types that key's current code at ``/mfa/verify``

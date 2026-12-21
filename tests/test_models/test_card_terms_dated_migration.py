@@ -1,7 +1,7 @@
 """
 Shekel Budget App -- migration ``0703995c8536``: a card's terms are dated
 
-Plan#2331, developer ruling **plan#2333**: ``budget.credit_card_params`` gains
+step#2331, developer **ruling#2333**: ``budget.credit_card_params`` gains
 ``effective_date`` and its one-row-per-card key becomes one row per card per
 date.  What is pinned, each on this test's own clone:
 

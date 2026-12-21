@@ -498,23 +498,23 @@ def step_down_through_the_transfer_column_drop(db_session):
     """Run the downgrades of revisions ``93610f087ad4``, ``1712c506ee99`` and ``c956c1d83108``.
 
     **The ONE statement of what a migration case below plan step
-    ``balance:X-bi-6-5``'s column drop does first** (card plan#1844).  The
+    ``balance:X-bi-6-5``'s column drop does first** (card step#1844).  The
     suite's database is built at head, where ``budget.transactions`` has no
     ``transfer_id``, so a lower revision whose upgrade or downgrade names the
     column -- ``82f7b7ed4332``'s twins, ``c4a4e7d1b9f2``'s row-only deleted-row
     rule, ``596408fab6f1``'s pricing CHECK -- fails on it.  In order:
 
     1. ``93610f087ad4`` puts back the stored ledger's tables, EMPTY, with
-       their reference rows (plan task plan#4783): the next revision down
+       their reference rows (task#4783): the next revision down
        alters two of them, and the cases' own revisions name them.
     2. ``1712c506ee99`` puts back the journal entries' two old links (card
-       plan#1845): both columns, EMPTY, since it deleted every entry that
-       carried one and re-creates none (ruling plan#1867), with their keys,
+       step#1845): both columns, EMPTY, since it deleted every entry that
+       carried one and re-creates none (ruling#1867), with their keys,
        their two partial indexes and both reference rows.
     3. ``c956c1d83108`` puts back the column (EMPTY: no row names a transfer),
        its key, its two indexes, its two CHECKs and the ``parent_transfer``
-       source.  The twin copy that revision dropped is not re-created (ruling
-       plan#1851), and ``82f7b7ed4332``'s downgrade reads a missing copy as an
+       source.  The twin copy that revision dropped is not re-created
+       (ruling#1851), and ``82f7b7ed4332``'s downgrade reads a missing copy as an
        empty one.
 
     The case then walks its own revisions exactly as it did before the drops.

@@ -92,6 +92,8 @@ cmd_apply() {
     install -d -m 0755 "${LIB}"
     put "${LIB}/update.sh" 0755 cat "${here}/update.sh"
 
+    # No package makes this folder, so a fresh host has none.
+    install -d -m 0755 "${SYSUSERS%/*}"
     put "${SYSUSERS}" 0644 cat "${here}/sysusers.conf"
     systemd-sysusers "${SYSUSERS}"
     install -d -o root -g root -m 0755 "${STATE}"

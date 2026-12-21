@@ -9,7 +9,8 @@ posted on it and the app's settled movements on it, each with its match state
 -- for the agreement page's day view and for
 :func:`~app.services.outstanding_difference.disagreement_list`.  On a card the
 rows include its unmarked rows counted from their date (ruling#2926),
-since the day's ``recorded`` holds them.  Callers reach
+since the day's ``recorded`` holds them, and its lines waiting to post, each
+marked (ruling#5371), since the day's ``waiting`` holds those.  Callers reach
 both through the package, never this module (``shekel-private-module-import``).
 
 Services-boundary discipline: no Flask import, no clock read -- the reader's
@@ -25,10 +26,8 @@ from app.models.account import Account
 from app.models.statement_import import BankStatementLine
 from app.models.statement_match import StatementMatchMember
 from app.models.transaction_entry import TransactionEntry
-from app.services import balance_at, cash_ledger
+from app.services import balance_at
 from app.services.statement_match import matched_subjects
-
-_ZERO_MONEY = Decimal("0.00")
 
 #: What a row the owner gave no name reads as in the drill-down.
 _UNNAMED = "(unnamed)"
@@ -59,28 +58,34 @@ class DayLine:
 
 @dataclass(frozen=True)
 class DayRow:
-    """One of the app's own movements on a day: settled, or a card's row on its date.
+    """One of the app's own movements on a day: settled, a card's row on its date, or waiting.
 
     Attributes:
-        entry_id: The MOVEMENT (``budget.transaction_entries``) the walk
-            counted -- the fact's own
-            :attr:`~app.services.cash_ledger.CashSourceFact.entry_id`, carried
-            for the reason :attr:`DayLine.line_id` is: the reconcile's act
-            sheet cancels or matches exactly this movement, and a second walk
-            of the ledger to recover its id would be a second statement of
-            which movements are on the day.  ``None`` for a card's unmarked
-            row counted from its date (ruling#2926), which no movement
-            records yet: the day's ``recorded`` counts it from the plan.
+        entry_id: The MOVEMENT (``budget.transaction_entries``) the books
+            counted, a card's purchase in flight among them, carried for the
+            reason :attr:`DayLine.line_id` is: the reconcile's act sheet cancels
+            or matches exactly this movement, and a second walk of the ledger to
+            recover its id would be a second statement of which movements are on
+            the day.  ``None`` for a card's unmarked row counted from its date
+            (ruling#2926), which no movement records yet: the day's ``recorded``
+            counts it from the plan.
         amount: The signed cash the row moved -- the same figure the fold
-            counted, so the rows shown here sum to the day's ``recorded``.
+            counted, so the rows shown here not :attr:`waiting` sum to the day's
+            ``recorded``, and the rest to its ``waiting``.
         description: What the row is called.
         matched: Whether a statement match already claims it.
+        waiting: Whether it is a card's line waiting to post (ruling#5371): a
+            purchase or refund the bank has not been seen to take, or a row
+            Credit put on the card and not ticked.  Listed, because it moved
+            the books' balance that day, and marked, because no line of the
+            bank's can explain it yet.
     """
 
     entry_id: "int | None"
     amount: Decimal
     description: str
     matched: bool
+    waiting: bool
 
 
 @dataclass(frozen=True)
@@ -144,14 +149,7 @@ def day_detail(
             )
             for line, matched in _lines_on(account.id, day)
         ],
-        rows=[
-            DayRow(
-                entry_id=entry_id, amount=amount,
-                description=description, matched=matched,
-            )
-            for entry_id, amount, description, matched
-            in _rows_on(account, ctx, day)
-        ],
+        rows=_rows_on(account, ctx, day),
     )
 
 
@@ -198,91 +196,91 @@ def _lines_on(
 
 def _rows_on(
     account: Account, ctx: balance_at.BalanceContext, day: date,
-) -> "list[tuple[int | None, Decimal, str, bool]]":
+) -> "list[DayRow]":
     """Return the app's own movements on one day, with match state.
 
     Args:
-        account: The account whose walk to read.
-        ctx: The read pass's context, whose scenario scopes the walk.
-        day: The settle day.
+        account: The account whose books to read.
+        ctx: The read pass's context.
+        day: The day.
 
     Returns:
-        ``[(entry_id, amount, description, matched), ...]`` largest movement
-        first, so the item that explains most of a day's difference reads
-        first.
+        The :class:`DayRow` values, largest movement first, so the item that
+        explains most of a day's difference reads first.
 
-    **Sourced from the WALK, so these sum to the day's ``recorded`` total.**
-    Every fact there is a MOVEMENT
-    (:attr:`~app.services.cash_ledger.CashSourceFact.entry_id`; the fold
-    reads movements and no row, ruling **R-BAL80**) -- a purchase, or the
-    covering movement a settled bill's or paycheck's money walks as -- and
+    **Sourced from the books' one classification of their lines**
+    (:func:`~app.services.balance_at.books_lines_on`), the one a day's
+    ``recorded`` and ``waiting`` are split by, so the rows sum to those two
+    figures and each says which it is in (ruling#5371).  Every line that is a
+    movement is named by it (:attr:`~app.services.cash_ledger.CashSourceFact
+    .entry_id`; the fold reads movements and no row, ruling **R-BAL80**), and
     every app-side match member names a movement (rulings **R-CC43**,
-    **R-CC45**), so the match state is the fact's own entry, asked of the
+    **R-CC45**), so the match state is the line's own movement, asked of the
     ONE claims producer (:func:`~app.services.statement_match
     .matched_subjects`, its ``entries``) rather than a second query over the
     members that could drift from the review screen's.
-    Through plan step ``credit_card:CC-5-4a-2`` an act recorded before
-    ``CC-5-4a-1`` named the covering movement's ROW, and this asked both
-    homes; migration ``2eabfa596ee0`` re-keyed those onto the movement.
 
     **A card's unmarked row counted from this day is listed too**, since the day's
     ``recorded`` holds it (ruling#2926).  It names no movement and reads
     unmatched: accepting a match settles a row and dates a movement, so nothing
-    in the plan is ever claimed.
+    in the plan is ever claimed.  A line moving ``$0.00`` is not listed: an
+    envelope whose whole amount is already booked by its posted purchases carries
+    a ``0.00`` parent leg, and listing it under "no bank line is tied to this row"
+    invites the owner to chase something that cannot be matched and moved no
+    money -- three of them on the developer's real 2026-07-02, found by
+    adversarial review 2026-08-24.
     """
-    facts = [
-        fact
-        for fact in cash_ledger.walk_cash_ledger(
-            account.id, ctx.amounts().scenario_id,
-        ).source_facts
-        # A fact that moved NOTHING is not an unexplained row.  An envelope
-        # whose whole amount is already booked by its posted purchases carries
-        # a ``0.00`` parent leg, and listing it under "no bank line is tied to
-        # this row" invites the owner to chase something that cannot be
-        # matched and moved no money -- three of them on the developer's real
-        # 2026-07-02.  They contribute nothing to the day's total either, so
-        # dropping them leaves the sum identity intact.  Found by adversarial
-        # review 2026-08-24.
-        if fact.settled_on == day and fact.delta != _ZERO_MONEY
-    ]
+    lines = balance_at.books_lines_on(account, ctx, day)
+    movement_ids = {
+        line.movement_id for line in lines if line.movement_id is not None
+    }
+    names = _movement_names(movement_ids)
+    claimed = matched_subjects(account.id).entries if movement_ids else set()
     rows = [
-        (None, amount, name if name is not None else _UNNAMED, False)
-        for amount, name in balance_at.rows_counted_from_their_date(
-            account, ctx, day,
+        DayRow(
+            entry_id=line.movement_id,
+            amount=line.amount,
+            description=_name_of(line, names),
+            matched=line.movement_id in claimed,
+            waiting=line.waiting,
         )
+        for line in lines
     ]
-    if facts:
-        names = _row_names(facts)
-        claimed = matched_subjects(account.id).entries
-        rows.extend(
-            (
-                fact.entry_id,
-                fact.delta,
-                names.get((fact.transaction_id, fact.entry_id), _UNNAMED),
-                fact.entry_id in claimed,
-            )
-            for fact in facts
-        )
-    return sorted(rows, key=lambda row: abs(row[1]), reverse=True)
+    return sorted(rows, key=lambda row: abs(row.amount), reverse=True)
 
 
-def _row_names(facts: list) -> "dict[tuple[int, int], str]":
-    """Return a display name for each fact's movement.
+def _name_of(line: "balance_at.BooksLine", names: "dict[int, str]") -> str:
+    """Return what the drill-down calls one line.
 
     Args:
-        facts: :class:`~app.services.cash_ledger.CashSourceFact` values, each
-            a movement (the fold reads no row, ruling **R-BAL80**).
+        line: The line.
+        names: Each movement's own description (:func:`_movement_names`).
 
     Returns:
-        ``{(transaction_id, entry_id): name}``, from the movement's own
-        description, in one query -- none when nothing is on the day.
+        The line's own name where the books carry one (a card's item on its
+        date), else its movement's description, else :data:`_UNNAMED`: a
+        transfer's side, which has no name of its own and no movement.
     """
-    entry_ids = {fact.entry_id for fact in facts}
-    return {
-        (txn_id, entry_id): description
-        for entry_id, txn_id, description in db.session.query(
-            TransactionEntry.id,
-            TransactionEntry.transaction_id,
-            TransactionEntry.description,
-        ).filter(TransactionEntry.id.in_(entry_ids))
-    }
+    if line.name is not None:
+        return line.name
+    if line.movement_id is None:
+        return _UNNAMED
+    return names[line.movement_id]
+
+
+def _movement_names(movement_ids: "set[int]") -> "dict[int, str]":
+    """Return each movement's own description.
+
+    Args:
+        movement_ids: ``budget.transaction_entries`` ids.
+
+    Returns:
+        ``{entry_id: description}``, in one query -- none when nothing is on the
+        day.
+    """
+    if not movement_ids:
+        return {}
+    return dict(
+        db.session.query(TransactionEntry.id, TransactionEntry.description)
+        .filter(TransactionEntry.id.in_(movement_ids))
+    )

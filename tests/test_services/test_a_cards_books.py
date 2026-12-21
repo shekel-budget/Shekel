@@ -26,12 +26,12 @@ from app.services.balance_at import (
     assertion_corrections,
     card_books,
     cash_balance_at,
-    rows_counted_from_their_date,
 )
 from app.services.cash_ledger import _flows, walk_cash_ledger
 from tests._test_helpers import add_txn
 from tests.test_services.test_card_bill_counts_from_its_date import (
     _envelope,
+    _named_lines,
     _pass,
     _swipe,
 )
@@ -230,6 +230,6 @@ class TestAnItemIsPricedOnce:
         assert cash_balance_at(card, ctx, _JAN_30) == _ZERO
         assert (_JAN_5, Decimal("200.00")) in _days_and_nets(card_books(card, ctx))
         assert (Decimal("200.00"), "Transfer from Checking") in (
-            rows_counted_from_their_date(card, ctx, _JAN_5)
+            _named_lines(card, ctx, _JAN_5)
         )
         assert sum(parent is extra for parent in valued) == 1

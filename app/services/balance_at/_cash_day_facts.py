@@ -62,6 +62,15 @@ class CashDayFacts:
             keeps shows them yet, so a reader setting the books against the bank's
             lines sets these apart (ruling#5371).  ``$0.00`` on every other
             account, where a purchase in flight is :attr:`planned`.
+        waiting_through: What is waiting to post by the END of the day: every
+            waiting line dated on or before it, summed, so the part of
+            :attr:`balance` no record the bank keeps shows yet.  A line waits from
+            the day it was bought until it posts, so one waiting now waited on
+            every day since; one that has posted is no waiting line at all.  The
+            running total of :attr:`waiting` from the first line, never from the
+            first day asked about, so a range starting after a purchase still
+            carries it.  A reader setting the books' balance against the bank's
+            reads their gap less this (ruling#5371).
         asserted: What BALANCE ASSERTIONS moved that day -- the jump each reset
             booked, **every assertion included, the first one too** (plan step
             X-f3c-2a).  The opening used to contribute nothing by construction,
@@ -87,6 +96,7 @@ class CashDayFacts:
     balance: Decimal
     recorded: Decimal
     waiting: Decimal
+    waiting_through: Decimal
     asserted: Decimal
     planned: Decimal
     estimated: Decimal
@@ -185,6 +195,9 @@ def day_facts(
     lines = dated_lines(folded.walk, folded.plan.card_items)
     recorded = _day_sums(lines.recorded)
     waiting = _day_sums(lines.waiting)
+    waiting_through = sample_cumulative(
+        _ZERO_MONEY, sorted(lines.waiting), list(balances),
+    )
     # EVERY assertion's correction, the first included (plan step X-f3c-2a).
     # The opening's used to be excluded because the fold swallowed it into its
     # seed and cancelled it on its own day; with the seed a stored fact the
@@ -204,6 +217,7 @@ def day_facts(
                 balance=balance,
                 recorded=recorded.get(day, _ZERO_MONEY),
                 waiting=waiting.get(day, _ZERO_MONEY),
+                waiting_through=waiting_through[day],
                 asserted=asserted.get(day, _ZERO_MONEY),
                 planned=folded.day_nets.get(day, _ZERO_MONEY),
                 estimated=running.estimated.get(day, _ZERO_MONEY),

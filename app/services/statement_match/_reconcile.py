@@ -368,9 +368,10 @@ class ReconcilePage:  # pylint: disable=too-many-instance-attributes
         """Return whether there is nothing left to do on this account.
 
         Returns:
-            ``True`` when the books and the bank agree on the hero's day, that
-            day is the last one both records reach, and no line is waiting to
-            be explained.  **All three, and a page with no priceable day is
+            ``True`` when the books and the bank agree on the hero's day, but
+            for a card's purchases waiting to post (its ``off_by``, ruling#5371),
+            that day is the last one both records reach, and no line is waiting
+            to be explained.  **All three, and a page with no priceable day is
             never done**: an account whose bank balance nothing places has not
             been shown to agree, and one whose priced days stop short of its
             drawn ones has agreed about a week that is not this one.

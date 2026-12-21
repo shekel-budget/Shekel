@@ -234,6 +234,15 @@
     <div class="rec-figure">
       <div class="rec-caption">OFF BY</div>
       <div class="rec-number font-mono{% if page.hero.off_by %} rec-off{% else %} rec-agreed{% endif %}">{{ money(page.hero.off_by) }}</div>
+      {# BOOKS less BANK is this figure plus what the books hold waiting to
+         post, a card's purchases the bank has not posted (ruling#5371): named
+         here so the two figures beside it are never left to be subtracted by
+         eye. #}
+      {% if page.hero.waiting != 0 %}
+      <div class="rec-note small text-body-secondary">
+        with {{ money(page.hero.waiting) }} waiting to post
+      </div>
+      {% endif %}
     </div>
     {% else %}
     <div class="rec-figure rec-figure-wide">
@@ -290,6 +299,10 @@
     {% if page.is_done %}
     Done: your books and your bank agree, through the last day both records
     reach, and nothing is waiting to be explained.
+    {% if page.hero.waiting != 0 %}
+    {{ money(page.hero.waiting) }} on the card has not posted at your bank yet,
+    and is in your books alone until it does.
+    {% endif %}
     {% else %}
     Done is $0.00 off and 0 to explain.
     {% if page.hero.unpriced_after %}

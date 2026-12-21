@@ -25,12 +25,12 @@ from app.services import bank_agreement, entry_service
 from app.services.balance_at import (
     BalanceContext,
     balance_at,
+    books_lines_on,
     cash_anchor_history,
     cash_balance_at,
     cash_daily_facts_series,
     cash_outstanding_difference,
     records_balance_at,
-    rows_counted_from_their_date,
 )
 from app.services.balance_at._assertions import assertion_corrections
 from app.services.balance_at._cash_fold import assembled_fold
@@ -94,6 +94,11 @@ def _card_at(seed_user, card, as_of, day):
 def _checking_at(seed_user, as_of, day):
     """What checking holds at the end of *day*, read at *as_of*."""
     return balance_at(seed_user["account"], _pass(seed_user, as_of), day)
+
+
+def _named_lines(account, ctx, day):
+    """What *account*'s books list on *day*, read by *ctx*: ``(amount, name)`` per line."""
+    return [(line.amount, line.name) for line in books_lines_on(account, ctx, day)]
 
 
 def _envelope(seed_user, period, budget, *, on_card=None):
@@ -889,7 +894,11 @@ class TestBooksVersusBank:
         assert by_day[_JAN_4].residue == Decimal("800.00")
 
     def test_the_rows_it_lists_sum_to_the_days_figure(self, seed_user, seed_periods):
-        """Jan 3 lists the row, unmatched, and sums to -$860.00 with a swipe beside it."""
+        """Jan 3 lists the row, unmatched, and sums to -$860.00 with a swipe beside it.
+
+        The swipe is not posted, so it waits (ruling#5371): the row is the day's
+        recorded, -$800.00, and the swipe its waiting, -$60.00.
+        """
         card = _card(seed_user)
         _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
         row = _envelope(seed_user, seed_periods[0], "60.00", on_card=card)
@@ -903,11 +912,14 @@ class TestBooksVersusBank:
             if day.day == _JAN_3
         )
 
-        assert [(row.amount, row.description, row.matched) for row in detail.rows] == [
-            (Decimal("-800.00"), "Groceries", False),
-            (Decimal("-60.00"), "Kroger", False),
+        assert [
+            (row.amount, row.description, row.matched, row.waiting) for row in detail.rows
+        ] == [
+            (Decimal("-800.00"), "Groceries", False, False),
+            (Decimal("-60.00"), "Kroger", False, True),
         ]
-        assert sum(row.amount for row in detail.rows) == day.recorded
+        assert sum(row.amount for row in detail.rows if not row.waiting) == day.recorded
+        assert sum(row.amount for row in detail.rows if row.waiting) == day.waiting
 
     def test_a_transfer_inside_a_true_up_is_listed_on_its_date(
         self, seed_user, seed_periods,
@@ -918,7 +930,7 @@ class TestBooksVersusBank:
         _true_up(card, "600.00", _JAN_10)
         ctx = _pass(seed_user, _JAN_11)
 
-        assert rows_counted_from_their_date(card, ctx, _JAN_5) == [
+        assert _named_lines(card, ctx, _JAN_5) == [
             (Decimal("200.00"), "Transfer from Checking"),
         ]
 
@@ -927,7 +939,7 @@ class TestBooksVersusBank:
         card = _card(seed_user)
         _spend(seed_user, card, seed_periods[0], "0.00", _JAN_3)
 
-        assert rows_counted_from_their_date(card, _pass(seed_user, _JAN_10), _JAN_3) == []
+        assert _named_lines(card, _pass(seed_user, _JAN_10), _JAN_3) == []
 
     def test_checking_lists_no_plan(self, seed_user, seed_periods):
         """$100 on checking dated Jan 3: nothing counted from Jan 3, however overdue."""
@@ -937,6 +949,6 @@ class TestBooksVersusBank:
         )
         db.session.commit()
 
-        assert rows_counted_from_their_date(
+        assert _named_lines(
             seed_user["account"], _pass(seed_user, _JAN_10), _JAN_3,
         ) == []

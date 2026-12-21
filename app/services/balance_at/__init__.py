@@ -331,7 +331,7 @@ Both classify asset-vs-liability through the one
 ``account_category.is_liability_account`` home.
 """
 
-from ._assertions import CashAnchorCorrection, assertion_corrections
+from ._assertions import BooksLine, CashAnchorCorrection, assertion_corrections
 from ._asset_contributions import PaydayContribution
 from ._cash_day_facts import CashDayFacts, CashDaySeries
 from ._cash_estimate import EstimatedFlow
@@ -339,6 +339,7 @@ from ._cash_flow import (
     CashAnchorHistory,
     CashAnchorRow,
     CashOpeningRow,
+    books_lines_on,
     cash_anchor_history,
     cash_balance_at,
     cash_balance_map,
@@ -347,7 +348,6 @@ from ._cash_flow import (
     cash_daily_facts_series,
     cash_estimated_flows,
     cash_last_record_on,
-    rows_counted_from_their_date,
 )
 from ._cash_plan import OwnDatedItem, OwnDay, card_books_open_on, tick_day_on_a_card
 from ._card_books import CardBooks, card_books, movements_on_top
@@ -488,6 +488,7 @@ __all__ = [
     "TrueUpDrop",
     "ZERO",
     "BalanceContext",
+    "BooksLine",
     "BooksSpan",
     "CardBooks",
     "CardRowMemo",
@@ -520,6 +521,7 @@ __all__ = [
     "assertion_corrections",
     "balance_at",
     "balance_map",
+    "books_lines_on",
     "build_maps",
     "card_books",
     "card_books_open_on",
@@ -571,7 +573,6 @@ __all__ = [
     "plan_item_day",
     "positions",
     "records_balance_at",
-    "rows_counted_from_their_date",
     "resolved_with_books",
     "row_books_opened_on",
     "positions_period_map",

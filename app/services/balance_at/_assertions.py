@@ -262,6 +262,9 @@ class _Line:
             balance typed for the card.
         movement_id: The ``budget.transaction_entries`` row it is, recorded or in
             flight; ``None`` for a planned row or payment, which has none yet.
+        name: What a card's item counted from its own date is called (a
+            transfer's side can have no name); ``None`` for a recorded movement,
+            which its movement names.
     """
 
     day: date
@@ -270,6 +273,7 @@ class _Line:
     held_by: int | None
     came_after: bool
     movement_id: int | None
+    name: str | None
 
 
 class OnTop(NamedTuple):
@@ -298,8 +302,9 @@ def _lines(
 
     The one classification of a line, read by :func:`assertion_corrections` (what
     each assertion absorbs), :func:`on_top_by` (what none has by a day) and
-    :func:`dated_lines` (what of a day's movement is waiting to post), so none can
-    part from another.  Whether a line is waiting to post is decided first, and a
+    :func:`dated_lines` (what of a day's movement is waiting to post) and
+    :func:`lines_on` (what a day's movement is made of), so none can part from
+    another.  Whether a line is waiting to post is decided first, and a
     line waiting is inside no balance, so the on-top figure and the waiting tier
     read one answer (ruling#5371).
 
@@ -320,7 +325,7 @@ def _lines(
             held_by=None if waiting
             else _true_up_holding(source, coverage, on_a_card=on_a_card),
             came_after=source.after_balance_id is not None,
-            movement_id=source.entry_id,
+            movement_id=source.entry_id, name=None,
         ))
     lines.extend(
         _Line(
@@ -331,6 +336,7 @@ def _lines(
             ),
             came_after=item.after_balance_id is not None,
             movement_id=item.item.entry_id if item.counts_on_top else None,
+            name=item.item.name,
         )
         for item in card_items or ()
     )
@@ -377,6 +383,57 @@ def dated_lines(
         tier = split.waiting if line.waiting else split.recorded
         tier.append((line.day, line.amount))
     return split
+
+
+class BooksLine(NamedTuple):
+    """One line of the books on its day, as a reader listing what made up the day takes it.
+
+    Attributes:
+        movement_id: The ``budget.transaction_entries`` row it is, recorded or in
+            flight, or ``None`` for a card's row or payment counted from its date,
+            which no movement records yet (ruling#2926).
+        amount: What it moves the account by, signed into the account.
+        waiting: Whether it is a card's line waiting to post (:attr:`_Line.waiting`,
+            ruling#5371): in the day's ``waiting``, not its ``recorded``.
+        name: What a card's item counted from its own date is called, or ``None``
+            for a recorded movement, which its movement names, and for a
+            transfer's side, which has no name of its own.
+    """
+
+    movement_id: int | None
+    amount: Decimal
+    waiting: bool
+    name: str | None
+
+
+def lines_on(
+    walk: CashLedgerWalk, card_items: Iterable["OwnDatedItem"] | None, day: date,
+) -> list[BooksLine]:
+    """Return the books' lines dated *day* that move money, each saying whether it waits.
+
+    The lines a day's ``recorded`` and ``waiting`` sum
+    (:func:`~._cash_day_facts.day_facts`), off the one classification those two are
+    split by, so the lines not waiting sum to the day's ``recorded`` and the rest to
+    its ``waiting``.  A line moving ``$0.00`` is left out: it adds nothing to either,
+    and a reader listing it would invite the owner to chase what moved no money.
+
+    Args:
+        walk: The account's walk.
+        card_items: As :func:`assertion_corrections`.
+        day: The day.
+
+    Returns:
+        The :class:`BooksLine` values, the recorded movements first, then a card's
+        items on their own dates.
+    """
+    return [
+        BooksLine(
+            movement_id=line.movement_id, amount=line.amount,
+            waiting=line.waiting, name=line.name,
+        )
+        for line in _lines(walk, card_items)
+        if line.day == day and line.amount != _ZERO_MONEY
+    ]
 
 
 def on_top_by(

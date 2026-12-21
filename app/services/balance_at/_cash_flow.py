@@ -30,11 +30,7 @@ from typing import TYPE_CHECKING
 from app import ref_cache
 from app.enums import AccountOpeningSourceEnum
 from app.models.account import Account
-from app.services.account_projection import (
-    AccountProjectionKind,
-    classify_account,
-    is_revolving,
-)
+from app.services.account_projection import AccountProjectionKind, classify_account
 from app.services.cash_ledger import CashOpeningFact
 from app.utils.dates import days_in_range, to_display_date
 from app.utils.money import round_money
@@ -42,7 +38,7 @@ from app.utils.money import round_money
 
 from . import _cash_day_facts, _cash_fold
 from ._cash_estimate import EstimatedFlow, past_the_last_saved_paycheck
-from ._cash_plan import _rows_on_their_date
+from ._assertions import BooksLine, lines_on
 from ._inputs import _require_scenario
 
 if TYPE_CHECKING:
@@ -442,15 +438,19 @@ def cash_daily_facts_series(
     )
 
 
-def rows_counted_from_their_date(
+def books_lines_on(
     account: Account, ctx: BalanceContext, day: date,
-) -> "list[tuple[Decimal, str | None]]":
-    """Return a card's unmarked rows counted from *day*, each with its name.
+) -> "list[BooksLine]":
+    """Return the books' lines dated *day*, each saying whether it waits to post.
 
-    The rows behind that part of a day's
-    :attr:`~._cash_day_facts.CashDayFacts.recorded` that no settled movement explains
-    (ruling#2926), so a reader listing what makes up a day's figure can list
-    all of it.
+    What makes up a day's :attr:`~._cash_day_facts.CashDayFacts.recorded` and
+    :attr:`~._cash_day_facts.CashDayFacts.waiting`, read off the one
+    classification those two are split by (:func:`~._assertions.lines_on`), so a
+    reader listing a day lists all of it and marks what waits: the lines not
+    waiting sum to the day's ``recorded``, the rest to its ``waiting``
+    (ruling#5371).  The account's settled movements, and on a card its rows
+    counted from their dates (ruling#2926) and its purchases in flight, each
+    under its movement.
 
     Args:
         account: The account to read.  Must be session-attached.
@@ -458,21 +458,16 @@ def rows_counted_from_their_date(
         day: The civil day.
 
     Returns:
-        ``[(net, name), ...]``, signed as a movement is, without rows worth
-        nothing.  Empty on every account but a card.  A transfer's name can be
-        ``None``.
+        The :class:`~._assertions.BooksLine` values, without lines worth nothing.
 
     Raises:
         BaselineMissingError: When ``ctx`` carries no scenario.
         TypeError: When *day* is not a civil :class:`datetime.date`.
     """
     _require_scenario(ctx)
-    _require_civil_date("rows_counted_from_their_date", day=day)
-    # Asked first so a drill-down on checking does not assemble a fold for nothing:
-    # the page's other reads take the walk alone.
-    if not is_revolving(account):
-        return []
-    return _rows_on_their_date(_cash_fold.assembled_fold(account, ctx).plan, day)
+    _require_civil_date("books_lines_on", day=day)
+    folded = _cash_fold.assembled_fold(account, ctx)
+    return lines_on(folded.walk, folded.plan.card_items, day)
 
 
 def cash_last_record_on(

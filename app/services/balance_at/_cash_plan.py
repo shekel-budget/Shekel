@@ -226,7 +226,7 @@ class _CashPlan:
 
         **What each is worth on its own date, stated once**
         (task#4582): what a day's items net to (:attr:`nets_on_their_dates`),
-        which of them are named on a day (:func:`_rows_on_their_date`), the
+        what each is on a day (:func:`~._assertions.lines_on`), the
         money they bring into the card
         (:func:`~._card_credits._planned_credits`) and the card's books
         (:func:`~._card_books.card_books`) all read this.  The first priced a
@@ -923,24 +923,3 @@ def _planned_day_nets(plan: _CashPlan) -> "dict[date, Decimal]":
         day: sum((plan.deltas[item] for item in items), ZERO)
         for day, items in plan.by_day.items()
     }
-
-
-def _rows_on_their_date(
-    plan: _CashPlan, day: date,
-) -> "list[tuple[Decimal, str | None]]":
-    """Return each row counted from *day*, by what it moves and what it is called.
-
-    Args:
-        plan: The account's plan.
-        day: The day.
-
-    Returns:
-        ``[(net, name), ...]`` summing to that day's net in
-        :attr:`_CashPlan.nets_on_their_dates`, without rows worth nothing.  A
-        transfer's name can be ``None``.
-    """
-    return [
-        (priced.net, priced.item.name)
-        for priced in plan.priced_on_their_dates
-        if priced.day == day and priced.net != ZERO
-    ]

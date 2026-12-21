@@ -198,3 +198,65 @@ schedule starts after. `place()` answers "no period" and the composition REPORTS
 occurrence; generation LOGS it and skips it (ruled 2026-08-08, built at R4b-2, row D7 closed).
 Closing the WRITER that permits a gapped batch is finding F-10, which is the pay calendar arc's P2:
 one defect under two ids.
+
+---
+
+## 4. Unpaid occurrences are worked out, never stored
+
+**Ruled 2026-12-21 (ruling#5204 to ruling#5207), not built.** The evidence is
+`docs/audits/unpaid_occurrences_2026-12-21.md`; the steps that build it, and their order, are cards.
+
+**The model.** A recurring item's unpaid occurrences are worked out from its schedule on every read,
+by the one walk that already answers past the last saved paycheck. What is stored is:
+
+- **The definition**: its name, category and type, and when it was archived.
+- **Its terms, dated.** The schedule, the accounts, the envelope box and the funding choice, each
+  set of terms with the first occurrence it governs. A change ends one set and starts the next, so
+  an earlier occurrence keeps the terms it was planned under. Prices are already dated this way
+  (`budget.template_amount_versions`).
+- **What the owner did to one occurrence**, and only that: paid it, skipped it, gave it its own
+  price, paycheck, date or note, recorded a purchase against it, or carried money into it. A record
+  states those facts and nothing the terms already say. Its existence alone means nothing.
+
+**What each act does.**
+
+| act | effect |
+|---|---|
+| Pay | makes the record if there is none, and settles it |
+| Set back to unpaid | removes the settlement; the schedule says whether anything is owed |
+| Delete one occurrence | a stored skip, which only restoring that occurrence clears |
+| Archive | dates the definition's archive, and touches no occurrence |
+| Un-archive | owes nothing that fell due while it was archived (ruling#5206); skips stand |
+| A first purchase on an unpaid envelope | makes the record the purchase hangs on |
+| Change the day, an account or the funding | starts new terms (below) |
+| Move an opening past an unpaid occurrence | refused, naming it (ruling#5207 keeps ruling#523) |
+
+**A day change owes each occurrence once (ruling#5204).** One already paid or skipped is never owed
+again. An unpaid one moves to its new day only when that day is today or later; otherwise it keeps
+its old day and the new terms start with the next. The form shows the first new date before the
+save, and the owner can change it.
+
+**An occurrence is identified by its place in the cadence, not by its due day.** That is what makes
+"once" structural: the key is the definition, the scenario and the bucket the cadence fills once, so
+a day change cannot leave a bucket empty or fill it twice. For a monthly schedule the bucket is the
+month, and for an every-paycheck one the payday. Two shapes need more than the calendar month, and
+the step that adds the key settles both:
+
+- **A schedule of several months, or yearly.** A yearly bill paid in March and moved to June fills
+  two different months of one cycle. What it fills once is the cycle.
+- **A card payment that follows its statements' due dates** (step#1033). A change of the card's
+  terms can put two due dates in one month. What it fills once is the statement.
+
+Business-day shifting is not built (`_occurrence.py` refuses it), so nothing moves an occurrence out
+of its bucket today; when it is built, the bucket is the unshifted date's.
+
+**What must hold at the changeover.** Every daily balance equal before and after on a production
+copy, or different by a named finding; and the grid's paycheck totals too, which the audit's
+measurement did not reach. The strongest case against this model is that a stored row is evidence a
+bill was planned, so one wrong terms edit changes every month at once: the steps before the
+changeover keep the copies and compare them with what is worked out.
+
+**What this does not cover.** A one-off item stays stored, since placing it is the owner's act, and
+keeps its own-day check against the books. A paycheck line's rule shares the `recurrence_rules`
+table; whether its schedule is dated too is for the step that dates the terms to trace, and it
+changes no unpaid occurrence of its own.

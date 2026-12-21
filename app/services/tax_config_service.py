@@ -134,6 +134,35 @@ class FederalTaxRules:
 
 
 @dataclass(frozen=True)
+class StateWithholdingRules:
+    """What an employer withholds one state's tax on, for ONE filing status in one year.
+
+    The withholding half of :class:`StateTaxRules`, sliced by
+    :func:`_state_rules` from the law's own two producers
+    (:attr:`app.tax_law.StateYearLaw.withholding_rate` and
+    :meth:`~app.tax_law.StateYearLaw.withholding_deduction`), so nothing below
+    the resolver asks where a withholding figure differs from the return's
+    (ruling#5239, step#2682).
+
+    Attributes:
+        rate: The withholding rate, a fraction (North Carolina's 2026
+            ``0.0409``, its 3.99% plus 0.1%).
+        standard_deduction: The yearly deduction for the profile's filing
+            status.
+        allowance: The yearly pay each allowance on the employee's
+            certificate takes out.
+        no_certificate_deduction: The yearly deduction when the employer holds
+            no certificate, which names no filing status of the employee's
+            (ruling#5241): North Carolina's is a single filer's.
+    """
+
+    rate: Decimal
+    standard_deduction: Decimal
+    allowance: Decimal
+    no_certificate_deduction: Decimal
+
+
+@dataclass(frozen=True)
 class StateTaxRules:
     """One state's law for one tax year as it applies to ONE filing status.
 
@@ -141,7 +170,8 @@ class StateTaxRules:
     status (:class:`app.tax_law.StateYearLaw`); a profile files under one
     status, so this is that status's slice with the rate beside it -- the
     attributes :func:`app.services.tax_calculator.calculate_state_tax` reads,
-    plus the child-deduction tiers the annual liability resolves.
+    plus the child-deduction tiers the annual liability resolves.  Those are
+    the tax RETURN's; what an employer withholds on is ``withholding``.
 
     ``tax_type`` is the law's own :class:`~app.enums.TaxTypeEnum` member, which
     the calculator compares (ruling#3211).  Until plan step salary:X-at-2
@@ -156,6 +186,8 @@ class StateTaxRules:
         standard_deduction: This filing status's state standard deduction.
         child_deduction_tiers: This filing status's per-child deduction tiers,
             lowest AGI first; empty for a state with none.
+        withholding: This filing status's :class:`StateWithholdingRules`, or
+            ``None`` for a state with no income tax.
     """
 
     state_code: str
@@ -163,6 +195,7 @@ class StateTaxRules:
     flat_rate: Decimal | None
     standard_deduction: Decimal
     child_deduction_tiers: tuple[ChildDeductionTier, ...]
+    withholding: StateWithholdingRules | None = None
 
 
 @dataclass(frozen=True)
@@ -388,14 +421,24 @@ def _state_rules(
         status: The profile's :class:`~app.enums.FilingStatusEnum` member.
 
     Returns:
-        The status's :class:`StateTaxRules`.
+        The status's :class:`StateTaxRules`, the return's figures with the
+        withholding ones beside them.
     """
+    stated = state_year.withholding
     return StateTaxRules(
         state_code=state_code,
         tax_type=state_year.tax_type,
         flat_rate=state_year.flat_rate,
         standard_deduction=state_year.standard_deduction[status],
         child_deduction_tiers=state_year.child_deduction_tiers[status],
+        withholding=None if stated is None else StateWithholdingRules(
+            rate=state_year.withholding_rate,
+            standard_deduction=state_year.withholding_deduction(status),
+            allowance=stated.allowance,
+            no_certificate_deduction=state_year.withholding_deduction(
+                stated.no_certificate_status,
+            ),
+        ),
     )
 
 

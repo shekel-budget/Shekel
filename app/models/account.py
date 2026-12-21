@@ -5,7 +5,6 @@ Tracks checking and savings accounts with anchor balance history
 for the true-up workflow.
 """
 
-from app.enums import StatementBalanceEvidenceEnum
 from app.extensions import db
 from app.models.append_only import (
     AppendOnlyViolation,
@@ -183,30 +182,6 @@ class Account(
         return f"<Account {self.name} ({self.id})>"
 
 
-def _owner_declared_evidence_id() -> int:
-    """Return the evidence a level the OWNER declared is held with.
-
-    The column default for :attr:`AccountAnchorHistory.evidence_id`, and the
-    whole of what an owner-typed figure can claim: ``uncorroborated`` --
-    "nothing confirms it; the figure is taken at face value" -- which the enum
-    defines as exactly what a first import is (plan step ``balance:X-bj-1``,
-    developer ruling 2026-09-16).  The import door sets a bank row's evidence
-    explicitly from what it solved; every other writer of this table is an
-    owner declaring a balance and takes this.
-
-    A callable rather than a literal because the id is a ``ref`` row's, read
-    through the cache and never frozen into the schema.  Imported inside the
-    call because ``ref_cache`` imports this module.
-    """
-    # Pylint: ``import-outside-toplevel`` (1/0) -- a real import cycle, not a
-    # cost dodge; ``app/models/transaction.py`` takes the same shape.
-    from app import ref_cache  # pylint: disable=import-outside-toplevel
-
-    return ref_cache.statement_balance_evidence_id(
-        StatementBalanceEvidenceEnum.UNCORROBORATED,
-    )
-
-
 class AccountAnchorHistory(AccountScopedMixin, CreatedAtMixin, db.Model):
     """THE LEVEL RELATION: every observation that an account held a balance on a day.
 
@@ -217,9 +192,11 @@ class AccountAnchorHistory(AccountScopedMixin, CreatedAtMixin, db.Model):
     the figure and solved its day) or, when that column is NULL, the OWNER,
     who read their bank and typed it.  The two were held in unrelated places
     -- this table, and two columns on ``budget.statement_imports`` -- with no
-    rule saying which governed, which was finding **N-314**; one relation with
-    a declared evidence rank (:attr:`evidence_id`) closes that structurally,
-    because there is no "which authority wins" branch left to write.
+    rule saying which governed, which was finding **N-314**; one relation
+    closes that structurally, because there is no "which authority wins" branch
+    left to write.  How firmly a bank level is held is not here: it turns on
+    which other levels stand, so it is worked out from them each time it is
+    asked (**ruling#5086**, :mod:`app.services.statement_import._evidence`).
 
     **The source is the import key's nullability, and there is deliberately no
     typed ``source_id``.**  The key is not a proxy for the fact, it IS the
@@ -479,30 +456,6 @@ class AccountAnchorHistory(AccountScopedMixin, CreatedAtMixin, db.Model):
     # it, because this table refuses one.
     recorded_on = db.Column(
         db.Date, nullable=False, default=display_today,
-    )
-    # How firmly this level is held: the WEAKEST LINK in the chain behind the
-    # figure, over ``ref.statement_balance_evidence``
-    # (:class:`~app.enums.StatementBalanceEvidenceEnum`).  NOT NULL: every
-    # observation carries its evidence (ruling R-IS).  The import door sets a
-    # bank row's from what it solved (``file_chain`` from the file's own
-    # chain, ``corroborated`` from agreement with a recorded statement,
-    # ``uncorroborated`` from nothing); an owner's row takes the default,
-    # which is the bottom rung -- see :func:`_owner_declared_evidence_id`.
-    # The rank is READ by the bank walk alone (``fold_bank_balances`` chooses
-    # the strongest standing bank level per run) and shown by the badge; no
-    # cash reader consults it.
-    evidence_id = db.Column(
-        db.Integer,
-        # Named, so a database built by ``create_all`` (``init_database``'s
-        # fresh path) and one built by the migration chain carry the same
-        # constraint name and the migration's downgrade can drop it on either.
-        db.ForeignKey(
-            "ref.statement_balance_evidence.id",
-            name="fk_account_anchor_history_evidence",
-            ondelete="RESTRICT",
-        ),
-        nullable=False,
-        default=_owner_declared_evidence_id,
     )
     # The statement that observed this level, or NULL for a level the owner
     # declared -- the source, stated once (see the class docstring for why it

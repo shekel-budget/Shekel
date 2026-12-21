@@ -1,8 +1,8 @@
 """The PROVENANCE enums: where a recorded money fact came from, and how firmly it is known.
 
-Four reference catalogues of the bank-import and settlement arcs, each a
-partition over EVIDENCE: :class:`StatementSourceEnum` (which adapter a
-statement line arrived through), :class:`SettledDayBasisEnum` (how a settled
+Four catalogues of the bank-import and settlement arcs, each a partition over
+EVIDENCE: :class:`StatementSourceEnum` (which adapter a statement line arrived
+through), :class:`SettledDayBasisEnum` (how a settled
 row's DAY is known), :class:`MovementFigureSourceEnum` (who wrote a
 movement's FIGURE) and :class:`StatementBalanceEvidenceEnum` (how strongly a
 statement's balance is evidenced, with the ladder its members stand on).
@@ -255,10 +255,8 @@ class StatementBalanceEvidenceEnum(enum.Enum):
     figure was placed on no day owns no level row, so it carries no evidence
     at all rather than a member saying so.
 
-    Application code resolves these via ``ref_cache.statement_balance_evidence_id``
-    and ``ref_cache.statement_balance_evidence_member`` and compares against the
-    integer ID -- never the string ``name`` -- matching the project-wide
-    ``ref-table: IDs for logic, strings for display only`` invariant.
+    **It has no ``ref`` table**, unlike its three siblings here, because
+    nothing stores it (**ruling#5086**).
     """
 
     FILE_CHAIN = "file_chain"

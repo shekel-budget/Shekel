@@ -18,7 +18,6 @@ from decimal import Decimal
 from app import ref_cache
 from app.enums import (
     AcctTypeEnum,
-    StatementBalanceEvidenceEnum,
     StatementSourceEnum,
 )
 from app.extensions import db as _db
@@ -207,9 +206,6 @@ class TestItDeletesAnAccountHoldingOnlyBalanceRecords:
                 account_id=account.id,
                 anchor_balance=Decimal("125.00"),
                 observed_on=date(2026, 3, 3),
-                evidence_id=ref_cache.statement_balance_evidence_id(
-                    StatementBalanceEvidenceEnum.FILE_CHAIN,
-                ),
                 statement_import_id=statement.id,
             ))
             _db.session.commit()

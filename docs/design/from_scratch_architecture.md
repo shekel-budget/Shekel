@@ -280,8 +280,9 @@ account's balance on a day -- stored in unrelated places with no rule about whic
 `N-314`.
 
 **They become one append-only relation:** `(account, day, amount, source, evidence)`,
-evidence-ranked. `app.enums.StatementBalanceEvidenceEnum` and `statement_import.weaker_of` already
-ship and already rank exactly this.
+evidence-ranked. The rank is `app.enums.StatementBalanceEvidenceEnum`, and it is not a column: how
+firmly a statement's balance is held turns on which others stand, so `statement_import/_evidence.py`
+works it out from them each time it is read (ruling#5086, Josh 2026-12-21).
 
 **A level observation never moves a balance.** It produces `discrepancy = observed - computed`. Zero
 is the healthy state; non-zero is a reconciliation exception with named remedies (Section 3.3).

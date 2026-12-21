@@ -3,8 +3,8 @@ Shekel Budget App -- Which Marshmallow error a form flashes
 
 One rule for "the schema refused this payload; what do we tell the user",
 shared by the transaction-template and transfer-template CRUD routes, the
-card APR and terms doors, and the salary profile's raise and payroll-line
-doors.
+card APR and terms doors, and the salary profile's create, raise and
+payroll-line doors.
 
 It was one rule with two behaviours.  ``templates.py`` picked actionable
 messages out of the errors dict; ``transfers/templates.py`` flashed a fixed
@@ -136,8 +136,10 @@ FormRefusal = Callable[[str], Response]
 #:   lands (ruling#3135): the raise's percentage-or-flat-amount rule, its
 #:   leap-day rule (a raise that repeats every year cannot start on February
 #:   29, ruling#3090: the Recur box and the date together, so
-#:   ruling#3137 files it here), and the
-#:   transfer template's same-account rule, which was silent too.  No
+#:   ruling#3137 files it here), the
+#:   transfer template's same-account rule, which was silent too, and a new
+#:   salary job's NC-4 pair, an additional amount beside blank allowances
+#:   (task#5325, ``state_certificate_refusal``).  No
 #:   stock validator writes there from a form post (a form is always a
 #:   mapping), so every message under it is authored.  LAST, so a refusal
 #:   that names its control is the one said when both are present.

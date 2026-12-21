@@ -8,7 +8,9 @@ the auto-linked income transaction template created with each profile.
 import logging
 from datetime import date
 
-from flask import abort, flash, redirect, render_template, request, url_for
+from flask import (
+    Response, abort, flash, redirect, render_template, request, url_for,
+)
 from flask_login import current_user
 from markupsafe import Markup
 from sqlalchemy.exc import SQLAlchemyError
@@ -27,6 +29,7 @@ from app.models.ref import (
 )
 from app import ref_cache, tax_law
 from app.enums import RecurrenceUnitEnum, TxnTypeEnum
+from app.schemas.validation import state_certificate_refusal
 from app.services import (
     account_service,
     pay_list_service,
@@ -50,6 +53,7 @@ from app.routes._commit_helpers import (
     handle_db_error,
     regenerate_commit_or_report,
 )
+from app.routes._form_errors import load_form_or_redirect
 from app.routes._recurrence_form_render import new_definition_starts_on
 from app.routes._redirect_target import RedirectTarget
 from app.routes.salary._bp import salary_bp
@@ -273,13 +277,20 @@ def _paycheck_template(
 @salary_bp.route("/salary", methods=["POST"])
 @require_owner
 def create_profile():
-    """Create a new salary profile with auto-linked template."""
-    errors = _create_schema.validate(request.form)
-    if errors:
-        flash("Please correct the highlighted errors and try again.", "danger")
-        return redirect(url_for("salary.new_profile"))
+    """Create a new salary profile with auto-linked template.
 
-    data = _create_schema.load(request.form)
+    The form is loaded through the shared loader
+    (:func:`~app.routes._form_errors.load_form_or_redirect`), so a refusal
+    the schema states for the whole form is flashed in its own words: the
+    NC-4 pair's (task#5325), which the generic prompt this door flashed for
+    every refusal until then would have hidden.
+    """
+    payload = load_form_or_redirect(
+        _create_schema, RedirectTarget("salary.new_profile"),
+    )
+    if isinstance(payload, Response):
+        return payload
+    data = payload
 
     # ONE read pass for the whole POST (plan step R7d-c-1): the baseline
     # scenario this branch refuses on, the owner's schedule every step below
@@ -519,6 +530,22 @@ def update_profile(profile_id):
             "were editing.  Please reload and try again.",
             "warning",
         )
+        return _edit_page(profile_id).to_response()
+
+    # NC-4 line 2 needs line 1 (task#5325), asked of the pair the save would
+    # LEAVE, before anything is staged.  This door writes only the keys the
+    # post carries, so the pair is what it posts over what the job holds: a
+    # cleared Allowances box beside a stored $20, or an amount posted alone
+    # onto a job with no NC-4 on file.  The schema sees only the post.
+    refusal = state_certificate_refusal(
+        data.get(
+            "state_withholding_allowances",
+            profile.state_withholding_allowances,
+        ),
+        data.get("state_extra_withholding", profile.state_extra_withholding),
+    )
+    if refusal is not None:
+        flash(refusal, "danger")
         return _edit_page(profile_id).to_response()
 
     # ONE read pass for the POST (task#3106): the calendar the pay-period

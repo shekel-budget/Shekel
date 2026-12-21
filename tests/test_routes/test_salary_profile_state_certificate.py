@@ -14,7 +14,11 @@ asks them, driven through the salary profile's own form:
 * line 2, the additional amount each paycheck (ruling#5240), is whole
   dollars, 0 unless given;
 * the schemas refuse what the columns' checks would, so no door reaches a
-  database refusal.
+  database refusal;
+* line 2 needs line 1 (task#5325): an amount beside a blank allowances box
+  is refused in words, by the create schema over what the form posts and
+  by the update door over what the save would leave.  0 allowances beside
+  an amount is taken.
 
 The edit door is posted the WHOLE form as the page renders it, so a template
 whose controls the schema cannot read fails here.
@@ -26,6 +30,7 @@ from decimal import Decimal
 
 import pytest
 from marshmallow import ValidationError
+from marshmallow.exceptions import SCHEMA
 
 from app.extensions import db
 from app.models.ref import FilingStatus
@@ -33,6 +38,7 @@ from app.models.salary_profile import SalaryProfile
 from app.schemas.validation import (
     SalaryProfileCreateSchema,
     SalaryProfileUpdateSchema,
+    state_certificate_refusal,
 )
 from tests._salary_forms import create_through_the_form, rendered_page_form
 from tests._stub_period import stub_period_on
@@ -42,6 +48,15 @@ _ALLOWANCES = "state_withholding_allowances"
 _ADDITIONAL = "state_extra_withholding"
 #: What both profile doors flash when the schema refuses the form.
 _SCHEMA_REFUSAL = "Please correct the highlighted errors and try again."
+
+
+def _no_nc4_refusal(amount):
+    """What both doors say of *amount* a paycheck beside a blank allowances box (task#5325)."""
+    return (
+        f"An additional ${amount} a paycheck is line 2 of an NC-4, but a blank "
+        "Allowances box says your employer has no NC-4 from you. Enter your "
+        "allowances from line 1, 0 if you claim none."
+    )
 
 
 @pytest.fixture(autouse=True)
@@ -188,6 +203,36 @@ class TestTheCreateDoor:
             user_id=seed_user["user"].id,
         ).count() == 0
 
+    @pytest.mark.parametrize("allowances_box", [
+        pytest.param({_ALLOWANCES: ""}, id="the box left blank"),
+        pytest.param({}, id="a post without the box"),
+    ])
+    def test_an_amount_with_no_nc4_is_refused_in_words(
+        self, auth_client, seed_user, allowances_box,
+    ):
+        """$20 a paycheck beside no allowances: the form comes back saying why; no job is made."""
+        controls = rendered_page_form(auth_client, "/salary/new", "/salary")
+        controls.pop(_ALLOWANCES)
+        controls.update({
+            "name": "Day Job", "pay_amount": "2884.62", "pay_payday": "2026-01-02",
+            "state_code": "NC", **stub_period_on("2026-01-02"),
+            _ADDITIONAL: "20", **allowances_box,
+        })
+        response = auth_client.post("/salary", data=controls, follow_redirects=True)
+        assert response.request.path == "/salary/new"
+        page = response.get_data(as_text=True)
+        assert _no_nc4_refusal("20.00") in page
+        assert _SCHEMA_REFUSAL not in page
+        assert db.session.query(SalaryProfile).filter_by(
+            user_id=seed_user["user"].id,
+        ).count() == 0
+
+    def test_zero_allowances_take_an_amount(self, auth_client, seed_user):
+        """0 allowances is an NC-4 on file, so $20 beside it is stored as typed."""
+        profile = _create(auth_client, seed_user, **{_ALLOWANCES: "0", _ADDITIONAL: "20"})
+        assert profile.state_withholding_allowances == 0
+        assert profile.state_extra_withholding == Decimal("20.00")
+
 
 @pytest.mark.usefixtures("seed_periods")
 class TestTheUpdateDoor:
@@ -251,6 +296,57 @@ class TestTheUpdateDoor:
         assert stored.state_withholding_allowances == 4
         assert stored.state_extra_withholding == Decimal("20.00")
 
+    def test_an_amount_typed_onto_a_job_with_no_nc4_is_refused(self, auth_client, seed_user):
+        """A blank job given $20 with the box left blank: refused in words, still blank and $0."""
+        profile = _create(auth_client, seed_user)
+        page = _save_edit_form(auth_client, profile, **{_ADDITIONAL: "20"})
+        assert _no_nc4_refusal("20.00") in page
+        stored = _stored(seed_user["user"].id)
+        assert stored.state_withholding_allowances is None
+        assert stored.state_extra_withholding == Decimal("0.00")
+
+    def test_clearing_the_allowances_under_an_amount_is_refused(self, auth_client, seed_user):
+        """A job with 4 and $20 whose box is cleared, the $20 left: refused, 4 and $20 stand."""
+        profile = _create(auth_client, seed_user, **{_ALLOWANCES: "4", _ADDITIONAL: "20"})
+        page = _save_edit_form(auth_client, profile, **{_ALLOWANCES: ""})
+        assert _no_nc4_refusal("20.00") in page
+        stored = _stored(seed_user["user"].id)
+        assert stored.state_withholding_allowances == 4
+        assert stored.state_extra_withholding == Decimal("20.00")
+
+    def test_clearing_both_says_no_nc4(self, auth_client, seed_user):
+        """A job with 4 and $20 given a blank box and $0, the way out the refusal names, saves."""
+        profile = _create(auth_client, seed_user, **{_ALLOWANCES: "4", _ADDITIONAL: "20"})
+        _save_edit_form(auth_client, profile, **{_ALLOWANCES: "", _ADDITIONAL: "0"})
+        stored = _stored(seed_user["user"].id)
+        assert stored.state_withholding_allowances is None
+        assert stored.state_extra_withholding == Decimal("0.00")
+
+    @pytest.mark.parametrize("answered, posted", [
+        pytest.param({}, {_ADDITIONAL: "20"}, id="an amount alone onto a job with no NC-4"),
+        pytest.param(
+            {_ALLOWANCES: "4", _ADDITIONAL: "20"}, {_ALLOWANCES: ""},
+            id="a blank box alone under a stored amount",
+        ),
+    ])
+    def test_the_pair_judged_is_the_one_the_save_leaves(
+        self, auth_client, seed_user, answered, posted,
+    ):
+        """One box posted, the other stored: the pair they leave is refused, and nothing moves.
+
+        The schema sees only the post, which states no pair here; the door
+        judges the posted box beside the stored one.
+        """
+        profile = _create(auth_client, seed_user, **answered)
+        before = (profile.state_withholding_allowances, profile.state_extra_withholding)
+        response = auth_client.post(f"/salary/{profile.id}", data={
+            "version_id": profile.version_id, **posted,
+        }, follow_redirects=True)
+        assert response.request.path == f"/salary/{profile.id}/edit"
+        assert _no_nc4_refusal("20.00") in response.get_data(as_text=True)
+        stored = _stored(seed_user["user"].id)
+        assert (stored.state_withholding_allowances, stored.state_extra_withholding) == before
+
 
 class TestTheSchemas:
     """The two schemas' reading of the boxes, which the doors above store."""
@@ -284,3 +380,30 @@ class TestTheSchemas:
             })
         assert data[_ALLOWANCES] is None
         assert Decimal(data[_ADDITIONAL]) == Decimal("0")
+
+
+    @pytest.mark.parametrize("allowances, additional, refused", [
+        (None, Decimal("0"), False),
+        (None, Decimal("20"), True),
+        (0, Decimal("20"), False),
+        (4, Decimal("0"), False),
+    ])
+    def test_the_rule_refuses_only_an_amount_beside_no_nc4(
+        self, allowances, additional, refused,
+    ):
+        """Of the four shapes of the pair, only blank allowances beside an amount is refused."""
+        refusal = state_certificate_refusal(allowances, additional)
+        assert refusal == (_no_nc4_refusal("20.00") if refused else None)
+
+    def test_the_create_schema_refuses_the_pair_for_the_whole_form(self, app):
+        """$20 with no allowances is refused under the whole-form key, which the door flashes."""
+        with app.app_context():
+            single_id = db.session.query(FilingStatus).filter_by(name="single").one().id
+            with pytest.raises(ValidationError) as refused:
+                SalaryProfileCreateSchema().load({
+                    "name": "Day Job", "pay_amount": "2884.62",
+                    "pay_payday": "2026-01-02", **stub_period_on("2026-01-02"),
+                    "filing_status_id": str(single_id), "state_code": "NC",
+                    _ADDITIONAL: "20",
+                })
+        assert refused.value.messages == {SCHEMA: [_no_nc4_refusal("20.00")]}

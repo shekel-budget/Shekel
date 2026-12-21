@@ -4,14 +4,16 @@ Revision ID: d1d2e5807413
 Revises: e7b4a91d05c2
 Create Date: 2026-12-21
 
-step#2682, task#5245; rulings **ruling#5239**, **ruling#5240** and
-**ruling#5241**::
+step#2682, task#5245 and task#5325; rulings **ruling#5239**,
+**ruling#5240** and **ruling#5241**::
 
     salary.salary_profiles    + state_withholding_allowances
                                 (integer, NULL, CHECK >= 0)
                               + state_extra_withholding
                                 (numeric(12,2), NOT NULL, default 0,
                                  CHECK a whole number of dollars >= 0)
+                              + CHECK the additional amount is 0 where
+                                the allowances are NULL
 
 **What the columns hold.**  The two entries of the employee's state
 withholding certificate, North Carolina's Form NC-4: line 1, "Total number of
@@ -33,6 +35,12 @@ line 2 asks for whole dollars, and NOT NULL at 0, because a blank line 2 asks
 for no additional amount.  A static default fits every existing row, so the
 column is NOT NULL from the start rather than added nullable and tightened.
 
+**An additional amount needs the allowances answered** (task#5325), because
+line 2 is the certificate's: a NULL line 1 says the employer holds no NC-4, so
+the pair NULL and $20 states two facts that cannot both hold.  The salary
+form's doors refuse it in words; the check is their backstop.  Every existing
+row is NULL and 0 when the check is added, so it holds from the start.
+
 **No backfill, and none is owed** (the card's design): an existing profile is
 blank until its owner answers, which is what it was before this revision, an
 employer holding no NC-4 the app knows of.
@@ -42,8 +50,10 @@ jobs, while any job has answered.**  The schema it restores has no place for
 an answer, and a later upgrade brings each job back blank, so an answered job
 would come back priced as one with no NC-4 on file until its owner answers
 again; the sibling ``0fe9c332b9b0`` refuses its downgrade the same way where a
-stated fact would be lost.  With the refusal, the downgrade drops only what
-the upgrade restores, so it loses no stated fact: no ``Review:`` line is owed.
+stated fact would be lost.  A job has answered exactly when its allowances are
+not NULL: the third check makes an amount without them unstorable.  With the
+refusal, the downgrade drops only what the upgrade restores, so it loses no
+stated fact: no ``Review:`` line is owed.
 """
 import sqlalchemy as sa
 from alembic import op
@@ -68,6 +78,8 @@ _ADDITIONAL_CHECK = "ck_salary_profiles_state_extra_withholding_whole_dollars"
 _ADDITIONAL_PREDICATE = (
     f"{_ADDITIONAL} >= 0 AND {_ADDITIONAL} = trunc({_ADDITIONAL})"
 )
+_PAIR_CHECK = "ck_salary_profiles_state_extra_withholding_needs_allowances"
+_PAIR_PREDICATE = f"{_ALLOWANCES} IS NOT NULL OR {_ADDITIONAL} = 0"
 
 
 def refuse_answers_the_upgrade_would_not_restore(bind) -> None:
@@ -84,10 +96,13 @@ def refuse_answers_the_upgrade_would_not_restore(bind) -> None:
             entries in place, by the UPDATE the message gives, and enter them
             again after upgrading.
     """
+    # The allowances alone decide: an amount beside NULL ones is what
+    # ``_PAIR_CHECK`` refuses, and the check stands until the downgrade
+    # drops it after this.
     rows = bind.execute(sa.text(
         f"SELECT id, user_id, {_ALLOWANCES} AS allowances, "
         f"{_ADDITIONAL} AS additional FROM {_SCHEMA}.{_TABLE} "
-        f"WHERE {_ALLOWANCES} IS NOT NULL OR {_ADDITIONAL} <> 0 ORDER BY id"
+        f"WHERE {_ALLOWANCES} IS NOT NULL ORDER BY id"
     )).all()
     if rows:
         named = ", ".join(
@@ -127,11 +142,15 @@ def upgrade():
     op.create_check_constraint(
         _ADDITIONAL_CHECK, _TABLE, _ADDITIONAL_PREDICATE, schema=_SCHEMA,
     )
+    op.create_check_constraint(
+        _PAIR_CHECK, _TABLE, _PAIR_PREDICATE, schema=_SCHEMA,
+    )
 
 
 def downgrade():
     """Drop the two entries and their checks, refusing while a job has answered either."""
     refuse_answers_the_upgrade_would_not_restore(op.get_bind())
+    op.drop_constraint(_PAIR_CHECK, _TABLE, type_="check", schema=_SCHEMA)
     op.drop_constraint(_ADDITIONAL_CHECK, _TABLE, type_="check", schema=_SCHEMA)
     op.drop_constraint(_ALLOWANCES_CHECK, _TABLE, type_="check", schema=_SCHEMA)
     op.drop_column(_TABLE, _ADDITIONAL, schema=_SCHEMA)

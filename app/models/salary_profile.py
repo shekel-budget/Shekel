@@ -116,6 +116,15 @@ class SalaryProfile(
             "state_extra_withholding = trunc(state_extra_withholding)",
             name="ck_salary_profiles_state_extra_withholding_whole_dollars",
         ),
+        # Line 2 is the NC-4's, so an amount needs line 1 answered
+        # (task#5325): a blank line 1 is no NC-4 on file (ruling#5241).  A
+        # backstop: both doors refuse the pair first, in words
+        # (``app.schemas.validation.state_certificate_refusal``).
+        db.CheckConstraint(
+            "state_withholding_allowances IS NOT NULL "
+            "OR state_extra_withholding = 0",
+            name="ck_salary_profiles_state_extra_withholding_needs_allowances",
+        ),
         db.CheckConstraint(
             "version_id > 0",
             name="ck_salary_profiles_version_id_positive",
@@ -187,7 +196,7 @@ class SalaryProfile(
     # blank until its owner answers.
     state_withholding_allowances = db.Column(db.Integer)  # NC-4 line 1
     # NC-4 line 2, in whole dollars each paycheck (ruling#5240); 0 when the
-    # owner asks for none.
+    # owner asks for none, and always 0 where line 1 is blank (task#5325).
     state_extra_withholding = db.Column(
         db.Numeric(12, 2), nullable=False, default=0,
         server_default=db.text("0"),

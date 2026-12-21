@@ -4,13 +4,14 @@ Shekel Budget App -- a job holds its NC-4's two entries (step#2682, task#5245)
 Migration ``d1d2e5807413`` adds ``salary.salary_profiles.state_withholding_allowances``
 (nullable: NULL is "no NC-4 on file", ruling#5241) and
 ``state_extra_withholding`` (NOT NULL, 0, whole dollars: ruling#5240),
-each with its check.  Graded from every side, on this test's own clone:
+each with its check, and a third check that an amount needs the allowances
+answered (task#5325).  Graded from every side, on this test's own clone:
 
 * the upgraded schema the test database is baked at holds both columns, and
-  each check refuses what the schemas refuse (a backstop the doors never
+  each check refuses what the doors refuse (a backstop the doors never
   reach, so it is exercised here directly);
 * the DOWNGRADE drops both, and the UPGRADE brings them back blank with
-  their checks;
+  their checks, each one firing by name;
 * the downgrade REFUSES while a job has answered either entry, naming it and
   the UPDATE that clears it, and drops nothing; the refusal is FIRED here
   rather than left as the one path a green suite never runs.
@@ -33,8 +34,10 @@ from tests._test_helpers import load_migration_module, make_salary_profile
 _MIGRATION = load_migration_module("d1d2e5807413_a_job_holds_its_nc_4.py")
 
 _COLUMNS = ("state_extra_withholding", "state_withholding_allowances")
+#: In the order the catalog query sorts them, by name.
 _CHECKS = (
     "ck_salary_profiles_nonneg_state_withholding_allowances",
+    "ck_salary_profiles_state_extra_withholding_needs_allowances",
     "ck_salary_profiles_state_extra_withholding_whole_dollars",
 )
 
@@ -51,7 +54,7 @@ def _columns():
 
 
 def _checks():
-    """Return the names of the two checks the table holds, sorted."""
+    """Return the names of the three checks the table holds, sorted."""
     query = sqlalchemy.text(
         "SELECT conname FROM pg_constraint WHERE contype = 'c' "
         "AND conrelid = 'salary.salary_profiles'::regclass AND conname IN :names "
@@ -82,7 +85,7 @@ class TestTheUpgradedSchema:
     """The schema the test database is baked at."""
 
     def test_both_columns_and_checks_are_there(self, app):
-        """Allowances nullable with no default; the amount NOT NULL at 0; both checks."""
+        """Allowances nullable with no default; the amount NOT NULL at 0; all three checks."""
         with app.app_context():
             columns = _columns()
             assert columns["state_withholding_allowances"] == (True, None)
@@ -91,22 +94,32 @@ class TestTheUpgradedSchema:
             assert default.startswith("0")
             assert _checks() == _CHECKS
 
+    # Each amount the whole-dollar check is graded on sits beside 0
+    # allowances, so the pair check stays satisfied and the refusal named is
+    # the one under test.
     @pytest.mark.parametrize("values, check", [
         (
             {"state_withholding_allowances": -1},
             "ck_salary_profiles_nonneg_state_withholding_allowances",
         ),
         (
-            {"state_extra_withholding": Decimal("20.50")},
+            {"state_withholding_allowances": 0,
+             "state_extra_withholding": Decimal("20.50")},
             "ck_salary_profiles_state_extra_withholding_whole_dollars",
         ),
         (
-            {"state_extra_withholding": Decimal("-1.00")},
+            {"state_withholding_allowances": 0,
+             "state_extra_withholding": Decimal("-1.00")},
             "ck_salary_profiles_state_extra_withholding_whole_dollars",
         ),
+        (
+            {"state_withholding_allowances": None,
+             "state_extra_withholding": Decimal("20.00")},
+            "ck_salary_profiles_state_extra_withholding_needs_allowances",
+        ),
     ])
-    def test_each_check_refuses_what_the_schemas_refuse(self, app, seed_user, values, check):
-        """-1 allowances, $20.50 and -$1: each refused by its check, by name."""
+    def test_each_check_refuses_what_the_doors_refuse(self, app, seed_user, values, check):
+        """-1 allowances, $20.50, -$1, and $20 with no NC-4: each refused by its check, by name."""
         with app.app_context():
             profile = make_salary_profile(seed_user, db.session)
             db.session.commit()
@@ -138,7 +151,7 @@ class TestTheMigrationRoundTrips:
     def test_the_downgrade_drops_both_and_the_upgrade_brings_them_back_blank(
         self, app, seed_user,
     ):
-        """Down: both columns and checks gone.  Up: back, the job blank, the checks firing."""
+        """Down: both columns and the checks gone.  Up: back, the job blank, each check firing."""
         with app.app_context():
             profile_id = make_salary_profile(seed_user, db.session).id
             db.session.commit()
@@ -158,9 +171,19 @@ class TestTheMigrationRoundTrips:
             ), {"id": profile_id}).one()
             assert row.state_withholding_allowances is None
             assert row.state_extra_withholding == Decimal("0.00")
-            with pytest.raises(sqlalchemy.exc.IntegrityError):
-                _write(profile_id, state_withholding_allowances=-1)
-            db.session.rollback()
+            for values, check in (
+                ({"state_withholding_allowances": -1}, _CHECKS[0]),
+                ({"state_extra_withholding": Decimal("20.00")}, _CHECKS[1]),
+                (
+                    {"state_withholding_allowances": 0,
+                     "state_extra_withholding": Decimal("20.50")},
+                    _CHECKS[2],
+                ),
+            ):
+                with pytest.raises(sqlalchemy.exc.IntegrityError) as refused:
+                    _write(profile_id, **values)
+                assert check in str(refused.value)
+                db.session.rollback()
 
     @pytest.mark.parametrize("values, shown", [
         (
@@ -172,14 +195,15 @@ class TestTheMigrationRoundTrips:
             "state_withholding_allowances=0 state_extra_withholding=0.00",
         ),
         (
-            {"state_extra_withholding": Decimal("20")},
-            "state_withholding_allowances=None state_extra_withholding=20.00",
+            {"state_withholding_allowances": 0,
+             "state_extra_withholding": Decimal("20")},
+            "state_withholding_allowances=0 state_extra_withholding=20.00",
         ),
     ])
     def test_the_downgrade_refuses_while_a_job_has_answered(
         self, app, seed_user, values, shown,
     ):
-        """4 allowances, 0 allowances or $20: refused, naming job and UPDATE; none dropped."""
+        """4 allowances, 0, or 0 and $20: refused, naming job and UPDATE; none dropped."""
         with app.app_context():
             profile = make_salary_profile(seed_user, db.session)
             db.session.commit()

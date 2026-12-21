@@ -42,9 +42,7 @@ from decimal import Decimal
 
 import pytest
 
-from app import ref_cache
 from app.enums import StatusEnum
-from app.services import transaction_service
 from app.services.statement_match import MatchCandidates, RowKind, review_set
 from app.services.statement_match._already_held import (  # pylint: disable=protected-access
     ArrivalsAlreadyHeld,
@@ -54,7 +52,7 @@ from app.services.statement_match._pairing import (  # pylint: disable=protected
     DAY_WINDOW,
 )
 
-from tests._test_helpers import create_account_of_type, payback_row_of
+from tests._test_helpers import payback_row_of
 
 from ._builders import (
     a_bank_line,
@@ -89,14 +87,12 @@ def _a_swipe(seed_user, statement, *, amount="-54.12", merchant=MERCHANT, **kw):
     )
 
 
-def _the_fact_for(seed_user, line, account=None):
+def _the_fact_for(seed_user, line):
     """Return what the pass says the books may already hold *line* as.
 
     Args:
         seed_user: The seeded user bundle.
         line: The recorded outflow.
-        account: The account whose statement shows it; the seeded checking
-            one by default.
 
     Returns:
         The creatable line's ``already_held``, or ``None``.
@@ -107,7 +103,7 @@ def _the_fact_for(seed_user, line, account=None):
             case about that state says so itself rather than reading
             ``None`` as *nothing held*.
     """
-    review = review_set(a_scope(seed_user, account))
+    review = review_set(a_scope(seed_user))
     for item in review.creatable:
         if item.line.line_id == line.id:
             return item.already_held
@@ -117,7 +113,7 @@ def _the_fact_for(seed_user, line, account=None):
     )
 
 
-def _offered(seed_user, kind, account=None):
+def _offered(seed_user, kind):
     """Return the rows of *kind* this pass searched, and what each is worth.
 
     A case that a row is NOT counted asserts this first: the fact is ``None``
@@ -126,14 +122,13 @@ def _offered(seed_user, kind, account=None):
     Args:
         seed_user: The seeded user bundle.
         kind: The :class:`RowKind` to list.
-        account: The account reviewed; the seeded checking one by default.
 
     Returns:
         ``{row id: signed cash}`` over ``unmatched_rows``.
     """
     return {
         row.row_id: row.cash_amount
-        for row in review_set(a_scope(seed_user, account)).unmatched_rows
+        for row in review_set(a_scope(seed_user)).unmatched_rows
         if row.kind is kind
     }
 
@@ -487,37 +482,6 @@ class TestWhatIsNotSpendingTheBooksHold:
         assert held is not None
         assert [row.transaction_id for row in held.rows] == [paid.id]
         assert held.total == Decimal("-60.00")
-
-    def test_an_empty_envelope_paid_from_the_CARD_and_REOPENED_is_a_plan(
-        self, app, db, seed_user,
-    ):
-        """The card's screen offers the payment a reopened envelope keeps.
-
-        Marked paid from the card and set back to Projected, the envelope is
-        offered on the card's statement as that kept, undated payment rather
-        than as the row.  It is still only planned, whichever of the two
-        shapes it is offered in.
-        """
-        card = create_account_of_type(
-            seed_user, db.session, "Credit Card", "Rewards Card",
-            anchor_balance=Decimal("-500.00"),
-        )
-        envelope = an_envelope(seed_user, name=MERCHANT)
-        transaction_service.settle_transaction(
-            envelope, tender_account_id=card.id,
-        )
-        db.session.flush()
-        transaction_service.apply_requested_status(
-            envelope, ref_cache.status_id(StatusEnum.PROJECTED),
-        )
-        db.session.flush()
-        (payment,) = envelope.covering_movements
-        line = _a_swipe(seed_user, an_import(seed_user, card))
-
-        assert _offered(seed_user, RowKind.SETTLEMENT, card) == {
-            payment.id: Decimal("-500.00"),
-        }
-        assert _the_fact_for(seed_user, line, card) is None
 
     def test_a_card_PAYBACK_named_for_the_merchant_is_not(
         self, app, db, seed_user,

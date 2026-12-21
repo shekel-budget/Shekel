@@ -1,10 +1,12 @@
 """A settled payment moved to another account: the account it LEFT reads its asserted balance.
 
-A settled bill's Paid from is corrected after the fact through the door a
-user's correction runs (``transaction_service.apply_requested_status``).  The
-payment's movement then stands on the NEW account, and the account it left
-holds no payment, so the worked-out read must re-derive that account's
-correction from its records and read it back on its assertion.
+A settled bill's payment leaves an account after the fact: between two cash
+accounts by correcting its Paid from (``transaction_service
+.apply_requested_status``), and off a card by Undo CC and a fresh Paid, a
+card's only way off (ruling plan#3227, plan task plan#3289).  The payment's
+movement then stands on the NEW account, and the account it left holds no
+payment, so the worked-out read must re-derive that account's correction from
+its records and read it back on its assertion.
 
 **These two cases were deleted with the stored ledger's re-check they also
 graded** (plan task plan#3097, commit 8c6454559, as
@@ -97,29 +99,28 @@ def _move_paid_from(row, account) -> None:
 class TestAMovedPaymentLeavesTheAccountItLeftOnItsAssertion:
     """The account a settled payment leaves reads its asserted balance."""
 
-    def test_a_paid_from_moved_off_a_card_leaves_the_card_on_its_opening(
+    def test_a_payment_taken_off_a_card_leaves_the_card_on_its_opening(
         self, app, db, seed_user, seed_periods,
     ):
-        """A $120.00 card payment moved to Checking: the card still reads -$500.00.
+        """A $120.00 payment taken off a card and paid from Checking: the card reads -$500.00.
 
         The card opens at -$500.00, asserted on its opening day, and a bill on
-        Checking is put on the card that day, so the assertion absorbs it: the
-        card's lines are the -500.00 opening, the -120.00 payment and a
-        +120.00 true-up.  Moved to Checking, the card's records hold no
-        payment, so its true-up returns to 0.00 and Checking carries the
-        payment on top of its 2024 opening:
+        Checking is put on the card that day by a Credit press, so the
+        assertion absorbs it: the card's lines are the -500.00 opening, the
+        -120.00 payment and a +120.00 true-up.  Undo CC takes the payment off
+        the card, and Paid from Checking that day books it there, so the
+        card's records hold no payment, its true-up returns to 0.00, and
+        Checking carries the payment on top of its 2024 opening:
 
             card     -500.00 opening + 0.00 true-up = -500.00
             Checking 1,000.00 opening - 120.00 payment = 880.00
 
-        The bill reaches the card by a Credit press with the opening day
-        typed, which stores what a settle naming the card under "Paid from"
-        stored until plan task plan#3232 (ruling plan#3227 refuses a card
-        there): Paid, its payment on the card, the row on Checking.  Rows
-        paid from a card before then hold that shape too.  The row stays on
-        Checking so the account the payment leaves is one the row does not
-        name (the card's 593ce70db re-expressed this case so in the file it
-        was moved from).
+        Ruling plan#5019 (task plan#4796).  Dev's case moved the payment by
+        correcting its Paid from off the card, after settling the bill "from"
+        the card; ruling plan#3227 refuses both doors (plan tasks plan#3232,
+        plan#3289), so the case takes the card's way off it, with dev's
+        figures.  The row stays on Checking so the account the payment leaves
+        is one the row does not name (the card's 593ce70db kept it there).
         """
         with app.app_context():
             checking = seed_user["account"]
@@ -147,7 +148,16 @@ class TestAMovedPaymentLeavesTheAccountItLeftOnItsAssertion:
                 _db.session, checking.id, scenario_id,
             ) == Decimal("1000.00"), "CONTROL: Checking holds no payment yet"
 
-            _move_paid_from(row, checking)
+            transaction_service.undo_credit(row)
+            _db.session.commit()
+            transaction_service.settle_transaction(
+                row,
+                settle_day=SettleDay(
+                    day=_opening_day(card), basis=SettledDayBasisEnum.ENTERED,
+                ),
+                tender_account_id=checking.id,
+            )
+            _db.session.commit()
 
             assert row.covering_movements[0].account_id == checking.id
             assert account_net(

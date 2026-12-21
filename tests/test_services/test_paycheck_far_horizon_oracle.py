@@ -147,18 +147,25 @@ class TestA2041PaycheckIsPricedByThePublishedLaw:
         )
 
     def test_the_paycheck_crossing_the_wage_base_pays_social_security_up_to_it(self, owner):
-        """1,389.42 / 296.14 / 355.93 / 123.43: the 22nd paycheck reaches ``$184,500``.
+        """1,389.42 / 296.14 / 355.83 / 123.43: the 22nd paycheck reaches ``$184,500``.
 
-        Hand calculation (wages before it ``21 x 8,512.34 = 178,759.14``)::
+        Hand calculation (wages before it ``21 x 8,512.34 = 178,759.14``; the
+        limit counted in tax withheld since plan step step#2637,
+        ruling#5328)::
 
-            Social Security  (184,500.00 - 178,759.14) x 6.2%
-                             = 5,740.86 x 6.2% = 355.93332 -> 355.93
-                             (the full 527.77 would carry the year to 187,271.48)
+            Social Security  limit 184,500.00 x 6.2%         = 11,439.00
+                             withheld before 21 x 527.77      = 11,083.17
+                             what is left                     =    355.83
+                             (the full 527.77 would carry the year past it)
             Medicare         8,512.34 x 1.45% = 123.42893 -> 123.43
                              (178,759.14 + 8,512.34 = 187,271.48, under 200,000)
+
+        The year ends at exactly 11,439.00.  Until step#2637 the crossing
+        paycheck was charged on the WAGES left, ``(184,500.00 - 178,759.14)
+        x 6.2% = 355.93332 -> 355.93``, a year of 11,439.10.
         """
         assert _four(_priced(owner, date(2041, 11, 1))) == (
-            _FEDERAL, _STATE, Decimal("355.93"), Decimal("123.43"),
+            _FEDERAL, _STATE, Decimal("355.83"), Decimal("123.43"),
         )
 
     def test_the_paycheck_crossing_the_additional_medicare_line_pays_it_on_the_excess(

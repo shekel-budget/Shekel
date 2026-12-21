@@ -9,7 +9,6 @@ from decimal import Decimal
 
 from app.models.salary_raise import SalaryRaise
 from app.services.paycheck_calculator import calculate_paycheck
-from app.services.paycheck_calculator._calendar_questions import _get_cumulative_wages
 from app.services.paycheck_calculator._lines import _LineContext, _priced_lines
 from app.utils.money import ZERO
 from app import ref_cache
@@ -25,6 +24,7 @@ from ._helpers import (
     FakeProfile,
     _WALK_OPENS,
     _walked_pay,
+    wages_before,
 )
 
 
@@ -627,8 +627,8 @@ class TestTheBasisNamesItsRaiseSet:
         stored = payroll_basis(profile, periods)
         believed = replace(stored, raise_terms=terms)
 
-        assert _get_cumulative_wages(stored, eleventh.start_date) == Decimal("26040.09")
-        assert _get_cumulative_wages(believed, eleventh.start_date) == Decimal("24230.70"), (
+        assert wages_before(stored, eleventh.start_date) == Decimal("26040.09")
+        assert wages_before(believed, eleventh.start_date) == Decimal("24230.70"), (
             "the FICA wage-base cumulative summed the profile's rows' salary, "
             "not the raise set the basis names"
         )

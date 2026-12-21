@@ -634,100 +634,139 @@ def resolve_child_deduction_per_child(agi, tiers):
 # ── FICA ──────────────────────────────────────────────────────────
 
 
-def capped_social_security(gross, cumulative_wages, fica_config):
-    """Compute one period's Social Security tax with the wage-base cap enforced.
+@dataclass(frozen=True)
+class FicaYearToDate:
+    """What a calendar year's paychecks were charged before one of them.
 
-    Sole source of truth for SS arithmetic, which :func:`calculate_fica`
-    delegates to so the IRS invariant -- a worker's yearly SS never exceeds
-    `ss_wage_base * ss_rate` -- has one spelling.
+    The two yearly figures the payroll taxes are measured against (ruling
+    **ruling#5248**, step#2637).  **Social Security is counted in
+    TAX withheld**, because its yearly limit is a limit on the tax --
+    ``ss_rate x ss_wage_base`` -- and a year's withholding is exact where a
+    count of wages carries each paycheck's rounding.  **Medicare is counted
+    in WAGES**, because its surtax threshold is a wage figure.
 
-    Per-period SS is `ss_rate * gross`, accrued until the cumulative SS
-    collected reaches the statutory annual maximum, after which it is zero.
-    Expressed as one clamp:
+    Attributes:
+        social_security: The Social Security withheld before the paycheck.
+        medicare_wages: The Medicare wages paid before the paycheck.
+    """
 
-        statutory_max = ss_rate * ss_wage_base
-        period_ss     = ss_rate * gross
-        remaining     = statutory_max - ss_rate * cumulative_wages
-        ss            = max(0, min(period_ss, remaining))
+    social_security: Decimal
+    medicare_wages: Decimal
 
-    which is the classic three-branch cap (cumulative >= base -> 0; crossing
-    -> partial; under -> full `gross * ss_rate`), verified against the $312k
-    worked example: period 16 -> $279.00, period 17 -> $0.00.
 
-    **One rate since plan step salary:S11-c-2c.**  It took an ``ss_rate``
-    override for the pay-stub calibration, which applied one stub's
-    effective Social Security rate to every paycheck under the same cap.
-    That path is deleted (ruling **R-SAL100**): a paycheck's Social Security
-    is now its pay stub's figure corrected by the formulas, and the formulas
-    always price at the statutory rate.
+def social_security_rule(wages, fica_config):
+    """Return the Social Security rate on one paycheck's wages, at the cent.
+
+    What the rule charges before the yearly limit: ``round(ss_rate x
+    wages)``.  :func:`capped_social_security` adds the pay stub's steady
+    difference to it and then applies the limit, and the paycheck engine
+    reads it alone for a pay stub's own paycheck, whose printed figure less
+    this is the stub's steady difference.
 
     Args:
-        gross:            The Social Security wages for this pay period
-                          (NOT annualized): the gross less the lines that
-                          leave them (plan step salary:S11-e).
-        cumulative_wages: Year-to-date Social Security wages BEFORE this
-                          period.
-        fica_config:      The year's :class:`app.tax_law.FicaRules`, with
-                          `ss_rate` and `ss_wage_base`.  When None -- the
-                          law resolved no FICA year at all -- returns ZERO,
-                          mirroring `calculate_fica`'s None-fica handling.
+        wages: The Social Security wages for the pay period (NOT annualized).
+        fica_config: The year's :class:`app.tax_law.FicaRules`, or ``None``
+            when the law resolved no FICA year at all, which charges
+            ``$0.00``.
+
+    Returns:
+        Decimal: The rule's figure, quantised HALF_UP to two places.
+    """
+    if fica_config is None:
+        return round_money(ZERO)
+    return round_money(Decimal(str(fica_config.ss_rate)) * Decimal(str(wages)))
+
+
+def capped_social_security(wages, withheld_before, steady_difference, fica_config):
+    """Compute one period's Social Security tax, the yearly limit applied to the whole charge.
+
+    Sole source of truth for the Social Security a paycheck is charged,
+    which :func:`calculate_fica` delegates to, so the IRS invariant -- a
+    worker's yearly Social Security never exceeds ``ss_rate x ss_wage_base``
+    -- has one spelling.  **The limit binds last, to the whole charge, since
+    step#2637** (ruling#5248)::
+
+        rule      = round(ss_rate x wages)
+        limit     = ss_rate x ss_wage_base
+        ss        = max(0, min(rule + steady_difference, limit - withheld_before))
+
+    so a year's withholding ends at exactly the limit: the paycheck that
+    reaches it is charged what is left of it, and every later one
+    ``$0.00``.  Until then the limit was applied to the rule alone, on the
+    year's WAGES (``ss_rate x (ss_wage_base - cumulative_wages)``, rounded
+    once), and a pay stub's difference was added after it uncapped, so a
+    stub printing more than the rule carried that difference past the limit
+    (finding#2658) and the crossing paycheck rounded up to a year a cent
+    over (ruling#5255).
+
+    Args:
+        wages: The Social Security wages for this pay period (NOT
+            annualized): the gross less the lines that leave them (plan
+            step salary:S11-e).
+        withheld_before: The Social Security already withheld this calendar
+            year, before this paycheck
+            (:attr:`FicaYearToDate.social_security`).
+        steady_difference: What the pay stub that prices the paycheck prints
+            above the rule on its own wages, or below it when negative;
+            ``$0.00`` for a paycheck no stub prices.
+        fica_config: The year's :class:`app.tax_law.FicaRules`, with
+            ``ss_rate`` and ``ss_wage_base``.  When ``None`` -- the law
+            resolved no FICA year at all -- the rule is ``$0.00`` and no
+            limit is known, so the charge is the steady difference, floored.
 
     Returns:
         Decimal: SS tax for the period, quantised HALF_UP to two places.
     """
-    if fica_config is None:
-        return round_money(ZERO)
-
-    gross = Decimal(str(gross))
-    cumulative = Decimal(str(cumulative_wages))
-    rate = Decimal(str(fica_config.ss_rate))
-    ss_wage_base = Decimal(str(fica_config.ss_wage_base))
-
-    statutory_max = rate * ss_wage_base
-    period_ss = rate * gross
-    remaining = statutory_max - rate * cumulative
-    capped = max(min(period_ss, remaining), ZERO)
-    return round_money(capped)
+    charge = social_security_rule(wages, fica_config) + Decimal(str(steady_difference))
+    if fica_config is not None:
+        limit = Decimal(str(fica_config.ss_rate)) * Decimal(str(fica_config.ss_wage_base))
+        charge = min(charge, limit - Decimal(str(withheld_before)))
+    return round_money(max(charge, ZERO))
 
 
-def calculate_fica(annual_gross, fica_config, cumulative_wages=ZERO):
+def calculate_fica(wages, fica_config, year_to_date, steady_difference):
     """Calculate FICA taxes (Social Security + Medicare) for a pay period.
 
-    Handles the SS wage base cap and Medicare surtax threshold using
-    cumulative wages to track year-to-date totals.  The SS portion is
-    delegated to `capped_social_security`, the cap invariant's one spelling
-    (F-037 / CRIT-03).
+    Social Security is delegated to :func:`capped_social_security`, the
+    limit's one spelling (F-037 / CRIT-03), measured against the tax already
+    withheld; Medicare is the base rate on every dollar plus the surtax on
+    the wages above the threshold, measured against the wages already paid.
 
     Args:
-        annual_gross:     The Social Security and Medicare wages for this pay
-                          period (NOT annualized): the gross less the
-                          lines that leave them (plan step salary:S11-e).
-        fica_config:      The year's :class:`app.tax_law.FicaRules` (rates and thresholds).
-        cumulative_wages: Year-to-date Social Security and Medicare wages
-                          BEFORE this period.
+        wages:             The Social Security and Medicare wages for this
+                           pay period (NOT annualized): the gross less the
+                           lines that leave them (plan step salary:S11-e).
+        fica_config:       The year's :class:`app.tax_law.FicaRules` (rates
+                           and thresholds), or ``None``: Medicare is then
+                           ``$0.00`` and Social Security as
+                           :func:`capped_social_security` states.
+        year_to_date:      The :class:`FicaYearToDate` before this period.
+        steady_difference: The pay stub's Social Security difference
+                           :func:`capped_social_security` adds to the rule.
 
     Returns:
         dict with keys: ss, medicare, total (all Decimal).
     """
+    wages = Decimal(str(wages))
+    ss_tax = capped_social_security(
+        wages, year_to_date.social_security, steady_difference, fica_config,
+    )
     if fica_config is None:
-        return {"ss": ZERO, "medicare": ZERO, "total": ZERO}
+        return {"ss": ss_tax, "medicare": ZERO, "total": ss_tax}
 
-    gross = Decimal(str(annual_gross))
-    cumulative = Decimal(str(cumulative_wages))
+    cumulative = Decimal(str(year_to_date.medicare_wages))
     medicare_rate = Decimal(str(fica_config.medicare_rate))
     surtax_rate = Decimal(str(fica_config.medicare_surtax_rate))
     surtax_threshold = Decimal(str(fica_config.medicare_surtax_threshold))
 
-    ss_tax = capped_social_security(gross, cumulative, fica_config)
-
     # Medicare -- base rate on all income + surtax above threshold
-    medicare_tax = round_money(gross * medicare_rate)
+    medicare_tax = round_money(wages * medicare_rate)
 
-    if cumulative + gross > surtax_threshold:
+    if cumulative + wages > surtax_threshold:
         if cumulative >= surtax_threshold:
-            surtax_income = gross
+            surtax_income = wages
         else:
-            surtax_income = (cumulative + gross) - surtax_threshold
+            surtax_income = (cumulative + wages) - surtax_threshold
         medicare_tax += round_money(surtax_income * surtax_rate)
 
     total = ss_tax + medicare_tax

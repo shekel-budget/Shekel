@@ -84,9 +84,9 @@ def waterfall_gross(base_pay: Decimal, taxable_earnings: Decimal) -> Decimal:
 
     The first step of the waterfall :func:`waterfall_net` finishes, written
     once for the same two readers: the engine's
-    :func:`~._lines.priced_gross` (and the year-to-date wage cumulative that
-    replays it) and a transcribed pay stub's totals (plan step
-    **salary:S11-b**).
+    :func:`~._lines.priced_gross` (and the year's payroll-tax count, which
+    prices each earlier payday with it) and a transcribed pay stub's totals
+    (plan step **salary:S11-b**).
 
     Args:
         base_pay: What the salary pays for the paycheck.
@@ -101,8 +101,8 @@ def waterfall_gross(base_pay: Decimal, taxable_earnings: Decimal) -> Decimal:
 def waterfall_fica_wages(gross: Decimal, pre_fica: Decimal) -> Decimal:
     """Return the SOCIAL SECURITY AND MEDICARE wages: the gross less the all-payroll-taxes lines.
 
-    The base the two payroll taxes are charged on and the year-to-date wage
-    total sums, since plan step **salary:S11-e** (**ruling#2639**;
+    The base the two payroll taxes are charged on and the year's Medicare
+    wages count, since plan step **salary:S11-e** (**ruling#2639**;
     ledger row **SAL-566**): a "Pre-tax, all payroll taxes" deduction (a
     Section 125 premium, a flexible spending account) leaves it, and a
     "Pre-tax, income tax only" one does not.  Until then the formulas
@@ -110,8 +110,8 @@ def waterfall_fica_wages(gross: Decimal, pre_fica: Decimal) -> Decimal:
     Written once for the four readers: the engine's paycheck
     (:func:`~._pricing.calculate_paycheck`), a pay stub's paycheck on the
     side of the difference the stub supplies (:mod:`._stubs`), each
-    earlier payday the year-to-date sums
-    (:func:`~._calendar_questions._get_cumulative_wages`), and the Taxes
+    earlier payday the year's payroll-tax count charges
+    (:class:`~._stubs.YearToDate`), and the Taxes
     tab's W-2 preview, whose Social Security and Medicare wage boxes are the
     year's figure (:mod:`app.services.tax_report_service`).
 
@@ -239,8 +239,8 @@ def pre_fica_total(lines: Iterable) -> Decimal:
     a priced line since plan step salary:S11-e, ledger row **SAL-597**).
     The two readers of a priced paycheck's all-payroll-taxes total call it: a
     paycheck's :attr:`DeductionBreakdown.total_pre_fica`, and each earlier
-    payday the year-to-date wage total sums
-    (:func:`~._calendar_questions._get_cumulative_wages`).  A pay stub's
+    payday the year's payroll-tax count charges
+    (:class:`~._stubs.YearToDate`).  A pay stub's
     totals read the same entry off their own :func:`totals_by_kind`.
 
     Args:
@@ -327,8 +327,8 @@ class DeductionBreakdown:
     def total_pre_fica(self) -> Decimal:
         """Return the all-payroll-taxes lines' sum: what leaves Social Security and Medicare wages.
 
-        :func:`pre_fica_total` of ``pre_tax``, the rule the year-to-date
-        wage total reads for each earlier payday.
+        :func:`pre_fica_total` of ``pre_tax``, the rule the year's
+        payroll-tax count reads for each earlier payday.
         """
         return pre_fica_total(self.pre_tax)
 
@@ -367,7 +367,7 @@ class Earnings:
             and no existing line moves when an earning joins).
         gross_biweekly: ``base_biweekly`` plus the TAXABLE earning lines --
             the stub's gross, the FICA base, what withholding annualises and
-            what the year-to-date wage cumulative sums.
+            what the year's payroll-tax count prices each payday on.
         taxable_income: ``gross_biweekly`` less the pre-tax deductions,
             floored at zero; the income-tax base.
         net_pay: The deposit: gross less both deduction passes and the

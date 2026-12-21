@@ -138,7 +138,7 @@ def calculate_paycheck(basis: PayrollBasis, period: DerivedPeriod, tax_configs,
 
     # Step 3b: the gross -- base pay plus the taxable earning lines admitted
     # on this payday (plan step salary:R18-b), from the ONE producer the
-    # year-to-date wage cumulative replays for the earlier paydays.  Every
+    # year's payroll-tax count prices the earlier paydays with.  Every
     # kind's pass shares this per-paycheck context; each line's cadence is
     # its rule's answer through the basis (plan step salary:R15-b).
     line_ctx = _LineContext(basis, period.start_date, base_biweekly)
@@ -162,10 +162,11 @@ def calculate_paycheck(basis: PayrollBasis, period: DerivedPeriod, tax_configs,
     # before the payday with the same TAXED lines -- the kinds a tax formula
     # reads, kept by ``_stubs``' one filter off every line this paycheck
     # priced -- else of any lines, else the formulas alone (plan step
-    # salary:S11-c-2c; rulings R-SAL42, R-SAL54).  The year's Social Security
-    # and Medicare wages before each side's payday (the gross less the
-    # all-payroll-taxes lines, since plan step salary:S11-e) feed the SS
-    # wage-base cap and the Medicare surtax threshold (CRIT-03 / F-037).
+    # salary:S11-c-2c; rulings R-SAL42, R-SAL54).  The Social Security
+    # withheld and the Medicare wages before each side's payday, each earlier
+    # paycheck counted at what it was charged (step#2637), feed the
+    # yearly Social Security limit and the Medicare surtax threshold
+    # (CRIT-03 / F-037).
     taxes = priced_taxes(
         basis,
         Pay(

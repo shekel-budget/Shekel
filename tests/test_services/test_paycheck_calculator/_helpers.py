@@ -9,6 +9,8 @@ from decimal import Decimal
 from app import ref_cache
 from app.enums import PaycheckLineKindEnum, TaxTypeEnum
 from app.services.pay_calendar import DerivedPeriod
+from app.services.paycheck_calculator._stubs import Law, YearToDate
+from tests._tax_configs import hand_built_law
 from tests._test_helpers import payroll_basis
 
 
@@ -226,6 +228,31 @@ class FakeFicaRules:
         self.medicare_rate = Decimal(str(medicare_rate))
         self.medicare_surtax_rate = Decimal(str(medicare_surtax_rate))
         self.medicare_surtax_threshold = Decimal(str(medicare_surtax_threshold))
+
+
+def wages_before(basis, payday):
+    """Return the year's Medicare wages before *payday*, as the engine counts them.
+
+    The Medicare wages of the engine's year count
+    (:class:`~app.services.paycheck_calculator._stubs.YearToDate`), which
+    replaced ``_calendar_questions._get_cumulative_wages`` at plan step
+    step#2637.  For a profile no pay stub prices, as every caller of this
+    helper's is, they are the sum of each earlier payday's Social Security
+    and Medicare wages, whatever the law: a stub's Medicare difference is the
+    only thing that adds more.  So the law here is the default
+    :class:`FakeFicaRules`, priced on no income-tax rules.
+
+    Args:
+        basis: The :class:`~app.services.payroll_basis.PayrollBasis`.
+        payday: The day whose year to date is wanted.  Excluded.
+
+    Returns:
+        The wages, ``0`` for the year's first payday.
+    """
+    configs = hand_built_law(
+        payday.year, bracket_set=None, state_config=None, fica_config=FakeFicaRules(),
+    )
+    return YearToDate(basis, Law(configs, payday.year)).at(payday, configs).medicare_wages
 
 
 @dataclass(frozen=True)

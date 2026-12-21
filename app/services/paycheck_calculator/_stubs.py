@@ -6,12 +6,18 @@ step **salary:S11-c-2c**; rulings **R-SAL42**, **R-SAL54**, **R-SAL55**,
 **R-SAL58**, **R-SAL77**, **R-SAL100**; closes ledger row **SAL-565**).  The
 latest switched-on stub dated on or before the paycheck with the SAME LINES
 prices it; with none, the latest switched-on stub on or before it of ANY
-lines; with none at all, the formulas alone (:func:`priced_taxes`).  Each of
-the four taxes is then the stub's own figure plus what the app's formulas
-(:func:`~._withholding._bracket_tax_lines`) say changed between the stub's
-paycheck and this one, floored at ``$0.00`` -- so a paycheck with the stub's
-lines and the stub's pay lands on the stub, and a raise, a new tax year or a
-line's new amount moves it by what the formulas price that change at.
+lines; with none at all, the formulas alone (:func:`priced_taxes`).  Federal,
+state and Medicare are then the stub's own figure plus what the app's
+formulas say changed between the stub's paycheck and this one, floored at
+``$0.00`` -- so a paycheck with the stub's lines and the stub's pay lands on
+the stub, and a raise, a new tax year or a line's new amount moves it by what
+the formulas price that change at.  **Social Security is the rule plus the
+stub's steady difference, the yearly limit applied last to the whole charge,
+since step#2637** (ruling#5248): ``max(0, min(round(rate x W) + e,
+limit - withheld before))``, ``e`` the stub's printed figure less the rule on
+its own wages (:meth:`YearToDate.charged`).  Until then it was the stub's
+figure plus the difference of two capped formula runs, so past the limit the
+stub's ``e`` was still charged (finding#2658).
 
 Until this step one dated stub's four EFFECTIVE RATES priced every paycheck,
 past and future, whatever its lines (``calibration_service``).  A third
@@ -31,8 +37,9 @@ repository).  A stub of its own lines now prices it.
   year-to-date and the rhythm in force on the STUB's payday and the law of
   the stub's own tax year (**R-SAL77**: a December stub prices a January
   paycheck through both years' tables, so a new year's law reaches every
-  estimate).  The year-to-date is the app's own replay of the year's earlier
-  paychecks, the figure the formulas price the paycheck side with.
+  estimate).  The year-to-date is the app's own count of the year's earlier
+  paychecks at what each was charged (:class:`YearToDate`), the figure the
+  formulas price the paycheck side with.
 
 The W-4 entries, filing status and state are TODAY's on both sides (ruling
 **R-SAL101**): the app keeps no dated history of them yet, so a change made
@@ -46,15 +53,17 @@ priced as, the stub's by the kind the STUB records each figure under
 its paycheck line now has prices the paycheck by that difference, which
 the entry door lists as a kind that differs.
 
-**Around the wage base it errs further, and that is ledger row SAL-595**
-(owner step#2637).  The stub's side is priced at the APP's year-to-date, so
-where the app and the employer disagree about whether the stub's paycheck
-had reached the base -- the employer counting wages the app never saw --
-the stub's whole Social Security figure, or its absence, is carried into
-every paycheck it prices, the next year's included, until a stub of the new
-year is entered.  The Medicare surtax threshold shares it.  It moves
-``$0.00`` for pay that never reaches the base.  S11-e removed its other
-cause, an all-payroll-taxes line counted toward the base.
+**Around the limit it still errs where the app and the employer disagree,
+and that is finding#1595** (owner step#2637).  The year to date is the APP's
+count, so where the app and the employer disagree about whether the stub's
+paycheck had reached the limit -- the employer counting wages the app never
+saw -- the stub's Medicare difference, or a Social Security figure the limit
+did not set in the app's count, is carried into the paychecks it prices.  The
+stub's printed year-to-date column, which the employer counts by, closes it;
+step#2637 reads it in a later piece.  It moves ``$0.00`` for pay that never
+reaches the limit.  S11-e removed one cause, an all-payroll-taxes line
+counted toward the base, and step#2637's limit on the whole charge another, a
+stub's difference added past the limit (finding#2658).
 
 **A worker Social Security does not cover is ledger row SAL-596** (owner
 step#2636).  The formulas always charge 6.2%, so a stub that prints
@@ -101,26 +110,34 @@ re-exports the names a caller outside it reads (:class:`StubTotals`,
 :func:`stub_totals`, :func:`tax_years_for`, :func:`one_offs_change_taxes`).
 """
 
+from bisect import bisect_left
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
 
 from app import ref_cache
 from app.enums import PaycheckLineKindEnum, WithholdingKindEnum
+from app.services.pay_calendar import paydays_in_year_before
 from app.services.paycheck_line_kinds import PRE_TAX_KINDS
+from app.services.tax_calculator import (
+    FicaYearToDate,
+    calculate_fica,
+    social_security_rule,
+)
 from app.utils.money import ZERO, round_money
 
 from ._breakdown import (
     TaxLines,
+    pre_fica_total,
     totals_by_kind,
     waterfall_fica_wages,
     waterfall_gross,
     waterfall_net,
     waterfall_taxable,
 )
-from ._calendar_questions import _get_cumulative_wages
-from ._withholding import _bracket_tax_lines, _WageBasis
+from ._lines import _LineContext, priced_gross, priced_pre_tax
+from ._withholding import _income_taxes, _IncomeTaxes, _WageBasis
 
 
 #: The kinds whose lines a tax formula reads -- the gross holds the taxable
@@ -341,6 +358,14 @@ def _carried(lines) -> frozenset:
 def priced_taxes(basis, pay: Pay, lines, law: Law) -> TaxLines:
     """Price a paycheck's four taxes: from its pay stub, or the formulas alone.
 
+    Federal and state withholding are the pricing stub's figures plus what
+    the formulas say changed between the stub's paycheck and this one, or the
+    formulas alone with no stub (:func:`_income_taxes_of`).  Social Security
+    and Medicare are what :class:`YearToDate` charges the paycheck
+    (:meth:`YearToDate.charged`): the one rule the year's count charges every
+    earlier payday by, so the paycheck and the count cannot disagree on what
+    a payday was charged (step#2637).
+
     Args:
         basis: The :class:`~app.services.payroll_basis.PayrollBasis`; its
             profile's ``pay_stubs`` are the candidates.
@@ -356,36 +381,30 @@ def priced_taxes(basis, pay: Pay, lines, law: Law) -> TaxLines:
         step salary:X-at-6): the formulas' answer for the paycheck carries
         it, and a stub's figures move by what that law prices.
     """
-    formulas = _formulas(basis, pay, law.paycheck)
-    stub = _pricing_stub(basis.profile.pay_stubs, pay.payday, _carried(lines))
-    if stub is None:
-        return formulas
-    printed = _printed_taxes(stub)
-    totals = stub_totals(
-        stub.base_pay, (*stub.line_amounts, *stub.one_offs),
-        (row.amount for row in stub.withholdings),
-    )
-    on_stub = _formulas(
-        basis, Pay(stub.payday, totals.gross, totals.pre_tax, totals.pre_fica),
-        law.for_stub(stub),
-    )
+    carried = _carried(lines)
+    stub = _pricing_stub(basis.profile.pay_stubs, pay.payday, carried)
+    year = YearToDate(basis, law)
+    payroll = year.charged(pay, carried, stub, law.paycheck)
+    income = _income_taxes_of(basis, pay, law.paycheck)
+    if stub is not None:
+        printed = year.stub_facts(stub).printed
+        on_stub = _income_taxes_of(basis, year.stub_facts(stub).pay, law.for_stub(stub))
+        income = _IncomeTaxes(
+            federal=_floored(
+                printed[WithholdingKindEnum.FEDERAL_INCOME]
+                + income.federal - on_stub.federal
+            ),
+            state=_floored(
+                printed[WithholdingKindEnum.STATE_INCOME] + income.state - on_stub.state
+            ),
+        )
     return TaxLines(
-        federal=_floored(
-            printed[WithholdingKindEnum.FEDERAL_INCOME]
-            + formulas.federal - on_stub.federal
-        ),
-        state=_floored(
-            printed[WithholdingKindEnum.STATE_INCOME] + formulas.state - on_stub.state
-        ),
-        social_security=_floored(
-            printed[WithholdingKindEnum.SOCIAL_SECURITY]
-            + formulas.social_security - on_stub.social_security
-        ),
-        medicare=_floored(
-            printed[WithholdingKindEnum.MEDICARE] + formulas.medicare - on_stub.medicare
-        ),
-        stub_payday=stub.payday,
-        rules=formulas.rules,
+        federal=income.federal,
+        state=income.state,
+        social_security=payroll.social_security,
+        medicare=payroll.medicare,
+        stub_payday=None if stub is None else stub.payday,
+        rules=law.paycheck["basis"],
     )
 
 
@@ -462,15 +481,23 @@ def _printed_taxes(stub) -> dict[WithholdingKindEnum, Decimal]:
     return figures
 
 
-def _formulas(basis, pay: Pay, configs: dict) -> TaxLines:
-    """Run the tax formulas on one paycheck's pay, at its payday's year-to-date and rhythm."""
-    return _bracket_tax_lines(
+def _income_taxes_of(basis, pay: Pay, configs: dict) -> _IncomeTaxes:
+    """Run the income-tax formulas on one paycheck's pay, at its payday's rhythm.
+
+    Args:
+        basis: The :class:`~app.services.payroll_basis.PayrollBasis`, read
+            for the W-4 inputs and the rhythm in force on the payday.
+        pay: The paycheck's :class:`Pay`, the app's own or a stub's.
+        configs: The law of the paycheck's tax year.
+
+    Returns:
+        The :class:`~._withholding._IncomeTaxes` the formulas price.
+    """
+    return _income_taxes(
         basis,
         _WageBasis(
             pay.gross,
-            waterfall_fica_wages(pay.gross, pay.pre_fica),
             waterfall_taxable(pay.gross, pay.pre_tax),
-            _get_cumulative_wages(basis, pay.payday),
             basis.base_pay_on(pay.payday).periods_per_year,
         ),
         pay.pre_tax, configs,
@@ -484,3 +511,336 @@ def _floored(amount: Decimal) -> Decimal:
     line is written.
     """
     return round_money(max(amount, ZERO))
+
+
+#: The year to date before a year's first paycheck: nothing charged yet.
+_NOTHING_YET = FicaYearToDate(social_security=ZERO, medicare_wages=ZERO)
+
+
+@dataclass(frozen=True)
+class PayrollCharge:
+    """The Social Security and Medicare one paycheck is charged, and what it adds to its year.
+
+    Attributes:
+        social_security: Its Social Security.
+        medicare: Its Medicare.
+        adds: What it adds to the year's count (:class:`YearToDate`): its
+            Social Security, and its Medicare wages with the wages its
+            pay stub's Medicare difference stands for.
+    """
+    social_security: Decimal
+    medicare: Decimal
+    adds: FicaYearToDate
+
+
+@dataclass(frozen=True)
+class _StubFacts:
+    """What pricing reads off one pay stub, derived once per :class:`YearToDate`.
+
+    Attributes:
+        pay: The stub's own paycheck as the formulas price it: its base pay
+            plus the earnings it records as taxable, less the lines it
+            records as pre-tax, each by the kind THE STUB prints it under
+            (**R-SAL58**, :func:`stub_totals`).
+        printed: Its four printed taxes, by kind (:func:`_printed_taxes`).
+        limit_set: Whether the yearly Social Security limit set its printed
+            Social Security: the rule on its wages is more than what was left
+            of the limit before its payday.
+        ss_difference: Its steady Social Security difference: its printed
+            figure less the rule on its own wages.
+        medicare_rule: The formulas' Medicare on its paycheck, at the
+            Medicare wages before its payday.
+    """
+    pay: Pay
+    printed: Mapping[WithholdingKindEnum, Decimal]
+    limit_set: bool
+    ss_difference: Decimal
+    medicare_rule: Decimal
+
+
+@dataclass
+class _YearWalk:
+    """One tax year's payroll taxes, walked forward from its first payday.
+
+    Attributes:
+        configs: The law of the year, which prices every payday walked.
+        reach: Every payday of the year strictly before this day is walked.
+        paydays: The paydays walked, ascending.
+        before: ``before[i]`` is the year to date before ``paydays[i]``.
+        total: The year to date after the last payday walked.
+    """
+    configs: dict
+    reach: date
+    paydays: list[date] = field(default_factory=list)
+    before: list[FicaYearToDate] = field(default_factory=list)
+    total: FicaYearToDate = _NOTHING_YET
+
+
+class YearToDate:
+    """The year's Social Security and Medicare, counted forward a payday at a time.
+
+    **One forward count replaces the replay of the year's wages** (step#2637;
+    ruling#5248, finding#2658).  What a paycheck's Social
+    Security and Medicare are measured against is what the year's earlier
+    paychecks were CHARGED, each at what the app charges it: its pay stub's
+    steady difference included, and the yearly limit applied to the whole
+    charge (:meth:`charged`).  Until then
+    ``_calendar_questions._get_cumulative_wages`` replayed the year's WAGES
+    and the limit was applied to the rule alone, so a stub printing more than
+    the rule went on adding its difference past the limit, uncounted toward
+    it, and a year ended above ``ss_rate x ss_wage_base`` (finding#2658).
+
+    **Social Security is counted in tax withheld and Medicare in wages**
+    (:class:`~app.services.tax_calculator.FicaYearToDate`): the Social
+    Security limit is a figure of tax and the surtax threshold one of wages.
+    Each paycheck adds to the Medicare wages its own wages plus what its
+    stub's Medicare difference stands for at the base Medicare rate, so a
+    paycheck no stub prices adds its wages alone, as the replay did.
+
+    **Each tax year is walked ONCE, forward, and remembered** (a
+    :class:`_YearWalk` per year): the paydays in ascending order, never by
+    recursion on the previous payday, because a legal one-day cadence holds
+    365 paydays a year, past Python's recursion limit.  A paycheck reads its
+    year to date by a bisect over the paydays walked.  A pay stub of an
+    earlier tax year that prices one of this year's paydays reads ITS year's
+    walk, on its own year's law (**R-SAL77**), so a December stub carries
+    the year it was printed in, never the one it prices.
+
+    **What a pay stub supplies is derived once per stub** (:class:`_StubFacts`):
+    its paycheck, its printed figures, whether the limit set its Social
+    Security, its steady difference and its Medicare rule.  A stub whose
+    Social Security the limit set supplies no steady difference: its printed
+    figure is the rest of a limit, not the employer's steady rounding, so the
+    picker's next choice among the stubs the limit did not set supplies it
+    (:meth:`_social_security_stub`), else ``$0.00``.
+
+    **It is built for each paycheck priced** (:func:`priced_taxes`), so a
+    pricer asking one payday at a time walks the year again for each.
+    Measured 2026-12-21 on a made-up profile of the developer's shape
+    (thirteen lines, three stubs, a yearly raise), priced one paycheck at a
+    time to 2061 (one run each): 1.87 s against the replay's 1.73 s with no
+    capped line, and 2.59 s against 1.72 s with a capped line of each pre-tax
+    kind, each capped line replaying its own year for every earlier payday
+    the count walks; one count held across the 940 paychecks took 1.49 s.
+    **ruling#5356 moves it into one value the pricer holds**, binding the
+    pay contract, each year's law and the count, so no count can be read
+    under another basis or law.
+
+    Args:
+        basis: The :class:`~app.services.payroll_basis.PayrollBasis` whose
+            paychecks are counted; its profile's ``pay_stubs`` price them.
+        law: The :class:`Law` the paycheck is priced under; each pay stub is
+            priced on its own payday's year (:meth:`Law.for_stub`,
+            **R-SAL77**).
+    """
+
+    def __init__(self, basis, law: Law) -> None:
+        """Bind the count to the paychecks it counts and the law it prices them on."""
+        self._basis = basis
+        self._law = law
+        self._walks: dict[int, _YearWalk] = {}
+        # Keyed by the stub's identity: a stub is a row of the profile the
+        # count is bound to, held by it for the count's life, and not every
+        # stand-in for one hashes.
+        self._facts: dict[int, _StubFacts] = {}
+
+    def at(self, day: date, configs: dict) -> FicaYearToDate:
+        """Return what *day*'s year charged on its paydays strictly before *day*.
+
+        Args:
+            day: The day the year to date is wanted at: a payday, or a pay
+                stub's payday, which may have left the pay record (ruling
+                **R-SAL53**) and is still counted to.
+            configs: The law of *day*'s tax year, which prices the year's
+                paydays the first time the year is walked.
+
+        Returns:
+            The :class:`~app.services.tax_calculator.FicaYearToDate`,
+            nothing charged for the year's first payday.
+        """
+        walk = self._walked_to(day, configs)
+        index = bisect_left(walk.paydays, day)
+        return walk.before[index] if index < len(walk.paydays) else walk.total
+
+    def charged(self, pay: Pay, carried: frozenset, stub, configs: dict) -> PayrollCharge:
+        """Return the Social Security and Medicare the paycheck *pay* is charged.
+
+        The one rule for every paycheck, the one priced and each earlier one
+        the year's walk counts::
+
+            SS       = max(0, min(round(rate x W) + e, limit - withheld before))
+            Medicare = printed + rule(paycheck) - rule(stub), floored at $0.00
+
+        ``W`` the paycheck's Social Security and Medicare wages, ``e`` the
+        steady difference of :meth:`_social_security_stub`'s stub (``$0.00``
+        with none), and Medicare the rule alone with no *stub*.
+
+        Args:
+            pay: The paycheck's :class:`Pay`.
+            carried: :func:`_carried` of its priced lines.
+            stub: The pay stub that prices it (:func:`_pricing_stub`), or
+                ``None``.
+            configs: The law of its tax year.
+
+        Returns:
+            The :class:`PayrollCharge`.
+        """
+        fica_config = configs["fica_config"]
+        wages = waterfall_fica_wages(pay.gross, pay.pre_fica)
+        steady_stub = self._social_security_stub(pay.payday, carried, stub)
+        fica = calculate_fica(
+            wages, fica_config, self.at(pay.payday, configs),
+            ZERO if steady_stub is None else self.stub_facts(steady_stub).ss_difference,
+        )
+        medicare = fica["medicare"]
+        if stub is not None:
+            facts = self.stub_facts(stub)
+            medicare = _floored(
+                facts.printed[WithholdingKindEnum.MEDICARE]
+                + fica["medicare"] - facts.medicare_rule
+            )
+        return PayrollCharge(
+            social_security=fica["ss"],
+            medicare=medicare,
+            adds=FicaYearToDate(
+                social_security=fica["ss"],
+                medicare_wages=wages + _wages_of_medicare(
+                    medicare - fica["medicare"], fica_config,
+                ),
+            ),
+        )
+
+    def stub_facts(self, stub) -> _StubFacts:
+        """Return what pricing reads off *stub*, derived on the first ask and remembered.
+
+        Args:
+            stub: One of the basis's pay stubs.
+
+        Returns:
+            The :class:`_StubFacts`.
+
+        Raises:
+            ValueError: No law was resolved for the stub's tax year
+                (:meth:`Law.for_stub`), or it lacks one of its four taxes
+                (:func:`_printed_taxes`).
+        """
+        facts = self._facts.get(id(stub))
+        if facts is None:
+            configs = self._law.for_stub(stub)
+            totals = stub_totals(
+                stub.base_pay, (*stub.line_amounts, *stub.one_offs),
+                (row.amount for row in stub.withholdings),
+            )
+            wages = waterfall_fica_wages(totals.gross, totals.pre_fica)
+            printed = _printed_taxes(stub)
+            rule = social_security_rule(wages, configs["fica_config"])
+            on_stub = calculate_fica(
+                wages, configs["fica_config"], self.at(stub.payday, configs), ZERO,
+            )
+            facts = self._facts[id(stub)] = _StubFacts(
+                pay=Pay(stub.payday, totals.gross, totals.pre_tax, totals.pre_fica),
+                printed=printed,
+                limit_set=on_stub["ss"] != rule,
+                ss_difference=printed[WithholdingKindEnum.SOCIAL_SECURITY] - rule,
+                medicare_rule=on_stub["medicare"],
+            )
+        return facts
+
+    def _social_security_stub(self, payday: date, carried: frozenset, stub):
+        """Return the stub whose steady difference prices the payday's Social Security.
+
+        The picker's choice among the switched-on stubs the yearly limit did
+        not set (ruling#5248).  It is *stub* itself unless the limit set
+        that one, and the picker is asked again without each stub the limit
+        set until it names one the limit did not, or none: removing a stub
+        the picker did not choose never changes its choice (the latest
+        same-lines stub stays the latest, and with none the latest of any
+        lines stays so), so the last answer is the picker's over the stubs
+        the limit did not set, and only the stubs it names are read.
+
+        Args:
+            payday: The paycheck's payday.
+            carried: :func:`_carried` of its priced lines.
+            stub: The stub that prices its other taxes, or ``None``.
+
+        Returns:
+            The stub, or ``None`` when every candidate's Social Security was
+            set by the limit, or there is no candidate.
+        """
+        candidates = list(self._basis.profile.pay_stubs)
+        while stub is not None and self.stub_facts(stub).limit_set:
+            candidates = [candidate for candidate in candidates if candidate is not stub]
+            stub = _pricing_stub(candidates, payday, carried)
+        return stub
+
+    def _walked_to(self, day: date, configs: dict) -> _YearWalk:
+        """Return *day*'s year walked through every payday strictly before *day*.
+
+        Extends the year's walk from where it stopped, never re-walking a
+        payday: each payday is priced once (:meth:`_charged_on`) and its
+        charge added to the year.  A pay stub read while a payday is priced
+        is dated on or before it, so its year to date is already walked.
+        """
+        walk = self._walks.get(day.year)
+        if walk is None:
+            walk = self._walks[day.year] = _YearWalk(configs, date(day.year, 1, 1))
+        if day <= walk.reach:
+            return walk
+        for payday in paydays_in_year_before(self._basis.calendar, day):
+            if payday < walk.reach:
+                continue
+            walk.reach = payday
+            adds = self._charged_on(payday, walk.configs).adds
+            walk.paydays.append(payday)
+            walk.before.append(walk.total)
+            walk.total = FicaYearToDate(
+                social_security=walk.total.social_security + adds.social_security,
+                medicare_wages=walk.total.medicare_wages + adds.medicare_wages,
+            )
+        walk.reach = day
+        return walk
+
+    def _charged_on(self, payday: date, configs: dict) -> PayrollCharge:
+        """Price an earlier payday's lines and return what it was charged.
+
+        Its base pay off :meth:`~app.services.payroll_basis.PayrollBasis
+        .base_pay_on`, its gross off :func:`~._lines.priced_gross` and its
+        pre-tax lines off :func:`~._lines.priced_pre_tax` -- the producers
+        :func:`~._pricing.calculate_paycheck` prices the paycheck with -- so
+        the pay stub that priced it is picked on the lines it was priced
+        with, and it is charged by :meth:`charged`, the rule the paycheck is.
+        """
+        ctx = _LineContext(self._basis, payday, self._basis.base_pay_on(payday).per_paycheck)
+        taxable, gross = priced_gross(ctx)
+        pre_tax = priced_pre_tax(ctx)
+        carried = _carried((*taxable, *pre_tax))
+        return self.charged(
+            Pay(
+                payday, gross, sum((line.amount for line in pre_tax), ZERO),
+                pre_fica_total(pre_tax),
+            ),
+            carried,
+            _pricing_stub(self._basis.profile.pay_stubs, payday, carried),
+            configs,
+        )
+
+
+def _wages_of_medicare(medicare: Decimal, fica_config) -> Decimal:
+    """Return the Medicare wages a Medicare figure stands for at the base rate.
+
+    What a paycheck's pay stub difference adds to the year's Medicare wages
+    (:meth:`YearToDate.charged`): ``medicare / medicare_rate``.  ``$0.00``
+    when the law prices no Medicare -- no FICA rules, or a rate of zero,
+    which :class:`app.tax_law.FicaRules` admits -- because no figure then
+    stands for any wages.
+
+    Args:
+        medicare: The Medicare figure, negative when the stub prints less.
+        fica_config: The year's :class:`app.tax_law.FicaRules`, or ``None``.
+
+    Returns:
+        The wages, at full precision.
+    """
+    if fica_config is None or fica_config.medicare_rate == ZERO:
+        return ZERO
+    return medicare / Decimal(str(fica_config.medicare_rate))

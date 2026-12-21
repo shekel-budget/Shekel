@@ -8,7 +8,6 @@ from decimal import Decimal, ROUND_HALF_UP
 import pytest
 
 from app.services.paycheck_calculator import calculate_paycheck, project_salary
-from app.services.paycheck_calculator._calendar_questions import _get_cumulative_wages
 from tests._tax_configs import hand_built_law
 from tests._test_helpers import payroll_basis
 
@@ -23,6 +22,7 @@ from ._helpers import (
     FakeProfile,
     _WALK_OPENS,
     _walked_pay,
+    wages_before,
 )
 
 
@@ -543,16 +543,20 @@ class TestEarningLines:
         assert [l.amount for l in first.earnings.taxable] == [Decimal("45.00")]
         assert second.earnings.gross_biweekly == Decimal("2307.69")
         assert second.earnings.taxable == []
-        assert _get_cumulative_wages(basis, jan16.start_date) == Decimal("2352.69")
+        assert wages_before(basis, jan16.start_date) == Decimal("2352.69")
 
     def test_the_year_to_date_wages_carry_the_taxable_earning_into_the_ss_cap(self):
         """A $100 taxable line reaches a $4,700 wage base one paycheck earlier.
 
         statutory max = 0.062 x 4700 = 291.40.  Without the line the third
-        paycheck (cumulative 4615.38) owes the remainder, 5.25; with it the
-        second paycheck (cumulative 2407.69) owes 142.12 and the third
-        (cumulative 4815.38) owes nothing -- which is what a cumulative that
-        left the earning out would get wrong.
+        paycheck (143.08 x 2 = 286.16 withheld before it) owes the remainder,
+        291.40 - 286.16 = 5.24; with it the second paycheck (149.28 withheld
+        before it) owes 291.40 - 149.28 = 142.12 and the third (291.40
+        withheld) owes nothing -- which is what a cumulative that left the
+        earning out would get wrong.  The remainder is counted in tax
+        withheld since plan step step#2637 (ruling#5255): it was the wages
+        left, ``(4,700.00 - 4,615.38) x 6.2% = 5.24644 -> 5.25``, a year a
+        cent over the limit.
         """
         configs = hand_built_law(
             2026,
@@ -583,9 +587,9 @@ class TestEarningLines:
             for p in periods
         ]
 
-        assert plain_ss == [Decimal("143.08"), Decimal("143.08"), Decimal("5.25")]
+        assert plain_ss == [Decimal("143.08"), Decimal("143.08"), Decimal("5.24")]
         assert line_ss == [Decimal("149.28"), Decimal("142.12"), Decimal("0.00")]
-        assert _get_cumulative_wages(payroll_basis(with_line, periods), periods[2].start_date) == Decimal("4815.38")
+        assert wages_before(payroll_basis(with_line, periods), periods[2].start_date) == Decimal("4815.38")
 
     def test_a_lines_span_bounds_the_paychecks_it_is_taken_on(self, simple_tax_configs):
         """A rule from the second paycheck for two occurrences is taken on the 2nd and 3rd only.

@@ -73,9 +73,6 @@ from app.services.pay_calendar import (
 )
 from app.services.pay_rhythm import Era, FixedDays, Monthly, Rhythm, era_covering
 from app.services.paycheck_calculator import calculate_paycheck
-from app.services.paycheck_calculator._calendar_questions import (
-    _get_cumulative_wages,
-)
 from app.services.payroll_basis import PayrollBasis
 from app.utils.dates import display_today
 from tests._stub_period import STUB_PERIOD_ENDS_DAYS_BEFORE, stub_period_on
@@ -87,11 +84,12 @@ from tests._test_helpers import (
 )
 from tests.test_services.test_paycheck_calculator._helpers import (
     FakeBracket,
-    FakeFederalRules,
     FakeDeduction,
+    FakeFederalRules,
     FakeFicaRules,
     FakeProfile,
     FakeStateTaxRules,
+    wages_before,
 )
 from tests.test_services.test_retirement_dashboard_service._helpers import _picture
 from tests.test_services.test_salary_cockpit_service import _pair
@@ -342,7 +340,7 @@ class TestAnEarlierRhythmsPaycheck:
         calendar = _monthly_then_biweekly()
         basis = PayrollBasis(_profile(), calendar)
 
-        assert _get_cumulative_wages(
+        assert wages_before(
             basis, date(2026, 7, 16),
         ) == Decimal("32307.69")
 

@@ -7,9 +7,8 @@ from decimal import Decimal, ROUND_HALF_UP
 
 import pytest
 
-from app.services.tax_calculator import calculate_fica
+from app.services.tax_calculator import FicaYearToDate, calculate_fica
 from app.services.paycheck_calculator import project_salary, PaycheckBreakdown
-from app.services.paycheck_calculator._calendar_questions import _get_cumulative_wages
 from app.utils.money import ZERO
 from tests._tax_configs import hand_built_law
 from tests._test_helpers import payroll_basis
@@ -21,11 +20,12 @@ from ._helpers import (
     FakeStateTaxRules,
     FakeFicaRules,
     FakeProfile,
+    wages_before,
 )
 
 
 class TestCumulativeWages:
-    """Tests for _get_cumulative_wages()."""
+    """Tests for wages_before()."""
 
     def test_sums_prior_periods_in_same_year(self):
         """Adds gross for earlier periods."""
@@ -38,7 +38,7 @@ class TestCumulativeWages:
         p3 = _period(start_date=date(2026, 1, 30), period_id=3)
         all_periods = [p1, p2, p3]
 
-        result = _get_cumulative_wages(payroll_basis(profile, all_periods), p3.start_date)
+        result = wages_before(payroll_basis(profile, all_periods), p3.start_date)
 
         gross_per = (Decimal("60000") / 26).quantize(TWO_PLACES,
                                                      rounding=ROUND_HALF_UP)
@@ -52,7 +52,7 @@ class TestCumulativeWages:
         )
         p1 = _period(start_date=date(2026, 1, 2), period_id=1)
 
-        result = _get_cumulative_wages(payroll_basis(profile, [p1]), p1.start_date)
+        result = wages_before(payroll_basis(profile, [p1]), p1.start_date)
         assert result == ZERO
 
     def test_different_year_periods_excluded(self):
@@ -65,7 +65,7 @@ class TestCumulativeWages:
         p1 = _period(start_date=date(2026, 1, 2), period_id=1)
         all_periods = [p_prev, p1]
 
-        result = _get_cumulative_wages(payroll_basis(profile, all_periods), p1.start_date)
+        result = wages_before(payroll_basis(profile, all_periods), p1.start_date)
         assert result == ZERO
 
 
@@ -219,12 +219,16 @@ class TestFICAWageCapBoundary:
         gross = 200000/26 = $7,692.31
         SS cap = $168,600, rate = 6.2%
         Full SS = 7692.31*0.062 = $476.92
-        Transition at period 22:
-          cumulative = 21*7692.31 = $161,538.51
-          ss_taxable = 168600 - 161538.51 = $7,061.49
-          ss = 7061.49*0.062 = $437.81
-        Periods 23-26: cumulative >= $168,600, SS = $0.00
-        Total SS = 21*476.92 + 437.81 = $10,453.13
+        Transition at period 22 (the limit counted in tax withheld since
+        plan step step#2637, ruling#5328):
+          limit = 168600*0.062 = $10,453.20
+          withheld before = 21*476.92 = $10,015.32
+          ss = 10453.20 - 10015.32 = $437.88
+        Periods 23-26: the limit is reached, SS = $0.00
+        Total SS = 21*476.92 + 437.88 = $10,453.20, exactly the limit.
+        Until then period 22 was charged on the WAGES left,
+        ``(168600 - 161538.51) * 0.062 = 437.81238 -> 437.81``, a year of
+        $10,453.13.
 
         Medicare surtax note: at period 26, cumul+gross =
         $200,000.06 triggers surtax condition but
@@ -242,10 +246,9 @@ class TestFICAWageCapBoundary:
         # gross = 200000/26 = 7692.307692->7692.31
         # full SS = 7692.31*0.062 = 476.92322->476.92
         full_ss = Decimal("476.92")
-        # partial at period 22:
-        # cumul=161538.51, taxable=7061.49
-        # 7061.49*0.062 = 437.81238->437.81
-        partial_ss = Decimal("437.81")
+        # partial at period 22: what is left of the limit,
+        # 10453.20 - 21*476.92 = 10453.20 - 10015.32 = 437.88
+        partial_ss = Decimal("437.88")
         # Medicare = 7692.31*0.0145 = 111.538495->111.54
         expected_medicare = Decimal("111.54")
 
@@ -262,7 +265,6 @@ class TestFICAWageCapBoundary:
 
         # Period 22: partial SS (crosses cap this period)
         # cumulative = 21*7692.31 = 161538.51
-        # cumul + gross = 169230.82 > 168600
         assert results[21].taxes.social_security == partial_ss, (
             f"period 22 (transition): SS expected "
             f"{partial_ss}, got {results[21].taxes.social_security}"
@@ -283,17 +285,24 @@ class TestFICAWageCapBoundary:
                 f"got {results[i].taxes.medicare}"
             )
 
-        # Cumulative SS verification
-        # 21*476.92 + 437.81 + 4*0.00 = 10453.13
+        # Cumulative SS verification: exactly the limit (ruling#5328)
+        # 21*476.92 + 437.88 + 4*0.00 = 10453.20 = 168600*0.062
         total_ss = sum(
             r.taxes.social_security for r in results
         )
-        assert total_ss == Decimal("10453.13"), (
-            f"total SS: expected 10453.13, got {total_ss}"
+        assert total_ss == Decimal("10453.20"), (
+            f"total SS: expected 10453.20, got {total_ss}"
         )
 
 
 # ── FICA Direct Boundary Tests ─────────────────────────────────
+
+
+def _year_to_date(withheld, wages):
+    """Return a year to date of *withheld* Social Security and *wages* Medicare wages."""
+    return FicaYearToDate(
+        social_security=Decimal(withheld), medicare_wages=Decimal(wages),
+    )
 
 
 class TestFICADirectBoundary:
@@ -313,11 +322,13 @@ class TestFICADirectBoundary:
     def test_ss_at_cap_zero(self, fica_config):
         """cumulative == ss_wage_base exactly: SS = 0.00.
 
-        Branch 1: cumulative(168600) >= ss_wage_base(168600).
+        Branch 1: cumulative(168600) >= ss_wage_base(168600).  In tax
+        withheld since plan step step#2637: 168600 x 6.2% = 10,453.20, the
+        whole limit.
         """
         result = calculate_fica(
             Decimal("1000.00"), fica_config,
-            cumulative_wages=Decimal("168600"),
+            _year_to_date("10453.20", "168600"), Decimal("0"),
         )
         assert result["ss"] == Decimal("0.00"), (
             f"SS at cap: expected 0.00, "
@@ -327,11 +338,13 @@ class TestFICADirectBoundary:
     def test_ss_above_cap_zero(self, fica_config):
         """cumulative > ss_wage_base: SS = 0.00.
 
-        Branch 1: cumulative(170000) >= ss_wage_base(168600).
+        Branch 1: cumulative(170000) >= ss_wage_base(168600).  In tax
+        withheld since plan step step#2637: 170000 x 6.2% = 10,540.00, past
+        the 10,453.20 limit.
         """
         result = calculate_fica(
             Decimal("1000.00"), fica_config,
-            cumulative_wages=Decimal("170000"),
+            _year_to_date("10540.00", "170000"), Decimal("0"),
         )
         assert result["ss"] == Decimal("0.00"), (
             f"SS above cap: expected 0.00, "
@@ -345,10 +358,12 @@ class TestFICADirectBoundary:
         > ss_wage_base(168600).
         ss_taxable = 168600 - 168599 = 1.00
         SS = 1.00 * 0.062 = 0.062 -> 0.06
+        In tax withheld since plan step step#2637: 168599 x 6.2% =
+        10,453.138 -> 10,453.14, leaving 10,453.20 - 10,453.14 = 0.06.
         """
         result = calculate_fica(
             Decimal("100.00"), fica_config,
-            cumulative_wages=Decimal("168599"),
+            _year_to_date("10453.14", "168599"), Decimal("0"),
         )
         assert result["ss"] == Decimal("0.06"), (
             f"SS partial ($1 under cap): expected 0.06, "
@@ -364,7 +379,7 @@ class TestFICADirectBoundary:
         """
         result = calculate_fica(
             Decimal("1000.00"), fica_config,
-            cumulative_wages=Decimal("0"),
+            _year_to_date("0", "0"), Decimal("0"),
         )
         assert result["ss"] == Decimal("62.00"), (
             f"SS full: expected 62.00, "
@@ -378,10 +393,12 @@ class TestFICADirectBoundary:
         > ss_wage_base(168600).
         ss_taxable = 168600 - 168000 = 600
         SS = 600 * 0.062 = 37.20
+        In tax withheld since plan step step#2637: 168000 x 6.2% =
+        10,416.00, leaving 10,453.20 - 10,416.00 = 37.20.
         """
         result = calculate_fica(
             Decimal("1000.00"), fica_config,
-            cumulative_wages=Decimal("168000"),
+            _year_to_date("10416.00", "168000"), Decimal("0"),
         )
         assert result["ss"] == Decimal("37.20"), (
             f"SS partial (straddle): expected 37.20, "

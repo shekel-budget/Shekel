@@ -99,7 +99,7 @@ class _StrategyResults:
     Attributes:
         as_billed: Every loan paid only as its lender bills it, with nothing
             passed on, the reference interest/months saved are measured
-            against (ruling plan#4932).
+            against (ruling#4932).
         avalanche: Avalanche run with the user's extra payment.
         snowball: Snowball run with the user's extra payment.
         custom: Custom-order run, or ``None`` when the user did not
@@ -469,7 +469,7 @@ def _build_comparison(results: _StrategyResults) -> dict[str, dict | None]:
     """Build the comparison metrics dict for the template.
 
     Computes interest saved and months saved relative to every loan paid
-    only as billed (ruling plan#4932), for each strategy.
+    only as billed (ruling#4932), for each strategy.
 
     Args:
         results: The computed :class:`_StrategyResults` bundle.

@@ -1,11 +1,11 @@
-"""The Monday update's publish, whichever host holds the branches (rulings plan#2351, plan#2448,
-plan#2450): each change the refresh prepared made one commit on the ``dev`` commit the refresh
+"""The Monday update's publish, whichever host holds the branches (ruling#2351, ruling#2448,
+ruling#2450): each change the refresh prepared made one commit on the ``dev`` commit the refresh
 read, on its branch, its pull request into ``dev`` opened or refreshed, and each branch whose
 change is gone deleted.
 
 **Two hosts hold them** (:class:`Host`): GitHub (:mod:`tools.update.publish`) until the
-switch-over (plan#4383), and the Gitea on this computer (:mod:`tools.update.gitea_publish`;
-plan#4379).  A host makes trees, commits and branches and opens pull requests its own way;
+switch-over (step#4383), and the Gitea on this computer (:mod:`tools.update.gitea_publish`;
+step#4379).  A host makes trees, commits and branches and opens pull requests its own way;
 every decision is here, once, so the two cannot come to differ.
 
 **What it publishes is the folder the refresh wrote**, which ran package code and held no
@@ -23,7 +23,7 @@ on that commit alone is left as it is, so publishing again starts no CI run and 
 request from the merge queue.  A branch of the folder's layout (:func:`folder.ours`) that the
 folder no longer names is deleted, which closes its pull request.
 
-**No release the developer closed comes back** (rulings plan#2774, plan#2776: a close means
+**No release the developer closed comes back** (ruling#2774, ruling#2776: a close means
 "not this release", for a new major and for any other move that needs a card).  For a package
 prepared alone with no pull request open from its branch, the pull requests closed unmerged
 from it are read: where the developer closed one, of this repository, while its head proposed

@@ -18,7 +18,7 @@ sentinel's controls joined it for BAL-609, each once spelled in both suites; the
 the bare ``origin`` quill's claims are pushed to (:func:`with_origin`) at X-cx's M1, and the
 second clone of it that moves ``dev`` and claims as GitHub and other sessions do
 (:func:`elsewhere`) at M1's review, and the commit pushed from that clone (:func:`land`) with
-the session-start hook's release line (plan#4311), and the ``uv.lock`` those commits hold
+the session-start hook's release line (task#4311), and the ``uv.lock`` those commits hold
 (:func:`lock`) at its review, once spelled alike in the tests of both.
 """
 from __future__ import annotations

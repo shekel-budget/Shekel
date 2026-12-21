@@ -293,9 +293,9 @@ def _load_goal_templates(user_id, goals):
     handles per-pattern normalization to monthly equivalents and the
     shared skip-non-repeating / skip-expired filter, and prices every
     template on the pass's day as one set
-    (``obligations_aggregator.todays_price``, ruling plan#2693), which loads
-    what pricing reads itself (plan#4236); this query applied the pricing
-    options from plan#2733 until then, while each goal's templates were
+    (``obligations_aggregator.todays_price``, ruling#2693), which loads
+    what pricing reads itself (task#4236); this query applied the pricing
+    options from task#2733 until then, while each goal's templates were
     priced apart.
 
     Args:
@@ -588,7 +588,7 @@ def _compute_goal_progress(
     ]
     templates_by_account = _load_goal_templates(user_id, savings_goals)
     # Monthly contribution from recurring transfers into each savings goal's
-    # account, every goal's definitions priced in ONE ask (plan#4236), where
+    # account, every goal's definitions priced in ONE ask (task#4236), where
     # each goal priced its own until then.  Routed through the one canonical
     # aggregator (E-24 / HIGH-05) so the same skip-non-repeating /
     # skip-expired filter applies that the /obligations page applies;

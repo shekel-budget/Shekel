@@ -1,24 +1,24 @@
-"""The Monday lock refresh (ruling plan#2351, R-BAL294's lock refresh): every package the lock
+"""The Monday lock refresh (ruling#2351, R-BAL294's lock refresh): every package the lock
 holds moved as far as ``uv lock --upgrade`` moves it, but each move that needs a card and each
 that uv refuses to install, so the week's pull request lands with none: the daily update queue
 puts it in ``dev``'s merge queue once every check at its head passed
-(:mod:`tools.update.queue`, which says why not by auto-merge; ruling plan#2449).
+(:mod:`tools.update.queue`, which says why not by auto-merge; ruling#2449).
 
 **It runs at the root of a checkout of ``dev``** whose ``.venv`` holds the lock's ``landing``
 group (``.github/actions/install-lock``'s install set ``landing``), which this module imports
 through quill's door.  uv builds each package the lock holds only as source to install it, and
 to lock it where its source does not state its metadata, in an environment of its own, with
 only the build tools ``pyproject.toml``'s ``build-constraint-dependencies`` trust by hash, as
-its ``require-build-hashes`` holds the run to (ruling plan#2494): so the run executes package
+its ``require-build-hashes`` holds the run to (ruling#2494): so the run executes package
 code and the workflow gives its job no secret; on this computer, ``forge/updates/update.sh``
-runs it as an account of its own that is handed no credential (ruling plan#5013).  The 7-day
+runs it as an account of its own that is handed no credential (ruling#5013).  The 7-day
 cooldown is ``pyproject.toml``'s ``exclude-newer``, which the lock keeps, so no flag here
 states it.  uv is the Dockerfile's (the install set puts it on ``PATH``), so the lock's header,
 which another uv would write otherwise, is as the landing check requires.
 
 **What needs a card is the landing check's to say** (:mod:`tools.quill._versions`, through
 the door), never this module's: a move across a major, a move that adds or removes a
-package, and a move that changes what a package needs (ruling plan#2490).  Each is held back
+package, and a move that changes what a package needs (ruling#2490).  Each is held back
 and the lock made again from ``dev``'s, until no move needs one (:func:`refreshed`): a
 package crossing a major is held below the next major (``--upgrade-package 'P<ceiling>'``,
 measured 2026-10-31: pyee held at 13.0.1 while six packages moved), so it still takes the
@@ -28,7 +28,7 @@ or a change no hold can undo (the lock's header), fails the run, which the workf
 reports.  The lock the run settles on is judged whole by the landing check's own walk
 before it is written.
 
-**Whether a lock installs is uv's to say** (:mod:`tools.update.install`; plan#4406): the
+**Whether a lock installs is uv's to say** (:mod:`tools.update.install`; step#4406): the
 landing check reads the lock, which does not hold what a package needs to be built, so it
 passed the lock of 2026-12-14, whose psycopg-c 3.3.9 no install would build, and the week's 23
 moves and every change made on top of them failed CI for that one.  So the lock no move of
@@ -37,7 +37,7 @@ package uv refuses is held at its version, and the lock made and installed again
 that refuses the old version too fails the run rather than holding the package for it, and so
 does a refusal no moved package explains.
 
-**Each package that needs a card is prepared as a change of its own** (ruling plan#2450,
+**Each package that needs a card is prepared as a change of its own** (ruling#2450,
 :func:`prepared`), to wait for one: each the week holds back, one uv refuses to install at the
 release it refused where no newer major of it is out (:func:`_unedited`), and each direct
 package a lock with every range of ``pyproject.toml`` lifted (:mod:`tools.update.pyproject`)
@@ -219,7 +219,7 @@ def refreshed(old: str, lock: Locker,
 @dataclass(frozen=True)
 class Alone:
     """One package that needs a card, prepared as a change of its own on top of the week's
-    lock (ruling plan#2450): ``move``, the move it is made for, the package from its version
+    lock (ruling#2450): ``move``, the move it is made for, the package from its version
     in the week's lock; ``why`` it needs a card, a clause; ``edits``, each requirement of
     ``pyproject.toml`` it moves, as the file spells it before and after; ``pyproject``, the
     file's text where it moves one, else None; ``lock``, the lock uv writes, and ``change``,
@@ -326,7 +326,7 @@ def _unedited(project: str, week: Refreshed, name: str, uv: Uv) -> Alone | None:
 
 def prepared(project: str, week: Refreshed, uv: Uv) -> tuple[Alone, ...]:
     """Each package that needs a card prepared as a change of its own on top of the week's
-    lock (ruling plan#2450), by name: each the week holds back, and each direct package past
+    lock (ruling#2450), by name: each the week holds back, and each direct package past
     its requirement in ``pyproject.toml`` (text ``project``; :func:`_past`).  Each is moved
     first with the file as it is (:func:`_unedited`); a package past its requirement whose
     move falls short of the version the lifted lock gave it is held below it by that
@@ -389,14 +389,14 @@ def _held(week: Refreshed) -> list[str]:
 
 def _body(week: Refreshed) -> str:
     """The pull request's text for ``week``: what moved, then what was held back."""
-    lines = ["The Monday lock refresh (ruling plan#2351): every package `uv lock --upgrade` "
+    lines = ["The Monday lock refresh (ruling#2351): every package `uv lock --upgrade` "
              "moves within its major, each release at least 7 days old. It moves only "
              "versions, so it lands with no card: the daily update queue puts it in `dev`'s "
-             "merge queue once every check at its head passed (ruling plan#2449).", "",
+             "merge queue once every check at its head passed (ruling#2449).", "",
              "| Package | From | To |", "| --- | --- | --- |",
              *(f"| {move.what} | {move.old} | {move.new} |" for move in week.moves)]
     if week.held:
-        lines += ["", "Held back, each needing a card (ruling plan#2450):", "", *_held(week)]
+        lines += ["", "Held back, each needing a card (ruling#2450):", "", *_held(week)]
     return "\n".join(lines).rstrip("\n") + "\n"
 
 
@@ -417,8 +417,8 @@ def _alone_body(alone: Alone, week: Refreshed) -> str:
     waits for a card, each requirement it moves, then what its lock moves on top of the
     week's, or uv's refusal."""
     lines = [f"The Monday lock refresh prepares {alone.move.what}'s move as a change of its "
-             f"own (ruling plan#2450). It needs a card: {alone.why}. A session reads the "
-             "changelog, claims a card and takes this change (ruling plan#2351); until then "
+             f"own (ruling#2450). It needs a card: {alone.why}. A session reads the "
+             "changelog, claims a card and takes this change (ruling#2351); until then "
              "the refresh makes it again from `dev` each Monday."]
     if alone.edits:
         lines += ["", f"`{PYPROJECT}` moves its requirement:", "",
@@ -506,7 +506,7 @@ def main(argv: Sequence[str] | None = None, uv: Callable[[Path], Uv] = _uv,
     ``uv`` and ``refusals`` (:func:`run`), then write its report there (:func:`report`,
     :func:`folder.write_summary`), which the publish requires, and print it."""
     parser = argparse.ArgumentParser(prog="python -m tools.update.refresh",
-                                     description="The Monday lock refresh (ruling plan#2351).")
+                                     description="The Monday lock refresh (ruling#2351).")
     parser.add_argument("out", type=Path, help="the folder the week's change is written to")
     args = parser.parse_args(argv)
     try:

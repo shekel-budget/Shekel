@@ -5,7 +5,7 @@ feed
 (:func:`_contribution_inputs_for_accounts` / :func:`_contribution_inputs_for_account`),
 the ONE per-kind dispatch site (:func:`_account_balance_map`), and the
 :func:`_require_scenario` guard every public entry runs first (the forward view
-joined them at plan task plan#4146, ruling plan#4136).
+joined them at task#4146, ruling#4136).
 
 Kept in one submodule so the view modules (:mod:`._kind_correct`,
 :mod:`._cash_flow`, :mod:`._grid`, :mod:`._forward`) depend only on these
@@ -97,12 +97,12 @@ def _contribution_inputs_for_accounts(
     :func:`~app.services.balance_at._kind_correct.balance_at_dates`,
     :func:`~app.services.balance_at.investment_growth_since_anchor` and
     :func:`~app.services.balance_at.grid_balance_view`) and the two batch ones
-    (:func:`~app.services.balance_at.build_maps` and, since plan task
-    plan#4146, :func:`~app.services.balance_at.forward_balances`), so single-
+    (:func:`~app.services.balance_at.build_maps` and, since
+    task#4146, :func:`~app.services.balance_at.forward_balances`), so single-
     and batch-loading run identical logic and preserve the N+1 avoidance: one
     investment-params query and one payroll-feed load for the whole set.
 
-    **Once per PASS, not per call** (plan task plan#4844): what an account
+    **Once per PASS, not per call** (task#4844): what an account
     stores is kept on the pass (:attr:`~app.services.balance_at.BalanceContext
     .contribution_inputs`) and the levers are laid over it per call.  A
     /retirement render folds each account at every plan point its retire-later
@@ -152,7 +152,7 @@ def _contribution_inputs_for_accounts(
             saved window off it until salary:S3-e-2; it reads the owner off
             it now and nothing else.
         levers: ``{account_id: ProjectionLevers}`` for the accounts a page
-            asks "what if" about (plan task plan#4843); an account absent from
+            asks "what if" about (task#4843); an account absent from
             it reads its stored plan, and ``None`` is every account.  They
             ride beside what is stored, since what is stored still decides
             every day up to the read's now.
@@ -373,6 +373,6 @@ def _account_balance_map(
 # that OWNS the scenario) rather than here, and is re-exported so every seam
 # entry keeps calling ``_require_scenario(ctx)`` under one name; see
 # :func:`app.services.balance_at.require_scenario` for the contract.  No entry
-# skips it since plan task plan#4146 (ruling plan#4136): the liability view
+# skips it since task#4146 (ruling#4136): the liability view
 # ``liability_owed_at_dates`` did, and held every debt flat instead.
 _require_scenario = require_scenario

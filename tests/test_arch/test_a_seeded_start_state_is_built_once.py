@@ -11,7 +11,7 @@ run's tests declare is built ONCE per xdist worker, in one pass, and frozen into
 a snapshot database of its own; every test that declares one still gets its own
 private clone of that snapshot.
 
-**No test here counts builds across tests** (plan#2954, ruling plan#3767).
+**No test here counts builds across tests** (step#2954, ruling#3767).
 :func:`tests._seeded_start_states.built_worlds` is the only place a world is
 built, it builds the list :func:`tests._seeded_start_states.declared_worlds`
 names, which holds each world once, and it runs inside a session-scoped fixture.
@@ -21,7 +21,7 @@ fixture already relies on.  This file once counted builds across the declaring
 tests, which only meant something with those tests in one process, in order,
 and so needed an ``xdist_group``.
 
-**No test here looks for another test's writes** (ruling plan#3870).  That a
+**No test here looks for another test's writes** (ruling#3870).  That a
 test starts from the world is the FEATURE, graded here.  That it cannot see
 another test's writes is PostgreSQL's to refuse, and this file grades the
 refusals rather than looking for a leak: no one can connect to a seed, the
@@ -182,7 +182,7 @@ class TestADeclaredWorldIsPresentAndPrivate:
 
         Every test's database is a copy of one of the two, so a connection
         that wrote to either would change what every later test starts from.
-        Each is created with connections switched off (ruling plan#3870): the
+        Each is created with connections switched off (ruling#3870): the
         snapshot by the build, the template by ``scripts/build_test_template.py``
         as its last step.  Asked by connecting, as a leak would have to.
         """
@@ -299,7 +299,7 @@ class TestTheSeamRefusesWhatItCannotDeliver:
 
         PostgreSQL truncates an identifier at 63 bytes, so two world names
         differing only past that point name ONE snapshot.  A snapshot is
-        created once, with no drop before it (ruling plan#3870), so the second
+        created once, with no drop before it (ruling#3870), so the second
         create fails with ``already exists`` rather than overwriting the
         first, and each world's tests would otherwise have been served the
         other's.  The two names share their first 64 characters, so they

@@ -1,7 +1,7 @@
 """The ``/release`` skill's tested half: what a release carries, and what to clean up after it.
 
 Not ``quill release``, which deletes a card's claim: this is a release of code to
-production (card ``plan#9``).  Everything with a person or a judgment in it -- the
+production (card ``step#9``).  Everything with a person or a judgment in it -- the
 developer's two questions, the CI reads, the rehearsal, the deploy and its checks -- is
 the skill's prose (``.claude/skills/release/SKILL.md``, X-cx's piece L9a-2); this
 command reads git, the plan's cards through the installed quill's ``release-cards`` read
@@ -22,7 +22,7 @@ two added migrations, the newest earlier cut to offer him.
 each pull request's own change and apart what none of them changed, and each version it
 moves in the files that pin versions, those outside production under a heading of their own
 (:mod:`tools.release._changes`), for the approval question to name where no rehearsal kit or
-card covered it (R-BAL281's interim, rulings plan#2351, plan#2876).
+card covered it (R-BAL281's interim, ruling#2351, ruling#2876).
 ``census`` lists every worktree, every branch ``main`` already holds or a kit names, and
 every dev database, marking what this release made: its ``release/<date>`` branch and what
 each rehearsal kit's manifest names (:mod:`tools.release._census`).
@@ -35,10 +35,12 @@ Usage, from the repository root, after ``git fetch origin``::
     python -m tools.release.release census [--main origin/main] [--release-branch release/DATE]
         [--kit DIR ...]
 
-``--unrehearsed`` names a money-moving card (``plan#N``) for which the skill found no
-rehearsal kit; the release is refused for it.  A migration needs none, since the skill's
-row comparison rehearses every one (ruling plan#2873), so a revision names nothing and
-judges nothing.  Each card's money flag is its label, and nothing is declared (R-BAL287).
+``--unrehearsed`` names a money-moving card (``step#N`` or ``finding#N``) for which the skill
+found no rehearsal kit; the release is refused for it.  The report names each card by its kind,
+as the plan's answer says it, and a name stating another kind judges nothing (ruling#5033).  A
+migration needs none, since the skill's row comparison rehearses every one (ruling#2873),
+so a revision names nothing and judges nothing.  Each card's money flag is its label, and nothing
+is declared (R-BAL287).
 ``--kit`` names a rehearsal kit's directory, which holds the kit's ``release-manifest.txt``:
 one line per thing the kit made, written before it made it.
 
@@ -111,7 +113,7 @@ def parser() -> argparse.ArgumentParser:
     judged.add_argument("--cut", required=True, help="the commit the release is cut at")
     judged.add_argument("--base", default="origin/main", help="what production runs")
     judged.add_argument("--unrehearsed", action="append", default=[], metavar="KEY",
-                        help="a money mover (plan#N) with no rehearsal kit")
+                        help="a money mover (step#N or finding#N) with no rehearsal kit")
     shipped = commands.add_parser("production", help="list what each pull request in "
                                   "<base>..<cut> changes of what production runs")
     shipped.add_argument("--cut", required=True, help="the commit the release is cut at")
@@ -129,7 +131,7 @@ def parser() -> argparse.ArgumentParser:
 def _verdict_lines(verdict: Verdict) -> list[str]:
     """What one cut carries and changes."""
     lines = [f"cut {verdict.cut} {verdict.subject!r}",
-             f"steps carried ({len(verdict.carried.steps)}):"]
+             f"cards carried ({len(verdict.carried.steps)}):"]
     for step in verdict.carried.steps:
         money = "yes" if step.money else "no"
         groups = f"  deploy-together: {', '.join(step.groups)}" if step.groups else ""
@@ -159,7 +161,7 @@ def _offer(label: str, offered: Verdict | None) -> list[str]:
         return [f"{label}: none (no earlier cut on dev's first-parent line qualifies)"]
     keys = ", ".join(step.key + (" [moves money]" if step.money else "")
                      + (" [undone]" if step.undone else "")
-                     for step in offered.carried.steps) or "no step"
+                     for step in offered.carried.steps) or "no card"
     added = "".join(f"; adds migration {m.revision}" for m in offered.added)
     return [f"{label}: {offered.cut} {offered.subject!r} (carries {keys}{added}; "
             f"exit {offered.status})",

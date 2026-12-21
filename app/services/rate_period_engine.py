@@ -9,7 +9,7 @@ every function returns plain data.
 
 **The periods are BUILT one tier up**
 (:func:`app.services.loan_ledger.build_rate_periods`, plan step
-recurrence:R16-f, ruling **plan#3984**): a recast the lender did not state
+recurrence:R16-f, **ruling#3984**): a recast the lender did not state
 amortizes the balance the loan's one replay reaches, and that replay charges
 by the period this module defines, so it sits above it.  The builder was
 here until that step, over a contract walk of its own
@@ -46,12 +46,12 @@ reported.  This module replaces that with the correct model:
    which reads each period's rate and level P&I off its record.  *Item 3
    was* ``replay_schedule`` *-- one scheduled step per confirmed payment
    from the latest anchor, ``principal = period_pi - interest`` -- until
-   plan step recurrence:R16-e deleted it (ruling plan#3382, finding D60's
+   plan step recurrence:R16-e deleted it (ruling#3382, finding D60's
    third walk).*
 
 Nothing here rounds: the period's level P&I arrives in cents from its
-builder, and the confirmed schedule row this module shaped until plan task
-plan#4006 is the seam's (:func:`app.services.balance_at.loan_schedule_rows`).
+builder, and the confirmed schedule row this module shaped until
+task#4006 is the seam's (:func:`app.services.balance_at.loan_schedule_rows`).
 """
 
 from dataclasses import dataclass
@@ -124,8 +124,8 @@ class LoanTerms:  # pylint: disable=too-many-instance-attributes
     same note.  One split WOULD gain: the three ARM cadence fields as one
     value, absent for a fixed loan, bring the record to six and delete the
     guards ``loan_ledger._periods._period_boundary_dates`` keeps over their meaningless
-    combinations.  That changes the ARM path, so it is finding plan#3462,
-    owned by plan#2307, and not this step's.
+    combinations.  That changes the ARM path, so it is finding#3462,
+    owned by step#2307, and not this step's.
 
     Bundled so the period builder takes one cohesive value object rather
     than a long parameter list, and so the same identity threads through
@@ -252,7 +252,7 @@ def period_billing(periods: list[RatePeriod], due: date) -> RatePeriod:
     last day of the month the installment covers: interest is paid in
     arrears, so an installment due on the very day a rate changes bills the
     old rate and the old payment, and the new ones start with the next
-    installment (ruling **plan#4832**, plan step recurrence:R16-f).  Made-up
+    installment (**ruling#4832**, plan step recurrence:R16-f).  Made-up
     figures, 6% at $2,398.20 a month going to 7% at $2,630.76 on Jan 1, due
     the 1st: Jan 1 bills $2,398.20 and Feb 1 the first $2,630.76.
 

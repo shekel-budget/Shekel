@@ -57,7 +57,7 @@ service to price a row.  What that package names now are loan TERM primitives
 loan READING stack is free to import it, and plan step X-au-g-2c SPENT that
 freedom: ``loan_payment_service.get_payment_history`` priced its feed through
 ``cash_ledger.contributions_by_key`` from then, not through the accessor below,
-until plan task plan#3388 deleted that feed.
+until task#3388 deleted that feed.
 
 **So this module's split is no longer FORCED, and saying so is the point of
 keeping the history.  What survives is the SEAM; its ADDRESS is now
@@ -76,7 +76,7 @@ here is not an answer to it.  There is still exactly ONE definition of each
 rule, which is the claim :mod:`app.services.cash_ledger._amounts` exists to
 make; it simply lives in a file both tiers can reach.
 
-**Every rule here is a question about a PARENT** (ruling **plan#1983**,
+**Every rule here is a question about a PARENT** (**ruling#1983**,
 "price the parent, draw the side"): a plan row, or a transfer.  A page draws
 the SIDES a transfer has on its two accounts and values each by its parent
 (:func:`~app.services.transfer_legs.parent_of`), so both legs of one transfer
@@ -151,7 +151,7 @@ def _recorded_figure(parent: PlanParent) -> "Decimal | None":
     """Return what a SETTLED *parent* records as having moved, read off its own table.
 
     **The recorded-figure fact, and its ONE branch on the parent's table**
-    (ruling **plan#1983**).  A plan row's record is its entries and the
+    (**ruling#1983**).  A plan row's record is its entries and the
     figure is their sum (:func:`settled_figure` says why); a transfer stores
     its figure once, on itself
     (:attr:`~app.models.transfer.Transfer.settled_figure`, rulings
@@ -195,7 +195,7 @@ def settled_figure(parent: PlanParent) -> "Decimal | None":
     nothing is not one, so a ``$0.00`` close is a close with no entries).  One
     kind-blind reduction, the same one :func:`purchases_total` performs for
     the close that books it (and ``posting_reads.settled_figure_clause``
-    performed in SQL until plan task plan#3133 deleted it), over the same
+    performed in SQL until task#3133 deleted it), over the same
     rows the fold books one by one on their
     own days (``cash_ledger._events.settled_cash_facts`` reads the movements
     and nothing of the row, ruling **R-BAL80**; a card purchase is a row of
@@ -251,8 +251,8 @@ def settled_amounts_by_key(
     """Return ``{cell_key(item): what its parent RECORDED as having moved}``.
 
     The batch every SCREEN reads to show a settled item's figure (plan step
-    X-au-c3), keyed by the side and valued by its parent (ruling
-    **plan#1983**): a row by its id and its own record, a transfer leg by its
+    X-au-c3), keyed by the side and valued by its parent
+    (**ruling#1983**): a row by its id and its own record, a transfer leg by its
     ``(transfer id, account id)`` and its transfer's one figure, so the
     ``settled`` map a page publishes holds both shapes and both legs of one
     transfer read the same figure.  ``settled_amounts_by_id`` and its leg
@@ -339,7 +339,7 @@ def fixed_contribution(parent: PlanParent) -> "Decimal | None":
     is worth ``0`` even if it settled first and was cancelled after, because
     ``excludes_from_balance`` is a statement about whether the row counts at all.
 
-    **A leg is worth what its parent is** (ruling **plan#1983**): a caller
+    **A leg is worth what its parent is** (**ruling#1983**): a caller
     holding a transfer leg asks its
     :func:`~app.services.transfer_legs.parent_of`, so an excluded transfer is
     worth ``0`` and a settled one its stored figure on both legs alike.
@@ -364,7 +364,7 @@ def settled_contribution(parent: PlanParent) -> Decimal:
 
     The cheap accessor for a reader whose rows have ALL settled -- the loan
     replay and its confirmed history, the settled-spend metric and the
-    spending report (and the loan posting sync, until plan task plan#3133
+    spending report (and the loan posting sync, until task#3133
     deleted it).  **Each loads its rows with
     ``status_id.in_(settled_status_ids())`` in SQL**, so building an amount
     basis for them would run the paycheck engine to re-derive a figure the
@@ -455,7 +455,7 @@ def settled_contribution(parent: PlanParent) -> Decimal:
     invisibly, because nobody re-checks a premise.  Neither draft could be wrong
     now: the refusal states the precondition instead of a docstring asserting it.
 
-    **A leg has SETTLED when its parent has** (ruling **plan#1983**): the
+    **A leg has SETTLED when its parent has** (**ruling#1983**): the
     loan and contribution readers read the settled half of
     :func:`app.services.loan_loaders.income_legs`, the Spending report
     narrows to settled transfers in SQL and the savings metric to DATED

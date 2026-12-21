@@ -1,4 +1,4 @@
-# Renovate's weekly run (plan#4379; ruling plan#4999): it finds each new version of an image, a CI
+# Renovate's weekly run (step#4379; ruling#4999): it finds each new version of an image, a CI
 # action or a downloaded tool and opens a pull request, as its own account, which may merge nothing
 # into dev. josh runs it from dev's tip (update.sh, `renovate`), on the system daemon, where
 # forge/updates/docker-compose.yml puts it on Gitea's network: the fetch needs the update
@@ -26,7 +26,7 @@ LoadCredential=renovate:/etc/shekel-update/renovate
 # No PrivateTmp=: the system daemon mounts the settings from where the run unpacked them, under
 # /tmp, which it resolves in the host's own mounts, not this unit's.
 ExecStart=/usr/local/lib/shekel-update/update.sh renovate
-# 5 minutes: twice the longest run, up to a whole 5 (ruling plan#2330). It took 62.3 s on this
+# 5 minutes: twice the longest run, up to a whole 5 (ruling#2330). It took 62.3 s on this
 # host, pulling its image and moving 18 open pull requests onto a new dev (2026-12-21). A run of
 # another unit's that hangs holding the clone's lock is cut off at 5 minutes too, so it can fail
 # this one beside it, and each is told.

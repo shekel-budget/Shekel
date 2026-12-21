@@ -103,7 +103,7 @@ class ClearableLine(Protocol):
     :class:`~app.models.transaction.Transaction`,
     :class:`~app.models.transaction_entry.TransactionEntry` and
     :class:`~._events.CashSourceFact`, where the posted walk's own source record
-    was a fourth until plan task plan#2525 deleted that walk's loaders --
+    was a fourth until task#2525 deleted that walk's loaders --
     so the rule is asked of the row itself rather than of two loose arguments a
     caller could swap or forget (plan Section 8: an argument a caller can get
     wrong is a defect, not a contract).
@@ -126,7 +126,7 @@ class StatementCoverage:
     Built once per account from its assertion facts
     (:func:`statement_coverage`) and asked per line.  It is the ONE
     implementation of ruling R-FL's rule, for the cash walk (one walk since
-    plan task plan#2525, the posted ledger's corrections framing the read
+    task#2525, the posted ledger's corrections framing the read
     fold's replay), the entry reservation and the entry list's indicator --
     the same "one implementation rather than a convention" property
     :class:`~._amounts.ReconciledThrough` was built for, over the fact that

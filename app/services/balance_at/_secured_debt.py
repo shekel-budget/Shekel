@@ -289,12 +289,12 @@ def _debt_span_upper(
         # Reachable, and not a degenerate: a loan with no definition paying
         # into it whose record already reaches past its term's last
         # installment while it still owes (a balance stated after maturity).
-        # Its plan is its contract line (ruling plan#3982), and the contract
+        # Its plan is its contract line (ruling#3982), and the contract
         # bills nothing after the record's last event, so the plan holds no
         # payment -- the model has no future payment to draw.  A matured
         # loan whose record stops before its term's last installment is not
         # this case: the contract bills its missed installments the day
-        # after the read and closes it (rulings plan#3983, plan#4029), so its
+        # after the read and closes it (ruling#3983, ruling#4029), so its
         # payoff is a date and the first branch answers.  Since plan step
         # R16-b-2 a matured loan WITH a live definition is not this case
         # either: the plan walks the definition past the read (its window

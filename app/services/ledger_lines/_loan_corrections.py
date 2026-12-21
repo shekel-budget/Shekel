@@ -5,9 +5,9 @@ running-balance walk (:func:`app.services.loan_ledger.walk_loan_ledger`) --
 the opening and every true-up (:mod:`._loan_anchors`) and every settled
 payment's principal / interest / escrow / refund split
 (:mod:`._loan_payments`) -- and this module is their ONE combined answer
-(plan task plan#2526), which the worked-out read sums (the stored ledger's
+(task#2526), which the worked-out read sums (the stored ledger's
 writer reconciled to it, ``loan_posting_service.reconcile_loan_corrections``,
-until plan task plan#3133 deleted it).  The two halves must come off the same
+until task#3133 deleted it).  The two halves must come off the same
 walk: interest accrues on the running balance the anchors reset, so a
 pre-true-up payment change re-splits
 every later payment AND moves the true-up's ``owed_before``.
@@ -29,7 +29,7 @@ def loan_correction_lines(
     """Return a loan's opening, true-up and payment-split lines.
 
     The anchors' lines first (naming no paycheck, so a reader windowing by
-    paycheck files each by its day, ruling plan#2519), then the splits' (each
+    paycheck files each by its day, ruling#2519), then the splits' (each
     in its payment's own paycheck).
 
     Args:

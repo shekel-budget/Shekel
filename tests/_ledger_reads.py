@@ -2,9 +2,9 @@
 Shekel Budget App -- the suite's reads of the worked-out ledger.
 
 Every figure a test asserts about the ledger is read here, off
-:func:`app.services.ledger_lines.worked_out_lines` (plan step plan#2913): a net,
+:func:`app.services.ledger_lines.worked_out_lines` (step#2913): a net,
 a balance, a total, "this account holds no line".  It is the one ledger there
-is: the stored journal went with its tables (plan task plan#4783).
+is: the stored journal went with its tables (task#4783).
 
 **A chart account is a** :class:`~app.services.ledger_lines.ChartKey`, built by
 its constructor (``linked_key``, ``category_key``, ``account_counter_key``,
@@ -16,7 +16,7 @@ scenario's, or the movement's.
 line, so a settle and its revert read as nothing.
 
 **A line is picked by what it says: its chart account, the paycheck it is
-budgeted in, its day and its amount** (ruling plan#4779).  It does not say which
+budgeted in, its day and its amount** (ruling#4779).  It does not say which
 rule or which record booked it, so a case holding two sources one of those four
 cannot tell apart picks by another of them.  Two splits cover most cases: an
 opening and a true-up name no paycheck (:func:`unbudgeted_lines`), and a
@@ -80,7 +80,7 @@ def owner_worked_out_lines(db_session, owner_id):
 def worked_out_totals(db_session, owner_id):
     """Return *owner_id*'s worked-out total per ``(scenario_id, chart key)``.
 
-    What a schedule change must leave as it was (rulings plan#2517, plan#2782),
+    What a schedule change must leave as it was (ruling#2517, ruling#2782),
     whatever paycheck each line files in.  A key whose lines net to ``$0.00``
     is left out, as a key with no line: both hold no money.
 
@@ -422,7 +422,7 @@ def posted_loan_balances_on(loan_account_id, scenario_id, days):
 
     The read works out the owner's whole ledger, so a walk asking per day works
     it out per day.  Over the 400-odd days of a fold test, measured 2026-11-06,
-    that took the test from 2-4 s to 14-31 s on CI (plan#3017).
+    that took the test from 2-4 s to 14-31 s on CI (step#3017).
 
     Args:
         loan_account_id: The loan.
@@ -507,7 +507,7 @@ def posted_loan_balance_map(loan_account_id, scenario_id, periods):
     **It answers only a loan with an opening line**, and refuses any other.
     Every caller builds a configured loan, so none asks the question the
     scalar's ``None`` answers ("the ledger cannot answer"); it answered
-    ``None`` here too until plan task plan#3084, which no case reached and
+    ``None`` here too until task#3084, which no case reached and
     each caller asserted away.
 
     Args:
@@ -568,7 +568,7 @@ def loan_correction_lines_at(
 
     Returns:
         The splits' lines at the key, on the loan's own keys, each payment's its
-        own (ruling plan#4779); empty when nothing
+        own (ruling#4779); empty when nothing
         is split there.  The payment's cash is on the loan's own line at the
         same key and is not among them: the cash arrives as a debit, and what the
         split moves off that line is a credit, so the own line's positive

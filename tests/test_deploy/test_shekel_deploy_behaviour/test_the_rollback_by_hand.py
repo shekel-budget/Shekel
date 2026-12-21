@@ -1,5 +1,5 @@
-"""A rollback by hand (plan#4384 point 3): ``shekel-deploy --rollback <full reference>`` does what
-the automatic rollback does.  It runs the copy the machine holds, refusing before anything is
+"""A rollback by hand (ruling#4384 point 3): ``shekel-deploy --rollback <full reference>`` does
+what the automatic rollback does.  It runs the copy the machine holds, refusing before anything is
 touched a reference the daemon does not hold, pulls nothing and checks no signature, and keeps
 the stamp pre-flight, the dump, the rewrite, the health wait and the automatic rollback of a
 failure.  The two refusals that send a rollback back through the script print it whole.

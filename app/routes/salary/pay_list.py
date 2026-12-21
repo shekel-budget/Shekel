@@ -185,7 +185,7 @@ def record_pay_entry(profile_id):
     if isinstance(data, Response):
         return data
 
-    # ONE read pass for the POST (task plan#3106): the calendar the payday is
+    # ONE read pass for the POST (task#3106): the calendar the payday is
     # checked against and the regeneration after the Record are one value.
     # ``record_entry`` reads only the calendar off it, which a Record does not
     # move, so the regeneration may take it.
@@ -264,7 +264,7 @@ def fix_pay_entry(entry_id):
         flash(stale_message, "warning")
         return edit_page.to_response()
 
-    # ONE read pass for the POST (task plan#3106): the calendar a changed
+    # ONE read pass for the POST (task#3106): the calendar a changed
     # payday is checked against and the regeneration after the Fix are one
     # value.  ``fix_entry`` reads only the calendar off it, which a Fix does
     # not move, so the regeneration may take it.
@@ -378,8 +378,8 @@ def use_stub_as_pay(stub_id):
     """Make a saved stub's base pay your pay from its payday: the Pay Stub page's button.
 
     Plan step **salary:X-av-4**, ruling **R-SAL61** ("the stub screen offers
-    'Use this as my pay from this payday', which adds an entry"), as rulings
-    **plan#3959**, **plan#3962** and **plan#3965** settle it.  Ownership is
+    'Use this as my pay from this payday', which adds an entry"), as
+    **ruling#3959**, **ruling#3962** and **ruling#3965** settle it.  Ownership is
     the stub's, through its profile (404 for not-found and not-yours).
 
     **The form posts no figure and no payday.**  The door reads both off the
@@ -403,7 +403,7 @@ def use_stub_as_pay(stub_id):
     holds the pay list as it was; the regeneration reads only the pass's
     calendar, scenario and day and prices nothing (plan step X-bp,
     :func:`~app.routes.salary._helpers._regenerate_salary_transactions`), so
-    that stale pricing is never read.  Finding plan#1589 is the open question
+    that stale pricing is never read.  finding#1589 is the open question
     of pre-write passes handed on; that is why this one serves.
     """
     stub = get_owned_via_parent(PayStub, stub_id, "salary_profile")
@@ -480,8 +480,8 @@ def _refuse_the_press(
     * no offer: the app holds no paycheck on the stub's payday any more, or
       pays the stub's base there now (another tab's Record or Fix closed the
       gap);
-    * no button: a raise now starts inside the paycheck (ruling
-      **plan#3959**), or the Record door now refuses the payday, said in the
+    * no button: a raise now starts inside the paycheck
+      (**ruling#3959**), or the Record door now refuses the payday, said in the
       offer's own words;
     * a button that is not the one the page rendered.  The form posts
       ``entry_version_id`` exactly when the page offered a Fix, as the

@@ -1,7 +1,7 @@
 """A failed run of the weekly update on this computer, told to the plan tracker
-(:mod:`tools.update.host_alert`, rulings plan#4318, plan#4319): one ``failed`` alert at a place of
+(:mod:`tools.update.host_alert`, ruling#4318, ruling#4319): one ``failed`` alert at a place of
 its own, under the one fixed mark, naming what systemd handed the unit ``OnFailure=`` started, sent
-from a module that imports the standard library alone (plan#2481).  ``quill alert`` is stood in
+from a module that imports the standard library alone (task#2481).  ``quill alert`` is stood in
 for by what :func:`tools.update.host_teller.told` returns or raises; how that runs ``quill`` is
 graded in ``test_host_teller.py``."""
 from __future__ import annotations
@@ -26,7 +26,7 @@ _FAILED = {
     "MONITOR_UNIT": "shekel-update-refresh.service",
 }
 #: What the plan's answer says, as the stand-in gives it.
-_FILED = "filed plan#5101 for 1 thing told at the weekly update on this computer"
+_FILED = "filed finding#5101 for 1 thing told at the weekly update on this computer"
 
 
 class _Quill:
@@ -47,7 +47,7 @@ class _Quill:
 
 
 def test_a_failure_is_told_at_its_own_place_under_the_one_mark():
-    """Not GitHub's place, whose cards it would otherwise share (ruling plan#4319); its text the
+    """Not GitHub's place, whose cards it would otherwise share (ruling#4319); its text the
     unit, its result, how its process ended and the command that prints the run's log."""
     assert host_alert.inputs(_FAILED) == {
         "kind": "failed", "place": "the weekly update on this computer", "marks": ["failed"],
@@ -117,7 +117,7 @@ def test_with_no_failed_unit_named_nothing_is_told_and_it_exits_2(unset, capsys)
 def test_the_module_runs_with_no_package_installed():
     """Run as its unit runs it, by an interpreter given no installed package (``-S``; ``-E`` so
     no variable of this run's puts one back), the module imports and answers: a failed install
-    cannot also stop the alert (plan#2481)."""
+    cannot also stop the alert (task#2481)."""
     done = subprocess.run([sys.executable, "-E", "-S", "-m", host_alert.__name__, "--help"],
                           cwd=REPO, capture_output=True, text=True, check=False)
     assert (done.returncode, done.stderr) == (0, "")

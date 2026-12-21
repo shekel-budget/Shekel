@@ -4,7 +4,7 @@
 #
 # Dependabot moves the images and the CI actions.  Every Python package is
 # the Monday refresh's (.github/workflows/updates.yml, after this file's
-# 06:00 run; ruling plan#2351), which moves every package uv.lock holds,
+# 06:00 run; ruling#2351), which moves every package uv.lock holds,
 # indirect ones included, within pyproject.toml's ranges and exclusions, and
 # opens each move that needs a card (a new major among them) as a pull
 # request of its own.  So no entry here
@@ -16,12 +16,12 @@
 # version comment), and Dependabot rewrites each in place, digest and
 # comment included.
 #
-# Who lands these PRs is the daily queue (updates.yml's queue job; rulings
-# plan#2351 and plan#2449): it puts a Dependabot pull request into dev's
+# Who lands these PRs is the daily queue (updates.yml's queue job;
+# ruling#2351 and ruling#2449): it puts a Dependabot pull request into dev's
 # merge queue, with no card, once the landing check's own walk finds it
 # moves pinned versions alone, none across a major, and every check at its
 # head passed.  A major waits for a session to claim a card and take its
-# change (ruling plan#2450), so each opens alone: in a group with minor and
+# change (ruling#2450), so each opens alone: in a group with minor and
 # patch moves it would hold all of them back.  A security update, which
 # Dependabot opens into main whatever ``target-branch`` says, is retargeted
 # to dev by the same queue and judged there on its next run.
@@ -34,7 +34,7 @@
 # hijacked or broken release is usually pulled upstream.  For an image,
 # Dependabot dates that week from Docker Hub's record of the tag's newest
 # push (``tag_last_pushed``, in dependabot-core's docker update checker,
-# read 2026-11-13 at plan#3692), so the week holds only for a Docker Hub
+# read 2026-11-13 at step#3692), so the week holds only for a Docker Hub
 # tag that is not pushed again within it.  An image on another registry is
 # dated by nothing and waits no week: uv's, on ghcr.io, is logged "No
 # verified registry publication date source ... skipping cooldown".  An
@@ -42,14 +42,14 @@
 # each architecture's build lands, so its week ends only when a whole week
 # passes with no push before a run.  Where that held an image back at
 # nearly every run, the image is excluded from the cooldown by name below,
-# a stopgap until plan#3824 proposes the newest digest its tag named a
+# a stopgap until step#3824 proposes the newest digest its tag named a
 # week before, read from docker-library/repo-info's record of every digest
-# each official tag has named (rulings plan#3818 and plan#3821).
+# each official tag has named (ruling#3818 and ruling#3821).
 version: 2
 updates:
   # The application image's base (Dockerfile FROM ... @sha256).  A digest
   # PR rewrites the FROM lines only, and no comment beside them restates
-  # what they pin, so nothing is left to re-measure (ruling plan#2443): the
+  # what they pin, so nothing is left to re-measure (ruling#2443): the
   # build's own upgrade keeps OpenSSL at Debian's newest, and the runtime
   # image deletes the base image's pip.  The uv stage's FROM line
   # moves here too: it is the one home of uv's version and digest, and the
@@ -66,8 +66,8 @@ updates:
     target-branch: dev
     cooldown:
       default-days: 7
-      # The python base image waits no week until plan#3824 lands (ruling
-      # plan#3821).  At every run from 2026-10-26 to 2026-11-09 Dependabot
+      # The python base image waits no week until step#3824 lands
+      # (ruling#3821).  At every run from 2026-10-26 to 2026-11-09 Dependabot
       # logged "Skipping tag 3.14-slim due to cooldown period" and proposed
       # no digest, though 3.14.10 was in the tag from the evening of
       # 2026-10-26: repo-info records 15 changes to ``3.14-slim`` from
@@ -90,8 +90,8 @@ updates:
       prefix: "chore(deps)"
 
   # The compose files' service images (postgres, valkey, nginx pins, and
-  # docker-compose.scan.yml's Grype, the daily image scan's scanner, ruling
-  # plan#3706).  The postgres and valkey digests must each move in
+  # docker-compose.scan.yml's Grype, the daily image scan's scanner,
+  # ruling#3706).  The postgres and valkey digests must each move in
   # docker-compose.yml and docker-compose.dev.yml in the SAME commit (their
   # comments say so), so both files sit under one directory entry.  Each
   # image opens a PR of its own, a major included.
@@ -105,15 +105,15 @@ updates:
     target-branch: dev
     cooldown:
       default-days: 7
-      # nginx waits no week until plan#3824 lands, for the base image's
-      # reason above (ruling plan#3821): from 2026-10-16 to 2026-11-09 the
+      # nginx waits no week until step#3824 lands, for the base image's
+      # reason above (ruling#3821): from 2026-10-16 to 2026-11-09 the
       # cooldown skipped its tag, ``1.31-alpine``, at 8 of the 10 runs that
       # read it, and on 2026-11-13 its pin was not the digest the tag named.
       # A moved digest runs in the deploy tests' ``nginx -t`` and proxy
       # checks before the daily queue lands it.  The exclusion covers its
       # version moves too, so a new nginx minor lands with no wait:
       # Dependabot sets a wait per kind of update only for a whole entry.
-      # postgres keeps the week (ruling plan#3821): the cooldown skipped it
+      # postgres keeps the week (ruling#3821): the cooldown skipped it
       # at 3 of the same 10 runs, and no CI job runs compose's postgres
       # image (the test database boots its own pin), so a move would land
       # checked by a compose parse alone.  valkey keeps it too: nothing
@@ -127,7 +127,7 @@ updates:
   # Dependabot updates both.  jactionlint and zizmor gate the result, and the
   # landing check and the daily queue land one with no card only where each
   # moved commit is the one the action's repository tags with that release
-  # (tools/quill/_versions.py, ruling plan#2474).  ``/``
+  # (tools/quill/_versions.py, ruling#2474).  ``/``
   # reaches the workflows alone (and a root action.yml, which there is
   # not), so the local composite actions' directories are listed too.
   # Minor and patch moves are grouped into one weekly PR; a major is left

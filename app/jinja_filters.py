@@ -288,6 +288,6 @@ def register_template_filters(app: Flask) -> None:
     app.add_template_filter(reviewed_token, "reviewed_token")
     app.add_template_filter(reviewed_line_token, "reviewed_line_token")
     app.add_template_filter(stated_difference, "stated_difference")
-    # The one wording of a list of states (ruling plan#3202), registered as
+    # The one wording of a list of states (ruling#3202), registered as
     # itself so the tax-law banner and the refusals cannot word a list apart.
     app.add_template_filter(name_states, "name_states")

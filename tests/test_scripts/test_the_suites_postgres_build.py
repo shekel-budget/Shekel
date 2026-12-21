@@ -1,4 +1,4 @@
-"""The suite runs on the postgres build production runs, pinned in one place (plan#5000).
+"""The suite runs on the postgres build production runs, pinned in one place (task#5000).
 
 ``scripts/build_test_db_image.py`` bakes the template every run clones onto a postgres image.
 It held that image's digest itself, and nothing moved it: on 2026-12-20 the suite ran on a

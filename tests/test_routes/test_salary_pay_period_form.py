@@ -1,7 +1,7 @@
 """
-Shekel Budget App -- a job's pay periods through its own form (plan#3048, task plan#3099).
+Shekel Budget App -- a job's pay periods through its own form (step#3048, task#3099).
 
-Ruling **plan#3096**: "Your job's salary page gets two date boxes, plus a line
+**ruling#3096**: "Your job's salary page gets two date boxes, plus a line
 showing your next paychecks and the days each pays for ... a new job asks for
 the two dates when you set it up."  Driven through the salary profile's form
 over ``seed_periods`` (every 14 days from Friday 2026-01-02, ten paydays to
@@ -14,7 +14,7 @@ over ``seed_periods`` (every 14 days from Friday 2026-01-02, ten paydays to
   re-saves to the same gap as rendered, takes a new pair, and refuses one date
   alone or a Period End after its Pay Date, staging nothing;
 * :class:`TestAPaydayPaidEarly` -- an owner paid a day early on every payday
-  (task plan#3124): a job whose periods end on their scheduled payday is made
+  (task#3124): a job whose periods end on their scheduled payday is made
   from a stub whose Period End is after its Pay Date, is shown back as such a
   pair, saves as rendered, and refuses a Period End after the scheduled
   payday in the moved wording;
@@ -237,7 +237,7 @@ class TestTheEditForm:
         the profile's version moves before its UPDATE runs, so the UPDATE
         matches no row and raises ``StaleDataError`` at the regeneration's
         first flush, which must reach the route's guard as itself.  Since
-        task plan#3106 the door hands the regeneration the pass it read the
+        task#3106 the door hands the regeneration the pass it read the
         pair's calendar from, so that flush runs inside the regeneration's
         ``try``, whose handler read ``profile.id`` off the rolled-back session
         and raised ``PendingRollbackError`` instead, which the route reported
@@ -292,7 +292,7 @@ def paid_early(seed_user):
 
 @pytest.mark.usefixtures("paid_early")
 class TestAPaydayPaidEarly:
-    """A job whose periods end on their scheduled payday, paid a day early (task plan#3124).
+    """A job whose periods end on their scheduled payday, paid a day early (task#3124).
 
     Its stubs print a Period End the day after the Pay Date: a gap of 0 from
     the scheduled Saturday.  The form refused that pair as a Period End after

@@ -16,7 +16,7 @@ proves it fires:
   free-key control beside it.  A companion's sign-in takes its OWNER's key.
   A STRANGER's password step takes the key only after its check has
   committed, on the way to signing in, and its count is serialised by the
-  guess record's row lock instead (ruling plan#3110): that is
+  guess record's row lock instead (ruling#3110): that is
   ``tests/test_routes/test_strangers_sign_in.py``.
 * **R-CC122** ("Refusals first"): a request the form-token check or the
   app-wide rate limit refuses never takes the lock.  The registration ORDER is
@@ -36,12 +36,12 @@ proves it fires:
   is turned away, because taking the lock expires the signed-in user's row and
   the gate reads ``is_active`` again after the wait.  The control is the same
   wait with the companion left active, which saves.
-* **Ruling plan#4070**: a save whose sign-in a sign-out ends while it waits
+* **ruling#4070**: a save whose sign-in a sign-out ends while it waits
   for the owner's lock is turned away, because the lock's hook asks for the
   sign-in's record again once the lock is held.  The control is the
   deactivation arm's.
 
-The seed owner is made with two-factor (plan#3600), so its password step owes
+The seed owner is made with two-factor (task#3600), so its password step owes
 the code; a backup-code case gives the owner's row known codes
 (``tests._test_helpers.store_backup_codes``).
 """
@@ -138,8 +138,8 @@ class TestSignInLocksBeforeItChecks:
     """R-CC121: a known browser's or the code step's lock: after the look-up, before the check.
 
     And a companion's sign-in takes its owner's key.  A stranger's password
-    step, the companion's here, takes it only after its check (ruling
-    plan#3110), so that case grades the key and not the order.
+    step, the companion's here, takes it only after its check
+    (ruling#3110), so that case grades the key and not the order.
     """
 
     def test_a_known_browser_s_wrong_password_locks_before_it_counts(
@@ -316,10 +316,10 @@ class TestTheLockEndsWithItsRequest:
         """After a correct password that saves nothing, another connection can take the key.
 
         A correct password commits its try's judgment and then takes the key
-        (ruling plan#3110), and commits nothing after that while the account
+        (ruling#3110), and commits nothing after that while the account
         still owes its code, so the sign-in's transaction is still open when
         its route returns -- holding the owner's key.  A finished sign-in
-        would grade this too: its browser's record commits (plan#2772), and
+        would grade this too: its browser's record commits (step#2772), and
         then ``login_user`` reads the user that commit expired, which begins a
         new transaction whose first act is the owner's key, and the route
         returns holding it.  Measured 2026-11-10 with the teardown's rollback
@@ -535,7 +535,7 @@ class TestADeactivatedCompanionIsTurnedAwayAfterTheWait:
 
 
 class TestASaveWhoseSignInEndedInTheWaitIsTurnedAway:
-    """Ruling plan#4070: once the lock is held, the save's sign-in is asked for again.
+    """ruling#4070: once the lock is held, the save's sign-in is asked for again.
 
     ``load_user`` asks for the session's sign-in record before the lock, as it
     must, since the lock's key is the signed-in user's owner, and a sign-out

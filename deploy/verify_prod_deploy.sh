@@ -11,7 +11,7 @@
 #   * Anonymous probes from INSIDE it (no port is exposed): /health is 200; a
 #     private URL and an unknown URL both 302 to /login (the login gate's
 #     default deny, ruling bank_import:R-BI4); /login is 200.
-#   * Gunicorn holds no superuser or owner credential (card plan#2166): its
+#   * Gunicorn holds no superuser or owner credential (card step#2166): its
 #     environment names none of the variables that carry one, and its secret
 #     files hold neither password.  Names only: no value is printed.
 #   * Its log since SINCE was read, and holds no Traceback or ERROR line.
@@ -21,7 +21,7 @@
 # as SINCE (card X-cx L9's /release skill is to do both).  After a rollback
 # to an older image, run the copy at the commit that image was built from,
 # its org.opencontainers.image.revision label: a check added since grades
-# what that image never promised (ruling plan#3701; docs/runbook/
+# what that image never promised (ruling#3701; docs/runbook/
 # 2_deployment.md 2.6, step 4, holds the commands).
 #
 # A KNOWN FALSE FAILURE (finding BAL-628, owner X-do): after an in-place

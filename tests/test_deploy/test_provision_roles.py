@@ -1,11 +1,11 @@
 """The database's two logins and its owner, made by ``deploy/postgres/provision_roles.sh``
-inside the database container (rulings plan#3412, plan#3413).
+inside the database container (ruling#3412, ruling#3413).
 
 Each test starts its own cluster from the image ``docker-compose.yml``'s ``db`` service pins,
 run as that service runs it (its user, a read-only root with tmpfs at the paths it writes, no
 capabilities, no new privileges), on the daemon's default bridge, with the script mounted as the
 image's first-boot hook and the cluster's data in memory, where every throwaway test database
-keeps its own (ruling plan#4660).  The script's two callers are each graded: the first boot,
+keeps its own (ruling#4660).  The script's two callers are each graded: the first boot,
 which runs the hook once while the cluster is made, and an operator's ``docker exec`` of the
 same file in the running container.  A login is graded by logging in with its password at the
 container's BRIDGE address, as the app and deploy containers reach it over a network: the
@@ -16,7 +16,7 @@ operator's run reaches it with no password.
 
 ``scripts/restore.sh`` is the script's third caller: it hands a restored database over with the
 same file.  One class runs that script whole on a pre-deploy dump, as a failed release's rollback
-does (ruling plan#3675), against the cluster and no app container, which only a real database can
+does (ruling#3675), against the cluster and no app container, which only a real database can
 grade: the one transaction that drops the app's schemas before the dump goes in, and its rollback
 when the dump is cut short.  ``tests/test_scripts/test_ops_shell_readers/`` grades the rest of
 the script against a stub ``docker``.
@@ -59,7 +59,7 @@ _SCRIPT = REPO_ROOT / "deploy" / "postgres" / "provision_roles.sh"
 _SCHEMAS_SQL = REPO_ROOT / "scripts" / "init_db.sql"
 _GRANTS_SQL = REPO_ROOT / "scripts" / "init_db_role.sql"
 #: What ``scripts/deploy.sh`` hands psql for each file beyond what every one of its runs takes:
-#: the grants run as one transaction (ruling plan#3534; deploy.sh's side is pinned by
+#: the grants run as one transaction (ruling#3534; deploy.sh's side is pinned by
 #: ``test_entrypoints.py``, ``test_grants_the_web_login_its_privileges_in_one_transaction``).
 _DEPLOY_OPTIONS = {_SCHEMAS_SQL: (), _GRANTS_SQL: ("--single-transaction",)}
 #: Where the image runs a first-boot hook from, and where an operator runs the script.
@@ -142,7 +142,7 @@ INSERT INTO public.alembic_version (version_num) VALUES ('a');
 INSERT INTO budget.accounts (name) VALUES ('Checking');
 """
 #: What a failed release's committed migration leaves, written as the owner the migrate service
-#: logs in as: a table the dump lacks that references one it holds (finding plan#3674's case, on
+#: logs in as: a table the dump lacks that references one it holds (finding#3674's case, on
 #: which ``pg_restore --clean``'s own ``DROP SCHEMA budget`` refused), the stamp moved on, and a
 #: row written since the dump.
 _FAILED_RELEASE = """
@@ -249,8 +249,8 @@ def _run_args(name: str, secrets_dir: Path, env: dict[str, str]) -> list[str]:
     in memory, ``secrets_dir`` at ``/run/secrets`` and the script as its hook."""
     args = ["run", "-d", "--name", name, "--user", _DB["user"], *hardening_args(_DB)]
     # A tmpfs where the service mounts its named volume, the image's declared VOLUME, so no
-    # page and no sync of a test's cluster reaches the disk production shares (ruling
-    # plan#4660).  A tmpfs takes the mode of the image's directory it covers, here 1777, so the
+    # page and no sync of a test's cluster reaches the disk production shares
+    # (ruling#4660).  A tmpfs takes the mode of the image's directory it covers, here 1777, so the
     # service's user makes its data directory in it.
     args += ["--mount", "type=tmpfs,dst=/var/lib/postgresql"]
     args += ["-v", f"{secrets_dir}:/run/secrets:ro", "-v", f"{_SCRIPT}:{_HOOK}:ro"]
@@ -686,7 +686,7 @@ class TestOperatorRun:
 @pytest.mark.timeout(120)
 class TestTheRestoreOfAPreDeployDump:
     """``scripts/restore.sh`` on a pre-deploy dump, run whole as a failed release's rollback runs
-    it (ruling plan#3675): one transaction that drops the app's schemas and restores the dump
+    it (ruling#3675): one transaction that drops the app's schemas and restores the dump
     into them, then the hand-over with this file."""
 
     def test_a_table_the_dump_lacks_goes_and_the_dump_comes_back_whole(
@@ -821,7 +821,7 @@ class TestTheDeploysSqlRunsAsTheOwner:
     def test_on_a_database_the_superuser_built_after_its_hand_over(
         self, tmp_path: Path,
     ) -> None:
-        """A database every deploy before plan#2166 built as the superuser, once handed to the
+        """A database every deploy before step#2166 built as the superuser, once handed to the
         owner, takes the deploy's SQL as the owner, and the web login can write its tables."""
         owner, app = _password(), _password()
         with _started(tmp_path, OWNER_ROLE_PASSWORD=owner, APP_ROLE_PASSWORD=app) as cluster:
@@ -841,7 +841,7 @@ class TestTheDeploysSqlRunsAsTheOwner:
         """A backup names ``public`` (``scripts/backup.sh``'s ``--schema=public``, with
         ``--clean``), so its restore drops it and makes it again, as the superuser who runs it,
         with no grant: the dump's own ``DROP SCHEMA IF EXISTS public`` and ``CREATE SCHEMA
-        public`` (measured 2026-11-13, finding plan#3735).  Once handed over, ``public`` has a
+        public`` (measured 2026-11-13, finding#3735).  Once handed over, ``public`` has a
         fresh database's owner and grants again, and the deploy's SQL, which creates in it,
         runs as the owner; a second run changes nothing."""
         owner, app = _password(), _password()

@@ -27,8 +27,8 @@ The shapes under test, and what each would cost if writable:
   a sentence the door states in Python and the schema must state
   independently.  *The two CHECKs on the stored counts went with the counts*
   (ruling **R-IY**), and the external-id uniqueness is a key again, on a
-  table of its own (``uq_line_source_ids_account_source_external``, plan
-  step plan#2232, graded in ``test_line_source_id_schema``).
+  table of its own (``uq_line_source_ids_account_source_external``,
+  step#2232, graded in ``test_line_source_id_schema``).
 """
 
 from datetime import date

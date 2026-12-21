@@ -24,7 +24,6 @@ from tests.test_services.test_statement_match._builders import (
 )
 
 from ._helpers import (
-    _FILE_CHAIN,
     _real_agreement,
     _day_of,
     _real_hero,
@@ -306,7 +305,7 @@ class TestASkipMovesNoMoney:
         did not move.  So the bank's own movement for that day must still carry
         the line's full amount -- and the one way this claim fails in future is
         somebody teaching
-        :func:`~app.services.statement_import.bank_daily_movements` to honour
+        :func:`~app.services.statement_import.bank_record`'s sum to honour
         skips, which would quietly close the gap and let the hero say the two
         records agree.  Add a skip filter to that query and this case fails.
 
@@ -317,7 +316,7 @@ class TestASkipMovesNoMoney:
         day = seed_user["bootstrap_period"].start_date
         _seed_import(
             db, seed_user["account"], stated="1000.00",
-            effective_on=day, evidence=_FILE_CHAIN,
+            effective_on=day, proved=True,
             lines=[(day, "-25.00"), (day, "-40.00")],
         )
         db.session.commit()
@@ -364,15 +363,15 @@ class TestASkipMovesNoMoney:
         It does NOT grade the MOVEMENT half -- this fixture anchors the bank
         balance to the import's own stated figure ON the compared day, so a
         producer taught to drop skipped lines from the bank's movements leaves
-        this figure untouched.  Measured: mutating
-        :func:`~app.services.statement_import.bank_daily_movements` to filter
+        this figure untouched.  Measured: mutating the sum in
+        :func:`~app.services.statement_import.bank_record` to filter
         skips fails only the sibling case above, not this one.  The two are a
         PAIR and neither is redundant.
         """
         day = seed_user["bootstrap_period"].start_date
         _seed_import(
             db, seed_user["account"], stated="960.00",
-            effective_on=day, evidence=_FILE_CHAIN,
+            effective_on=day, proved=True,
             lines=[(day, "-25.00")],
         )
         db.session.commit()

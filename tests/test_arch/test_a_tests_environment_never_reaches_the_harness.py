@@ -1,6 +1,6 @@
 """Architecture test: no database setting a test makes reaches the test harness.
 
-Ruling plan#3900.  libpq reads its connection settings from the environment
+ruling#3900.  libpq reads its connection settings from the environment
 (``PGHOSTADDR``, ``PGSERVICE`` and dozens more) each time a connection opens, and
 a test sets them with ``monkeypatch`` to test code that reads them
 (``tests/test_scripts/test_dev_two_factor.py``).  pytest-flask's autouse fixtures

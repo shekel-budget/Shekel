@@ -1,6 +1,6 @@
 """Setting a carried envelope back to Projected undoes its carry.
 
-Plan step balance:X-ax, task plan#3991 (rulings plan#3977 and plan#3979).  The carry was the
+Plan step balance:X-ax, task#3991 (ruling#3977 and ruling#3979).  The carry was the
 settle's own act, so the revert that releases the settle day releases the link with it: the
 next paycheck's envelope drops to its own amount and the source holds its whole budget again.
 Once that next envelope is paid the money was spent there, and the revert is refused.
@@ -231,9 +231,9 @@ class TestItIsRefusedOnceTheMoneyWasSpent:
 
 
 class TestAnEnvelopeThatCarriedNothingComesBack:
-    """Ruling plan#3976 links an envelope spent whole, and a link alone is not money.
+    """ruling#3976 links an envelope spent whole, and a link alone is not money.
 
-    Plan task plan#4895: the next envelope is paid in every case here, and what
+    task#4895: the next envelope is paid in every case here, and what
     decides is what the first one had left.
     """
 
@@ -297,7 +297,7 @@ class TestAnEnvelopeThatCarriedNothingComesBack:
 
 
 class TestATargetThatLeftThePlanRefusesNothing:
-    """Ruling plan#3979: its carried money left with it, so none was spent there."""
+    """ruling#3979: its carried money left with it, so none was spent there."""
 
     @pytest.mark.parametrize("paid_first", [False, True])
     def test_a_deleted_target(

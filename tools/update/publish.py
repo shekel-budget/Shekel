@@ -1,4 +1,4 @@
-"""The Monday update's publish on GitHub (rulings plan#2351, plan#2448, plan#2450): GitHub's side
+"""The Monday update's publish on GitHub (ruling#2351, ruling#2448, ruling#2450): GitHub's side
 of :mod:`tools.update.publishing`, which holds every decision the publish makes and the order it
 makes them in, for GitHub and for the Gitea on this computer (:mod:`tools.update.gitea_publish`)
 alike.
@@ -8,7 +8,7 @@ alike.
 ``cryptography`` and the packages they need, installed from main's lock, each file checked
 against its hash.  What it publishes is the folder the ``refresh`` job wrote, which ran
 package code and held no secret (:mod:`tools.update.folder`), and no workflow restores a cache
-that code could write (ruling plan#2471).
+that code could write (ruling#2471).
 
 **Each commit is made through GitHub's API**: a tree on the ``dev`` commit's tree holding the
 change's files, then the commit, which GitHub signs as the App's, then its branch made or moved
@@ -188,8 +188,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     """Publish the folder the command line names, prepared from the ``dev`` commit it names,
     with the token and to the repository the environment names."""
     parser = argparse.ArgumentParser(prog="python -m tools.update.publish",
-                                     description="The Monday update's publish (ruling "
-                                                 "plan#2351).")
+                                     description="The Monday update's publish "
+                                                 "(ruling#2351).")
     parser.add_argument("out", type=Path, help="the folder the refresh wrote")
     parser.add_argument("base", help="the dev commit the refresh read")
     args = parser.parse_args(argv)

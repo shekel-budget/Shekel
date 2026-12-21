@@ -1,7 +1,7 @@
 """The helpers and constants every part of this package shares: the module-level helpers of
 ``tests/test_adversarial/test_step_up.py``, moved verbatim by ``tools/split``.
 
-Its private two-factor enrol and password-only sign-in went at plan#3600: the
+Its private two-factor enrol and password-only sign-in went at task#3600: the
 seed owner is made with two-factor, so a test signs in through the shared
 sign-in (``tests._seed_owner_fixtures.log_in_seed_user``) and types the owner's
 own code (``tests._two_factor_sign_in.two_factor_secret_of``).
@@ -11,8 +11,8 @@ own code (``tests._two_factor_sign_in.two_factor_secret_of``).
 # Env vars that BaseConfig consults at class-definition time for the
 # C-10 defaults: the idle timeout and the fresh-login window.  The session
 # lifetime's, ``SESSION_LIFETIME_HOURS``, went when Flask's cookie age
-# became ``KNOWN_LIFETIME`` (ruling plan#3926), and the remember-me
-# cookie's with "Remember me" at plan#2173.  The config tests clear
+# became ``KNOWN_LIFETIME`` (ruling#3926), and the remember-me
+# cookie's with "Remember me" at step#2173.  The config tests clear
 # every entry here and reload ``app.config`` so the assertions
 # measure the BUILT-IN defaults rather than whatever the developer
 # happens to have in their local .env.

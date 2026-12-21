@@ -32,8 +32,8 @@ def _settle_by(verb, row, basis):
     """Call the settle verb named *verb* on *row*, the way a service caller does.
 
     The offer's figure is asked of the settle's set door,
-    ``settle_amounts_by_key``, with the row a set of one since plan step
-    plan#4093 (ruling plan#4123: callers price a set); it asked
+    ``settle_amounts_by_key``, with the row a set of one since
+    step#4093 (ruling#4123: callers price a set); it asked
     ``settle_amount`` of the row until then.
     """
     if verb == "settle_transaction":
@@ -75,7 +75,7 @@ class TestTheHiddenRowsWordsFlushNothing:
     of their own (checkpoint 12).
 
     The third verb is the settle's set door, ``settle_amounts_by_key``, since
-    plan step plan#4093 (ruling plan#4123), where it was ``settle_amount``.
+    step#4093 (ruling#4123), where it was ``settle_amount``.
     The door loads what it prices, so it refreshes an expired row's own
     columns under ``no_autoflush`` and asks the same refusal before it loads
     anything (``cash_ledger.load_settlement_inputs``); the expired case grades

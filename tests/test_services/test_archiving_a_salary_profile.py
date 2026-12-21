@@ -370,7 +370,7 @@ class TestArchivingFreezesWhatItWasPricing:
     ):
         """The refused row stays declared; the rows either side of it freeze.
 
-        The archive prices a scenario's rows as one set (ruling plan#4557),
+        The archive prices a scenario's rows as one set (ruling#4557),
         so a refusal is its row's answer alone, never its neighbours'.  The
         middle row is an EXPENSE on the paycheck's definition: the salary
         rule claims it and a profile states only a net pay, so nothing

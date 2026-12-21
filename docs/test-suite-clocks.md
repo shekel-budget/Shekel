@@ -38,8 +38,8 @@ display_today()     -> America/New_York      (app/utils/dates.py, DISPLAY_TIMEZO
 
 The application's civil day is `display_today()`. The process clock agrees with it
 **only because the deployment pins the timezone**: the image sets `ENV TZ=America/New_York`
-(`Dockerfile`, step plan#3812), so every container of the app runs it, and the `Dockerfile` says why
-in its own comment:
+(`Dockerfile`, step#3812), so every container of the app runs it, and the `Dockerfile` says why in
+its own comment:
 
 > The app still reads the process clock as its civil day in places (`date.today()`), so the process
 > timezone is the app's there, and the base image's default is UTC: `date.today()` turned to the
@@ -251,7 +251,7 @@ Test fails in CI but not locally
            └─ YES -> the idle timeout measures against the clock the freeze moves, so the
                      session expires and the route answers 302 /login while the freeze sits
                      over 12 hours past the sign-in. 01:00 UTC on date.today() does that
-                     from 10:00 to 13:00 UTC a day under Kiritimati (plan#2925), so it
+                     from 10:00 to 13:00 UTC a day under Kiritimati (task#2925), so it
                      passes on most runs. Sign in again after the freeze (log_in_seed_user).
            └─ NO  -> keep going; it is not the clock gate.
 

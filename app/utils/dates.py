@@ -47,7 +47,7 @@ DISPLAY_TIMEZONE = ZoneInfo("America/New_York")
 # FOUR tables mirror them for writers that never see a schema:
 # ``ck_template_amount_versions_effective_date_range``,
 # ``ck_recurrence_rules_starts_on_range``, since plan step balance:X-bh-2
-# ``ck_pay_schedule_history_opens_range``, and since plan#2331
+# ``ck_pay_schedule_history_opens_range``, and since step#2331
 # ``ck_credit_card_params_effective_date_range`` (a card's dated terms, which
 # hold flat backwards as a template's amounts do).  The count is restated
 # rather than left at "two", which is what it read until X-bh-2 added the
@@ -200,7 +200,7 @@ def anchor_chronology_key(
       **R-EQ**) read that list.
 
     *A third consumer, ``loan_resolver.select_latest_anchor``, took the
-    ``max()`` of it until plan task plan#4165 deleted it with its last reader.
+    ``max()`` of it until task#4165 deleted it with its last reader.
     It and the walk had to name the SAME row -- the walk's last anchor decided
     the posted balance, the resolver's seeded the replayed one -- and before
     this function they were two inline tuples that had drifted: neither carried
@@ -212,7 +212,7 @@ def anchor_chronology_key(
     model-free leaf (``loan_resolver/_periods.py`` takes a ``TYPE_CHECKING``-only
     import to stay one), so neither it nor ``loan_loaders``, which imports
     models and ``db``, could import the other.  Both of its callers since
-    plan task plan#4165 are ``loan_loaders``' own sorts.
+    task#4165 are ``loan_loaders``' own sorts.
 
     **All three terms, and why none is optional.**  ``anchor_date`` is the
     business day the assertion is ABOUT.  ``created_at`` orders two assertions

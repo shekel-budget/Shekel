@@ -1,6 +1,6 @@
 #!/bin/bash
 # Install tools that CI and the forge run as downloaded binaries, each checked against its pin in
-# tools.txt beside this script (plan#4456).
+# tools.txt beside this script (finding#4456).
 #
 # Usage: install-tools.sh DIR NAME...
 #

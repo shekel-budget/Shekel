@@ -88,7 +88,7 @@ class TestTheLinesAreTheRules:
         assertion books ``1,000.00 - 1,000.00 = 0.00`` and so is no line.
         Each is budgeted in no paycheck, and a reader windowing by paycheck
         files each in the paycheck its DAY files in on the owner's calendar
-        (ruling plan#2519,
+        (ruling#2519,
         :meth:`~app.services.ledger_lines.LedgerLine.filed_period_id`).
         """
         with app.app_context():
@@ -148,7 +148,7 @@ class TestTheLinesAreTheRules:
         account and ``-150.00`` on its Interest Income counter, the second
         ``1,000.00 - 1,150.00 = -150.00`` and ``+150.00``.  Each is an act of
         its own, so each keeps its lines though the day nets to ``0.00``, as
-        the same pair on two days does (ruling plan#4779).
+        the same pair on two days does (ruling#4779).
         """
         with app.app_context():
             opened_on = _TODAY - timedelta(days=3)
@@ -188,7 +188,7 @@ class TestTheLinesAreTheRules:
 
         Archiving stops new activity and erases no recorded fact, so the read
         walks archived accounts too, as the stored ledger's writers' account
-        set did until plan task plan#3133 deleted it.
+        set did until task#3133 deleted it.
         """
         with app.app_context():
             account = create_account_of_type(

@@ -1,5 +1,5 @@
 """The forge's backup lists and checks every repository in a copy of Gitea's data folder
-(``forge/gitea/backup/repositories.sh``, plan#4445).
+(``forge/gitea/backup/repositories.sh``, task#4445).
 
 The nightly backup writes a copy's list with ``refs``, and the weekly restore test requires a
 restored copy to print the same list and to pass ``fsck``, so a list that left a repository out,

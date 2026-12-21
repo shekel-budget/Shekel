@@ -1,4 +1,4 @@
-"""The daily update queue on this computer's Gitea (plan#4379; rulings plan#4995, plan#4996): each
+"""The daily update queue on this computer's Gitea (step#4379; ruling#4995, ruling#4996): each
 open pull request of Renovate's or of the Monday refresh's read, and put in ``dev``'s merge queue
 or told to the plan tracker, as the decisions every host shares say (:mod:`tools.update.judge`).
 
@@ -237,7 +237,7 @@ def main(argv: Sequence[str] | None = None, root: Path = REPO) -> int:
     unit."""
     parser = argparse.ArgumentParser(prog="python -m tools.update.gitea_queue",
                                      description="The daily update queue on this computer's "
-                                                 "Gitea (plan#4379).")
+                                                 "Gitea (step#4379).")
     parser.add_argument("repository", help="the address git fetches the repository from")
     args = parser.parse_args(argv)
     try:

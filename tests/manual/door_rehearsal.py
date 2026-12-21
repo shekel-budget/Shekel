@@ -9,8 +9,8 @@ pages render and what a browser would submit from them (:func:`forms_in`, :func:
 from (:class:`Sheet`), written where no checkout can commit it (:func:`new_file`).
 
 **It is the account-10 repair's rehearsal's door-driving half** (plan step
-``balance:X-f3c-2b-2c``), moved here as it stood when that rehearsal was retired (ruling
-plan#2412, 2026-10-30): the repair was performed on production on 2026-10-12, and the
+``balance:X-f3c-2b-2c``), moved here as it stood when that rehearsal was retired
+(ruling#2412, 2026-10-30): the repair was performed on production on 2026-10-12, and the
 rehearsal's last version is at commit ``01ebee2b8``.  Two things changed in the move:
 :class:`Operator` is handed the owner rather than reading account 10's, and the sentences that
 described that rehearsal's own acts now say whose they were.  Every measurement quoted here was
@@ -19,7 +19,7 @@ taken through that rehearsal.
 A script beside this one imports it by name (``from door_rehearsal import Operator``), because
 Python puts a script's own folder first on ``sys.path``.
 
-**What the reconcile rehearsal (plan#2414) added**: a submission is the form's controls IN ORDER
+**What the reconcile rehearsal (task#2414) added**: a submission is the form's controls IN ORDER
 with every value, as a browser posts them (:func:`browser_payload`), because the Reconcile page
 repeats control names; an act ticks only a box the page rendered and types only an option a
 select offers (:meth:`Operator.submit`); and a press of a button outside any form is sent as
@@ -99,14 +99,14 @@ class _Forms(HTMLParser):
     makes a finalised transfer's locked amount absent from the submission
     rather than re-posted.
 
-    **What the owner COULD change is kept beside what is submitted** (plan
-    task plan#2414): every enabled checkbox and radio rendered unticked
+    **What the owner COULD change is kept beside what is submitted** (
+    task#2414): every enabled checkbox and radio rendered unticked
     (``unticked``, with the radios' names in ``radios``) and every single
     select's enabled options (``options``), so an act ticks and types only
     what the page offers (:meth:`Operator.submit`); and what each option SAYS
     (``labels``, by ``(select name, value)``, its words with their whitespace
     folded), so a sheet names an option as the owner reads it rather than by
-    the value it submits (plan task plan#2454).  And every ``<button>``
+    the value it submits (task#2454).  And every ``<button>``
     carrying an htmx verb is kept apart (``buttons``), with its ``hx-vals``,
     for a press that is not a form's (:meth:`Operator.press`).
     """
@@ -293,7 +293,7 @@ def browser_payload(form: dict) -> MultiDict:
     -- which is what a browser sends, so the server's own ``MultiDict`` then
     gives ``request.form[key]`` the first and ``getlist`` all of them, as it
     does for a browser.  *It was a dict keeping the FIRST value of a repeated
-    name until plan task plan#2414*: right for a reader of ``form[key]``,
+    name until task#2414*: right for a reader of ``form[key]``,
     wrong for the Reconcile page, whose ``ok`` and ``rows-<line>`` boxes are
     read as lists.
 

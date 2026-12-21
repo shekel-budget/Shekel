@@ -198,7 +198,7 @@ def get_month_detail(  # pylint: disable=too-many-arguments
     supplied -- the daily running-balance projection (:class:`DailyView`).
 
     **Past the owner's last saved paycheck the entries are ESTIMATED**
-    (plan step ``pay_calendar:C9``, task plan#3945, closing ledger row
+    (plan step ``pay_calendar:C9``, task#3945, closing ledger row
     **N-394**): no row exists there, so each recurring definition's
     occurrence sits where its row would, read off the cash folds the balance
     line folds (:func:`~app.services.calendar_items.span_items`), and the
@@ -389,8 +389,8 @@ def _assign_transactions_to_days(
     predicate, in :func:`~app.services.calendar_items
     .query_transactions_for_range`, the one query whose rows and legs this
     folds).  Every item was re-checked here against
-    :func:`~app.utils.balance_predicates.is_balance_contributing` until ruling
-    **plan#2262** deleted that -- the remediation's belt-and-suspenders, a
+    :func:`~app.utils.balance_predicates.is_balance_contributing` until
+    **ruling#2262** deleted that -- the remediation's belt-and-suspenders, a
     second statement of the predicate over items the SQL had already
     filtered.  It could drop only what the SQL dropped, so no figure moved;
     what it did was hide the SQL filter from every behaviour test (switching
@@ -500,7 +500,7 @@ class _MonthBuildContext:
     exactly when nothing in this build repeats -- see
     :func:`~app.services.calendar_infrequency.badge_cadence`.
 
-    Seven fields, where it was nine until task plan#3945 moved three of them
+    Seven fields, where it was nine until task#3945 moved three of them
     (the periods, their rows and what each row is worth) into one record,
     :class:`~app.services.calendar_items.SpanItems`, beside the estimated
     occurrences it added.
@@ -553,7 +553,7 @@ def _build_month_summary(month: int, ctx: _MonthBuildContext) -> MonthSummary:
     # was a second implementation of what ``paycheck_calculator`` asks to
     # decide a 24-per-year deduction's cadence.  The paydays this card holds
     # money for (ruling **balance:R-IB**): saved, and projected past the last
-    # saved one since task plan#3945 gave those paychecks their estimated
+    # saved one since task#3945 gave those paychecks their estimated
     # entries, but never the rhythm before the first payday, where nothing is
     # estimated.  ``projection_paydays_in_month_through`` states it beside its
     # twin.

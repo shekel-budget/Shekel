@@ -3,14 +3,14 @@
 Revision ID: 1712c506ee99
 Revises: c956c1d83108
 Create Date: 2026-10-27
-Review: developer, 2026-10-27 (ruling plan#1843: X-bi-6-5 is four leaf steps,
+Review: developer, 2026-10-27 (ruling#1843: X-bi-6-5 is four leaf steps,
 the second drops the journal entries' old links and the legacy posting module)
-and 2026-10-27 (ruling plan#1867: the migration deletes the 413 cancelled
+and 2026-10-27 (ruling#1867: the migration deletes the 413 cancelled
 legacy entries and their two source kinds; destructive: every entry of two
 source kinds deleted with its legs, two columns dropped with their foreign
 keys and two indexes, two reference rows deleted)
 
-Plan step **balance:X-bi-6-5**, its second leaf, card plan#1845.  A journal
+Plan step **balance:X-bi-6-5**, its second leaf, card step#1845.  A journal
 entry linked its source by one of three columns: ``transfer_id`` for the
 one-entry ``transfer`` source (Build-Order Step 2), ``transaction_id`` for a
 row's own ``transaction`` leg (Step 3), and ``transaction_entry_id`` for a
@@ -44,7 +44,7 @@ deletes them and what existed only for them:
      legs go with it by ``ON DELETE CASCADE``; the balanced trigger
      (``ck_account_postings_balanced``) has no DELETE arm, and the audit
      trigger records every deleted row.  The ledger is append-only for the
-     app's own writes; this delete is ruling **plan#1867**'s, made once here.
+     app's own writes; this delete is **ruling#1867**'s, made once here.
   3. It drops ``idx_journal_entries_transfer`` and
      ``idx_journal_entries_transaction`` by name, so a database missing one
      is refused rather than passed.
@@ -57,15 +57,15 @@ deletes them and what existed only for them:
      movement's legs carry it.
 
 **No money moves.**  Step 1 (b) holds every deleted group at zero, and no code
-reads either column: plan#1845's first commit deleted the legacy posting module
+reads either column: step#1845's first commit deleted the legacy posting module
 (``_posting_legacy``), the resync's legacy arm and its refusal (ruling
 **R-BAL104**), and every guard and read of the two links in the account walk
 and the ledger report.  On the 2026-10-27 14:18 EDT production dump the
 delete is 413 entries and their 826 legs, 58 ``transfer`` entries over 19
 transfers and 355 ``transaction`` entries over 154 rows, every group at zero.
 
-**The downgrade restores the schema but not the entries** (ruling
-**plan#1867**): both reference rows by name (new ids where the old ones were
+**The downgrade restores the schema but not the entries**
+(**ruling#1867**): both reference rows by name (new ids where the old ones were
 lost: every revision below resolves them by name), both nullable columns with
 their keys, named as before and ``ON DELETE SET NULL``, and both partial
 indexes.  The columns come back EMPTY and at the end of the table rather than

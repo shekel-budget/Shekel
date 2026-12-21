@@ -1,6 +1,6 @@
-"""A release due, told to the plan tracker from this computer (plan#4379; ruling plan#2829): what
+"""A release due, told to the plan tracker from this computer (step#4379; ruling#2829): what
 :mod:`tools.update.due` says in an issue on GitHub, whose mention reaches Josh, where Gitea's mail
-is off and a mention reaches no one.  The switch-over (plan#4383) deletes that module.
+is off and a mention reaches no one.  The switch-over (step#4383) deletes that module.
 
 **One question, the same one**: :func:`tools.quill.door.versions_waiting`, over the two tips as
 they are now (:func:`tools.quill.door.fetch`).
@@ -40,7 +40,7 @@ PLACE = "the next release"
 TITLE = "A release is due: dev and main pin different versions"
 #: What the card, or the comment on it, says before the moves.
 BODY = ("A release of `dev` would move the versions below, from `main`'s to `dev`'s. Tell Josh: "
-        "only his word starts a release (`/release`, ruling plan#2829). The session that makes "
+        "only his word starts a release (`/release`, ruling#2829). The session that makes "
         "it drops this card.")
 
 
@@ -56,8 +56,8 @@ def main(argv: Sequence[str] | None = None, root: Path = REPO,
     """Read what waits from the clone at ``root`` and tell the plan by ``tell``; exit as the module
     says."""
     argparse.ArgumentParser(prog="python -m tools.update.release_told",
-                            description="A release due, told to the plan tracker (ruling "
-                                        "plan#2829).").parse_args(argv)
+                            description="A release due, told to the plan tracker "
+                                        "(ruling#2829).").parse_args(argv)
     try:
         fetch(root)
         versions = versions_waiting(root)

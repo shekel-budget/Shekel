@@ -142,7 +142,7 @@ _IMPLIED_DEFERRED_DAY = 1
 #: The words for a weekday's week number counted from the month's start,
 #: indexed by ``nth - 1``.  Exactly as long as the week numbers a rule can
 #: read (:data:`~._month_coordinate.LAST_WEEK_EVERY_MONTH_HOLDS`, no fifth by
-#: ruling plan#2670), which a test holds.
+#: ruling#2670), which a test holds.
 _WEEK_NUMBER_WORDS: tuple[str, ...] = ("first", "second", "third", "fourth")
 
 

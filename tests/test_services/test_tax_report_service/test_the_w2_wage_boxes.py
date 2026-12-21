@@ -54,7 +54,7 @@ class TestPreTaxDeductions:
     def test_box1_floors_at_zero_when_pretax_exceeds_gross(self, app, db, seed_user):
         """6,000/period pre-tax against 5,000/period pay: box 1 is $0.00, never negative.
 
-        Finding plan#2660: box 1 is the engine's income-tax wage rule,
+        finding#2660: box 1 is the engine's income-tax wage rule,
         ``waterfall_taxable``, which floors at $0.00; it was spelled here by
         hand without the floor.
         gross = 5,000.00 x 26 = 130,000.00; pre-tax = 6,000.00 x 26 = 156,000.00.
@@ -83,7 +83,7 @@ class TestPreTaxDeductions:
 class TestAllPayrollTaxesLines:
     """An all-payroll-taxes line leaves W-2 boxes 3 and 5 as well as box 1.
 
-    Plan step salary:S11-e (ruling plan#2639): a "Pre-tax, all payroll taxes"
+    Plan step salary:S11-e (ruling#2639): a "Pre-tax, all payroll taxes"
     line (a Section 125 Health premium) leaves the Social Security and
     Medicare wages the employer's W-2 reports; a "Pre-tax, income tax only"
     line (a 401k) leaves box 1 alone.  Boxes 4 and 6 are the engine's own

@@ -69,6 +69,25 @@ from tests.test_services.test_statement_match._builders import (
 #: This step's own revision, loaded so its SHIPPED callables are what runs.
 _M = load_migration_module("2eabfa596ee0_a_match_member_is_a_line_or_a_movement.py")
 
+#: The NEWER revision this one's downgrade depends on (task#5051): it
+#: dropped ``uq_transactions_id_account``, the superkey the member's row key
+#: returns on, once nothing pointed at it.
+_M_CARD = load_migration_module(
+    "c6e1d4f8a27b_a_cards_spending_is_budgeted_on_checking.py",
+)
+
+
+def _downgrade(session):
+    """Run this revision's ``downgrade`` after its newer dependent's.
+
+    Newest-first, as Alembic runs them.  No case replays the newer one: what it
+    holds is a match's CREATIONS, and every act here only accepts rows that
+    were already there.
+    """
+    _run(_M_CARD.downgrade, session)
+    _run(_M.downgrade, session)
+
+
 _HOTEL = Decimal("120.00")
 
 
@@ -255,7 +274,7 @@ class TestTheUpgradeReKeysEveryRowMemberOntoItsPayment:
         )
         before = {hotel_act: _members(hotel_act), flight_act: _members(flight_act)}
 
-        _run(_M.downgrade, db.session)
+        _downgrade(db.session)
         assert _is_downgraded(db.session)
         _as_the_past_recorded_it(hotel_act, hotel.id)
         _as_the_past_recorded_it(flight_act, flight.id)
@@ -283,7 +302,7 @@ class TestTheUpgradeReKeysEveryRowMemberOntoItsPayment:
         hotel = _settled_bill(seed_user)
         act = _matched(seed_user, hotel)
         payment = _payment(hotel)
-        _run(_M.downgrade, db.session)
+        _downgrade(db.session)
         _as_the_past_recorded_it(act, hotel.id)
         db.session.execute(text(
             "UPDATE budget.transaction_entries "
@@ -312,7 +331,7 @@ class TestTheUpgradeReKeysEveryRowMemberOntoItsPayment:
         act = _matched(seed_user, hotel)
         members = _members(act)
 
-        _run(_M.downgrade, db.session)
+        _downgrade(db.session)
         assert _is_downgraded(db.session)
         assert _members(act) == members
         assert _row_members() == []
@@ -356,7 +375,7 @@ class TestTheUpgradeREFUSESARowMemberItCannotReKey:
             seed_user["bootstrap_period"],
         )
         db.session.commit()
-        _run(_M.downgrade, db.session)
+        _downgrade(db.session)
         _as_the_past_recorded_it(act, unpaid.id)
         (member_id, _row), = _row_members()
 
@@ -384,7 +403,7 @@ class TestTheUpgradeREFUSESARowMemberItCannotReKey:
         )
         hotel = _settled_bill(seed_user)
         act = _matched(seed_user, hotel)
-        _run(_M.downgrade, db.session)
+        _downgrade(db.session)
         _as_the_past_recorded_it(act, hotel.id)
         apply_requested_status(
             hotel, hotel.status_id,
@@ -409,7 +428,7 @@ class TestTheUpgradeREFUSESARowMemberItCannotReKey:
         hotel = _settled_bill(seed_user)
         statement = an_import(seed_user)
         old_act = _matched(seed_user, hotel, statement=statement)
-        _run(_M.downgrade, db.session)
+        _downgrade(db.session)
         _as_the_past_recorded_it(old_act, hotel.id)
         second_line = a_bank_line(
             seed_user, statement, amount="-120.00", posted_on=_day(seed_user),
@@ -452,7 +471,7 @@ class TestTheUpgradeREFUSESARowMemberItCannotReKey:
         _diverge_ids(seed_user)
         hotel = _settled_bill(seed_user)
         act = _matched(seed_user, hotel)
-        _run(_M.downgrade, db.session)
+        _downgrade(db.session)
         _as_the_past_recorded_it(act, hotel.id)
 
         _run(_M.upgrade, db.session)
@@ -482,7 +501,7 @@ class TestThePaymentIsFoundByItsMarkNotByItsParent:
         )
         db.session.add(purchase)
         db.session.commit()
-        _run(_M.downgrade, db.session)
+        _downgrade(db.session)
         _as_the_past_recorded_it(act, hotel.id)
 
         _run(_M.upgrade, db.session)
@@ -515,7 +534,7 @@ class TestThePaymentIsFoundByItsMarkNotByItsParent:
             seed_user, an_import(seed_user), amount="-30.00", posted_on=_day(seed_user),
         )
         db.session.commit()
-        _run(_M.downgrade, db.session)
+        _downgrade(db.session)
         act = StatementMatch(
             account_id=seed_user["account"].id, user_id=seed_user["user"].id,
             applied_by_rule=False,
@@ -562,7 +581,7 @@ class TestThePaymentIsFoundByItsMarkNotByItsParent:
             figure_source_id=payment.figure_source_id,
         ))
         db.session.commit()
-        _run(_M.downgrade, db.session)
+        _downgrade(db.session)
         _as_the_past_recorded_it(act, hotel.id)
 
         _run(_M.upgrade, db.session)
@@ -605,7 +624,7 @@ class TestThePaymentIsFoundByItsMarkNotByItsParent:
                 **subject,
             ))
         db.session.commit()
-        _run(_M.downgrade, db.session)
+        _downgrade(db.session)
         _as_the_past_recorded_it(act, hotel.id)
 
         _run(_M.upgrade, db.session)
@@ -641,7 +660,7 @@ class TestADefinitionsAccountMoveNoLongerMeetsTheMemberKey:
         db.session.commit()
         payment = _payment(hotel)
         assert payment.settled_on is None
-        _run(_M.downgrade, db.session)
+        _downgrade(db.session)
         _as_the_past_recorded_it(act, hotel.id)
 
         hotel.account_id = other.id
@@ -695,7 +714,7 @@ class TestADefinitionsAccountMoveNoLongerMeetsTheMemberKey:
         db.session.commit()
         payment = _payment(row)
         template_id = row.template_id
-        _run(_M.downgrade, db.session)
+        _downgrade(db.session)
         _as_the_past_recorded_it(act, row.id)
 
         template = db.session.get(TransactionTemplate, template_id)

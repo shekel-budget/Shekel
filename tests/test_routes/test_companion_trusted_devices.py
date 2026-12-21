@@ -1,6 +1,6 @@
 """Companions shows each companion's two-factor and trusted devices, each forgettable.
 
-Plan#2407, task plan#3446, ruling **plan#3439**: the owner sees each active
+step#2407, task#3446, **ruling#3439**: the owner sees each active
 companion's trusted devices on Settings > Companions and can forget each, and
 the row says whether her two-factor is set up.  Her devices are the rows the
 Security page lists one's own as (``app/routes/_trusted_devices.py``), drawn by
@@ -334,7 +334,7 @@ class TestTheRefusals:
         """Both refused alike and no trust forgotten; her own device still routes.
 
         "Alike" is the two pages with their CSRF tokens blanked: each token is
-        signed with the second it is minted in (finding plan#3244).
+        signed with the second it is minted in (finding#3244).
         """
         companion_id = seed_companion["user"].id
         hers = trust(companion_id, FIREFOX_LINUX)

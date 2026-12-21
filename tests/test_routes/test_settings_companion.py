@@ -414,7 +414,7 @@ class TestEditCompanion:
     ):
         """Changing the password stamps trusts_ended_at.
 
-        The one act (ruling plan#3927) writes it, which ends every trust
+        The one act (ruling#3927) writes it, which ends every trust
         of hers; what it does to her sessions is graded in
         ``tests/test_adversarial/test_every_sign_out_everywhere.py``.
         """

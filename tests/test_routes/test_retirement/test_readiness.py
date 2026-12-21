@@ -231,7 +231,7 @@ class TestReadinessFragment:
         the solved line reports 100.0% funded.
 
         Nothing goes into the account, so the tightest year is one of 27
-        paydays (ruling plan#4915, plan#4918).  A biweekly owner has one every
+        paydays (ruling#4915, task#4918).  A biweekly owner has one every
         eleven or twelve years, and the plan runs twenty, so every day this
         runs on reaches one.  The figure was the 26 of a typical year until
         then, $903.85.

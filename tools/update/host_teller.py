@@ -1,9 +1,9 @@
 """How a tool on this computer tells the plan tracker: the installed ``quill alert``, the local
 door's write, where GitHub's workflows post to ``/ci/alert`` (:mod:`tools.update.teller`, which
 holds what both kinds of teller share).  Its readers: the image scan
-(:mod:`tools.update.scan_alerts`, ruling plan#4317), and on Gitea the daily update queue
+(:mod:`tools.update.scan_alerts`, ruling#4317), and on Gitea the daily update queue
 (:mod:`tools.update.gitea_queue`) and the notice of a release due
-(:mod:`tools.update.release_told`; plan#4379).
+(:mod:`tools.update.release_told`; step#4379).
 
 Standard library alone, as the scan's judge is.
 """

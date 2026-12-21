@@ -1,6 +1,6 @@
 #!/bin/bash
 # Make the certificate the server of CI's inputs answers the publishers' names with
-# (forge/ci-inputs/server.py; task plan#4716).
+# (forge/ci-inputs/server.py; task#4716).
 #
 #   certificate.sh DIR     DIR must not exist yet; it is made for its owner alone
 #

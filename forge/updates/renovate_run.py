@@ -1,4 +1,4 @@
-"""Whether Renovate's run did its work, as the log it writes says (plan#4379, plan#5073).
+"""Whether Renovate's run did its work, as the log it writes says (step#4379, task#5073).
 
 Renovate's own exit status cannot say it.  It exits 1 where its token is refused or its account
 cannot see the repository, but 0 where Docker Hub is down, so that it stops having proposed

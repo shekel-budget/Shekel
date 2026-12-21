@@ -356,8 +356,8 @@ def apply_status_change(
          own day, or its definition's dropping its occurrence -- raises
          ``ValidationError`` before anything is written.  So does a revert of
          an envelope that carried money into a row already settled
-         (:func:`~._refusals.reject_revert_of_a_spent_carry`, ruling
-         **plan#3977**).
+         (:func:`~._refusals.reject_revert_of_a_spent_carry`,
+         **ruling#3977**).
       2. assign ``status_id``.
       3. maintain the SETTLEMENT RECORD -- ``settled_on``,
          ``settled_day_basis_id``, the clearing link and the COVERING MOVEMENT
@@ -380,9 +380,9 @@ def apply_status_change(
     session boundary.  The worked-out ledger reads the records, so no door
     reconciles one after a flip.  A transaction's door reconciled the stored
     ledger at the END of its handler, never at the status flip (Build-Order
-    Step 3, Commit 6), until plan task plan#3097 deleted those reconciles,
-    and a transfer's did (``transfer_service.update_transfer``) until plan
-    task plan#3075.  **The two
+    Step 3, Commit 6), until task#3097 deleted those reconciles,
+    and a transfer's did (``transfer_service.update_transfer``) until
+    task#3075.  **The two
     exceptions are the covering movement's own**, and each may FLUSH: a
     payment a ``$0.00`` or ``purchases`` record takes off the books has its
     matches withdrawn before it is deleted (``_covering._withdraw`` through
@@ -406,8 +406,8 @@ def apply_status_change(
             idempotent re-settle**, and clear it on entering a non-settled
             status (so a reverted / cancelled / credited row drops its stale
             settle day and the basis that described it, and a carried
-            envelope its link, which undoes the carry: ruling
-            **plan#3977**).  A non-``None``
+            envelope its link, which undoes the carry:
+            **ruling#3977**).  A non-``None``
             :class:`~app.services.settle_day.SettleDay` is written verbatim,
             and it states BOTH the day and HOW that day is known.
 
@@ -516,8 +516,8 @@ def apply_status_change(
             inside its books (propagated from
             :func:`~app.services.planned_rows_books.reject_revert_below_the_books`,
             ruling **R-PC97**) or undoes a carry already spent
-            (:func:`~._refusals.reject_revert_of_a_spent_carry`, ruling
-            **plan#3977**), or if the payment this act takes out of its
+            (:func:`~._refusals.reject_revert_of_a_spent_carry`,
+            **ruling#3977**), or if the payment this act takes out of its
             matches would free other bank lines than *press*'s page named (ruling
             **R-CC127**).
         ValueError: If a ``Transaction`` ENTERS the settled band with no
@@ -627,7 +627,7 @@ def apply_status_change(
     # end in the settled band (the cancel of a Projected row, the restore of
     # a Cancelled one) moves none, so the covering arm is not called and the
     # row's entries are not read: the one predicate the transfer's arm and
-    # status writer ask (plan#2139).
+    # status writer ask (task#2139).
     touches_band = touches_settled_band(row, new_status_id)
     row.status_id = new_status_id
 
@@ -681,8 +681,8 @@ def apply_status_change(
         elif new_status_id not in settled_status_ids():
             record_settle_day(row, None)
             released = True
-            # **And the CARRY is undone** (plan step ``balance:X-ax``, ruling
-            # **plan#3977**): it was the settle's own act, so its link has the
+            # **And the CARRY is undone** (plan step ``balance:X-ax``,
+            # **ruling#3977**): it was the settle's own act, so its link has the
             # settle day's lifetime (``ck_transactions_carry_needs_settle_day``).
             # The next paycheck's row drops to its own amount and this one holds
             # its whole budget again; carrying it again or marking it paid then
@@ -706,8 +706,8 @@ def apply_status_change(
         if released:
             row.reconciled_by_id = None
         # **THE CARRY IS THE SETTLE'S OWN ACT, so its link is written here,
-        # beside the day it depends on** (plan step ``balance:X-ax``, ruling
-        # **plan#3973**): ``ck_transactions_carry_needs_settle_day`` refuses a
+        # beside the day it depends on** (plan step ``balance:X-ax``,
+        # **ruling#3973**): ``ck_transactions_carry_needs_settle_day`` refuses a
         # linked row with no day, and the covering writer below may flush.
         # Through the RELATIONSHIP, never ``rolled_into_id``: the target may
         # not have been flushed yet, and a target already priced holds its

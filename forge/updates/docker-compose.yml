@@ -1,4 +1,4 @@
-# Renovate's weekly run (plan#4379; ruling plan#4999): shekel-update-renovate.service runs it once
+# Renovate's weekly run (step#4379; ruling#4999): shekel-update-renovate.service runs it once
 # through update.sh, from dev's tip, so a move of this image that lands is the move installed. That
 # is why this file's image moves with no card (tools/quill/_versions.py), where the rest of forge/
 # waits for a session.

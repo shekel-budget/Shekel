@@ -261,7 +261,7 @@ def _settle_and_revert(seed_user, txn):
 
 
 class TestTheAccountDoor:
-    """An account a hidden transfer named goes with that transfer (ruling plan#2784).
+    """An account a hidden transfer named goes with that transfer (ruling#2784).
 
     The transfer's soft delete took both sides' payments off, so the hidden
     transfer holds none, and nothing is left to archive on.
@@ -282,8 +282,8 @@ class TestTheAccountDoor:
         a transfer's soft delete takes both sides' payments off the books
         too (ruling **credit_card:R-CC75**, "Same as a one-off"; finding
         **balance:BAL-532** closed), so the hidden transfer holds 0 payments
-        where it held 2.  **Re-expressed a third time under rule 5, ruling
-        plan#2784**: Savings archived on the settle's stored entries until that
+        where it held 2.  **Re-expressed a third time under rule 5,
+        ruling#2784**: Savings archived on the settle's stored entries until that
         ruling deleted the guard, since the worked-out ledger holds no line for
         a payment that left the books.  An ad-hoc transfer, because a recurring
         transfer's definition refuses the account first (guard 2).
@@ -485,7 +485,7 @@ class TestThePayPeriodDoors:
     def test_a_paycheck_holding_only_a_correction_reads_editable(
         self, app, db, auth_client, seed_user, seed_periods_today,
     ):
-        """No "Posted" chip (ruling plan#2782): a loan's opening locks nothing.
+        """No "Posted" chip (ruling#2782): a loan's opening locks nothing.
 
         The ruling's own example: a loan starting in a future paycheck files
         its opening there, and that paycheck reads Editable.  Pairs with the

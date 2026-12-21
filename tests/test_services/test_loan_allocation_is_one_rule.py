@@ -132,7 +132,7 @@ class TestTheAllocationSitsBelowEveryWalk:
         contractual projection, which made the engine no walk; it went from
         three when plan step recurrence:R16-e deleted the rate engine's
         ``replay_schedule``, its row step and its entry here going with it
-        (ruling plan#3382).
+        (ruling#3382).
         """
         assert "app.utils.money" in self._closure(walk), (
             f"{walk} cannot reach app.utils.money, so it cannot call the one "

@@ -37,7 +37,7 @@ re-settles through the row's door -- is worth ``cash_ledger.cash_leg_of``
 over what its own settle verb says it would book, and a still-planned leg
 over what the TRANSFER's would: one price for both,
 :func:`~._settle_price.settle_prices`, the item's PARENT's answer from the
-settle composition (ruling **plan#1983**).  A
+settle composition (**ruling#1983**).  A
 matcher that computed its own figure could offer a line against a number no
 door would book.
 
@@ -176,7 +176,7 @@ def purchase_candidate(
         # envelope worth its purchases and a payback worth the spend it repays
         # -- and a purchase is what those rows are made OF.  One under a paid
         # envelope is corrected like any other (rulings **R-GE**,
-        # **plan#4901**), so nothing here narrows it.  See
+        # **ruling#4901**), so nothing here narrows it.  See
         # :attr:`~._subjects.CandidateRow.figure_is_correctable`.
         states_own_figure=True,
         parent_id=entry.transaction_id,
@@ -340,8 +340,8 @@ def settlement_prices(
       which for a ``resolved`` record is the figure of a plan the owner may
       have edited since.
 
-    **The un-dated movements' rows are priced as ONE set** (ruling
-    plan#4557), so an offer arm asks its whole list in one load and a
+    **The un-dated movements' rows are priced as ONE set**
+    (ruling#4557), so an offer arm asks its whole list in one load and a
     re-price its one movement, a set of one.  A row holds at most one
     covering movement (``uq_transaction_entries_one_settlement_record``), so
     no two movements here share a row's price.

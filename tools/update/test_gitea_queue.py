@@ -1,4 +1,4 @@
-"""The daily update queue on Gitea (:mod:`tools.update.gitea_queue`, plan#4379): what Gitea answers
+"""The daily update queue on Gitea (:mod:`tools.update.gitea_queue`, step#4379): what Gitea answers
 read into the decisions every host shares, whose order :mod:`test_queue` grades on GitHub.
 
 Gitea's API is faked (:class:`_Forge`), answering as its source does (read 2026-12-20 at 28.4.0
@@ -301,7 +301,7 @@ def test_a_removal_counts_until_a_push_follows_it(world, timeline, at_head):
                 "(checks_failed). The daily update queue leaves it until its commit changes "
                 "(the next Monday's update, if dev or the update itself has moved by then; "
                 "Renovate leaves a branch that holds another's commit); the merge button on its "
-                "page puts it back by hand (ruling plan#2468).") in world.told[0]["body"]
+                "page puts it back by hand (ruling#2468).") in world.told[0]["body"]
 
 
 @pytest.mark.parametrize(("fields", "said", "reads"), [

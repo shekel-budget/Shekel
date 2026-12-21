@@ -378,7 +378,7 @@ class TestTheWalkSeesOnlyItsOwnRows:
         leg = TransferLeg(
             transfer=xfer, account_id=account.id, is_income=False,
         )
-        # Read off the transfer's list (ruling plan#1984), checked by its own
+        # Read off the transfer's list (ruling#1984), checked by its own
         # SQL rather than handed to the leg.
         assert leg.record is db.session.query(TransactionEntry).filter(
             TransactionEntry.expense_transfer_id == xfer.id,

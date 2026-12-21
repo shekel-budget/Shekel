@@ -29,11 +29,11 @@ second home, written by the seam from this value until plan step
 a write-side field of :class:`Settlement` and, on a read, the movement's own
 ``account_id`` (:func:`tender_account_id_of`, the seam's one default).
 
-**Its fourth is the CARRY since plan step ``balance:X-ax``** (ruling
-**plan#3973**): the row an envelope's unspent budget rolled into, a write-side
+**Its fourth is the CARRY since plan step ``balance:X-ax``**
+(**ruling#3973**): the row an envelope's unspent budget rolled into, a write-side
 field the seam puts on the row as its link (``Transaction.rolled_into``).
 
-**The record is read off a PARENT** (ruling **plan#1983**, "price the
+**The record is read off a PARENT** (**ruling#1983**, "price the
 parent, draw the side"): a plan row's off its covering movement, a
 transfer's off its own stored figure, both through :func:`recorded_settlement`,
 the one branch on the parent's table.  A transfer leg asks its
@@ -118,7 +118,7 @@ class Settlement:
     (:mod:`._side`).
 
     **The CARRY is the record's fourth fact** (plan step ``balance:X-ax``,
-    rulings **plan#3973** and **plan#3976**): the row Carry Forward Unpaid
+    **ruling#3973** and **ruling#3976**): the row Carry Forward Unpaid
     rolled this envelope's unspent budget into.  It is stated in the act that
     closes the envelope because that act is what divides the budget, and the
     seam writes it beside the settle day it depends on
@@ -127,7 +127,7 @@ class Settlement:
     holds.  Like the tender it is a WRITE-side field: ``None`` writes no link
     and clears none, and a record READ back leaves it ``None``.  What clears
     the link is the REVERT, which carries no record: the seam drops it with
-    the settle day (ruling **plan#3977**).
+    the settle day (**ruling#3977**).
 
     Attributes:
         amount: What moved.  ``None`` exactly when the row's own entries
@@ -348,7 +348,7 @@ def recorded_settlement(parent: "PlanParent") -> Optional[Settlement]:
     re-points a row's record whole.
 
     **The retained-record fact, and its ONE branch on the parent's table**
-    (ruling **plan#1983**, "price the parent, draw the side").  A transfer
+    (**ruling#1983**, "price the parent, draw the side").  A transfer
     leg asks its ``transfer_legs.parent_of``, so both legs of one transfer
     answer the same record and the side a caller names cannot choose a
     different one.  ``recorded_leg_settlement`` was this function's
@@ -544,7 +544,7 @@ def honoured_correction(parent: "PlanParent") -> Optional[Decimal]:
     it"**, asked by ``transaction_service.settle_amounts_by_key`` -- what the
     reconcile panel OFFERS -- and by :func:`settle_transaction` -- what a tick
     BOOKS -- so the two cannot answer differently (plan step X-au-c3,
-    developer 2026-08-17).  It is asked of a PARENT (ruling **plan#1983**): a
+    developer 2026-08-17).  It is asked of a PARENT (**ruling#1983**): a
     row, or a transfer, whose ``settle_amounts_by_key`` answer both settle
     verbs book and the offers show a leg at, and which
     ``transaction_service.retained_amounts_by_key`` draws on a leg's cell.
@@ -632,7 +632,7 @@ def correction_record(
     leaf ``balance:X-bi-6-4d-1``, so each table reads its own record its own
     way -- a row off its entries, a transfer off its own stored figure
     (:func:`~app.services.row_valuation.settled_figure` asks each its own,
-    ruling **plan#1983**) -- and the rule stays one.
+    **ruling#1983**) -- and the rule stays one.
 
     **An ECHO writes nothing.**  Both popovers PREFILL the box with what the row
     already records, so an untouched Save posts the same figure back; recording

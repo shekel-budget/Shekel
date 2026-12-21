@@ -15,11 +15,11 @@ that split claims of itself:
 
 All three lived in ``test_loan_installments.py``, the tests of the loan
 payment feed's DATE half (``loan_ledger.payment_installments``, plan step
-**balance:X-bl-2a**), until plan task plan#3389 deleted that feed (plan step
+**balance:X-bl-2a**), until task#3389 deleted that feed (plan step
 recurrence:R16-e).  The feed unioned these two halves and dated each payment,
 so the first two graded the partition THROUGH it; they ask the partition
-directly since, as ``test_what_neither_half_holds.py`` does since plan task
-plan#3388, with every expected answer unchanged.  The third asked it directly
+directly since, as ``test_what_neither_half_holds.py`` does since
+task#3388, with every expected answer unchanged.  The third asked it directly
 already and moved verbatim.
 """
 
@@ -245,7 +245,7 @@ class TestEveryStatusLandsOnce:
         SORTED LISTS, not sets, so a payment answered twice fails it -- the
         "exactly once" the claim always made.  **It read the two halves
         through the date feed** ``loan_ledger.payment_installments``, which
-        unioned them, until plan task plan#3389 deleted the feed; it unions
+        unioned them, until task#3389 deleted the feed; it unions
         them here, and its expected answer is unchanged.
         """
         with app.app_context():
@@ -311,8 +311,8 @@ class TestEveryStatusLandsOnce:
 #: **The count matters, not the presence, and a mutation measured that.**  A
 #: LAZY load reads the same table -- once per row -- so "some statement named
 #: it" passes over a caller that states no options at all: spliced that way, an
-#: earlier draft of the priced-feed control (deleted with that feed at plan
-#: task plan#3388) stayed GREEN.  An eager
+#: earlier draft of the priced-feed control (deleted with that feed at
+#: task#3388) stayed GREEN.  An eager
 #: ``selectinload`` issues ONE query for the whole set, so the fixtures build
 #: several payments and the assertions count.
 #:
@@ -348,19 +348,19 @@ class TestThePartitionReadsNoPricingTable:
     consumers never touched the chain they paid five statements for; finding
     **N-296** is the same defect inverted, seven batch callers reaching a loader
     without it and paying a query per definition.  That step made the load
-    the CALLER's statement, until plan step plan#4093 (below).
+    the CALLER's statement, until step#4093 (below).
 
-    **It was a DISJOINT pair until plan task plan#3388**: this case asserted
+    **It was a DISJOINT pair until task#3388**: this case asserted
     the date feed reads no pricing table, and its sibling that the priced feed
     (``loan_payment_service.get_payment_history``) read them all.  That task
-    deleted the priced feed and its case with it (ruling R-R93), and plan task
-    plan#3389 deleted the date feed this case read the partition through, so
+    deleted the priced feed and its case with it (ruling R-R93), and
+    task#3389 deleted the date feed this case read the partition through, so
     it asks the partition directly.  The growth engine's contribution reader
-    (deleted at plan task plan#4847)
-    was the one caller stating a pricing load until plan step plan#4093,
-    whose amount-model door loads what pricing reads (ruling plan#4121); the
-    loaders' load parameters were deleted with their last use (finding
-    plan#4542).
+    (deleted at task#4847)
+    was the one caller stating a pricing load until step#4093,
+    whose amount-model door loads what pricing reads (ruling#4121); the
+    loaders' load parameters were deleted with their last use
+    (finding#4542).
     """
 
     def test_the_partition_reads_no_pricing_table(

@@ -1,5 +1,5 @@
 # The weekly update's daily run (shekel-update-daily.service). install.sh leaves it off: it is
-# turned on once Gitea runs a merge queue (plan#4381), as README.md says.
+# turned on once Gitea runs a merge queue (step#4381), as README.md says.
 [Unit]
 Description=Shekel weekly update's daily queue (08:45 local)
 Documentation=file:///usr/local/lib/shekel-update/update.sh

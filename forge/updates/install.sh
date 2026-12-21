@@ -1,5 +1,5 @@
 #!/bin/bash
-# The weekly update, installed on this host (plan#4379; rulings plan#4999, plan#5013, plan#5023).
+# The weekly update, installed on this host (step#4379; ruling#4999, ruling#5013, ruling#5023).
 # README.md says what each part does and how to run it by hand. apply puts in place:
 #   - in LIB, update.sh, which every unit but the alert runs, and the alert's own program (ALERT);
 #   - the refresh's account (sysusers.conf), and the folders under STATE, each its owner's to write:
@@ -22,7 +22,7 @@ shopt -s inherit_errexit
 
 readonly LIB=/usr/local/lib/shekel-update
 # The alert's program, from the checkout's root: tools/update/host_alert.py and each file it loads.
-# Installed, so it is there whatever a run did or never did (ruling plan#5159): the clone holds no
+# Installed, so it is there whatever a run did or never did (ruling#5159): the clone holds no
 # file until a publish has moved its checkout, and an alert run from it found no program (measured
 # 2026-12-21, the refresh made to fail on a fresh install).
 readonly ALERT=(tools/__init__.py tools/ci/__init__.py tools/ci/environment.py

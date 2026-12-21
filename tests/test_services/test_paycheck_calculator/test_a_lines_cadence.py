@@ -244,7 +244,7 @@ class TestTheBasisReadsEachLinesCadence:
 
     def test_the_rule_is_resolved_and_walked_once_per_basis(self, monkeypatch):
         """Twenty asks, one resolution, one walk: the memo is per basis, not per ask."""
-        # Each name is patched in the leaf that looks it up (task plan#3576).
+        # Each name is patched in the leaf that looks it up (task#3576).
         # pylint: disable=import-outside-toplevel
         from app.services.payroll_basis import _basis, _line_cadence
 

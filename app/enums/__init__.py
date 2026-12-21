@@ -148,7 +148,7 @@ class PaycheckLineKindEnum(enum.Enum):
 
     Sign and stage DERIVE from the kind, so a position no payroll has (a
     post-tax line that skips Social Security) is not storable.  The two
-    pre-tax kinds are plan step **salary:S11-e** (ruling **plan#2639**,
+    pre-tax kinds are plan step **salary:S11-e** (**ruling#2639**,
     **SAL-566**): "Pre-tax, all payroll taxes" (a Section 125 premium, a
     flexible spending account) and "Pre-tax, income tax only" (a retirement
     deferral, the one kind before it).  ``DeductionTimingEnum`` until R18-a.
@@ -203,7 +203,7 @@ class CalcMethodEnum(enum.Enum):
 class TaxTypeEnum(enum.Enum):
     """How a state taxes income, as the tax law states it; no ``ref`` table.
 
-    Compared as members; plan step salary:X-at-2 dropped ``ref.tax_types`` (plan#3211).
+    Compared as members; plan step salary:X-at-2 dropped ``ref.tax_types`` (ruling#3211).
     """
 
     FLAT = "flat"
@@ -234,8 +234,8 @@ class RaiseTypeEnum(enum.Enum):
     why the sentence says so.  No projection branches on it -- every engine
     applies every raise uniformly on the pay list's walk
     (``salary_raises.applications_between``, read by the basis since plan
-    step salary:X-av-3a, through ``PayrollBasis.pay_rate_on`` since task
-    plan#3100) and stops each one at its own stored ``terminal_year``.
+    step salary:X-av-3a, through ``PayrollBasis.pay_rate_on`` since
+    task#3100) and stops each one at its own stored ``terminal_year``.
     It is still LOGIC to the storage tier: ``raise_type_id`` is a member of
     ``uq_salary_raises_profile_type_date``, so the type decides whether
     a second raise on the same profile and start date can be written at all,
@@ -482,11 +482,11 @@ class InterestAccrualConventionEnum(enum.Enum):
                         fixed-rate mortgage's convention, and every loan's
                         until its note says otherwise.
 
-    **One member, and that is a ruling** (developer, plan#3354): a member joins
+    **One member, and that is a ruling** (developer, ruling#3354): a member joins
     with the first thing that uses it, so no loan can name a convention the app
     cannot honour.  ``daily_actual_365`` arrives with the card's finance charge
-    (``credit_card:CC-3i``) or a loan's daily accrual (plan#3355), and the
-    savings account's compounding rules join at plan#3356 (plan#3348).  Values
+    (``credit_card:CC-3i``) or a loan's daily accrual (step#3355), and the
+    savings account's compounding rules join at step#3356 (ruling#3348).  Values
     match ``ref.interest_accrual_conventions.name``; resolved through
     ``ref_cache`` and compared as members or ids, never by name.
     """
@@ -594,7 +594,7 @@ class LedgerAccountKindEnum(enum.Enum):
                    account nets to zero once both have cleared.
 
     ``orphan``, a stored category row whose category was deleted, went with
-    the tables (plan task plan#4783): a chart key names a category that is
+    the tables (task#4783): a chart key names a category that is
     there, or the Uncategorized bucket.
     """
 

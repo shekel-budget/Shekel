@@ -1,4 +1,4 @@
-"""A loan's LAST installment bills what closes the loan on its record (ruling plan#3980).
+"""A loan's LAST installment bills what closes the loan on its record (ruling#3980).
 
 Plan step recurrence:R16-f, finding **REC-517**.  The derive arm billed the
 rate period's level payment on every installment, the term's last included,
@@ -12,7 +12,7 @@ Two tiers here: the producer over hand-stated streams
 (:class:`TestTheClosingPaymentOnTheRecord`), and the amount model's derive
 arm over a stored loan (:class:`TestTheDeriveArmBillsIt`).
 
-The loan in both is ruling plan#4029's: $3,000.00 at 5% over three months
+The loan in both is ruling#4029's: $3,000.00 at 5% over three months
 from 2026-01-15, due the 15th, level payment $1,008.34, accruing one twelfth
 of the annual rate a month.  Unpaid but for the contract, its installments
 run 3,000.00 -> 2,004.16 (12.50 interest) -> 1,004.17 (8.35) and the last
@@ -230,8 +230,8 @@ class TestTheDeriveArmBillsIt:
     ):
         """A $100.00 standing extra joins Mar 15's bill, and Apr 15's closes what is left.
 
-        Feb 15 and Mar 15 each bill 1,008.34 + 100.00 = $1,108.34.  Ruling
-        plan#3980 prices the last bill with each payment before it "paid as
+        Feb 15 and Mar 15 each bill 1,008.34 + 100.00 = $1,108.34.
+        ruling#3980 prices the last bill with each payment before it "paid as
         billed", the extra with it: Feb 15 pays 12.50 of interest and
         1,095.84 of principal, leaving 1,904.16; Mar 15 pays 7.93 and
         1,100.41, leaving 803.75; Apr 15 owes 3.35 more, so it bills $807.10.

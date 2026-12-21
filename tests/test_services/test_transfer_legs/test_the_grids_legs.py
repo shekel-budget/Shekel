@@ -100,7 +100,7 @@ def _closed_at_zero(seed_user, session, period):
 class TestALegsRecordIsItsCoveringMovement:
     """A side's record read off its transfer's list, and the leg it hangs off.
 
-    ``covering_movements_by_leg``'s cases until ruling **plan#1984** deleted
+    ``covering_movements_by_leg``'s cases until **ruling#1984** deleted
     that map: each now reads the same map off the sides' legs
     (``side_records_by_key``), its assertions unchanged.
     """
@@ -181,7 +181,7 @@ class TestALegsRecordIsItsCoveringMovement:
         """One leg built from its ACCOUNT reads the movement on that account, dated.
 
         Named ``test_grid_transfer_leg_loads_one_leg_with_its_record`` until
-        ruling **plan#2136** deleted ``grid_transfer_leg``, which pre-loaded
+        **ruling#2136** deleted ``grid_transfer_leg``, which pre-loaded
         both sides' records for a leg's fragment that reads none; its
         assertions are unchanged over ``leg_of``, whose leg reads the record
         off its transfer's list.
@@ -386,7 +386,7 @@ class TestTheLegMapProducers:
 
         ``honoured_correction`` of the leg's transfer: only a STATED record is
         honoured (ruling R-BAL61), the one rule a row and a transfer are asked
-        through (ruling plan#1983).
+        through (ruling#1983).
         """
         with app.app_context():
             checking = seed_user["account"]
@@ -426,7 +426,7 @@ class TestALegIsValuedAsItsParent:
     """The per-leg valuation twins leaf X-bi-6-1b gave the display readers.
 
     ``settled_figure`` / ``fixed_contribution`` / ``settled_contribution``
-    asked of a leg's parent (ruling **plan#1983**; leaf X-bi-6-1b's leg twins
+    asked of a leg's parent (**ruling#1983**; leaf X-bi-6-1b's leg twins
     of them until then), and ``contributions_by_key`` asked of the leg, which
     it values as its parent (the same ruling; ``leg_contribution_of`` /
     ``leg_contributions_by_key`` until then), over the four states a
@@ -434,7 +434,7 @@ class TestALegIsValuedAsItsParent:
     (the $0.00 record), and excluded.
 
     The worth was also asked of ``contribution_of`` of the leg's parent until
-    plan step plan#4093 (ruling plan#4123: callers price a set); each such
+    step#4093 (ruling#4123: callers price a set); each such
     ask is of ``contributions_by_key`` with the leg now.  The planned case
     asked both, one line apart, and through the door they are the same ask,
     so it holds the one assertion.
@@ -595,9 +595,9 @@ class TestTheSetsTransferHalf:
     """``touched_transfers_clause``, ``set_transfer_legs`` and ``load_plan_items``' paychecks.
 
     ``PlanItems`` and ``set_transfer_legs_in_periods`` were graded here until
-    plan step plan#2130 deleted both: a screen's plan items are one list from
+    step#2130 deleted both: a screen's plan items are one list from
     the one loader, which windows the transfers by paycheck as the folded
-    loader did (ruling plan#2218).
+    loader did (ruling#2218).
     """
 
     def test_the_clause_selects_a_transfer_touching_any_member_and_no_other(
@@ -631,8 +631,8 @@ class TestTheSetsTransferHalf:
         """A $300.00 Rent row and a $250.00 checking -> savings transfer, both on checking.
 
         The transfer draws one expense leg, on checking.  The rows then the
-        legs are one list (ruling plan#2218: built here where ``PlanItems.of``
-        built it until plan step plan#2130), and ``cell_key`` keys the Rent
+        legs are one list (ruling#2218: built here where ``PlanItems.of``
+        built it until step#2130), and ``cell_key`` keys the Rent
         row by its id and the leg by its ``(transfer id, account id)`` pair.
         The case seeded no row until the step's adversarial review, so the
         row's half of that claim was graded over an empty list.
@@ -739,7 +739,7 @@ class TestTheSetsTransferHalf:
         order, the one in a later period is not; the PROJECTED band keeps
         the planned one alone; an empty window draws nothing.  The three
         cases ``set_transfer_legs_in_periods`` was graded on, run against the
-        loader that folded it (plan step plan#2130, ruling plan#2218), over
+        loader that folded it (step#2130, ruling#2218), over
         one list checked by ``cell_key``.
         """
         with app.app_context():

@@ -2,7 +2,7 @@
 
 An escrow version may not change the split of a payment already recorded, so
 every escrow write is refused on or before the latest installment a recorded
-payment was charged for (ruling **plan#3990**,
+payment was charged for (**ruling#3990**,
 ``LoanLedgerWalk.last_settled_charge_date``).  Until plan step recurrence:R16-f
 the refusal reached to that payment's DUE date, so for a payment due off the
 loan's day it also refused the versions dated between the two, which no

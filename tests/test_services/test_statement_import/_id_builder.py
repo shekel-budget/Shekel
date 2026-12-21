@@ -1,6 +1,6 @@
 """Stage a bank source's own id for a recorded line, the way the record door does.
 
-Plan step plan#2232: the id lives once, in ``budget.line_source_ids``, not on
+step#2232: the id lives once, in ``budget.line_source_ids``, not on
 a sighting.  A case whose subject is an id the app already holds arranges it
 here, beside the rows :mod:`tests.test_services.test_statement_match._builders`
 stages, rather than in that shared module (already past 1,000 lines).

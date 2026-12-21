@@ -1,20 +1,20 @@
 """A release's verdict: what refuses it, what the developer's approval question must name,
 and, when it is refused or carries two migrations, the newest earlier cut to offer.
 
-The rules are card ``plan#9``'s and the developer's (rulings ``balance:R-BAL279`` -
+The rules are card ``step#9``'s and the developer's (rulings ``balance:R-BAL279`` -
 ``R-BAL281``, ``R-BAL287`` and ``R-BAL288``):
 
-- **Refused** (exit 1): two steps that move money, an undone one counting as one
+- **Refused** (exit 1): two cards that move money, an undone one counting as one
   (R-BAL288); a deploy-together group the release leaves production holding in part
   (each member it lacks named; R-BAL288: wholly in production or wholly out); each thing
   the card reader cannot read (nothing is declared, R-BAL287); and each money mover the
   skill names UNREHEARSED, because it found no rehearsal kit for it (R-BAL281, as the
   developer confirmed it 2026-10-13: such a release is refused in R-BAL280's shape).
   Whether a kit exists is the skill's judgment, so it is an input.  A migration needs no
-  kit: the skill's row comparison rehearses every one at the cut it settles on (ruling
-  plan#2873).  And, whatever the cut, a Monday update that has stopped (ruling plan#2351,
+  kit: the skill's row comparison rehearses every one at the cut it settles on
+  (ruling#2873).  And, whatever the cut, a Monday update that has stopped (ruling#2351,
   :mod:`tools.release._updates`), and an image scan whose newest run failed or is stale
-  (rulings plan#3792, plan#4027, plan#4028, :mod:`tools.release._scans`): the release's
+  (ruling#3792, ruling#4027, ruling#4028, :mod:`tools.release._scans`): the release's
   refusals, never the cut's, so no earlier cut is offered for them.
 - **Needs the approval question to name it** (exit 3): two or more added migrations; and
   every migration already on ``main`` that the release edits or deletes.
@@ -138,7 +138,7 @@ class Readers:
 @dataclass(frozen=True)
 class Inputs:
     """What the skill gives a judgment: each money mover it found no rehearsal kit for (a
-    migration needs none, ruling plan#2873); what it reads beyond git (:class:`Readers`); and
+    migration needs none, ruling#2873); what it reads beyond git (:class:`Readers`); and
     the clock the update's and the scan's ages are read by, read once for both."""
 
     unrehearsed: Collection[str] = ()
@@ -184,11 +184,11 @@ def _refusals(found: Carried, changed: tuple[Migration, ...], unrehearsed: Colle
     cut adding any other ships a migration ``dev`` has since deleted or re-made under a new
     revision, so production would be stamped at a revision the next cut cannot resolve.  No
     migration needs a kit: the row comparison rehearses whatever the cut settled on adds
-    (ruling plan#2873)."""
+    (ruling#2873)."""
     reasons = list(found.unreadable)
     movers = [step.key for step in found.steps if step.money]
     if len(movers) > 1:
-        reasons.append(f"it carries {len(movers)} steps that move money ({', '.join(movers)}); "
+        reasons.append(f"it carries {len(movers)} cards that move money ({', '.join(movers)}); "
                        "a release carries one at most")
     reasons += [why for why in map(_split, found.groups) if why]
     reasons += [f"{key} moves money and has no rehearsal kit" for key in movers
@@ -220,16 +220,18 @@ class Judge:
     cut carries nothing the cut was refused for that it reads differently."""
 
     def __init__(self, root: Path, base: str, cut: str, inputs: Inputs) -> None:
-        """Resolve ``base`` and ``cut`` and read what ``cut`` knows: what the plan says of
-        the cards its window names (:func:`tools.release._cards.read`)."""
+        """Resolve ``base`` and ``cut``, read what ``cut`` knows, what the plan says of the
+        cards its window names (:func:`tools.release._cards.read`), and by it each unrehearsed
+        name as the id of the card it names (:func:`tools.release._cards.key`)."""
         self.root = root
         self.base = git(root, "rev-parse", "--verify", f"{base}^{{commit}}").strip()
         self.cut = git(root, "rev-parse", "--verify", f"{cut}^{{commit}}").strip()
-        self.unrehearsed = frozenset(inputs.unrehearsed)
         if inputs.readers.cards is None:
             raise ReleaseError(f"{self.cut[:12]}'s work is the plan's cards, and no way to "
                                "read the plan was given")
         self._known = _cards.read(root, self.base, self.cut, inputs.readers.cards)
+        self.unrehearsed = frozenset(_cards.key(name, self._known)
+                                     for name in inputs.unrehearsed)
         self._cut_adds = frozenset(m.revision for m in _added(migrations(root, self.base,
                                                                          self.cut)))
 
@@ -250,7 +252,7 @@ class Judge:
 
 def _unknown(verdict: Verdict, unrehearsed: Collection[str]) -> list[str]:
     """Each unrehearsed name that is not a money mover the cut carries: a mistyped name, or
-    a migration's revision, which needs no kit (ruling plan#2873), would otherwise refuse
+    a migration's revision, which needs no kit (ruling#2873), would otherwise refuse
     nothing and read as rehearsed."""
     known = {step.key for step in verdict.carried.steps if step.money}
     return sorted(name for name in unrehearsed if name not in known)
@@ -261,8 +263,9 @@ def plan(root: Path, base: str, cut: str, inputs: Inputs = Inputs()) -> Plan:
 
     Raises:
         ReleaseError: when the range holds no commit; when an unrehearsed name is not a
-            money mover the cut carries; when ``inputs`` gives no way to read the plan; when
-            the plan's read refuses, fails, or answers what is not of the read's shape
+            money mover the cut carries, or states a kind that is not its card's
+            (:func:`tools.release._cards.key`); when ``inputs`` gives no way to read the plan;
+            when the plan's read refuses, fails, or answers what is not of the read's shape
             (:func:`tools.release._cards.read`); when the update workflow's runs must
             be read and cannot be reached (:func:`tools.release._updates.read`); or when
             this host's journal must be read and no way to read it was given, or a record
@@ -281,7 +284,7 @@ def plan(root: Path, base: str, cut: str, inputs: Inputs = Inputs()) -> Plan:
     unknown = _unknown(verdict, judge.unrehearsed)
     if unknown:
         raise ReleaseError(f"unrehearsed {', '.join(unknown)}: names no money mover this "
-                           "cut carries, and a migration needs no kit (ruling plan#2873)")
+                           "cut carries, and a migration needs no kit (ruling#2873)")
     now = inputs.now()
     return Plan(judge.base, verdict, *_offers(judge, verdict, line[1:]),
                 _updates.read(root, judge.base, now, inputs.readers.actions,

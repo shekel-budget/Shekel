@@ -73,7 +73,7 @@ class TestARedatedSettleLeavesNoMovementBehind:
     Planted 2026-11-10, it failed each: the old day's balance read
     ``Decimal('820.00')`` where ``820.00 + 180.00`` was due, and the ledger
     still netted ``-180.00`` on the old day and nothing on the bank's.  Until
-    plan task plan#3396 this docstring said only the ledger case could see it;
+    task#3396 this docstring said only the ledger case could see it;
     the plant measured that false.
     """
 
@@ -245,8 +245,8 @@ class TestTheBankCanCONFIRMADayThePanelOnlyBOUNDED:
 
         Without this arm the confirmation runs a full settle door on every
         already-correct row of every accept -- a payback sync and an
-        optimistic-lock bump apiece (and a posting reconcile until plan task
-        plan#3097), for a column that is already right.
+        optimistic-lock bump apiece (and a posting reconcile until
+        task#3097), for a column that is already right.
         """
         with app.app_context():
             made_on = seed_user["bootstrap_period"].start_date

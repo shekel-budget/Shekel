@@ -1,6 +1,6 @@
 """Shekel Budget App -- Adversarial Tests: every sign-out everywhere deletes the sign-ins' records.
 
-Plan#2171, rulings **plan#3927** and **plan#4010**: every act that signs a user
+step#2171, **ruling#3927** and **ruling#4010**: every act that signs a user
 out everywhere works by deleting their sign-ins' records, through one act
 (``app.services.sign_in_service.sign_out_everywhere``), so a session is live
 exactly when its record is and nothing on the account or in the cookie decides
@@ -96,7 +96,7 @@ class TestTheActsABrowserPresses:
 
     @pytest.mark.usefixtures("seed_user")
     def test_every_other_browser_and_every_copy_is_refused(self, app, press):
-        """A copy of the pressing browser's own cookie too (ruling plan#4010)."""
+        """A copy of the pressing browser's own cookie too (ruling#4010)."""
         pressing = log_in_seed_user(app.test_client())
         other = log_in_seed_user(app.test_client())
         copy_of_pressing = copy_of(app, pressing)
@@ -114,7 +114,7 @@ class TestTheActsABrowserPresses:
     def test_the_pressing_browser_goes_on_under_a_new_token_from_its_sign_in(
         self, app, seed_user, press,
     ):
-        """Its record is the user's one, its thirty days unchanged (ruling plan#3069)."""
+        """Its record is the user's one, its thirty days unchanged (ruling#3069)."""
         user_id = seed_user["user"].id
         pressing = log_in_seed_user(app.test_client())
         log_in_seed_user(app.test_client())

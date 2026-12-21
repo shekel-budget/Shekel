@@ -1,4 +1,4 @@
-"""``update.sh``, the weekly update's commands on this host (rulings plan#5013, plan#5023), run
+"""``update.sh``, the weekly update's commands on this host (ruling#5013, ruling#5023), run
 against repositories of its own: a bare origin stands in for Gitea's, reached at Gitea's address
 through git's ``insteadOf``, and each commit on its ``dev`` holds stand-ins for the Dockerfile's uv
 export, uv, the refresh, the publish, the queue, the notice of a release due, Renovate's compose

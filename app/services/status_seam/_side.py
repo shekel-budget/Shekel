@@ -147,8 +147,8 @@ def sync_side_records(
     Args:
         legs: The transfer's ``(expense, income)`` legs
             (``transfer_legs.transfer_side_leg``), each reading its side's
-            record LIVE off the transfer's list for that side (ruling
-            **plan#1984**), ``None`` when the side holds none -- so a record
+            record LIVE off the transfer's list for that side
+            (**ruling#1984**), ``None`` when the side holds none -- so a record
             this act appends or takes out is what a later read sees, which
             is why whether a side held one is read before the first write.
         new_status_id: The ``ref.statuses.id`` the transfer is moving to --
@@ -340,7 +340,7 @@ def _cover_side(leg: "TransferLeg", day: SettleDay) -> bool:
     _follow_day(record, day)
     # Appended to the side's list, the one list the leg's record is read off
     # and the one removal act takes a record out of
-    # (``transfer_legs.side_movements``, ruling plan#1984).
+    # (``transfer_legs.side_movements``, ruling#1984).
     side_movements(transfer, is_income=leg.is_income).append(record)
     db.session.add(record)
     return True
@@ -448,7 +448,7 @@ def record_side_clearing(leg: "TransferLeg", anchor_id: int) -> None:
 
     Args:
         leg: The side, its record read as it stands now (live, off the
-            transfer's list for the side, ruling **plan#1984**).
+            transfer's list for the side, **ruling#1984**).
         anchor_id: The ``budget.account_anchor_history`` row that was read.
     """
     record = leg.record

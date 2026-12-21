@@ -1,8 +1,8 @@
 """The Pay Stub page's pay button and its door (plan step salary:X-av-4).
 
 Ruling R-SAL61, "the stub screen offers 'Use this as my pay from this
-payday'", as rulings plan#3959 (no button on a paycheck a raise starts
-inside), plan#3962 (a Fix where the payday holds a pay amount) and plan#3965
+payday'", as ruling#3959 (no button on a paycheck a raise starts
+inside), ruling#3962 (a Fix where the payday holds a pay amount) and ruling#3965
 (the confirm names the move) settle it.  Every POST here is what the stub's
 page RENDERS, read off it by :func:`tests._salary_forms.rendered_page_form`:
 
@@ -175,7 +175,7 @@ class TestRecord:
         02-01 starts inside 02-13's paycheck (01-25..02-07), so 03-13's
         (02-22..03-07) is paid wholly at the raised pay: 2,000.00 x 1.03 =
         $2,060.00, a gap of $1.50.  Recorded from 03-13, the amount holds the
-        raise (its paycheck opens after it, ruling plan#3091): 03-13 and
+        raise (its paycheck opens after it, ruling#3091): 03-13 and
         03-27 pay $2,061.50, not 2,061.50 x 1.03, and 02-27, before the
         entry, still pays $2,060.00.
         """
@@ -214,7 +214,7 @@ class TestRecord:
 
 
 class TestFix:
-    """A payday an amount starts on: the button fixes that amount (ruling plan#3962)."""
+    """A payday an amount starts on: the button fixes that amount (ruling#3962)."""
 
     def test_a_fix_of_the_first_amount_closes_the_gap(
         self, app, auth_client, seed_user, seed_periods,
@@ -261,7 +261,7 @@ class TestWhatItRefuses:
         Without the raise the app pays $2,000.00 on 03-27, so a $2,010.00
         stub offers a Record.  The raise starts inside 03-27's paycheck
         (03-08..03-21), so the press is refused in the offer's words
-        (ruling plan#3959), flashed.  The page names 04-10, the first paid
+        (ruling#3959), flashed.  The page names 04-10, the first paid
         wholly at the new pay, as a stub to use once it is paid, and links
         none: the stub flow refuses 04-10 until 03-27 has passed.
         """

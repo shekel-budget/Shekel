@@ -1,4 +1,4 @@
-# The weekly update, Mondays (ruling plan#2351): the preparation, which starts the refresh once it
+# The weekly update, Mondays (ruling#2351): the preparation, which starts the refresh once it
 # has succeeded, which starts the publish the same way. A release names this timer
 # (tools/release/_updates.py, HOST).
 [Unit]

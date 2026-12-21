@@ -7,7 +7,7 @@ surfaces.
 
 Boundary discipline: no Flask import, no query of its own -- it reduces rows
 the window module already loaded, and the amount model's door loads what
-pricing them reads (plan step plan#4093).  All money is ``Decimal``.
+pricing them reads (step#4093).  All money is ``Decimal``.
 """
 
 from app.services import spending_analysis
@@ -43,7 +43,7 @@ def _build_surprises(
             the estimate, since plan step X-bu -- which is what makes an
             unsettled row's delta zero by construction rather than by two
             producers agreeing.  The window's items are priced against it as
-            ONE set since plan step plan#4093 (ruling plan#4123), and an
+            ONE set since step#4093 (ruling#4123), and an
             unsettled row's actual is the same entry of that map.
 
     Returns:
@@ -52,15 +52,15 @@ def _build_surprises(
     # The ESTIMATE half of every item, priced as ONE set through the amount
     # model's door, which loads what pricing them reads before it prices,
     # whatever the window module's loaders loaded.  Keyed by the item and
-    # valued by its parent (ruling plan#1983), so a transfer leg reads its
+    # valued by its parent (ruling#1983), so a transfer leg reads its
     # transfer's plan.  A refusal of any item refuses the report, as the
     # one-row form asked inside this loop did.
     planned = amounts_by_key(txns, basis)
     surprises: list[Surprise] = []
     net = ZERO
     for txn in txns:
-        # Both halves are questions about the item's PARENT (ruling
-        # plan#1983): a row is its own, a transfer leg's is its transfer.
+        # Both halves are questions about the item's PARENT
+        # (ruling#1983): a row is its own, a transfer leg's is its transfer.
         parent = parent_of(txn)
         # The ESTIMATE half, through the amount model's ONE plan producer.
         # It read ``owned_amount``, the cheap accessor that answered a row's own
@@ -70,8 +70,8 @@ def _build_surprises(
         # ``None``.  That tripwire FIRED: the amount-source cutovers declared
         # 934 rows derived, 116 of them settled, and this list met one on real
         # data.  Routing the reader to the amount model's producer
-        # (``resolve_transaction_amount`` then, a set door's entry since plan
-        # step plan#4093) is what the tripwire was for.
+        # (``resolve_transaction_amount`` then, a set door's entry since
+        # step#4093) is what the tripwire was for.
         #
         # **THE ACCESSOR ITSELF IS GONE as of plan step X-bu**, and that is why
         # this comment is the record of a fixed defect rather than a warning
@@ -93,7 +93,7 @@ def _build_surprises(
         # by ``query_settled_expenses``' status filter.  Two adversarial reviews
         # measured it and the developer superseded BAL-462's "that reader is
         # correct and stays" clause.  Both terms were one call on one row
-        # against one basis from then, and since plan step plan#4093 they are
+        # against one basis from then, and since step#4093 they are
         # one entry of the set's map, so an unsettled row is skipped rather
         # than compared.
         #
@@ -153,8 +153,8 @@ def _build_surprises(
     # (finding **P74**, developer ruling 2026-08-25).  Keyed on ``abs(delta)``
     # alone, two rows that missed their estimate by the same amount were
     # separated only by the order ``query_settled_expenses`` happened to
-    # return them in -- which carried no ``ORDER BY`` until plan step
-    # plan#2130 -- so at the boundary the database decided WHICH ROW IS ON THE
+    # return them in -- which carried no ``ORDER BY`` until
+    # step#2130 -- so at the boundary the database decided WHICH ROW IS ON THE
     # SCREEN, not merely in what order.
     # ``item_key`` is the item's identity, so the five shown are now a
     # function of the data -- through ``key_order``, the one total order over

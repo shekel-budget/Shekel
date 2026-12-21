@@ -1,10 +1,10 @@
 # The weekly update on this host
 
 Once Shekel's code is on this host's Gitea, this folder finds, judges and lands new versions of what
-Shekel pins, and tells the plan tracker what waits for a session (plan#4379). It replaces GitHub's
+Shekel pins, and tells the plan tracker what waits for a session (step#4379). It replaces GitHub's
 `.github/workflows/updates.yml`, Dependabot and the update App, which run until the switch-over
-(plan#4383) deletes them. Every part runs on this host, never as a CI job: CI's machines reach no
-internet (ruling plan#4457).
+(step#4383) deletes them. Every part runs on this host, never as a CI job: CI's machines reach no
+internet (ruling#4457).
 
 ## What runs
 
@@ -27,12 +27,12 @@ each of the three from the journal, and refuses a release while one failed, ende
 ago, or is not on record (`tools/release/_updates.py`). `test_units.py` holds the units to what that
 reading rests on.
 
-**Whose code** (ruling plan#5023). Each run reads `dev`'s tip once and runs that commit's code: on
+**Whose code** (ruling#5023). Each run reads `dev`'s tip once and runs that commit's code: on
 Mondays the commit the preparation copied, which the refresh runs and the publish runs and builds
 each pull request on; daily, and for Renovate, the tip each fetches as it starts. A change that
 lands in `dev` is what the next run runs, with no release between. The alert is the exception
-(ruling plan#5159): it runs from files `install.sh` puts beside `update.sh`, so that no run that
-fails, the first after an install included, can leave it with no program.
+(ruling#5159): it runs from files `install.sh` puts beside `update.sh`, so that no run that fails,
+the first after an install included, can leave it with no program.
 
 **Who may land what.** Renovate's account opens pull requests and may merge nothing into `dev`. The
 update account publishes the Monday refresh and is on `dev`'s list of who may merge, so the daily
@@ -43,16 +43,15 @@ refused Renovate's account and the sessions' a merge into `dev`, at once or once
 Renovate's and the update account's a push to it (measured 2026-12-20 on a throwaway Gitea 28.4.0).
 
 **To skip a release, close its pull request.** Neither Renovate nor the publish opens it again, and
-the next release gets one of its own (ruling plan#2774; measured 2026-12-20 on a throwaway Gitea: of
+the next release gets one of its own (ruling#2774; measured 2026-12-20 on a throwaway Gitea: of
 Renovate's, an image's digest, a download and a major stayed closed on the next run, and two images'
 next releases were opened; of the publish's, a major stayed closed).
 
 **An open pull request follows `dev`.** Each Monday's run makes it again on `dev` as it is then, so
 its checks run afresh, and one that Gitea removed from the merge queue gets the new commit the daily
-run waits for (ruling plan#2468). Renovate leaves a branch that holds another's commit, a session's
-say, as it is (measured 2026-12-20 on a throwaway Gitea: once `dev` had moved, all 15 open pull
-requests holding Renovate's commit alone moved onto it; one with another's commit and a closed one
-did not).
+run waits for (ruling#2468). Renovate leaves a branch that holds another's commit, a session's say,
+as it is (measured 2026-12-20 on a throwaway Gitea: once `dev` had moved, all 15 open pull requests
+holding Renovate's commit alone moved onto it; one with another's commit and a closed one did not).
 
 **Renovate runs on the system daemon, on Gitea's network.** Gitea answers on the host's loopback
 alone, which no container on josh's rootless daemon reaches; on Gitea's network a container reaches
@@ -120,8 +119,8 @@ with the live one's settings.
 
 - Collaborators: `shekel-update` and `shekel-renovate`, each with **Write**.
 - Branches, the rule for `dev`: direct pushes refused, and the merge allowlist on, naming
-  `shekel-update` and never `shekel-renovate`. Whom else it names is `dev`'s rule's own (plan#4381,
-  plan#4383).
+  `shekel-update` and never `shekel-renovate`. Whom else it names is `dev`'s rule's own (step#4381,
+  step#4383).
 
 **On the host:** linger for josh (`loginctl enable-linger josh`), so his rootless daemon runs with
 no session; `gcc` and `pg_config` (`postgresql-libs`), which the refresh builds psycopg-c with; and
@@ -140,7 +139,7 @@ It installs `update.sh`, the alert's program, the refresh's account, the folders
 starts Renovate's and the Monday update's timers. Run again after any change in this folder or in a
 file its `ALERT` lists; it changes nothing that is already so.
 
-**The daily run's timer stays off until Gitea runs a merge queue** (version 29; plan#4381). On
+**The daily run's timer stays off until Gitea runs a merge queue** (version 29; step#4381). On
 28.4.0 the queue's call answers 404, so each pull request ready to land counts as a failure each
 day. Once Gitea is 29:
 
@@ -171,7 +170,7 @@ A failure files a card in the plan ("The weekly update on this computer failed")
 file one pushes its log to Josh's phone (`notify-failure@`). Both ran there that day. With its
 network card renamed the refresh failed in 51 s, the publish did not run, and one alert filed one
 card, naming the refresh and that run. Before the alert had files of its own, the same failure on a
-fresh install crashed it, and the push went out (ruling plan#5159).
+fresh install crashed it, and the push went out (ruling#5159).
 
 Renovate exits 0 for a run that found or proposed nothing, a registry being down, say, so its unit
 fails unless its log says that it finished, looked up every pin and pushed every update

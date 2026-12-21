@@ -46,12 +46,12 @@ the finance charge, while the card's own statement closings enter as LEVEL obser
 bank's do, so what the app thinks and what Capital One says are compared, never plugged; (3) the
 payment is a recurring TRANSFER checking -> card priced by the card, which puts the card's cash back
 on checking's grid on the day it really leaves. Everything else -- the grid, the pay-period clock,
-envelopes, the fold, the level relation, the four-verb import, the SimpleFIN feed -- the card
-inherits. The `/grid` cheat's frozen history converts with `$0.00` movement on checking's CASH fold
-by reading each payback as the movement it was, and its three live pairs are converted by the
-owner's own act at the new door once his card exists. Sections 3.3, 3.10 and 3.4 hold the forks the
-developer ruled, in that order; section 5 the re-minted leaves; section 8 what a neutral review
-refuted in the first draft and what changed.
+envelopes, the fold, the level relation, the four-verb import -- the card inherits. The `/grid`
+cheat's frozen history converts with `$0.00` movement on checking's CASH fold by reading each
+payback as the movement it was, and its three live pairs are converted by the owner's own act at the
+new door once his card exists. Sections 3.3, 3.10 and 3.4 hold the forks the developer ruled, in
+that order; section 5 the re-minted leaves; section 8 what a neutral review refuted in the first
+draft and what changed.
 
 Read against: the movement model AS IT WILL STAND (`from_scratch_architecture.md` 3.1-3.4 and 4.5
 leaves 3-5; `X-bi-4`, `X-bi-6` in the balance README), the flip's end state (`R-EB`, `X-f3c-5`: an
@@ -118,7 +118,7 @@ A credit card, from scratch, is:
 What the tree does NOT have, and the design adds: a movement read on its own account rather than its
 plan item's (3.2), a plan item placed on the account expected to pay it (3.3), the statement cycle
 (3.4), the card payment rule (3.5), the finance-charge and rewards derivations (3.6, 3.7), the
-card's screens (3.9), the card on the bank feed (3.11).
+card's screens (3.9), the card's statements (3.11).
 
 ### 2.1 Where the open steps are taking the code, and how the card rides each direction
 
@@ -131,7 +131,7 @@ Each row is a direction the card must ride rather than duplicate or contradict:
 | `X-bk` | the ONE-TIME operator reconcile of imported history into the post-restructure shape | the card's first cycle under 3.10 is the same act on the card's statement |
 | `X-bi-4` | the fold re-points to movements | the card asks it to read a movement on the MOVEMENT's account (3.2); today the fold reads it on the PARENT's (`cash_ledger/_events.py:750`) and the posted ledger on the movement's (`_posting_purchases.py:180`), and R-CC15's fork on X-bi-4's entry is where that is ruled |
 | `X-bi-6` | the shadow rows go; the parent-account key's NO ACTION update rule is restored | 3.2 re-cuts that key to a plain parent FK, so the restore has no object and X-bi-6's entry loses that clause -- named, not assumed |
-| `bank_import:X-f6b` | SimpleFIN: the statement arrives without being fetched, daily, landing on standing rules; its per-sync balance corroborates | SimpleFIN serves credit cards as it serves checking, so the card's lines and its daily balance arrive on that feed with no card adapter; the Capital One CSV adapter X-f6b's entry defers stays the MANUAL fallback (3.11) |
+| `bank_import:X-f6b` | DROPPED (ruling#4833): SimpleFIN was to bring the statement in daily without it being fetched | the card's lines and its balance come in by Capital One's OFX file, imported by hand (3.11) |
 | `bank_import:X-gl` | one disposition row per bank line naming its VERB; "TRANSFER is the verb the disposition exists to admit, and `credit_card` is what makes TRANSFER real" | a card payment line on either statement is disposed TRANSFER against the payment transfer's leg (3.5); `R-GJ`'s parking retires |
 | `bank_import:X-gg` | the envelope-semantics loop; it waits on the card's entry shape | 3.2 IS that shape (a card swipe is a purchase entry on the card); the loop designs over it once Q1 is ruled, and its scope grows by the matcher readers 3.2 lists |
 | `recurrence:R16-d` | ONE total `accrued_interest(balance, rate, from, to, convention)` with a `ref` table of conventions | the card's finance charge consumes it per constant-balance segment under a `DAILY_ACTUAL_365` member that R16-d GAINS (coordinator, 2026-09-18: no second convention table); whether R16-d is pulled up the order was Q4 (ruled: it is not, `R-CC19`) |
@@ -224,8 +224,8 @@ item of CC-5 or of the bank-side leaf, none a branch on a card:
 | `status_seam/_covering.py:294-302` `_mirror_assertion`, `:414-415` `record_clearing` | copy the ROW's `reconciled_by_id` onto its covering movement | a movement on another account carries its OWN clearing link (the checking statement never showed it); the row's link stays the row's |
 | `statement_match/_candidates.py:302-309`, `:709` `_transaction_candidates` + `_covering.py:233-240` `covered_cash_leg` | a settled row is offered on the parent's statement at `settled_family_leg`, and covering movements are never candidates (`:791-799` `~covering_clause()`, a clause already keyed by the MOVEMENT's account) | a row is offered on the account of its MOVEMENT'S money; a covering movement on another account is the candidate on that account's statement |
 | `reconcile_service/_purchases.py:150-155` | outstanding purchases scoped by the parent's account, `is_credit IS FALSE` | scoped by the movement's account; the flag is gone |
-| `statement_match/_create.py` `_born_purchase` -> `entry_service/_doors.py:369` | a minted purchase takes the parent's account; `statement_match_members`' composite key (`statement_match.py:287-291`) holds the member to the statement's account | a minted purchase takes the STATEMENT's account (a card line files into a checking envelope as a movement on the card); the member key holds |
-| `statement_match/_container.py:418` | a NEW envelope is placed on the statement's account | placed on the owner's budget account (checking), its first purchase on the statement's |
+| `statement_match/_create.py` `_born_purchase` -> `entry_service/_doors.py:369` | a minted purchase takes the parent's account; `statement_match_members`' composite key (`statement_match.py:287-291`) holds the member to the statement's account | a minted purchase takes the STATEMENT's account (a card line files into a checking envelope as a movement on the card); the member key holds. BUILT, task#5051 |
+| `statement_match/_container.py:418` | a NEW envelope is placed on the statement's account | placed on the owner's budget account (checking), its first purchase on the statement's. BUILT, task#5051 |
 | `transfer_service/_endpoints.py:288-295` `_apply_endpoint_move` | assigns movements by hand and relies on the cascade | assigns by hand alone; the comment goes |
 | `entry_service` and the settle door | `transaction_entries.user_id` is the AUTHOR (`from_scratch_architecture.md:486-487`), so no composite key can hold the tender account to the owner | the door gates the tender account against the ROW's owner (`txn.user_id`), never `current_user`: a companion reaches the row through `auth_helpers.get_accessible_transaction` (`:377-417`) and does not own the card, so a gate on the caller would refuse every companion swipe and break `R-CC11`; the card picker is otherwise an IDOR |
 | `cash_ledger/_amounts.py:509-518` `_entry_checking_impact`, `_cash_leg.py:63` `credit_entry_sum`, `:122-126` `posted_purchase_sum`, `:131` `settled_cash_leg`, `:250-267` `off_statement_sum` | `is_credit` is the PROXY for "this purchase's money is not on this account": a card entry is bucketed `sum_credit` and left out of the reservation | the proxy is the entry's own account: `entry.account_id != the fold's account`, an arm CC-5 adds BESIDE the flag's; the flag's arm stays until CC-7 has converted the 20 legacy lines that carry it (they sit on checking with the flag as their only mark), and CC-7 deletes the flag, its arm and the CHECK together. Deleting the flag first would move the 12 Paid envelopes' cash legs on checking by their card sums (up to `$2,372.75`) on a leaf that is not a money mover, and would destroy the fact the envelope clause needs. Without the re-key an UNPOSTED card swipe in a checking envelope floors checking's reservation and counts against its Projected End Balance -- the double count 3.3 exists to prevent. These files belong to the balance and bank-import lanes (read, never edit; coordinated at build) |
@@ -324,7 +324,7 @@ drops it collapses the two.
 
 ### 3.4 The statement cycle, and where the statement balance comes from -- FORK Q3
 
-`budget.credit_card_params` (one row per card per effective date since plan#2331, CASCADE, born with
+`budget.credit_card_params` (one row per card per effective date since step#2331, CASCADE, born with
 C13-c's owner key): `statement_close_day` and `payment_due_day` (SmallInt, CHECK 1-31, month-end
 clamp through `utils/dates.py:398` `clamped_day`), `min_payment_percent` Numeric(5,4) (the form
 takes a percent, the column stores the fraction), `min_payment_floor` Numeric(12,2), `cashback_rate`
@@ -335,14 +335,14 @@ unchanged: account-scoped, effective-dated, CHECKed to [0,1]; the loan loaders r
 `LoanParams` and never see a card row; the card gets its own thin loader and a card-gated write
 route.
 
-**The terms are a DATED SERIES** (plan#2331, developer ruling plan#2333, 2026-11-02; R-FI's rule 1).
-Each row is the whole term set in force from its `effective_date` until the next row's, and before
-the earliest row the earliest (it holds flat backwards, R-I's shape, so a card with one row derives
+**The terms are a DATED SERIES** (step#2331, developer ruling#2333, 2026-11-02; R-FI's rule 1). Each
+row is the whole term set in force from its `effective_date` until the next row's, and before the
+earliest row the earliest (it holds flat backwards, R-I's shape, so a card with one row derives
 exactly as the undated row did). Saving the form for a date creates that version or corrects the one
-already on it; a version can be removed (ruling plan#2587) except the card's only one. So a change
-of terms governs from its day: every statement that closes BEFORE that day, and every reward on a
-day before it, stands. The one exception is a version dated before the earliest, which takes over
-the days the earliest held flat, as the nearest terms anyone stated for them. The one walk is
+already on it; a version can be removed (ruling#2587) except the card's only one. So a change of
+terms governs from its day: every statement that closes BEFORE that day, and every reward on a day
+before it, stands. The one exception is a version dated before the earliest, which takes over the
+days the earliest held flat, as the nearest terms anyone stated for them. The one walk is
 `card_statement.terms_in_effect`, and every reader takes it: a statement the version in force at its
 CLOSE, a reward the version in force on its purchase's day.
 
@@ -360,10 +360,10 @@ boundary only. The statement balance is the fold at the close instant,
 a change of the close day cuts one TRANSITIONAL cycle, from the last close under the old day to the
 first under the new one, short or long by the date the owner enters: Regulation Z's own exemption
 from the equal-cycle rule for a cycle that changes the closing date (official interpretation comment
-2(a)(4)-3). plan#2333's example: close 20 through February, close 5 from Mar 1. The Feb 20 statement
-is `[Jan 20, Feb 20)`, due Mar 15 by the old due day; the next is `[Feb 20, Mar 5)`, due Mar 30 by
-the new one. A month holding a change can hold two closes (close 5 until Mar 9, close 25 from Mar
-10: Mar 5 and Mar 25), which is why nothing is keyed by month.
+2(a)(4)-3). ruling#2333's example: close 20 through February, close 5 from Mar 1. The Feb 20
+statement is `[Jan 20, Feb 20)`, due Mar 15 by the old due day; the next is `[Feb 20, Mar 5)`, due
+Mar 30 by the new one. A month holding a change can hold two closes (close 5 until Mar 9, close 25
+from Mar 10: Mar 5 and Mar 25), which is why nothing is keyed by month.
 
 **A version dated ON a close date governs the statement closing that day.** The close date is the
 closing date the issuer prints, and an issuer applies a change effective on a date to the billing
@@ -715,21 +715,39 @@ makes both SET NULL link keys RESTRICT, `fk_transactions_credit_payback_for`
 as a ledger row owned by the cutover leaf, no interim code (minted that day, on dev with #406, owner
 `CC3b` until the re-mint re-homes it).
 
-### 3.11 The bank: the card is one more account on the feed
+### 3.11 The bank: the card's statements come in by Capital One's OFX file
 
-`bank_import:X-f6b` makes the statement arrive without being fetched: a SimpleFIN daily feed landing
-on standing rules, its per-sync balance the corroboration source. That SimpleFIN serves a credit
-card as it serves checking is a property of an external service that nothing on the tree asserts
-(`X-f6b`'s own entry does not), so it is `X-f6b`'s to confirm; if it holds, the card's lines and its
-daily balance arrive on that feed with NO card adapter; the Capital One CSV adapter X-f6b's own
-entry defers ("worth minting once the card ledger exists") stays the manual fallback. Either way the
-lines land in the ONE inbox on the card account: purchase lines match card movements (3.2) or mint
-them (`mint_uncategorized`, the one door, into the envelope a merchant rule names -- `R-GK`'s "an
-envelope fills from the bank"; the minted purchase takes the STATEMENT's account and the envelope
-stays on the budget account, the two `statement_match` readers 3.2 names); payment lines are
-disposed TRANSFER against the transfer's card leg (`X-gl`); interest lines match the finance-charge
-row; reward credits match a redemption; the feed's closing balance is a level. These are bank_import
-steps, not card steps, and they are what make the card's history real.
+*Corrected 2026-12-20. This section was written for a SimpleFIN feed with the Capital One CSV as its
+fallback. The feed was dropped after a trial (ruling#4833), and the CSV states no balance, no
+account and no days, so the card reads the OFX (ruling#5045).*
+
+The owner downloads the card's OFX and imports it on the card's own statements page
+(`app/services/statement_import/_capital_one_ofx.py`; what the file holds was measured there). It
+states the card, the days it covers, an id for each line and what is owed. The lines land in the ONE
+inbox on the card account, and the balance is a level in the held sign, negative when owed.
+
+- **A purchase line** matches a card movement (3.2) or mints one (`create_purchase_from_line`, into
+  the envelope the owner or a merchant rule names: `R-GK`'s "an envelope fills from the bank"). The
+  minted purchase takes the STATEMENT's account and the envelope stays on the budget account, the
+  two `statement_match` readers 3.2 names. The merchant's name drops order codes, store numbers and
+  phone numbers, so one rule covers a store; the line keeps the full wording (ruling#5046).
+- **A payment line** matches the transfer's card leg and is never offered as income (ruling#5048).
+  With no such transfer in the app it waits while the owner adds one; the button that creates it is
+  step#5047. The statement names a payment and cash back in its own words, and
+  `statement_match/_vocabulary.py` holds them.
+- **A refund line**, any other money coming in, goes back into the envelope the owner names, or the
+  one a merchant rule names. It is a negative purchase on the card, never income.
+- **An interest line** matches the finance-charge row, and **a reward credit** matches a redemption.
+
+**Its balance goes on the day the file states** (ruling#5117), and nothing is worked out from the
+lines, because the file states the balance's own moment (`DTASOF`) beside the days it covers. A
+checking export states only the day it was downloaded, so its day is still worked out. A card
+balance is recorded when the file covers its day and left out otherwise; its lines are recorded
+either way. Two that agree confirm each other, one that agrees with nothing is kept and shows on
+Books vs bank as off by its difference, and nothing recorded or deleted later withdraws one. So the
+order the files come in changes nothing.
+
+These are bank_import steps, not card steps, and they are what make the card's history real.
 
 ## 4. What this deletes
 
@@ -772,12 +790,12 @@ cards' blocked-by links hold.
 | CC-5 | the movement-on-card doors: settle-with-tender (the door takes the movement's day, default the act's day, basis `entered`, refused on or before the card's opening) and the card purchase entry; the parent-account key re-cut to a plain FK; every reader in 3.2's census re-pointed onto the movement's account, the entry reduction gaining its account-keyed arm BESIDE the flag's (`_amounts.py`, `_cash_leg.py`: the balance and bank-import lanes' files, coordinated at build); the ownership gate against the ROW's owner; the movement chip (3.2). The flag itself survives to CC-7 | `X-bi-4`, with BOTH halves of the fork ruled on its entry: the key relaxed AND the fold's movement predicate `TransactionEntry.account_id` |
 | CC-6 | the payment (R-CC18 as amended by R-CC22): `card_payment_settings` with the four modes and a unique key over the card; the transfer setup flow, seated under R7f once ruled (else this leaf's loop rules the seat); the CARD amount rule pricing at the end of the day before the row's day less what is not yet inside that balance, floor zero, with its injected deriver; a mode switch as a recurrence rewrite plus regeneration; the typed-over row as the partial payment; the placed one-off as an extra payment; the payable on checking's grid; the underpayment notice (3.5). Owns **N-311** | CC-3, CC-5 |
 | CC-7 | the cutover of the cheat (3.10; R-CC17 as amended by R-CC20 and R-CC21): every frozen transaction-level pair by the total rule copying day, figure, both bases and the clearing link from the payback's covering movement, with the journal reversal and the match-member re-point; every envelope by the envelope clause with its correction lines; a still-live pair reported, its payback deleted, its bill settled at `$0.00`; `is_credit`, its reducer arm and `ck_transaction_entries_card_purchase_clears_nowhere` deleted once no line carries the flag; the mark/unmark doors, the `Credit` transition and the `Credit` status value retired; routes, templates and JS; `credit_workflow.py` and `entry_credit_workflow.py` deleted whole; graded on checking's cash fold by equality (`tests/manual/verify_balance_baseline.py`), on the budget clock by a stated per-period diff (`verify_grid_cutover.py`) and on the posted ledger for the reversed legs. **MOVES MONEY on the budget clock, `$0.00` on checking's cash fold.** Closes **CC-352**, **N-350**, **N-351** (credit_card), **N-337** (re-homed; its remedy re-cited from R-CC1 to R-CC15/R-CC18 and `X-gl`'s TRANSFER verb) | CC-5, CC-6 |
-| CC-7o | the RELEASE runbook (R-CC21; `salary:R18-d`'s shape under R-HJ): the prerequisite act (the card paid in full, every payback marked paid, no new charges), the release, the card created through the account door with its books opened on the payment day at that day's balance verbatim, the payment definition set up, the first cycle on the feed reconciled; no per-row door act | CC-7, `X-f6b` |
+| CC-7o | the RELEASE runbook (R-CC21; `salary:R18-d`'s shape under R-HJ): the prerequisite act (the card paid in full, every payback marked paid, no new charges), the release, the card created through the account door with its books opened on the payment day at that day's balance verbatim, the payment definition set up, the first cycle of statements reconciled; no per-row door act | CC-7, `X-hf` |
 | CC-8 | the finance-charge definition and its rule (3.6); `template_id` is the pricing link R-IY names, so no fourth FK. Closes **N-264** | CC-3i, CC-6 |
 | CC-9 | rewards accrual and redemptions (3.7); no `system_origin_id` | CC-6 (ruled the tail by the 2026-09-15 order) |
 | CC-10 | the refusals (3.8) at both transfer doors; the `revolving` filter | CC-1 |
 | CC-11 | the card cockpit and the grid affordances through the design loop (3.9) | CC-6 |
-| BI | the card on the feed (3.11), bank_import's steps: `X-f6b` carries it and CONFIRMS that SimpleFIN serves a card's lines and balance (an external property nothing on the tree asserts); card lines disposed under `X-gl`'s verbs; the two `statement_match` readers of 3.2; the Capital One CSV adapter only as a manual fallback | CC-5, `X-f6b`, `X-gl` |
+| BI | the card's statements (3.11), bank_import's step `X-hf` (step#1242): the Capital One OFX adapter; card lines disposed under `X-gl`'s verbs; the two `statement_match` readers of 3.2 | CC-5, `X-gl` |
 
 When each leaf may start is the board's answer.
 

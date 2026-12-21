@@ -1,5 +1,5 @@
 #!/bin/bash
-# The weekly update on this host (plan#4379; rulings plan#5013, plan#5023): the Monday lock
+# The weekly update on this host (step#4379; ruling#5013, ruling#5023): the Monday lock
 # refresh in its two halves, the publish of what it found, the daily queue with its notice of a
 # release due, and Renovate's weekly run. A unit in this folder runs each command; README.md says
 # how they are installed.
@@ -11,7 +11,7 @@
 # what the refresh leaves as data after (`publish`), queues what is ready each day (`daily`) and
 # runs Renovate (`renovate`).
 #
-# WHOSE CODE (ruling plan#5023). Each run reads dev's tip once and runs that commit's code alone.
+# WHOSE CODE (ruling#5023). Each run reads dev's tip once and runs that commit's code alone.
 # The Monday run's is the commit `prepare` copies: the refresh runs it, the publish runs it and
 # builds each pull request on it, so what writes the week's results and what reads them are one
 # commit. The daily run and Renovate's take the tip each fetches as it starts, so the queue judges
@@ -31,8 +31,8 @@
 #   dev.git  a bare copy holding one branch, dev, at the commit `prepare` fetched. The refresh
 #            clones it, and the publish runs it and names it as the dev commit the refresh read.
 #            This branch is that commit's one record, and nothing the refresh writes names it.
-#   uv/      the Dockerfile's uv at that commit (scripts/dockerfile_uv.sh, the one recipe, ruling
-#            plan#4699). josh exports it, because Docker's socket gives whoever holds it root,
+#   uv/      the Dockerfile's uv at that commit (scripts/dockerfile_uv.sh, the one recipe,
+#            ruling#4699). josh exports it, because Docker's socket gives whoever holds it root,
 #            which the refresh's account must never hold.
 # FOLDER is the refresh's account's own, which it alone writes and josh reads. Each run empties it
 # first, whatever it holds, so nothing one week's package code left there reaches the next: a file

@@ -1,7 +1,7 @@
 """
 Shekel Budget App -- Sign-in Model (auth schema)
 
-One finished sign-in that is still signed in (ruling plan#3925): the server's
+One finished sign-in that is still signed in (ruling#3925): the server's
 own word that a session is live.  A session cookie is signed but the server
 used to keep nothing of it, so signing out could only edit the cookie the
 browser sent back, and a copy taken earlier kept working.  Now each finished
@@ -21,8 +21,8 @@ the device cookie's token (``app.utils.bearer_tokens``, the one statement of
 the token, its hash and the CHECK).
 
 **Not the browser's record.**  ``auth.known_devices`` says a browser is known,
-which by ruling plan#2997 nothing a person presses may end, and ten wrong
-guesses delete it (ruling plan#2996).  A sign-in ends at every sign-out.  Two
+which by ruling#2997 nothing a person presses may end, and ten wrong
+guesses delete it (ruling#2996).  A sign-in ends at every sign-out.  Two
 facts with two lifetimes, so two tables: a sign-out that touched the browser's
 record would end a standing the ruling keeps, and wrong guesses that deleted a
 sign-in would let a thief holding a copy of the device cookie sign its owner
@@ -41,7 +41,7 @@ class SignIn(BrowserTokenMixin, db.Model):
 
     A sign-in writes it and a sign-out deletes it.  The one update is of its
     token, when the browser holding it presses "Log out all other sessions"
-    or changes its password (ruling plan#4010), so a copy of the old cookie
+    or changes its password (ruling#4010), so a copy of the old cookie
     is refused; :attr:`signed_in_at` is never updated, so it is also when the
     row was made.
     """
@@ -59,7 +59,7 @@ class SignIn(BrowserTokenMixin, db.Model):
 
     id = db.Column(db.Integer)
     # The sign-in's instant, the same one its browser's record was renewed at
-    # (ruling plan#3069), so the session ends when the browser stops being
+    # (ruling#3069), so the session ends when the browser stops being
     # known.
     signed_in_at = db.Column(db.DateTime(timezone=True), nullable=False)
 

@@ -158,7 +158,7 @@ def test_what_the_client_raises_is_untaken_saying_it(error):
 
 
 def test_the_module_imports_with_no_package_installed():
-    """The alert imports it under ``python3 -S`` (plan#2481): the standard library and
+    """The alert imports it under ``python3 -S`` (task#2481): the standard library and
     :mod:`tools.ci` alone."""
     done = subprocess.run([sys.executable, "-E", "-S", "-c", "import tools.update.teller"],
                           cwd=REPO, capture_output=True, text=True, check=False)

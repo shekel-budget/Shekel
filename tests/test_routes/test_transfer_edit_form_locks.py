@@ -612,8 +612,8 @@ class TestWhatTheArchivedFormPosts:
             loan = _mortgage(seed_user, "Paid")
             # A stored start AFTER origination: the fixture's opening-payday
             # start would name occurrences on or before the loan's books (a
-            # configured loan's books open on its origination, ruling
-            # plan#3954), which the regeneration an edit runs drops, and
+            # configured loan's books open on its origination,
+            # ruling#3954), which the regeneration an edit runs drops, and
             # that is not this case's subject.
             archived = _template_into(
                 seed_user, loan, "Archived", repeats=True,

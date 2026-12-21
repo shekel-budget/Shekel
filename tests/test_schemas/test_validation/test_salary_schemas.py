@@ -140,7 +140,7 @@ class TestRaiseCreateSchema:
         assert "_schema" in exc.value.messages
 
     def test_missing_start_date_rejected(self):
-        """A raise without its start date is rejected (ruling plan#3090)."""
+        """A raise without its start date is rejected (ruling#3090)."""
         with pytest.raises(ValidationError) as exc:
             RaiseCreateSchema().load({
                 "raise_type_id": "1",
@@ -341,7 +341,7 @@ class TestSalaryProfileCreateSchemaBoundary:
 
         Under a made-up law listing NC and ZZ, so the refusal's list of states
         is pinned as words: "NC and ZZ", the one wording of a list of states
-        (ruling plan#3202).  It read the shipped law's states joined by
+        (ruling#3202).  It read the shipped law's states joined by
         commas until then, which no second state had yet put to the test.
         """
         tax_law(made_up_law((2026, {"NC": "0.0399", "ZZ": "0.0500"})))
@@ -437,7 +437,7 @@ class TestRaiseRangeValidation:
             assert data["effective_date"] == date.fromisoformat(day)
 
     def test_valid_start_accepted(self):
-        """A mid-month start keeps its day (ruling plan#3090)."""
+        """A mid-month start keeps its day (ruling#3090)."""
         data = RaiseCreateSchema().load(self._base(effective_date="2026-07-15"))
         assert data["effective_date"] == date(2026, 7, 15)
 
@@ -445,8 +445,8 @@ class TestRaiseRangeValidation:
         """It repeats on its month and day, which three years in four lack.
 
         A rule of the Recur box and the date together, so it lands under the
-        whole-form key the shared loader flashes (ruling plan#3137, beside
-        ruling plan#3135; task plan#3125).
+        whole-form key the shared loader flashes (ruling#3137, beside
+        ruling#3135; task#3125).
         """
         with pytest.raises(ValidationError) as exc:
             RaiseCreateSchema().load(self._base(

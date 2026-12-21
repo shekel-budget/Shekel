@@ -625,7 +625,7 @@ def _escrow_unchanged_by_merge(source, target, merged_versions: list) -> bool:
     leaves every derived split byte-identical too, and with it every ledger line
     the loan's walk reads off them.  (The posting reconcile each escrow write ran
     after the merge re-derived the same stored ledger, an idempotent no-op, until
-    plan task plan#3076 deleted it.)
+    task#3076 deleted it.)
 
     Args:
         source: The line being folded in.

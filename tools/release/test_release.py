@@ -61,16 +61,16 @@ def test_plan_prints_what_refuses_the_release_and_the_cut_to_offer_and_exits_1(r
     out = capsys.readouterr().out.splitlines()
     assert out[0] == f"release plan: base {base}"
     assert out[1] == f"cut {second} 'Merge pull request'"
-    assert out[2] == "steps carried (2):"
-    assert out[3].startswith("  plan#40  moves money: yes  (claimed at ")
-    assert out[4].startswith("  plan#41  moves money: yes  (claimed at ")
+    assert out[2] == "cards carried (2):"
+    assert out[3].startswith("  step#40  moves money: yes  (claimed at ")
+    assert out[4].startswith("  step#41  moves money: yes  (claimed at ")
     assert out[5:] == [
         "migrations (0):",
         f"publish of the Monday update: newest run ended {published:%Y-%m-%d %H:%M} UTC, done",
         f"image scan: newest run ended {ran:%Y-%m-%d %H:%M} UTC, done",
-        "REFUSED -- it carries 2 steps that move money (plan#40, plan#41); a release "
+        "REFUSED -- it carries 2 cards that move money (step#40, step#41); a release "
         "carries one at most",
-        f"newest earlier cut that passes: {first} 'Merge pull request' (carries plan#40 "
+        f"newest earlier cut that passes: {first} 'Merge pull request' (carries step#40 "
         "[moves money]; exit 0)",
         "verdict: refused (exit 1)",
     ]

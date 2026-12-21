@@ -1,7 +1,7 @@
 """Migration ``93610f087ad4``: the stored ledger's tables go, with a tested way back.
 
-Plan step balance:X-ew's last leaf (card plan#2915, task plan#4783), ruling
-plan#2911's part 3.  The upgrade drops ``budget.account_postings``,
+Plan step balance:X-ew's last leaf (card step#2915, task#4783),
+ruling#2911's part 3.  The upgrade drops ``budget.account_postings``,
 ``budget.journal_entries``, ``budget.ledger_accounts``, their four ``ref``
 tables and the balanced-entry trigger's function; the same change deletes the
 models, the enums and ref cache entries only they used, the seeds and the three
@@ -90,13 +90,13 @@ class TestTheRevision:
         assert _MIGRATION.down_revision == "d913d743c78c"
 
     def test_it_is_reviewed_under_its_ruling(self):
-        """A destructive migration carries the ``Review:`` line, naming plan#2911."""
+        """A destructive migration carries the ``Review:`` line, naming ruling#2911."""
         review = [
             line for line in _MIGRATION.__doc__.splitlines()
             if line.startswith("Review:")
         ]
         assert len(review) == 1
-        assert "plan#2911" in review[0]
+        assert "ruling#2911" in review[0]
 
 
 class TestTheyAreGoneAtHead:

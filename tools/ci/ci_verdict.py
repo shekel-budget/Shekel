@@ -41,7 +41,7 @@ import sys
 #: lint and tests; the tax-law check, which refuses EVERY pull request from
 #: December 1 until next year's tax law is in the app (plan step
 #: salary:X-at-4, ruling salary:R-SAL74); lint; the test shards; and the app
-#: image, built and checked before a merge (task plan#2366), folded in here
+#: image, built and checked before a merge (task#2366), folded in here
 #: so the rulesets' required checks need no new entry.
 GRADERS = ("landing", "tools", "tax-law", "lint", "test", "image")
 

@@ -24,7 +24,7 @@ MOVEMENT_ARM = "movement"
 MATCHED_LINE_ARM = "matched_line"
 
 #: The LOAN-ORIGINATION arm: a CONFIGURED LOAN's books open on its
-#: origination (ruling plan#3954), and the writes that decide whether an
+#: origination (ruling#3954), and the writes that decide whether an
 #: account is one are graded too.  Installed by revision ``e5b2c8a41f73``,
 #: which censuses the movements and matched lines already in the way before
 #: turning it on.
@@ -74,7 +74,7 @@ LOAN_ORIGINATION_ARM = "loan_origination"
 #: The name is deliberately not something a revision would reach for: a
 #: revision declares, a script materialises.
 #:
-#: *The BODY axis is closed for one function since plan task plan#3960:*
+#: *The BODY axis is closed for one function since task#3960:*
 #: ``budget.account_books_opened_on`` is generated from the arm set
 #: (:func:`_create_opened_on_sql`), so a revision naming no
 #: :data:`LOAN_ORIGINATION_ARM` installs the governing-opening day it always
@@ -89,7 +89,7 @@ ALL_ARMS = (MOVEMENT_ARM, MATCHED_LINE_ARM, LOAN_ORIGINATION_ARM)
 #: table is append-only and the latest restatement governs (ruling **R-HE**).
 #: With that arm, a configured loan's day is its origination instead
 #: (:func:`_create_opened_on_sql`), the way ``cash_ledger.books_start`` reads
-#: an account's books start in Python since plan task plan#3964.
+#: an account's books start in Python since task#3964.
 _OPENED_ON_FUNCTION = "budget.account_books_opened_on"
 
 #: THE COMPARISON, in SQL, so this tier states it exactly once -- the same
@@ -204,7 +204,7 @@ def _create_opened_on_sql(arms: "tuple[str, ...]") -> str:
     **The day an account's books open, which every predicate of every arm
     asks.**  Without :data:`LOAN_ORIGINATION_ARM` it is the governing opening
     record's day.  With it, a configured loan's books open on its origination
-    and every other account's on its governing opening (ruling plan#3954): a
+    and every other account's on its governing opening (ruling#3954): a
     loan's balance starts from its origination
     (``loan_loaders._terms.synthesize_origination_anchor``), so the boundary
     starts there too, and a configured loan's ``budget.account_openings`` row
@@ -214,7 +214,7 @@ def _create_opened_on_sql(arms: "tuple[str, ...]") -> str:
     :data:`ALL_ARMS` records as open for every other body): a revision before
     the loan arm installs the governing-opening day it always had.  **Without
     the loan arm the body is byte-for-byte the one every revision installed
-    before plan task plan#3960**, so withdrawing the arm restores the
+    before task#3960**, so withdrawing the arm restores the
     database's bytes and not only its behaviour (measured: ``md5(prosrc)``
     on a production copy, before the upgrade and after its downgrade).
 

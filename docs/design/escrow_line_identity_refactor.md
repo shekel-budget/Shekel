@@ -166,8 +166,8 @@ An effective date that precedes an already-settled payment would retroactively c
 > **Guard:** a new, edited, OR deleted escrow version's `effective_date` must be strictly after the
 > latest **installment** a **settled** payment was charged for.
 
-**As built, corrected THREE times; the third is what stands** (plan step `recurrence:R16-f`, ruling
-plan#3990, finding **REC-544**). The boundary is the latest `charge_date` the loan's walk recorded
+**As built, corrected THREE times; the third is what stands** (plan step `recurrence:R16-f`,
+ruling#3990, finding **REC-544**). The boundary is the latest `charge_date` the loan's walk recorded
 against a settled payment -- `LoanLedgerWalk.last_settled_charge_date`, read off the page's own
 walk -- so the guard stops exactly where the splits stop reading escrow. For a payment due on the
 loan's day that installment is its due date; for one due off it, the installment is earlier: due Mar

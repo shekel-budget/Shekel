@@ -200,7 +200,7 @@ class TestTheGridDrawsALegOffItsParent:
         The retained figure is the transfer's, kept across the revert beside
         each side's kept, un-dated record (``retained_amounts_by_key``, the
         leg valued by its transfer through ``status_seam.honoured_correction``),
-        the one map a plain row's cell reads too (ruling plan#1983).
+        the one map a plain row's cell reads too (ruling#1983).
         """
         with app.app_context():
             savings = _create_savings(seed_user)
@@ -363,7 +363,7 @@ class TestTheTransferDoorsServeTheLeg:
         A stale PATCH's 409 names no refusal, and a cancelled leg yields no
         card row key, so the one card renderer falls back to the item's
         desktop cell -- the rule a row's card takes (finding BAL-565's race),
-        written once for both shapes by ruling plan#1983's route fold and
+        written once for both shapes by ruling#1983's route fold and
         decided by the lane.  The transfer twin drew the banner-only wrapper
         here with no message: a red banner reading ``None``.
         """
@@ -400,7 +400,7 @@ class TestTheTransferDoorsServeTheLeg:
     ):
         """No card row key and no refusal: a row's card and a leg's answer their desktop cells.
 
-        The two shapes' cards are ONE renderer since ruling plan#1983
+        The two shapes' cards are ONE renderer since ruling#1983
         (``routes/_mobile_card.render_mobile_card``), so the fallback is one
         rule: a cancelled row and a cancelled transfer's leg, each drawn as a
         card with no refusal to show, come back as the cell the desktop grid

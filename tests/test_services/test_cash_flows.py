@@ -6,8 +6,8 @@ that function directly.  Its sibling :mod:`tests.test_services.test_cash_amounts
 grades what ONE row is worth; this grades which items move the plan at all,
 and in which direction.
 
-**These tests MOVED onto the door at plan step plan#4541** (ruling
-plan#4568): they graded ``sum_projected``, a Projected-only ``(income,
+**These tests MOVED onto the door at task#4541**
+(ruling#4568): they graded ``sum_projected``, a Projected-only ``(income,
 expense)`` reduction the fold asked once per landing day and once per pay
 period, which that step deleted, its per-item rule moving into the door.
 Each case now asserts every item's signed figure (money in positive, money
@@ -305,8 +305,8 @@ class TestEachItemIsPricedByItsOwnRule:
     The property the fold depends on structurally: the door answers ONE
     figure per item, so ``_cash_fold._planned_day_nets`` adds them up per
     DAY and ``_budget_legs`` adds the SAME figures up per pay period and the
-    two reconcile to the cent by construction (ruling plan#4568; until plan
-    step plan#4541 ``sum_projected`` priced each group apart, and its being
+    two reconcile to the cent by construction (ruling#4568; until
+    task#4541 ``sum_projected`` priced each group apart, and its being
     additive over disjoint groups was what made them agree).  Each case
     asserts every item's figure and their sum, the reduction's pair.
 

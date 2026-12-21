@@ -3,15 +3,15 @@
 Commit 6 wired :func:`~app.services.posting_service.sync_transaction_postings`
 into every ordinary-transaction effect boundary -- the mark-done / PATCH /
 cancel / delete routes, the envelope entry-mutation service, the credit
-payback-delete paths, and carry-forward -- and plan task plan#3097 took it out
+payback-delete paths, and carry-forward -- and task#3097 took it out
 of every one of them: no transaction door writes the stored ledger.  These
 tests drive transactions END TO END through those handlers and assert the
 ledger worked out from the records, which is what settling, editing,
-reverting, deleting and carrying forward a transaction still move (plan step
-plan#2914).
+reverting, deleting and carrying forward a transaction still move
+(step#2914).
 
-The load-bearing properties, each pinned by a test in this package (until plan
-task plan#3097
+The load-bearing properties, each pinned by a test in this package (until
+task#3097
 the store's sync held the first and third by running LAST and gated):
 
   * a manual ``actual_amount`` books the ACTUAL not the estimate, and a

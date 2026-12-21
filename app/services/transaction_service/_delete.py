@@ -34,12 +34,12 @@ door's own precondition, asked before the sequence starts.
    dialog sends back the purchases it named, and a row holding others is
    refused before anything is written, its popover redrawn under ruling
    **R-CC128**.
-1. **The postings were reversed here until plan task plan#3097**, while
+1. **The postings were reversed here until task#3097**, while
    ``journal_entries.transaction_entry_id`` still linked them to their
-   movements (``ON DELETE SET NULL``, the movements deleted next).  From plan
-   task plan#2557 (ruling **plan#2564**) the one removal act of step 2 did it
+   movements (``ON DELETE SET NULL``, the movements deleted next).  From
+   task#2557 (**ruling#2564**) the one removal act of step 2 did it
    for every movement it was handed, then re-checked the anchor corrections
-   once the records were gone; plan task plan#3097 deleted the reversal and
+   once the records were gone; task#3097 deleted the reversal and
    the re-check with the stored ledger's transaction doors, so no step here
    writes a ledger.  The worked-out ledger reads the records, and a movement
    this act deletes is gone from it.
@@ -76,7 +76,7 @@ door's own precondition, asked before the sequence starts.
    **CC-352**).  Step 2 has already taken the chain's movements off, so that
    helper takes down rows holding none.
 4. **Remove the row**, soft or hard by whether its definition RECURS, and its
-   CARRY with it (plan step ``balance:X-ax``, ruling **plan#3979**).  A
+   CARRY with it (plan step ``balance:X-ax``, **ruling#3979**).  A
    settled envelope's unspent budget may have rolled into the next paycheck's
    row (``Transaction.rolled_into``); deleting the envelope clears that link on
    either arm, so the next row drops to what is its own, and

@@ -15,7 +15,7 @@ If any of these tests starts failing, the F-031 fix has regressed.
 Related: ``shekel-audits/security-2026-04-15/remediation-plan.md`` C-05.
 
 Setup is for an account without two-factor, and every shared test account is
-made with it (plan#3600), so each test sets up as the seed owner after a reset
+made with it (task#3600), so each test sets up as the seed owner after a reset
 (``no_two_factor_client``).
 """
 
@@ -144,9 +144,9 @@ class TestMfaSetupSecretIsServerSide:
         """A second ``/mfa/setup`` keeps the one pending secret; a new one replaces it.
 
         The C-05 design: each user's setup owns the pending columns, so no
-        two pending secrets are ever valid together.  Since ruling plan#3470 a
+        two pending secrets are ever valid together.  Since ruling#3470 a
         second visit inside the window shows the SAME pending secret (it was
-        a new one per visit until then), and since ruling plan#3523 only in
+        a new one per visit until then), and since ruling#3523 only in
         the sign-in that made it; once the window closes the next visit
         replaces it, and the replaced secret no longer confirms.
         """
@@ -193,7 +193,7 @@ class TestMfaSetupSecretIsServerSide:
     ):
         """The session gains one value at setup: a SHA-256 digest of the ciphertext.
 
-        Ruling plan#3523: ``/mfa/setup`` shows the pending key again only in
+        ruling#3523: ``/mfa/setup`` shows the pending key again only in
         the sign-in that made it, which it tells by a fingerprint it stores in
         that browser's session.  The cookie is signed but not encrypted, so
         the C-05 rule holds for the fingerprint too.  The payload after setup
@@ -206,7 +206,7 @@ class TestMfaSetupSecretIsServerSide:
         does, so its session holds the form token every page with a form
         writes the first time it renders one.  Setup is the first page this
         account can open, since the login gate holds an account without
-        two-factor there (plan#3452), so without that the token would be
+        two-factor there (step#3452), so without that the token would be
         added at setup beside the digest.
         """
         with app.app_context():
@@ -316,7 +316,7 @@ class TestMfaSetupSecretIsServerSide:
         with app.app_context():
             # Capture the original primary that the setup call will
             # use: the suite's one key, which ``tests/conftest.py``
-            # writes before the app is imported (ruling plan#3890).
+            # writes before the app is imported (ruling#3890).
             old_primary = mfa_service.get_encryption_key()
             # Perform setup under the original primary.
             no_two_factor_client.get("/mfa/setup")

@@ -1,6 +1,6 @@
 """The fold prices its plan in one load: a plan ten times the size costs the same statements.
 
-Plan step plan#4541 (ruling plan#4568): the fold asks the amount model's plan
+task#4541 (ruling#4568): the fold asks the amount model's plan
 door (``cash_ledger.planned_deltas``) once for its whole plan, and the door
 loads what its figures read before it prices, so the fold's loaders apply no
 option and pricing runs no query.  The door's own controls are in
@@ -10,7 +10,7 @@ an input per item would issue statements in proportion to the plan.
 
 **Its rows have no recurring definition, and that is the control's scope.**
 The fold's past-horizon estimate walks each definition, and asks which rows
-claim its occurrences in a statement per definition (step plan#4573, found
+claim its occurrences in a statement per definition (step#4573, found
 by this control): a plan of envelopes, one definition each, would measure
 that walk beside the door.
 """

@@ -424,9 +424,9 @@ class TestRegenerateHelperNarrowCatch:
     ``app.services.salary_regeneration`` since plan step salary:S3-f-3**
     (ruling **R-SAL24**); the route package's ``_regenerate_salary_transactions``
     is the adapter that hands it the door's pass and flashes what it kept
-    (it opened the pass itself until task plan#3106), and the patch below
+    (it opened the pass itself until task#3106), and the patch below
     targets the engine call inside the service's ``try``.  A lost version
-    race leaves the service by its own arm since task plan#3126, logged at
+    race leaves the service by its own arm since task#3126, logged at
     INFO and never as an error, for the route's conflict handling:
     ``tests/test_services/test_salary_regeneration.py`` grades that arm, and
     ``test_the_rails_lost_race`` the rail's race.

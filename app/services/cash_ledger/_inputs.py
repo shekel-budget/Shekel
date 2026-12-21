@@ -1,8 +1,8 @@
 """
 Shekel Budget App -- Cash ledger: the amount model LOADS what it prices.
 
-**Pricing a set never runs a query of a caller's making** (plan step plan#4093,
-rulings plan#4121 and plan#4122).  Every input a price reads is a relationship
+**Pricing a set never runs a query of a caller's making** (step#4093,
+ruling#4121 and ruling#4122).  Every input a price reads is a relationship
 fetched on first touch (``lazy="select"``), so until this module a set of rows
 cost a statement per input whenever the caller that loaded them had not
 applied the pricing options -- three per row loaded bare (finding BAL-511) --
@@ -15,8 +15,8 @@ for (:func:`~._input_graph._inputs_missing`), each from its own table and with
 the options of only the inputs it misses: one batched statement per table and
 missing set, and one per input beneath, for the whole set, 1 row or 1,000.
 
-**A set missing nothing issues no statement and so never flushes** (ruling
-plan#4122): a loaded set prices exactly as it did before, which matters to a
+**A set missing nothing issues no statement and so never flushes**
+(ruling#4122): a loaded set prices exactly as it did before, which matters to a
 write door that prices rows mid-write.  A set missing something is
 re-selected under the session's own autoflush, as the lazy loads it replaces
 were, so a staged row a relationship reaches only by its foreign key is still
@@ -25,8 +25,8 @@ a saved definition it holds is, for what that definition misses; a loaded or
 dirty attribute of an object that is re-selected survives the re-select,
 which fills only what is unloaded.
 
-**Only what is missing, where it is missing** (ruling plan#4594, finding
-plan#4577).  Until task plan#4597 a row missing any input was re-selected
+**Only what is missing, where it is missing** (ruling#4594,
+finding#4577).  Until task#4597 a row missing any input was re-selected
 with every option of its table's graph, so an input it held was read again:
 /grid re-read the rows and the entries its own loader held, when only the
 rows' definitions lacked their salary links and series.  The check reports
@@ -42,12 +42,12 @@ same options a caller's loader applies, so the graph has one reading for both.
 to a set door in one ask**: the settle composition, which lives above this
 package (:func:`load_settlement_inputs`), and a read pass's owner-wide load
 of the recurring definitions, which each account then prices a part of
-(:func:`load_definition_inputs`, ruling plan#4826).  Each reads a declared
+(:func:`load_definition_inputs`, ruling#4826).  Each reads a declared
 graph through :func:`_load_inputs`, so what it loads and what the doors
 price from have one statement.
 
 **A set door's whole body is here too, the load and then the pricing**
-(ruling plan#4557): :func:`_priced_each` loads the set once and prices every
+(ruling#4557): :func:`_priced_each` loads the set once and prices every
 item, keeping an ``AmountUnresolvable`` with the item it belongs to, and each
 door reads that one walk in one of two ways -- refusing the set at its first
 refusal (:func:`_first_refusal_raised`, the doors' own form) or answering
@@ -93,7 +93,7 @@ if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from ._amount_basis import AmountBasis
 
 #: What a door hands the loader: a row or a transfer about to be priced, or a
-#: recurring definition priced with no row (ruling plan#4162).  What the
+#: recurring definition priced with no row (ruling#4162).  What the
 #: loader re-selects is any persistent object beneath one of these too.
 Priced = PlanParent | TransactionTemplate | TransferTemplate
 
@@ -117,9 +117,9 @@ def _load_inputs(
     a parent or one beneath it, re-selected from its own table with the
     options of the inputs it misses (:func:`_reselect`), the objects missing
     the same inputs in one statement.  The definition doors
-    (``_definition_cash.definition_cash_by_row`` and ``stated_prices``, ruling
-    plan#4162) hand it definitions rather than rows, under their own graph,
-    and the plan door (``_flows.planned_deltas``, ruling plan#4568) the
+    (``_definition_cash.definition_cash_by_row`` and ``stated_prices``,
+    ruling#4162) hand it definitions rather than rows, under their own graph,
+    and the plan door (``_flows.planned_deltas``, ruling#4568) the
     parents of a plan's rows and legs.
 
     Args:
@@ -148,7 +148,7 @@ def _priced_each(
 ) -> Iterator[tuple[CellKey, _Answer | AmountUnresolvable]]:
     """Yield each item's key and what *price* answers for its parent, or its refusal.
 
-    The ONE body of a set door (ruling plan#4557): the whole set loaded once
+    The ONE body of a set door (ruling#4557): the whole set loaded once
     (:func:`_load_inputs` over *graph*), then every item priced in order, an
     ``AmountUnresolvable`` kept as the answer of the item it refused rather
     than ending the set.  ``amounts_by_key`` and ``contributions_by_key``
@@ -164,7 +164,7 @@ def _priced_each(
 
     Args:
         items: The rows and transfer legs to price, keyed by the side and
-            priced by the parent (ruling plan#1983).
+            priced by the parent (ruling#1983).
         basis: The read pass's ``AmountBasis``.
         graph: What the door's figure reads
             (:data:`~._input_graph.PRICING` or
@@ -322,10 +322,10 @@ def load_definition_inputs(
 ) -> None:
     """Load what pricing *definitions* reads, for a loader that holds them all.
 
-    The door of a read pass's owner-wide load onto the loader (ruling
-    plan#4826).  Past the last saved paycheck a pass loads every recurring
+    The door of a read pass's owner-wide load onto the loader
+    (ruling#4826).  Past the last saved paycheck a pass loads every recurring
     definition its owner has, once (``balance_at._owner_definitions``,
-    ruling plan#4626), and each account's tier prices the ones on it through
+    ruling#4626), and each account's tier prices the ones on it through
     ``definition_cash_by_row`` and ``transaction_definition_cash_by_row``.
     Each of those doors loads what its own set misses, so asked one account
     at a time they would re-select each account's definitions in turn, two

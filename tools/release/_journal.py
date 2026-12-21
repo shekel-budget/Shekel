@@ -4,7 +4,7 @@ workflow, each step of the Monday update (:mod:`tools.release._updates`).  A rel
 while the unit's newest run failed, or ended more than its window ago, or none is on record, so a
 timer that stopped quietly surfaces at the next release.
 
-**The record is systemd's** (ruling plan#4027): PID 1 writes the end of each run's start job, its
+**The record is systemd's** (ruling#4027): PID 1 writes the end of each run's start job, its
 ``JOB_RESULT`` (``done``, or how it failed: ``failed`` for an exit other than 0), at the instant it
 ended, with the run's ``INVOCATION_ID`` (measured 2026-11-13 on ``shekel-plan-sync.service``'s 145
 runs: one end record each, 141 ``done`` and 4 ``failed``, beside each start's record, which holds

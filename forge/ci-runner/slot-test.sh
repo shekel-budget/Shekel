@@ -1,5 +1,5 @@
 #!/bin/bash
-# The slots' proof (forge/ci-runner/README.md, "The slots"; task plan#4452).
+# The slots' proof (forge/ci-runner/README.md, "The slots"; task#4452).
 #
 # The real slot unit runs three machines in turn on the test's slot.  A drop-in
 # of the test's own, in /run and deleted when it ends, leaves out the unit's
@@ -22,7 +22,7 @@
 # stops.
 #
 # Its output names no address of this host.  Its record goes to shekel-audits
-# with the network test's (ruling plan#4448).
+# with the network test's (ruling#4448).
 #
 # Usage: sudo forge/ci-runner/slot-test.sh
 

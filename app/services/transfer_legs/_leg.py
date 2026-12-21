@@ -4,12 +4,12 @@ Shekel Budget App -- A transfer LEG: the value, its label and its identity.
 The half of :mod:`app.services.transfer_legs` that holds the VALUE: the
 :class:`TransferLeg` every reader holds a transfer's side as (reading its
 :attr:`~TransferLeg.record` off the transfer's list for that side,
-:func:`side_movements`, ruling **plan#1984**), the one composition of a leg's
+:func:`side_movements`, **ruling#1984**), the one composition of a leg's
 LABEL (:func:`leg_label`), the one statement of a leg's IDENTITY beside a plan
 row's (:func:`cell_key`, :func:`key_order`, :func:`is_leg_key`, ruling
 **R-BAL87**), the one answer to which row PRICES and FILES an item
-(:func:`parent_of`, ruling **plan#1983**) and to which item a parent is
-priced AS (:func:`item_of`, ruling plan#4123), and the one construction of a leg from its parent
+(:func:`parent_of`, **ruling#1983**) and to which item a parent is
+priced AS (:func:`item_of`, ruling#4123), and the one construction of a leg from its parent
 (:func:`transfer_side_leg`, :func:`leg_of` from an account, and
 :func:`side_legs` for both sides), and the one read of the records a pair of
 sides holds (:func:`held_records`).
@@ -132,8 +132,8 @@ class TransferLeg:  # pylint: disable=too-many-public-methods
     plan ROW answers (the grid's, the dashboard's, the fold's, since leaf
     ``X-bi-6-4a`` the owner's ``user_id``, since leaf
     ``X-bi-6-4c-1`` the statement register's ``covering_movements``, since
-    ruling **plan#1983** the fragment renderers' ``purchases``, and since
-    ruling **plan#1984** the side's :attr:`record`, read where it was stored),
+    **ruling#1983** the fragment renderers' ``purchases``, and since
+    **ruling#1984** the side's :attr:`record`, read where it was stored),
     derived from the parent, its endpoints or the side's list on the parent,
     so every reader asks a row and a leg the same question.  Fewer would put a
     shape branch back at each reader's site, the thing :attr:`tracks_purchases`
@@ -148,7 +148,7 @@ class TransferLeg:  # pylint: disable=too-many-public-methods
     their kin) are the parent's columns read through the leg, so a template
     that draws a row and a leg asks each the same question; a leg that CARRIED
     any of them would be a shadow row in memory.  So does its :attr:`record`,
-    since ruling **plan#1984**: it was a field a loader filled until then,
+    since **ruling#1984**: it was a field a loader filled until then,
     ``None`` both for a side holding none and for a side whose loader never
     asked (finding **BAL-649**).
 
@@ -183,8 +183,8 @@ class TransferLeg:  # pylint: disable=too-many-public-methods
         holds none: one never settled, or closed at ``$0.00`` (ruling
         **R-BAL82**).
 
-        **Read where it is stored and stored nowhere else** (ruling
-        **plan#1984**, finding **BAL-649**): the transfer's list for this side
+        **Read where it is stored and stored nowhere else**
+        (**ruling#1984**, finding **BAL-649**): the transfer's list for this side
         (:func:`side_movements`), as ``Transaction.covering_movements`` reads
         a row's ``entries``.  Until then it was a field the loader filled, so
         ``None`` meant both "holds none" and "the loader did not ask", and a
@@ -281,8 +281,8 @@ class TransferLeg:  # pylint: disable=too-many-public-methods
 
         Read off the transfer, the one home a transfer's owner has.  The
         stored ledger's writer stamped it as each entry's header owner
-        (``_posting_write.emit_typed_source_deltas``) until plan task
-        plan#3133 deleted it.
+        (``_posting_write.emit_typed_source_deltas``) until
+        task#3133 deleted it.
         """
         return self.transfer.user_id
 
@@ -362,7 +362,7 @@ class TransferLeg:  # pylint: disable=too-many-public-methods
         item holds without asking :attr:`tracks_purchases`, so one cell
         renderer and one card renderer draw a row and a leg through the one
         call (``routes._render_helpers.render_transaction_cell``,
-        ``routes._mobile_card.render_mobile_card``, ruling **plan#1983**),
+        ``routes._mobile_card.render_mobile_card``, **ruling#1983**),
         where each leg renderer passed an empty map by hand until then.
         """
         return self.transfer.purchases
@@ -428,7 +428,7 @@ PlanItem = Transaction | TransferLeg
 
 #: A plan item's PARENT: the row that stores its money facts once.  A plan row
 #: is its own parent; a transfer leg's is its transfer (:func:`parent_of`).
-#: Every pricing rule is a question about a parent (ruling **plan#1983**,
+#: Every pricing rule is a question about a parent (**ruling#1983**,
 #: "price the parent, draw the side"), so both legs of one transfer are
 #: valued by the one stored row and cannot show two figures.
 PlanParent = Transaction | Transfer
@@ -437,8 +437,8 @@ PlanParent = Transaction | Transfer
 def parent_of(item: PlanItem) -> PlanParent:
     """Return the parent whose money facts price *item*, and the row it is filed as.
 
-    **The ONE place a row and a leg are told apart for PRICING** (ruling
-    **plan#1983**), beside :func:`cell_key`, the one place they are told
+    **The ONE place a row and a leg are told apart for PRICING**
+    (**ruling#1983**), beside :func:`cell_key`, the one place they are told
     apart for identity.  A page keys a map by the side and values it by the
     parent, ``{cell_key(item): value(parent_of(item))}``: a leg is a
     projection of its transfer that stores no money, and every one of its
@@ -467,11 +467,11 @@ def item_of(parent: PlanParent) -> PlanItem:
     The inverse of :func:`parent_of` for the surfaces that hold a PARENT and
     no side: a template edit's conflict chooser, a transfer's own fragments,
     a credit payback's source.  **Pricing one parent is private to the
-    amount model** (plan step plan#4093, ruling plan#4123): such a surface
+    amount model** (step#4093, ruling#4123): such a surface
     asks a set door with a set of one, and the doors take plan items, keyed
     by :func:`cell_key`.  A plan row is its own item.  A transfer is asked as
     its from-side leg (:func:`transfer_side_leg`), which a door values as the
-    transfer (ruling **plan#1983**), so either side would read the same
+    transfer (**ruling#1983**), so either side would read the same
     figure and the from-side is the one spelling.  Building it reads only
     the transfer's own columns, so it costs no query.
 
@@ -617,8 +617,8 @@ def transfer_side_leg(transfer: Transfer, *, is_income: bool) -> TransferLeg:
     (``_settle.record_leg_clearing`` since leaf ``X-bi-6-4d-1``, and the
     status applier and the endpoint move through :func:`side_legs`, the
     pair -- through :func:`~._records.transfer_sides`, which loads both
-    sides' records first, wherever the act reads them, since ruling
-    **plan#2136**).  Either way
+    sides' records first, wherever the act reads them, since
+    **ruling#2136**).  Either way
     the account is the endpoint on that side, so
     ``ck_transfers_different_accounts`` keeps the pair ``(transfer,
     account)`` a leg's identity (:attr:`TransferLeg.cell_key`).
@@ -630,7 +630,7 @@ def transfer_side_leg(transfer: Transfer, *, is_income: bool) -> TransferLeg:
     record only when some lazy load happened to autoflush first (leaf
     ``X-bi-6-4d-1``'s adversarial review measured the miss).  The side's
     record is read off the side's own list (:attr:`TransferLeg.record`,
-    ruling **plan#1984**), so no read of it names an account.  It was a
+    **ruling#1984**), so no read of it names an account.  It was a
     loader in ``_records`` running its own query per side, beside a private
     twin of this construction, until that ruling made the record a read of
     the transfer's list: nothing was left to it but this.
@@ -659,7 +659,7 @@ def side_legs(transfer: Transfer) -> tuple[TransferLeg, TransferLeg]:
     (:attr:`TransferLeg.record`), so building the pair costs no query.
     :func:`~._records.transfer_sides` is this pair with both lists loaded in
     ONE statement, for an act that reads them; the status writer builds this
-    one for a move that reads none (ruling **plan#2136**,
+    one for a move that reads none (**ruling#2136**,
     ``transfer_service._status.apply_status_to_all_three``).
 
     Args:

@@ -8,8 +8,8 @@
 # The copy is made, restored into and owned by the database owner,
 # shekel_owner, over the database container's own socket, which needs no
 # password; the integrity check then runs in the stack's migrate service,
-# whose entrypoint connects as the owner, pointed at the copy (ruling
-# plan#3607).  No password leaves any container.
+# whose entrypoint connects as the owner, pointed at the copy
+# (ruling#3607).  No password leaves any container.
 #
 # The production database is never touched.
 #
@@ -118,7 +118,7 @@ create_temp_database() {
         "DROP DATABASE IF EXISTS ${VERIFY_DB};" 2>/dev/null || true
 
     # The owner's, and so its schemas and every object the restore makes:
-    # the owner then reads the whole copy with no grant (ruling plan#3607).
+    # the owner then reads the whole copy with no grant (ruling#3607).
     docker exec "${DB_CONTAINER}" psql -U "${PGUSER}" -d postgres --quiet -c \
         "CREATE DATABASE ${VERIFY_DB} OWNER ${OWNER_ROLE};"
 
@@ -245,8 +245,8 @@ run_integrity_checks() {
 
     # In the migrate service, as the owner: its entrypoint loads the
     # owner's password inside that container and builds the owner's URL to
-    # DB_NAME, here the copy, so no password leaves any container (ruling
-    # plan#3607).  --no-deps: the database is already up.  --pull never:
+    # DB_NAME, here the copy, so no password leaves any container
+    # (ruling#3607).  --no-deps: the database is already up.  --pull never:
     # the check runs the image the stack runs, never a newer one a moving
     # tag names.  The script's exit code is the check's.
     "${DB_COMPOSE[@]}" run --rm --no-deps --pull never \

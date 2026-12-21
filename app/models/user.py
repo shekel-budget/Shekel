@@ -20,11 +20,11 @@ class User(UserMixin, TimestampMixin, db.Model):
 
     The account's lock is not on this row.  A stranger's wrong passwords and
     codes count on the record of the account's email
-    (:class:`~app.models.guess_record.GuessRecord`, ruling plan#3110), which
+    (:class:`~app.models.guess_record.GuessRecord`, ruling#3110), which
     an email with no account can have too, so a wrong password at a real
     email need not cost more than one at a made-up email.  A known browser's
     guesses count on its own record (``KnownDevice.failed_login_count``,
-    plan#2772).  Both thresholds and the lock's length are
+    step#2772).  Both thresholds and the lock's length are
     ``LOCKOUT_THRESHOLD`` and ``LOCKOUT_DURATION_MINUTES`` (``BaseConfig``).
     """
 
@@ -81,11 +81,11 @@ class User(UserMixin, TimestampMixin, db.Model):
     )
     # The instant of this user's most recent sign-out everywhere: a device
     # trusted before it is trusted no longer
-    # (app/services/known_device_service.py, plan#2173).  Its one writer is
-    # app.services.sign_in_service.sign_out_everywhere (ruling plan#3927),
+    # (app/services/known_device_service.py, step#2173).  Its one writer is
+    # app.services.sign_in_service.sign_out_everywhere (ruling#3927),
     # which ends the user's sessions by deleting their sign-in records, so no
     # session is judged by this column: ending trusts is its one job, and its
-    # name says so (ruling plan#3952).  NULL until the first such act: no
+    # name says so (ruling#3952).  NULL until the first such act: no
     # trust has ended.
     trusts_ended_at = db.Column(db.DateTime(timezone=True), nullable=True)
     role_id = db.Column(
@@ -97,7 +97,7 @@ class User(UserMixin, TimestampMixin, db.Model):
     linked_owner_id = db.Column(
         db.Integer,
         # Named as migration b961beb0edf6 named it, which production holds
-        # (plan#1858).
+        # (finding#1858).
         db.ForeignKey(
             "auth.users.id", name="fk_users_linked_owner", ondelete="SET NULL",
         ),
@@ -156,7 +156,7 @@ class User(UserMixin, TimestampMixin, db.Model):
     # commits.  A page drawn after a commit (Regenerate's codes) reads the
     # row again.  The doors behind the gate write
     # the row it loaded (Regenerate backup codes, the re-confirm page's code
-    # check; ruling plan#3826), and the doors the gate lets through without
+    # check; ruling#3826), and the doors the gate lets through without
     # two-factor read their own.
     mfa_config = db.relationship("MfaConfig", uselist=False, viewonly=True)
 
@@ -165,7 +165,7 @@ class User(UserMixin, TimestampMixin, db.Model):
         """Return whether this user has two-factor authentication turned on.
 
         Every account must have it, whatever its role, and there is no switch
-        (plan#3452, widening ruling plan#3434 from companions to every
+        (step#3452, widening ruling#3434 from companions to every
         account): the login gate holds a signed-in user without it at setup
         (``app/login_gate.py``), so this is the one question the rule asks.
 
@@ -174,7 +174,7 @@ class User(UserMixin, TimestampMixin, db.Model):
         act clears (:func:`~app.services.mfa_service.reset_two_factor`), which
         ``scripts/reset_mfa.py`` and the owner's Reset two-factor for a
         companion on Settings > Companions both run.  Nothing else clears it:
-        no account can turn two-factor off (ruling plan#3604).
+        no account can turn two-factor off (ruling#3604).
 
         Returns:
             True when the user's ``auth.mfa_configs`` row is enabled.

@@ -1,21 +1,21 @@
-"""The daily scan of the image production is running, told to the plan tracker (rulings
-plan#4317, plan#4319, plan#4322): ``shekel-image-scan.timer`` runs this command on this host,
-from a clone of its own at dev's tip, through a runner of its own (their sources in
-``/opt/docker/scripts``, ruling plan#4317).  :func:`tools.update.scan.scanned` reads production's
+"""The daily scan of the image production is running, told to the plan tracker
+(ruling#4317, ruling#4319, ruling#4322): ``shekel-image-scan.timer`` runs this command on this
+host, from a clone of its own at dev's tip, through a runner of its own (their sources in
+``/opt/docker/scripts``, ruling#4317).  :func:`tools.update.scan.scanned` reads production's
 image, scans it and judges it; this command says what it found and tells the plan through the
 installed ``quill alert``, the local door's write of the teller :data:`TELLER` (the alert's
-contract, plan#4280's comment 1572; its rules, the one home of them, the tracker's
+contract, step#4280's comment 1572; its rules, the one home of them, the tracker's
 ``server/alerts.py``).  What it found goes nowhere public: the journal and the plan hold it
-(ruling plan#3785).
+(ruling#3785).
 
-**One fetch, first** (ruling plan#3970).  The command fetches ``dev`` and ``main`` once
+**One fetch, first** (ruling#3970).  The command fetches ``dev`` and ``main`` once
 (quill's ``fetch``) before the scan reads anything of git, so a clone that has not
 fetched since the last release still reads the commit production's image was built from, its
 Dockerfile and its lock (``scan._locks``), and main's deploy script (``scan.container``).  A
 fetch that fails is a scan that could not run, told so, and no scan runs.
 
-**One ``found`` alert for each component a CVE counts in** (:func:`found`; rulings plan#3787,
-plan#4067, plan#4166, plan#4167): its place the component (:func:`where`), the same each day
+**One ``found`` alert for each component a CVE counts in** (:func:`found`; ruling#3787,
+ruling#4067, ruling#4166, ruling#4167): its place the component (:func:`where`), the same each day
 whatever version is installed; its marks each CVE's id, and its lines each CVE's line
 (:attr:`tools.update.scan.Counted.line`), so a CVE found in two packages built from one source,
 ``libc6`` and ``libc-bin`` say, is one thing told there, named once for each package with its
@@ -26,11 +26,11 @@ each card whose ship marker the tree of the commit the image was built from hold
 ``markers_in``), read only when a CVE counts.  Every CVE found is sent
 every day, and the plan decides what each does: files a card, goes on the card open for its
 component, or files nothing because a card holds it (dropped or not, but for a card git says
-shipped whose ship marker the image holds: its fix did not remove the CVE, ruling plan#3765).
+shipped whose ship marker the image holds: its fix did not remove the CVE, ruling#3765).
 The component with the most severe CVE is sent last, so the card it files is first in the High
 group (the contract's order of a scan's requests).
 
-**Its failure is one ``failed`` alert** (:func:`failed`; rulings plan#3788, plan#4319): a scan
+**Its failure is one ``failed`` alert** (:func:`failed`; ruling#3788, ruling#4319): a scan
 refused (:class:`tools.update.scan.NotAScan`), unable to run
 (:class:`tools.update.scan.ScanFailed`), or failed by git or the system, told at the place
 :data:`FAILURE` under the one mark every failure a teller tells holds
@@ -55,12 +55,12 @@ Exit status: 0 the scan ran and every alert was taken; 1 the scan was refused, o
 refused (``quill alert``'s 1); 2 the scan could not run, or an alert failed (``quill alert``'s
 2, any other exit of it, or one that could not be run or finish): the worse winning.  SIGTERM
 while the scan runs is an exit once each removal it owes has run (``scan._stopped``).  No
-``--dry-run`` (ruling plan#4322): the plan decides what an alert files, so a run that sends
+``--dry-run`` (ruling#4322): the plan decides what an alert files, so a run that sends
 none cannot say.
 
 What it reads of git, and how it says a failure, are quill's, through quill's one public door
 (:mod:`tools.quill.door`), which loads the project's packages: its runner runs it from a venv
-holding the lock's.  The scan itself imports the standard library alone (ruling plan#3825).
+holding the lock's.  The scan itself imports the standard library alone (ruling#3825).
 
 Usage, from the checkout's root, with the installed ``quill`` on the path::
 
@@ -105,7 +105,7 @@ def where(item: scan.Counted, sources: Mapping[str, str]) -> str:
     """The component ``item`` was found in, as its alert names its place, never by a version:
     a Debian package by the source package ``sources``, the scan's
     (:attr:`tools.update.scan.Scanned.sources`), names it built from (``deb source package
-    glibc``, rulings plan#4067, plan#4166), any other by Grype's type and the package's name
+    glibc``, ruling#4067, ruling#4166), any other by Grype's type and the package's name
     (``python package requests``, ``binary package python``)."""
     if item.kind == DEB:
         return f"{DEB} source package {sources[item.package]}"
@@ -127,7 +127,7 @@ def found(done: scan.Scanned, when: str, in_image: Sequence[int]) -> list[dict[s
              "body": f"The daily scan of the image production is running found these CVEs in "
                      f"its {place}, at {when}, in the image `{done.image}`, built from "
                      f"`{done.revision}`: each has a fix rated HIGH or CRITICAL by some source, "
-                     "or is known to be exploited (rulings plan#3720, plan#3819).",
+                     "or is known to be exploited (ruling#3720, ruling#3819).",
              "in_image": list(in_image)}
             for place, items in reversed(components.items())]
 
@@ -202,7 +202,7 @@ def main(argv: Sequence[str] | None = None, root: Path = REPO,
     CVE in, or its failure, at the time ``clock`` reads at the start; exit as the module says."""
     argparse.ArgumentParser(prog="python -m tools.update.scan_alerts",
                             description="The daily scan of the image production is running, "
-                                        "told to the plan tracker (ruling plan#4317).",
+                                        "told to the plan tracker (ruling#4317).",
                             ).parse_args(argv)
     when = door.instant(clock())
     try:

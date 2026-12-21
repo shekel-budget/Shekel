@@ -156,9 +156,9 @@ def _anatomy_context(profile, period, periods, paychecks):
         ``prev_period_id``, and ``next_period_id``.  ``banner`` is the
         focused paycheck's :class:`~app.services.pay_banner.PayBanner` as the
         engine states it: a raise shows on the one paycheck it first reaches
-        (ruling **plan#3092**), and each change in its own direction (task
-        plan#3168).  It was
-        collapsed here against the paycheck before it until task plan#3111,
+        (**ruling#3092**), and each change in its own direction
+        (task#3168).  It was
+        collapsed here against the paycheck before it until task#3111,
         when the engine badged every paycheck of a raise's month (P-SA1);
         that read priced a second paycheck on every anatomy fragment and hid
         a banner whose label matched the one before it.

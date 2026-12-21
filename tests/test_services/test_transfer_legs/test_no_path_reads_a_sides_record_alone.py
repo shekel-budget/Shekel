@@ -1,12 +1,12 @@
 """No page or act reads a transfer side's record on its own.
 
-Finding **plan#2067**: ruling **plan#1984** made a transfer side's record a
+**finding#2067**: **ruling#1984** made a transfer side's record a
 read off its transfer's list for that side, and said a forgotten pre-load
 costs a query per side, never a wrong answer, which statement-count tests
 guard.  Only the popover (``test_transfer_popover_loads_its_records_once``)
 and the two mechanisms themselves (``test_a_sides_record_is_read_off_its_transfer``)
-had one, so a pre-load deleted from any other path passed the suite.  Ruling
-**plan#2136** (developer 2026-10-28) then placed every fetch: a transfer's
+had one, so a pre-load deleted from any other path passed the suite.
+**ruling#2136** (developer 2026-10-28) then placed every fetch: a transfer's
 records are loaded only where something reads them, both sides and every
 transfer in ONE statement (``transfer_legs.preload_side_records``), or filled
 at no cost by a loader that built the side FROM its record
@@ -21,7 +21,7 @@ below asserts it collects none while its fixture holds sides the path builds.
 The batched pre-load names both sides and the fill issues no statement, so
 neither is collected.  Zero holds whatever rows the fixture builds, where a
 total statement count pinned today's figure would break on unrelated work.
-Until the review of plan#2086 (finding M3) it collected relationship lazy
+Until the review of task#2086 (finding M3) it collected relationship lazy
 loads alone, so a per-side query passed every control; and every page
 fixture held Paid transfers alone, whose lists the cash fold fills, so a
 page's read of a planned side's record passed too (finding M2).  Each page
@@ -29,11 +29,11 @@ case holds planned transfers since.
 
 **What makes each control fire is named in its docstring, and was measured**
 by deleting that pre-load or fill (or, for a path that reads no record,
-adding a read) at plan#2090's commit, and for the planned sides and the
-per-side query at plan#2144's: the case then collects the sides the fixture
+adding a read) at task#2090's commit, and for the planned sides and the
+per-side query at task#2144's: the case then collects the sides the fixture
 puts in its path.  The last three classes hold the ruling's other halves: an
-act that reads no record fetches none (plan#2138), one transfer's act fetches
-its pair's records once (finding plan#2147), and a batch act fetches its
+act that reads no record fetches none (task#2138), one transfer's act fetches
+its pair's records once (finding#2147), and a batch act fetches its
 transfers' records in one pre-load for all of them while its reader fetches
 none (finding L1).  :func:`_side_record_fetches` counts those.
 """
@@ -177,8 +177,8 @@ def _sides_read_alone():
     link and not the other's is a side read on its own: the lazy load one
     :attr:`~app.services.transfer_legs.TransferLeg.record` read runs on a list
     nobody loaded (the relationship's own SELECT, keyed on that side's link),
-    and an explicit query by one side's column, the shape ruling
-    **plan#2136** removed from ``transfer_sides``.  A statement count could
+    and an explicit query by one side's column, the shape
+    **ruling#2136** removed from ``transfer_sides``.  A statement count could
     not tell either from any other SELECT on ``budget.transaction_entries``.
 
     Returns:
@@ -255,7 +255,7 @@ class TestTheInstrument:
     ):
         """A query narrowed by one side's link is ONE side read alone, naming no transfer.
 
-        The shape ruling **plan#2136** removed from ``transfer_sides``: the
+        The shape **ruling#2136** removed from ``transfer_sides``: the
         side's records fetched by a query of their own rather than with the
         other side's.  No list is read, so no relationship load runs and only
         the statement's criteria show it.
@@ -321,7 +321,7 @@ class TestNoPageReadsASideAlone:
         """The grid, the dashboard's bills and pulse, the calendar and the savings metric.
 
         Each draws its legs off their transfers (``grid_transfer_legs``
-        loads no record, ruling **plan#2136**), and the records it meets are
+        loads no record, **ruling#2136**), and the records it meets are
         its cash fold's: two transfers Paid out of Checking, each side's
         record read off the list the fold's settled half filled when it built
         the side from that record (``recorded_transfer_legs``).  Without the
@@ -331,7 +331,7 @@ class TestNoPageReadsASideAlone:
         Two more out of Checking are still planned, in today's period and
         the next, because no loader fills a planned side's list: a page that
         reads a planned side's record reads it alone, where with only Paid
-        transfers the fold's fill hid that read (the review of plan#2086,
+        transfers the fold's fill hid that read (the review of task#2086,
         finding M2).
         """
         with app.app_context():
@@ -612,7 +612,7 @@ class TestNoActReadsASideAlone:
         A cancel moves a planned transfer outside the settled band, where
         the seam writes no record, and the leg's cell
         (``routes/transfers/_helpers._render_leg_surface``) reads none
-        (ruling **plan#2136**), so nothing on this path needs a pre-load.
+        (**ruling#2136**), so nothing on this path needs a pre-load.
         This control fires when the cell is made to read its leg's record.
         """
         with app.app_context():
@@ -737,7 +737,7 @@ class TestNoActReadsASideAlone:
 
 
 class TestAMoveThatReadsNoRecordFetchesNone:
-    """Ruling plan#2136's other half: a records fetch runs only where something reads it."""
+    """ruling#2136's other half: a records fetch runs only where something reads it."""
 
     def test_a_cancel_loads_neither_sides_records(
         self, app, seed_user, seed_periods_today,
@@ -748,7 +748,7 @@ class TestAMoveThatReadsNoRecordFetchesNone:
         band, so it moves and reads no record
         (``balance_predicates.touches_settled_band``), and the status writer
         builds the pair without its records (``transfer_legs.side_legs``)
-        where it loaded both lists for every move (plan#2138).  The act still
+        where it loaded both lists for every move (task#2138).  The act still
         runs the seam's refusals; only the fetch is gone.
         """
         with app.app_context():
@@ -774,7 +774,7 @@ class TestAMoveThatReadsNoRecordFetchesNone:
 
 
 class TestAPaymentActFetchesItsTransfersRecordsOnce:
-    """Ruling plan#2136's "one query for all of them" for one transfer's act (finding plan#2147)."""
+    """ruling#2136's "one query for all of them" for one transfer's act (finding#2147)."""
 
     def test_mark_paid_fetches_the_pairs_records_in_one_statement(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -786,9 +786,9 @@ class TestAPaymentActFetchesItsTransfersRecordsOnce:
         again.  The stored ledger's pair door
         (``posting_service.sync_transfer_postings``) fetched them again after
         the settle, walking ``transfer_legs.transfer_family_movements`` and
-        then the anchor re-check's records, until plan task plan#3075 deleted
+        then the anchor re-check's records, until task#3075 deleted
         the door's call: 3 statements at its base ``8c6454559`` (2 at
-        ``e7bcb07c0``, finding **plan#2147**).
+        ``e7bcb07c0``, **finding#2147**).
         """
         with app.app_context():
             checking = seed_user["account"]
@@ -818,9 +818,9 @@ class TestAPaymentActFetchesItsTransfersRecordsOnce:
         The endpoint move (``transfer_service._endpoints``) builds the pair
         through ``transfer_legs.transfer_sides`` and carries each side's
         record; nothing after it fetches them again.  The update's posting
-        reconcile fetched them again until plan task plan#3075 deleted it: 4
-        statements at its base ``8c6454559`` (2 at ``e7bcb07c0``, finding
-        **plan#2147**).
+        reconcile fetched them again until task#3075 deleted it: 4
+        statements at its base ``8c6454559`` (2 at ``e7bcb07c0``,
+        **finding#2147**).
         """
         with app.app_context():
             checking = seed_user["account"]
@@ -842,7 +842,7 @@ class TestAPaymentActFetchesItsTransfersRecordsOnce:
 
 
 class TestAReconcileFetchesItsTransfersRecordsOnce:
-    """Ruling plan#2136's "one query for all of them" for a batch act, and none for its reader."""
+    """ruling#2136's "one query for all of them" for a batch act, and none for its reader."""
 
     @staticmethod
     def _three_planned(seed_user, seed_periods_today):
@@ -870,11 +870,11 @@ class TestAReconcileFetchesItsTransfersRecordsOnce:
         transfer's records in ONE statement, so each settle's pair
         (``transfer_legs.transfer_sides``) finds both lists loaded and
         fetches nothing, and nothing after the settles fetches them again.
-        Until plan task plan#3075 the stored ledger fetched them again: each
+        Until task#3075 the stored ledger fetched them again: each
         settle's posting walk (``transfer_legs.transfer_family_movements``),
-        one per transfer (finding **plan#2147**), and the act's one anchor
+        one per transfer (**finding#2147**), and the act's one anchor
         re-check at its close (``posting_service.holding_the_anchor_re_check``,
-        ruling **plan#2574**), which walked Savings' records, so
+        **ruling#2574**), which walked Savings' records, so
         ``1 + 3 + 1``.  Without the pre-load each settle fetches its own
         pair, ``3``.
         """

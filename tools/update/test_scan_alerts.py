@@ -1,7 +1,7 @@
-"""The daily image scan's command (:mod:`tools.update.scan_alerts`; rulings plan#4317, plan#4319,
-plan#4322): what it tells the plan through ``quill alert`` for what the scan found and for its
+"""The daily image scan's command (:mod:`tools.update.scan_alerts`; ruling#4317, ruling#4319,
+ruling#4322): what it tells the plan through ``quill alert`` for what the scan found and for its
 failure, the order it tells it in, what it prints and how it exits; its one fetch of ``dev`` and
-``main`` before it reads anything of git (ruling plan#3970), and the cards whose ship marker the
+``main`` before it reads anything of git (ruling#3970), and the cards whose ship marker the
 image's commit holds (``in_image``), git read as git runs it in a throwaway repository.
 
 The scan itself is :func:`tools.update.scan.scanned`'s, tested in ``test_scan.py``, and stood in
@@ -9,7 +9,7 @@ for here.  ``quill`` is a stand-in on the path for every test (the ``quill`` fix
 keeping the arguments it was run with and the inputs it read, and answering as its test says:
 no test reaches the plan.  What the plan does with an alert, files a card, puts it on the open
 one or holds it already, is the tracker's (``server/alerts.py``) and tested there.  Every CVE
-here is invented (ruling plan#3841)."""
+here is invented (ruling#3841)."""
 from __future__ import annotations
 
 import json
@@ -39,7 +39,7 @@ _PYTHON_TITLE = "Production image CVEs: binary package python"
 #: Where the CVEs of the packages built from the source package libexample were found.
 _LIBEXAMPLE = "deb source package libexample"
 #: What the stand-in ``quill`` says when the plan took an alert.
-_TAKEN = "filed plan#4401 for 1 thing told there (ruling plan#3787)\n"
+_TAKEN = "filed task#4401 for 1 thing told there (ruling#3787)\n"
 
 
 def _python(number, rating="high"):
@@ -58,7 +58,7 @@ def _debian(number, package, rating="high"):
 #: Seven CVEs in the interpreter, as the judge orders them: one CRITICAL, then six HIGH.
 _SEVEN = (_python(101, "critical"), *(_python(number) for number in range(102, 108)))
 #: Each Debian package the stand-in image holds, by name, to the source package its dpkg
-#: records it built from (:attr:`scan.Scanned.sources`, ruling plan#4166).
+#: records it built from (:attr:`scan.Scanned.sources`, ruling#4166).
 _SOURCES = {"libexample-bin": "libexample", "libexample-dev": "libexample",
             "libexample1": "libexample", "libother2": "other"}
 
@@ -172,8 +172,8 @@ def _found_body(place, revision=_REVISION):
     test pins them."""
     return (f"The daily scan of the image production is running found these CVEs in its {place}, "
             f"at {_WHEN}, in the image `{_IMAGE}`, built from `{revision}`: each has a fix rated "
-            "HIGH or CRITICAL by some source, or is known to be exploited (rulings plan#3720, "
-            "plan#3819).")
+            "HIGH or CRITICAL by some source, or is known to be exploited (ruling#3720, "
+            "ruling#3819).")
 
 
 def _failed_inputs(said, fence="```"):
@@ -219,9 +219,9 @@ def test_each_component_is_an_alert_the_most_severe_sent_last(quill, monkeypatch
     its own CVEs alone, and each ``quill`` answer is printed."""
     deb = scan.Counted("CVE-2026-1999201", "deb", "libexample1", "1.0-1", (),
                        scan.RATINGS.index("medium"), True)
-    quill.answer((0, "filed plan#4401\n", ""), (0, "filed plan#4402\n", ""))
+    quill.answer((0, "filed task#4401\n", ""), (0, "filed step#4402\n", ""))
     assert _ran(monkeypatch, _done(*_SEVEN, deb)) == 0
-    assert capsys.readouterr().out.endswith("filed plan#4401\nfiled plan#4402\n")
+    assert capsys.readouterr().out.endswith("filed task#4401\nfiled step#4402\n")
     sent = quill.inputs()
     assert [inputs["place"] for inputs in sent] == [_LIBEXAMPLE, _PYTHON]
     assert sent[0]["marks"] == ["CVE-2026-1999201"]
@@ -235,7 +235,7 @@ def test_a_cve_in_two_packages_of_one_source_is_marked_once_for_each(quill, monk
     """One CVE found in two Debian packages built from one source package, as one glibc fix is
     found in ``libc6`` and ``libc-bin``: one alert for that source package, the CVE marked once
     for each package with that package's line, so its card lists it in each; a package of
-    another source is an alert of its own (rulings plan#4067, plan#4167)."""
+    another source is an alert of its own (ruling#4067, ruling#4167)."""
     found = (_debian(301, "libexample-bin"), _debian(301, "libexample1"),
              _debian(302, "libother2"))
     assert _ran(monkeypatch, _done(*found)) == 0
@@ -282,7 +282,7 @@ def test_a_clean_scan_tells_nothing_and_reads_no_ship_marker(quill, monkeypatch,
 
 
 def test_there_is_no_dry_run(quill, monkeypatch, capsys):
-    """``--dry-run`` is refused as any argument is, and nothing runs (ruling plan#4322): the
+    """``--dry-run`` is refused as any argument is, and nothing runs (ruling#4322): the
     plan decides what an alert files, so a run sending none cannot say."""
     def scanned(_root):
         """A scan that fails the test: none runs on a refused command line."""
@@ -361,7 +361,7 @@ def test_a_failure_is_one_failed_alert_and_the_last_line(raised, ending, quill, 
                                                          capsys):
     """A scan refused exits 1, one unable to run 2, each printing no count, sending one
     ``failed`` alert quoting what it said in a code block, then printing ``quill``'s answer and,
-    last, what the scan said (``ending``: the exit and that line; ruling plan#3788)."""
+    last, what the scan said (``ending``: the exit and that line; ruling#3788)."""
     status, last = ending
     assert _ran(monkeypatch, raised) == status
     assert capsys.readouterr() == (_TAKEN, last)
@@ -370,8 +370,8 @@ def test_a_failure_is_one_failed_alert_and_the_last_line(raised, ending, quill, 
 
 def test_every_failure_is_told_under_one_place_and_mark(quill, monkeypatch, capsys):
     """Two failures saying different things: each alert is told at the one place under the one
-    mark, so a failure while the card an earlier one filed is open files nothing (ruling
-    plan#4319)."""
+    mark, so a failure while the card an earlier one filed is open files nothing
+    (ruling#4319)."""
     assert _ran(monkeypatch, scan.ScanFailed("docker save exited 1: no space")) == 2
     assert _ran(monkeypatch, scan.ScanFailed("docker inspect exited 1: no such")) == 2
     capsys.readouterr()
@@ -540,7 +540,7 @@ def test_a_checkout_lacking_the_images_commit_fetches_it_before_the_scan(code, q
     """Production's image built from a commit a release landed on ``origin``'s ``main`` since
     this checkout last fetched: the run fetches ``dev`` and ``main`` once, before any other git
     command, so the scan reads that commit's Dockerfile and lock, and what it found is told,
-    never the scan's failure (ruling plan#3970)."""
+    never the scan's failure (ruling#3970)."""
     files = {name: f"{name}, as the release holds it\n"
              for name in (scan.DOCKERFILE, *scan.LOCK_FILES)}
     image = _landed(code, "main", files)
@@ -564,7 +564,7 @@ def test_a_checkout_lacking_the_images_commit_fetches_it_before_the_scan(code, q
 
 def test_a_clean_scan_fetches_once_before_any_other_git(code, quill, monkeypatch, capsys):
     """A scan in which no match counts fetches ``dev`` and ``main`` too, once, before any other
-    git command (ruling plan#3970): ``origin``'s ``dev`` moved, and this checkout's follows
+    git command (ruling#3970): ``origin``'s ``dev`` moved, and this checkout's follows
     it."""
     moved = _landed(code, "dev", _shipped(5))
     _stood_in(monkeypatch, _done(), code)
@@ -580,7 +580,7 @@ def test_a_clean_scan_fetches_once_before_any_other_git(code, quill, monkeypatch
 def test_a_fetch_that_fails_is_the_scans_failure_and_runs_no_scan(code, quill, monkeypatch,
                                                                   capsys):
     """The fetch of ``dev`` and ``main`` failing: no scan runs, and the failure is told quoting
-    git's words, then said last, exit 2 (rulings plan#3788, plan#3970)."""
+    git's words, then said last, exit 2 (ruling#3788, ruling#3970)."""
     def scanned(_checkout):
         """A scan that fails the test: none runs once its fetch failed."""
         raise AssertionError("the scan ran though its fetch failed")

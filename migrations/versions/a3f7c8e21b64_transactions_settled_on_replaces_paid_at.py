@@ -256,7 +256,7 @@ def downgrade():
     The revision the recovery SQL re-stamps to is :data:`down_revision` itself
     rather than a literal, so it cannot name a parent this revision no longer
     has: migration ``b6d41f0a9c27``'s literal did, after a merge re-pointed it
-    (finding plan#1902).
+    (finding#1902).
     """
     raise NotImplementedError(
         "Cannot downgrade a3f7c8e21b64: budget.transactions.settled_on holds a "

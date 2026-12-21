@@ -69,8 +69,8 @@ class TestRestoreTransfer:
     drop) and by a twin case in
     ``test_a_transfers_amount_is_declared/test_the_declaration.py`` (both
     sides) until plan step ``balance:X-bi-6-5`` dropped the column it
-    guarded, which took that case's twin refusal with it (ruling
-    plan#1850).  The eighth,
+    guarded, which took that case's twin refusal with it
+    (ruling#1850).  The eighth,
     ``test_raises_on_missing_shadows``, asked the restore to refuse a
     transfer with no side rows, which every transfer is now (ruling
     R-BAL273, "Delete it").

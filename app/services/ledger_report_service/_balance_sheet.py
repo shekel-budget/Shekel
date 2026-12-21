@@ -53,7 +53,7 @@ def compute_balance_sheet(user_id: int, as_of: date) -> BalanceSheetReport:
     earnings, and the accumulated change in value where there is one (ruling
     **R-FO**) -- and reports the two-part tie-out.
 
-    **It asks no pay calendar** (finding plan#2875): it folds each line by its
+    **It asks no pay calendar** (finding#2875): it folds each line by its
     key, day and amount, never its paycheck, so an owner holding a correction
     and no pay schedule gets a sheet.  Until that finding the read filed
     every correction in a paycheck and derived the owner's calendar to do it,

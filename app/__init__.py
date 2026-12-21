@@ -76,7 +76,7 @@ def create_app(config_name=None, *, init_ref_cache=True):
     if config_class is None:
         raise ValueError(f"Unknown config_name: {config_name!r}")
     # Built, not copied off the class: ``from_object`` instantiates nothing,
-    # so ProdConfig's refusals ran in no boot until finding plan#2652.
+    # so ProdConfig's refusals ran in no boot until finding#2652.
     app.config.from_object(config_class())
 
     # --- The client's real address ---------------------------------------
@@ -90,7 +90,7 @@ def create_app(config_name=None, *, init_ref_cache=True):
     setup_logging(app)
 
     # Not under the deploy's configuration: it serves no sign-in, so MFA is
-    # not unavailable there, and it holds no web secret (ruling plan#3413).
+    # not unavailable there, and it holds no web secret (ruling#3413).
     if config_class is not DeployConfig and not app.config.get("TOTP_ENCRYPTION_KEY"):
         app.logger.warning(
             "TOTP_ENCRYPTION_KEY is not set. Every account must set up "
@@ -120,12 +120,12 @@ def create_app(config_name=None, *, init_ref_cache=True):
             ``IDLE_TIMEOUT_MINUTES`` or absent (commit C-10 -- F-006).
           * Session whose token names no live sign-in record of THIS user
             (``sign_in_is_live`` in session_helpers), the one rule for
-            whether a session is signed in (rulings plan#3925, plan#3927):
+            whether a session is signed in (ruling#3925, ruling#3927):
             a sign-out deleted its record, this one or every one of the
             user's; it carries no token; its token is another user's, as a
             remember-cookie restore onto that user's session carries
-            (plan#2173); or its sign-in is ``KNOWN_LIFETIME`` old or more,
-            however active (ruling plan#3069), so a browser that is signed
+            (step#2173); or its sign-in is ``KNOWN_LIFETIME`` old or more,
+            however active (ruling#3069), so a browser that is signed
             in is a known one.
 
         A None return triggers Flask-Login's "logged out" flow on the
@@ -153,13 +153,13 @@ def create_app(config_name=None, *, init_ref_cache=True):
         # docstring for the per-state policy (missing -> stale,
         # malformed/naive -> stale, future-dated -> fresh,
         # within-window -> fresh, beyond-window -> stale).  The
-        # sign-in's record (ruling plan#3925): reject the session once a
+        # sign-in's record (ruling#3925): reject the session once a
         # sign-out deleted it, or its sign-in is ``KNOWN_LIFETIME`` old,
-        # however active (ruling plan#3069).  Asked last, as the one check
+        # however active (ruling#3069).  Asked last, as the one check
         # that reads the database for the session itself.  A save asks it
         # again once it holds its owner's write lock, so one whose sign-in
         # ended during the wait is turned away too (app.db_transaction,
-        # ruling plan#4070).
+        # ruling#4070).
         if not _idle_session_is_fresh() or not sign_in_is_live(user.id):
             return None
         return user
@@ -410,7 +410,7 @@ def _idle_session_is_fresh():
     :func:`create_app` registers its ``load_user`` on the one module-level
     ``login_manager``, which keeps only the last, so a loader that judged
     by the app it was built with judged every other app's sessions by that
-    app's window (plan#2171's review, measured in the suite: a test that
+    app's window (step#2171's review, measured in the suite: a test that
     built a second app left the session app's 24-hour window refused at 13
     hours).  Production builds one app per worker, where the two agree.
 
@@ -433,7 +433,7 @@ def _idle_session_is_fresh():
         enforce.
 
     Missing key returns False: every sign-in stamps it in the request
-    that signs in, so a session without one is not the app's (plan#2173).
+    that signs in, so a session without one is not the app's (step#2173).
 
     Future-dated timestamps (``elapsed < 0``) are treated as FRESH
     rather than rejected.  The two real-world causes are:
@@ -580,8 +580,8 @@ def _register_security_headers(app):
     F-019, F-036, F-037, F-096, F-097 for the per-control rationale.
 
     This hook is the one home of X-Content-Type-Options,
-    X-Frame-Options, Referrer-Policy and Permissions-Policy (ruling
-    plan#4210): no nginx file sets any of them.  nginx's ``add_header``
+    X-Frame-Options, Referrer-Policy and Permissions-Policy
+    (ruling#4210): no nginx file sets any of them.  nginx's ``add_header``
     sends its copy beside the app's rather than replacing it, so while
     both set them, production's ``/login`` carried each twice (measured
     2026-11-14).  What that gives up: a response nginx makes itself

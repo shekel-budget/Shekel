@@ -9,7 +9,7 @@ what the loan's contract leaves owing on the day the rate changes over the
 installments it still has to bill (:func:`build_rate_periods`).
 
 **What the contract leaves owing is the one replay's answer** (plan step
-recurrence:R16-f, ruling **plan#3984**): the installments each earlier period
+recurrence:R16-f, **ruling#3984**): the installments each earlier period
 bills are charged (:func:`._charges.installment_charge`) and paid by
 :func:`._replay.replay_loan_events`, as every loan balance in the app is.
 Until that step ``rate_period_engine`` walked them itself
@@ -18,7 +18,7 @@ replay twice: its months were counted from the period's start rather than
 taken from the loan's installments (:func:`build_rate_periods` has the
 figures), and it billed an installment due on the day a rate changes at the
 old rate where the replay billed the new one.  Both bill the old one since
-ruling **plan#4832**, through the one lookup
+**ruling#4832**, through the one lookup
 (:func:`~app.services.rate_period_engine.period_billing`).
 
 The builder sits HERE because it needs the replay, and the replay needs the
@@ -241,11 +241,11 @@ def build_rate_periods(
     (:func:`_owed_after`), and ``billed`` is how many those are.  An
     installment due ON the boundary is inside that balance because it bills
     the period before (:func:`~app.services.rate_period_engine
-    .period_billing`, ruling plan#4832), so a period's level payment
+    .period_billing`, ruling#4832), so a period's level payment
     amortizes exactly the installments it bills.
 
     **The balance and the count come off one calendar** (plan step
-    recurrence:R16-f, ruling plan#3984).  Until that step both were whole
+    recurrence:R16-f, ruling#3984).  Until that step both were whole
     calendar months from origination, which counts one installment too many
     when the rate changes before the due day of its month.  Made-up figures,
     $400,000.00 at 6% over 360 months from Jan 5, 2020, due the 22nd, going

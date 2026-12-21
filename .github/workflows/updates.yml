@@ -1,7 +1,7 @@
 # Shekel Budget App -- The weekly dependency update
 #
 # Every package the lock holds is kept current with no session to start
-# (rulings plan#2351, plan#2448, plan#2449, plan#2450): a change that moves
+# (ruling#2351, ruling#2448, ruling#2449, ruling#2450): a change that moves
 # pinned versions alone, none across a major, lands with no card, and anything
 # else, a new major included, waits for one.
 #
@@ -11,7 +11,7 @@
 #            uv refuses (tools/update/install.py).  That builds the packages the
 #            lock holds only as source, which runs their code, so this job holds
 #            no secret, its token reads only, and no workflow restores a cache
-#            that code could write (ruling plan#2471).  What it prepares is
+#            that code could write (ruling#2471).  What it prepares is
 #            uploaded as the run's artifact, beside the dev commit it read.
 #   publish  after refresh: holds the update App's key and runs main's own
 #            code, installing the landing group alone from main's lock, each
@@ -33,8 +33,8 @@
 #            head, which waits for a new head, is told to the plan tracker
 #            (THE PLAN TRACKER, below), which files a card for the pull request
 #            once for each thing told, or puts what is new on the card open for
-#            it (rulings plan#2450, plan#2467, plan#2468, plan#3619, plan#3722).
-#   due      every day: says a release is due (rulings plan#2829, plan#2876, which
+#            it (ruling#2450, ruling#2467, ruling#2468, ruling#3619, ruling#3722).
+#   due      every day: says a release is due (ruling#2829, ruling#2876, which
 #            deliver balance:R-BAL296's weekly release).  One issue, found by its
 #            exact title each run, mentions the developer and lists what a release
 #            of dev would move once dev and main pin different versions in any file;
@@ -48,18 +48,18 @@
 #            the plan tracker (THE PLAN TRACKER, below), which files a card linking
 #            the run and naming each job's result, its one record, or files nothing
 #            while the card an earlier failure filed is open (tools/update/alert.py;
-#            rulings plan#2466, plan#4318, plan#4319).  It holds the workflow's
+#            ruling#2466, ruling#4318, ruling#4319).  It holds the workflow's
 #            read-only token and the tracker's door's secrets alone, and installs
 #            nothing: main's own code on the runner's Python with the standard
 #            library alone, so the install the other jobs share cannot stop the job
-#            that reports its failure (plan#2481).  A run cancelled tells nothing;
+#            that reports its failure (task#2481).  A run cancelled tells nothing;
 #            the release tool's refusal of an update older than 8 days is the
 #            backstop for a run that never failed loudly.
 #
 # THE KEY.  The update App (Contents, Pull requests and Workflows read and
-# write, installed on Shekel alone; rulings plan#2448, plan#2807),
+# write, installed on Shekel alone; ruling#2448, ruling#2807),
 # its private key the UPDATE_APP_KEY secret of the deployment environment
-# ``update``, whose deployment branches are main alone (ruling plan#2472),
+# ``update``, whose deployment branches are main alone (ruling#2472),
 # and its Client ID the UPDATE_APP_CLIENT_ID repository variable.  GitHub
 # refuses a job that names the environment on any other ref, so only a run on
 # main reaches the key, whatever a branch's copy of this file says; each keyed
@@ -72,11 +72,11 @@
 # queue entry it makes starts no workflow run.  The queue's step is handed
 # the App's slug from the mint too (``app-slug``), by which it knows the App's
 # pull requests, so the App may be called anything and no copy of its name is
-# kept (ruling plan#4394).
+# kept (ruling#4394).
 #
 # Those two permissions are what each job was measured to need, act by act,
 # on a public probe repository whose dev carried a copy of dev's ruleset
-# (plan#2769, 2026-11-04; ruling plan#2477).  Without Contents write GitHub
+# (task#2769, 2026-11-04; ruling#2477).  Without Contents write GitHub
 # refused the publish its first tree and a branch delete, and without Pull
 # requests write its pull requests' opening and refresh; it moved its branch
 # across a workflow edit on dev with Workflows held by neither its token nor
@@ -84,13 +84,13 @@
 # tried without Contents write, Merge queues write among them, and accepted
 # under Contents write, with or without Pull requests write, after which
 # GitHub's merge queue merged each pull request so queued.  Its retargets, and
-# the comments it wrote until plan#4324, were refused under every set tried
+# the comments it wrote until task#4324, were refused under every set tried
 # without Pull requests write.
 # No read either job makes needs a permission, the repository being public:
 # under the metadata alone, each read what the developer's own token read in
 # every field the job uses, check results and commit statuses included.
 #
-# WORKFLOWS (ruling plan#2807).  GitHub puts a pull request that edits a file
+# WORKFLOWS (ruling#2807).  GitHub puts a pull request that edits a file
 # under .github/workflows/, as Dependabot's Actions updates do, in the merge
 # queue only when the App holds Workflows: it reads the App's installation
 # there, not the token, so a token asking for Contents and Pull requests alone
@@ -104,14 +104,14 @@
 # the token instead, the queue would fail on such a pull request, which the
 # alert reports, and queue nothing it should not.
 #
-# THE PLAN TRACKER (plan#4280).  What the queue and the alert tell goes to the
+# THE PLAN TRACKER (step#4280).  What the queue and the alert tell goes to the
 # plan tracker's /ci/alert, through its door's client (tools/ci/plan_door.py),
 # with the three secrets it reads by these names: PLAN_CI_ACCESS_ID and
 # PLAN_CI_ACCESS_SECRET, Cloudflare Access's service token ``shekel-ci``,
 # repository secrets CI's landing job is handed too; and PLAN_ALERT_KEY, the
 # tracker's alerts' key, which its /ci/alert alone admits (never the landing
 # key: the tracker keeps two, its Q119 2A), a secret of the environment
-# ``update``, so only a run on main reaches it (ruling plan#2472).  The three
+# ``update``, so only a run on main reaches it (ruling#2472).  The three
 # go to the one step of each job that tells, and no other: the queue's, which
 # runs main's code with the landing group as it holds the App's token, and the
 # alert's, which names the environment for the alerts' key alone and is handed
@@ -136,7 +136,7 @@
 # names its schedule as the trigger list spells it
 # (tools/ci/test_updates_workflow.py holds the two equal).
 #
-# THE TIME LIMITS (rulings plan#2761, plan#2762, plan#2765).  Every step of
+# THE TIME LIMITS (ruling#2761, ruling#2762, ruling#2765).  Every step of
 # the refresh, the publish, the queue and the due job carries a
 # ``timeout-minutes`` of its own.  A step cut off by its own limit is marked failed (actions/runner's
 # StepsRunner.cs, read 2026-11-03), so its job fails and the alert tells the
@@ -154,8 +154,8 @@
 # holds until then is the runner and this workflow's one run at a time (its
 # ``concurrency`` group, below); the update App's token GitHub expires an hour
 # after its mint whatever the job does.  Each step's 5 minutes is the least of
-# CI's rule, twice the longest run rounded up to a whole five minutes (rulings
-# plan#2328, plan#2330), as this workflow had no run to size one from.  The
+# CI's rule, twice the longest run rounded up to a whole five minutes
+# (ruling#2328, ruling#2330), as this workflow had no run to size one from.  The
 # nearest figures: CI's landing job, which then checked out, installed the
 # landing check's packages, minted a token and ran one short program
 # (ci.yml's figure: longest of 114 runs, 2026-10-01 to 10-30 on ubuntu-24.04,
@@ -168,13 +168,13 @@
 # takes two: under 2 minutes in all, twice which its 5 hold.  The queue's own
 # wait is not among them: for the trial merges GitHub has not made,
 # tools/update/judge.py sleeps ``REREADS`` times ``REREAD_SECONDS`` a run at most, however many pull
-# requests it judges, beside one read a round of each still unmade (ruling
-# plan#2764).  Nor is the door's: its client waits up to 210 s on a tracker
+# requests it judges, beside one read a round of each still unmade
+# (ruling#2764).  Nor is the door's: its client waits up to 210 s on a tracker
 # that hangs, for each request (tools/ci/plan_door.py, TIMEOUT_SECONDS), so a
 # queue telling two pull requests while it hangs is cut off at its step's
 # limit, which fails it, and the alert, whose one request fits its job's
 # limit, reports what it can.  The workflow's own runs re-size each limit
-# (plan#2763).
+# (step#2763).
 
 name: Updates
 
@@ -218,7 +218,7 @@ jobs:
       # refresh installs the week's lock in a directory of its own, where uv
       # builds each source-only package with only the build tools
       # pyproject.toml trusts by hash, as its require-build-hashes holds this
-      # run to (ruling plan#2494).
+      # run to (ruling#2494).
       - name: Install the lock
         timeout-minutes: 5
         uses: $/.github/actions/install-lock

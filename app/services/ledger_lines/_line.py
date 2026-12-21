@@ -7,9 +7,9 @@ loan payment's split (:mod:`._loan_payments`).  Each names its legs by chart
 key and hands them to :func:`booking_lines` with the booking's paycheck and
 day, so what a booking's lines share is written in one place.
 
-**Every booking keeps lines of its own** (ruling plan#4779): two true-ups of
+**Every booking keeps lines of its own** (ruling#4779): two true-ups of
 one account on one day are two pairs of lines, and two payments of one loan
-on one day are two splits.  Until plan task plan#4780 an account's corrections
+on one day are two splits.  Until task#4780 an account's corrections
 of one source kind, paycheck and day were merged into one, the stored
 ledger's shape: a correction comes from no row, so its journal entry could be
 found again only by those three.  Nothing looks a line up again.
@@ -36,12 +36,12 @@ class LedgerLine:
     (:func:`._worked_out.worked_out_lines`).
 
     **It says what was booked, where and when, and not what booked it**
-    (ruling plan#4778): no reader asks.  It carried the stored journal's
-    source kind and posting kind and the movement it came from until plan
-    task plan#4780.
+    (ruling#4778): no reader asks.  It carried the stored journal's
+    source kind and posting kind and the movement it came from until
+    task#4780.
 
     **A line carries the paycheck its RECORD names, and only that**
-    (finding plan#2875).  The stored journal's ``NOT NULL pay_period_id``
+    (finding#2875).  The stored journal's ``NOT NULL pay_period_id``
     made every line name one, so the read filed each opening and true-up by
     its day as it read, and asked the owner's pay calendar to do it, though
     the balance sheet and the re-type refusal read no paycheck at all.  An
@@ -49,7 +49,7 @@ class LedgerLine:
     files it by its day when it asks (:meth:`filed_period_id`).
 
     Attributes:
-        key: The chart account the line is booked on (ruling plan#2518).
+        key: The chart account the line is booked on (ruling#2518).
         budgeted_period_id: The paycheck the owner budgeted the line's record
             in, the owner's budgeting choice (ruling pay_calendar:R-PC53): a
             movement's parent's, a loan payment split's payment's.  ``None``
@@ -72,11 +72,11 @@ class LedgerLine:
 
         The paycheck the line's record names where it names one
         (:attr:`budgeted_period_id`); else, for an opening or true-up, the one
-        its day files under on *calendar* (ruling plan#2519,
+        its day files under on *calendar* (ruling#2519,
         :meth:`~app.services.pay_calendar.PayCalendar.filing_period`), so it
         follows the paychecks the owner holds when it is asked.  The one
         statement of that rule, which the read applied to every opening and
-        true-up as it read until finding plan#2875 moved it here.  Every leg of one
+        true-up as it read until finding#2875 moved it here.  Every leg of one
         booking shares its record's paycheck or its day, so a window by
         paycheck takes a booking whole.
 

@@ -1,7 +1,7 @@
 """
 Shekel Budget App -- a job's pay periods as its form asks and shows them.
 
-Plan step salary plan#3048 (task plan#3099), ruling **plan#3096**: the owner
+Plan step salary step#3048 (task#3099), **ruling#3096**: the owner
 copies one stub's Pay Date and Period End, and the job keeps how many days the
 period ends before the payday payroll SCHEDULED.  These cases grade
 :mod:`app.services.salary_pay_period` with no database:
@@ -9,8 +9,8 @@ period ends before the payday payroll SCHEDULED.  These cases grade
 * :class:`TestTwoDatesBecomeTheGap` -- the developer's 07-16 stub gives 6, and
   so does a stub of a payday paid early for a holiday, where counting from
   the paid day would give 5; a payday paid early by more days than the gap
-  prints a Period End after its Pay Date, and its stub is taken (task
-  plan#3124);
+  prints a Period End after its Pay Date, and its stub is taken
+  (task#3124);
 * :class:`TestTheRefusals` -- each refusal, pinned whole, both wordings of a
   Period End after the scheduled payday, and the range's two ends;
 * :class:`TestTheSettingShownBack` -- the latest payday and its period end,
@@ -76,7 +76,7 @@ class TestTwoDatesBecomeTheGap:
 
         A job whose periods end on their scheduled payday, paid a day early:
         its stub prints a Period End after the Pay Date, and the gap it states
-        is the range's floor (task plan#3124).
+        is the range's floor (task#3124).
         """
         assert days_before_payday(
             _thanksgiving(BusinessDayShiftEnum.PRIOR),
@@ -233,7 +233,7 @@ class TestTheSettingShownBack:
 
         11-28 - 0 = 11-28, the scheduled Thursday the holiday paid a day
         early; the pair re-saves to 0, where the form once refused it and
-        with it every save of the job until the next payday (task plan#3124).
+        with it every save of the job until the next payday (task#3124).
         """
         calendar = _thanksgiving(BusinessDayShiftEnum.PRIOR)
         view = pay_period_view(calendar, 0, date(2030, 12, 1))

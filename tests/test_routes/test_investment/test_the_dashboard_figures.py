@@ -342,7 +342,7 @@ class TestEmployerMatchCapped:
     def _deducted_before(current, periods):
         """Return what the $1,500.00 deduction took earlier in *current*'s year.
 
-        Every earlier payday of the calendar year counts (ruling plan#4868),
+        Every earlier payday of the calendar year counts (ruling#4868),
         however many the day the suite runs leaves behind it.
         """
         return Decimal("1500.00") * sum(
@@ -373,8 +373,8 @@ class TestEmployerMatchCapped:
         The card now reads $100.00; the pre-fix string $240.00 must
         not appear in the response.
 
-        A transfer into this same paycheck used the limit up until ruling
-        plan#4928, whose question approved this setup with the expected answer
+        A transfer into this same paycheck used the limit up until
+        ruling#4928, whose question approved this setup with the expected answer
         unchanged: the balance matches that transfer too, which
         :meth:`test_card_matches_a_transfer_in_as_the_balance_does` states.
         """
@@ -415,7 +415,7 @@ class TestEmployerMatchCapped:
         The owner's money in this paycheck is that transfer and $200.00, and
         an employer matches what goes in, transfers too (ruling R-R), so
         min(transfer + 200, 480) * 0.50 = $240.00.  That is what the balance
-        credits, and the card left the transfer out until ruling plan#4928:
+        credits, and the card left the transfer out until ruling#4928:
         $100.00.
         """
         current = current_pay_period(seed_user["user"].id)
@@ -493,7 +493,7 @@ class TestEmployerMatchCapped:
 
 
 class TestTheLimitCardCountsPayroll:
-    """The card's year-to-date is the year's deductions and transfers (plan#4205)."""
+    """The card's year-to-date is the year's deductions and transfers (finding#4205)."""
 
     def test_it_counts_every_payday_of_the_year_so_far(
         self, auth_client, seed_user, db, seed_periods_today,
@@ -503,7 +503,7 @@ class TestTheLimitCardCountsPayroll:
         The account's balance was entered today, so every deduction before it
         is inside that balance and still counts: one for each payday of this
         calendar year through the current one.  The card read $250.00, the
-        transfer alone, until plan task plan#4846.
+        transfer alone, until task#4846.
         """
         acct = _create_investment_account(seed_user, db.session)
         _create_investment_params(

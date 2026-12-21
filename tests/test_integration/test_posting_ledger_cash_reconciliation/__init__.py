@@ -7,11 +7,11 @@ a real account's linked ledger accumulated BOTH sources at once.  The ledger is
 validated against the SOURCE transaction rows, never against a displayed
 balance, exactly as in Step 2.  The invariants below are plan Section 6.
 
-**The ledger they grade is the one worked out from the records since plan step
-plan#2913** (``tests/_ledger_reads.py``); they say "legs" and "postings" as they
+**The ledger they grade is the one worked out from the records since
+step#2913** (``tests/_ledger_reads.py``); they say "legs" and "postings" as they
 were written of the store, whose own invariants (a per-entry balance, an owner
 read off a journal entry, a deleted category's orphan row) went with it at
-plan#2914.  Worked out, a deleted category's lines book on the Uncategorized
+step#2914.  Worked out, a deleted category's lines book on the Uncategorized
 bucket.
 
 
@@ -26,7 +26,7 @@ bucket.
      ``X-bi-3e`` the second term was ``settled_transaction_effect``, the signed
      ``effective - Sigma(credit entries)`` (``+`` income / ``-`` expense), where
      ``effective`` was what the row RECORDED as having moved (in SQL,
-     ``posting_reads.settled_figure_clause``, deleted at plan task plan#3133)
+     ``posting_reads.settled_figure_clause``, deleted at task#3133)
      -- it was
      ``COALESCE(actual_amount, estimated_amount)`` until plan step X-au-c3 made
      a settled row's figure its own record rather than a fallback to its plan.
@@ -62,7 +62,7 @@ saying so is the point**: it was the only check that an INDEPENDENT
 implementation of the sign / amount / date rules agreed with the go-forward
 builder, and the two "backfill == go-forward" tests left elsewhere
 (``test_posting_ledger_account_backfill.py``, ``test_loan_posting_backfill.py``,
-both deleted with the store's writers at plan step plan#2914) reused the
+both deleted with the store's writers at step#2914) reused the
 go-forward builder, so they were true by construction.  It went because the SQL
 it drove reads a column the head revision drops, not because it was redundant.
 
@@ -80,7 +80,7 @@ so neither the read nor the source-side query counts it).
     $2,000 of cash plus sends $350 of transfers, so its ledger MUST be exactly
     ``+1600.00``), owing nothing to either producer or any service helper;
   * **independent cross-table queries** -- the ledger side is the worked-out read
-    (``tests/_ledger_reads.py``, plan step plan#2913), and the source side
+    (``tests/_ledger_reads.py``, step#2913), and the source side
     (``_independent_combined_source_effect`` / ``_signed_cash_effect``) reads the
     ``transactions`` and ``transaction_entries`` tables by its own SQL; asserting
     the two equal reconciles what the read BOOKS against the source of truth;

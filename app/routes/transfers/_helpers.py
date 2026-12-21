@@ -198,7 +198,7 @@ class _LegRequest:
     alike (``render=mobile_card``, ``card_prefix``, ``can_edit``).
 
     **It HOLDS the transaction routes' render target rather than re-reading
-    its fields** (ruling **plan#1983**): until then this class re-read
+    its fields** (**ruling#1983**): until then this class re-read
     ``render`` and ``card_prefix`` off the form itself and the leg card
     hard-coded ``can_edit``, a second reading of one form beside
     :meth:`~app.routes._mobile_card.RenderTarget.from_form`.  What a leg
@@ -264,9 +264,9 @@ def _render_leg_surface(xfer, leg: _LegRequest, **extra):
     The leg is built here (:func:`~app.services.transfer_legs.leg_of`)
     rather than kept from before the act, because the act may have just
     moved it (a settle does).  Its record is not loaded: neither renderer
-    reads one (ruling **plan#2136**; it was pre-loaded until then, a
+    reads one (**ruling#2136**; it was pre-loaded until then, a
     statement per fragment that nothing read).  It is drawn by the renderers a row's door draws
-    a row with (ruling **plan#1983**):
+    a row with (**ruling#1983**):
     :func:`~app.routes._mobile_card.render_mobile_card` for the card, which
     takes only the refusal of *extra*, as a row's card does, and
     :func:`~app.routes._render_helpers.render_transaction_cell` for the

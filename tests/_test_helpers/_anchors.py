@@ -321,7 +321,7 @@ def append_only_guard_lifted(db_session, table):
 
     (A third was the stored ledger's posted-only reversal branch, defensive
     against a history row that vanished from under its journal entry; its case
-    went with the writer's suite at plan task plan#3079.)
+    went with the writer's suite at task#3079.)
 
     A control nobody can reach is a control nobody can trust, and deleting
     those two because a newer guard happens to stand in front of them would
@@ -587,7 +587,7 @@ def open_books_before_the_first_assertion(
     if opened_on == standing:
         return opened_on
     # The stored ledger's account corrections were re-synced onto the moved
-    # books here until plan task plan#3132; the worked-out ledger reads the
+    # books here until task#3132; the worked-out ledger reads the
     # restated opening row itself.
     restate_account_opening(db_session, account, opened_on)
     return opened_on

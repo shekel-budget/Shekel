@@ -1,6 +1,6 @@
 """Auth route tests: the two-factor setup and confirm flow, and its edge cases.
 
-Every shared account is made with two-factor (plan#3600), so a test of setup
+Every shared account is made with two-factor (task#3600), so a test of setup
 signs in through ``no_two_factor_client``, the seed owner after the reset act
 took it away, and a test of an account with it uses ``auth_client``.
 """
@@ -373,7 +373,7 @@ class TestMfaSetup:
         """POST /mfa/regenerate-backup-codes without MFA enabled mints no codes.
 
         The login gate holds an account without two-factor at setup
-        (plan#3452), so the POST is sent there and never performed: the row
+        (step#3452), so the POST is sent there and never performed: the row
         the reset cleared still holds no backup codes, and setup's page is
         what follows the redirect.
         """

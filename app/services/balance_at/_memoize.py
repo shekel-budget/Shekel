@@ -226,12 +226,12 @@ def require_scenario(ctx: "BalanceContext") -> None:
       (:func:`app.services.loan_recurrence_sync.sync_loan_payment_start`)
       builds no pass, so this carve-out is spent.
     * ``liability_owed_at_dates`` -- the ONE seam entry that did not run this
-      guard at all, UNTIL plan task plan#4146.  It held every liability flat at
+      guard at all, UNTIL task#4146.  It held every liability flat at
       what it owed today on the ground that a missing baseline there was the
       degenerate case of its own rule rather than an error.  No page reached
       that state, because the page's other balance reads refuse first, so its
       successor :func:`app.services.balance_at.forward_balances` runs this
-      guard like every other entry (ruling plan#4136), and this carve-out is
+      guard like every other entry (ruling#4136), and this carve-out is
       spent too.
 
     Args:

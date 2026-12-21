@@ -1,6 +1,6 @@
 """A browser holds one record: auth.trusted_devices becomes auth.known_devices
 
-Plan#2772, ruling **plan#2994**.  A browser that has finished a sign-in holds
+step#2772, **ruling#2994**.  A browser that has finished a sign-in holds
 one record and one cookie, and "Trust this device" is one fact on that record.
 So the table now holds browsers nobody trusted, and its name says so.
 
@@ -12,13 +12,13 @@ So the table now holds browsers nobody trusted, and its name says so.
   ``system.audit_log`` keeps its past rows under ``trusted_devices``: a history
   is not rewritten.
 * ``last_signed_in_at`` -- the last finished sign-in, which the browser's known
-  standing is judged from (ruling plan#2995).  NOT NULL, in the three steps a
+  standing is judged from (ruling#2995).  NOT NULL, in the three steps a
   populated table takes.  Every row was written by a sign-in that finished at
   ``trusted_at``, so that is the derivation, and it is exact for a browser that
   has not signed in since; one that has is known for less time than it could be
   until its next sign-in, which renews it.
-* ``failed_login_count`` -- this browser's wrong passwords in a row (ruling
-  plan#2996).  Zero for every row: no count exists to carry over.
+* ``failed_login_count`` -- this browser's wrong passwords in a row
+  (ruling#2996).  Zero for every row: no count exists to carry over.
   ``ck_known_devices_failed_login_count_non_negative`` pins its lower bound.
 * ``trusted_at`` loses NOT NULL: a sign-in without the box ticked writes no
   trust.
@@ -33,7 +33,7 @@ code.  The rows holding a trust return as they were, each browser's cookie still
 naming its row.  The DELETE runs under the audit trigger, so the trail records it.
 
 Review: Josh, 2026-11-06 -- APPROVED, asked in those words: the rename, the trust
-date allowed to be empty, and what the downgrade deletes (plan#2772).
+date allowed to be empty, and what the downgrade deletes (step#2772).
 
 Revision ID: b7e4c19a2d60
 Revises: 0fe9c332b9b0

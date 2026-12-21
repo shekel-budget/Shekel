@@ -367,7 +367,7 @@ def make_investment_account(
         type_name: The seeded ``AccountType`` name (default ``"401(k)"``, of
             the Retirement category).  ``"Brokerage"`` builds an account of
             the Investment category, the other one /retirement projects
-            (plan#1112's review, finding M1).
+            (step#1112's review, finding M1).
 
     Returns:
         The created :class:`~app.models.account.Account`, a 401(k) unless

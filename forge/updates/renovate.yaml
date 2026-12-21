@@ -1,5 +1,5 @@
-# What Renovate watches, and how it proposes an update (plan#4379; rulings plan#4995, plan#4998,
-# plan#4999).  README.md says how it runs.
+# What Renovate watches, and how it proposes an update (step#4379; ruling#4995, ruling#4998,
+# ruling#4999).  README.md says how it runs.
 #
 # Renovate finds each new version of an image, a CI action or a downloaded tool and opens a pull
 # request.  It merges nothing: our own daily judge (tools/update/) does, and only what moves pinned
@@ -34,7 +34,7 @@ prHourlyLimit: 0
 prConcurrentLimit: 0
 branchConcurrentLimit: 0
 # Each run makes an open pull request again on dev as it is then, so one that Gitea removed from the
-# merge queue, which the judge leaves until it has a new commit (ruling plan#2468), gets one. One
+# merge queue, which the judge leaves until it has a new commit (ruling#2468), gets one. One
 # whose branch holds another's commit is left as it is (both measured 2026-12-20).
 rebaseWhen: behind-base-branch
 
@@ -113,7 +113,7 @@ customManagers:
 packageRules:
   # Set here and not above: Renovate's own title for an image, which a setting above does not
   # replace, names no digest, and of a major its number alone (measured 2026-12-20).
-  - description: A title names the one release it moves to, digest and all, a major's too (ruling plan#2774)
+  - description: A title names the one release it moves to, digest and all, a major's too (ruling#2774)
     matchPackageNames: ['*']
     commitMessageExtra: "to {{{newValue}}}{{#if newDigestShort}} ({{{newDigestShort}}}){{/if}}"
   - description: Python's version moves by a change of its own, with .python-version (rulings R-BAL292, R-BAL297)

@@ -80,7 +80,7 @@ class TestTheDispatchIsTotal:
         TRANSFER cannot take rule 2 (a salary profile names a transaction
         template).  A fifth rule, a shadow's *= my parent*, was the
         transaction table's alone until plan step balance:X-bi-6-5 deleted it
-        (ruling plan#1850 trimmed it from this set).
+        (ruling#1850 trimmed it from this set).
         """
         assert set(_RULE_ANSWERS) == {
             AmountRule.OWN,
@@ -117,7 +117,7 @@ class TestTheDispatchIsTotal:
         assertion until it is named there with a refusal in
         :func:`transfer_amount_rule` to say so.  PARENT_TRANSFER was named
         there, refused by name, until plan step balance:X-bi-6-5 deleted the
-        member and the refusal (ruling plan#1850 trimmed it from this set).
+        member and the refusal (ruling#1850 trimmed it from this set).
         """
         assert set(_TRANSFER_RELATION_RULES) == {AmountSourceEnum.TEMPLATE}
         assert set(AmountSourceEnum) - set(_TRANSFER_RELATION_RULES) == set()
@@ -338,8 +338,8 @@ class TestThePinsAreTheContractNow:
     ):
         """The pins are checked, and the refusal names both scenarios.
 
-        Asked of ``amounts_by_key`` with the row a set of one since plan step
-        plan#4093 (ruling plan#4123: pricing one row is the amount model's
+        Asked of ``amounts_by_key`` with the row a set of one since
+        step#4093 (ruling#4123: pricing one row is the amount model's
         own; a caller prices a set).  It asked the one-row resolver until
         then, and ``test_the_batch_refuses_the_same_way`` asked the batch
         that inherits the check; asked through the door the two were the
@@ -347,7 +347,7 @@ class TestThePinsAreTheContractNow:
         above the resolve, so it is the surface a cross-scenario row reaches
         first on a page that loads every status.
 
-        **The match names both ids** (task plan#4592): the row's scenario and
+        **The match names both ids** (task#4592): the row's scenario and
         the basis's, each where the sentence puts it.  It matched
         ``"prices scenario"`` until then, which held whichever ids the
         refusal printed or dropped.
@@ -443,8 +443,8 @@ class TestPricingReadsNoSTATUS:
         shadow, the status is written directly; the database holds it, since
         no CHECK constrains a transfer's status.
 
-        **Both are asked of a set door since plan step plan#4093** (ruling
-        plan#4123: pricing one row is the amount model's own; a caller prices
+        **Both are asked of a set door since step#4093**
+        (ruling#4123: pricing one row is the amount model's own; a caller prices
         a set): the price of ``amounts_by_key`` with the transfer a set of
         one, the contribution of ``contributions_by_key`` with the leg one.
         """

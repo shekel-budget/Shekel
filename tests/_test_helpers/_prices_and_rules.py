@@ -10,14 +10,14 @@ from decimal import Decimal
 def priced_alone(door, parent, basis):
     """Return what a set door answers for *parent* asked as a set of one.
 
-    **Pricing one row is private to the amount model** (plan step plan#4093,
-    ruling plan#4123): a caller prices a SET, one row being a set of one, and
-    the door loads what it prices before it prices (ruling plan#4121).  A
+    **Pricing one row is private to the amount model** (step#4093,
+    ruling#4123): a caller prices a SET, one row being a set of one, and
+    the door loads what it prices before it prices (ruling#4121).  A
     test asserting one parent's figure asks a door so, through this, rather
     than spelling the item, the one-element list and its key at every case.
 
     A transfer is asked as its from-side leg: a door values a leg as its
-    parent (ruling plan#1983), so either side reads the transfer's one
+    parent (ruling#1983), so either side reads the transfer's one
     figure, and building the leg reads only the transfer's own columns
     (``transfer_legs.transfer_side_leg``).
 

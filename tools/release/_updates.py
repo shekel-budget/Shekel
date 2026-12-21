@@ -1,7 +1,7 @@
-"""Whether the Monday update still runs (ruling plan#2351): a release is refused once the
+"""Whether the Monday update still runs (ruling#2351): a release is refused once the
 update has published no lock refreshed in the last :data:`STALE_AFTER`, so a script that
 silently stopped surfaces at the next release.  Where it runs is production's tree's answer:
-GitHub's update workflow (:data:`WORKFLOW`) while the tree holds it, else this host (plan#4379).
+GitHub's update workflow (:data:`WORKFLOW`) while the tree holds it, else this host (step#4379).
 
 **The last update is read, never stored**: on GitHub, the newest run of the update workflow
 (:data:`WORKFLOW`) on ``main`` whose ``publish`` job (:data:`JOB`) succeeded, dated by when
@@ -38,7 +38,7 @@ the newest run by creation whose publish succeeded, which a release needs only o
 older run re-run since can hold a later refresh, which is not looked for.
 
 **On this host**, once the switch-over to Gitea has deleted the workflow from production's tree
-(plan#4383), the update runs from ``forge/updates/`` (plan#4379), and its record is the
+(step#4383), the update runs from ``forge/updates/`` (step#4379), and its record is the
 journal's, read as the image scan's is (:mod:`tools.release._journal`): the newest run of each
 of its three steps (:data:`HOST`), refusing the release when any failed, ended more than
 :data:`STALE_AFTER` before, or is not on record.  Each step starts the next once it has
@@ -75,7 +75,7 @@ JOB = "publish"
 REFRESH = "refresh"
 #: The branch GitHub runs the workflow from.
 BRANCH = MAIN.partition("/")[2]
-#: How old the last update may be before a release is refused (ruling plan#2351).
+#: How old the last update may be before a release is refused (ruling#2351).
 STALE_AFTER = timedelta(days=8)
 #: What starts an update run by hand, from ``main``.
 START = f"gh workflow run {NAME} --ref {BRANCH}"
@@ -83,7 +83,7 @@ START = f"gh workflow run {NAME} --ref {BRANCH}"
 PAGE = 100
 #: The update on this host, read once production's tree lacks :data:`WORKFLOW`: its three steps,
 #: each of which starts the next, and the timer that starts the first (``forge/updates/``,
-#: plan#4379).
+#: step#4379).
 HOST = tuple(Scheduled(f"{step} of the Monday update", unit, "shekel-update-prepare.timer",
                        STALE_AFTER)
              for step, unit in (("preparation", "shekel-update-prepare.service"),

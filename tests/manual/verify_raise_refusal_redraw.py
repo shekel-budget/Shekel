@@ -1,6 +1,6 @@
-"""Drive a refused raise save in a real browser over the real redraw (task plan#3136).
+"""Drive a refused raise save in a real browser over the real redraw (task#3136).
 
-Ruling plan#3134: a raise the app refuses redraws the Raises card with the
+ruling#3134: a raise the app refuses redraws the Raises card with the
 reason in a box and the form open, in the mode it was posted in, holding
 what was typed.  The route suite (``tests/test_routes/test_salary/
 test_raise_form.py``) grades the 422, the designed-fragment header, the
@@ -58,10 +58,10 @@ from tests._test_helpers import freeze_today, make_recurring_raise, make_salary_
 #: The origin the page is served from; every request to it is intercepted.
 ORIGIN = "http://shekel.test"
 
-#: The leap-day rule's sentence (ruling plan#3090), the add case's refusal.
+#: The leap-day rule's sentence (ruling#3090), the add case's refusal.
 LEAP = "A raise that repeats every year can't start on February 29"
 
-#: The one-method rule's sentence (ruling plan#3135), the edit case's refusal.
+#: The one-method rule's sentence (ruling#3135), the edit case's refusal.
 ONE_METHOD = "Enter the raise as either a percentage or a flat amount a year, but not both."
 
 #: The unanswered end year's sentence.

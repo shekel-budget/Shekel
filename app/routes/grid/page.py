@@ -467,7 +467,7 @@ def _build_entry_maps(
 
     Args:
         transactions: Every item the page loaded, rows and transfer sides
-            alike (finding plan#2050) -- NOT the visible-window slice.  A
+            alike (finding#2050) -- NOT the visible-window slice.  A
             side holds no purchase and tracks none, so neither map holds one.
             The mobile card macro indexes these maps by ``txn.id``
             for any row it draws, and narrowing them to the rendered window
@@ -660,7 +660,7 @@ def _bank_control(account, calendar) -> "_BankControl | None":
         reasoned about.  A draft of plan step balance:X-f3c-2b-2b added one --
         ``awaiting_review_count`` reaches the RAISING loader
         (``cash_ledger.account_opening_fact``, through
-        ``cash_ledger.required_books_start`` since card plan#2436: an account
+        ``cash_ledger.required_books_start`` since card step#2436: an account
         this gate admits is never a configured loan), so the concern was that
         a broken invariant would take the app's hottest page down rather than
         one control on it.  Deleting every opening row for the seeded account and
@@ -820,7 +820,7 @@ def index():
     # top-up above commits BEFORE ``_resolve_grid_context`` opens the pass that
     # window comes from, which is what makes it hold the paydays just appended.
     # Over EVERY item, rows and transfer sides alike: a side holds no purchase
-    # and tracks none, so neither builder draws it (finding plan#2050; the
+    # and tracks none, so neither builder draws it (finding#2050; the
     # entry-list builder filters before it asks anything else), and the card
     # macro reads both maps with ``.get``.
     entry_maps = _build_entry_maps(
@@ -920,8 +920,8 @@ def create_baseline():
     Thin wrapper over
     :func:`app.services.baseline_service.create_baseline_scenario`, which owns
     the create-or-noop (and the recovery of both posting ledgers that had no
-    scenario to post into while the baseline was missing, until plan task
-    plan#3076).  ``None`` means the user already had one, so nothing was
+    scenario to post into while the baseline was missing, until
+    task#3076).  ``None`` means the user already had one, so nothing was
     created and nothing is logged.
     """
     scenario = baseline_service.create_baseline_scenario(current_user.id)

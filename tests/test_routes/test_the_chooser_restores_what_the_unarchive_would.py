@@ -245,11 +245,11 @@ class TestOnlyTheRowsTheBooksHoldStay:
 def _on_the_last_saved_payday(seed_user, seed_periods, account):
     """*account*'s balance on the schedule's last saved payday, on a pass dated its first.
 
-    Ruling plan#4246.  ``seed_periods`` is ten FIXED paychecks from
+    ruling#4246.  ``seed_periods`` is ten FIXED paychecks from
     2026-01-02, so a read dated by the real clock -- the shared ``_forecast``
     reads thirty days past today -- lies past the last saved paycheck, where
     the cash tier works out each recurring item on every projected payday
-    (ruling plan#3930): a count that grows by one every 14 days.  Neither date
+    (ruling#3930): a count that grows by one every 14 days.  Neither date
     here moves with the clock.  On a pass dated the first payday a row due
     that day lands on the next (ruling R-G) and every later one on its own
     day, so the read, ending on the last saved payday, holds every saved row;
@@ -300,7 +300,7 @@ def _transfer_as_stored(transfer_id):
     Every stored column, read after the session is expired, so a write the
     resolver made to any of them shows.  It read the transfer's two twins too,
     until plan step ``balance:X-bi-6-4d-2`` deleted them and ``balance:X-bi-6-5``
-    the column they named it by, and the owner's stored journal until plan#2914.
+    the column they named it by, and the owner's stored journal until step#2914.
     """
     _db.session.expire_all()
     return dict(_db.session.execute(

@@ -1,6 +1,6 @@
 #!/bin/bash
 # Put a copy of four stored inputs in the store of CI's inputs, each with one byte altered
-# (task plan#4722), so that job-test.sh's job can ask for each by the client that fetches its kind,
+# (task#4722), so that job-test.sh's job can ask for each by the client that fetches its kind,
 # which must refuse it.  Each copy answers at an address of its own, under altered/RUN at its
 # publisher, so no other job is ever given one:
 #

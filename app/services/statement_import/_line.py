@@ -83,7 +83,8 @@ class StatementLine:  # pylint: disable=too-many-instance-attributes
             identity -- see :func:`pair_by_statement`.
         running_balance: The account balance after this line, or ``None`` for a
             source that does not carry one.  What makes an import able to check
-            itself (:func:`~._integrity.verify_running_balance`).
+            itself (:func:`~._integrity.verify_running_balance`).  In the held
+            sign, as :attr:`ParsedStatement.stated_balance` is.
     """
 
     posted_on: date
@@ -119,18 +120,31 @@ class ParsedStatement:
             export states no range, so its adapter declares the first..last
             line day; a source that states its own range declares that, so a
             quiet day inside it is covered and a file showing no line
-            still covers its range.  Every recorded line falls inside
-            it.
+            still covers its range.  Every line falls inside it, and the
+            door refuses a file where one does not
+            (:func:`~._integrity.verify_declared_days`).
         declared_end: The last such day, inclusive.
         stated_balance: The balance the file's own header CLAIMS, or ``None``
             for a source that states none.  **It is the bank's claim, and the
-            day it is the balance FOR is a second fact the lines solve**
-            (:mod:`._anchor`, ruling **R-GF**): a bank writes this figure as of
-            the export INSTANT, so on the developer's 2026-08-16 export it read
-            ``$4,747.63`` -- 2026-08-13's closing -- over a file listing two
+            day it is the balance FOR is a second fact**, which some sources
+            state (:mod:`._stated_day`, **ruling#5117**) and the lines solve for
+            the rest (:mod:`._anchor`, ruling **R-GF**): SECU writes this figure
+            as of the export INSTANT, so on the developer's 2026-08-16 export it
+            read ``$4,747.63`` -- 2026-08-13's closing -- over a file listing two
             2026-08-14 lines worth ``-$1,006.72``.  It is recorded verbatim and
             never rewritten; what the import worked out about it is a LEVEL
             row naming the import (plan step ``balance:X-bj-1``).
+
+            **It is what the account HOLDS, negative when owed, and putting
+            it in that sign is the READER's job** (**finding#1512**,
+            ruling **credit_card:R-CC47**): the same direction
+            :attr:`StatementLine.amount` is in, so ``opening + sum(lines)``
+            reaches it, and the sign every balance the app stores is in.  A
+            card owing ``$40.00`` is ``Decimal("-40.00")`` here.  A bank whose
+            file states what is OWED as a positive figure has its reader cross
+            it, through :func:`app.services.liability_sign.owed`, before it
+            answers; nothing after the reader can tell which sign a bare
+            figure is in, so nothing after it asks.
         stated_balance_on: The civil day that header names.  ``None`` exactly
             when :attr:`stated_balance` is -- the two are one fact and a figure
             without its day asserts nothing.
@@ -295,7 +309,7 @@ def pair_by_statement(
     ``bank_import:X-f6b-1`` it is consulted BEFORE here** (ruling
     **R-BI10**): the reconciliation pairs an incoming line carrying an id to
     the line the same source holds that id on (``budget.line_source_ids``,
-    plan step plan#2232), and hands this function only what that step left.
+    step#2232), and hands this function only what that step left.
     The id breaks ties within a group; it is never the identity, and a source
     that carries none (SECU's CSV) is not thereby unidentifiable.  Both sides
     given here are ONE source's wordings -- what this source called the lines it has already

@@ -41,9 +41,9 @@ pins its clock with), so a pin that moves between base and cut -- a version upda
 measured rather than masked by one shared venv.  uv installs it under this process's
 interpreter, every file checked against the lock's sha256, as the ``Dockerfile`` does, and
 ``psycopg-c`` built in an environment of its own with the build tools the side trusts by hash
-(ruling plan#2494), so the venv holds what runs and nothing that only built it.  A side whose
+(ruling#2494), so the venv holds what runs and nothing that only built it.  A side whose
 tree holds no ``uv.lock`` is a revision before the lock (ruling ``balance:R-BAL294``), and it is
-refused by name.  The venv is a stopgap (ruling plan#2404): step plan#2405 runs each side in its
+refused by name.  The venv is a stopgap (ruling#2404): step#2405 runs each side in its
 own production image, whose Python, libpq, files and settings a host venv only approximates.  It
 is CACHED outside git, under ``${XDG_CACHE_HOME:-~/.cache}/shekel-rehearsal/venvs/``, by the
 SHA-256 of those pins, as ``uv export`` writes them, and the interpreter's version, so two sides
@@ -110,7 +110,7 @@ _VERSION_NUM_PER_MAJOR = 10_000
 _LOCK = "uv.lock"
 #: The group (``pyproject.toml``) a side's venv is built with beside the runtime set:
 #: ``rehearsal``, ``time-machine``.  uv builds ``psycopg-c`` in an environment of its own, with
-#: the build tools the side's ``pyproject.toml`` trusts by hash (ruling plan#2494), so the
+#: the build tools the side's ``pyproject.toml`` trusts by hash (ruling#2494), so the
 #: venv holds none of them.
 _GROUPS = ("--no-default-groups", "--group", "rehearsal")
 #: Written into a venv as the last step of a build that succeeded: what makes it built.
@@ -314,7 +314,7 @@ def builder_environment(tree: Path, daemon: str) -> dict[str, str]:
     its build.  The builder hands its template builder the locale it was given, and that
     builder's ``create_app`` refuses to start under any other (ruling ``recurrence:R-R92``),
     so a shell with none and no ``.env`` above the tree made every image build fail,
-    measuring nothing (finding plan#2900).
+    measuring nothing (finding#2900).
 
     Raises:
         BenchError: when the tree's ``Dockerfile`` cannot be read, or pins no locale.

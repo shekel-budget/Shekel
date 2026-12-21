@@ -116,8 +116,8 @@ returns ``None`` for rule-less / expired / missing-or-zero-amount templates, so
 those rows render with a blank equivalent and contribute nothing to any
 total (matching the retired /obligations kernel exactly).
 
-**Each entry prices its definitions as ONE set** (plan#4236, ruling
-plan#4162): :func:`build_view` hands every section's definitions to
+**Each entry prices its definitions as ONE set** (task#4236,
+ruling#4162): :func:`build_view` hands every section's definitions to
 ``obligations_aggregator.todays_price`` at once, and :func:`build_archived_rows`
 its kind's, so the amount model's doors load what they price for the page in
 a handful of statements however many definitions it lists.  Each priced its
@@ -208,8 +208,8 @@ class RecurringRow:
             total is zero.
         amount: What one occurrence commits on the read pass's day, for the
             Amount column and its sort key
-            (:func:`~app.services.obligations_aggregator.todays_price`, ruling
-            plan#2693): a salary profile's definition shows TODAY's priced
+            (:func:`~app.services.obligations_aggregator.todays_price`,
+            ruling#2693): a salary profile's definition shows TODAY's priced
             paycheck -- before the first saved payday, that first paycheck
             (**R-SAL79**) -- a loan payment amount rule 4's figure, its
             standing extra included, and every other definition its price
@@ -247,7 +247,7 @@ class ArchivedRow:
         amount: What one occurrence would commit on the read pass's day, by
             the rule that prices its rows
             (:func:`~app.services.obligations_aggregator.todays_price`,
-            ruling plan#2693) -- the same figure the active list's Amount
+            ruling#2693) -- the same figure the active list's Amount
             column shows, so a definition reads one price on either side of
             an archive.  The drawer read the stored ``default_amount`` until
             plan step X-bp.
@@ -548,7 +548,7 @@ def _build_section(
 ) -> RecurringSection:
     """Build one kind-grouped section: its rows and both-units subtotal.
 
-    **Its prices are handed in** (plan#4236): :func:`build_view` prices every
+    **Its prices are handed in** (task#4236): :func:`build_view` prices every
     section's definitions in one ask, so the amount model loads what it
     prices for the whole page at once, where each row priced itself until
     then.  *prices* holds every one of *templates*.
@@ -641,7 +641,7 @@ def _build_section(
         # monthly figure is then derived from THAT reading, never from a
         # second resolution of the rule (plan step R7d-e).
         reading = None if rule is None else read_definition(template, ctx)
-        # Priced ONCE (plan step X-bp), in the page's one ask (plan#4236):
+        # Priced ONCE (plan step X-bp), in the page's one ask (task#4236):
         # the Amount column and the monthly figure are two questions about
         # one price, and for a salary definition it is the paycheck the
         # monthly figure converts from (rulings R-SAL71, R-SAL73), so the row
@@ -768,7 +768,7 @@ def build_view(
         BaselineMissingError: When a loan payment is read for an owner with no
             baseline scenario; see :func:`_build_section`.
     """
-    # Every section's definitions priced in ONE ask (plan#4236), so the
+    # Every section's definitions priced in ONE ask (task#4236), so the
     # amount model loads what the page prices once, before any section reads
     # its rules.
     prices = todays_price(
@@ -810,7 +810,7 @@ def build_archived_rows(
     Only the description is resolved and the price read: an archived
     definition generates nothing, so its occurrences are never walked.  The
     price is :func:`~app.services.obligations_aggregator.todays_price`, the
-    one the active list's Amount column reads (ruling plan#2693, plan step
+    one the active list's Amount column reads (ruling#2693, plan step
     X-bp), so a definition shows one figure whichever side of an archive it
     is on; it converts nothing, so it reads no cadence.  It is the COMPOSED
     description
@@ -844,7 +844,7 @@ def build_archived_rows(
         BaselineMissingError: When an archived loan payment is read for an
             owner with no baseline scenario; see :func:`_build_section`.
     """
-    # The drawer's definitions priced in ONE ask (plan#4236).
+    # The drawer's definitions priced in ONE ask (task#4236).
     prices = todays_price(templates, ctx)
     rows = []
     for template in templates:

@@ -1,6 +1,6 @@
 """WHAT A PAYCHECK MAY HOLD (R-PC109's filed half), one case per kind, the OPENINGS RE-FILED
 (R-PC114): an account's and a loan's opening filed in an added paycheck go back, and that NO
-WORKED-OUT TOTAL MOVES (plan#2517), which is why nothing is left to refuse.
+WORKED-OUT TOTAL MOVES (ruling#2517), which is why nothing is left to refuse.
 """
 
 from __future__ import annotations
@@ -422,7 +422,7 @@ class TestAnOpeningIsReFiled:
 
 
 class TestNoWorkedOutTotalMoves:
-    """Ruling plan#2517: nothing is left for the deleted booked-total check to catch.
+    """ruling#2517: nothing is left for the deleted booked-total check to catch.
 
     A worked-out total moves only if a record holding money goes, and the
     gate refuses every row or transfer holding money the delete could take.

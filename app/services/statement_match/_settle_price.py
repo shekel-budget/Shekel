@@ -1,6 +1,6 @@
 """What settling still-planned plan items would book, signed: the offer's one price.
 
-**One price for a row and a transfer leg** (ruling **plan#1983**, "price the
+**One price for a row and a transfer leg** (**ruling#1983**, "price the
 parent, draw the side").  A Projected row and a still-planned leg are offered
 at what their settle verb would book, and both verbs book the settle
 composition's answer for the item's PARENT -- the row itself, or the leg's
@@ -83,7 +83,7 @@ def settle_prices(
     is finding **N-302**'s shape.  :class:`~._subjects.Candidates` carries the
     count instead and the screen says so.
 
-    **The items are asked as ONE set** (ruling plan#4557): the settle
+    **The items are asked as ONE set** (ruling#4557): the settle
     composition's per-item form loads what the settle reads for the whole
     list once and answers ``None`` for a refused item alone, never for its
     neighbours.  Each offer arm asks its whole list, and a re-price its one

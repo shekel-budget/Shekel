@@ -1,7 +1,7 @@
 """The 2025 tax law, transcribed from the documents :data:`SOURCES` names.
 
-**2025's return and its paychecks price on different figures** (ruling
-plan#3213, plan step salary:X-at-7).  P.L. 119-21 (signed 2025-07-04) raised
+**2025's return and its paychecks price on different figures**
+(ruling#3213, plan step salary:X-at-7).  P.L. 119-21 (signed 2025-07-04) raised
 the year's standard deduction to $15,750 (single and married filing
 separately), $31,500 (married filing jointly) and $23,625 (head of household)
 -- Rev. Proc. 2025-32 sec. 3.01 -- and its child credit to $2,200 a child.
@@ -12,11 +12,11 @@ of household: Worksheet 1A line 1g's $8,600 ($12,900 jointly) plus the annual
 table's zero-rate row, $6,400 ($17,100 jointly, $13,900 head of household).
 Form W-4 (2025) Step 3 claims $2,000 a qualifying child.  So each filing
 status states its Pub 15-T deduction as its withholding figure, the year
-states the W-4's child credit once beside its other per-child credits (rulings
-plan#3340, plan#3342), and the difference -- withheld on the old figures, owed
+states the W-4's child credit once beside its other per-child credits
+(ruling#3340, ruling#3342), and the difference -- withheld on the old figures, owed
 on the new -- comes back in the refund the Taxes tab shows.  (Pub 15-T's
 ladder for married filing separately is the single filer's, which the law
-does not state: finding plan#3243.)
+does not state: finding#3243.)
 
 Until plan step salary:X-at-7 both priced on Rev. Proc. 2024-40's
 pre-P.L. 119-21 deduction (finding **salary:SAL-576**): the Taxes tab

@@ -14,8 +14,8 @@ rate-limited request would fail.  These tests run the store as production does:
   runs it.  Not its resource caps (a rootless daemon need not delegate the cgroup controllers
   they use), and in place of its socket volume a folder of the test's own
   (:func:`_sockets_folder`), where the test, on the host, connects to the socket at the path
-  the app's store address names (ruling plan#2612), the address the app's configuration
-  holds in code (ruling plan#2633): the server listens on no network port.
+  the app's store address names (ruling#2612), the address the app's configuration
+  holds in code (ruling#2633): the server listens on no network port.
   The volume itself, as declared, is graded on its own: it admits the app's user and no
   other.
 * The app's own limiter (Flask-Limiter on limits' moving-window strategy, BaseConfig's

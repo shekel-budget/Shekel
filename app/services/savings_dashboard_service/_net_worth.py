@@ -14,8 +14,8 @@ no balance of its own: the seam's period map runs every non-loan kind through
 :mod:`app.services.balance_at._kernel`'s one event replay (an investment's
 growth is its accrual tier) and answers an AMORTIZING loan from its own
 ``positions()`` fold (plan step C3b3).  The Horizon hands the same reduction
-(:func:`_composition_series`, ruling plan#4135) its annual samples, every one
-of them the seam's own forward view since plan task plan#4845 (a retirement or
+(:func:`_composition_series`, ruling#4135) its annual samples, every one
+of them the seam's own forward view since task#4845 (a retirement or
 investment account was the /retirement engine's until then).  What this module
 owns is the REDUCTION over those balances -- asset-plus / liability-minus -- not the
 balances themselves.  (:func:`compute_property_equity` is the exception that
@@ -330,8 +330,8 @@ def _sum_composition_at(
     R-CC47, plan step credit_card:CC-5-5c) into the liability band -- a credit
     lowering it.  It took ``abs(bal)`` until CC-5-5c (ledger row CC-354).
 
-    **The point is a set of held balances, not a pay period** (plan task
-    plan#4147, ruling plan#4135).  This was ``_sum_composition_at_period`` and
+    **The point is a set of held balances, not a pay period**
+    (task#4147, ruling#4135).  This was ``_sum_composition_at_period`` and
     read each account's dense period map itself, so only the ``2 years`` range
     could call it and the Horizon kept a second reduction of its own
     (``_horizon._net_series`` and a per-band sum per producer).  Both ranges
@@ -400,8 +400,8 @@ def _composition_series(
 ) -> tuple[dict[str, list[Decimal]], list[Decimal]]:
     """Build the composition bands and the net line over a list of points.
 
-    The ONE reduction both ranges of the net-worth chart sum through (ruling
-    plan#4135): the ``2 years`` range (:func:`compute_net_worth_series`) hands
+    The ONE reduction both ranges of the net-worth chart sum through
+    (ruling#4135): the ``2 years`` range (:func:`compute_net_worth_series`) hands
     it each trend period's balances out of the dense maps, and the Horizon
     (``_horizon._assemble_composition``) each annual sample's balances out of
     the balance seam's forward view.  Each point is

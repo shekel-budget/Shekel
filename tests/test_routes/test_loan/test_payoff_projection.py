@@ -58,9 +58,9 @@ class TestTargetDatePanelAgreesWithTheChip:
         target inside the gap is one the schedule walk called "already met" and
         the fold does not.  The stated payment is what keeps the gap: a loan
         with none is planned as its contract line and closes on the contract's
-        date with the balloon (ruling plan#3982), and so does one a DERIVE-mode
+        date with the balloon (ruling#3982), and so does one a DERIVE-mode
         payment pays as billed, whose last installment bills that balloon
-        (ruling plan#3980).  This fixture had no payment until plan step
+        (ruling#3980).  This fixture had no payment until plan step
         recurrence:R16-f, and a derive-mode one within it.
         """
         acct = create_loan_account(
@@ -179,8 +179,8 @@ class TestPayoffChipDisplayStates:
         drift warning rather than leaving a gap where a payoff date used to
         be.  The payment is a recurring one STATING the level P&I: a loan with
         none is planned as its contract line, whose last installment closes it
-        with the balloon (ruling plan#3982), and a DERIVE-mode one bills that
-        balloon on the term's last installment (ruling plan#3980).  This
+        with the balloon (ruling#3982), and a DERIVE-mode one bills that
+        balloon on the term's last installment (ruling#3980).  This
         fixture had no payment until plan step recurrence:R16-f, and a
         derive-mode one within it.
         """
@@ -350,9 +350,9 @@ class TestOneWalkEdges:
         horizon is not a saving.  The plan-vs-contract line says the plan
         never pays off.  The loan's recurring payment STATING the level P&I
         is what keeps it from clearing: with none, its plan is the contract
-        line and the term's last installment closes it (ruling plan#3982),
+        line and the term's last installment closes it (ruling#3982),
         and a DERIVE-mode one bills that installment what closes the loan
-        (ruling plan#3980).  This fixture had no payment until plan step
+        (ruling#3980).  This fixture had no payment until plan step
         recurrence:R16-f, and a derive-mode one within it.
         """
         acct = _create_fresh_mortgage(
@@ -402,8 +402,8 @@ class TestOneWalkEdges:
         segment, and says how far short it fell.  Until plan step
         recurrence:R16-f the loan had no recurring payment and nothing
         deleted: its plan billed no missed installment.  It bills them the day
-        after the read now, split as if paid on time (rulings plan#3982,
-        plan#3983, plan#4029), so that loan is not behind.
+        after the read now, split as if paid on time (ruling#3982,
+        ruling#3983, ruling#4029), so that loan is not behind.
         """
         acct = _create_fresh_mortgage(
             seed_user, db.session, origination_date=date(2026, 1, 1),
@@ -433,7 +433,7 @@ class TestRefinanceAndPayoffByDateProjectForwardMigration:
     that the legacy ``generate_schedule`` path produced; any drift
     proves a real regression.  Plan step recurrence:R16-f moved both
     calculators off ``project_forward`` onto the seam's one replay (the
-    target date at plan task plan#4228, the refinance at plan#4231), and
+    target date at task#4228, the refinance at task#4231), and
     the same values hold.
     """
 

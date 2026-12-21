@@ -335,7 +335,7 @@ docker compose run --rm --no-deps --pull never app \
     python scripts/integrity_check.py --category referential
 
 # Run locally in development, as the login .env's DATABASE_URL names:
-# the database owner, shekel_owner (ruling plan#3608).
+# the database owner, shekel_owner (ruling#3608).
 python scripts/integrity_check.py --verbose
 ```
 

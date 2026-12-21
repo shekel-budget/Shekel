@@ -1,5 +1,5 @@
 #!/bin/bash
-# Checks that a copy of Gitea restores (plan#4445; ruling plan#4436; runbook:
+# Checks that a copy of Gitea restores (task#4445; ruling#4436; runbook:
 # forge/gitea/README.md).
 #
 #   check-copy.sh COPY SECRETS
@@ -14,7 +14,7 @@
 #   - a throwaway Gitea from the running Gitea's pinned image, with this clone's settings and
 #     secret check, starts on the copy and answers its health check;
 #   - it passes check-gitea.sh, as shekel-session with a token made in it, in every repository
-#     (ruling plan#4605): its health check, four named `gitea doctor check` checks, and in each
+#     (ruling#4605): its health check, four named `gitea doctor check` checks, and in each
 #     repository a commit pushing, a tag on it refused by the tag rule and a made-up key refused by
 #     the secret check. So every repository gives shekel-session Write and protects every tag name
 #     from it, as the live one is checked after an upgrade; a repository that does not fails the

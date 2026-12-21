@@ -83,7 +83,7 @@ class RenderAmounts:
     ``$245.32``.  It rides in this dataclass for the same reason the second one
     does: so no surface can publish two of the three.
 
-    **One dataclass for a row and a transfer side** (ruling **plan#1983**,
+    **One dataclass for a row and a transfer side** (**ruling#1983**,
     "price the parent, draw the side"): each map is keyed by the item's
     :func:`~app.services.transfer_legs.cell_key` -- a row's id, a side's
     ``(transfer id, account id)`` -- and valued by its parent, exactly as the
@@ -148,7 +148,7 @@ def fragment_amounts(item: PlanItem) -> RenderAmounts:
     money has already moved or is about to move at a different figure.  One call
     answers all three so no surface can take one and forget the others.
 
-    **A transfer side's fragment asks it too** (ruling **plan#1983**): the
+    **A transfer side's fragment asks it too** (**ruling#1983**): the
     same three producers over one item, keyed by the side and valued by its
     parent, with the basis pinned off the PARENT's owner and scenario -- for
     a row its own columns (``fk_transactions_owner_account`` holds its owner
@@ -279,8 +279,8 @@ def transfer_budgets(xfer: Transfer) -> "dict[int, Decimal]":
     this asks; every parent-transfer render site here is a one-row HTMX
     swap.
 
-    **It asks that door with a set of one** (plan step plan#4093, ruling
-    plan#4123): pricing one transfer is private to the amount model, so the
+    **It asks that door with a set of one** (step#4093,
+    ruling#4123): pricing one transfer is private to the amount model, so the
     transfer is handed in as its plan item
     (:func:`~app.services.transfer_legs.item_of`, its from-side leg, which
     the door values as the transfer) and read back at that item's key, and
@@ -373,7 +373,7 @@ def transfer_settlement_amounts(
     page or from a side's grid cell, and that page's cell -- because a rule
     written at each is how one click shows a different figure from another.
 
-    **It asks the seam about the transfer** (ruling **plan#1983**, "price
+    **It asks the seam about the transfer** (**ruling#1983**, "price
     the parent, draw the side"; rule 14):
     :func:`~app.services.row_valuation.settled_figure` and
     :func:`~app.services.transaction_service.retained_amount`, the two
@@ -504,8 +504,8 @@ def transfer_side_boxes(
     Each side's day is read off its leg's RECORD -- the payment record the
     status seam's Transfer arm writes for that side (plan step
     ``balance:X-bi-6-4d-2``), read off the transfer's list for that side
-    (:attr:`~app.services.transfer_legs.TransferLeg.record`, ruling
-    **plan#1984**), which the caller pre-loads in ONE statement for every
+    (:attr:`~app.services.transfer_legs.TransferLeg.record`,
+    **ruling#1984**), which the caller pre-loads in ONE statement for every
     reader of its request (``transfer_legs.preload_side_records``, ledger row
     **BAL-530**).  The ONE producer both the popover's render
     and the PATCH's grading read, so what a box was prefilled with and what
@@ -773,7 +773,7 @@ def render_transaction_cell(item: PlanItem, **extra: Any) -> str:
     dict the progress indicator on tracked transactions needs, and the PAYDAY
     the due-date caption is compared against.
 
-    **One renderer for both shapes** (ruling **plan#1983**): the partial,
+    **One renderer for both shapes** (**ruling#1983**): the partial,
     ``grid/_transaction_cell.html``, draws a row and a transfer side and tells
     them apart by its ``transfer_leg`` test, the way the grid page draws them,
     and every map here is one call over the item, keyed by its ``cell_key``.
@@ -783,7 +783,7 @@ def render_transaction_cell(item: PlanItem, **extra: Any) -> str:
     :func:`~app.services.transfer_legs.leg_of` builds after the act, because
     the act may have just moved it
     (``routes/transfers/_helpers._render_leg_surface``); nothing here reads
-    its record (ruling **plan#2136**).
+    its record (**ruling#2136**).
     ``render_transfer_leg_cell`` was this function spelled again for a leg,
     with its own amounts producer and a hand-passed empty ``entry_sums``,
     until that ruling.
@@ -880,7 +880,7 @@ def render_carried_into_cells(target: Transaction | None) -> str:
 
     An envelope Carry Forward Unpaid settled is linked to the next paycheck's
     row, *target*, whose figure is worked out from what the envelope recorded
-    (plan step ``balance:X-ax``, ruling **plan#3973**).  So a door that changes
+    (plan step ``balance:X-ax``, **ruling#3973**).  So a door that changes
     that record moves a figure in ANOTHER paycheck's column, which neither its
     own cell nor the ``balanceChanged`` refreshes (the balance row, the
     subtotals) redraw.
@@ -895,7 +895,7 @@ def render_carried_into_cells(target: Transaction | None) -> str:
     (``entries._entry_mutation_response``) and the edit card's Save
     (``transactions.mutations._apply_regular_update``), whose Actual box states
     what an envelope with no purchases cost and whose Status sets one back,
-    undoing its carry (ruling **plan#3977**).  Mark Paid on a row
+    undoing its carry (**ruling#3977**).  Mark Paid on a row
     already paid changes nothing, a delete or a cancel reloads the page, and
     the bank-statement screens draw no grid cell.
 

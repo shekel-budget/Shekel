@@ -227,8 +227,8 @@ class TestCloudflaredTemplate:
         """The template must document the shared-mode rule in a comment
         so a homelab operator switching modes has the right snippet
         inline: production's form, nginx's TLS listener with the vhost
-        named, so cloudflared verifies nginx's certificate (ruling
-        plan#4114).
+        named, so cloudflared verifies nginx's certificate
+        (ruling#4114).
         """
         assert "service: https://nginx:443" in text
         assert "originServerName: <DOMAIN>" in text

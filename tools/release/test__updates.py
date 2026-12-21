@@ -1,8 +1,8 @@
-"""The Monday update as a release reads it (:mod:`tools.release._updates`, ruling plan#2351):
+"""The Monday update as a release reads it (:mod:`tools.release._updates`, ruling#2351):
 while production's tree holds the workflow, the newest run on ``main`` whose publish succeeded,
 dated by its refresh's start, and the refusal when none published in the eight days to the
 release; once the tree lacks it, the newest run of each of the update's steps on this host, from
-the journal (plan#4379), refused when one failed, is more than eight days old, or is not there."""
+the journal (step#4379), refused when one failed, is more than eight days old, or is not there."""
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
@@ -59,7 +59,7 @@ def _held(repo) -> str:
 
 def _lacking(repo) -> str:
     """A base whose tree lacks the update workflow, as production's does once the switch-over
-    deletes it (plan#4383)."""
+    deletes it (step#4383)."""
     return repo.commit("base", {"app.py": "x\n"})
 
 
@@ -131,7 +131,7 @@ def test_on_this_host_a_publish_run_again_does_not_hide_an_old_refresh(repo):
 
 
 def test_on_this_host_runs_exactly_eight_days_old_are_not_more_than_eight_days_old(repo):
-    """The refusal is for an update MORE than eight days old (ruling plan#2351)."""
+    """The refusal is for an update MORE than eight days old (ruling#2351)."""
     ended = [unit_ended(step.unit, NOW - STALE_AFTER) for step in HOST]
     assert not read(repo.root, _lacking(repo), NOW, None, answering(*ended)).refusals
 
@@ -220,7 +220,7 @@ def test_no_update_in_the_eight_days_refuses_and_says_how_to_start_one(repo):
 
 
 def test_an_update_exactly_eight_days_old_is_not_more_than_eight_days_old(repo):
-    """The refusal is for an update MORE than eight days old (ruling plan#2351)."""
+    """The refusal is for an update MORE than eight days old (ruling#2351)."""
     runs = Runs(monday(1, NOW - STALE_AFTER))
     assert not read(repo.root, _held(repo), NOW, runs.actions).refusals
 

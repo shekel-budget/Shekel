@@ -19,7 +19,7 @@ from tests.test_deploy._repository import (
 )
 
 
-#: The restore a refusal names, in the script's own checkout (ruling plan#3675).
+#: The restore a refusal names, in the script's own checkout (ruling#3675).
 _RESTORE_SCRIPT = REPO_ROOT / "scripts" / "restore.sh"
 
 
@@ -691,7 +691,7 @@ _STEP_3_ROLLED_BACK = {
 
 #: Part of what ``init_database.py`` prints when step 3 refuses: the operator's pointer to
 #: the repair, which only the failed container's log carries.  The audit-trigger check's
-#: (``app.audit_infrastructure``); a ledger hook's until plan task plan#3077.
+#: (``app.audit_infrastructure``); a ledger hook's until task#3077.
 _REFUSAL_LINE = "Missing: budget.transactions (writes to them leave no audit row)."
 
 

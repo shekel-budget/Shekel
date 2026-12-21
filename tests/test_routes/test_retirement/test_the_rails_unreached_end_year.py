@@ -1,17 +1,17 @@
 """
 Shekel Budget App -- the /retirement rail's end-year Save refuses a raise no
-paycheck gets (task plan#3500).
+paycheck gets (task#3500).
 
-Ruling **plan#3492** (6A): the Save refuses an end year that leaves a yearly
+**ruling#3492** (6A): the Save refuses an end year that leaves a yearly
 raise reaching no paycheck, under that raise's end-year control, in the
 page's own words.  One rule for every door that writes a raise: the salary
-form's add and edit refuse the same state since task plan#3169.  The rail's
+form's add and edit refuse the same state since task#3169.  The rail's
 probe, a what-if, refuses nothing new: it writes nothing.
 
 **The ruling's made-up case**: 3% every June 1 since 2024, no end year, and
 the pay recorded from 2026-01-02, whose paycheck pays the period 2025-12-14
 through 2025-12-27 (it ends six days before the payday).  Recorded pay
-includes every raise dated on or before 2025-12-14 (ruling plan#3091), so
+includes every raise dated on or before 2025-12-14 (ruling#3091), so
 ending the raise after 2025 leaves its two applications, 2024-06-01 and
 2025-06-01, both in that pay and no paycheck priced under either.  Ending it
 after 2026 adds Monday 2026-06-01, which the 2026-06-19 paycheck (paying
@@ -19,7 +19,7 @@ after 2026 adds Monday 2026-06-01, which the 2026-06-19 paycheck (paying
 after it.
 
 It sits in the retirement routes' package beside the rail's save and probe
-tests (task plan#3776), whose seeding and reading helpers it shares from the
+tests (task#3776), whose seeding and reading helpers it shares from the
 package's ``_helpers.py``: the classes' member mixins, which are not ``Test*``
 classes, so binding them here collects nothing a second time.
 """
@@ -45,7 +45,7 @@ from ._helpers import (
 _SAVES = _TestTheRailSavesARaisesEndYearMembers
 _PROBES = _TestTheRailProbesARaisesEndYearMembers
 
-#: Ruling plan#3492's words for the made-up case: the year saved, and the
+#: ruling#3492's words for the made-up case: the year saved, and the
 #: payday of the entry holding the raise's last application.
 _REFUSED = (
     "Every year of this raise through 2025 is already in your pay from "

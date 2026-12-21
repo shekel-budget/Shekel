@@ -1,8 +1,8 @@
 """
 Shekel Budget App -- the load option for a TRANSFER's pay period.
 
-**What is left of the amount model's ``utils`` leaf** (task plan#4596, ruling
-plan#4613).  This module held the whole declared graph of what pricing reads,
+**What is left of the amount model's ``utils`` leaf** (task#4596,
+ruling#4613).  This module held the whole declared graph of what pricing reads,
 below the cash-ledger package for one reason: ``app.services.loan_loaders``,
 a loan TERM primitive the cash ledger itself imports
 (``cash_ledger._loan_installment``, ``cash_ledger._loan_pricing``), added the
@@ -29,16 +29,16 @@ def transfer_period_load_option():
     One spelling for the loaders that read a transfer's period themselves:
     :func:`app.services.loan_loaders.projected_income_legs` and its settled
     twin sort on the parent's period start (plan step X-bi-6a), and the
-    dashboard's bills show each bill's (task plan#4569).  ``selectinload``,
+    dashboard's bills show each bill's (task#4569).  ``selectinload``,
     the strategy the amount model's own graph loads the period with too.
 
-    It was read off that graph's pay-period node until task plan#4596, so
+    It was read off that graph's pay-period node until task#4596, so
     that a loader applying it and the amount model's options in one query
     named the path one way: two options naming one path with different
     strategies in one query is a hard SQLAlchemy error, which is how a
     duplicate load was found in ``loan_loaders.query_shadow_income`` (deleted
     at plan step balance:X-bi-6-4b).  No loader has applied the amount
-    model's options since task plan#4569, and they are applied only by the
+    model's options since task#4569, and they are applied only by the
     model's own re-select, which applies nothing else, so the two can no
     longer meet in one query.
 

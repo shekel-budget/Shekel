@@ -1,7 +1,7 @@
 """Proxy trust tests (C-33, F-156): the shared nginx config run against a stub upstream,
-adding none of the app's four security headers (ruling plan#4210) and sending a
+adding none of the app's four security headers (ruling#4210) and sending a
 version-free ``Server`` header on a 200 and on a 502, and the ``X-Forwarded-For`` it sends
-upstream (ruling plan#4213).
+upstream (ruling#4213).
 """
 
 from __future__ import annotations
@@ -80,7 +80,7 @@ class TestSharedNginxRuntimeHeaders:
     """End-to-end test: run the real shared Nginx config inside a
     container against a real stub upstream and confirm Nginx adds
     none of the four security headers, whose one home is the app
-    (ruling plan#4210), on BOTH a 200 response (upstream up) AND a
+    (ruling#4210), on BOTH a 200 response (upstream up) AND a
     502 response (upstream stopped mid-test).  The stub sets none of
     them, so any that arrives is Nginx's.  The 502 is a page Nginx
     makes itself, so it is where a header set only on Nginx's own
@@ -354,7 +354,7 @@ class TestSharedNginxRuntimeHeaders:
     ) -> None:
         """A 200 from the stub upstream, which sets none of the four,
         arrives without each: Nginx adds no copy beside the one the app
-        sends, which would reach the browser twice (ruling plan#4210).
+        sends, which would reach the browser twice (ruling#4210).
         """
         assert name.lower() not in headers_200, (
             f"Nginx added {name} to a 200: "
@@ -367,7 +367,7 @@ class TestSharedNginxRuntimeHeaders:
     ) -> None:
         """The 5xx Nginx makes itself while the upstream is down carries
         none of the four either: the app is their one home, and this page
-        never reaches it (ruling plan#4210).
+        never reaches it (ruling#4210).
         """
         assert name.lower() not in headers_502, (
             f"Nginx added {name} to its 5xx: "
@@ -378,7 +378,7 @@ class TestSharedNginxRuntimeHeaders:
         self, headers_200: dict[str, str]
     ) -> None:
         """nginx sends upstream the one address it saw, never the
-        client's own ``X-Forwarded-For`` (ruling plan#4213).
+        client's own ``X-Forwarded-For`` (ruling#4213).
 
         An appended header (``$proxy_add_x_forwarded_for``) would
         reach the app as ``_FORGED_CLIENT, <peer>``, and the forged

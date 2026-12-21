@@ -3,7 +3,7 @@
 A ``MONTH`` or ``YEAR`` cadence fires once in each month it is due, and its
 first occurrence ``starts_on`` says on which day.  **How that date is READ is
 the one fact the date cannot carry itself** (plan step ``recurrence:R8-c``,
-rulings **plan#2668** and **plan#2670**, amending **R-R25**), so a rule states
+**ruling#2668** and **ruling#2670**, amending **R-R25**), so a rule states
 it and nothing else:
 
 * **by its day of the month** -- ``nominal_day`` holds the meant day when
@@ -16,7 +16,7 @@ it and nothing else:
   in some months and the 5th in others, and differs from "the fourth Friday"
   about five months a year (Jan, Apr, Jul, Oct and Dec in 2027).
 
-**There is no fifth weekday** (plan#2670): every month holds a 1st through 4th
+**There is no fifth weekday** (ruling#2670): every month holds a 1st through 4th
 of every weekday and only some hold a 5th, so the from-start reading is offered
 only for a date on the 28th or earlier and a 29th-31st date reads as its day or
 as the last weekday.  Every weekday rule therefore fires once in each month it
@@ -38,8 +38,8 @@ both value types hold (:func:`_require_weekday_reading_pair`).
 of which imports it, and nothing of :mod:`._resolution`, which imports it.
 
 No Flask, no ORM, no clock, and no database read: what a unit's reference row
-states comes from the reference cache, loaded once per process (ruling
-plan#2748).
+states comes from the reference cache, loaded once per process
+(ruling#2748).
 """
 import enum
 from abc import ABC, abstractmethod
@@ -63,7 +63,7 @@ from app.utils.dates import (
 
 #: The latest week number EVERY month holds of every weekday: four whole weeks
 #: fit in the shortest month, so a 1st-4th always exists and a 5th does not.
-#: The ceiling of the from-start reading (ruling plan#2670), derived rather
+#: The ceiling of the from-start reading (ruling#2670), derived rather
 #: than written as ``4`` so it reads as the reason it is four.
 LAST_WEEK_EVERY_MONTH_HOLDS = SHORTEST_MONTH_DAYS // DAYS_PER_WEEK
 
@@ -71,7 +71,7 @@ LAST_WEEK_EVERY_MONTH_HOLDS = SHORTEST_MONTH_DAYS // DAYS_PER_WEEK
 class WeekdayReading(enum.Enum):
     """How a rule's first date is read when it is read by its WEEKDAY.
 
-    The whole of what a rule states about its weekday (ruling plan#2668):
+    The whole of what a rule states about its weekday (ruling#2668):
     the week number and the weekday come from ``starts_on``.  ABSENCE -- a
     rule carrying no reading -- is the day-of-month reading, so this set has no
     member for it, the way ``nominal_day``'s absence means the date holds the
@@ -197,7 +197,7 @@ class NthWeekday(MonthCoordinate):
     def __post_init__(self) -> None:
         """Refuse a week number some month does not hold.
 
-        **No fifth** (ruling plan#2670): a 5th weekday exists in some months
+        **No fifth** (ruling#2670): a 5th weekday exists in some months
         only, and :func:`~app.utils.dates.nth_weekday` asked for one a month
         lacks answers a day in the FOLLOWING month, so the walk would fire
         twice in one month and skip another.  Unconstructible rather than
@@ -212,7 +212,7 @@ class NthWeekday(MonthCoordinate):
         raise RecurrenceResolutionError(
             f"a weekday counted from the month's start must be the 1st "
             f"through the {LAST_WEEK_EVERY_MONTH_HOLDS}th, got {self.nth}: "
-            f"only those exist in every month (ruling plan#2670), so a later "
+            f"only those exist in every month (ruling#2670), so a later "
             f"week number would fire in the following month wherever a month "
             f"lacks it.  A date on the 29th-31st reads as its day of the "
             f"month or as the month's last such weekday."
@@ -299,7 +299,7 @@ class WeekdayReadingWindow:
 #: never offered, because :func:`offerable_weekday_readings` iterates this table,
 #: and :func:`month_coordinate` refuses it (:func:`_unshaped`).
 #:
-#: * From the start, the 1st-4th of a weekday: no fifth (ruling plan#2670).
+#: * From the start, the 1st-4th of a weekday: no fifth (ruling#2670).
 #: * From the end, the month's last such weekday: the 1st counted back.
 WEEKDAY_READING_WINDOWS: dict[WeekdayReading, WeekdayReadingWindow] = {
     WeekdayReading.FROM_START: WeekdayReadingWindow(
@@ -450,7 +450,7 @@ def offerable_weekday_readings(
     :func:`~app.services.recurrence.offerable_nominal_days` gives the clamp.
 
     * **From the start** while the date is the 1st-4th of its weekday, the
-      28th or earlier (no fifth, ruling plan#2670).
+      28th or earlier (no fifth, ruling#2670).
     * **From the end** when the date is its month's last such weekday, within
       a week of the month's end.
 
@@ -509,7 +509,7 @@ def _require_weekday_reading_pair(
     Each refusal answers in front of a CHECK that holds a writer never reaching
     it: ``ck_recurrence_rules_one_month_reading`` for the arc, and
     ``ck_recurrence_rules_weekday_reading`` and
-    ``ck_recurrence_rules_weekday_reading_unit`` (ruling plan#2704) for the date
+    ``ck_recurrence_rules_weekday_reading_unit`` (ruling#2704) for the date
     and the unit.
 
     Args:
@@ -547,7 +547,7 @@ def _require_weekday_reading_pair(
         f"recurrence weekday reading {weekday_reading.value!r} cannot read a "
         f"first occurrence of {starts_on} on a {unit!r} cadence for {where}: "
         f"{admissible}.  From the start is the 1st-4th of a weekday (the 28th "
-        f"or earlier, no fifth: ruling plan#2670); from the end is the "
+        f"or earlier, no fifth: ruling#2670); from the end is the "
         f"month's last such weekday (within a week of its end)."
     )
 

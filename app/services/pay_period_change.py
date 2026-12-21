@@ -4,7 +4,7 @@ Shekel Budget App -- One change to an owner's payday set
 The value every door of :mod:`app.services.pay_period_write` composes and its
 ``_apply`` carries out: what is retired, what is recorded, and the one era
 write that goes with them.  It is a module of its own because the writer passed
-1,000 lines (plan task **plan#3993**); it holds no query and no write, so
+1,000 lines (**task#3993**); it holds no query and no write, so
 ``pay_period_write`` is still the one module that constructs or deletes a pay
 period.
 """

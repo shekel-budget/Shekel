@@ -1,6 +1,6 @@
 """The device cookie's names: every one the browser sent, read as the app writes them.
 
-Plan#2772, ruling **plan#3130**.  ``/login`` asks of every device cookie the
+step#2772, **ruling#3130**.  ``/login`` asks of every device cookie the
 browser sends, before the account is found
 (:func:`app.utils.device_cookie.device_tokens`), so how a name is read decides
 which cookies are looked up: only a name the app writes counts, each user has

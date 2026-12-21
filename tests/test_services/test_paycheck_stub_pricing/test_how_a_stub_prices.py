@@ -247,7 +247,7 @@ class TestAStubIsPricedOnItsOwnYearsLaw:
     ):
         """The shipped law: 2025's stub side withholds on Pub 15-T's and the W-4's figures.
 
-        Ruling plan#3213.  Married filing jointly, one child, 4,000.00 a
+        ruling#3213.  Married filing jointly, one child, 4,000.00 a
         paycheck, no lines; the 2025-12-19 stub prints federal 250.00.
 
           paycheck (2026, 32,200 and 2,200 -- 2026 states no withholding figure):

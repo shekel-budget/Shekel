@@ -5,7 +5,7 @@ Shekel Budget App -- Recurrence: WHETHER a definition names any occurrence
 recur", and nothing else.
 
 **It moved here from ``recurrence_engine._plan`` at plan step
-``pay_calendar:C9``** (task plan#4154), for the reason
+``pay_calendar:C9``** (task#4154), for the reason
 :func:`~app.services.recurrence.compute_due_date` moved here at R16-b-2
 (ruling **R-R69**).  Three places need it: the engine, the balance seam's cash
 estimate, and :mod:`app.services.recurring_transfer_query`.  The seam cannot

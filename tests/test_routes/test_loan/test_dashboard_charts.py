@@ -250,8 +250,8 @@ class TestDashboardChartComposer:
     chart's line, the schedule's planned rows, the breakdown's next payment
     -- onto the balance seam's plan fold (``balance_at.positions`` /
     ``loan_installments``), the walk the "Projected payoff" chip already
-    read.  The composer, left with the confirmed history, went at plan task
-    plan#4006 (``balance_at.loan_confirmed_rows``).  These tests lock the
+    read.  The composer, left with the confirmed history, went at
+    task#4006 (``balance_at.loan_confirmed_rows``).  These tests lock the
     resulting behavior:
 
     * C5-1..C5-4 and C5-8 are "assert-unchanged" -- they pin the
@@ -270,8 +270,8 @@ class TestDashboardChartComposer:
     both settle before the autouse-frozen today (2026-03-20) and land in the
     composer's replay window.  **Every installment due by today is paid in
     these fixtures**: an installment left unpaid past its due date is billed
-    the day after the read on a loan with no recurring payment (rulings
-    plan#3982, plan#3983), and one whose row the owner deleted pays nothing,
+    the day after the read on a loan with no recurring payment
+    (ruling#3982, ruling#3983), and one whose row the owner deleted pays nothing,
     its accrued interest standing against the next payment until the loan
     clears past its contract -- the shape
     ``TestAmortizationSchedule.test_schedule_lists_the_plan_when_an_installment_is_overdue``
@@ -567,9 +567,9 @@ class TestDashboardChartComposer:
         grid's Feb 1 and Mar 1 2026 fall at or before the frozen 2026-03-20
         today and read the LEDGER -- the asserted balance, flat, nothing
         paid.  The loan has no recurring payment, so its plan is its contract
-        line (ruling plan#3982): those two installments, due and unpaid, are
+        line (ruling#3982): those two installments, due and unpaid, are
         billed the day after the read and split as if paid on their due dates
-        (rulings plan#3983, plan#4029), so by the Apr 1 point three
+        (ruling#3983, ruling#4029), so by the Apr 1 point three
         installments have paid it down and the projected line's first point
         sits BELOW the ledger's, then amortizes.  Asserts the line is the
         seam's: the two ledger points flat at $100,000, non-increasing from

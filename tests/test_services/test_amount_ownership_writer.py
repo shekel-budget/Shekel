@@ -158,7 +158,7 @@ class TestTheTwoActs:
 
     A case also re-declared a row under a DIFFERENT relation, until plan step
     ``balance:X-bi-6-5`` deleted ``PARENT_TRANSFER`` and left one relation to
-    declare (ruling plan#1850).
+    declare (ruling#1850).
     """
 
     def test_declaring_a_transaction_empties_its_figure(

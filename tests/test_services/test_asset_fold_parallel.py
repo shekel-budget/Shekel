@@ -18,8 +18,8 @@ is a different KIND of evidence (plan Section 7.2's independence rule):
 * :class:`TestTheGrainIsARegroupingNotADifferentModel` grades the replay against
   a per-PERIOD walk written out in the tests
   (:func:`tests._test_helpers.balances_grown_by_period`), which calls nothing in
-  the app.  It was ``growth_engine.project_balance`` until plan task plan#4847
-  deleted that (rulings plan#4198 and plan#4842).
+  the app.  It was ``growth_engine.project_balance`` until task#4847
+  deleted that (ruling#4198 and ruling#4842).
   On a shape isolating the grain (assertion on the anchor period's LAST day),
   the daily replay tracks the per-PERIOD walk to within a
   CENT on every post-anchor period: ``span_return_rate`` over a 14-day span is

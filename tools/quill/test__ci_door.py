@@ -30,7 +30,7 @@ SECRETS = {ACCESS_ID: "the-client-id.access", ACCESS_SECRET: "the-client-secret"
 #: A merge from card 4279's claim, its commits naming a task twice as a trailer may.
 MERGE = Merge(head="card/4279", records=frozenset({4288, 4279}), door=frozenset(),
               tasks=frozenset({4290, 4289}), done=frozenset({4290, 12, 4289}),
-              commits=(Stamp("a" * 40, ("c" * 40,), "start plan#4289", (4289,)),
+              commits=(Stamp("a" * 40, ("c" * 40,), "start task#4289", (4289,)),
                        Stamp("b" * 40, ("a" * 40,), "fix(quill): a bound", (4289, 4289))),
               shipped=frozenset({4279, 4288, 7}))
 #: nginx's own page for a 502, as it answers while the door's container is gone.
@@ -89,7 +89,7 @@ def test_the_request_posts_the_merge_with_the_three_secrets_and_its_name():
     assert json.loads(request.body) == {
         "head": "card/4279", "records": [4279, 4288], "door": [], "tasks": [4289, 4290],
         "done": [12, 4289, 4290],
-        "commits": [{"sha": "a" * 40, "subject": "start plan#4289", "tasks": [4289]},
+        "commits": [{"sha": "a" * 40, "subject": "start task#4289", "tasks": [4289]},
                     {"sha": "b" * 40, "subject": "fix(quill): a bound", "tasks": [4289, 4289]}],
         "shipped": [7, 4279, 4288]}
     assert request.timeout == TIMEOUT_SECONDS
@@ -109,7 +109,7 @@ def test_a_branch_of_another_repository_is_sent_as_null():
 @pytest.mark.usefixtures("secrets")
 def test_a_200_of_refusals_answers_its_sentences_in_the_doors_order():
     """The door's sentences, as it ordered them."""
-    said = ["plan/ships/4288: the plan holds no plan#4288", "plan/tasks/4290: a first"]
+    said = ["plan/ships/4288: the plan holds no ruling#4288", "plan/tasks/4290: a first"]
     outcome, wire, waited = _ask(_door(200, {"refusals": said}))
     assert outcome == said and len(wire.opened) == 1 and not waited
 
@@ -185,7 +185,7 @@ def test_a_long_body_is_quoted_from_its_start():
     assert str(outcome) == f"POST {URL} -> 401: {page[:QUOTED]}"
 
 
-#: Each answer that means the door is down for now (ruling plan#4287), asked again.
+#: Each answer that means the door is down for now (ruling#4287), asked again.
 DOWN_ANSWERS: dict[str, Callable[[], Reply | Unanswered | OSError]] = {
     "nginx's 502": lambda: Reply(502, NGINX_502),
     "nginx's 504": lambda: Reply(504, "<html><head><title>504 Gateway Time-out</title>"),
@@ -201,7 +201,7 @@ DOWN_ANSWERS: dict[str, Callable[[], Reply | Unanswered | OSError]] = {
 
 
 def test_the_answers_asked_again_are_the_rulings_three():
-    """Ruling plan#4287 names 502, 503 and 504, and the waits 5, 10, 15 and 30 s."""
+    """ruling#4287 names 502, 503 and 504, and the waits 5, 10, 15 and 30 s."""
     assert DOWN == {502, 503, 504} and WAITS == (5, 10, 15, 30)
 
 

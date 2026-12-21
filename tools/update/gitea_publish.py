@@ -1,4 +1,4 @@
-"""The Monday update's publish on this computer's Gitea (plan#4379): Gitea's side of
+"""The Monday update's publish on this computer's Gitea (step#4379): Gitea's side of
 :mod:`tools.update.publishing`, which holds every decision the publish makes and the order it
 makes them in, for Gitea and GitHub (:mod:`tools.update.publish`) alike.
 
@@ -213,7 +213,7 @@ def main(argv: Sequence[str] | None = None, root: Path = REPO) -> int:
     the repository it names, under the credential systemd handed the unit."""
     parser = argparse.ArgumentParser(prog="python -m tools.update.gitea_publish",
                                      description="The Monday update's publish on this "
-                                                 "computer's Gitea (plan#4379).")
+                                                 "computer's Gitea (step#4379).")
     parser.add_argument("repository", help="the address git fetches the repository from")
     parser.add_argument("out", type=Path, help="the folder the refresh wrote")
     parser.add_argument("base", help="the dev commit the refresh read")

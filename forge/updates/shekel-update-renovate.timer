@@ -1,4 +1,4 @@
-# Renovate's weekly run (shekel-update-renovate.service; ruling plan#4999).
+# Renovate's weekly run (shekel-update-renovate.service; ruling#4999).
 [Unit]
 Description=Shekel weekly update: Renovate, Mondays (05:30 local)
 Documentation=file:///usr/local/lib/shekel-update/update.sh

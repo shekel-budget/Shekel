@@ -1,9 +1,9 @@
-# A failed run of the weekly update told to the plan tracker (plan#4379; rulings plan#4318,
-# plan#4319): each unit of it names this as `OnFailure=shekel-update-alert@%n.service`, so systemd
+# A failed run of the weekly update told to the plan tracker (step#4379; ruling#4318,
+# ruling#4319): each unit of it names this as `OnFailure=shekel-update-alert@%n.service`, so systemd
 # starts an instance for that one unit and hands it the MONITOR_ variables that say what failed
 # (tools/update/host_alert.py), which it sets for no handler units share. josh runs it, as the
 # plan's local door admits josh alone, by python3 -S from the copy install.sh puts beside
-# update.sh (ruling plan#5159), so neither a broken install of packages nor a run that failed
+# update.sh (ruling#5159), so neither a broken install of packages nor a run that failed
 # before the clone held anything can stop the one command that reports it.
 [Unit]
 Description=Shekel weekly update: the failure of %i told to the plan

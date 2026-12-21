@@ -741,8 +741,8 @@ def _believed_payroll(
     the paychecks after the pass's own: one already paid is the stored plan's
     at every point.
 
-    **The stored set is no override, and a probed one is priced once** (plan
-    task plan#4878).  The seam keeps each account's fold per lever set, and it
+    **The stored set is no override, and a probed one is priced once** (
+    task#4878).  The seam keeps each account's fold per lever set, and it
     tells two payroll levers apart by their resolvers, so a set priced again at
     each date the retire-later search tries would be a new lever set at each of
     them and fold every account again.  The stored set is the seam's own price

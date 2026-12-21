@@ -51,8 +51,8 @@ position of owning the answer to "what do I owe" and left every other consumer
 reaching through its privates for the split.  Moving it here is what let the
 stored ledger become a CHECKED PROJECTION of the walk
 (``sum(postings) == fold(ACTUAL events)``, plan step E1) instead of the source of
-truth it was mistaken for, until plan task plan#3093 deleted that check and
-plan task plan#3133 the posting package.  A consumer holding a walk cannot reach a balance from
+truth it was mistaken for, until task#3093 deleted that check and
+task#3133 the posting package.  A consumer holding a walk cannot reach a balance from
 any public name here -- the fold that would is seam-private -- which is why the
 walk needs no fence (plan step D-fold).
 
@@ -67,13 +67,13 @@ walk needs no fence (plan step D-fold).
 * :mod:`._periods` -- the loan's rate periods, each with the level payment it
   bills: a recast the lender did not state amortizes what the ONE replay says
   the contract leaves owing when the rate changes (plan step recurrence:R16-f,
-  ruling plan#3984).  Pure.
+  ruling#3984).  Pure.
 * :mod:`._stream` -- the stream that replay folds: cash arriving, asserted
   balances, the charges composed onto them and the day the recorded facts end.
   Pure; split out of :mod:`._replay` at plan step recurrence:R16-f.
 * :mod:`._dated_money` -- money a loan's bills do not state, tried out on them
   before a replay: when an extra a month starts, and which bill each amount
-  joins.  Pure (plan step recurrence:R16-f, rulings plan#4931 and plan#4952).
+  joins.  Pure (plan step recurrence:R16-f, ruling#4931 and ruling#4952).
 * :mod:`._replay` -- the ONE replay: charges accumulate, a payment allocates
   against what stands, an assertion resets the balance.  Pure.  **It is a shared
   primitive since plan step X-au-g-2c-3b-2**, when the settled walk here and the
@@ -93,7 +93,7 @@ walk needs no fence (plan step D-fold).
   per-payment splits and per-anchor corrections), the payment-split view of it,
   and the visible-date re-key of its events (:func:`dated_deltas`, step E1a --
   read by the seam's fold, and shared with the posting writer's
-  checked-projection assert until plan task plan#3093 deleted it, so neither
+  checked-projection assert until task#3093 deleted it, so neither
   carried its own copy of the one clock).  Renamed from ``_fold`` at
   step D-fold, when the fold (the balance) left for the seam and only the walk
   (the facts) remained.
@@ -102,11 +102,11 @@ walk needs no fence (plan step D-fold).
   the owner's CALENDAR and the date-to-period locator until plan step **C2-d**,
   which moved that question to :mod:`app.services.pay_calendar` -- see that
   module's own header for why all three names went at once.
-* ``_installments`` -- DELETED at plan task plan#3389 (plan step
+* ``_installments`` -- DELETED at task#3389 (plan step
   recurrence:R16-e).  It was the payment feed's DATE half,
   ``payment_installments`` (plan step **balance:X-bl-2a**, finding
-  **N-432**), and its two consumers went first: the schedule replay at plan
-  task plan#3385 and the priced payment list at plan task plan#3388.  Which of a
+  **N-432**), and its two consumers went first: the schedule replay at
+  task#3385 and the priced payment list at task#3388.  Which of a
   loan's payments have happened is
   :func:`app.services.loan_loaders.income_legs`' partition, and the day each
   counts from is :func:`payment_visible_on`'s.

@@ -121,7 +121,7 @@ class AccountPayrollFeed:
             and so is one that is not this owner's.
         before_caps: ``period -> Decimal`` -- :attr:`employee` before any
             deduction's own yearly cap, so the two part on exactly the
-            paychecks a cap cut (task plan#4916).  ``None`` when no
+            paychecks a cap cut (task#4916).  ``None`` when no
             deduction here has such a cap, and the two are then one figure.
         amount_set: ``period -> Decimal`` -- what the deductions are set to
             come to per paycheck at that paycheck's pay, before every yearly

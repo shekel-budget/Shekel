@@ -1,4 +1,4 @@
-"""The installment a loan's escrow history is settled through (ruling plan#3990).
+"""The installment a loan's escrow history is settled through (ruling#3990).
 
 ``LoanLedgerWalk.last_settled_charge_date`` is the bound the escrow edit guard
 stops at (finding REC-544): the latest installment a RECORDED payment faced the

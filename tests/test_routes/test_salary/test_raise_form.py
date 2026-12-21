@@ -1,6 +1,6 @@
 """Salary route tests: the raise form as a browser posts it, and its refusals in words.
 
-Task plan#3125 (plan#3048), found by plan#3061's review: the raise doors
+task#3125 (step#3048), found by task#3061's review: the raise doors
 flashed "Please correct the highlighted errors and try again." for every
 refusal, on a form that highlights nothing, and no test pinned the form's
 controls, so a renamed control would have passed a suite whose posts were
@@ -13,7 +13,7 @@ typed by hand.
 * :class:`TestARefusalIsSaidInWords` -- each refusal, posted as the form
   posts it, flashes the schema's own sentence through the shared loader, and
   saves nothing.
-* :class:`TestARefusalRedrawsTheCard` -- task plan#3136 (ruling plan#3134):
+* :class:`TestARefusalRedrawsTheCard` -- task#3136 (ruling#3134):
   on an htmx request the refusal is the Raises card at 422, marked as a
   designed fragment, the reason in a box carrying what was typed and the
   mode it was posted in, and no flash left for a later page; the box,
@@ -41,10 +41,10 @@ from tests._form_controls import rendered_form_choices, rendered_form_controls
 
 from ._helpers import _create_profile
 
-#: The one-method rule's sentence (ruling plan#3135), said for both and neither.
+#: The one-method rule's sentence (ruling#3135), said for both and neither.
 ONE_METHOD = "Enter the raise as either a percentage or a flat amount a year, but not both."
 
-#: The generic prompt the raise doors flashed for every refusal until task plan#3125.
+#: The generic prompt the raise doors flashed for every refusal until task#3125.
 GENERIC = b"Please correct the highlighted errors"
 
 
@@ -186,7 +186,7 @@ class TestTheRenderedFormPosts:
 
         ``_fillRaiseForm`` sets each control from the button and posts to its
         edit URL; a recurring raise ending 2030 answers "ends after", which
-        the button states (``data-raise-end-mode``, task plan#3136).
+        the button states (``data-raise-end-mode``, task#3136).
         """
         merit = db.session.query(RaiseType).filter_by(name="merit").one()
         stored = SalaryRaise(

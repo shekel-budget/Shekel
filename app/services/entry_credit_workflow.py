@@ -446,7 +446,7 @@ def sync_entry_payback(
                 entry.credit_payback_id = None
         # Its movements off the books through the ONE act (plan step
         # ``credit_card:CC-5-4a-3``, ruling **R-CC54**), which reversed their
-        # stored postings before it deleted them until plan task plan#3097.
+        # stored postings before it deleted them until task#3097.
         # A match
         # naming this payback stops being true when the row goes, so it is
         # withdrawn and its bank line is unexplained again (developer ruling

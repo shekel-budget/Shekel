@@ -1,9 +1,9 @@
-"""The daily update queue's decisions, whichever host holds the pull requests (rulings plan#2449,
-plan#4995): which of the updates' open pull requests lands by itself, which waits, and what the
+"""The daily update queue's decisions, whichever host holds the pull requests (ruling#2449,
+ruling#4995): which of the updates' open pull requests lands by itself, which waits, and what the
 plan tracker is told of each that waits.
 
 **Two hosts hold them** (:class:`Host`): GitHub (:mod:`tools.update.queue`) until the switch-over
-(plan#4383), and the Gitea on this computer (:mod:`tools.update.gitea_queue`).  A host reads its
+(step#4383), and the Gitea on this computer (:mod:`tools.update.gitea_queue`).  A host reads its
 pull requests, makes or fetches each one's trial merge, and puts one in its merge queue; every
 decision is here, once, so the two cannot come to differ.
 
@@ -12,15 +12,15 @@ decision is here, once, so the two cannot come to differ.
 1. One not into ``dev``: the host's to place or leave (:meth:`Host.placed`).
 2. A draft, or one in the merge queue already: left.
 3. One the host removed from the merge queue at the head it has now: left, and told, until that
-   head changes (ruling plan#2468).
+   head changes (ruling#2468).
 4. One with no trial merge to judge (it conflicts, say): left, saying why.
 5. One whose trial merge does more than move pinned versions, none across a major, by the
    landing check's own walk over every file it changes (``unversioned_between``, through quill's
-   door): left, and told, as it waits for a card (ruling plan#2450).
+   door): left, and told, as it waits for a card (ruling#2450).
 6. One that moves pinned versions alone: put in the merge queue, at the head judged and no other,
    once every check there passed; told where one failed; left until tomorrow otherwise.
 
-**The one wait** (:func:`_waited`, ruling plan#2764).  A host tries each pull request's merge for
+**The one wait** (:func:`_waited`, ruling#2764).  A host tries each pull request's merge for
 itself, in the background, and a run can come before it has (:meth:`Host.trying`): GitHub's try is
 the trial merge step 4 needs, and Gitea's stands between step 6 and its queue.  The run waits for
 every such pull request together, once it has been through the rest: each is read again in rounds,
@@ -31,7 +31,7 @@ each is judged, and one not tried by then is left until tomorrow.
 **What is told** goes to the plan tracker, one ``told`` alert for each pull request that waits
 (:func:`_told`), by the run's own way to it (:attr:`Judge.tell`).  The tracker files a card for
 the pull request, or puts what is new on the card open for it, and takes nothing it took before
-(rulings plan#3619, plan#3620, plan#3722).  So a run reads nothing back, and tells each thing
+(ruling#3619, ruling#3620, ruling#3722).  So a run reads nothing back, and tells each thing
 every day it still holds:
 
 - **removed** and **red** are told for the head, so a new head is told afresh;
@@ -39,7 +39,7 @@ every day it still holds:
   (:class:`~tools.quill.door.Reason`), so a new major is told once however often its branch is
   made again, and a later major on the same pull request is told again.
 
-Each alert's place names the pull request with its repository (ruling plan#4320), since a number
+Each alert's place names the pull request with its repository (ruling#4320), since a number
 restarts with its repository.  Its marks are digests (:func:`tools.update.app.mark`), since a
 wait can be a whole sentence, past the 100 characters a mark holds.
 """
@@ -185,7 +185,7 @@ def _body(judge: Judge, pull: Pull, words: str) -> str:
     anything, then ``words``, the run's own sentences, joined onto one line, which each caller
     opens with a word of its own: so no line of them opens a construct of Markdown that spans
     lines (a code fence, an HTML block), and the plan's own lines after them are read as its own
-    (the contract, plan#4280's comment 1572)."""
+    (the contract, step#4280's comment 1572)."""
     return "\n".join([
         f"The daily update queue tells this of pull request {pull.number} of "
         f"{judge.repository}, <{pull.url}>, titled:", "", block(pull.title), "",
@@ -212,25 +212,25 @@ def _told(judge: Judge, pull: Pull, things: Sequence[str], words: str) -> str:
 
 def _removed(judge: Judge, pull: Pull) -> str:
     """Tell for its head that the host removed ``pull`` from the merge queue there, where it
-    waits for a new head (ruling plan#2468): its line's text."""
+    waits for a new head (ruling#2468): its line's text."""
     host = judge.host
     said = _told(judge, pull, [f"removed {pull.head}"],
                  f"{host.name} removed this pull request from the merge queue at "
                  f"{pull.head[:12]} ({pull.removed}). The daily update queue leaves it until "
                  f"its commit changes ({host.moves}); {host.by_hand(pull)} puts it back by hand "
-                 "(ruling plan#2468).")
+                 "(ruling#2468).")
     return (f"left: {host.name} removed it from the merge queue at {pull.head[:12]} "
             f"({pull.removed}), so it waits for a new commit; {said}")
 
 
 def _waiting(judge: Judge, pull: Pull, reasons: Sequence[Reason]) -> str:
-    """Tell for each thing it waits on that ``pull`` waits for a card for ``reasons`` (ruling
-    plan#2450): its line's text."""
+    """Tell for each thing it waits on that ``pull`` waits for a card for ``reasons``
+    (ruling#2450): its line's text."""
     clauses = "; ".join(reason.clause for reason in reasons)
     said = _told(judge, pull, sorted({f"card {reason.waits_on}" for reason in reasons}),
                  f"This pull request waits for a card: {clauses}. A session reads the "
                  f"changelog, claims a card and takes its change; until then the daily update "
-                 f"queue leaves it (rulings plan#2351, plan#2450).")
+                 f"queue leaves it (ruling#2351, ruling#2450).")
     return f"left: it does more than move pinned versions: {clauses}; {said}"
 
 
@@ -241,7 +241,7 @@ def _red(judge: Judge, pull: Pull) -> str:
                  f"This pull request moves pinned versions alone, but its checks at "
                  f"{pull.head[:12]} are {pull.checks}. The daily update queue puts it in the "
                  f"merge queue once every check at that commit passes, and judges it afresh at "
-                 f"a new one (ruling plan#2351).")
+                 f"a new one (ruling#2351).")
     return (f"left: it moves pinned versions alone, but its checks at {pull.head[:12]} are "
             f"{pull.checks}; {said}")
 
@@ -320,7 +320,7 @@ def _tried(judge: Judge, pull: Pull, act: Callable[[], str | Pull]) -> int | Pul
 
 def _waited(judge: Judge, pulls: Sequence[Pull]) -> tuple[list[Pull], list[tuple[Pull, str]]]:
     """``pulls``, each last read while the host was trying its merge, waited for together (the
-    module's one wait, ruling plan#2764).  Each as last read, in order; and each whose read
+    module's one wait, ruling#2764).  Each as last read, in order; and each whose read
     failed, read no more, with why."""
     last, unread = list(pulls), []
     for _ in range(REREADS):

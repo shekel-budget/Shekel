@@ -1,18 +1,18 @@
 #!/bin/bash
 # The sealed network's proof (forge/ci-runner/README.md, "The sealed network";
-# task plan#4451).  Two machines boot from the installed images on the test's
+# task#4451).  Two machines boot from the installed images on the test's
 # two slots.  The sibling listens on its own address.  From the prober, every
 # probe runs at once:
 #   - each listed port on the CI address must answer through its relay;
 #   - every other target must be refused, and its flow must appear in the
 #     table's record of dropped flows with a counter that moved in this run.
 # Then the prober borrows the sibling's address and tries each listed port from
-# it: the table must refuse and record that too (ruling plan#4516).  Then it
+# it: the table must refuse and record that too (ruling#4516).  Then it
 # takes all it can of each relay: it must hold its share of connections and no
 # more, while the sibling is still answered, and open new ones no faster than
 # its rate (README, "What one machine may take").  It also leaves its share of
 # requests half sent at the plan tracker's CI door, four of which stop that door
-# where nothing stands in front of it (plan#4459): each must stay open with no
+# where nothing stands in front of it (step#4459): each must stay open with no
 # answer while the door answers the sibling, and be answered once made whole.
 # The record is what shows a refusal to be the table's.  This host first tries
 # the same targets itself, and each verdict prints what it saw, so a reader can
@@ -21,7 +21,7 @@
 # a relay refuses a connection from outside CI's range.
 #
 # Its output names this host's addresses: it is recorded in shekel-audits
-# (ruling plan#4448), never in this tree.
+# (ruling#4448), never in this tree.
 #
 # Usage: sudo forge/ci-runner/network-test.sh [VMLINUX ROOTFS]
 #   With no arguments, it boots the installed kernel and root disk (slot.sh).

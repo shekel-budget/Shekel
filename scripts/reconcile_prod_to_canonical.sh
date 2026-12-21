@@ -160,9 +160,9 @@ make_secret() {
 #   0644  read by the db container too, as uid 70 (postgres), which gets
 #         only the "other" bits: the superuser's password, and the two
 #         logins' passwords that deploy/postgres/provision_roles.sh sets
-#         (ruling plan#3413).  The 0700 secrets/ directory contains them.
-#   0640  Valkey's, which the valkey service and the app both read (ruling
-#         plan#2633): the valkey image runs as uid 999 gid 1000, and gid
+#         (ruling#3413).  The 0700 secrets/ directory contains them.
+#   0640  Valkey's, which the valkey service and the app both read
+#         (ruling#2633): the valkey image runs as uid 999 gid 1000, and gid
 #         1000 is the operating user's group on this host.
 make_secret secret_key 0600 SECRET_KEY
 make_secret totp_encryption_key 0600 TOTP_ENCRYPTION_KEY
@@ -176,7 +176,7 @@ log "Step 4: rewrite $PROD_ROOT/.env"
 
 # Carry the image pin forward unchanged -- we are NOT image-bumping as
 # part of this reconciliation.  The pin is the image's full reference,
-# SHEKEL_IMAGE=<address>@sha256:<digest> (ruling D11, plan#4352), which
+# SHEKEL_IMAGE=<address>@sha256:<digest> (ruling D11, step#4352), which
 # the override step 7 copies in reads and shekel-deploy moves.  A .env
 # without it is refused here, before the rewrite: SHEKEL_IMAGE_DIGEST,
 # the layout before, names no address, and nothing reads it now.
@@ -370,7 +370,7 @@ grep -qE '^      shekel-frontend:' "$snap_dir/merged-config.yml" || die "shekel-
 grep -qE '^secrets:$' "$snap_dir/merged-config.yml" || die "secrets block missing in merged config"
 
 # What to run next.  The recreate starts the migrate service from the image
-# .env pins, and an image from before card plan#2166 holds no entrypoint for
+# .env pins, and an image from before card step#2166 holds no entrypoint for
 # it: after `docker compose down` no app would come back up.  So the image is
 # asked for the program the files just copied start that service with, and a
 # run that gets no answer prints neither text.
@@ -395,7 +395,7 @@ When ready to recreate the stack:
 
     # (a) Recreate the shared Nginx to pick up the shekel-frontend
     #     network attachment from /opt/docker/docker-compose.yml.
-    #     cloudflared is not on that bridge (ruling plan#3942).
+    #     cloudflared is not on that bridge (ruling#3942).
     cd /opt/docker
     docker compose up -d nginx
 
@@ -450,7 +450,7 @@ Spot-check the merged config:
     less $snap_dir/merged-config.yml
 
 Then go on in docs/runbook/2_deployment.md, 2.6, "The deploy moves out of
-the web container (plan#2166)", at its step 2: the database and its
+the web container (step#2166)", at its step 2: the database and its
 provisioning script first, then shekel-deploy, with an image that holds
 that program.  Its way back, step 4, needs these two paths:
     $snap_dir

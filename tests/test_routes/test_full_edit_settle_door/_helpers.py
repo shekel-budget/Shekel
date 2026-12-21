@@ -17,7 +17,7 @@ def _plan_worth(txn):
 
     Asked of what the row is WORTH
     (:func:`~app.services.cash_ledger.contributions_by_key`, the row a set of
-    one since plan step plan#4093, ruling plan#4123: callers price a set;
+    one since step#4093, ruling#4123: callers price a set;
     ``contribution_of`` until then) because the row is out of the settled
     band: the two revert cases of
     ``test_the_dropdown_settle.py``'s ``TestARevertTakesBackWhatTheSettleDerived``
@@ -76,8 +76,8 @@ def _full_edit_save(auth_client, txn, status_id, **overrides):
     model's answer and not the raw column** (plan step balance:X-cf).  The
     template's box reads ``budgets[txn.id]`` --
     :func:`~app.services.cash_ledger.amounts_by_key`, the resolved figure,
-    which this asks of the row alone (a set of one since plan step plan#4093,
-    ruling plan#4123; ``resolve_transaction_amount`` until then) -- and a
+    which this asks of the row alone (a set of one since step#4093,
+    ruling#4123; ``resolve_transaction_amount`` until then) -- and a
     GENERATED row stores no figure of its own, so the column is ``None``
     there and a payload built from it posts the string ``"None"``, which the
     schema refuses with a 422 before the settle runs.  Every fixture this

@@ -28,14 +28,14 @@ def test_every_unit_here_is_installed() -> None:
 
 def test_apply_starts_the_weekly_timers_and_not_the_daily_one() -> None:
     """The daily queue fails each day on Gitea 28.4.0, whose merge queue does not exist, so it is
-    turned on by hand once one does (plan#4381)."""
+    turned on by hand once one does (step#4381)."""
     assert listed("STARTED") == {"shekel-update-renovate.timer", "shekel-update-prepare.timer"}
 
 
 def test_the_alert_runs_from_its_installed_files_alone(tmp_path: Path) -> None:
     """In a folder holding what install.sh lists and nothing else, as on a host where no run has
     ever succeeded, the alert tells the plan of the failure: a file it loads and the list lacks
-    would stop it (ruling plan#5159).  ``quill`` here keeps what it was handed."""
+    would stop it (ruling#5159).  ``quill`` here keeps what it was handed."""
     for name in listed("ALERT"):
         (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(CHECKOUT / name, tmp_path / name)

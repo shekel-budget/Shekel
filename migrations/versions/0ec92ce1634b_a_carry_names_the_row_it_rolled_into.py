@@ -1,7 +1,7 @@
 """a carry names the row it rolled into
 
-Task **plan#3985** under plan step **balance:X-ax** (card plan#1103), ruling
-**plan#3973**: *a carry remembers its source envelope; the carried amount is
+**task#3985** under plan step **balance:X-ax** (card step#1103),
+**ruling#3973**: *a carry remembers its source envelope; the carried amount is
 derived each time, never stored.*  MOVES NO MONEY in this revision: it adds the
 link and the rules that hold it, and nothing in ``app/`` writes or reads the
 column yet.  Every figure the app renders is byte-identical the moment this
@@ -12,7 +12,7 @@ carry-forward rolled this envelope's unspent budget into.  One column, so a
 source rolls into at most one row; a row may receive several (a non-unique
 index).  NULL is the fact "nothing of this row's was carried", which is every
 row today.  The link is the only thing a carry stores: the amount it carries is
-derived from the source each time it is read (plan#3987), so there is nothing
+derived from the source each time it is read (task#3987), so there is nothing
 to keep in step (rule 14).
 
 What this revision installs, each a backstop behind a door that refuses first
@@ -30,7 +30,7 @@ What this revision installs, each a backstop behind a door that refuses first
      definition does not imply a shared owner in the schema.
      ``ON DELETE RESTRICT``: a row holding carried money cannot vanish from
      under its source; a door that deletes one releases its incoming links
-     first (plan#3993), and this refuses a writer that does not.
+     first (task#3993), and this refuses a writer that does not.
   3. ``ck_transactions_carry_names_a_definition`` -- a linked row names a
      definition.  It is what makes (2) bind at all: PostgreSQL's default
      ``MATCH SIMPLE`` skips a composite key whenever ANY of its columns is
@@ -44,14 +44,14 @@ What this revision installs, each a backstop behind a door that refuses first
      settle's own act: the source settles at what it spent and rolls the rest
      forward, so the link has the settle assertion's lifetime, and the
      revert that releases the day is to release the link in the same write
-     (plan#3991).
+     (task#3991).
   5. ``ck_transactions_carry_not_into_itself`` -- ``rolled_into_id <> id``.
      The composite key admits a self-link, since a row agrees with itself on
      owner, definition and scenario, and a row carried into itself would count
      its own unspent budget twice.
   6. ``ck_transactions_carry_not_from_a_deleted_row`` -- a soft-deleted row
      holds no link.  A deleted envelope carries nothing, the delete clears its
-     link (plan#3993), and no door restores a settled row; so a link always
+     link (task#3993), and no door restores a settled row; so a link always
      names money a live envelope carried, and no reader asks whether its source
      is deleted.
   7. ``idx_transactions_rolled_into`` -- partial, over the linked rows only.
@@ -66,14 +66,14 @@ column with no change here.
 **The downgrade REFUSES while any row holds a link**
 (:func:`refuse_recorded_carries`), naming the count, and otherwise removes
 exactly what the upgrade added.  Once the carry-forward writes links
-(plan#3989), a link is the only record that its target holds carried money, and
+(task#3989), a link is the only record that its target holds carried money, and
 the code before this revision cannot derive it: dropping the column would take
 every carry's money out of its target's projection without a word.  No SQL can
 fold it back by hand, because the carried amount is the resolver's derivation
 from the source's definition, so the refusal names the rows and leaves the fold
 to whoever downgrades.  At this revision nothing writes the column, so the
 downgrade succeeds wherever this revision is the newest code that has run.  The
-revision that rebuilds the existing carries from the change log (plan#3995,
+revision that rebuilds the existing carries from the change log (task#3995,
 ``5d7c1e9a3b84``) sits above this one and downgrades first: it writes each
 carried-into row's total back as its own figure and clears every link, so a
 downgrade through both runs.

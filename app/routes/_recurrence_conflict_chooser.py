@@ -186,15 +186,15 @@ def _build_conflict_choices(
     chooser would have offered "Keep $" with nothing after it at the first
     per-kind cutover.
 
-    **The rows are priced as ONE set, against the edit's read pass** (plan
-    step plan#4093, ruling plan#4123): pricing one row is private to the
+    **The rows are priced as ONE set, against the edit's read pass** (
+    step#4093, ruling#4123): pricing one row is private to the
     amount model, so the conflicted rows go to
     :func:`~app.services.cash_ledger.own_amounts_by_key` together, each as its
     own plan item (:func:`~app.services.transfer_legs.item_of`: a
     transaction itself, a transfer its from-side leg, valued as the
     transfer), and the door loads what pricing them reads before it prices.
-    **It is the row's OWN amount** (plan step balance:X-ax, ruling
-    plan#3978): "Keep $X" is the figure the choice keeps or replaces, and
+    **It is the row's OWN amount** (plan step balance:X-ax,
+    ruling#3978): "Keep $X" is the figure the choice keeps or replaces, and
     money a carry-forward rolled into the row stays on top whichever is
     chosen, so offering the total would offer to drop it.
     The basis is the pass's (``ctx.amounts()``), the one the regeneration
@@ -285,10 +285,10 @@ class RecurrenceConflictKind:
     :func:`regenerate_or_conflict_chooser` and the chooser helpers stay one
     shared, kind-agnostic implementation.
 
-    **What a row is worth is no longer a per-kind field** (plan step
-    plan#4093).  A ``resolve_amount`` callable rode here, the kind's one-row
+    **What a row is worth is no longer a per-kind field**
+    (step#4093).  A ``resolve_amount`` callable rode here, the kind's one-row
     amount rule, until pricing one row became private to the amount model
-    (ruling plan#4123); the chooser prices its rows as one set through the
+    (ruling#4123); the chooser prices its rows as one set through the
     amount model's door, which tells a transaction from a transfer itself
     (:func:`_build_conflict_choices`).
 
@@ -528,7 +528,7 @@ def _stated_from(template, effective_from: date) -> Decimal:
     scheduled price holds.  The series changed, which only the write door
     does and only for a definition owning its amount, so rule 3 answers
     rather than refusing.  Asked of the amount model's set door for a stated
-    price (``cash_ledger.stated_prices``, ruling plan#4162), a set of the one
+    price (``cash_ledger.stated_prices``, ruling#4162), a set of the one
     definition the edit changed: it is the series the edit wrote, not the
     cash a row of a manual loan payment would cost with its standing extra.
 

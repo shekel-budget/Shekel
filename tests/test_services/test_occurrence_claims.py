@@ -1,6 +1,6 @@
 """The claim read answers many definitions at once, exactly, in one statement per table.
 
-Plan step plan#4524 (task plan#4629, ruling plan#4623): a read pass past the
+step#4524 (task#4629, ruling#4623): a read pass past the
 owner's last saved paycheck estimates every recurring definition the owner has,
 and asked each one's claims in a statement of its own.  The batch
 (:func:`app.services._occurrence_claims.rows_claiming_each`) asks them all at
@@ -13,7 +13,7 @@ once, and these cases pin what that must not change and what it must deliver:
 * a batch larger than a list of pairs could bind (two parameters a pair,
   65,535 a statement) runs;
 * the transaction read names its definitions alone, so the table's template
-  index can serve it (task plan#4802);
+  index can serve it (task#4802);
 * the decision (:func:`~app.services._occurrence_claims.occurrences_to_write_each`)
   is each definition's own.
 

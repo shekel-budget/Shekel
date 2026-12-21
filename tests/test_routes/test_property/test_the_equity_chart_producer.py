@@ -491,7 +491,7 @@ class TestPropertyEquityChartProducer:
         installments LATE (the C8c window): the two producers disagree, and
         the last charted month must be the fold's.  The recurring payment is
         what parts them: a loan with none is planned as its contract line and
-        closes on the contract's date with the balloon (ruling plan#3982), and
+        closes on the contract's date with the balloon (ruling#3982), and
         this fixture had none until plan step recurrence:R16-f.
         """
         freeze_today(monkeypatch, date(2026, 4, 20))
@@ -575,9 +575,9 @@ class TestPropertyEquityChartProducer:
         (1 - (1 + 0.05 / 12)^-360) = $1,288.37 against 900,000 x 0.05 / 12 =
         $3,750.00), the balance grows and the fold never reaches zero.  (A
         loan with no recurring payment is planned as its contract line, whose
-        last installment closes it with the balloon, ruling plan#3982, and a
+        last installment closes it with the balloon, ruling#3982, and a
         DERIVE-mode payment bills that balloon on the term's last installment,
-        ruling plan#3980, so the payment STATES its figure; this fixture had
+        ruling#3980, so the payment STATES its figure; this fixture had
         none until plan step recurrence:R16-f, and a derive-mode one within
         it.)
         The loan still owes money every month ahead, so the span must run out to
@@ -631,8 +631,8 @@ class TestPropertyEquityChartProducer:
         """A loan whose TERM has run out while it still owes charts no future.
 
         The empty-plan case, and it is not a degenerate: the loan has no
-        recurring payment, so it is planned as its contract line (ruling
-        plan#3982), and its record -- the balance stated today -- is past
+        recurring payment, so it is planned as its contract line
+        (ruling#3982), and its record -- the balance stated today -- is past
         every installment of its term, so the contract bills nothing after it.  The loan is not retired (it
         owes $50,000, asserted TODAY) and has no derived payoff, so it takes the
         never-clears branch -- which must fall back to today rather than index
@@ -756,7 +756,7 @@ class TestPropertyEquityChartProducer:
             # rows (not the amortization math -- that is test_the_contract_line.py).
             # It read the from-origination schedule's rows until plan step
             # recurrence:R16-f deleted that schedule; the seam reads this line
-            # since plan#4042, and the two agreed row for row on both live loans.
+            # since task#4042, and the two agreed row for row on both live loans.
             contractual = origination_contract_line(
                 BalanceContext.build(seed_user["user"].id, as_of=today)
                 .loan_walk(loan).stream,

@@ -103,7 +103,7 @@ class TestDatedReaderAgainstHandWorkedFigures:
     own line.  This section pins the ``entry_date``-BOUNDED read of those same
     lines -- at a point in time and at every period boundary -- against
     literals with their arithmetic shown.  It ran beside the old schedule
-    replay until plan task plan#3384 (ruling plan#3383): the replay is deleted
+    replay until task#3384 (ruling#3383): the replay is deleted
     with walk 3, and a literal sees a bug the reader and a second producer
     might have shared, which the replay could not.
 
@@ -438,10 +438,10 @@ class TestDatedReaderAgainstHandWorkedFigures:
         month.  Since plan step **X-au-g-2c-3b-2** the genesis walk charges that
         month ONCE -- interest is the price of time, not of a transaction -- so
         the second payment clears no fresh charge and pays pure principal.  Until
-        plan task plan#3384 this case also pinned the old schedule replay's
+        task#3384 this case also pinned the old schedule replay's
         divergence by mechanism (it charged a month per payment RECORD and
         redistributed the second to March); that replay is deleted with walk 3
-        (ruling plan#3383), so what stays is the ledger's own figure.
+        (ruling#3383), so what stays is the ledger's own figure.
 
         ``seed_periods[1]`` (starts 2026-01-16) and ``seed_periods[2]`` (starts
         2026-01-30) both have monthly due date 2026-02-01 (payment_day=1) -- a
@@ -504,8 +504,8 @@ class TestReadSwitchProductionPath:
 
     This is the read switch itself, pinned end-to-end at the service the
     surfaces call.  It graded the production path against the un-seeded replay
-    as well until plan task plan#3384 (ruling plan#3383), ahead of plan task
-    plan#3385 deleting that replay with walk 3; the hand-worked literals carry
+    as well until task#3384 (ruling#3383), ahead of
+    task#3385 deleting that replay with walk 3; the hand-worked literals carry
     the check now.
     """
 

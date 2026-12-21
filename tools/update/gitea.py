@@ -1,4 +1,4 @@
-"""Gitea's REST API, as the updates' tools on this computer ask it (plan#4379): one token, one
+"""Gitea's REST API, as the updates' tools on this computer ask it (step#4379): one token, one
 repository, every failure one error.
 
 Gitea runs on this computer, so a request is sent once: there is no rate limit and no far network

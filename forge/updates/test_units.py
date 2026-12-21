@@ -82,7 +82,7 @@ def test_each_failure_starts_an_alert_for_that_unit(name: str) -> None:
 
 def test_the_alert_needs_nothing_a_run_makes() -> None:
     """It runs from what install.sh put on the host.  From the clone, which holds no file until a
-    publish has moved its checkout, it found no program (measured 2026-12-21; ruling plan#5159)."""
+    publish has moved its checkout, it found no program (measured 2026-12-21; ruling#5159)."""
     alert = unit(ALERT.replace("%n.service", ".service"))
     assert alert["Service"]["WorkingDirectory"] == ["/usr/local/lib/shekel-update"]
     assert alert["Service"]["ExecStart"] == [

@@ -492,8 +492,8 @@ class Transaction(
     # cannot express the rule.
     # version_id + its version_id_col mapper config: from OptimisticLockMixin.
 
-    # WHERE THIS ROW'S UNSPENT BUDGET WENT (plan#3985 under plan step
-    # ``balance:X-ax``, ruling plan#3973): the row a carry-forward rolled it
+    # WHERE THIS ROW'S UNSPENT BUDGET WENT (task#3985 under plan step
+    # ``balance:X-ax``, ruling#3973): the row a carry-forward rolled it
     # into, set on the SOURCE.  The link is the carry's only stored fact.  The
     # amount it carries is derived from this row each time it is read, so a
     # purchase added, removed or re-costed here later moves the target's figure
@@ -562,7 +562,7 @@ class Transaction(
     )
     # The rows whose carries rolled into THIS one: the reverse of
     # :attr:`rolled_into`, and an input of this row's price like its
-    # definition and its price history (ruling plan#4052): the amount model
+    # definition and its price history (ruling#4052): the amount model
     # adds each source's unspent budget to the row's own amount
     # (``cash_ledger.amounts_by_key``), whose declared graph
     # (``cash_ledger._input_graph``) loads it with the row's other pricing
@@ -725,7 +725,7 @@ class Transaction(
 
         The one test (:func:`app.ref_cache.transaction_type_is_income`) asked
         of the row's own type, which :attr:`TransactionTemplate.is_income`
-        asks of a definition's (task plan#4154).
+        asks of a definition's (task#4154).
         """
         return ref_cache.transaction_type_is_income(self.transaction_type_id)
 

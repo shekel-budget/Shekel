@@ -131,7 +131,7 @@ class TestOnePassIsAFixedPoint:
         leaves 1,004.17, whose last month's interest is 1,004.17 x 0.05 / 12
         = $4.18, so the third bill is 1,004.17 + 4.18 = $1,008.35.  The
         amount model's derive arm bills the term's last installment what
-        closes the loan on its record (ruling plan#3980) and the estimate is
+        closes the loan on its record (ruling#3980) and the estimate is
         priced by that same arm (ruling **R-R67**), so the payoff reads
         2026-04-15, the contract's, before any row exists, the pass writes
         the three rows priced $1,008.34, $1,008.34 and $1,008.35, the payoff

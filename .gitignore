@@ -49,7 +49,7 @@ deploy/postgres/server.key
 # Security audits.  They are written in the private repository
 # /opt/docker/git/shekel-audits.git on this machine
 # (~/projects/shekel-audits), never here, so an open finding is never
-# public (rulings plan#2178, plan#2213; CLAUDE.md, Multi-session
+# public (ruling#2178, ruling#2213; CLAUDE.md, Multi-session
 # operation).  These patterns are the
 # backstop against a session writing one into this tree by habit,
 # under a name the moved audits had, as a directory or a single file.

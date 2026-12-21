@@ -48,7 +48,7 @@ class TestDataConsistency:
         (Transfer Invariant 1, a pair missing a shadow) and went at
         ``balance:X-bi-6-4d-2`` with the twin rows it counted (rulings
         **R-BAL166**, **R-BAL258**).  DC-10 (an un-dated movement holding a
-        live journal leg) went at plan task plan#3077 with the deploy's
+        live journal leg) went at task#3077 with the deploy's
         ledger hooks: no reader reads the stored legs it graded.
         """
         results = check_data_consistency(db.session)

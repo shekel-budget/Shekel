@@ -1,6 +1,6 @@
 #!/bin/bash
-# The whole path's proof (forge/ci-runner/README.md, "A real job"; task
-# plan#4454).  The real slot unit boots one machine, registered to Gitea's
+# The whole path's proof (forge/ci-runner/README.md, "A real job";
+# task#4454).  The real slot unit boots one machine, registered to Gitea's
 # scratch repository, and the test pushes a workflow there (gitea-job.sh says
 # how).  The workflow's one job, in the machine:
 #   - builds a container image from nothing and runs it;
@@ -16,7 +16,7 @@
 # it after.
 #
 # The job's log, kept in Gitea, and this test's output name this host's
-# addresses: the record goes to shekel-audits (ruling plan#4448), never in this
+# addresses: the record goes to shekel-audits (ruling#4448), never in this
 # tree.
 #
 # Usage, from the account whose git holds the sessions' token (forge/gitea/):

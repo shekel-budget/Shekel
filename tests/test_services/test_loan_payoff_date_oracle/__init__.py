@@ -31,7 +31,7 @@ contract (C8c, :class:`TestPayoffTailExtension`) -- so it derives a LATER date t
 the resolver's ``is_last_month``-forced contractual one (the deliberate move C8c
 makes).  Only a drift too severe to clear within that window folds to ``None``.  A
 loan with NO recurring payment is planned as its contract line and closes on the
-contractual date with the balloon (ruling plan#3982).
+contractual date with the balloon (ruling#3982).
 The PURE fold-to-zero on a truncated plan (``plan_payoff_date`` handed a plan with
 no further installments) still returns ``None``, pinned below; the drift that
 produces an underpayment is what C7's payment-drift warning surfaces.

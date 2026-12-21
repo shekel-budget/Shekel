@@ -98,10 +98,10 @@ class SpanAgreement:
             (:attr:`~app.services.bank_agreement.AgreementDay.compared`, plan
             step ``balance:X-f3c-2b-2c``, ruling **R-BAL291**).  Fewer than
             :attr:`day_count` for a day outside the drawn range
-            (``bank_agreement`` draws from the account's first recorded line
-            to the later of its last and the books' last record, never past
-            the reader's NOW and at most two years back), for a day on or
-            before the day the books opened, whose bank lines the opening
+            (``bank_agreement`` draws from the first day a file declares
+            to the later of the last such day and the books' last record,
+            never past the reader's NOW and at most two years back), for a day
+            on or before the day the books opened, whose bank lines the opening
             already holds (finding **N-314**) -- which no day
             of the books span is, since that span starts the day after -- and
             for a day inside no import's window, which nothing the bank said
@@ -136,15 +136,12 @@ class SpanAgreement:
             **A window is what the import SAYS it read** (ruling **R-BAL71**,
             plan step ``bank_import:X-f6b-1``, which closed finding **N-434**)
             -- the count reads the declared columns, not the lines.  What a
-            window SPANS is the adapter's: the SECU CSV, the only adapter
-            today, declares its own first..last line day, so a quiet day at
-            either edge of a statement still reads as un-imported, which
-            refuses more than it must and never less.  A source that states
-            its own range would declare that, quiet days included -- and the
-            comparison, which draws only from the account's first recorded
-            line to the later of its last and the books' last record, would
-            then hold imported days it never compares (finding
-            **bank_import:BI-513**).
+            window SPANS is the adapter's: the SECU CSV states no range and
+            declares its own first..last line day, so a quiet day at either
+            edge of a statement still reads as un-imported, which refuses more
+            than it must and never less.  Capital One's card OFX states its
+            range and declares that, quiet days included, and the comparison
+            draws every one of them within its bounds.
     """
 
     first_day: date
@@ -185,10 +182,9 @@ class SpanAgreement:
 
         Returns:
             ``imported - compared``: imported days the comparison did not take
-            -- days it did not draw (before the account's first recorded line,
-            after both its last and the books' last record, after the reader's
-            NOW, or beyond the two-year bound), and days on or before the
-            books opened, whose movement the opening holds (none of which is in the books span).
+            -- days it did not draw (after the reader's NOW, or beyond the
+            two-year bound), and days on or before the books opened, whose
+            movement the opening holds (none of which is in the books span).
         """
         return self.imported - self.compared
 
@@ -243,12 +239,12 @@ class SpanAgreement:
         ``balance:X-f3c-2b-2c``, finding **BAL-650**), so :attr:`unchecked` is
         :attr:`unimported` plus :attr:`imported_unchecked` and the two parts
         share no day.  An imported day goes uncompared where the report does
-        not draw it -- before the ACCOUNT's first recorded line across every
-        import (finding **bank_import:BI-513**, for a window declared wider
-        than its lines), after both its last line and the books' last
-        record, after the reader's NOW, or beyond the two-year bound -- or
-        on or before the day the books opened (finding **N-314**), which no
-        day of the books span is.  So :attr:`unimported` names the REASON a
+        not draw it -- after the reader's NOW, or beyond the two-year bound --
+        or on or before the day the books opened (finding **N-314**), which no
+        day of the books span is.  *A quiet declared day before the account's
+        first recorded line or after its last went uncompared too until the
+        report drew every declared day (finding#1516), so no span
+        holding one could reconcile.*  So :attr:`unimported` names the REASON a
         day was not compared and no longer guards the verdict alone:
         ``unchecked == 0`` already forces it to zero.  The card states the
         two parts as two sentences for that reason, neither recounting the
@@ -282,8 +278,8 @@ class OutstandingDifference:
             :class:`~app.services.balance_at.CashOutstandingDifference` -- both
             sides of the subtraction and the span it accumulated over.
         reconciliation: The :class:`SpanAgreement` for that span, or ``None``
-            when the account holds no recorded bank line AT ALL.  An absence
-            rather than an empty comparison, which is the same distinction
+            when no statement has been imported for the account AT ALL.  An
+            absence rather than an empty comparison, which is the same distinction
             :func:`~app.services.bank_agreement.bank_agreement` answers ``None``
             for: "nobody has imported a statement" and "the statements say
             nothing disagrees" are different answers and a surface must not
@@ -317,10 +313,8 @@ class StretchKind(Enum):
     #: it; importing a statement that covers it is what changes it.
     NO_STATEMENT = "no statement yet"
     #: Inside an imported window, yet the comparison could not take it: the
-    #: day lies outside the range ``bank_agreement`` draws -- from the first
-    #: recorded LINE (finding **bank_import:BI-513**) to the later of the last
-    #: and the books' last record, never past the reader's NOW, and at most
-    #: two years back.  *Until plan step
+    #: day lies outside the range ``bank_agreement`` draws, which never runs
+    #: past the reader's NOW and goes back at most two years.  *Until plan step
     #: balance:X-f3c-2b-2c a books day before the account's first cash fact
     #: was this kind too (finding **balance:BAL-616**); the comparison now
     #: takes every day after the books open that an import covers, so a drawn
@@ -406,8 +400,8 @@ class DisagreementList:
             money.  Since plan step balance:X-f3c-2b-2c (findings
             **balance:BAL-616** and **BAL-650**, rulings **R-BAL285** and
             **R-BAL291**) a drawn day of the span is compared exactly when an
-            import's window covers it, so once finding **bank_import:BI-513**
-            makes the draw reach every covered day the two coincide for a span
+            import's window covers it, and since the draw reaches every
+            declared day (**finding#1516**) the two coincide for a span
             that holds a day and lies within ``bank_agreement``'s two-year
             drawing bound; an empty span, and covered days beyond the bound,
             still keep :attr:`~SpanAgreement.reconciles` false.
@@ -484,16 +478,15 @@ def outstanding_difference(
     developer's nine accounts are a kind this question does not apply to, and
     :func:`~app.services.bank_agreement.bank_agreement` draws up to 731 days.
 
-    **What it costs, measured on the dev database 2026-09-01 rather than
-    estimated.**  On a pass whose cash fold is already assembled -- which is
-    the cash detail page's situation, since the band builder folds the account
-    before this card is built -- the whole instrument is **6 SQL statements**,
-    every one of them the bank comparison's; the FIGURE itself is **0**,
-    because it reads the fold the pass already holds.  On a COLD pass it is 25,
-    which is the fold's own assembly and not this function's.
-    *An earlier draft of this paragraph said five, which was the comparison's
-    cost BEFORE this step added ``covered_runs`` to it -- a number measured
-    once and then quoted through a change that moved it.*
+    **What it costs, measured rather than estimated.**  On a pass whose cash
+    fold is already assembled -- which is the cash detail page's situation,
+    since the band builder folds the account before this card is built -- the
+    whole instrument is **5 SQL statements** where a bank balance stands and 3
+    where none does (a test's account each, 2026-12-21), every one of them the
+    bank comparison's; the FIGURE itself is **0**, because it reads the fold the
+    pass already holds.  On a COLD pass it was 25
+    (the dev database, 2026-09-01), which is the fold's own assembly and not
+    this function's.
     """
     halves = _both_halves(account, ctx)
     if halves is None:
@@ -535,7 +528,7 @@ def disagreement_list(
         The :class:`DisagreementList`, or ``None`` in each case
         :func:`outstanding_difference` has no verdict for: a MODELLED kind or a
         loan (ruling **R-FO**), an account that has asserted nothing, and an
-        account holding no recorded bank line at all.  An absence rather than
+        account no statement has been imported for.  An absence rather than
         an empty list, for the reason :class:`OutstandingDifference` gives:
         "nobody imported a statement" is not "nothing disagrees".
 
@@ -598,8 +591,8 @@ def _both_halves(
 
     Returns:
         ``(difference, agreement)``, where *agreement* is ``None`` for an
-        account holding no recorded bank line; or ``None`` when the account
-        has no outstanding difference to grade at all.  The comparison is only
+        account no statement has been imported for; or ``None`` when the
+        account has no outstanding difference to grade at all.  The comparison is only
         loaded where there is a difference to place it beside (see
         :func:`outstanding_difference`).
     """

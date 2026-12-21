@@ -1,4 +1,4 @@
-# The weekly update, its second step (plan#4379; ruling plan#5013): the Monday lock refresh
+# The weekly update, its second step (step#4379; ruling#5013): the Monday lock refresh
 # (tools/update/refresh.py), which runs package code nothing has judged yet, so it runs as an
 # account of its own (sysusers.conf) that is handed no credential, sees of this host's disk what is
 # listed below alone, keeps nothing outside its own folder and reaches none of this host's own
@@ -70,7 +70,7 @@ RestrictSUIDSGID=yes
 LockPersonality=yes
 SystemCallArchitectures=native
 SystemCallFilter=@system-service
-# 5 minutes: twice the longest run, up to a whole 5 (ruling plan#2330). It took 21.1 s on this
+# 5 minutes: twice the longest run, up to a whole 5 (ruling#2330). It took 21.1 s on this
 # host, its install of the week's lock and its psycopg-c build included (2026-12-21).
 TimeoutStartSec=5min
 Nice=10

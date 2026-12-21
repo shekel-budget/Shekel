@@ -61,7 +61,7 @@ class StatementLine:
     A single Income / Expense / Unrealized / Asset / Liability / Equity chart
     account's contribution to a statement, its ``amount`` already signed into
     natural-balance terms (see the module docstring).  ``key`` is the chart
-    account the line nets (ruling plan#2518), or ``None`` for the two DERIVED
+    account the line nets (ruling#2518), or ``None`` for the two DERIVED
     closing lines on the balance sheet, retained earnings and accumulated
     change in value, which no line is booked on (reader-contract C-5).
 

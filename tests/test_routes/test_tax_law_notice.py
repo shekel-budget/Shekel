@@ -4,7 +4,7 @@ Shekel Budget App -- Tests for the tax-law notice on every owner page (plan step
 From November 1, every page the owner opens carries a banner until next year's
 tax law is in the app (rulings salary:R-SAL74 and R-SAL87), naming what is
 missing (R-SAL86) and what prices it meanwhile: each missing year once, its
-missing states together, priced on "older rules" (ruling plan#3198), and a
+missing states together, priced on "older rules" (ruling#3198), and a
 whole missing year on the newest year's rules when no state lags (R-SAL87).
 It has no close button, and a companion never sees it.
 
@@ -103,7 +103,7 @@ class TestTheNoticeIsOnEveryOwnerPage:
     def test_a_state_the_year_left_out_is_named_and_priced_on_older_rules(
         self, auth_client, tax_law, on_day,
     ):
-        """A year shipped federal-first names its missing state until it lands (R-SAL86, plan#3198)."""
+        """A year shipped federal-first names its missing state until it lands (R-SAL86, ruling#3198)."""
         tax_law(made_up_law((2025, {"NC": "0.0425"}), (2026, {"NC": "0.0399"}), (2027, {})))
         on_day(date(2027, 3, 1))
 
@@ -115,7 +115,7 @@ class TestTheNoticeIsOnEveryOwnerPage:
     def test_two_states_the_year_left_out_are_named_together(
         self, auth_client, tax_law, on_day,
     ):
-        """One sentence pair for the year, its states named together (ruling plan#3198)."""
+        """One sentence pair for the year, its states named together (ruling#3198)."""
         tax_law(made_up_law(
             (2025, {"NC": "0.0425", "SC": "0.0500"}),
             (2026, {"NC": "0.0399", "SC": "0.0500"}),
@@ -147,7 +147,7 @@ class TestTheNoticeIsOnEveryOwnerPage:
 
         2028's federal and FICA lines price on 2027 and its NC line on 2026, so
         no one year is true of the whole: its sentence says "older rules"
-        (ruling plan#3198, amending R-SAL91's sentence naming each part's year).
+        (ruling#3198, amending R-SAL91's sentence naming each part's year).
         """
         tax_law(made_up_law((2026, {"NC": "0.0399"}), (2027, {})))
         on_day(date(2027, 11, 2))
@@ -160,7 +160,7 @@ class TestTheNoticeIsOnEveryOwnerPage:
         ]
 
     def test_the_rulings_own_two_year_example(self, auth_client, tax_law, on_day):
-        """Ruling plan#3198's two sentences, word for word: 2028 lacks NC and SC, 2029 is absent."""
+        """ruling#3198's two sentences, word for word: 2028 lacks NC and SC, 2029 is absent."""
         tax_law(made_up_law((2027, {"NC": "0.0399", "SC": "0.0500"}), (2028, {})))
         on_day(date(2028, 11, 2))
 

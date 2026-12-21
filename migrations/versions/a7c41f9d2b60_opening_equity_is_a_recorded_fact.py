@@ -312,7 +312,7 @@ def _resolve_openings(bind) -> list[tuple]:
             "ledger and the assertion series disagree about what these "
             "accounts' books opened with, and seeding either figure would move "
             "every balance they render.  Re-sync the owner's postings with a "
-            "release from before plan step plan#2914 (its "
+            "release from before step#2914 (its "
             "account_posting_service.sync_account_anchor_postings_all_scenarios),"
             " then retry.\n  " + "\n  ".join(disagreements)
         )

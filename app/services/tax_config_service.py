@@ -66,7 +66,7 @@ class FederalTaxRules:
 
     The law states the standard deduction and the bracket ladder per filing
     status (:class:`app.tax_law.FederalRules`) and the per-child credits once
-    for every filer (:class:`app.tax_law.FederalCredits`, ruling plan#3340); a
+    for every filer (:class:`app.tax_law.FederalCredits`, ruling#3340); a
     profile files under one status, so this is that status's rules with the
     year's credits beside them -- the tax RETURN's figures
     :func:`app.services.tax_calculator.calculate_annual_federal_liability`
@@ -98,7 +98,7 @@ class FederalTaxRules:
 
     @property
     def withholding_rules(self) -> "FederalTaxRules":
-        """Return the rules federal WITHHOLDING prices on (ruling plan#3213).
+        """Return the rules federal WITHHOLDING prices on (ruling#3213).
 
         The ONE producer of them:
         :func:`app.services.tax_calculator.calculate_federal_withholding`
@@ -144,7 +144,7 @@ class StateTaxRules:
     plus the child-deduction tiers the annual liability resolves.
 
     ``tax_type`` is the law's own :class:`~app.enums.TaxTypeEnum` member, which
-    the calculator compares (ruling plan#3211).  Until plan step salary:X-at-2
+    the calculator compares (ruling#3211).  Until plan step salary:X-at-2
     it was the member's ``ref.tax_types`` id, because a stored row named its
     type by a key onto that table; the law is code, so the table was a second
     spelling of the enum, and X-at-2 deleted it.
@@ -354,7 +354,7 @@ def _federal_rules(
     """Slice one year of the law's federal rules to one filing status.
 
     The status's standard deduction and ladder, with the year's per-child
-    credits beside them (ruling plan#3340): the ONE place the two meet, so
+    credits beside them (ruling#3340): the ONE place the two meet, so
     every surface pricing a profile reads the same credits for every status.
 
     Args:

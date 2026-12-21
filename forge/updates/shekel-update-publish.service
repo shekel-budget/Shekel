@@ -1,4 +1,4 @@
-# The weekly update, its last step (plan#4379; rulings plan#5013, plan#5023): what the refresh left,
+# The weekly update, its last step (step#4379; ruling#5013, ruling#5023): what the refresh left,
 # published on Gitea from the commit the preparation copied, one pull request for each change
 # (tools/update/gitea_publish.py), by josh, holding the update account's token. The clone's
 # checkout and venv are moved to that commit first, so the code that publishes is the code that
@@ -25,7 +25,7 @@ Environment=UV_PYTHON_INSTALL_DIR=/var/lib/shekel-update/keyed/python
 LoadCredential=gitea:/etc/shekel-update/gitea
 PrivateTmp=yes
 ExecStart=/usr/local/lib/shekel-update/update.sh publish /var/lib/shekel-update/share /var/lib/shekel-update/refresh
-# 5 minutes: twice the longest run, up to a whole 5 (ruling plan#2330). It took 4.1 s on this host,
+# 5 minutes: twice the longest run, up to a whole 5 (ruling#2330). It took 4.1 s on this host,
 # opening three pull requests (2026-12-20). A run of another unit's that hangs holding the clone's
 # lock is cut off at 5 minutes too, so it can fail this one beside it, and each is told.
 TimeoutStartSec=5min

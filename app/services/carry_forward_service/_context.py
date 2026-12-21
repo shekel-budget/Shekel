@@ -259,7 +259,7 @@ def _build_carry_forward_context(source_period_id, target_period_id,
     # it returned their shadows and labelled each by whichever shadow came
     # first (finding **BAL-546**).  The loads are what the two paths read off a
     # transfer besides its price, which the amount model loads for itself
-    # (plan step plan#4093, ruling plan#4121): the endpoints the preview's
+    # (step#4093, ruling#4121): the endpoints the preview's
     # label is composed from, and the definition and paycheck the execution's
     # move reads (``Transfer.recurs`` decides its flag, and a placed transfer's
     # re-placed date is measured from its paycheck's start).
@@ -391,7 +391,7 @@ def _leftover_recipient(mutable):
     # refused that, and nothing in the 2026-08-28 ruling asked for it to stop.
     # Only the OWNER's acts and a fresh CREATE row set the flag now: a carry
     # set it on its target until that step, which made a second envelope of
-    # one definition read its own batch as ambiguous (finding plan#4553).
+    # one definition read its own batch as ambiguous (finding#4553).
     # Permitting that sibling is the entire reason both indexes are partial on
     # ``is_override = FALSE``, so it is the more reachable producer of a
     # multi-row target, not the rarer one.
@@ -431,9 +431,9 @@ def _empty_rows(
     """Return the row of each definition that is EMPTY, which a carry may move.
 
     A row is empty when it states `$0.00` of its own, records nothing and is
-    worth `$0.00`, so nothing carried into it is left either (ruling
-    **plan#4902**).  It exists only to be pointed at by the spent envelope
-    before it (ruling **plan#3976**), so closing it records nothing, and a
+    worth `$0.00`, so nothing carried into it is left either
+    (**ruling#4902**).  It exists only to be pointed at by the spent envelope
+    before it (**ruling#3976**), so closing it records nothing, and a
     carry that would otherwise create a row takes this one along instead
     (``_TargetKind.MOVE``).
 
@@ -477,7 +477,7 @@ class _TargetResolution:
     """The destination decision for one envelope leftover rollover.
 
     Read-only output of :func:`_classify_leftover_target`.  **A decision and
-    no figure** (plan step plan#4093, ruling plan#4123): it carried ``base``,
+    no figure** (step#4093, ruling#4123): it carried ``base``,
     the destination's amount before the carry, priced here one destination at
     a time, which only the preview read.  The preview prices every destination
     it describes as one set (``_preview._target_bases``), and the execution
@@ -551,7 +551,7 @@ def _classify_leftover_target(
     two paths can never diverge.  Both ask it ONCE per definition in a batch:
     it reads the definition, the target paycheck and the definition's empty
     row, never one source's figures, so every envelope of one definition gets
-    one answer -- a fully spent one included (ruling **plan#3976**).
+    one answer -- a fully spent one included (**ruling#3976**).
 
     The rule -- find a *mutable* (still-Projected) destination row to carry
     into; if none exists, create one:
@@ -575,7 +575,7 @@ def _classify_leftover_target(
       * ``MOVE`` -- ``CREATE``'s state, where the batch is also carrying an
         EMPTY row of the definition (:func:`_empty_rows`): that row moves to
         the target and is the one carried into, so a spent envelope keeps one
-        empty row however many paydays pass (ruling **plan#4902**).  Where the
+        empty row however many paydays pass (**ruling#4902**).  Where the
         target has a row to take, or the engine would make one, the empty row
         closes into it like any other envelope.
       * ``CLOSED`` -- a RULE-LESS definition whose row in the target has
@@ -594,7 +594,7 @@ def _classify_leftover_target(
     Uses ``recurrence_engine.rows_to_generate_in_period`` (a read-only
     predictor) rather than ``generate_for_template`` (which would create
     rows), so calling this never has a side effect.  **It prices nothing**
-    (plan step plan#4093, ruling plan#4123): the preview prices the
+    (step#4093, ruling#4123): the preview prices the
     destinations it describes as one set, and the execution prices none.
 
     Args:

@@ -33,7 +33,7 @@ class TestASettledRowMayStillGAINAPurchase:
     Adding one to a row whose figure IS its purchases raises what it cost by
     exactly the figure a bank statement just showed, which is the whole of what
     the statement importer does.  Changing or removing one is the same rule
-    since ruling **plan#4901** (``test_a_settled_rows_purchases.py``).
+    since **ruling#4901** (``test_a_settled_rows_purchases.py``).
 
     **The rule is about the row's FIGURE, not its status**, and the two bases
     behave oppositely (measured on a production clone 2026-08-18):
@@ -398,7 +398,7 @@ class TestAPurchaseMayBeBornCarryingItsPostingDay:
         """One act, not two.
 
         A follow-up ``update_entry`` would re-run the payback sync (and, until
-        plan task plan#3097, the posting reconcile) against an intermediate state
+        task#3097, the posting reconcile) against an intermediate state
         in which a purchase the bank has already taken looks outstanding -- and
         would leave that state committed if anything after it refused.
         """

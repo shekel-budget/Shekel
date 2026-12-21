@@ -173,7 +173,7 @@ class TestCarryForwardEnvelopeZeroEntries:
 class TestCarryForwardEnvelopeOverspend:
     """Source spent its whole budget or more: nothing rolls, and it is linked.
 
-    Linked since plan step balance:X-ax (ruling plan#3976), so a purchase
+    Linked since plan step balance:X-ax (ruling#3976), so a purchase
     removed from it later rolls forward (graded in ``test_a_carry_follows_its_source``); the target is worth exactly what it was.
     """
 

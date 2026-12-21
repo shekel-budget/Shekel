@@ -265,7 +265,7 @@ def create_account():
     except ValidationError as exc:
         # The "balance as of" day is out of bounds: back to the form with the
         # service's own message, which names the day and the bound it broke.
-        # *A second shape reached here until ruling plan#3318 deleted the
+        # *A second shape reached here until ruling#3318 deleted the
         # factory's refusal of an owner with no pay periods; this branch
         # re-asked the database to tell the two apart and sent that one to
         # the generate-periods page.*
@@ -385,12 +385,12 @@ def update_account(account_id):
 
         Seed the new kind's params row, read off the NEW type.  The worked-out
         ledger classes each line by the account's current type when it reads
-        it (ruling plan#2785), so a crossing of the Asset/Liability boundary,
+        it (ruling#2785), so a crossing of the Asset/Liability boundary,
         or of the amortizing one (which ``_validate_update_account`` allows only
         on an account holding no line), leaves nothing to bring in step.
-        *Until plan task plan#3076 this also re-classed the account's stored
-        linked ledger row and re-synced its stored anchor corrections; plan step
-        plan#2915 dropped the stored ledger.*
+        *Until task#3076 this also re-classed the account's stored
+        linked ledger row and re-synced its stored anchor corrections;
+        step#2915 dropped the stored ledger.*
 
         **It reconciles nothing for an ANCHOR, because this route no longer
         asserts one** (plan step X-f1e, finding N-195).  It ran the same
@@ -663,7 +663,7 @@ def hard_delete_account(account_id):
          database refuses a hidden one holding one (rulings **R-CC89**,
          **R-CC92**).
 
-    **Balance records alone do not archive** (ruling plan#2784).  An account's
+    **Balance records alone do not archive** (ruling#2784).  An account's
     openings and true-ups, and a loan's terms and statements, are its alone:
     every correction books both halves on the account's own lines (pinned by
     ``tests/test_services/test_ledger_lines/test_the_target_rules.py``), so they
@@ -687,14 +687,16 @@ def hard_delete_account(account_id):
           soft-deleted ghosts it still names (on this account or another)
           are deleted rather than unlinked -- none holding a movement, which
           the database refuses of a hidden row.  Their series rows cascade
-          with them; the merchant rules that could name one cascade with the
-          ACCOUNT already (``fk_merchant_rules_owner``).
+          with them, and so does every merchant rule naming one
+          (``fk_merchant_rules_template_owner``): this account's rules would go
+          with the ACCOUNT anyway (``fk_merchant_rules_owner``), and a card's
+          may name an envelope here.
       CASCADE-FK dependents (LoanParams, InterestParams,
       InvestmentParams, AccountAnchorHistory, AnchorRelease, SavingsGoal,
       LoanFeatures) are auto-deleted by PostgreSQL when the account row is
       removed.  The stored ledger's tables hold no row since migration
-      ``d913d743c78c`` emptied them (ruling plan#3068), and X-ew's third
-      leaf (plan#2516) deletes them; until plan task plan#3133 a loan's
+      ``d913d743c78c`` emptied them (ruling#3068), and X-ew's third
+      leaf (step#2516) deletes them; until task#3133 a loan's
       per-loan chart rows were cleared here ahead of their RESTRICT key, and
       the account's own chart rows and every stored leg on them cascaded
       with it.
@@ -792,10 +794,10 @@ def hard_delete_account(account_id):
     # SQLAlchemy's unit of work tries to SET NULL on their account_id
     # column before the DB-level CASCADE fires, violating NOT NULL.
     # A loan's terms are among them.  They went first, ahead of step 1, from
-    # plan task plan#2867 until plan task plan#3076: step 1's delete of a
+    # task#2867 until task#3076: step 1's delete of a
     # hidden payment re-synced the loan it left, and a loan with no terms
     # walked to nothing, so that sync could not post on the chart rows this
-    # step disposed of.  Plan task plan#3075 deleted that re-sync, and with it
+    # step disposed of.  task#3075 deleted that re-sync, and with it
     # the reason for the order.
     db.session.query(LoanParams).filter_by(account_id=account_id).delete()
     db.session.query(InterestParams).filter_by(account_id=account_id).delete()
@@ -811,8 +813,8 @@ def hard_delete_account(account_id):
     db.session.query(RateHistory).filter_by(account_id=account_id).delete()
     db.session.query(SavingsGoal).filter_by(account_id=account_id).delete()
     # A loan's stored per-loan chart rows were cleared here, ahead of the
-    # RESTRICT key ``fk_ledger_accounts_loan_account_id``, until plan task
-    # plan#3133, and plan step plan#2915 dropped that table with its key.
+    # RESTRICT key ``fk_ledger_accounts_loan_account_id``, until
+    # task#3133, and step#2915 dropped that table with its key.
 
     # Step 4: delete the account.  AccountAnchorHistory, AccountOpening and
     # LoanAnchorEvent are append-only (plan step X-f3c-2c), so the ORM must

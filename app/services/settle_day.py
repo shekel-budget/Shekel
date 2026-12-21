@@ -222,7 +222,7 @@ def record_settle_day(
     **It refuses a day the account's books do not reach** (plan step X-f3c-2b,
     finding **N-378**).  Where the books start holds the balance at the CLOSE
     of its day -- an opening record's ``opened_on``, or a configured loan's
-    origination (card plan#2436, ruling **plan#3954**;
+    origination (card step#2436, **ruling#3954**;
     :func:`app.services.cash_ledger.books_start`) -- so a movement dated on or
     before that day is already inside it and would be counted a second time.
     Asked BEFORE either column is assigned, so a refused call leaves the row

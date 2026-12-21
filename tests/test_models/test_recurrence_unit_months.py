@@ -1,7 +1,7 @@
 """
-Shekel Budget App -- a unit's months live on its reference row (plan#2302)
+Shekel Budget App -- a unit's months live on its reference row (step#2302)
 
-Ruling **plan#2748** (developer, 2026-11-03) moved the one statement of which
+**ruling#2748** (developer, 2026-11-03) moved the one statement of which
 recurrence units are measured in months, and how many, off a code table and
 onto ``ref.recurrence_units`` (migration ``c4e8a1f7d2b6``)::
 
@@ -269,7 +269,7 @@ class TestTheEngineReadsTheRow:
             )
 
     def test_the_yearly_count_follows_a_span_changed_on_the_row(self, app, db):
-        """A yearly span of 24 is half a unit a year (finding plan#2801).
+        """A yearly span of 24 is half a unit a year (finding#2801).
 
         The count the monthly equivalent reads and the stride above read one
         span.  With the code table this replaced, the count would still read 1

@@ -373,7 +373,7 @@ class TestFix:
         another request's entry lands there before this Fix's UPDATE, which
         meets ``uq_pay_entries_profile_payday`` at the flush, inside the
         route's guard.  What the owner reads is what a Fix onto a payday
-        already held is refused with before any race (task plan#3579), so
+        already held is refused with before any race (task#3579), so
         the two words of one state cannot drift apart.  Planted by inserting
         the other entry with autoflush held off, right after the service
         stages the move.
@@ -588,12 +588,12 @@ class TestACutReadsAsACut:
     def test_a_cut_and_a_raise_on_one_paycheck_show_both_each_in_its_colour(
         self, app, auth_client, seed_user, seed_periods,
     ):
-        """02-13 holds the recorded cut and a raise from Monday 02-02: amber and green (plan#3118).
+        """02-13 holds the recorded cut and a raise from Monday 02-02: amber, green (finding#3118).
 
         The entry opens on 01-24, so it holds no raise dated after it, and
         02-13 is the first paycheck paying a day of 02-02's; 01-30 pays
-        01-10..01-23, none of it.  The banner named the cut alone until task
-        plan#3168, and the raise was announced nowhere.
+        01-10..01-23, none of it.  The banner named the cut alone until
+        task#3168, and the raise was announced nowhere.
         """
         with app.app_context():
             profile = self._profile_changing_to(
@@ -622,8 +622,8 @@ class TestACutReadsAsACut:
     ):
         """A cut recorded from 03-27, the next payday: "Next pay cut", amber, a down arrow (R-SAL85).
 
-        The chip named every banner "Next raise" in green until task
-        plan#3168.  With no raise beside the cut the chip is not the green
+        The chip named every banner "Next raise" in green until
+        task#3168.  With no raise beside the cut the chip is not the green
         raise chip.
         """
         with app.app_context():
@@ -747,7 +747,7 @@ class TestTheRhythmNotice:
         """The first pay is weekly from the switch: the paychecks before it are carried back, said.
 
         1,000.00 x 52 / 26 = 2,000.00 every two weeks, from the yearly
-        1,000.00 x 52 = 52,000.00 (task plan#3171, finding plan#1586).  The
+        1,000.00 x 52 = 52,000.00 (task#3171, finding#1586).  The
         one entry is moved onto the switch's payday through the model, as the
         case above plants its second: no door records pay that far ahead
         (R-SAL90).

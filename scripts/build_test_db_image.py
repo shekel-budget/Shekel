@@ -12,11 +12,11 @@ its own container and every one of those has been deleted
 This script builds the artifact that makes that affordable: an image that
 already holds a cluster with the template in it, so starting a run costs a
 container boot rather than a migration replay.  The bake itself runs as a run
-does, in memory and non-durable (plan#4640, ruling plan#4660), and the disk
+does, in memory and non-durable (step#4640, ruling#4660), and the disk
 takes only the finished cluster, copied into the image as it is saved.
 
 The cluster holds one thing beside the template: the ``shekel_app`` role,
-created BEFORE the template is built (:data:`_APP_ROLE`, plan#3636), as
+created BEFORE the template is built (:data:`_APP_ROLE`, task#3636), as
 production's database container creates it
 (``deploy/postgres/provision_roles.sh``) before the deploy migrates.  A role
 belongs to the cluster rather than to a database, so every run's cluster
@@ -123,7 +123,7 @@ _IMAGE_REPO = "shekel-test-db"
 _TEMPLATE_DATABASE = "shekel_test_template"
 # The copy of the template :func:`_verify_image` asks its questions of.  The
 # template takes no connections (``scripts/build_test_template.py``'s last
-# step, ruling plan#3870), so the verifier reads what a test reads: a clone.
+# step, ruling#3870), so the verifier reads what a test reads: a clone.
 _VERIFY_COPY_DATABASE = "shekel_test_template_verify"
 
 # Inputs the key covers no matter what the builder imports.  These shape the
@@ -173,7 +173,7 @@ def key_inputs() -> tuple[str, ...]:
     the census comes from the file that does the work, and a future import
     lands in the key without anyone remembering to add it.  It reads
     ``scripts`` imports as well as ``app`` ones because the build's verdict
-    is an input too: ``scripts/schema_parity.py`` (finding plan#1858)
+    is an input too: ``scripts/schema_parity.py`` (finding#1858)
     decides whether a template is built at all, and a change to what it
     compares must re-run it rather than reuse an image it never judged.
     The rest is fixed because it shapes the template without appearing
@@ -565,7 +565,7 @@ def _private_cluster() -> ModuleType:
 
 @contextlib.contextmanager
 def _started(tag: str) -> Iterator[Cluster]:
-    """The image ``tag`` started AS A RUN STARTS IT (ruling plan#4660), for as long as the
+    """The image ``tag`` started AS A RUN STARTS IT (ruling#4660), for as long as the
     ``with`` lasts: through ``scripts/private_cluster.py``'s start, in memory and non-durable,
     owned by a token this makes and stopped by it on every way out but a KILL
     (:func:`_end_on_signal`), so the baked image has one way to start.  Anything the stop

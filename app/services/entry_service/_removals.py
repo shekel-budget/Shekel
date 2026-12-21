@@ -85,7 +85,7 @@ class PurchaseControls:
             (:func:`~app.services.entry_service._refusals.closed_purchases_refusal`,
             the doors' own answer): the list prints it where the add form
             would stand, so the screen offers exactly what the doors admit
-            (ruling **plan#4901**).
+            (**ruling#4901**).
     """
 
     removals: "dict[int, PurchaseRemoval]"

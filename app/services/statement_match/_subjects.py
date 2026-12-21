@@ -322,7 +322,7 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
         transfer still projected, which asserts only the paycheck it is
         budgeted in.  :func:`~._reads._rows_the_bank_never_showed` is the
         reader, and why the two are asked about differently is its subject
-        (ruling **plan#4889**).
+        (**ruling#4889**).
 
         Returns:
             ``True`` for a purchase and for a settled row of any kind.
@@ -568,7 +568,7 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
         both terms already answer for it and a short-circuit on
         :attr:`kind` would be a second spelling that could disagree with the
         first.  One under a paid envelope is corrected like any other (rulings
-        **R-GE**, **plan#4901**), so nothing here narrows it either.
+        **R-GE**, **ruling#4901**), so nothing here narrows it either.
 
         Returns:
             Whether :func:`~._variance._reject_uncorrectable_row` would let a

@@ -158,7 +158,7 @@ class TestTransferMaintain:
         every generated row is an orphan.  One holding nothing of the owner's
         is removed -- through ``transfer_service.delete_transfer``, the
         transfer service's delete door, which reconciled the stored ledger
-        first until plan step plan#2914.  It read each row's two shadow rows gone
+        first until step#2914.  It read each row's two shadow rows gone
         too until plan step ``balance:X-bi-6-4d-2``: a transfer stores no leg
         row since migration 82f7 (ruling **R-BAL167** class 1).
         """
@@ -611,7 +611,7 @@ class TestTransferMaintain:
 
         ``update_transfer`` moves the pair's optimistic-lock counter and emits
         an audit row (and reconciled the posting ledger, re-deriving a loan's
-        genesis when an endpoint was one, until plan task plan#3075) -- so
+        genesis when an endpoint was one, until task#3075) -- so
         calling it for a row that already matches is that whole cost, per row,
         for nothing.  Measured on a production clone while it still reconciled:
         all 99 sweepable rows across the four live recurring
@@ -649,7 +649,7 @@ class TestTransferMaintain:
         a different scale, a date the door coerces, a value the service
         normalises on the way in -- would leave the pass writing the same row on
         every edit forever, bumping its version counter each time (and
-        re-reconciling its stored ledger, until plan task plan#3075), while
+        re-reconciling its stored ledger, until task#3075), while
         every single-pass test stayed green.
 
         This project has paid for that shape before: a producer correct on the

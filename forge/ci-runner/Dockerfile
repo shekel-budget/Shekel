@@ -13,7 +13,7 @@
 #                it (slot.sh), and each machine runs it.
 #   rootfs       rootfs.ext4: Ubuntu with Docker, git, Node and Gitea's runner,
 #                and init.sh as its first process.  No image is pre-pulled
-#                (ruling plan#2471).
+#                (ruling#2471).
 #
 # Every download but Ubuntu's packages is pinned here, by its sha256 (ADD
 # --checksum) or its digest (FROM), and nowhere else.  Ubuntu's packages are
@@ -104,7 +104,7 @@ ADD --checksum=sha256:e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f821
 # recommends but AppArmor, which the kernel does not build, and rootless
 # Docker's extras, which nothing here runs; and e2fsprogs and iproute2, which
 # init.sh uses.  It also carries what CI's test job takes from GitHub's runner
-# image, as that image does (ruling plan#4610): libpq5, which psycopg loads;
+# image, as that image does (ruling#4610): libpq5, which psycopg loads;
 # gcc, libc6-dev and libpq-dev, with which every job's `uv sync --locked`
 # builds psycopg-c, uv.lock's source-only C driver; curl and openssl, which the
 # nginx tests run on the job's machine (without openssl they skip); python3,

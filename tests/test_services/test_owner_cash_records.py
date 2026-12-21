@@ -1,4 +1,4 @@
-"""Tests for the owner's cash load (plan task plan#2648, ruling plan#2623).
+"""Tests for the owner's cash load (task#2648, ruling#2623).
 
 :func:`app.services.cash_ledger.owner_cash_records` loads one owner's dated
 movements, and every account's opening and balance checks it is asked to

@@ -22,7 +22,7 @@ The helpers fall into two groups:
   so the route owns the flash + redirect composition while this
   module owns the business validation.
 
-* **The loan-boundary type guard** (ruling plan#2785).  A re-type of an
+* **The loan-boundary type guard** (ruling#2785).  A re-type of an
   account (``_validate_account_type_change``) or an in-place edit of a custom
   type's ``has_amortization`` (``_validate_account_type_boundary_edit``) that
   crosses between a loan type and a non-loan type is refused while the
@@ -30,7 +30,7 @@ The helpers fall into two groups:
   ``_crosses_amortizing_boundary`` for why.  Crossing between an asset and a
   liability is not refused: a line is classed by its account's current type,
   as it is labeled by its current name, and an account's past true-ups are
-  re-read under that type too, past income included (ruling plan#2880).  Both
+  re-read under that type too, past income included (ruling#2880).  Both
   also refuse moving an account between savings and debt while an active
   savings goal is on it, or between a loan type and a card-style debt (plan
   step credit_card:CC-5-5d, rulings R-CC87 and R-CC91):
@@ -210,7 +210,7 @@ def _crosses_amortizing_boundary(old_type: AccountType, new_amortization: bool) 
     The kind decides which records an account's history is worked out from: a
     plain account's balance records, or a loan's terms and statements, so
     re-typing Checking to a loan type with no loan terms would drop its openings
-    and true-ups from every statement (ruling plan#2785).  Step plan#2786 makes
+    and true-ups from every statement (ruling#2785).  step#2786 makes
     that re-type the loan's setup, and deletes the refusal this feeds.
 
     Args:
@@ -302,8 +302,8 @@ def _validate_account_type_change(account, new_type_id):
 
     An ``account_type_id`` change between a loan type and a non-loan type
     (:func:`_crosses_amortizing_boundary`) is refused while the account holds
-    a line of the worked-out ledger (:func:`accounts_hold_lines`, ruling
-    plan#2785).  Any other change passes, an Asset/Liability crossing with
+    a line of the worked-out ledger (:func:`accounts_hold_lines`,
+    ruling#2785).  Any other change passes, an Asset/Liability crossing with
     history included, and so does a crossing on an account holding no line (a
     $0-anchor account), and the worked-out ledger re-reads the account under
     its new type.

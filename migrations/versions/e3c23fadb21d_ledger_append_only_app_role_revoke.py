@@ -32,8 +32,8 @@ transaction delete still SET-NULLs the entry back-link.
 (the ``a5be2a99ea14`` pattern) so the migration succeeds on a cluster where
 the production app role is not provisioned, such as a developer's own.  The
 test cluster is not one: ``scripts/build_test_db_image.py`` creates the role
-before the template is built (plan#2954).  The SQL is frozen below; it was
-``app.posting_infrastructure``'s until plan task plan#4782, which froze it so
+before the template is built (step#2954).  The SQL is frozen below; it was
+``app.posting_infrastructure``'s until task#4782, which froze it so
 that module could be deleted with the tables it guarded.
 ``scripts/init_db_role.sql`` carried the same REVOKE in psql form because
 ``scripts/deploy.sh`` step 2 re-runs its blanket ``GRANT ... ON ALL TABLES`` on

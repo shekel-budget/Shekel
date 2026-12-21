@@ -541,8 +541,8 @@ def materialised_periods(
     **The single "is this period SAVED" rule**, shared by
     :meth:`PayCalendar.filing_period` -- which must answer a period a
     foreign key can point at (:meth:`app.services.ledger_lines.LedgerLine
-    .filed_period_id`; a stored ``journal_entries.pay_period_id`` until plan
-    task plan#3133) -- and by
+    .filed_period_id`; a stored ``journal_entries.pay_period_id`` until
+    task#3133) -- and by
     :meth:`PayCalendar.saved`, whose window keys the balance seam's per-period
     maps by ``budget.pay_periods.id``.  Two implementations of the predicate
     would be two answers to "which of these periods exists in the table", and

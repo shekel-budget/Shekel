@@ -1,27 +1,27 @@
-"""Tests for the rules that book, keyed by chart key (plan task plan#2524).
+"""Tests for the rules that book, keyed by chart key (task#2524).
 
 Every family's rule -- a movement's cash and counter legs, an account's
 opening and true-ups, a loan payment's split and a loan's opening and
 true-ups -- answers what it books keyed by
 :class:`~app.services.ledger_lines.ChartKey`, and the worked-out read
-(:func:`app.services.ledger_lines.worked_out_lines`, plan#2526) is their
+(:func:`app.services.ledger_lines.worked_out_lines`, task#2526) is their
 lines, but for those of ``$0.00``, which it alone drops.
 
 What these cases pin:
 
 * **the rules stage no row**: none leaves a new object in the session (each
-  found or got-or-created a stored chart row, on every call, until plan task
-  plan#2524);
+  found or got-or-created a stored chart row, on every call, until
+  task#2524);
 * **the keys are the right ones**, with the amounts the rule books, written
   out by hand where the arithmetic is the rule's own;
 * **a loan payment's split nets to zero by construction**: with a component
-  planted out of its table, the loan's own leg drops it too (finding
-  plan#2972), so no store need refuse an unbalanced split;
-* **a correction books only its own account's lines** (ruling plan#2784).
+  planted out of its table, the loan's own leg drops it too
+  (finding#2972), so no store need refuse an unbalanced split;
+* **a correction books only its own account's lines** (ruling#2784).
 
 The stored ledger's writer resolved each key to a stored row at its emit step
 (``_posting_write.resolve_chart_targets``), and two classes here graded that
-resolve and what it minted until plan step plan#2914 deleted the writer.
+resolve and what it minted until step#2914 deleted the writer.
 """
 
 from datetime import date, timedelta
@@ -56,8 +56,8 @@ from app.utils.dates import display_today
 # name rather than asking for a re-export that would exist only for a test
 # (the posture ``test_chart.py`` keeps for the report's label).
 from app.services.ledger_lines._account_walk import account_corrections
-# The split's component table, read to plant a component out of it (finding
-# plan#2972); the plant itself names the module by path.
+# The split's component table, read to plant a component out of it
+# (finding#2972); the plant itself names the module by path.
 from app.services.ledger_lines._loan_payments import _LOAN_CORRECTION_COMPONENTS
 from tests._test_helpers import (
     create_account_of_type,
@@ -292,7 +292,7 @@ class TestTheLoanRulesNameKeys:
         moves ``500.00 + 49,500.00 = 50,000.00`` off the loan's own line, and
         the four legs, a ``0.00`` escrow among them, net to zero.
 
-        The plant is finding plan#2972's dropped excess.  The finding dropped
+        The plant is finding#2972's dropped excess.  The finding dropped
         it from the loan's own leg, which restated ``interest + escrow +
         excess`` beside the component table; that leg is now summed from the
         component legs as built, so the one place left to drop the excess is
@@ -377,7 +377,7 @@ def _sorted_lines(lines):
 
 
 class TestACorrectionBooksOnlyItsOwnAccountsLines:
-    """Ruling plan#2784: what lets a permanent delete take an account's balance records.
+    """ruling#2784: what lets a permanent delete take an account's balance records.
 
     The account hard delete deleted its ledger-history guard on this property: a
     delete takes an account's lines, and every correction it books has both halves

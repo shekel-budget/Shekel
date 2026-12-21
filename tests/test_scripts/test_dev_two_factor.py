@@ -1,7 +1,7 @@
 """Tests for ``tools/dev_two_factor.py``: the dev copy's two-factor key, written and typed.
 
 The writer makes a dev key the two-factor of one account on a dev copy of
-production, so the dev-app tools sign in through ``/mfa/verify`` (plan#3452).
+production, so the dev-app tools sign in through ``/mfa/verify`` (step#3452).
 What is graded here: it refuses any database off this host's loopback before
 the app is even built, so production's two-factor is never touched; it
 replaces every piece of the copy's two-factor material, production's secret
@@ -10,7 +10,7 @@ real password and code forms; and the dev-app tools' one sign-in
 (:func:`tools.dev_two_factor.sign_in_with_dev_key`) answers whether it got in,
 and why not, at each page a sign-in can stop on.
 
-The seed owner is made with two-factor (plan#3600), so a production copy's
+The seed owner is made with two-factor (task#3600), so a production copy's
 row is the owner's own row made to hold production's material
 (:func:`_copy_of_productions_two_factor`), and an account with no two-factor
 row is the seed companion, whom her owner has just made.
@@ -136,7 +136,7 @@ class TestRefuseUnlessLoopback:
         The class patched is ``app.config.DevConfig`` as it is when the test
         runs, the one ``main`` imports when it runs.  A test that reloads
         ``app.config`` makes a new ``DevConfig``, so one bound when this file
-        was imported is not always the one ``main`` reads (plan#3766).
+        was imported is not always the one ``main`` reads (task#3766).
         """
         monkeypatch.setenv(dev_two_factor.SECRET_VARIABLE, _DEV_KEY)
         monkeypatch.setattr(

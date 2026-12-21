@@ -150,7 +150,7 @@ def add_rate_change(account_id):
     # unguarded commit; a non-rate ``IntegrityError`` propagates (the correct
     # 500 disposition).  ``uq_rate_history_account_effective_date`` states a
     # real business rule: one rate per effective date, corrected by editing
-    # the row.  *Until plan task plan#3076 the flush was the tail of the
+    # the row.  *Until task#3076 the flush was the tail of the
     # stored ledger's re-sync helper
     # (``loan_posting_service.sync_all_scenarios_or_duplicate``), whose
     # translation this is.*
@@ -764,7 +764,7 @@ def merge_escrow_line(account_id, line_id):
     rejected otherwise with an actionable message.  A merge moves no split (escrow
     per date is byte-identical, and the split stores the escrow amount, never a line
     id).  *Every escrow write ended on the stored ledger's posting sync
-    (``_commit_escrow_change``, E1b) until plan task plan#3076, a no-op for a
+    (``_commit_escrow_change``, E1b) until task#3076, a no-op for a
     merge; each now commits.*
     """
     account, params, _account_type = _load_loan_account(account_id)

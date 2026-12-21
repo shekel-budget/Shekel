@@ -396,7 +396,7 @@ class TestTheDestinationsStopReachesTheRow:
         # One installment a month at the contract's level payment: $12,000.00
         # at 5% over 24 months, r = 0.05 / 12, 12000 * r / (1 - (1 + r) ** -24)
         # = 526.4569 -> $526.46.  The payment TRACKS the loan, so since plan
-        # step X-bp (ruling plan#2693) it is priced by the loan rather than by
+        # step X-bp (ruling#2693) it is priced by the loan rather than by
         # the fixture's stored $200.00 snapshot; the fixture authors the loan
         # door's monthly rule since plan step R16-b-2.
         assert view.transfers.rows[0].equivalent.monthly == Decimal("526.46"), (

@@ -1,7 +1,7 @@
 """The context hook tells a session, once each, when it passes 33%, 45% and 65%.
 
 ``scripts/hooks/context_meter.py`` is the coordinator's meter moved into the
-session it measures (ruling plan#1834, card plan#1823).  Every case here runs
+session it measures (ruling#1834, card step#1823).  Every case here runs
 the script the way the harness does -- executed by its path with the hook
 input on stdin -- against a transcript built from the record shapes measured
 in a live one on 2026-10-27 (Claude Code 2.1.310): the assistant record's

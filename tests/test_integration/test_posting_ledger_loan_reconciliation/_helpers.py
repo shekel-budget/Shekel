@@ -14,8 +14,8 @@ from app.models.scenario import Scenario
 from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
 from app.services import balance_at, loan_ledger
-# The two families' kind tables are the chart's own, package-private since plan
-# task plan#3155 deleted their public sets (the stored chart's writer filed the
+# The two families' kind tables are the chart's own, package-private since
+# task#3155 deleted their public sets (the stored chart's writer filed the
 # two under different columns); a family filter reads them by name so the fact
 # keeps one spelling.
 from app.services.ledger_lines._chart import _LOAN_KINDS
@@ -162,7 +162,7 @@ def _page_confirmed_rows_at(loan_account_id, scenario_id, as_of):
     scenario EXPLICITLY -- several tests here read a loan under a named
     scenario (a what-if) or at a frozen as-of, which ``BalanceContext.build``
     would not reproduce (it looks the user's BASELINE up for itself).  *It was
-    the loan page's composer call until plan task plan#4006 deleted the
+    the loan page's composer call until task#4006 deleted the
     composer, and ``_resolved_at``, the seam's whole-loan resolution, whose
     schedule carried these rows, until plan step recurrence:R16-f.*
 
@@ -192,8 +192,8 @@ def _settle(
 
     Routes through ``create_settled_transfer``, which settles it through
     ``transfer_service`` (the sole transfer writer) exactly as marking it Paid
-    does.  It also posted the payment's stored ledger entries until plan step
-    plan#2914 stopped saves writing the stored ledger; the worked-out read books
+    does.  It also posted the payment's stored ledger entries until
+    step#2914 stopped saves writing the stored ledger; the worked-out read books
     the same lines from the records.
 
     Settles ON the period's start by default (``settled_on=None``), so the
@@ -214,7 +214,7 @@ def _settle(
 # ---------------------------------------------------------------------------
 #
 # The ledger side of this oracle is the worked-out read (``tests/_ledger_reads.py``,
-# plan step plan#2913), and the source side reads ``transfers`` (status and settled
+# step#2913), and the source side reads ``transfers`` (status and settled
 # figure) and their side records in ``transaction_entries`` by its own SQL.
 
 

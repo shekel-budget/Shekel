@@ -197,9 +197,9 @@ class TestLoanClosingDate:
         -- which is exactly the ambiguity the producer deletes.  It had no
         recurring payment until plan step recurrence:R16-f; such a loan is
         planned as its contract line now, whose last installment closes it
-        with the balloon (ruling plan#3982), so it answers a date, and a
+        with the balloon (ruling#3982), so it answers a date, and a
         DERIVE-mode payment bills that balloon on the term's last installment
-        too (ruling plan#3980), so the payment states its figure.
+        too (ruling#3980), so the payment states its figure.
         """
         with app.app_context():
             loan = create_loan_account(

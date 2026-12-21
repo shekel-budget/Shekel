@@ -1,19 +1,19 @@
-"""The daily update queue on GitHub (ruling plan#2449): each open pull request of Dependabot or the
+"""The daily update queue on GitHub (ruling#2449): each open pull request of Dependabot or the
 update App read, and put in ``dev``'s merge queue or told to the plan tracker as the decisions
 every host shares say (:mod:`tools.update.judge`).  The switch-over to this computer's Gitea
-(plan#4383) deletes this module; :mod:`tools.update.gitea_queue` is Gitea's.
+(step#4383) deletes this module; :mod:`tools.update.gitea_queue` is Gitea's.
 
 **It runs main's own code** (``.github/workflows/updates.yml``'s ``queue`` job), holding the
-update App's token (ruling plan#2448), the secrets the tracker's door takes
+update App's token (ruling#2448), the secrets the tracker's door takes
 (:mod:`tools.ci.plan_door`), and only the ``landing`` group's packages; GitHub hands the App's
 key and the tracker's alerts' key only to a job of a run on ``main`` (the environment
-``update``, ruling plan#2472), so they are used by code already released and never by a pull
+``update``, ruling#2472), so they are used by code already released and never by a pull
 request's.
 
 **Which pull requests**: each open one of this repository (none from a fork) opened by
 Dependabot or by the App, as GraphQL names a bot: by its slug, ``dependabot``, where REST says
 ``dependabot[bot]`` (measured on #626, 2026-10-31); the App's is the one the mint of its token
-names (:data:`tools.update.app.SLUG_VARIABLE`, ruling plan#4394), so the App whose key the run
+names (:data:`tools.update.app.SLUG_VARIABLE`, ruling#4394), so the App whose key the run
 holds is the App whose pull requests it judges.
 
 - **Into ``main``**: a Dependabot security update, which ignores the config's
@@ -318,7 +318,7 @@ def main(argv: Sequence[str] | None = None, root: Path = REPO,
     """Run the queue over the repository and with the token the environment names, as the App
     whose slug it names beside the token, telling the plan tracker by ``send``."""
     argparse.ArgumentParser(prog="python -m tools.update.queue",
-                            description="The daily update queue (ruling plan#2449).",
+                            description="The daily update queue (ruling#2449).",
                             ).parse_args(argv)
     if missing := unset(TOKEN_VARIABLE, SLUG_VARIABLE, REPOSITORY_VARIABLE):
         print(f"update queue: {', '.join(missing)} unset, so nothing was read",

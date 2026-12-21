@@ -1,8 +1,8 @@
 """The guess record service: a stranger's guesses count by the email typed.
 
-Plan#2772, ruling **plan#3110**: every email can have a record, so an email
+step#2772, **ruling#3110**: every email can have a record, so an email
 with no account is counted, locked and stamped as a real one is, and the
-record holds the email's keyed digest, never the address.  Ruling **plan#3113**:
+record holds the email's keyed digest, never the address.  **ruling#3113**:
 the record is audited, one row per try.
 
 **The clock is frozen, not approximated**, as in
@@ -266,9 +266,9 @@ class TestWhatTheChecksSaw:
 class TestTheClear:
     """A finished sign-in's clear deletes the record only while it holds what the checks saw.
 
-    A stranger's try takes no owner lock (ruling plan#3110), so a wrong guess
-    can be judged between a sign-in's checks and its clear (plan#3120).
-    Every wrong guess still counts (ruling plan#3007), so such a guess, and the
+    A stranger's try takes no owner lock (ruling#3110), so a wrong guess
+    can be judged between a sign-in's checks and its clear (task#3120).
+    Every wrong guess still counts (ruling#3007), so such a guess, and the
     run before it, stand.
     """
 
@@ -406,7 +406,7 @@ def _audit_rows() -> list[tuple[str, str]]:
 
 
 class TestTheAuditTrail:
-    """One audit row per try (ruling plan#3113), holding the digest and never the address."""
+    """One audit row per try (ruling#3113), holding the digest and never the address."""
 
     def test_each_try_writes_one_row(self, app, db, seed_user, at):
         """Three wrong tries (the third opens the lock), then one the lock refuses: four rows."""

@@ -64,7 +64,7 @@ class TestConfirmedViewRowEconomics:
             assert all(row.is_confirmed for row in rows)
             # *A compatibility pin compared these rows, field by field, with the
             # resolver's contractual replay on this on-schedule shape.  It went
-            # with the replay at plan step recurrence:R16-e (ruling plan#3382);
+            # with the replay at plan step recurrence:R16-e (ruling#3382);
             # the hand-worked figures above are what grade the rows.*
 
     def test_extra_payment_row_shows_the_actual_split_and_extra(
@@ -258,8 +258,8 @@ class TestConfirmedViewRowEconomics:
           due 04-01: interest round(98997.50 x 0.005) = round(494.9875)
             = 494.99, principal 505.01 -> 98,492.49
 
-        The fold's balance (the confirmed view's ``balance`` until plan task
-        plan#4165) is the PREFIX SUM of the walk's dated deltas, keyed
+        The fold's balance (the confirmed view's ``balance`` until
+        task#4165) is the PREFIX SUM of the walk's dated deltas, keyed
         by VISIBLE date and rounded once at the end; each row's
         ``remaining_balance`` is a separate re-accumulation in CONTRACT order,
         in the opposite sign convention, rounded per payment.  They are not

@@ -231,8 +231,8 @@ class TestPaidOffReadsTheLedgerNotTheReplay:
     confirmed payment and discards the cash actually paid.
 
     Each test here also evaluated that retired producer, to show it disagreed
-    with the ledger on the same data, until plan task plan#3393 deleted the
-    replay's suite assembly (ruling plan#3383).  The ledger's own answers stay:
+    with the ledger on the same data, until task#3393 deleted the
+    replay's suite assembly (ruling#3383).  The ledger's own answers stay:
     paid off at $0.00 owed for the lump sum, still owing for the short payments.
     """
 

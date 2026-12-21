@@ -1,5 +1,5 @@
 """Whether uv installs a lock, and which moved package it refuses (:mod:`tools.update.install`,
-plan#4406).
+step#4406).
 
 uv is faked by a script first on ``PATH`` (:func:`_uv`), which records how it was run and
 answers as the real one was measured to (2026-12-16, uv 0.13.8, on the lock that failed CI on

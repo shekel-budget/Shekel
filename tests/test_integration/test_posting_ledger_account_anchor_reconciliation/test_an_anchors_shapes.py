@@ -122,7 +122,7 @@ class TestTwoSameDayTrueUps:
         Both assertions sit on one future UTC day (06:00 and 07:00, no midnight
         crossing) on a $500.00-anchored Savings, with no settled sources.  Each
         books its own jump, 600.00 - 500.00 = +100.00 and 550.00 - 600.00 =
-        -50.00 (ruling plan#4779); the ledger lands on the LATER value 550.00
+        -50.00 (ruling#4779); the ledger lands on the LATER value 550.00
         (== the latest anchor, no post-assertion sources).
         """
         with app.app_context():
@@ -253,19 +253,19 @@ class TestBackDatedTrueUpReBasesTheLedger:
     (``ledger_lines``' account anchors): the correction after it re-bases, and
     a correction's source kind can flip.  (For the stored ledger's reconcile,
     ``account_posting_service``, it meant ADJUSTING an already-posted
-    correction rather than posting one fresh, until plan task plan#3133.)
+    correction rather than posting one fresh, until task#3133.)
 
     **Three independent reviews of that step all found the posted ledger
     ungraded for it**, and one demonstrated the gap by removing the re-sync
     entirely: all eleven of the step's own new tests still passed, because
     ``cash_balance_at`` did not read ``account_postings``.  These two cases
-    closed that hole; since plan#2914 they grade the ledger worked out from
+    closed that hole; since step#2914 they grade the ledger worked out from
     the records for the same input, using this file's independent oracles
     rather than the service's own helpers.
 
     Both go through ``anchor_service.apply_anchor_true_up`` -- the production
-    door, with its lock and its duplicate rule (and its re-sync, until plan
-    task plan#3076) -- not the
+    door, with its lock and its duplicate rule (and its re-sync, until
+    task#3076) -- not the
     deterministic ``_assert_balance_at`` stand-in the older classes use, because
     the door is what the step changed.
     """

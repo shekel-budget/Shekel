@@ -2,7 +2,7 @@
 a stale session to /reauth, and /reauth, a password change and a session invalidation each move
 or keep the stamps they should.
 
-The seed owner is made with two-factor (plan#3600), and its shared sign-in
+The seed owner is made with two-factor (task#3600), and its shared sign-in
 (``auth_client``, ``tests._seed_owner_fixtures.log_in_seed_user``) is on a
 browser it trusts and types no code.  So ``/reauth`` asks for the owner's code
 too, and a test types the current step's (:func:`_reauth_form`).
@@ -426,7 +426,7 @@ class TestReauthRoute:
 class TestReauthIsNotASignIn:
     """``/reauth`` MUST NOT touch the session's sign-in.
 
-    The motivation: a re-confirm is not a sign-in (ruling plan#3069), so it
+    The motivation: a re-confirm is not a sign-in (ruling#3069), so it
     neither renews the session's token nor records a new sign-in, whose
     thirty days would start again.  The stamp_reauth_session helper is
     structurally split from stamp_login_session for exactly this reason;

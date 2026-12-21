@@ -1,5 +1,5 @@
 """What a release carries, and what may be cleaned up after it: the ``/release`` skill's
-tested half (step X-cx's L9a, card ``plan#9``).  Nothing here writes to GitHub or
+tested half (step X-cx's L9a, card ``step#9``).  Nothing here writes to GitHub or
 deploys; ``plan`` reads the tracker's cards.
 
 Its surface outside the package: :func:`repository`, the GitHub repository a checkout's

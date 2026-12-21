@@ -23,7 +23,7 @@ path", one table each, one mutation set each -- rather than the line count:
 what a CASH assertion decides (an observation day, an amortizing-kind refusal,
 the origination stager the account factory shares) is one subject, and what a
 LOAN assertion decides (a per-source governing compare; a genesis re-sync in
-every scenario too, until plan task plan#3076) is another.  Nothing here
+every scenario too, until task#3076) is another.  Nothing here
 changed in the move; the shared contract both halves hold -- append-only rows, ruling **R-EQ**'s
 "refused only when it changes nothing", the per-owner write lock held before
 the first read (since plan step ``balance:X-bn`` the signed-in request's
@@ -146,8 +146,8 @@ def _append_loan_anchor_and_commit(
     Stages ONE row on the append-only :class:`LoanAnchorEvent` table (through
     :func:`_stage_loan_anchor`, the one constructor site) and commits; the
     worked-out ledger and the balance seam walk the loan from the new anchor
-    on their next read.  *It was ``_append_loan_anchor_and_sync`` until plan
-    task plan#3076, which deleted the re-sync it ran between the two: the
+    on their next read.  *It was ``_append_loan_anchor_and_sync`` until
+    task#3076, which deleted the re-sync it ran between the two: the
     stored ledger's genesis postings, re-walked in EVERY scenario through
     ``loan_posting_service.sync_loan_postings_all_scenarios``.*
 
@@ -156,8 +156,8 @@ def _append_loan_anchor_and_commit(
     under the owner's write lock the transaction already holds, read the event
     that currently GOVERNS, append only when the submission differs.  It replaced
     ``loan_posting_service.sync_all_scenarios_or_duplicate`` on this path (whose
-    duplicate translation the ARM rate change's door holds itself since plan task
-    plan#3076, its table being EDITABLE and its unique key therefore a real
+    duplicate translation the ARM rate change's door holds itself since
+    task#3076, its table being EDITABLE and its unique key therefore a real
     business rule rather than an idempotency guess) and with it the partial
     expression index ``uq_loan_anchor_events_acct_date_bal_day``.
 
@@ -242,8 +242,8 @@ def _stage_loan_anchor(
       staged row in the door's own transaction, beside the params it is an
       assertion about, and the door runs the one commit it already runs.
 
-    (Both callers re-synced the stored ledger before committing until plan
-    task plan#3076.)  Splitting the append from the commit is what lets the
+    (Both callers re-synced the stored ledger before committing until
+    task#3076.)  Splitting the append from the commit is what lets the
     setup door
     record the assertion in the SAME transaction as the params (plan step
     ``recurrence:R20``): the committing wrapper cannot be called from inside
@@ -348,7 +348,7 @@ def apply_loan_anchor_true_up(
 
     **What that ruling did NOT inherit from here is a concurrency guarantee,
     because there was none to inherit.**  Both paths then re-synced the posted
-    ledger (until plan task plan#3076), and a re-sync is a read-modify-write
+    ledger (until task#3076), and a re-sync is a read-modify-write
     with no unique index behind it; nothing serialised this one between Commit
     16 and X-f1c3c.  It is
     serialised now by the per-owner write lock
@@ -427,8 +427,8 @@ def _earliest_payment_moved_on(account: Account) -> date | None:
     ``$0.00`` (``ck_transaction_entries_positive_amount``), so a dated
     movement IS money that moved.  Until R-BAL155 this read each payment's
     WALK day (:func:`app.services.loan_ledger.payment_visible_on`, through
-    the date feed ``loan_ledger.payment_installments`` that plan task
-    plan#3389 deleted), which dates a ``$0.00`` close by the installment it
+    the date feed ``loan_ledger.payment_installments`` that
+    task#3389 deleted), which dates a ``$0.00`` close by the installment it
     skips (ruling R-R107), so a close named a day on which nothing was paid.
 
     **Within that set it parts from the walk twice.**  WHETHER: a ``$0.00``
@@ -466,8 +466,8 @@ def _earliest_payment_moved_on(account: Account) -> date | None:
 
     **Every scenario the loan has a payment in**, through
     :func:`app.services.loan_loaders.scenarios_with_loan_payments`, the
-    same enumeration the all-scenario re-sync walked (until plan task
-    plan#3076): a tracking start is a fact
+    same enumeration the all-scenario re-sync walked (until
+    task#3076): a tracking start is a fact
     of the loan ACCOUNT and re-bases the walk in each of them, so a payment in
     any one of them contradicts it.  Read for the days alone: the producer
     loads each transfer's pay period, its sort key, and each leg's covering
@@ -611,8 +611,8 @@ def stage_loan_tracking_start(
 
     Stages and returns; it does NOT commit.  The door commits once its own
     remaining refusals have passed (it ran
-    ``sync_loan_postings_all_scenarios`` after this too, until plan task
-    plan#3076).  Shares :func:`_stage_loan_anchor` with the two committing doors,
+    ``sync_loan_postings_all_scenarios`` after this too, until
+    task#3076).  Shares :func:`_stage_loan_anchor` with the two committing doors,
     ruling R-EQ's duplicate rule included; at setup no ``tracking_start`` can
     already stand (anchor rows are written only for a configured loan, and
     the account's history is cascade-deleted with it), so the rule is

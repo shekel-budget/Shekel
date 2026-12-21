@@ -131,7 +131,7 @@ class TestExecuteRotation:
     ):
         """Every user's trusted device stops being trusted, with no write to it.
 
-        The module docstring's claim (plan#2173): a device is live only while
+        The module docstring's claim (step#2173): a device is live only while
         it was trusted at or after its user's ``trusts_ended_at``, so
         the bump leaves every device older than it.  Each is trusted an hour
         back, so the bump is later than the trust whatever the clock's

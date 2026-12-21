@@ -8,7 +8,7 @@ release that stops their upkeep) and 2026-10-09 (ruling R-BAL258: the database
 refuses a new twin; ruling R-BAL260: the downgrade restores each twin from a
 kept copy)
 
-Plan step **balance:X-bi-6-4d-2**, card plan#1175
+Plan step **balance:X-bi-6-4d-2**, card step#1175
 (design ``X-bi-6-4d`` D6).  **Every transfer had two hidden twin
 ``budget.transactions`` rows**, one on each account, which the transfer service
 created with it and kept equal to it.  Since ``e616adf7fe22`` (the revision
@@ -261,8 +261,8 @@ A database built AT this revision (``scripts/init_database.py``:
 no twin.  The downgrade cannot tell that database from one that ran the
 upgrade and LOST its copy since (dropped by hand, a partial restore, a later
 revision), so its print says only that no copy table was found.  **Plan step
-X-bi-6-5 decided the copy's fate and dropped it** (``c956c1d83108``, ruling
-**plan#1851**), so once that revision has run, this downgrade rebuilds every
+X-bi-6-5 decided the copy's fate and dropped it** (``c956c1d83108``,
+**ruling#1851**), so once that revision has run, this downgrade rebuilds every
 twin where it restored each exactly, with no error -- new ids, the transfer's category, derived figures, no ``$0.00``-close day --
 and ``c4e91a7b2d38``'s downgrade, which writes old due dates back by the twin
 ids its backfill table names, then updates no twin.

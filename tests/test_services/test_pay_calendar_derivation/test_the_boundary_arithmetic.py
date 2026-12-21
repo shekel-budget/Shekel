@@ -463,7 +463,7 @@ class TestOneNeighbourEitherSideIsEnough:
         its docstring claimed "every cadence from the floor up" over eight
         sampled ones.  An adversarial review of ``C14-c`` caught both.*  *Its
         fix widened the sample to every cadence from the floor to 45 and five
-        above it, and kept the claim; plan#3878 made the sweep the claim, its
+        above it, and kept the claim; task#3878 made the sweep the claim, its
         ceiling READ from* :data:`~app.services.pay_calendar.MAX_CADENCE_DAYS`
         *as the floor is.*  It now calls
         :func:`~app.services.pay_calendar._projection.project_period_after`

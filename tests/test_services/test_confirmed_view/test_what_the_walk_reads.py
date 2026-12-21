@@ -39,7 +39,7 @@ class TestSplitInputsKeyOnTheDueDate:
     posted ledger's interest leg, the payment-history table, the Schedule-A tax
     figure, and the paid-YTD chips -- and no check of the posted ledger against
     the walk could catch either (E1a's checked-projection assert could not,
-    until plan task plan#3093 deleted it), because both sides derive from the
+    until task#3093 deleted it), because both sides derive from the
     same walk.
 
     Each test puts the version change STRICTLY inside the window and asserts the
@@ -186,7 +186,7 @@ def test_the_confirmed_rows_are_the_schedules_recorded_half(
     REAL 1500.00 principal (hand-computed in ``test_the_row_economics.py``),
     which a contractual replay could not produce.
     *It compared the loan page's composer call with the seam's confirmed view
-    until plan task plan#4006 deleted both, and the resolver's schedule's
+    until task#4006 deleted both, and the resolver's schedule's
     confirmed rows until plan step recurrence:R16-f.*
     """
     with app.app_context():

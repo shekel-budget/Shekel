@@ -97,7 +97,7 @@ def build_owner():
     db.session.add(settings)
 
     # The paydays are recorded before the account.  The order was a
-    # precondition of the door until ruling plan#3318, which deleted
+    # precondition of the door until ruling#3318, which deleted
     # ``account_service.create_account``'s refusal of an owner with no pay
     # periods; it asks for none now.
     #
@@ -769,7 +769,7 @@ def audit_triggers_off():
 # 2026-11-13, FIVE runs on a settling machine (load average 3.80 falling to
 # 2.78 over the minute before each run, the tail of this session's own full
 # suite, which had ended about two minutes before the first; no other pytest
-# live), PostgreSQL 18.6 (the test image), after plan#3985 added
+# live), PostgreSQL 18.6 (the test image), after task#3985 added
 # ``budget.transactions.rolled_into_id``, a nullable integer (migration
 # ``0ec92ce1634b``), the one change to the surface pinned above.  Each range
 # overlaps the 2026-10-27 one: generate and delete start 0.1 and 0.3 points

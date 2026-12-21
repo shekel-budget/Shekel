@@ -10,10 +10,10 @@ derivation and proved it byte-identical against production's 61 paydays before
 anything read it; C2-a built the value and proved it the same way.  The cutover
 leaves then move one consumer package each.  **C2-d took the first**: both
 anchor-correction posting writers filed every ledger entry's ``pay_period_id``
-through :meth:`PayCalendar.filing_period`, until plan task plan#3133 deleted
+through :meth:`PayCalendar.filing_period`, until task#3133 deleted
 them; a reader windowing the worked-out ledger by paycheck files each
-correction through it (``ledger_lines.LedgerLine.filed_period_id``, finding
-plan#2875).  **C2-b2 took the second**: the
+correction through it (``ledger_lines.LedgerLine.filed_period_id``,
+finding#2875).  **C2-b2 took the second**: the
 recurrence engine resolves, walks and places against this value, and the
 ``PeriodCalendar`` it used -- which COPIED each period's stored end and ordinal
 -- was deleted with the fences it carried.  **C2-c took the third**: the balance
@@ -108,11 +108,11 @@ that the column has TWO halves and ledger row **P18**'s premise -- that it
 merely materialises ``entry_date`` -- fits neither as stated: a source-linked
 entry COPIES its source row's own period, and an anchor correction DERIVES its
 period through this method (ruling **balance:R-EA**).  A DROP would have
-deleted this method, so it stayed.  *No writer stamped that column after plan
-task plan#3133, and X-ew's third leaf (plan#2915) dropped its table; the method
+deleted this method, so it stayed.  *No writer stamped that column after
+task#3133, and X-ew's third leaf (step#2915) dropped its table; the method
 stays because the reader that windows the worked-out ledger by paycheck files
 each line through it* (:meth:`app.services.ledger_lines.LedgerLine
-.filed_period_id`, finding plan#2875).
+.filed_period_id`, finding#2875).
 
 **A WINDOW is a VIEW, and the type is what makes that structural** (ledger row
 **P14**).  A period's end is its successor's payday, so deriving a calendar from
@@ -517,7 +517,7 @@ class PayCalendar:
         be able to place every recorded entry, so this rule is TOTAL and CLAMPS
         rather than answering nothing.  The stored ledger's
         ``journal_entries.pay_period_id`` being ``NOT NULL`` expressed that
-        requirement rather than causing it, until plan step plan#2915 dropped
+        requirement rather than causing it, until step#2915 dropped
         the table.  The
         causation was stated the other way round here until plan step ``C7``,
         which is how ledger row **P18** came to read a reader requirement as a

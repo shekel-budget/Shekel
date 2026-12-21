@@ -166,7 +166,9 @@ _TAB_LABELS: "dict[Tab, str]" = {
 #: They are listed here in one sequence because the footer offers one row of
 #: controls, and the order is each partition's own: ascending by how much
 #: accepting changes, day effects before amount effects, and creating an
-#: envelope last because it is the one act an undo cannot fully reverse.
+#: envelope last because an undo can leave it standing.  The two classes that
+#: move a purchase's own date come after their neighbour that does not, since
+#: an undo leaves that date where it went (finding#4861).
 #:
 #: **The review screen counted these in JINJA** (its body's
 #: ``selectattr | length``) until plan step ``bank_import:X-gi-2`` deleted it,
@@ -180,7 +182,10 @@ SWEEP_LABELS: "tuple[tuple[str, str], ...]" = (
     ("confirm", "that only confirm a day you already had"),
     ("correct", "that move a day onto the bank's"),
     ("settle", "that mark a row as having happened"),
+    ("redate", "that change the date you recorded for a purchase"),
     ("reprice", "that change an amount onto the bank's"),
+    ("reprice_redate",
+     "that change an amount and the date you recorded for a purchase"),
     ("into_open", "into a budget line that is still open"),
     ("into_closed", "into one that has already closed, raising what it recorded"),
     ("creates", "into a NEW envelope this would create"),

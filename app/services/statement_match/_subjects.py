@@ -357,6 +357,22 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
         """
         return self.is_envelope and not self.records_money_moved
 
+    def is_outside_its_paycheck(self, day: date) -> bool:
+        """Return whether *day* falls outside the paycheck this row is budgeted in.
+
+        Args:
+            day: The day to place, such as the purchase date a match would
+                write (:func:`~._offers.corrected_purchase_day`).  Moving a
+                purchase's date never moves the purchase: it stays in its
+                envelope, whose paycheck the new date may not be in.
+
+        Returns:
+            ``True`` where :attr:`period` is known and does not hold *day*.
+            ``False`` for a row whose paycheck the calendar could not name,
+            because nothing can be said about it.
+        """
+        return self.period is not None and not self.period.covers(day)
+
     @property
     def expected_on(self) -> "date | None":
         """Return the FIRST day the app believes this row's money could have moved.

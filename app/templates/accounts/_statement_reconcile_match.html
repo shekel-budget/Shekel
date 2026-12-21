@@ -18,9 +18,13 @@
     a day this pane shows at all (developer, 2026-09-16): accepting writes
     the bank's day over it, which the sentence above the rows already says.
 
+    `days.moves` IS THE OTHER DAY A MATCH WRITES (finding#4861): a purchase
+    dated after the bank posted this line has its own date moved back, and the
+    row says from which day to which before anything is pressed.
+
     Every branch here is on a fact the row STATES -- `not_shown_alone`,
-    the facts list -- and never on the kind of a date or the kind of a row,
-    which are the service's to decide. -#}
+    the facts list, `moves` -- and never on the kind of a date or the kind
+    of a row, which are the service's to decide. -#}
 {% set days = opened.days_of(row) %}
 <div class="rec-row-pick">
   <input class="form-check-input" type="checkbox"
@@ -41,6 +45,9 @@
         <span class="font-mono">{{ fact.text }}</span></span>
       {% endfor %}
       <span class="rec-row-gap">{{ days.gap }}</span>
+      {% if days.moves %}
+      <span class="d-block text-body">{{ days.moves }}</span>
+      {% endif %}
     </span>
   </label>
   <span class="rec-row-figure font-mono">{{ money(row.cash_amount) }}</span>

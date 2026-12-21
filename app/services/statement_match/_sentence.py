@@ -34,10 +34,13 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
+from ._dating import OUTSIDE_ITS_PAYCHECK
 from ._placement import InflowPlacement, Placement
 from ._verbs import Verb
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
+    from datetime import date
+
     from ._accepted_view import AcceptedGroup
     from ._bars import BarredLine
     from ._offers import MatchProposal
@@ -175,6 +178,65 @@ def _named_rows(labels: "tuple[str, ...]") -> "tuple[Span, ...]":
     return tuple(spans)
 
 
+def _listed(days: "list[date]") -> str:
+    """Return *days* as words: one, two joined by *and*, or a longer list.
+
+    Args:
+        days: At least one day, in the order to print them.
+
+    Returns:
+        The words, each day in the register the card's own header prints.
+    """
+    words = [str(day) for day in days]
+    if len(words) == 1:
+        return words[0]
+    return f"{', '.join(words[:-1])} and {words[-1]}"
+
+
+def _redating(proposal: "MatchProposal") -> "tuple[Span, ...]":
+    """Return the spans saying which purchase dates this match would move.
+
+    finding#4861.  **A second effect of the one press, so it is part of what
+    the card says it does** and not a reason for the panel (ruling **R-HR**):
+    the card offers a one-click OK, a purchase's date is one the owner typed,
+    and undoing the match does not put it back.
+
+    Args:
+        proposal: The :class:`~._offers.MatchProposal`.
+
+    Returns:
+        The spans, or ``()`` where no purchase's date would move.  Every
+        moved purchase goes to ONE day
+        (:attr:`~._offers.MatchProposal.made_on`), so a group moving several
+        names each day they come from and the one they go to; the MATCH pane
+        says which row is which.
+    """
+    moved = proposal.redated_purchases
+    if not moved:
+        return ()
+    to_day = proposal.made_on
+    outside = sum(1 for row in moved if row.is_outside_its_paycheck(to_day))
+    spans = [
+        Span.words(
+            "moving its purchase date from" if len(proposal.rows) == 1
+            else f"moving {len(moved)} purchase date(s) from",
+            Ink.MUTED,
+        ),
+        Span.words(
+            f"{_listed(sorted({row.purchased_on for row in moved}))} "
+            f"to {to_day}",
+            Ink.STRONG,
+        ),
+    ]
+    if outside:
+        spans.append(Span.words(
+            f"({OUTSIDE_ITS_PAYCHECK})" if len(moved) == 1
+            else f"({OUTSIDE_ITS_PAYCHECK} for {outside} of them)",
+            Ink.MUTED,
+        ))
+    return tuple(spans)
+
+
 def for_proposal(proposal: "MatchProposal") -> "tuple[Span, ...]":
     """Return the sentence for a match a TIER has proposed.
 
@@ -186,7 +248,8 @@ def for_proposal(proposal: "MatchProposal") -> "tuple[Span, ...]":
         and which.  **The difference appears only where accepting would move
         an AMOUNT** (:attr:`~._offers.MatchProposal.reprices`) -- asked of the
         proposal rather than tested here as ``difference != 0``, which is the
-        rule that property exists to state once.
+        rule that property exists to state once.  **The purchase dates appear
+        only where accepting would move one** (:func:`_redating`).
     """
     labels = tuple(row.label for row in proposal.rows)
     spans: "list[Span]" = [Span.words(Verb.MATCH.word, Ink.VERB)]
@@ -197,6 +260,7 @@ def for_proposal(proposal: "MatchProposal") -> "tuple[Span, ...]":
     if proposal.reprices:
         spans.append(Span.words("off by", Ink.MUTED))
         spans.append(Span.figure(proposal.difference, Ink.STRONG))
+    spans.extend(_redating(proposal))
     return tuple(spans)
 
 

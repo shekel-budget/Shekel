@@ -53,9 +53,9 @@
   //
   // PER CLASS and never one "tick all" (R-FZ(c)): filing into a budget line
   // still open is absorbed by what it reserved, raising what a CLOSED one
-  // recorded changes a figure the owner had finished with, and minting an
-  // envelope the account did not have is the one act an undo cannot fully
-  // reverse.
+  // recorded changes a figure the owner had finished with, and an undo can
+  // leave a minted envelope standing and never puts a purchase's own date
+  // back.
   //
   // **THE REACH IS THE SERVER'S PREDICATE, not a shape read off the markup**
   // (R-HD).  A card carries `data-sweep-class` only when

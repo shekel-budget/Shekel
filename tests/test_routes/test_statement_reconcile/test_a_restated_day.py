@@ -9,6 +9,11 @@ MATCH pane carried a copy of it, stamped afresh each time the pane was priced, s
 showed once: the owner's next tick posted the new day back, the sentence went, and the press
 moved the purchase to a day the card was not showing (measured 2026-12-21).
 
+A page drawn again is the other half (task#5106): its header prints the day recorded now, so the
+pane drawn with it is priced on that day.  It was priced on the day the OLD page had shown, so a
+press refused from a card opened by ``?open=`` came back with the new day in its header and, under
+it, a pane still saying to reload the page.
+
 **Capital One's card file is the source that can do it, and it has not been seen to.**  It
 states the day outright and names each line, so a later download can state another day for a
 line the app already holds; none of the 112 lines that more than one of the three real files
@@ -36,10 +41,24 @@ from tests.test_routes.test_statements._helpers import _upload
 from tests.test_services.test_statement_import import _ofx_builder as ofx
 from tests.test_services.test_statement_match._builders import a_transaction
 
-from ._helpers import _match_url, _url
+from ._helpers import _apply_action, _match_url, _open_url, _url
 
 #: What the refusal opens with, on the pane and on the receipt alike.
 _REFUSED = "reviewed against a different day"
+
+
+def _pane(page, line_id):
+    """Return the MATCH pane *page* holds for one card, as text.
+
+    Args:
+        page: The page as the owner has it.
+        line_id: The bank line whose card the pane is for.
+
+    Returns:
+        The pane's markup, start tag to end tag.
+    """
+    start, end = PaneSpan(line_id, page).span
+    return page[start:end]
 
 
 def _swapped(page, line_id, pane):
@@ -133,17 +152,23 @@ class TestTheDayMovesUnderAnOpenCard:
         return _swapped(page, line.id, answered.get_data(as_text=True))
 
     @staticmethod
-    def _drawn(auth_client, card):
-        """Return the card's Reconcile page, drawn from what is recorded now."""
-        answered = auth_client.get(_url(card.id))
+    def _drawn(auth_client, card, opened=None):
+        """Return the card's Reconcile page, drawn from what is recorded now.
+
+        With *opened*, the bank line whose MATCH pane the page draws itself."""
+        answered = auth_client.get(
+            _url(card.id) if opened is None else _open_url(card.id, opened.id),
+        )
         assert answered.status_code == 200
         return answered.get_data(as_text=True)
 
     @staticmethod
     def _pressed(auth_client, card, line, page):
-        """Return what Apply answers with the open card OK'd."""
+        """Return what Apply answers with the open card OK'd, pressed where *page* sends it."""
+        action = _apply_action(page)
+        assert action.split("?")[0] == _url(card.id)
         answered = auth_client.post(
-            _url(card.id),
+            action,
             data=MultiDict(
                 reconcile_form_fields(page) + [("ok", str(line.id))],
             ),
@@ -196,6 +221,53 @@ class TestTheDayMovesUnderAnOpenCard:
         assert _REFUSED not in page
 
         assert _REFUSED not in self._pressed(auth_client, card, line, page)
+        db.session.expire_all()
+        assert db.session.query(StatementMatch).count() == 1
+        assert db.session.get(
+            TransactionEntry, purchase.id,
+        ).purchased_on == restated
+
+    def test_a_refused_press_draws_the_open_cards_pane_on_the_day_its_header_prints(
+        self, auth_client, db, card, purchase, shown_on,
+    ):
+        """The receipt says why the press was refused; the card under it is drawn again whole,
+        so its pane is about the day its header prints and the next press takes the match."""
+        restated = shown_on - timedelta(days=2)
+        self._import(auth_client, card, shown_on, shown_on)
+        line = db.session.query(BankStatementLine).one()
+        page = self._drawn(auth_client, card, opened=line)
+        assert f"made {shown_on}" in page
+        ticked = [
+            field for field in reconcile_form_fields(page)
+            if field[0] == f"rows-{line.id}"
+        ]
+        assert len(ticked) == 1, "the page does not hold the purchase ticked"
+
+        self._import(auth_client, card, shown_on, restated)
+        answer = self._pressed(auth_client, card, line, page)
+
+        pane = _pane(answer, line.id)
+        assert _REFUSED in answer.replace(pane, ""), "the receipt lost the refusal"
+        assert f"made {restated}" in answer
+        assert f"made {shown_on}" not in answer
+        assert _REFUSED not in pane
+        assert "There is nothing to accept" not in pane
+        # The bank's -40.00 against the purchase's -40.00.
+        assert "These add up. Nothing is left over." in pane
+        assert [
+            field for field in reconcile_form_fields(answer)
+            if field[0] == f"rows-{line.id}"
+        ] == ticked
+        db.session.expire_all()
+        assert db.session.query(StatementMatch).count() == 0
+        assert db.session.get(
+            TransactionEntry, purchase.id,
+        ).purchased_on == shown_on + timedelta(days=3)
+
+        assert _REFUSED not in _pane(
+            self._repriced(auth_client, card, line, answer), line.id,
+        )
+        assert _REFUSED not in self._pressed(auth_client, card, line, answer)
         db.session.expire_all()
         assert db.session.query(StatementMatch).count() == 1
         assert db.session.get(

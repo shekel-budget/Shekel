@@ -413,6 +413,12 @@ class _TestThePaneOffersWHEREADifferenceGoesMembers:
         ).get_data(as_text=True)
 
 
+def _open_url(account_id, line_id, tab=None):
+    """Return the Reconcile page's URL with one card's MATCH pane in the document."""
+    query = f"?open={line_id}" if tab is None else f"?tab={tab}&open={line_id}"
+    return f"/accounts/{account_id}/statements/reconcile{query}"
+
+
 def _open(auth_client, seed_user, line_id, tab=None):
     """Return the Reconcile page with one card's MATCH pane in the document.
 
@@ -425,9 +431,8 @@ def _open(auth_client, seed_user, line_id, tab=None):
     Returns:
         The rendered page, as text.
     """
-    query = f"?open={line_id}" if tab is None else f"?tab={tab}&open={line_id}"
     response = auth_client.get(
-        f"/accounts/{seed_user['account'].id}/statements/reconcile{query}"
+        _open_url(seed_user["account"].id, line_id, tab),
     )
     assert response.status_code == 200, (
         f"the page did not render: {response.status_code}"

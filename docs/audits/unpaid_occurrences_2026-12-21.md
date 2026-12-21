@@ -141,6 +141,13 @@ occurrence with no row needs an address every one of them accepts, or a row made
 `entry_service/_doors.py` (`create_entry`) takes a transaction id, so a first purchase against an
 envelope with no row is an act that makes one.
 
+A transfer is one row since `balance:X-bi-6` (step#1170, shipped by step#1175): its status, its
+settled figure and both sides' payments hang on it, the payments keyed to its sides
+(`fk_transaction_entries_expense_side`, `fk_transaction_entries_income_side`), a settle goes through
+the status seam's transfer arm (`transfer_service/_status.py`, `apply_status_to_all_three`), and the
+balance reads an unpaid one as two legs (`transfer_legs/_records.py`, `_still_planned_legs`).
+Section 4 of the plan says how that meets an occurrence with no row.
+
 ## The fences that exist because copies are stored
 
 | fence | what it polices | lines |
@@ -152,15 +159,30 @@ envelope with no row is an act that makes one.
 
 With generation, maintenance and population these modules are 6,565 lines, comments included.
 
+Not all of the first two goes: the opening's and the edit's refusals in `planned_rows_books.py`, and
+R-PC96's check in `definition_unarchive.py`, ask questions the model still asks (section 4's map).
+
 ## The card's three hypotheses
 
 1. **The revert stopgap (ruling R-PC97) and the un-archive guard (R-PC95) go.** Holds, for an
-   occurrence a schedule names: no unpaid copy exists to revert or restore.
+   occurrence a schedule names: no unpaid copy exists to revert or restore. The own-day checks of an
+   orphan and of a row left on an account its definition moved off (R-PC98, R-PC99) go with them for
+   such occurrences, as their own text says. R-PC95's fix, a skip stored on the rule, is
+   step#5217's.
 2. **The books refusals go.** Does not hold, as the card doubted. Moving an opening past an unpaid
-   occurrence would drop it from the plan at once and raise the forecast. ruling#5207 keeps the refusal,
-   asked of the schedule rather than of rows.
-3. **The own-day check for items no schedule names stays (R-PC96).** Holds: placing a one-off item is
-   the owner's act, so it stays stored.
+   occurrence would drop it from the plan at once and raise the forecast. ruling#5207 keeps the
+   refusal, asked of the schedule rather than of rows. The edit's refusal stays for the same reason
+   (R-PC90, R-PC91): an account change moves every unpaid occurrence (ruling#5375), and unticking
+   the envelope box reaches every one (ruling#5374), so either can still put one inside the books.
+   An archived bill's occurrences its un-archive would owe again still count (R-PC93), which
+   ruling#5206 narrows to those unpaid before the archive. The day change's exception (R-PC92) goes:
+   ruling#5204 moves an unpaid occurrence only to today or later.
+3. **The own-day check for items no schedule names stays (R-PC96).** Holds: placing a one-off item
+   is the owner's act, so it stays stored. Its check stays in `definition_unarchive.py`, cut down to
+   those rows. A row added by hand is still bounded by the books at no door (PC-519, open).
+
+Section 4 of the plan maps every fence the stored copies grew: what becomes of it, where it lives
+after step#5222 and which ruling decides it.
 
 ## Not measured
 

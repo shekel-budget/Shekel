@@ -262,9 +262,9 @@ next: after a transaction that rolled back, the same command again once its erro
 
 ### 2.4 First-Time Setup
 
-A new install follows the README's Quick Start. The host-side jobs of 1's Cron Schedule
-(`backup.sh`, `backup_retention.sh`, `verify_backup.sh`) are neither among the files it downloads
-nor in the image, so they run from a checkout of this repository.
+A new install follows the README's Quick Start. The backup scripts (`backup.sh`,
+`backup_retention.sh`, `verify_backup.sh`; `docs/backup_runbook.md` 3.1 schedules them) are neither
+among the files it downloads nor in the image, so they run from a checkout of this repository.
 
 ### 2.5 Shared-mode Deployment and Config Sync
 

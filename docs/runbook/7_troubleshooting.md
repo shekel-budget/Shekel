@@ -42,7 +42,7 @@ Section 7 of the runbook, whose contents and quick reference are
 | Nginx (JSON) | `docker logs shekel-prod-nginx` | HTTP access logs, upstream errors |
 | PostgreSQL | `docker logs shekel-prod-db` | Database server logs, connection errors |
 | Cloudflared | `journalctl -u cloudflared` | Tunnel connection logs, reconnects |
-| Backups | `cat /var/log/shekel_backup.log` | Cron job output for backup, retention, verify, integrity |
+| Backups | `journalctl -u restic-snapshot.service`, `journalctl -u restic-offsite.service` | The nightly dump and the local snapshot, then the offsite snapshot (`docs/runbook.md` 1, Schedule). No backup test or integrity check runs on a schedule (step#5284) |
 | Grafana | `docker logs grafana` | Grafana server logs |
 | Promtail | `docker logs promtail` | Log scraper status, discovery errors |
 
@@ -178,7 +178,7 @@ without `-e`, nothing.
 6. Restore from NAS backup, its safety dump in a directory you can write:
    `BACKUP_LOCAL_DIR=/home/josh/shekel-backups ./scripts/restore.sh /mnt/nas/backups/shekel/<latest>.sql.gz`
 7. Re-install cloudflared and configure the tunnel (see `cloudflared/config.yml`)
-8. Re-configure cron jobs (see §1 Cron Schedule)
+8. Re-install the systemd timers that `docs/runbook.md` 1, Schedule, lists
 9. Verify: `curl -s http://localhost/health` and `curl -s https://<domain>/health`
 
 See `docs/runbook_secrets.md` for detailed secret reconstruction procedures.

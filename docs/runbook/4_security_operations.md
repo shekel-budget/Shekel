@@ -73,7 +73,7 @@ See [§5.3 Key LogQL Queries](5_monitoring.md#53-key-logql-queries).
 ### 4.7 Audit Log Retention
 
 Old audit log rows are cleaned up automatically by the systemd timer `shekel-audit-cleanup.timer`,
-daily at 03:30 (`docs/runbook.md` 1, Cron Schedule). The default retention period is 365 days,
+daily at 03:30 (`docs/runbook.md` 1, Schedule). The default retention period is 365 days,
 configurable via the `AUDIT_RETENTION_DAYS` environment variable, which `docker-compose.yml` gives
 the migrate service. The cleanup runs there, as the database owner: the web login cannot delete an
 audit row.

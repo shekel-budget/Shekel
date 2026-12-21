@@ -203,3 +203,27 @@ class TestHtmxConfig:
         assert {"code": "204", "swap": False} in handling
         assert {"code": "[23]..", "swap": True} in handling
         assert {"code": "[45]..", "swap": False, "error": True} in handling
+
+
+class TestKeydownScriptOrder:
+    """The scripts that share a key load in the order their listeners rely on."""
+
+    def test_the_grid_cursor_loads_between_the_two_it_shares_enter_with(self, auth_client):
+        """``app.js``, then ``grid_keyboard.js``, then ``grid_edit.js``, each once.
+
+        All three listen for ``keydown`` on ``document``, where listeners run
+        in the order they were added, so the order of the script tags decides
+        what one press does.  ``app.js`` first: it stops an Enter on an anchor
+        cell from also moving the grid's cursor.  ``grid_edit.js`` last: it
+        skips an Enter the cursor has already used to open a card, and its
+        Escape closes a card the cursor's handler must still see open.  In
+        any other order one press acts twice.
+        """
+        resp = auth_client.get("/")
+        assert resp.status_code == 200
+        loaded = re.findall(r'<script src="/static/js/([a-z_]+\.js)', resp.data.decode())
+        sharing = [
+            name for name in loaded
+            if name in ("app.js", "grid_keyboard.js", "grid_edit.js")
+        ]
+        assert sharing == ["app.js", "grid_keyboard.js", "grid_edit.js"], loaded

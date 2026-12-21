@@ -183,8 +183,8 @@ thead .sticky-col {
    redundant since the current period is the first column at the
    default view).  The th.current-period / td.cur classes still render:
    they are semantic hooks -- command_palette.js prefers the current
-   period's cell for add-purchase actions and app.js starts the
-   keyboard cursor at th.current-period. */
+   period's cell for add-purchase actions and grid_keyboard.js starts
+   the keyboard cursor at th.current-period. */
 
 /* Status chips: settled and credit amounts render as filled pills;
    projected stays plain text until hover previews the chip. */
@@ -290,7 +290,7 @@ thead .sticky-col {
   display: inline-flex;
 }
 
-/* Keyboard cursor cell (the grid-nav module in app.js) gets the
+/* Keyboard cursor cell (grid_keyboard.js) gets the
    hovered-cell tint on top of the existing .cell-focused accent
    outline, so the cursor reads like a frozen hover. */
 .grid-table td.cell-focused {

@@ -91,10 +91,10 @@ Classification of every selector family by grep over templates + JS (2026-06-11)
   styles -- must stay on every page), `.toast-container`, `.breadcrumb`, offcanvas drawer rules,
   `.welcome-banner`, pulse-warning animation.
 
-Note: JS does NOT track screens -- base.html loads `app.js`, `grid_edit.js`, `command_palette.js`,
-`mobile_grid.js`, `progress_bar.js`, `categories.js`, `anchor_edit.js` on every page (they no-op
-without their DOM). Template markup is the usage boundary, not script loading. Page-scoped
-chart/auth JS does align with screens.
+Note: JS does NOT track screens -- base.html loads `app.js`, `grid_keyboard.js`, `grid_edit.js`,
+`command_palette.js`, `mobile_grid.js`, `progress_bar.js`, `categories.js`, `anchor_edit.js` on
+every page (they no-op without their DOM). Template markup is the usage boundary, not script
+loading. Page-scoped chart/auth JS does align with screens.
 
 ### Dead selectors (verified zero references; re-verify at deletion time)
 
@@ -113,8 +113,8 @@ chart/auth JS does align with screens.
 
 `.grid-wide/.grid-medium/.grid-compact` (Jinja `grid-{{ col_size }}`),
 `.st-done/.st-credit/ .st-projected` (`st-{{ chip_state }}`), `td.cur` (Jinja conditional),
-`.cell-focused`, `.save-flash`, `td.htmx-loading` (app.js runtime), `.bottom-sheet-handle`,
-`.bottom-sheet-backdrop`, `.dragging` (grid_edit.js),
+`.cell-focused` (grid_keyboard.js), `.save-flash`, `td.htmx-loading` (app.js runtime),
+`.bottom-sheet-handle`, `.bottom-sheet-backdrop`, `.dragging` (grid_edit.js),
 `.cmdk-row/.selected/.cmdk-ic .pay/.credit/.anchor/.cmdk-main/.cmdk-meta/.cmdk-empty`
 (command_palette.js), `.calendar-day--selected` (calendar.js), `.htmx-request` (HTMX runtime).
 

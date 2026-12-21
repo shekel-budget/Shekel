@@ -11,7 +11,11 @@ import sqlalchemy as sa
 
 from app.enums import AcctTypeEnum, StatusEnum
 
-from tests._test_helpers import freeze_today
+from tests._test_helpers import (
+    create_loan_account,
+    create_settled_transfer,
+    freeze_today,
+)
 from tests._seed_owner_fixtures import log_in_seed_user
 
 from ._helpers import (
@@ -92,7 +96,7 @@ class TestDashboardPayoffConsistency:
         overlay = _parse_chart_array(payoff_resp.data.decode(), "overlay")
         assert overlay is not None, "Payoff missing overlay chart data"
 
-        # Both derive from _load_route_context -> compute_payoff_scenarios, so the
+        # Both are the balance seam's one fold of the loan's plan, so the
         # overlay's forward slice must byte-match the band's committed forward
         # slice; the overlay is null across the confirmed-history region.
         current_index = band["current_index"]
@@ -246,8 +250,9 @@ class TestDashboardChartComposer:
     chart's line, the schedule's planned rows, the breakdown's next payment
     -- onto the balance seam's plan fold (``balance_at.positions`` /
     ``loan_installments``), the walk the "Projected payoff" chip already
-    read, so the composer keeps only the confirmed history and the
-    contract's grid.  These tests lock the resulting behavior:
+    read.  The composer, left with the confirmed history, went at plan task
+    plan#4006 (``balance_at.loan_confirmed_rows``).  These tests lock the
+    resulting behavior:
 
     * C5-1..C5-4 and C5-8 are "assert-unchanged" -- they pin the
       dashboard output against hand-computed expectations (one point per
@@ -264,10 +269,11 @@ class TestDashboardChartComposer:
     so a payment in the former is due Feb 1 and one in the latter Mar 1;
     both settle before the autouse-frozen today (2026-03-20) and land in the
     composer's replay window.  **Every installment due by today is paid in
-    these fixtures**: an installment left unpaid past its due date is not in
-    the plan (ruling D1 / finding B-9), and the fold then charges its accrued
-    interest against the next payment and clears the loan in the
-    post-contractual extension -- the honest shape
+    these fixtures**: an installment left unpaid past its due date is billed
+    the day after the read on a loan with no recurring payment (rulings
+    plan#3982, plan#3983), and one whose row the owner deleted pays nothing,
+    its accrued interest standing against the next payment until the loan
+    clears past its contract -- the shape
     ``TestAmortizationSchedule.test_schedule_lists_the_plan_when_an_installment_is_overdue``
     pins, and not what "unchanged" means here.
     """
@@ -341,8 +347,8 @@ class TestDashboardChartComposer:
     ):
         """C5-2: the schedule route renders term_months rows for a full loan.
 
-        Uses the same fixture as C5-1.  The schedule renders the composer's
-        confirmed ``history_rows`` followed by the seam's forward plan
+        Uses the same fixture as C5-1.  The schedule renders the loan's
+        confirmed rows followed by the seam's forward plan
         (``balance_at.loan_installments``) through the payoff.  History
         contributes two rows (the Feb 1 and Mar 1 2026 confirmed payments);
         the plan contributes the 358 remaining installments.  Total: 360
@@ -426,6 +432,50 @@ class TestDashboardChartComposer:
             f"Breakdown percentages sum to {total_pct}, expected 100.0"
         )
 
+    def test_payment_breakdown_skips_a_month_closed_at_zero(
+        self, auth_client, seed_user, db, seed_periods, monkeypatch,
+    ):
+        """An installment closed at $0.00 ahead of its day has nothing to allocate.
+
+        A $100,000.00 loan at 6%, its February payment of $1,000.00 made on
+        its day: 500.00 of interest, 500.00 of principal, 99,500.00 left.  On
+        02-15 the owner closes March's payment at $0.00, so the plan holds a
+        payment of nothing on 03-01 (finding REC-529) and March's 497.50 joins
+        the debt: 99,997.50.  The card shows the next payment that moves
+        money, April's contract installment of $599.55: 499.99 of interest
+        (0.5% of 99,997.50) and 99.56 of principal.  Read off March, the card
+        would hold no figure and the page would drop it.
+        """
+        freeze_today(monkeypatch, date(2026, 2, 15))
+        loan = create_loan_account(
+            seed_user, db.session, name="March Skipped",
+            principal=Decimal("100000.00"), rate=Decimal("0.06000"), term=360,
+            origination_date=date(2026, 1, 1), payment_day=1,
+        )
+        create_settled_transfer(
+            seed_user, db.session, seed_user["account"], loan,
+            seed_periods[2], amount=Decimal("1000.00"),
+            settled_on=date(2026, 2, 1), due_date=date(2026, 2, 1),
+        )
+        create_settled_transfer(
+            seed_user, db.session, seed_user["account"], loan,
+            seed_periods[4], amount=Decimal("1000.00"),
+            settled_amount=Decimal("0.00"), settled_on=date(2026, 2, 15),
+            due_date=date(2026, 3, 1),
+        )
+        db.session.commit()
+
+        response = auth_client.get(f"/accounts/{loan.id}/loan")
+
+        assert response.status_code == 200
+        html = response.data.decode()
+        assert "Payment allocation" in html
+        card = html.split("Payment allocation", 1)[1].split("</ul>", 1)[0]
+        assert "Apr 2026 payment" in card
+        assert "Mar 2026 payment" not in card
+        for figure in ("$599.55", "$99.56", "$499.99"):
+            assert figure in card, (figure, card)
+
     def test_recurrence_start_sync_is_idempotent(
         self, auth_client, seed_user, db, seed_periods,
     ):
@@ -494,7 +544,7 @@ class TestDashboardChartComposer:
         dashboard route plus its context-building helpers
         (``_build_dashboard_scenarios`` etc.) after the Phase 3
         pylint-cleanup split + decomposition -- confirming the dashboard
-        was migrated to the ``compute_payoff_scenarios`` composer.  The
+        projects no loan of its own.  The
         bare word ``generate_schedule`` may still appear in a comment /
         docstring, but never as a direct ``amortization_engine.``
         engine call from the dashboard surface.
@@ -516,14 +566,18 @@ class TestDashboardChartComposer:
         asserted at $100,000 on 2026-01-01 (``_create_loan_account``).  The
         grid's Feb 1 and Mar 1 2026 fall at or before the frozen 2026-03-20
         today and read the LEDGER -- the asserted balance, flat, nothing
-        paid -- and those two installments, due and unpaid, are absent from
-        the plan (ruling D1 / finding B-9), so the fold charges their accrued
-        interest at the Apr 1 payment: the projected line's first point sits
-        ABOVE the ledger's, then amortizes.  Asserts the line is the seam's:
-        the two ledger points flat at $100,000, non-increasing from the first
-        projected point on (the rate cannot rise in the fixed-rate window),
-        and ending at $0 -- in the post-contractual extension, since the two
-        missed installments' principal is never paid down.
+        paid.  The loan has no recurring payment, so its plan is its contract
+        line (ruling plan#3982): those two installments, due and unpaid, are
+        billed the day after the read and split as if paid on their due dates
+        (rulings plan#3983, plan#4029), so by the Apr 1 point three
+        installments have paid it down and the projected line's first point
+        sits BELOW the ledger's, then amortizes.  Asserts the line is the
+        seam's: the two ledger points flat at $100,000, non-increasing from
+        there on (the rate cannot rise in the fixed-rate window), and ending
+        at $0, where the term's last installment closes the loan.  Until plan
+        step recurrence:R16-f the plan billed neither missed installment (B-9),
+        so the line started ABOVE the ledger's and ended in the sixty-payment
+        extension past the term.
 
         (The former C5-6 / C5-7 "floor" route tests were retired with the Loop B
         band rebuild: the locked band anatomy plots only the plan's line plus
@@ -550,14 +604,14 @@ class TestDashboardChartComposer:
         # asserted balance, unpaid.
         assert band["current_index"] == 2
         assert balance[:2] == [100000.0, 100000.0]
-        # The missed installments' accrued interest meets the first planned
-        # payment, so the projected line starts above the ledger's point.
-        assert balance[2] > 100000.0
-        # Last entry reaches $0 (the extension clears the residue).
+        # The missed installments count from the day after the read, so the
+        # projected line starts below the ledger's point.
+        assert balance[2] < 100000.0
+        # Last entry reaches $0 (the term's last installment closes it).
         assert balance[-1] == 0.0
-        # Non-increasing across the fixed-rate window from the first
-        # projected point on.
-        for i in range(3, len(balance)):
+        # Non-increasing across the fixed-rate window from the ledger's last
+        # point on.
+        for i in range(2, len(balance)):
             assert balance[i] <= balance[i - 1] + 0.01, (
                 f"ARM band balance increased at index {i}: "
                 f"{balance[i - 1]} -> {balance[i]}"

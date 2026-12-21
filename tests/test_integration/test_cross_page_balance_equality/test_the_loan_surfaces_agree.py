@@ -6,7 +6,6 @@ from datetime import date
 from decimal import Decimal
 
 from app.services import balance_at
-from app.services.balance_at._resolution import resolved_loan
 from app.services.liability_sign import owed
 
 from ._helpers import _bctx, _assert_surfaces_equal, _LOAN_SURFACE_READERS
@@ -16,8 +15,9 @@ def _balance_at_scalar_value(ctx, target):
     """Read what a loan OWES at *target* by the DATE-PRECISE scalar (C11 surface).
 
     The year-end debt-progress section values a loan at exact civil dates via
-    ``balance_at.balance_at`` -- a walk over the resolver schedule's rows.
-    Since the C11 history read switch those rows carry the ledger's REAL
+    ``balance_at.balance_at`` -- the fold over the loan's one walk (it walked
+    the resolver schedule's rows before the walk took it; that schedule went
+    at plan step recurrence:R16-f).  The walk carries the ledger's REAL
     per-payment balances, so the date-precise scalar at any date through the
     LAST CONFIRMED payment equals the ledger balance (the C9-deferred scalar
     half).  The seam reports that scalar HELD since plan step
@@ -186,20 +186,23 @@ class TestLoanCrossPageEquality:
         /savings tile and the net-worth trend's own 'today' point disagreeing was
         the symptom that opened this arc).
 
-        Non-vacuity is asserted, not assumed: the schedule really does carry
-        unpaid rows dated on or before today, so a phantom paydown had something
-        to bite on.
+        Non-vacuity is asserted, not assumed: the contract really does bill
+        unpaid installments dated on or before today, so a phantom paydown had
+        something to bite on.
         """
         with app.app_context():
             ctx = cross_page_loan_unpaid_ctx
             expected = ctx["P"]  # never paid -> still owes the whole opening
             bctx = _bctx(ctx)
 
-            # Non-vacuity: unpaid installments dated on or before today exist.
-            schedule = resolved_loan(ctx["account"], bctx).state.schedule
+            # Non-vacuity: unpaid installments dated on or before today exist
+            # on the contract line (``LoanState.schedule``'s unconfirmed rows
+            # until plan step recurrence:R16-f deleted it).
             stale_projected = [
-                row for row in schedule
-                if not row.is_confirmed and row.payment_date <= bctx.as_of
+                row for row in balance_at.loan_contract_installments(
+                    ctx["account"], bctx,
+                )
+                if row.due_date <= bctx.as_of
             ]
             assert stale_projected, (
                 "fixture regressed: the schedule must carry unpaid rows dated on "
@@ -289,10 +292,9 @@ class TestLoanCrossPageEquality:
             # nothing has settled since -- the ledger-derived rows make the
             # walk read the REAL balance, equal to today's card, and NOT the
             # replay's scheduled figure.
-            resolved = resolved_loan(ctx["account"], _bctx(ctx))
-            confirmed_rows = [
-                row for row in resolved.state.schedule if row.is_confirmed
-            ]
+            confirmed_rows = balance_at.loan_confirmed_rows(
+                ctx["account"], _bctx(ctx),
+            )
             assert confirmed_rows, "fixture lost its confirmed payment"
             scalar = _balance_at_scalar_value(
                 ctx, confirmed_rows[-1].payment_date,

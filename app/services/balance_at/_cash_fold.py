@@ -133,11 +133,11 @@ from app.services.cash_ledger import (
 )
 from app.services.pay_calendar import FiledRow, PayCalendar, PeriodWindow
 from app.services.transfer_legs import TransferLeg, parent_of
+from app.utils.plan_landing import landing_day
 
 from ._assertions import CashAnchorCorrection, assertion_corrections
 from ._cash_estimate import EstimatedCashTier
 from ._context import BalanceContext
-from ._landing import landing_day
 from ._memoize import _memoize_once
 from ._fold import sample_cumulative
 from ._recorded_transfers import RecordedTransferIn, recorded_transfers_in
@@ -182,7 +182,7 @@ class AssembledCashFold:  # pylint: disable=too-many-instance-attributes
     Collapsing the three into a nested value would hide exactly
     what each is here to make visible, and dropping one is what findings
     **N-354** and this step's own review re-opened.  Same disposition as
-    :class:`~._context.BalanceContext` (20/7) one module over, for the same
+    :class:`~._context.BalanceContext` (21/7) one module over, for the same
     reason.  *The count read (9/7) until plan step* ``pay_calendar:C9``
     *added the estimate, and the context's read (10/7) here from plan step
     X-i4 until then, six memos behind it.*
@@ -829,10 +829,10 @@ def _cash_plan(
     its pay period's ``start_date``, clamped into that period's span -- the SAME
     rule the calendar groups its day cells by, so a flow's cell and the balance
     line's step for it cannot land on different days.  That day is then clamped
-    UP to ``as_of + 1`` (:func:`~._landing.landing_day`, the one statement of
-    the rule every tier placing a plan calls): a plan cannot have already
-    happened, so an overdue bill
-    moves forward rather than being absorbed by the next assertion's reset.
+    UP to ``as_of + 1`` (:func:`app.utils.plan_landing.landing_day`, the one
+    statement of the rule every reader placing a plan calls): a plan cannot
+    have already happened, so an overdue bill moves forward rather than being
+    absorbed by the next assertion's reset.
     Rejected at the ruling: landing it on its nominal date, which on real data
     (one re-anchor every 2.3 days on Checking) silently deletes nearly every
     unpaid past-due bill within days of its being entered.

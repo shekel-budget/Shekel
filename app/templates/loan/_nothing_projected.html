@@ -1,0 +1,14 @@
+{% from "_money_macros.html" import money %}
+{# One sentence saying why a loan has no payment to project, no schedule and no
+   chart.  The one home of these words: the schedule page, the loan page's band
+   and the payoff calculator all include it.
+
+   Context: nothing_projected (_helpers.nothing_projected_context) -- is_retired,
+   contract_bills_more, and owed (Decimal, what the loan owes today). #}
+{% if nothing_projected.is_retired %}
+This loan is paid off.
+{% elif nothing_projected.contract_bills_more %}
+This loan still owes {{ money(nothing_projected.owed) }}, and no payments are planned for it.
+{% else %}
+This loan is past its last scheduled payment and still owes {{ money(nothing_projected.owed) }}.
+{% endif %}

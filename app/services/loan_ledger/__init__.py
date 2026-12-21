@@ -64,6 +64,16 @@ walk needs no fence (plan step D-fold).
   period governing it and the escrow in force on its date.  Pure.  Since plan
   step recurrence:R16-c-2 (ruling **R-R100**) every walk's charges come from it
   through :func:`with_contract_charges`.
+* :mod:`._periods` -- the loan's rate periods, each with the level payment it
+  bills: a recast the lender did not state amortizes what the ONE replay says
+  the contract leaves owing when the rate changes (plan step recurrence:R16-f,
+  ruling plan#3984).  Pure.
+* :mod:`._stream` -- the stream that replay folds: cash arriving, asserted
+  balances, the charges composed onto them and the day the recorded facts end.
+  Pure; split out of :mod:`._replay` at plan step recurrence:R16-f.
+* :mod:`._dated_money` -- money a loan's bills do not state, tried out on them
+  before a replay: when an extra a month starts, and which bill each amount
+  joins.  Pure (plan step recurrence:R16-f, rulings plan#4931 and plan#4952).
 * :mod:`._replay` -- the ONE replay: charges accumulate, a payment allocates
   against what stands, an assertion resets the balance.  Pure.  **It is a shared
   primitive since plan step X-au-g-2c-3b-2**, when the settled walk here and the
@@ -123,32 +133,42 @@ itself.
 Plan step **B1** (shipped at ``e227de08``).
 """
 
-from ._events import (
-    confirmed_shadows_through,
-    loan_event_stream,
-)
+from ._events import loan_event_stream
 from ._walk import (
     LoanAnchorCorrection,
     LoanLedgerWalk,
+    LoanRecordAsOf,
     compute_loan_payment_splits,
     dated_deltas,
-    load_loan_stream,
+    load_loan_record_as_of,
     replay_loan_stream,
     walk_loan_ledger,
     walk_loan_ledgers,
 )
 from ._charges import AccrualCharge, LoanCalendar
-from ._calendars import LoanCalendars
+from ._calendars import LoanCalendars, LoanContract
+from ._contract import closing_cash, contract_line, contract_projections
+from ._dated_money import (
+    DatedMoney,
+    first_bill_ahead,
+    money_per_bill,
+    monthly_money,
+    with_money_joined,
+)
+from ._periods import build_rate_periods, resolve_periods
 from ._replay import (
-    LoanCashEvent,
-    LoanEventStream,
     LoanReplay,
-    LoanResetEvent,
     PaymentOutcome,
     ResetOutcome,
+    replay_loan_events,
+)
+from ._stream import (
+    ClosingCash,
+    LoanCashEvent,
+    LoanEventStream,
+    LoanResetEvent,
     latest_recorded_on,
     projection_boundary,
-    replay_loan_events,
     with_contract_charges,
 )
 from ._visible import (
@@ -158,28 +178,40 @@ from ._visible import (
 
 __all__ = [
     "AccrualCharge",
+    "ClosingCash",
+    "DatedMoney",
     "LoanAnchorCorrection",
     "LoanCalendar",
     "LoanCalendars",
     "LoanCashEvent",
+    "LoanContract",
     "LoanEventStream",
     "LoanLedgerWalk",
+    "LoanRecordAsOf",
     "LoanReplay",
     "LoanResetEvent",
     "PaymentOutcome",
     "ResetOutcome",
     "anchor_visible_on",
+    "build_rate_periods",
     "compute_loan_payment_splits",
-    "confirmed_shadows_through",
+    "closing_cash",
+    "contract_line",
+    "contract_projections",
     "dated_deltas",
+    "first_bill_ahead",
     "latest_recorded_on",
-    "load_loan_stream",
+    "load_loan_record_as_of",
     "loan_event_stream",
+    "money_per_bill",
+    "monthly_money",
     "payment_visible_on",
     "projection_boundary",
     "replay_loan_events",
     "replay_loan_stream",
+    "resolve_periods",
     "walk_loan_ledger",
     "walk_loan_ledgers",
     "with_contract_charges",
+    "with_money_joined",
 ]

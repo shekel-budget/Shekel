@@ -631,7 +631,7 @@ class TestTheLoanPaymentRule:
         """No loan behind it, so its P&I has no answer and nothing substitutes.
 
         The destination is an ordinary savings account, so the loan calendar
-        (``loan_ledger.LoanCalendars.loan_calendar_of``, ``_resolve_loan_basis``
+        (``loan_ledger.LoanContract.calendar``, ``_resolve_loan_basis``
         until plan step recurrence:R25) answers nothing.  A fallback here would publish
         the stored figure, which on a derive-mode payment is a snapshot of
         exactly the computation that just failed.

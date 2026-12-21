@@ -180,7 +180,7 @@ class TestEachWalkIsItsLoansOwn:
         """Each kind of a loan's records equals its one-loan door's answer.
 
         The statements equal ``load_loan_anchor_facts``', the rate feed
-        ``load_rate_changes``' (the first loan's two rates, newest first),
+        ``rate_change_records``' (the first loan's two rates, newest first),
         the escrow lines ``load_escrow_lines``' (the first loan's two, the
         second's none) and the settled payments ``settled_income_legs``'
         (three and one).  The doors are bodies over one loan's id, so a
@@ -202,7 +202,9 @@ class TestEachWalkIsItsLoansOwn:
                     loan_loaders.load_loan_anchor_facts(params)
                 )
                 assert records[loan_id].rate_changes == (
-                    loan_loaders.load_rate_changes(loan_id)
+                    loan_loaders.rate_change_records(
+                        loan_loaders.load_rate_history(loan_id),
+                    )
                 )
                 assert records[loan_id].escrow_lines == (
                     loan_loaders.load_escrow_lines(loan_id)

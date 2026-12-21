@@ -36,6 +36,31 @@ SPLIT_LOAN = _SplitLoan(
 )
 
 
+def first_zero_balance_due(installments):
+    """Return the DUE date of the first of *installments* that leaves nothing owed.
+
+    A trajectory's payoff stated from its BALANCES, for a test that compares
+    two payoffs or grades the producer's: the app reads the payment the
+    replay marks (``PaymentOutcome.is_projected_payoff``, through
+    ``LoanLedgerWalk.payoff``), so a test that read the same mark would agree
+    with a wrong one.
+
+    Args:
+        installments: A trajectory's payments in walk order, each with a
+            ``due_date`` and a ``balance_after``.
+
+    Returns:
+        The ``date``, or ``None`` when every one leaves the loan owing.
+    """
+    return next(
+        (
+            installment.due_date for installment in installments
+            if installment.balance_after <= Decimal("0.00")
+        ),
+        None,
+    )
+
+
 def insert_origination_rate(loan_params, interest_rate):
     """Append the origination :class:`RateHistory` row for a loan.
 

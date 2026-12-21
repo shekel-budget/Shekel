@@ -255,13 +255,14 @@ class TestTheBasisIsOneDerivationPerReadPass:
             f"derivation; got {touched}"
         )
         # The loan derivation's memo is the pass's ``LoanCalendars`` since plan
-        # step recurrence:R25 (it was ``LoanPricing._loans``); its params memo
-        # is the first thing any loan price loads, and the calendar is built
-        # over it, so both empty is "no loan resolved".
+        # step recurrence:R25 (it was ``LoanPricing._loans``); any loan price
+        # asks it for the loan's contract first, so it holding no contract is
+        # "no loan resolved" (one memo since plan step recurrence:R16-f, where
+        # the params and the calendar each had their own).
         # Pylint: ``protected-access`` -- the loan derivation's memo IS the fact.
         terms = basis.loans._terms  # pylint: disable=protected-access
-        # Pylint: ``protected-access`` -- its two memos ARE the fact.
-        assert not terms._params and not terms._calendars, (  # pylint: disable=protected-access
+        # Pylint: ``protected-access`` -- its memo IS the fact.
+        assert not terms._contracts, (  # pylint: disable=protected-access
             "pricing an ordinary expense row must not resolve the loan "
             f"derivation; got {touched}"
         )

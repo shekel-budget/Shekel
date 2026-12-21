@@ -5,10 +5,10 @@ Plan step **E1d-a** (``docs/audits/balance_architecture/README.md``).  The pure
 :class:`~app.services.loan_resolver.LoanState`; this module is the db-facing entry
 every surface (net worth, /savings tile, debt-strategy, home equity, the loan
 route card, the equity chart) resolves a loan account through.  It loads the
-loan's inputs ONCE, threads in the genesis-ledger confirmed view and the loan's
-standing overpayment, and delegates -- so no surface can drift on HOW a loan is
-resolved, and none can silently fall back to the contractual (extra-free)
-trajectory.
+loan's inputs ONCE and delegates, so no surface can drift on HOW a loan is
+resolved.  *It threaded the genesis-ledger confirmed view in too until plan
+step recurrence:R16-f, to seed the resolver's contractual schedule, which went
+with it (ruling R-R53).*
 
 **Why it lives INSIDE the seam** (plan step E1d-a; developer ruling 2026-07-24).
 It was the public module ``app.services.loan_resolution``, one hop outside the
@@ -20,7 +20,8 @@ Phase-D shape the arc has been deleting everywhere else.  Two reasons closed it:
 * Plan step E1d makes the confirmed seed a FOLD of the loan's events -- a
   balance-at-T, produced in the seam.  Phase D's invariant is that every balance
   producer is private to ``balance_at`` (enforced by W9910), so the composer that
-  consumes that seed belongs on the same side of the boundary as the seed.
+  consumed that seed belonged on the same side of the boundary as the seed.  It
+  consumes none since plan step recurrence:R16-f, and the first reason stands.
 
 Moving it in DELETES its fence entry rather than shrinking it: the
 ``app.services.loan_resolution`` W9909 scope is gone, and W9910 now protects the
@@ -33,12 +34,18 @@ rule, applied): the seam owns the derivation, the context owns the storage.
 store-once primitive, exactly as
 :func:`~app.services.balance_at._plan.memoized_plan` fills ``plans``.
 
-It also hosts one PURE (no-I/O) producer, :func:`contractual_schedule_from_origination`:
-the property equity chart's from-origination contractual schedule, which seeds the
-same resolver composer with a synthesized origination anchor instead of a confirmed
-view.  It lives here beside :func:`resolve_loan_bundle` because it too composes the
-loaders' anchor synthesis with the pure resolver; the caller supplies its one loaded
-input (the rate-change feed), so the function itself stays I/O-free.
+It hosted one PURE producer too until plan step recurrence:R16-f,
+``contractual_schedule_from_origination``: a loan's from-origination
+contractual schedule, the resolver composer seeded with a synthesized
+origination anchor instead of a confirmed view.  The property equity chart's
+pre-tracking estimate moved onto the contract from origination over the one
+replay (:func:`app.services.balance_at._loan_stream.origination_contract_line`),
+and its last reader, the forward plan (:func:`app.services.balance_at._plan.loan_plan`),
+onto the contract's cash source for a loan with no recurring payment (ruling
+plan#3982) and the contract's last installment
+(:func:`~app.services.installment_calendar.final_installment_date`) for the
+end of a recurring payment's window, and it went with that reader (ruling
+plan#4107).
 
 Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
 :class:`~decimal.Decimal`.
@@ -50,20 +57,12 @@ from datetime import date
 from app.models.account import Account
 from app.models.loan_params import LoanParams
 from app.services import loan_resolver
-from app.services.amortization_engine import AmortizationRow, RateChangeRecord
-from app.services.loan_loaders import (
-    load_loan_anchor_facts,
-    load_loan_params,
-    synthesize_origination_anchor,
-    when_configured_loan,
-)
-from app.services.loan_payment_service import LoanContext, load_loan_context
+from app.services.loan_loaders import LoanAnchorFact, when_configured_loan
 from app.services.recurrence import RecurrenceOwner
 from app.models.transfer_template import TransferTemplate
 from app.services import recurring_transfer_query
 from app.services.recurring_transfer_query import destination_account
 
-from ._confirmed_view import confirmed_view
 from ._context import BalanceContext
 from ._memoize import _memoize_once
 
@@ -90,25 +89,16 @@ class ResolvedLoan:
     (``docs/audits/balance_architecture/followup_redundant_loan_resolution.md``).
 
     Attributes:
-        params: The loan's :class:`~app.models.loan_params.LoanParams`.
+        params: The loan's :class:`~app.models.loan_params.LoanParams`, the
+            pass's own
+            (:attr:`app.services.loan_ledger.LoanContract.params`).
         anchor_facts: The loan's anchor facts (the synthesized origination
-            anchor plus any balance true-ups), from
-            :func:`~app.services.loan_loaders.load_loan_anchor_facts`.
-        context: The loan's loaded :class:`~app.services.loan_payment_service.LoanContext`
-            (its rate changes and escrow).  Carried so a reader of the loan's
-            rate-change feed -- the forward plan
-            (:func:`app.services.balance_at._plan.loan_plan`) -- reads this
-            resolution's load rather than its own, re-loading it having been
-            one of the redundant resolutions.  It carried the loan's PAYMENT
-            LIST too until plan task plan#3388 deleted it (ruling **R-R93**),
-            and that list answered "has this loan ever had a confirmed
-            payment?" until plan task plan#3387 moved the question onto the
-            loan's record.
+            anchor plus any balance true-ups), the pass's own
+            (:attr:`app.services.loan_ledger.LoanContract.anchor_facts`).
         state: The resolved :class:`~app.services.loan_resolver.LoanState` as of
-            the context's ``as_of``: the committed (plan-aware) schedule, the
-            payment, the rate, and the life-of-loan interest.  No balance and no
+            the pass's ``as_of``: the payment and the rate.  No balance and no
             payoff -- the ``balance_at`` seam derives both from the fold (plan
-            steps C8d / D2a).
+            steps C8d / D2a) -- and no schedule since plan step recurrence:R16-f.
         standing: (A property, not a field.)  The loan's STANDING recurring
             payment -- the oldest of :attr:`definitions`, read off that list
             so the identity has ONE home -- or ``None`` when the loan has no
@@ -154,8 +144,7 @@ class ResolvedLoan:
     """
 
     params: LoanParams
-    anchor_facts: list
-    context: LoanContext
+    anchor_facts: list[LoanAnchorFact]
     state: loan_resolver.LoanState
     definitions: list[TransferTemplate]
 
@@ -204,7 +193,7 @@ def resolved_loan(
     :func:`resolve_loan_bundle` through the shared store-once primitive
     (``_memoize._memoize_once``), so a loan is loaded and resolved at most once per
     pass however many surfaces ask.  Every seam consumer that wants a loan's
-    schedule, payment, rate, or standing payment goes through here, so
+    terms, payment, rate, or standing payment goes through here, so
     the loan tile's figures, the net-worth hero, the liability band, and the debt
     card read ONE resolution -- identical BY CONSTRUCTION rather than by the luck
     of four producers agreeing.
@@ -232,8 +221,7 @@ def resolved_loan(
         account: The account to resolve.  Must belong to ``ctx.user_id`` (the
             caller owns the ownership check -- the loaders trust it).
         ctx: The read pass's :class:`~app.services.balance_at.BalanceContext`,
-            whose ``scenario`` scopes the confirmed seed and whose ``as_of`` is
-            the date the loan is RESOLVED at.
+            whose ``as_of`` is the date the loan is RESOLVED at.
 
     Returns:
         The pass's memoized :class:`ResolvedLoan`, or ``None`` when *account* is
@@ -317,33 +305,33 @@ def configured_loan(
 def resolve_loan_bundle(
     account: Account, ctx: BalanceContext,
 ) -> ResolvedLoan | None:
-    """Load a loan's inputs ONCE and resolve it -- the whole-loan read.
+    """Resolve a loan off the pass's one load of its contract -- the whole-loan read.
 
-    The single db-facing loan read the whole app resolves through: it loads the
-    loan's params, anchor facts, contract context and every definition paying
-    into it, seeds the pure resolver with the confirmed view, and returns all
-    of it bundled as a :class:`ResolvedLoan`.  :func:`resolved_loan` memoizes
-    it per pass, so a read pass resolves each loan exactly once no matter how many
-    surfaces ask.
+    The single db-facing loan read the whole app resolves through: it takes the
+    loan's params, stated balances and rate periods from the pass
+    (:meth:`~app.services.balance_at.BalanceContext.loan_contract`), loads
+    every definition paying into it, resolves the loan's payment and rate, and
+    returns all of it bundled as a :class:`ResolvedLoan`.
+    :func:`resolved_loan` memoizes it per pass, so a read pass resolves each
+    loan exactly once no matter how many surfaces ask.
 
-    Two seeded inputs go into the pure resolver, and routing every resolution
-    through here is what makes it structurally impossible for a surface to miss
-    either:
+    **It loads no term of its own since plan step recurrence:R16-f** (finding
+    **REC-559**).  It loaded the params, the anchors, the rate history and the
+    escrow lines here and built the rate periods from them, beside the same
+    load the pass's walk and pricer share, so every pass that read a loan's
+    payment and its balance did both twice.  The payment it resolves and the
+    charges the walk makes now read one period set, so they cannot part.
 
-    * **The genesis-ledger confirmed view**
-      (:func:`~app.services.balance_at._confirmed_view.confirmed_view`): its
-      balance seeds the schedule composer's forward starting balance, and its
-      rows become the schedule's confirmed slice, so the history and the
-      projection cannot desync off-schedule.  Since plan step E1d-b that view is
-      the FOLD of the loan's recorded events, not a read of the posted ledger, so
-      a cold posting cache no longer drops a loan back to the money-blind anchor
-      replay (finding B-12).  When the view cannot answer (``None`` -- no
-      baseline scenario, or a loan that has not originated by ``ctx.as_of``) the
-      composer seeds the contract from the loan's latest assertion, with no
-      history rows (the replay it fell back to went at plan step
-      recurrence:R16-e).  The loan's
-      displayed BALANCE is not derived here at all (plan step D2a): the seam folds
-      it from the same recorded events.
+    *A view of the loan's recorded rows was threaded into every resolve until
+    plan step recurrence:R16-f* (ruling **R-R53**): its balance seeded the
+    schedule composer's contractual forward and its rows became the schedule's
+    confirmed slice.  That schedule had no app reader, and the contract line is
+    the one replay over the loan's facts with the contract's cash; the loan
+    page reads the rows off the walk
+    (:func:`~app.services.balance_at._schedule_rows.loan_schedule_rows`).
+    The loan's displayed BALANCE is not derived here at all (plan
+    step D2a): the seam folds it from the loan's recorded events.
+
     * **The loan's DEFINITIONS**, loaded ONCE here: every active recurring
       transfer into it (:attr:`ResolvedLoan.definitions`, plan step R16-b-2),
       which the seam's forward plan sums, and the oldest of them as the
@@ -351,43 +339,32 @@ def resolve_loan_bundle(
       Nothing off a definition is threaded into the resolve since plan step
       R7d-g-3 -- see that attribute for the extra that was, and why it went.
 
-    Returning the loaded ``context`` alongside the ``state`` is what removes the
-    last reason for a consumer to re-load: the loan tile previously called
-    :func:`load_loan_context` and :func:`load_loan_anchor_facts` itself (to run a
-    second ``date.max`` resolver probe), which is precisely the duplication this
-    bundle exists to make unnecessary.
-
     Returns ``None`` when the account has no ``LoanParams`` row (it is not a
     configured loan); the caller skips it.  A configured loan is always
     resolvable -- its origination anchor fact is synthesized from the immutable
     params -- so there is no anchor-based short-circuit here.
 
     Args:
-        account: The loan account to resolve.  The caller owns the ownership
-            check (the loaders trust it).
+        account: The loan account to resolve, bound to the pass's owner.
         ctx: The read pass's :class:`~app.services.balance_at.BalanceContext`.
-            Its ``scenario`` scopes the confirmed seed (``None`` when the user
-            has no baseline -- the loan then resolves from its latest
-            assertion with no history rows, the documented degraded state), and
-            its ``as_of`` is the date the loan is resolved AT (the resolver's
-            "now": what counts as confirmed).
+            Its ``as_of`` is the date the loan is resolved AT: the rate
+            period governing it names the payment and the rate.  Its
+            ``scenario`` is not read: the confirmed seed it scoped went at
+            plan step recurrence:R16-f.
 
     Returns:
         The :class:`ResolvedLoan`, or ``None`` if the account has no
         ``LoanParams``.
+
+    Raises:
+        ForeignAccountError: When *account* belongs to another owner.
     """
-    params = load_loan_params(account.id)
-    if params is None:
+    # No scenario reaches the contract, so a loan resolves the same with or
+    # without a baseline (plan step C8e's rule, and what keeps escrow and rate
+    # editing working for a user whose baseline is missing).
+    contract = ctx.loan_contract(account)
+    if contract.params is None:
         return None
-    anchor_facts = load_loan_anchor_facts(params)
-    # No scenario reaches the load: the loan's params, anchors, rate history
-    # and escrow are contract facts, so they resolve the same with or without
-    # a baseline (plan step C8e's rule, and what keeps escrow and rate editing
-    # working for a user whose baseline is missing).  The payment list was the
-    # one scenario-scoped input, priced through the pass's ``amounts_or_none``
-    # basis, until plan task plan#3388 deleted it (ruling R-R93); the
-    # confirmed seed below is scoped by the pass itself.
-    context = load_loan_context(account.id)
     # ONE query for every definition into the loan (plan step R16-b-2); the
     # standing payment is its oldest member, read off the same list rather
     # than fetched again through the singular query (finding N-511's shape).
@@ -397,16 +374,10 @@ def resolve_loan_bundle(
     definitions = recurring_transfer_query.active_recurring_transfer_templates(
         account.id, account.user_id,
     )
-    state = loan_resolver.resolve_loan(
-        loan_resolver.LoanInputs(params, anchor_facts, context.rate_changes),
-        ctx.as_of,
-        confirmed_view=confirmed_view(account, ctx),
-    )
     return ResolvedLoan(
-        params=params,
-        anchor_facts=anchor_facts,
-        context=context,
-        state=state,
+        params=contract.params,
+        anchor_facts=contract.anchor_facts,
+        state=loan_resolver.resolve_loan(contract.calendar.periods, ctx.as_of),
         definitions=definitions,
     )
 
@@ -520,65 +491,3 @@ def is_standing_loan_payment(
     if resolved is None or resolved.standing is None:
         return False
     return resolved.standing.id == template.id
-
-
-def contractual_schedule_from_origination(
-    loan_params: LoanParams,
-    rate_changes: list[RateChangeRecord] | None,
-) -> list[AmortizationRow]:
-    """Return a loan's pure contractual amortization schedule FROM ORIGINATION.
-
-    The property equity chart's pre-tracking debt line (the (a) contractual
-    back-projection,
-    ``docs/plans/historical/implementation_plan_property_equity_chart_rebuild.md``): a
-    mid-life-imported loan records no PAYMENT before its ``tracking_start``, so
-    the confirmed walk holds the origination balance flat across the
-    origination-to-tracking-start window and :func:`resolve_loan_bundle`'s
-    schedule carries no amortization there.  *This said the ledger "opens at its
-    ``tracking_start``" until plan step X-an-b -- true before step C1, which made
-    the origination the opening ALWAYS; the months are held flat now rather than
-    absent, and this producer is still what fills them.*  It supplies
-    them as the contractual schedule the loan's origination terms imply
-    (``original_principal`` amortized over ``term_months`` at the rate-period
-    rates), so the chart can draw the pre-tracking debt as an ``estimated`` tier
-    and clip it at the tracking-start seam.
-
-    Forks NO amortization math: it seeds
-    :func:`loan_resolver.compute_payoff_scenarios` with a synthesized ORIGINATION
-    anchor (:func:`loan_loaders.synthesize_origination_anchor`) and no confirmed
-    view, and returns its ``original_forward`` -- the pure contractual reference
-    (no override, no extra).  Seeding through the composer inherits the
-    resolver's EXACT first-payment-date and remaining-term convention (the first
-    installment after the anchor, which for the origination is
-    :func:`~app.services.installment_calendar.first_installment_date`, with the
-    full ``term_months`` remaining), so the back-projection lands on the same
-    monthly grid as the resolved schedule and the two cannot drift at the
-    seam.
-
-    Pure: takes loaded data (the caller supplies ``rate_changes`` via
-    :func:`loan_loaders.load_rate_changes`); performs no I/O.
-
-    Args:
-        loan_params: The loan's :class:`LoanParams` (its immutable
-            ``origination_date`` / ``original_principal`` / ``term_months`` /
-            ``payment_day`` / ARM cadence).
-        rate_changes: The loan's :class:`RateChangeRecord` feed (the origination
-            row plus any ARM adjustments), so each pre-tracking month is governed
-            by its correct per-period rate.  Must contain the origination row
-            (:func:`loan_resolver.resolve_periods` raises on an empty feed).
-
-    Returns:
-        The contractual :class:`AmortizationRow` list from origination to payoff,
-        each ``is_confirmed=False`` (a contractual estimate, never recorded
-        fact).  The caller clips it to the months before the loan's tracking
-        start.
-    """
-    scenarios = loan_resolver.compute_payoff_scenarios(
-        loan_inputs=loan_resolver.LoanInputs(
-            loan_params,
-            [synthesize_origination_anchor(loan_params)],
-            rate_changes,
-        ),
-        confirmed_view=None,
-    )
-    return list(scenarios.original_forward)

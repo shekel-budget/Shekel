@@ -9,6 +9,13 @@
   {{ back_link(url_for('savings.dashboard'), 'Accounts') }}
 </div>
 
+{% for name in past_term %}
+<div class="alert alert-info d-flex align-items-start mb-3" role="alert">
+  <i class="bi bi-info-circle me-2 mt-1"></i>
+  <div>{{ name }} is past its last scheduled payment, so there are no payments to project for it here.</div>
+</div>
+{% endfor %}
+
 {% if not debt_accounts %}
 {# --- Empty state: no debt accounts --- #}
 <div class="card">

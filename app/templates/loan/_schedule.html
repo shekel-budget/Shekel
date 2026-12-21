@@ -1,16 +1,16 @@
 {% from "_money_macros.html" import money %}
 {# Full month-by-month amortization schedule table.
-   Renders the confirmed history and the balance seam's forward plan, one
-   row per accrual period the plan pays into (with real payment data and
-   ARM rate changes when available).  Included in the Amortization
+   Renders the loan's recorded payments, one row each, and then the balance
+   seam's forward plan, one row per installment it pays, with ARM rate
+   changes when available.  Every row is dated and numbered by the
+   installment its payments pay.  Included in the Amortization
    Schedule tab pane only when amortization_schedule is non-empty.
 
-   The Payment column shows P&I + that row's own escrow (the user's total
-   monthly obligation for that installment).  The Escrow column is shown when
+   The Payment column shows P&I + that row's own escrow + extra: the cash the
+   row's payments moved.  The Escrow column is shown when
    the schedule charges escrow ANYWHERE in it (``show_escrow_column``), and
-   each row renders the escrow in force for its own installment date -- an
-   effective-dated version reaches exactly the rows it governs (ruling R-IJ,
-   plan step X-au-g-2b).  The Extra column is shown only when genuine extra
+   each row renders the escrow its payments impounded (ruling R-IJ, finding
+   REC-551).  The Extra column is shown only when genuine extra
    principal payments exist (after escrow has been separated out). #}
 {% set col_count = 7 + (1 if show_escrow_column else 0) + (1 if schedule_totals.has_extra else 0) + (1 if show_rate_column else 0) %}
 <div class="card mb-4">
@@ -55,13 +55,13 @@
           {% set ns.prev_year = row.payment_date.year %}
           {% endif %}
           <tr class="{% if row.is_confirmed %}table-success{% endif %}">
-            <td>{{ schedule_row_numbers[loop.index0] }}</td>
+            <td>{{ row.month }}</td>
             <td>{{ row.payment_date.strftime('%b %-d, %Y') }}</td>
             <td class="text-end font-mono">{{ money(schedule_row_totals[loop.index0]) }}</td>
             <td class="text-end font-mono">{{ money(row.principal) }}</td>
             <td class="text-end font-mono">{{ money(row.interest) }}</td>
             {% if show_escrow_column %}
-            <td class="text-end font-mono d-none d-lg-table-cell">{{ money(schedule_row_escrow[loop.index0]) }}</td>
+            <td class="text-end font-mono d-none d-lg-table-cell">{{ money(row.escrow) }}</td>
             {% endif %}
             {% if schedule_totals.has_extra %}
             <td class="text-end font-mono d-none d-lg-table-cell">

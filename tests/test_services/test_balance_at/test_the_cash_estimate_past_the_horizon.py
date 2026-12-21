@@ -364,9 +364,9 @@ class TestThePayerStopsAtTheLoansPayoff:
         manual $1,000.00 on the 1st from 05-01.  The 05-01 payment's row is
         written (it sits in the saved paycheck 04-24 .. 05-07), so the
         projected ones are 06-01 and 07-01, which retire $3,000.00 - $1,000.00
-        - $1,000.00 - $1,000.00 = $0.00 on 07-01.  The loan's plan holds
-        occurrences after that (its walk runs past the payoff and routes them
-        to excess); generation writes none of them, and checking pays none of
+        - $1,000.00 - $1,000.00 = $0.00 on 07-01.  The loan's plan names
+        occurrences after that and its walk stops at the payoff (finding
+        REC-539); generation writes none of them, and checking pays none of
         them.  So checking moves -$1,000.00 on 06-01 and on 07-01 and never
         again through 2026-12-31.
         """

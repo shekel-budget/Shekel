@@ -10,7 +10,7 @@ projections behind the recorded facts.
 
 Three suites grade the forward arithmetic with plans STATED BY HAND and a seed
 STATED BY HAND -- ``test_loan_plan_forward_oracle``,
-``test_loan_payoff_date_oracle`` and ``test_loan_plan_assembly`` -- against
+``test_loan_payoff_date_oracle``'s package and ``test_loan_plan_assembly`` -- against
 figures anyone can check.  Those figures are the grade, and they do not move:
 this module keeps the retired signatures and answers them over the one
 timeline, so every hand-computed assertion still fires against the SAME
@@ -25,9 +25,11 @@ caller names (or a day before every plan date when it names none), and the
 plan's payments are appended as projections through the seam's own mapping
 (:func:`~app.services.balance_at._loan_stream.projection_events`).  With no
 recorded payment, the projection boundary is the day after that assertion, so
-every projection keeps its own date and the hypothetical extra accrues at
-every charge after the assertion -- which is precisely what ``_split_plan`` did
-from its seed.  ``fold_forward``'s origination gate (``0.00`` before
+every projection keeps its own date, and a hypothetical extra read that day
+starts with the plan's first payment and is there at every charge after it --
+which is precisely what ``_split_plan`` did from its seed.  A plan read later
+names the day (``as_of``), and the extra starts with its first payment due after
+it (ruling plan#4952).  ``fold_forward``'s origination gate (``0.00`` before
 ``owed_from``) is the empty prefix before the assertion.
 
 **Two kinds of plan, one timeline** (plan step recurrence:R16-c-2, ruling
@@ -52,11 +54,9 @@ from app.services.balance_at._fold import fold_from_walk
 from app.services.balance_at._loan_stream import (
     merged_stream,
     projection_events,
+    replayed_with,
 )
-from app.services.balance_at._plan_fold import (
-    required_extra,
-    timeline_payoff_date,
-)
+from app.services.balance_at._plan_fold import required_extra
 from app.services.balance_at._plan_records import (
     LoanForwardPlan,
     PlannedPayment,
@@ -143,6 +143,7 @@ def timeline_from_plan(
     owed_from: date,
     plan: LoanForwardPlan | HandPlan,
     extra_monthly: Decimal = _ZERO,
+    as_of: date = _BEFORE_EVERYTHING,
 ) -> LoanLedgerWalk:
     """Return the timeline a ``(seed, plan)`` pair states: one assertion, then the plan.
 
@@ -153,14 +154,18 @@ def timeline_from_plan(
             before it.
         plan: A :class:`HandPlan`, or a production
             :class:`~app.services.balance_at._plan_records.LoanForwardPlan`.
-        extra_monthly: The hypothetical per-period extra the replay takes.
+        extra_monthly: The hypothetical extra a month, joined by the seam's
+            own what-if (:func:`~app.services.balance_at._loan_stream
+            .replayed_with`).
+        as_of: The day of the read.  Only an extra reads it: by default no
+            payment of the plan is due yet.
 
     Returns:
         The :class:`~app.services.loan_ledger.LoanLedgerWalk` -- its
         ``projected_splits`` are the plan's outcomes.
     """
-    return replay_loan_stream(
-        _stream(seed, owed_from, plan), extra_per_period=extra_monthly,
+    return replayed_with(
+        replay_loan_stream(_stream(seed, owed_from, plan)), extra_monthly, as_of,
     )
 
 
@@ -180,30 +185,36 @@ def fold_forward(
 def split_plan(
     seed: Decimal, plan: LoanForwardPlan | HandPlan, extra_monthly: Decimal = _ZERO,
 ) -> list[PaymentOutcome]:
-    """The retired ``_split_plan``: one outcome per plan payment, in walk order."""
+    """The retired ``_split_plan``: one outcome per payment, through the payoff, in walk order."""
     return timeline_from_plan(
         seed, _BEFORE_EVERYTHING, plan, extra_monthly,
     ).projected_splits
 
 
 def plan_payoff_date(
-    seed: Decimal, plan: LoanForwardPlan | HandPlan, extra_monthly: Decimal = _ZERO,
+    seed: Decimal,
+    plan: LoanForwardPlan | HandPlan,
+    extra_monthly: Decimal = _ZERO,
+    as_of: date = _BEFORE_EVERYTHING,
 ) -> date | None:
     """The retired ``plan_payoff_date``: the DUE date the plan clears *seed* on."""
-    return timeline_payoff_date(
-        timeline_from_plan(seed, _BEFORE_EVERYTHING, plan, extra_monthly),
-        _BEFORE_EVERYTHING, _BEFORE_EVERYTHING,
-    )
+    payoff = timeline_from_plan(
+        seed, _BEFORE_EVERYTHING, plan, extra_monthly, as_of,
+    ).payoff
+    return None if payoff is None else payoff.due_date
 
 
 def plan_required_extra(
-    seed: Decimal, plan: LoanForwardPlan | HandPlan, target_date: date,
+    seed: Decimal,
+    plan: LoanForwardPlan | HandPlan,
+    target_date: date,
+    as_of: date = _BEFORE_EVERYTHING,
 ) -> Decimal | None:
-    """The retired ``plan_required_extra``: the per-period extra that clears by *target_date*."""
+    """The retired ``plan_required_extra``: the extra a month that clears by *target_date*."""
     walk = timeline_from_plan(seed, _BEFORE_EVERYTHING, plan)
     return required_extra(
-        walk, _BEFORE_EVERYTHING, _BEFORE_EVERYTHING, target_date,
-        lambda extra: replay_loan_stream(walk.stream, extra_per_period=extra),
+        walk, _BEFORE_EVERYTHING, as_of, target_date,
+        lambda extra: replayed_with(walk, extra, as_of),
     )
 
 

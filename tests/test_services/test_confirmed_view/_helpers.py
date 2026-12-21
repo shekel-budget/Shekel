@@ -7,10 +7,18 @@ from decimal import Decimal
 
 from app.extensions import db as _db
 from app.models.loan_params import LoanParams
+from app.models.scenario import Scenario
+from app.services.balance_at import BalanceContext
+# Pylint: ``shekel-private-module-import`` -- the seam publishes a loan's
+# balance through ``positions``, over the pass's whole timeline; these cases
+# grade the fold over the facts walk the rows are read off, which is the
+# seam-private fold the confirmed view's balance read until plan task plan#4165.
+# pylint: disable-next=shekel-private-module-import
+from app.services.balance_at._fold import fold_from_walk
 from tests._test_helpers import (
     create_loan_with_trueup,
     create_settled_transfer,
-    seam_confirmed_view,
+    seam_confirmed_rows,
     SPLIT_LOAN,
 )
 
@@ -40,7 +48,7 @@ _P3 = SPLIT_LOAN.p3
 
 
 # The evaluation date every "all payments visible" assertion reads at, and the
-# frozen today after it (the view answered only as_of <= today until plan step
+# frozen today after it (the rows answered only as_of <= today until plan step
 # recurrence:R16-e; a later read is pinned in ``test_the_contract_line_start``).
 _AS_OF = date(2026, 12, 31)
 
@@ -88,14 +96,39 @@ def _settle(seed_user, loan, period, cash=Decimal("1000.00"), settled_on=None):
     )
 
 
-def _view(loan, seed_user, as_of=_AS_OF):
-    """Return the seam's confirmed view for *loan* at *as_of* (baseline scope)."""
-    return seam_confirmed_view(loan.id, seed_user["scenario"].id, as_of)
+def _rows(loan, seed_user, as_of=_AS_OF):
+    """Return the seam's confirmed rows for *loan* at *as_of* (baseline scope)."""
+    return seam_confirmed_rows(loan.id, seed_user["scenario"].id, as_of)
 
 
-def _economics(view):
+def _balance(loan, seed_user, as_of=_AS_OF, scenario_id=None):
+    """Return the fold of *loan*'s walk at *as_of*: the balance its confirmed rows run to.
+
+    The read pass's walk (``BalanceContext.loan_walk``) at the same scenario
+    and as-of :func:`_rows` reads, a pure function of the three, folded at
+    *as_of* (``balance_at._fold.fold_from_walk``): what the confirmed view's
+    ``balance`` was until plan task plan#4165 deleted it.
+
+    Args:
+        loan: The loan account.
+        seed_user: The seeded user, whose baseline scenario is the default scope.
+        as_of: The read's as-of, and the date folded at.
+        scenario_id: A scenario other than the baseline, or ``None``.
+
+    Returns:
+        The cent-quantized balance owed at *as_of*.
+    """
+    scenario = _db.session.get(
+        Scenario,
+        seed_user["scenario"].id if scenario_id is None else scenario_id,
+    )
+    ctx = BalanceContext(user_id=loan.user_id, scenario=scenario, as_of=as_of)
+    return fold_from_walk(ctx.loan_walk(loan), [as_of])[as_of]
+
+
+def _economics(rows):
     """Return each row as ``(date, interest, principal, balance)`` -- the pins."""
     return [
         (row.payment_date, row.interest, row.principal, row.remaining_balance)
-        for row in view.history_rows
+        for row in rows
     ]

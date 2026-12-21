@@ -189,17 +189,27 @@ class TestLoanClosingDate:
     ):
         """``None`` now means one thing only.
 
-        A $240,000 / 30-year contract at 6% trued up to $900,000: the ~$1,439
-        level payment cannot cover $4,500 of monthly interest, so the balance
-        grows and the fold never reaches zero.  The loan still OWES, so this
-        ``None`` is not a retired loan's -- which is exactly the ambiguity the
-        producer deletes.
+        A $240,000 / 30-year contract at 6% trued up to $900,000, paid by a
+        recurring payment STATING its level P&I: the $1,438.92 (240,000 x
+        0.005 / (1 - 1.005^-360)) cannot cover 900,000 x 0.005 = $4,500.00 of
+        monthly interest, so the balance grows and the fold never reaches
+        zero.  The loan still OWES, so this ``None`` is not a retired loan's
+        -- which is exactly the ambiguity the producer deletes.  It had no
+        recurring payment until plan step recurrence:R16-f; such a loan is
+        planned as its contract line now, whose last installment closes it
+        with the balloon (ruling plan#3982), so it answers a date, and a
+        DERIVE-mode payment bills that balloon on the term's last installment
+        too (ruling plan#3980), so the payment states its figure.
         """
         with app.app_context():
             loan = create_loan_account(
                 seed_user, db.session, name="Never Clears",
                 principal=Decimal("240000.00"), rate=Decimal("0.06000"),
                 term=360, origination_date=date(2026, 1, 1),
+            )
+            make_loan_payment_template(
+                db.session, seed_user, loan, amount="1438.92",
+                derive_from_loan=False,
             )
             insert_trueup_event(
                 loan_params_for(db.session, loan.id), Decimal("900000.00"),

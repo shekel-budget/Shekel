@@ -7,97 +7,106 @@ context so their "current" baseline matches the dashboard's loan card, and
 both render result partials.  The payoff lever's preview line and its
 savings read the balance seam's plan fold through the same helpers the
 dashboard's band chart reads (plan step R7d-g-3, ruling **R-R88**), so the
-preview cannot diverge from the chart it overlays.
+preview cannot diverge from the chart it overlays.  Both sides of the
+refinance comparison, the current loan's contract and the new loan's, are the
+seam's one replay off the page's read pass (plan step recurrence:R16-f).
 """
 
 from datetime import date
 from decimal import Decimal, ROUND_CEILING
+from typing import NamedTuple
 
 from flask import render_template, request
 
-from app.enums import InterestAccrualConventionEnum
 from app.routes.loan._bp import loan_bp
 from app.routes.loan._helpers import (
     _load_loan_account,
     _load_route_context,
-    _loan_inputs,
     _payoff_schema,
     _refinance_schema,
     accelerated_overlay,
     band_chart_dates,
-    build_baseline_scenarios,
+    nothing_projected_context,
 )
-from app.services import amortization_engine, balance_at, loan_resolver
+from app.services import balance_at
 from app.services.amortization_engine import AmortizationSummary
-from app.services.installment_calendar import first_installment_date
 from app.utils.auth_helpers import require_owner
 from app.utils.dates import months_between
 from app.utils.money import round_money
 
 
 def _plan_trajectory(installments):
-    """Return ``(payoff date | None, remaining interest)`` of a folded plan.
+    """Return ``(payoff date | None, remaining interest)`` of a folded trajectory.
 
     Read off the seam's own split (:func:`~app.services.balance_at.loan_installments`,
-    plan step R7d-g-3, ruling **R-R88**): the payoff is the ONE rule
-    :func:`~app.services.balance_at.installments_payoff` states -- the same
-    the "Projected payoff" chip's fold applies -- and the interest is summed
-    over the whole plan (a split past the payoff accrues on a zero balance
-    and adds nothing) and rounded once at this boundary (ROUND_HALF_UP,
-    E-26).  Pure over the installments the caller already holds, so the
-    lever folds the plan once per trajectory, not once per figure.
+    plan step R7d-g-3, ruling **R-R88**; the contract line's
+    :func:`~app.services.balance_at.loan_contract_installments` since plan
+    step recurrence:R16-f): the payoff is the installment the replay marked
+    as paying the loan off
+    (:attr:`~app.services.loan_ledger.PaymentOutcome.is_projected_payoff`),
+    the one the "Projected payoff" chip reads, and the interest is summed over
+    the whole trajectory, which ends there, and rounded once at this boundary
+    (ROUND_HALF_UP, E-26).  Pure over the installments the caller already
+    holds, so the lever folds each trajectory once, not once per figure.
 
     Args:
-        installments: A folded plan -- as it stands, or with the lever's
-            extra on top.
+        installments: A folded trajectory -- the plan as it stands, the plan
+            with the lever's extra on top, or the contract line.
 
     Returns:
-        The DUE date the balance first folds to zero (``None`` when the plan
-        never clears the loan, or the loan is already retired) and the
-        interest the plan pays from the pass's now.
+        The DUE date the balance first folds to zero (``None`` when the
+        trajectory never clears the loan, or the loan is already retired) and
+        the interest it pays from the pass's now.
     """
     interest = round_money(sum(
         (installment.interest for installment in installments),
         Decimal("0.00"),
     ))
-    return balance_at.installments_payoff(installments), interest
+    payoff = next(
+        (
+            installment.due_date for installment in installments
+            if installment.is_projected_payoff
+        ),
+        None,
+    )
+    return payoff, interest
 
 
-def _plan_vs_contract(scenarios, committed):
+def _plan_vs_contract(contract, committed):
     """Months and interest the owner's plan saves vs the pure contract, or ``None``.
 
-    The plan's payoff and remaining interest (:func:`_plan_trajectory`,
-    the seam's fold) against the contractual reference the composer
-    projects from the same confirmed starting state
-    (:attr:`~app.services.loan_resolver.PayoffScenarios.original_forward`),
-    so the comparison quantifies what the owner's planned outlays save vs
-    paying pure contractual from today onward.
+    The plan's payoff and remaining interest against the contract line's
+    (:func:`_plan_trajectory` over each), so the comparison quantifies what
+    the owner's planned outlays save vs paying exactly what the contract
+    bills from today onward.  Both are the one replay over the same recorded
+    facts (plan step recurrence:R16-f, ruling **R-R53**): until that step the
+    contract side was ``loan_resolver.compute_payoff_scenarios``'
+    ``original_forward``, a walk of its own seeded from the confirmed view's
+    balance.
 
     Args:
-        scenarios: The baseline :class:`~app.services.loan_resolver.PayoffScenarios`.
+        contract: The contract line's remaining installments
+            (:func:`~app.services.balance_at.loan_contract_installments`).
         committed: ``(payoff, interest)`` of the plan as it stands.
 
     Returns:
-        ``None`` when the contract has no forward row to compare with (a
+        ``None`` when the contract bills nothing more to compare with (a
         loan past its term still owing, which its plan is clearing);
         otherwise ``{"months": int | None, "interest": Decimal}`` -- the
         months the plan finishes AHEAD of the contract (negative when
         behind; ``None`` when the plan never clears the loan), and the
-        interest saved (negative when the plan costs more), the latter
-        routed through ``round_money`` (ROUND_HALF_UP, E-26).
+        interest saved (negative when the plan costs more), each side's
+        interest rounded once (ROUND_HALF_UP, E-26).  The contract always
+        clears: its last installment closes the loan.
     """
-    if not scenarios.original_forward:
+    if not contract:
         return None
     committed_payoff, committed_interest = committed
-    contract_interest = sum(
-        (row.interest for row in scenarios.original_forward), Decimal("0.00"),
-    )
+    contract_payoff, contract_interest = _plan_trajectory(contract)
     return {
         "months": (
             None if committed_payoff is None
-            else months_between(
-                committed_payoff, scenarios.original_forward[-1].payment_date,
-            )
+            else months_between(committed_payoff, contract_payoff)
         ),
         "interest": round_money(contract_interest - committed_interest),
     }
@@ -168,10 +177,9 @@ def _payoff_extra_payment_result(account, params, ctx, data, has_plan):
         Rendered ``loan/_payoff_results.html`` response.
     """
     extra = Decimal(str(data.get("extra_monthly", "0")))
-    scenarios = build_baseline_scenarios(
-        _loan_inputs(params, ctx.loan), account, ctx.balance_ctx,
-    )
+    history_rows = balance_at.loan_confirmed_rows(account, ctx.balance_ctx)
     plan = balance_at.loan_installments(account, ctx.balance_ctx)
+    contract = balance_at.loan_contract_installments(account, ctx.balance_ctx)
     committed = _plan_trajectory(plan)
     accelerated = _plan_trajectory(
         balance_at.loan_installments(account, ctx.balance_ctx, extra),
@@ -185,30 +193,33 @@ def _payoff_extra_payment_result(account, params, ctx, data, has_plan):
         overlay=accelerated_overlay(
             account, ctx.balance_ctx,
             band_chart_dates(
-                scenarios, committed[0], plan, params,
+                history_rows, contract, plan, params,
                 ctx.figures.terms.recorded_start,
             ),
             extra,
         ),
         has_plan=has_plan,
-        plan_vs_contract=_plan_vs_contract(scenarios, committed),
+        plan_vs_contract=_plan_vs_contract(contract, committed),
     )
 
 
-def _payoff_target_date_result(params, ctx, data, has_plan):
+def _payoff_target_date_result(ctx, data, has_plan):
     """Render the target-date payoff scenario partial.
 
     Computes two answers (F-27, developer-selected "fix + reframe,
-    show both" 2026-06-11):
+    show both" 2026-06-11), one search over one replay with two cash
+    sources:
 
-    * The RAW required extra -- the engine's binary search against the
-      contractual schedule alone, anchored at the seam's current
-      balance (the fold) with the loan's rate-period terms feed
-      (``loan_resolver.engine_terms``), whose governing entry today IS
-      the loan card's P&I -- so the rendered ``total_monthly =
-      monthly_payment + required_extra`` is internally consistent (D-2
-      closure, now structural).  For a user with no recurring payment
-      plan this is the only number.
+    * The RAW required extra -- what to add each month to the payments the
+      CONTRACT bills (:func:`app.services.balance_at.loan_contract_required_extra`,
+      the seam's search over the loan's contract line, off the page's own
+      read pass), whose level P&I is the loan card's, so the rendered
+      ``total_monthly = monthly_payment + required_extra`` is internally
+      consistent (D-2 closure).  For a user with no recurring payment plan
+      this is the only number.  *It was the amortization engine's search of
+      its own contract walk until plan step recurrence:R16-f (ruling
+      R-R53), seeded at the balance on the process's day, with the months the
+      calendar said were left.*
     * The PLAN-AWARE answer -- when the loan has a plan of its own,
       :func:`app.services.balance_at.loan_required_extra` folds the loan's
       forward PLAN (plan step C8f): what extra is needed ON TOP of the
@@ -223,13 +234,7 @@ def _payoff_target_date_result(params, ctx, data, has_plan):
       schedule walk retires debt nobody paid -- finding B-9).  One
       question, one producer, one place on the page.
 
-    ``calculate_remaining_months`` supplies the raw origination-to-today
-    month count the raw search needs and that the resolver does not
-    expose on :class:`LoanState`.
-
     Args:
-        params: ORM :class:`LoanParams` instance (the RAW search's
-            origination / term source).
         ctx: The route context from :func:`_load_route_context`.
         data: Validated :class:`PayoffCalculatorSchema` form data.
         has_plan: Whether the loan has a plan of its own
@@ -246,20 +251,11 @@ def _payoff_target_date_result(params, ctx, data, has_plan):
         )
 
     monthly_payment = ctx.monthly_payment
-    remaining_months = amortization_engine.calculate_remaining_months(
-        params.origination_date, params.term_months,
-    )
-    required_extra = amortization_engine.calculate_payoff_by_date(
-        amortization_engine.PayoffRequest(
-            current_principal=ctx.current_owed,
-            remaining_months=remaining_months,
-            target_date=target_date,
-            origination_date=date.today().replace(day=1),
-            payment_day=params.payment_day,
-            terms_schedule=loan_resolver.engine_terms(
-                params, ctx.loan.rate_changes,
-            ),
-        )
+    # The raw answer, off the SAME BalanceContext the page's payoff chip and
+    # the plan-aware answer read, so the contract it searches starts where
+    # the loan's record stands on the pass's as-of.
+    required_extra = balance_at.loan_contract_required_extra(
+        ctx.account, ctx.balance_ctx, target_date,
     )
 
     plan_extra = None
@@ -311,13 +307,17 @@ def payoff_calculate(account_id):
     # rendered on the loan card (the seam's fold, plan C4).
     ctx = _load_route_context(account)
 
-    # A retired loan has no plan to accelerate: the seam's plan is empty for
-    # it and its payoff ``None``, and a "Never" beside a "Paid off" chip
-    # would be the fold's answer to a question the page should not ask.
-    if ctx.is_retired:
+    # With no payment planned there is none for an extra to join or a target
+    # date to be met by, so neither mode has an answer and the page says why:
+    # a retired loan, whose plan the seam leaves empty (a "Never" beside its
+    # "Paid off" chip would answer a question nobody asked), one past its
+    # term, or one nothing pays.  The plan is the pass's memo: the modes below
+    # read the same one.
+    if not balance_at.loan_installments(account, ctx.balance_ctx):
         return render_template(
             "loan/_payoff_results.html",
-            error="This loan is paid off. No payoff scenario available.",
+            mode="nothing_projected",
+            **nothing_projected_context(ctx),
         )
 
     # Whether the loan has a plan of ITS OWN to compare with the contract --
@@ -332,78 +332,11 @@ def payoff_calculate(account_id):
             account, params, ctx, data, has_plan,
         )
     if mode == "target_date":
-        return _payoff_target_date_result(params, ctx, data, has_plan)
+        return _payoff_target_date_result(ctx, data, has_plan)
     return render_template(
         "loan/_payoff_results.html",
         error="Invalid mode.",
     )
-
-
-def _project_refinance(
-    refi_principal: Decimal,
-    refi_rate: Decimal,
-    refi_term: int,
-    payment_day: int,
-    convention: InterestAccrualConventionEnum,
-) -> tuple[Decimal, Decimal, date]:
-    """Project a hypothetical refinance schedule and summarize it.
-
-    Commit 7 of the amortization-engine split: a pure forward projection
-    from a known starting state (``refi_principal`` at next month's pay
-    date) that maps directly onto
-    :func:`amortization_engine.project_forward` -- no replay, no extra;
-    the contractual P&I drives every row.
-
-    The hypothetical loan accrues under the convention of the loan it
-    refinances (plan step recurrence:R16-d): the form asks for a new rate
-    and term, not a new note's accrual rule, so the comparison holds that
-    rule fixed rather than assuming one.
-
-    Args:
-        refi_principal: Decimal starting balance for the refinance.
-        refi_rate: Decimal annual rate (storage-domain fraction).
-        refi_term: New term in months.
-        payment_day: Day-of-month the payment falls on.
-        convention: The refinanced loan's
-            :class:`~app.enums.InterestAccrualConventionEnum` member
-            (:func:`app.services.loan_resolver.accrual_convention`).
-
-    Returns:
-        Tuple of (refi_monthly P&I, refi_total_interest, refi_payoff
-        date).
-    """
-    refi_monthly = amortization_engine.calculate_monthly_payment(
-        refi_principal, refi_rate, refi_term,
-    )
-    # The refinance is a new loan originating this month, so its first payment
-    # is that loan's first installment on the one calendar rule.
-    schedule_start = date.today().replace(day=1)
-    starting_date = first_installment_date(schedule_start, payment_day)
-    refi_schedule = amortization_engine.project_forward(
-        amortization_engine.ProjectionInputs(
-            starting_balance=refi_principal,
-            starting_date=starting_date,
-            remaining_months=refi_term,
-            payment_day=payment_day,
-            # A refinance is one fixed-rate span: a single terms entry
-            # carries the new rate and its derived level payment.
-            terms_schedule=[amortization_engine.PeriodTerms(
-                start_date=starting_date,
-                annual_rate=refi_rate,
-                monthly_pi=refi_monthly,
-                convention=convention,
-            )],
-        ),
-        extra_monthly=Decimal("0.00"),
-    )
-    refi_total_interest = sum(
-        (row.interest for row in refi_schedule), Decimal("0.00"),
-    )
-    refi_payoff = (
-        refi_schedule[-1].payment_date if refi_schedule
-        else schedule_start
-    )
-    return refi_monthly, refi_total_interest, refi_payoff
 
 
 def _refinance_break_even(closing_costs, monthly_savings):
@@ -429,7 +362,56 @@ def _refinance_break_even(closing_costs, monthly_savings):
     )
 
 
-def _build_refinance_comparison(current_owed, ctx, scenarios, data, params):
+class _ContractRemainder(NamedTuple):
+    """What a contract still has ahead of its loan: one side of the refinance comparison.
+
+    Attributes:
+        interest: The interest every remaining installment pays, rounded once.
+        payoff: The due date of the installment that clears the loan, or the
+            caller's fallback when the contract bills nothing more.
+        installments: How many installments that is, counting the clearing
+            one; ``0`` when the contract bills nothing more.
+    """
+
+    interest: Decimal
+    payoff: date | None
+    installments: int
+
+
+def _contract_remainder(contract, fallback_payoff) -> _ContractRemainder:
+    """Return what a contract still has ahead, through the installment that clears it.
+
+    Each side of the refinance comparison, read off its contract
+    (:func:`_plan_trajectory`, the interest rounded once): the interest
+    every remaining installment pays, the due date of the one that clears the
+    loan, and how many installments that is, counting it, which is all of
+    them: a contract's installments end with its payoff.  The current loan's
+    contract line and the new loan's contract
+    (:func:`~app.services.balance_at.loan_refinance_installments`) are the
+    same replay's outcomes, so one reading serves both (plan step
+    recurrence:R16-f): the new loan's interest, payoff and term were the sum,
+    the last row and the form's month count of a walk of its own until then.
+
+    Args:
+        contract: A contract's remaining installments: the current loan's
+            contract line (:func:`~app.services.balance_at.loan_contract_installments`)
+            or the new loan's
+            (:func:`~app.services.balance_at.loan_refinance_installments`).
+        fallback_payoff: The payoff shown when the contract bills nothing
+            more (a loan past its term still owing): for the current side
+            the seam's derived payoff, ``None`` for a plan that never clears
+            it.
+
+    Returns:
+        The :class:`_ContractRemainder`.
+    """
+    payoff, interest = _plan_trajectory(contract)
+    return _ContractRemainder(
+        interest, fallback_payoff if payoff is None else payoff, len(contract),
+    )
+
+
+def _build_refinance_comparison(current_owed, ctx, contract, data):
     """Build the refinance side-by-side comparison from validated form data.
 
     Compares the current loan's CONTRACTUAL forward trajectory against a
@@ -438,37 +420,48 @@ def _build_refinance_comparison(current_owed, ctx, scenarios, data, params):
     refinance comparison must instead be like-for-like -- minimum-payment
     current vs minimum-payment refi -- because a borrower could pay the same
     extra on either loan (step 8, ``docs/design/escrow_line_identity_refactor.md``
-    Sec. 16).  So the current side reads the pure-contractual
-    ``scenarios.original_forward`` slice (extra-free; this builder is handed
-    no fold at all), while ``ctx`` supplies the current monthly P&I (the seam
-    figure) and real balance (the seam's fold, both independent of
-    plan-vs-contract).  The refinance principal defaults to the current real
-    balance + closing costs; the user may override for cash-out refinances.
-    The principal delta and its absolute magnitude are pre-computed server-side
-    (MED-04 / E-16).
+    Sec. 16).  So the current side reads the contract line (extra-free: each
+    remaining installment at its level P&I, the one replay over the loan's
+    recorded facts, plan step recurrence:R16-f), while ``ctx`` supplies the
+    current monthly P&I (the seam figure) and real balance (the seam's fold,
+    both independent of plan-vs-contract).  The refinance principal defaults
+    to the current real balance + closing costs; the user may override for
+    cash-out refinances.  The principal delta and its absolute magnitude are
+    pre-computed server-side (MED-04 / E-16).
 
-    The current side is measured FORWARD-ONLY -- ``original_forward`` is already
-    the from-today contractual remainder -- because the refinance side is
-    inherently forward-only (a brand-new loan from today): "Remaining Term" is
-    the count of payments still ahead, and "Total Interest" the interest still to
-    be paid.  Counting sunk history rows would skew the comparison against a
-    from-today refinance.
+    The refinance side is the new loan's contract, read here because its
+    principal is decided here: the one replay over a hypothetical loan's
+    opening on the pass's as-of
+    (:func:`~app.services.balance_at.loan_refinance_installments`), so its
+    level payment is its one rate period's (``period_pi``) and its interest,
+    payoff and term are :func:`_contract_remainder`'s, the reading the current
+    side takes.  *It was ``_project_refinance`` until plan step
+    recurrence:R16-f: the amortization engine's own walk, started on the
+    process's day, beside a level payment derived a second time.*
+
+    The current side is measured FORWARD-ONLY -- the contract line's
+    projections are its installments after the record's last event --
+    because the refinance side is inherently forward-only (a brand-new loan
+    from today): "Remaining Term" is the count of installments still ahead
+    through the one that clears the loan, and "Total Interest"
+    the interest still to be paid.  Counting sunk history rows would skew the
+    comparison against a from-today refinance.
 
     Args:
         current_owed: What the loan owes today (the seam's fold), read
             ONCE by the caller and threaded in so this and the paid-off gate do
             not each re-sample the seam.
         ctx: The :class:`~app.routes.loan._helpers._RouteLoanContext` for the
-            current loan (its ``monthly_payment``, and its DERIVED
-            ``payoff_date`` as the empty-slice fallback -- which may be ``None``
-            for a retired loan or one that never clears, so the template renders
-            the absence; the plan is NOT read).
-        scenarios: The loan's :class:`loan_resolver.PayoffScenarios`; its
-            ``original_forward`` slice is the contractual current-side baseline.
+            current loan (its ``monthly_payment``, its DERIVED
+            ``payoff_date`` as the fallback when the contract bills nothing
+            more -- which may be ``None`` for a loan that never clears, so the
+            template renders the absence; the plan is NOT read -- and its
+            ``account`` and ``balance_ctx``, which the refinance is read off).
+        contract: The contract line's remaining installments
+            (:func:`~app.services.balance_at.loan_contract_installments`), the
+            contractual current-side baseline.
         data: Validated :class:`RefinanceSchema` form data.  ``new_rate``
             is already the storage-domain fraction (schema ``@pre_load``).
-        params: ORM :class:`LoanParams` instance (payment_day and accrual
-            convention source).
 
     Returns:
         dict of comparison fields consumed by
@@ -479,44 +472,43 @@ def _build_refinance_comparison(current_owed, ctx, scenarios, data, params):
         refi_principal = data["new_principal"]
     else:
         refi_principal = current_owed + closing_costs
-    refi_term = data["new_term_months"]
 
-    refi_monthly, refi_total_interest, refi_payoff = _project_refinance(
-        refi_principal, data["new_rate"], refi_term, params.payment_day,
-        loan_resolver.accrual_convention(params),
+    # The new loan's contract: every installment it bills, from the first after
+    # the pass's as-of.  The schema's term floor of one month means it bills at
+    # least one, and its last closes the loan, so its remainder always clears
+    # and needs no fallback payoff.
+    refinance = balance_at.loan_refinance_installments(
+        ctx.account, ctx.balance_ctx, refi_principal,
+        data["new_rate"], data["new_term_months"],
     )
+    refi = _contract_remainder(refinance, None)
+    refi_monthly = refinance[0].period.period_pi
 
     # Forward-only CONTRACTUAL baseline: what is still ahead on the current loan
     # at the minimum payment (the like-for-like basis against a from-today
-    # refinance; see the docstring).  ``original_forward`` is already forward-only.
-    forward_rows = scenarios.original_forward
-    current_remaining_interest = round_money(sum(
-        (row.interest for row in forward_rows), Decimal("0.00"),
-    ))
+    # refinance; see the docstring), through the installment that clears it.
+    remaining = _contract_remainder(contract, ctx.payoff_date)
 
     monthly_savings = ctx.monthly_payment - refi_monthly
     principal_diff = refi_principal - current_owed
 
     return {
         "current_monthly": ctx.monthly_payment,
-        "current_total_interest": current_remaining_interest,
-        "current_payoff": (
-            forward_rows[-1].payment_date if forward_rows
-            else ctx.payoff_date
-        ),
-        "current_remaining_months": len(forward_rows),
+        "current_total_interest": remaining.interest,
+        "current_payoff": remaining.payoff,
+        "current_remaining_months": remaining.installments,
         "current_principal": current_owed,
         "refi_monthly": refi_monthly,
-        "refi_total_interest": refi_total_interest,
-        "refi_payoff": refi_payoff,
-        "refi_term": refi_term,
+        "refi_total_interest": refi.interest,
+        "refi_payoff": refi.payoff,
+        "refi_term": refi.installments,
         # Term delta (new term minus current remaining), pre-computed
         # server-side so the template renders without inline arithmetic
         # (MED-04 / E-16, same rationale as principal_diff above).
-        "term_diff": refi_term - len(forward_rows),
+        "term_diff": refi.installments - remaining.installments,
         "refi_principal": refi_principal,
         "monthly_savings": monthly_savings,
-        "interest_savings": current_remaining_interest - refi_total_interest,
+        "interest_savings": remaining.interest - refi.interest,
         "break_even_months": _refinance_break_even(closing_costs, monthly_savings),
         "closing_costs": closing_costs,
         "principal_diff": principal_diff,
@@ -535,9 +527,9 @@ def refinance_calculate(account_id):
     comparison partial with monthly savings, interest savings, and
     break-even calculation.
 
-    The "current" baseline is deliberately contractual
-    (``scenarios.original_forward``), NOT the plan-aware committed schedule the
-    resolver seam now produces (step 8, Sec. 16): a refinance is a like-for-like
+    The "current" baseline is deliberately contractual (the contract line,
+    :func:`~app.services.balance_at.loan_contract_installments`), NOT the
+    owner's plan (step 8, Sec. 16): a refinance is a like-for-like
     minimum-vs-minimum comparison, since any standing extra could be paid on
     either loan.  See :func:`_build_refinance_comparison`.
 
@@ -581,16 +573,13 @@ def refinance_calculate(account_id):
 
     # Contractual current-side baseline (step 8 / Sec. 16): a like-for-like
     # comparison holds any standing extra constant on both sides, so the current
-    # side reads the pure-contractual ``original_forward`` slice -- NOT the
-    # owner's plan -- against a from-today minimum-payment refi.  The seam's
-    # confirmed view (the fold, plan step E1d-b) seeds it from the real owed
-    # balance the loan card shows.
-    scenarios = build_baseline_scenarios(
-        _loan_inputs(params, ctx.loan), account, ctx.balance_ctx,
-    )
-
+    # side reads the contract line -- NOT the owner's plan -- against a
+    # from-today minimum-payment refi.  It replays the same recorded facts the
+    # loan card's balance folds, so it starts from the real owed balance.
     comparison = _build_refinance_comparison(
-        current_owed, ctx, scenarios, data, params,
+        current_owed, ctx,
+        balance_at.loan_contract_installments(account, ctx.balance_ctx),
+        data,
     )
     return render_template(
         "loan/_refinance_results.html",

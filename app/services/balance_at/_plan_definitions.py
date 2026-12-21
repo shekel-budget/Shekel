@@ -38,6 +38,7 @@ from datetime import date
 
 from app.models.account import Account
 from app.services.cash_ledger import DefinitionRow, definition_cash_by_row
+from app.utils.plan_landing import landing_day
 
 from ._context import BalanceContext
 from ._definition_walk import (
@@ -45,7 +46,6 @@ from ._definition_walk import (
     WalkedPaychecks,
     unwritten_occurrences_each,
 )
-from ._landing import landing_day
 from ._plan_records import PlannedPayment
 from ._resolution import ResolvedLoan
 
@@ -93,11 +93,11 @@ def estimated_from_definitions(
     have written (ruling D1).
 
     The walk's window (*through*) is the caller's: :func:`._plan.loan_plan`
-    hands the later of the post-contractual extension's end
-    (``_plan._extension_dates``) and the same span past the read, so a
+    hands the later of the installment sixty past the contract's last
+    (``_plan._window_end``) and the same span past the read, so a
     matured loan still owing is walked past today.  A definition still
     firing past the window belongs to a loan the plan cannot retire, which
-    :func:`._plan_fold.timeline_payoff_date` reports as ``None``.  An occurrence
+    :func:`~app.services.balance_at.loan_payoff_date` reports as ``None``.  An occurrence
     the loan's latest assertion subsumes (due at or before it) is priced
     here and dropped by the caller, on the one predicate its planned rows
     are dropped on (ruling **R-R72**).
@@ -109,7 +109,7 @@ def estimated_from_definitions(
         ctx: The read pass -- its calendar places the occurrences, its
             scenario scopes the rows, its basis prices the occurrences.
         as_of: The read pass's as-of -- the clamp floor is ``as_of + 1d``
-            (:func:`~._landing.landing_day`).
+            (:func:`app.utils.plan_landing.landing_day`).
         through: The last day the walk covers.
 
     Returns:

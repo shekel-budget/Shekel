@@ -42,7 +42,7 @@ from tests._test_helpers import (
     create_settled_transfer,
     freeze_today,
     read_pass,
-    seam_confirmed_view,
+    seam_confirmed_rows,
 )
 
 (_ORIGINATION_PRINCIPAL, _ORIGINATION_DATE, _RATE, _ANCHOR_BALANCE,
@@ -208,9 +208,9 @@ class TestConfirmedLoanPaymentHistory:
             table = loan_walk_reads.confirmed_loan_payment_history(
                 loan, read_pass(loan, seed_user["scenario"], _AS_OF),
             )
-            schedule = seam_confirmed_view(
+            schedule = seam_confirmed_rows(
                 loan.id, scenario_id, _AS_OF,
-            ).history_rows
+            )
             assert [(r.principal, r.interest) for r in table] == [
                 (row.principal, row.interest) for row in schedule
             ]
@@ -489,9 +489,9 @@ class TestAPaymentIsNamedByTheInstallmentItPays:
                 (_MAR_22, Decimal("1000.00"), Decimal("497.50"), Decimal("502.50")),
             ]
 
-            schedule = seam_confirmed_view(
+            schedule = seam_confirmed_rows(
                 loan.id, scenario_id, _AS_OF,
-            ).history_rows
+            )
             assert [
                 (row.month, row.payment_date, row.remaining_balance)
                 for row in schedule
@@ -528,9 +528,9 @@ class TestAPaymentIsNamedByTheInstallmentItPays:
             assert (row.installment, row.interest, row.principal) == (
                 due, Decimal("0.00"), Decimal("1000.00"),
             )
-            [confirmed] = seam_confirmed_view(
+            [confirmed] = seam_confirmed_rows(
                 loan.id, scenario_id, _AS_OF,
-            ).history_rows
+            )
             assert (confirmed.month, confirmed.payment_date) == (0, due)
 
 

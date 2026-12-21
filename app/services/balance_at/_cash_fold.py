@@ -861,8 +861,11 @@ def _recorded_steps(
 ) -> "list[tuple[date, Decimal]]":
     """Return what the books hold: the walk's movements and a card's rows on their dates.
 
-    **The one spelling**, read by the running total, a day's facts, the cash clock
-    and the outstanding difference, so none can hold a different set.  A card's
+    **What the running total steps on**, read too by the cash clock and the
+    outstanding difference, so those three hold one set.  A day's facts list the
+    same two collections a second time, through the books' classification, which
+    sets a card's lines waiting to post apart (:func:`~._assertions.dated_lines`,
+    ruling#5371); step#5394 makes the two listings one.  A card's
     unmarked row is here because nothing further need be recorded for it
     (ruling#2926), and the worked-out ledger (``ledger_lines``) books it on the
     same day, off this fold (:func:`~._card_books.card_books`, task#4583).

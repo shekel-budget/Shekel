@@ -2,7 +2,9 @@
 
 The cash fold's fourth reading (plan step ``bank_import:X-f6e-2``): each day's
 folded balance beside the tiers that moved it (:class:`CashDayFacts`), for a
-reader comparing the app against an outside record (``bank_agreement``).
+reader comparing the app against an outside record (``bank_agreement``).  A
+card's lines waiting to post are a tier of their own (ruling#5371), read off the
+one classification of the books' lines (:func:`~._assertions.dated_lines`).
 
 **Split out of** :mod:`._cash_fold` **at plan step** ``pay_calendar:C9``
 (task#3941), when that module stood at the 1,000-line ceiling and the
@@ -19,6 +21,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
+from ._assertions import dated_lines
 from ._cash_fold import AssembledCashFold
 from ._fold import sample_cumulative
 
@@ -27,7 +30,7 @@ _ZERO_MONEY = Decimal("0.00")
 
 @dataclass(frozen=True)
 class CashDayFacts:
-    """One day's folded balance, and the FOUR things that moved it.
+    """One day's folded balance, and the FIVE things that moved it.
 
     **The decomposition lives in the seam, one module from
     :func:`~._cash_fold._running_steps`, because it is that assembly read
@@ -37,7 +40,8 @@ class CashDayFacts:
     something it is not.  Stating the split beside the fold that builds the
     steps means a new tier is a change to this class rather than a mislabelled
     number on a report.  *It read THREE until plan step* ``pay_calendar:C9``
-    *added* :attr:`estimated`, *which is that sentence's case arriving.*
+    *added* :attr:`estimated`, *which is that sentence's case arriving, and
+    FOUR until ruling#5371 set* :attr:`waiting` *apart from* :attr:`recorded`.
 
     Attributes:
         balance: The account's cash-flow balance at the END of the day, cent
@@ -46,10 +50,18 @@ class CashDayFacts:
         recorded: What the account's OWN settled rows moved that day
             (:attr:`~app.services.cash_ledger.CashSourceFact.delta`, summed), and
             on a card its unmarked rows counted from that date, past or future
-            (ruling#2926;
-            :attr:`~._cash_fold.AssembledCashFold.recorded_steps`).  On a day
-            that has passed, the only one of the four that is money the app
-            takes to have changed hands then.
+            (ruling#2926), all but a card's lines waiting to post
+            (:attr:`waiting`).  On a day that has passed, it and
+            :attr:`waiting` are the money the app takes to have changed hands
+            then, and it alone is what the app takes the bank's own lines to
+            show.
+        waiting: What a card's lines waiting to post moved that day: its
+            purchases and refunds the bank has not been seen to take, and the rows
+            Credit put on it not ticked (ruling#5060, ruling#5061), each on the day
+            it was bought.  The card owes them from that day, but no record the bank
+            keeps shows them yet, so a reader setting the books against the bank's
+            lines sets these apart (ruling#5371).  ``$0.00`` on every other
+            account, where a purchase in flight is :attr:`planned`.
         asserted: What BALANCE ASSERTIONS moved that day -- the jump each reset
             booked, **every assertion included, the first one too** (plan step
             X-f3c-2a).  The opening used to contribute nothing by construction,
@@ -74,6 +86,7 @@ class CashDayFacts:
 
     balance: Decimal
     recorded: Decimal
+    waiting: Decimal
     asserted: Decimal
     planned: Decimal
     estimated: Decimal
@@ -129,7 +142,7 @@ def _day_sums(
 def day_facts(
     folded: AssembledCashFold, days: list[date],
 ) -> "CashDaySeries":
-    """Return each day's folded balance beside the four tiers that moved it.
+    """Return each day's folded balance beside the five tiers that moved it.
 
     The fourth reading of the ONE assembled row set (plan step
     ``bank_import:X-f6e-2``), and a reading rather than a second producer: the
@@ -149,12 +162,15 @@ def day_facts(
         The :class:`CashDaySeries` -- one :class:`CashDayFacts` per distinct
         requested day, and the day the account's books opened.
 
-    **The four components sum to the day's change in the running total**, and
-    that is arithmetic rather than a claim: ``_running_steps`` assembles exactly
-    :func:`~._cash_fold._recorded_steps` plus this fold's assertion corrections
-    plus the planned nets, and
+    **The five components sum to the day's change in the running total**:
+    ``_running_steps`` assembles exactly :func:`~._cash_fold._recorded_steps`
+    plus this fold's assertion corrections plus the planned nets, and
     :meth:`~._cash_fold.AssembledCashFold.through` adds the estimated nets it
-    returns beside the steps, so a day's steps ARE these four sums.  The opening
+    returns beside the steps.  ``recorded`` and ``waiting`` split the lines
+    :func:`~._assertions.dated_lines` lists, which are the two lists
+    ``_recorded_steps`` steps on: the walk's movements and a card's items on
+    their own dates.  That the two read one pair of lists is the trace of
+    task#5378, not yet one listing; step#5394 makes it one.  The opening
     equity is in the SEED, not in any day's steps, so it moves no day (plan step
     X-f3c-2a; before it a compensator had to cancel the opening correction on
     its own day to achieve the same thing).  ``balance`` is quantized where the
@@ -166,7 +182,9 @@ def day_facts(
         return CashDaySeries(facts={}, opened_on=folded.walk.opening.opened_on)
     running = folded.through(max(days))
     balances = sample_cumulative(folded.seed, running.steps, days)
-    recorded = _day_sums(folded.recorded_steps)
+    lines = dated_lines(folded.walk, folded.plan.card_items)
+    recorded = _day_sums(lines.recorded)
+    waiting = _day_sums(lines.waiting)
     # EVERY assertion's correction, the first included (plan step X-f3c-2a).
     # The opening's used to be excluded because the fold swallowed it into its
     # seed and cancelled it on its own day; with the seed a stored fact the
@@ -185,6 +203,7 @@ def day_facts(
             day: CashDayFacts(
                 balance=balance,
                 recorded=recorded.get(day, _ZERO_MONEY),
+                waiting=waiting.get(day, _ZERO_MONEY),
                 asserted=asserted.get(day, _ZERO_MONEY),
                 planned=folded.day_nets.get(day, _ZERO_MONEY),
                 estimated=running.estimated.get(day, _ZERO_MONEY),

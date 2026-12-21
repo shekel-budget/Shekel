@@ -168,23 +168,49 @@ class _PlannedLine:
     reconciled_by_id: None = None
 
 
+def _waits_to_post(source: CashSourceFact, *, on_a_card: bool) -> bool:
+    """Return whether a recorded movement on a card is waiting to post.
+
+    A row Credit put on the card, or money Received into it, not ticked on the
+    card's list and dated by no bank line (ruling#5061): its day is the day he
+    bought it, which says nothing of whether the card company has posted it, and no
+    balance typed for the card holds it until its tick.  A purchase recorded against
+    an envelope with no tick is not one: it carries a posting day the owner typed,
+    and goes by that day (ruling#5060).  A purchase nobody has dated at all is no
+    recorded movement but the plan's (:attr:`~._cash_plan.OwnDatedItem.counts_on_top`).
+
+    Args:
+        source: The movement.
+        on_a_card: Whether the account is a card.
+
+    Returns:
+        ``True`` for such a movement; ``False`` for every other, and for every
+        movement off a card.
+    """
+    return (
+        on_a_card
+        and source.on_the_owners_word
+        and source.reconciled_by_id is None
+        and not source.is_purchase
+    )
+
+
 def _true_up_holding(
     source: CashSourceFact, coverage: StatementCoverage, *, on_a_card: bool,
 ) -> "int | None":
-    """Return the assertion a recorded movement is inside, or ``None``.
+    """Return the assertion a recorded movement not waiting to post is inside.
 
-    The clearing rule for every movement but two on a card, a purchase ticked CC
-    and a row Credit put there, while only the owner has dated it
-    (:attr:`~app.services.cash_ledger.CashSourceFact.on_the_owners_word`).  The day
-    is then the day the money was spent and not the day it posted, so the date rule
-    would put it in the first balance typed from that day, which may have left it
-    out:
-
-    * **ticked, it is inside the balance it was ticked on, that one exactly**
-      (ruling#5060 and ruling#5061; its tick keeps the day it was bought,
-      task#2958);
-    * **a row Credit put on the card is inside none until then**, where a purchase
-      with no tick is dated only by a posting day the owner typed, and goes by it.
+    The clearing rule for every movement but one kind on a card, a purchase ticked
+    CC or a row Credit put there, ticked on the card's list while only the owner has
+    dated it (:attr:`~app.services.cash_ledger.CashSourceFact.on_the_owners_word`).
+    The day is then the day the money was spent and not the day it posted, so the
+    date rule would put it in the first balance typed from that day, which may have
+    left it out: **ticked, it is inside the balance it was ticked on, that one
+    exactly** (ruling#5060 and ruling#5061; its tick keeps the day it was bought,
+    task#2958).  Not ticked, a row Credit put on the card is waiting to post and
+    inside none (:func:`_waits_to_post`), which its caller asks first, and a
+    purchase with no tick is dated only by a posting day the owner typed, and goes
+    by it.
 
     **A bank line matched to either states the day it posted, and it goes by that
     day, ticked or not** (task#5094).  Bought Jan 18, $250.00 typed for Jan 20,
@@ -200,18 +226,19 @@ def _true_up_holding(
     marking a payment paid moves it into no balance and out of none.
 
     Args:
-        source: The movement.
+        source: The movement, not waiting to post.
         coverage: The account's clearing rule.
         on_a_card: Whether the account is a card.
 
     Returns:
-        The assertion's id, or ``None`` where no assertion holds it.
+        The assertion's id, or ``None`` where none is typed late enough to hold it
+        yet.
     """
-    if on_a_card and source.on_the_owners_word:
-        if source.reconciled_by_id is not None:
-            return coverage.named_anchor_id(source)
-        if not source.is_purchase:
-            return None
+    if (
+        on_a_card and source.on_the_owners_word
+        and source.reconciled_by_id is not None
+    ):
+        return coverage.named_anchor_id(source)
     return coverage.anchor_holding(source, source.after_balance_id)
 
 
@@ -222,7 +249,15 @@ class _Line:
     Attributes:
         day: The day the account counts it from.
         amount: What it moves the account by, signed into the account.
-        held_by: The assertion's id, or ``None`` where no assertion holds it.
+        waiting: Whether it is a card's line waiting to post (ruling#5371): a
+            purchase or a refund the bank has not been seen to take
+            (:attr:`~._cash_plan.OwnDatedItem.counts_on_top`), or a row Credit put
+            on the card and not ticked (:func:`_waits_to_post`).  No balance typed
+            for the card holds one, and no bank line shows one.  ``False`` on every
+            other account, where a purchase in flight is planned.
+        held_by: The assertion's id, or ``None`` where no assertion holds it:
+            always for a line :attr:`waiting`, and for any other line dated after
+            the last balance typed.
         came_after: Whether it is a payment into a card known to have come after a
             balance typed for the card.
         movement_id: The ``budget.transaction_entries`` row it is, recorded or in
@@ -231,6 +266,7 @@ class _Line:
 
     day: date
     amount: Decimal
+    waiting: bool
     held_by: int | None
     came_after: bool
     movement_id: int | None
@@ -261,8 +297,11 @@ def _lines(
     """Return every line of the books with the assertion each is inside.
 
     The one classification of a line, read by :func:`assertion_corrections` (what
-    each assertion absorbs) and :func:`on_top_by` (what none has by a day), so the
-    two cannot part.
+    each assertion absorbs), :func:`on_top_by` (what none has by a day) and
+    :func:`dated_lines` (what of a day's movement is waiting to post), so none can
+    part from another.  Whether a line is waiting to post is decided first, and a
+    line waiting is inside no balance, so the on-top figure and the waiting tier
+    read one answer (ruling#5371).
 
     Args:
         walk: The account's walk.
@@ -272,20 +311,20 @@ def _lines(
         The recorded movements, then a card's items on their own dates.
     """
     coverage = walk.coverage
-    lines = [
-        _Line(
-            day=source.settled_on, amount=source.delta,
-            held_by=_true_up_holding(
-                source, coverage, on_a_card=card_items is not None,
-            ),
+    on_a_card = card_items is not None
+    lines = []
+    for source in walk.source_facts:
+        waiting = _waits_to_post(source, on_a_card=on_a_card)
+        lines.append(_Line(
+            day=source.settled_on, amount=source.delta, waiting=waiting,
+            held_by=None if waiting
+            else _true_up_holding(source, coverage, on_a_card=on_a_card),
             came_after=source.after_balance_id is not None,
             movement_id=source.entry_id,
-        )
-        for source in walk.source_facts
-    ]
+        ))
     lines.extend(
         _Line(
-            day=item.day, amount=item.net,
+            day=item.day, amount=item.net, waiting=item.counts_on_top,
             held_by=None if item.counts_on_top
             else coverage.anchor_holding(
                 _PlannedLine(item.day), item.after_balance_id,
@@ -296,6 +335,48 @@ def _lines(
         for item in card_items or ()
     )
     return lines
+
+
+class DatedLines(NamedTuple):
+    """The books' lines as dated steps, a card's waiting to post apart from the rest.
+
+    Attributes:
+        recorded: ``(day, amount)`` for every line not waiting to post: the
+            account's settled movements, and on a card its rows and payments
+            counted from their own dates (ruling#2926).
+        waiting: ``(day, amount)`` for every line of a card's waiting to post
+            (:attr:`_Line.waiting`); empty on every other account.
+    """
+
+    recorded: list[tuple[date, Decimal]]
+    waiting: list[tuple[date, Decimal]]
+
+
+def dated_lines(
+    walk: CashLedgerWalk, card_items: Iterable["OwnDatedItem"] | None,
+) -> DatedLines:
+    """Return the books' lines on their days, split by whether each waits to post.
+
+    What a day's facts read (:func:`~._cash_day_facts.day_facts`), so the waiting
+    tier is decided by the one test that keeps a line out of every typed balance,
+    the test :func:`on_top_by` reads, never a second spelling of it
+    (ruling#5371).  The two lists together
+    hold every line once: the walk's movements and a card's items on their own
+    dates, the same two lists the running total steps on
+    (:func:`~._cash_fold._recorded_steps`).
+
+    Args:
+        walk: The account's walk.
+        card_items: As :func:`assertion_corrections`.
+
+    Returns:
+        The :class:`DatedLines`, each list in no promised order.
+    """
+    split = DatedLines(recorded=[], waiting=[])
+    for line in _lines(walk, card_items):
+        tier = split.waiting if line.waiting else split.recorded
+        tier.append((line.day, line.amount))
+    return split
 
 
 def on_top_by(

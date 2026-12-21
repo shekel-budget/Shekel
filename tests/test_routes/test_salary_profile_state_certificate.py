@@ -181,7 +181,13 @@ class TestTheForm:
         assert "withhold as if you were" not in page
 
     def test_the_edit_form_shows_what_is_stored(self, auth_client, seed_user):
-        """A job with 4 allowances and $20 shows both; a blank job shows a blank box."""
+        """4 allowances and $20 show both; a blank job a blank box; 0 allowances a 0, never blank.
+
+        A stored 0 is an NC-4 on file and a blank box is none (ruling#5241):
+        a 0 rendered blank would be saved back as no NC-4 by any later save
+        of the form, +$10 a paycheck for a head of household on $3,000.00
+        biweekly in 2026 ($103 against $93).
+        """
         answered = _create(auth_client, seed_user, **{_ALLOWANCES: "4", _ADDITIONAL: "20"})
         page = auth_client.get(f"/salary/{answered.id}/edit").data.decode()
         assert 'value="4"' in _input(page, _ALLOWANCES)
@@ -193,6 +199,12 @@ class TestTheForm:
         page = auth_client.get(f"/salary/{blank.id}/edit").data.decode()
         assert 'value=""' in _input(page, _ALLOWANCES)
         assert 'value="0.00"' in _input(page, _ADDITIONAL)
+
+        blank.name = "Blank Job"
+        db.session.commit()
+        zero = _create(auth_client, seed_user, **{_ALLOWANCES: "0"})
+        page = auth_client.get(f"/salary/{zero.id}/edit").data.decode()
+        assert 'value="0"' in _input(page, _ALLOWANCES)
 
 
 @pytest.mark.usefixtures("seed_periods")
@@ -303,7 +315,7 @@ class TestTheUpdateDoor:
         assert _stored(seed_user["user"].id).state_withholding_allowances is None
 
     def test_re_saving_the_form_keeps_each_answer(self, auth_client, seed_user):
-        """The edit form saved untouched keeps a blank blank and a number its number."""
+        """The edit form saved untouched keeps a blank blank, a 0 its 0 and a number its number."""
         blank = _create(auth_client, seed_user)
         _save_edit_form(auth_client, blank)
         stored = _stored(seed_user["user"].id)
@@ -317,6 +329,12 @@ class TestTheUpdateDoor:
         stored = _stored(seed_user["user"].id)
         assert stored.state_withholding_allowances == 4
         assert stored.state_extra_withholding == Decimal("20.00")
+
+        stored.name = "Answered Job"
+        db.session.commit()
+        zero = _create(auth_client, seed_user, **{_ALLOWANCES: "0"})
+        _save_edit_form(auth_client, zero)
+        assert _stored(seed_user["user"].id).state_withholding_allowances == 0
 
     def test_an_update_without_the_boxes_leaves_them(self, auth_client, seed_user):
         """A rename that carries neither box keeps the stored 4 and $20."""

@@ -33,19 +33,19 @@ from app.services.statement_match import (
     merchant_directory,
     review_set,
 )
-from app.services.statement_match._directory import (  # pylint: disable=protected-access
+from app.services.statement_match._directory import (
     NOT_SAID,
     MerchantActivity,
     merchant_activity,
     says_of,
 )
-from app.services.statement_match._bars import (  # pylint: disable=protected-access
+from app.services.statement_match._bars import (
     CreationBars,
 )
-from app.services.statement_match._rules import (  # pylint: disable=protected-access
+from app.services.statement_match._rules import (
     RuleView,
 )
-from app.services.statement_match._section import (  # pylint: disable=protected-access
+from app.services.statement_match._section import (
     merchant_summary,
 )
 
@@ -61,12 +61,6 @@ from tests.test_services.test_statement_match._builders import (
     filed_by,
     the_merchant_id,
 )
-
-# Pylint: protected-access -- the private names imported above are this
-# PACKAGE's internals and have no importer outside it, so exporting them from
-# ``statement_match.__init__`` would be the surface rule 13 forbids; the tests
-# for a module reach into it, which is the allowance every sibling here takes.
-# pylint: disable=protected-access
 
 #: What SECU files a card payment under, which ruling **R-GJ** reads.
 _CARD_PAYMENT = "Financial Services/Credit Card Payment"

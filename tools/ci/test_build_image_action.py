@@ -1,12 +1,12 @@
 """Controls for ``.github/actions/build-image``: the one recipe for building the app image.
 
 The release (``docker-publish.yml``'s ``build-and-push``) builds the image it pushes and signs
-by this action, and ci.yml's ``image`` job builds by it the image it loads and checks
-(:mod:`tools.ci.test_ci_image`), so the settings the two share have one home (ruling#2752)
-and the job checks the build the release makes.  Its first step lists a CI job machine's
-settings for the build's downloads, and its second runs the pinned ``docker/build-push-action``,
-which runs only on a runner: why each setting is there, and what of each was measured or read,
-is the action's header.
+by this action, and ci.yml's ``image`` job builds by it the image it loads and checks, and main's
+release for its upgrade (:mod:`tools.ci.test_ci_image`), so the settings the builds share have
+one home (ruling#2752) and the job checks the build the release makes.  Its first step lists a
+CI job machine's settings for the build's downloads, and its second runs the pinned
+``docker/build-push-action``, which runs only on a runner: why each setting is there, and what
+of each was measured or read, is the action's header.
 """
 from __future__ import annotations
 
@@ -40,9 +40,10 @@ class TestTheAppImageHasOneRecipe:
     build action it runs."""
 
     def test_its_build_step_holds_every_setting_the_two_builds_share(self):
-        """Four inputs, ``push``, ``load`` and ``tags`` required and ``labels`` empty unless
-        given; one output, the digest the release signs, from its build step.  That step runs
-        the build action pinned by its commit on the checkout's Dockerfile, with no layer cache,
+        """Five inputs, ``push``, ``load`` and ``tags`` required, ``labels`` empty unless given
+        and ``context`` the checkout unless given; one output, the digest the release signs,
+        from its build step.  That step runs the build action pinned by its commit on the
+        Dockerfile of the tree it is given, with no layer cache,
         no builder of its own and the provenance record at ``mode=max`` asked for by name
         (ruling#2471, ruling#2742, ruling#2746), and passes as secrets the files the step
         before it lists (:class:`TestAMachinesSettings`): its ``with`` is read exactly, so a
@@ -53,7 +54,7 @@ class TestTheAppImageHasOneRecipe:
         assert {name: (spec["required"], spec.get("default"))
                 for name, spec in action["inputs"].items()} == {
             "push": (True, None), "load": (True, None), "tags": (True, None),
-            "labels": (False, "")}
+            "labels": (False, ""), "context": (False, ".")}
         assert action["outputs"] == {"digest": {
             "description": "The digest of the image built, the one the release signs.",
             "value": "${{ steps.build.outputs.digest }}"}}
@@ -66,7 +67,8 @@ class TestTheAppImageHasOneRecipe:
         assert step["id"] == "build"
         assert re.fullmatch(rf"{BUILD_PUSH}@[0-9a-f]{{40}}", step["uses"])
         assert step["with"] == {
-            "context": ".", "push": "${{ inputs.push }}", "load": "${{ inputs.load }}",
+            "context": "${{ inputs.context }}", "push": "${{ inputs.push }}",
+            "load": "${{ inputs.load }}",
             "tags": "${{ inputs.tags }}", "labels": "${{ inputs.labels }}",
             "provenance": "mode=max", "secret-files": "${{ steps.settings.outputs.files }}"}
         assert not re.search(r"\bsecrets\b|\btoken\b", yaml.safe_dump(step))
@@ -76,26 +78,29 @@ class TestTheAppImageHasOneRecipe:
         """Its callers, in every workflow and every action of this repository's: the release's
         build step, ``id: build``, pushing with the metadata's tags and labels, the digest it
         hands back the one the signing step signs and the summary prints for pinning; and
-        ci.yml's ``image`` job (its call is :mod:`tools.ci.test_ci_image`'s to read).  Each
-        calls it by ``$/``, which GitHub loads from the running commit.  No other step of a
+        ci.yml's ``image`` job, twice, for its image and main's release (its calls are
+        :mod:`tools.ci.test_ci_image`'s to read).  Each calls it by ``$/``, which GitHub loads
+        from the running commit.  No other step of a
         workflow or an action names the build action, in any case, as GitHub reads an
         action's owner and name.  What each caller's job holds around the call (its runner
         label, its environment, a build its own ``run`` makes) is not read here: the action's
         header says what review holds."""
-        callers, builds = {}, []
+        callers: dict[tuple[str, str | int], list[dict]] = {}
+        builds = []
         for where, step in _every_step():
             uses = step.get("uses", "")
             if "build-image" in uses.lower():
                 assert uses == USES, where
-                callers[where] = step
+                callers.setdefault(where, []).append(step)
             if uses.split("@")[0].lower() == BUILD_PUSH:
                 builds.append(where)
-        assert sorted(callers) == [("ci.yml", "image"), ("docker-publish.yml", "build-and-push")]
+        assert {where: len(steps) for where, steps in callers.items()} == {
+            ("ci.yml", "image"): 2, ("docker-publish.yml", "build-and-push"): 1}
         assert builds == [("build-image", 1)]
-        assert callers[("docker-publish.yml", "build-and-push")] == {
+        assert callers[("docker-publish.yml", "build-and-push")] == [{
             "name": "Build and push image", "id": "build", "uses": USES, "with": {
                 "push": True, "load": False, "tags": "${{ steps.meta.outputs.tags }}",
-                "labels": "${{ steps.meta.outputs.labels }}"}}
+                "labels": "${{ steps.meta.outputs.labels }}"}}]
         publish = _workflows()["docker-publish.yml"]["jobs"]["build-and-push"]["steps"]
         readers = {step["name"]: step["env"]["DIGEST"] for step in publish
                    if "DIGEST" in step.get("env", {})}

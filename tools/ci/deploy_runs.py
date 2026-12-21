@@ -4,8 +4,8 @@ Run by ``ci.yml``'s ``image`` job on the runner's daemon (ruling#3755), each end
 healthy app and a sign-in as the seeded owner:
 
 1. **From scratch.**  The checkout's README Quick Start, steps 2 to 4, on an empty volume.
-2. **Upgrade.**  The newest release installed by ITS README, then the checkout's README
-   "Updating", to the image under test.
+2. **Upgrade.**  Main's release installed by ITS README, then the checkout's README "Updating", to
+   the image under test.
 3. **Restore**, on the upgraded stack: ``scripts/backup.sh``, then ``scripts/restore.sh`` of that
    backup.
 
@@ -15,8 +15,13 @@ the database superuser's password and the owner's, which it must not hold
 
 **The README is what runs.**  Each command block is taken from ``README.md`` (:func:`block`) and
 run by bash in the install's folder, so a step the README lacks fails here as it would for
-whoever follows it.  A pull request's image and files are published nowhere yet, and
-``tools/ci/deploy_stand_ins.sh`` stands in for that and nothing else.
+whoever follows it.  Both images are built by the job on this daemon and pulled from no registry,
+and ``tools/ci/deploy_stand_ins.sh`` stands in for the registry and GitHub's files and nothing
+else.
+
+**Main's release is built from main's commit, not pulled** (ruling#5132): no commit pins the
+published image, so CI's sealed machines cannot fetch it.  So a pull request no longer proves that
+the published image can be pulled with no credential.
 
 **It runs only where no such stack exists.**  The compose files fix every container's name and
 the database volume's, and this removes what carries them when it ends, so a daemon that already
@@ -49,10 +54,8 @@ from tools.ci.sign_in import SeededOwner, SignInFailed
 #: What ``docker-compose.yml`` names its project, its containers and its database volume by.
 PROJECT = "shekel-prod"
 _DATABASE_VOLUME = "shekel-prod-pgdata"
-#: The newest release, by the address the README installs from.
+#: The newest release, by the address the README installs from: a block names its own image here.
 RELEASED = "ghcr.io/shekel-budget/shekel:latest"
-#: The label the release build records the image's commit in.
-_REVISION_LABEL = "org.opencontainers.image.revision"
 
 _STAND_INS = arcs.REPO / "tools" / "ci" / "deploy_stand_ins.sh"
 
@@ -218,17 +221,21 @@ def _at(checkout: Path, image: str, revision: str) -> Release:
 
 @dataclass(frozen=True)
 class Install:
-    """A bundled install in ``folder``, its Nginx on ``port``, with its seeded ``owner``."""
+    """A bundled install in ``folder``, its Nginx on ``port``, with its seeded ``owner``: of
+    ``under_test``, the image the run grades, or of ``released``, main's release, upgraded to
+    it."""
 
     folder: Path
     port: int
     owner: SeededOwner
     checkout: Path
     under_test: Release
+    released: Release
 
     def follow(self, release: Release, heading: str, command: str) -> None:
         """Run the block of ``release``'s README under ``heading`` that runs ``command``, in this
-        install's folder, the image it installs named as the README says a pinned one is.
+        install's folder, the image it installs named as the README says a pinned one is, and
+        asked of no registry.
 
         Raises:
             DeployFailed: when the README has no such block, or a command of it fails.
@@ -236,7 +243,7 @@ class Install:
         text = block(release.readme, heading, command).replace(RELEASED, release.image)
         print(f"-- README, {heading.lstrip('# ')}: {command} ...", flush=True)
         _run(["bash", "-euo", "pipefail", "-c", f'source "{_STAND_INS}"\n{text}'], self.folder,
-             {"UNDER_TEST": self.under_test.image, "REVISION": self.under_test.revision,
+             {"BUILT": release.image, "REVISION": release.revision,
               "CHECKOUT": str(self.checkout)})
 
     @property
@@ -264,8 +271,8 @@ class Install:
 
     def lay_out(self, release: Release) -> None:
         """README steps 2 and 3: ``release``'s files, and ``.env`` with a value for each setting
-        the step's table asks for that the file has a line for.  One it asks for and the file
-        lacks is compose's to refuse."""
+        the step's table asks for that the file has a line for, and its image pinned, as the
+        README pins one.  One it asks for and the file lacks is compose's to refuse."""
         self.folder.mkdir()
         self.follow(release, _DOWNLOAD, "docker pull")
         self.follow(release, _CONFIGURE, "cp .env.example .env")
@@ -285,8 +292,7 @@ class Install:
         }.items():
             if self.names(name):
                 self.set(name, value)
-        if release.image != RELEASED:
-            self.set("SHEKEL_IMAGE", release.image)
+        self.set("SHEKEL_IMAGE", release.image)
 
     def update_to(self, release: Release) -> None:
         """README "Updating": ``release``'s files, its pin, the one-time hand-over where the
@@ -415,19 +421,15 @@ def from_scratch(install: Install) -> None:
 
 
 def upgrade(install: Install) -> None:
-    """Run 2: the newest release, installed by its own README to a healthy app, then updated to
-    the image under test by the checkout's README.  The release's Nginx is not asked for: a
-    fault of it is published already, and no pull request could pass until the next release.
+    """Run 2: main's release, installed by its own README to a healthy app, then updated to the
+    image under test by the checkout's README.  The release's Nginx is not asked for: a fault of
+    it is published already, and no pull request could pass until the next release.
 
     Raises:
         DeployFailed, SignInFailed: when it does not end as it must.
     """
-    _run(["docker", "pull", "--quiet", RELEASED], install.checkout)
-    revision = _docker("image", "inspect", "--format",
-                       f'{{{{index .Config.Labels "{_REVISION_LABEL}"}}}}', RELEASED)
-    released = _at(install.checkout, RELEASED, revision)
-    install.lay_out(released)
-    install.follow(released, _START, "docker volume create")
+    install.lay_out(install.released)
+    install.follow(install.released, _START, "docker volume create")
     _await_healthy("app")
     install.update_to(install.under_test)
     _check_deployed(install)
@@ -500,10 +502,15 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m tools.ci.deploy_runs",
                                      description=(__doc__ or "").splitlines()[0])
     parser.add_argument("--image", required=True, help="the image under test, on this daemon")
+    parser.add_argument("--released", required=True,
+                        help="main's release, built on this daemon, which the upgrade starts from")
+    parser.add_argument("--released-revision", required=True,
+                        help="the commit of main's that --released was built from")
     parser.add_argument("--port", type=int, default=80,
                         help="the host port the bundled Nginx takes (default: 80)")
     args = parser.parse_args(argv)
     under_test = _at(arcs.REPO, args.image, git(arcs.REPO, "rev-parse", "HEAD").strip())
+    released = _at(arcs.REPO, args.released, args.released_revision)
     run = "the daemon"
     try:
         with tempfile.TemporaryDirectory(prefix="shekel-deploys-") as made:
@@ -511,7 +518,7 @@ def main(argv: list[str] | None = None) -> int:
             for stack in ((from_scratch,), (upgrade, restore)):
                 install = Install(work / stack[0].__name__, args.port,
                                   SeededOwner("owner@example.com", secrets.token_hex(16)),
-                                  arcs.REPO, under_test)
+                                  arcs.REPO, under_test, released)
                 with _own_stack(work):
                     for step in stack:
                         run = step.__name__

@@ -42,10 +42,6 @@ by git, and never checks it against the pinned commit (finding#4710). So the ser
 line `refused (not stored) GET https://codeload.github.com/...` for each action a job uses, and that
 is expected (ruling#4904).
 
-**What is not covered:** main's newest release, which CI's `image` job pulls by its tag. No commit
-pins it, so it is never stored, and that job cannot pass in a machine yet (finding#4897, for
-step#4378 to settle).
-
 ## Files
 
 | File | What it is |

@@ -18,7 +18,8 @@
 #                  cluster tests on one of them (step 7c).
 #   image          builds the app image from the Dockerfile, never pushed,
 #                  checks what it holds, and deploys it three ways: from
-#                  scratch, over main's release, and by a restore (step 8).
+#                  scratch, over main's release, which it builds from main's
+#                  commit, and by a restore (step 8).
 #   polyglot-lint  the non-Python linters (its own check).
 #   lint-and-test  the check the ``dev`` and ``main`` rulesets require.  It
 #                  NEEDS the first six and runs ``if: always()``, because a
@@ -571,6 +572,8 @@ jobs:
     env:
       # The local name the build loads the image under; it is never pushed.
       IMAGE: shekel:ci
+      # The local name main's release is built under, for the upgrade.
+      MAIN_IMAGE: shekel:main
     steps:
       - name: Checkout code
         uses: $/.github/actions/checkout
@@ -716,14 +719,44 @@ jobs:
           sys.exit(wrong)
           '
 
-      # The image, deployed (ruling#3755): from scratch, over main's
-      # newest release, and by a restore of the upgraded stack's own backup,
-      # on this runner's daemon, each ending in a healthy app and a sign-in.
+      # Main's release, which the upgrade below starts from, built here from
+      # main's commit by the one recipe, never pulled (ruling#5132): no
+      # commit pins the published image, so CI's own machines, which reach
+      # no internet, could not fetch it (finding#4897).  So no pull request
+      # proves the published image can be pulled with no credential.  The
+      # commit is the one the checkout's history names main's, resolved here
+      # once: the build and the deploys take it from this step.  Its tree is
+      # a worktree outside the workspace, so the build reads main's files
+      # alone and the checkout the deploys run from stays where it was.
+      - name: Main's commit, beside the checkout
+        id: main
+        shell: bash
+        run: |
+          set -euo pipefail
+          commit="$(git rev-parse --verify 'refs/remotes/origin/main^{commit}')"
+          folder="${RUNNER_TEMP}/main"
+          git worktree add --quiet --detach "${folder}" "${commit}"
+          echo "Main's release is built from ${commit}."
+          {
+              echo "commit=${commit}"
+              echo "folder=${folder}"
+          } >> "${GITHUB_OUTPUT}"
+
+      - name: Build main's release
+        uses: $/.github/actions/build-image
+        with:
+          context: ${{ steps.main.outputs.folder }}
+          push: false
+          load: true
+          tags: ${{ env.MAIN_IMAGE }}
+
+      # The image, deployed (ruling#3755): from scratch, over main's release
+      # built above, and by a restore of the upgraded stack's own backup, on
+      # this runner's daemon, each ending in a healthy app and a sign-in.
       # The commands are README.md's own blocks, so a step the README lacks
       # fails here.  The tool's docstring says what each run must end in and
-      # what stands in for the registry and GitHub, where a pull request's
-      # image and files are not.  It pulls main's image with no credential,
-      # as whoever follows the README does.
+      # what stands in for the registry, which holds neither image, and for
+      # GitHub's files.
       # Measured 2026-12-16 on the rootless daemon: the built image passes;
       # one defect planted in the checkout's files for each run fails that
       # run and none before it (from scratch, Nginx's cache tmpfs without its
@@ -734,7 +767,11 @@ jobs:
       # mounted in its folder, each of which the check by name passed.
       - name: The image deploys from scratch, over main's release, and by a restore
         shell: bash
-        run: python -m tools.ci.deploy_runs --image "${IMAGE}"
+        env:
+          MAIN_COMMIT: ${{ steps.main.outputs.commit }}
+        run: |
+          python -m tools.ci.deploy_runs --image "${IMAGE}" \
+              --released "${MAIN_IMAGE}" --released-revision "${MAIN_COMMIT}"
 
   lint-and-test:
     needs: [landing, tools, tax-law, lint, test, image]

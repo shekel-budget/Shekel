@@ -299,8 +299,10 @@ def regenerate_or_conflict_chooser(
     had already generated sitting on the grid.  The gate is now "the template
     IS or WAS recurring", and on a cleared recurrence the regeneration deletes
     the untouched projected DATED rows from ``effective_from`` forward and
-    generates nothing, because there is no rule left to generate from.  **An
-    untouched projected UNDATED row survives that sweep** since finding
+    generates nothing, because there is no rule left to generate from.  **A row
+    left over from an ended paycheck survives that sweep** (ruling
+    **plan#4960**, task plan#5092): it is still owed, and it takes the rest of
+    the edit.  **An untouched projected UNDATED row survives it** since finding
     **REC-516**: it answers no occurrence, so no rule ever named it and none
     dropped it, and it is retained as a conflict rather than deleted.  Settled rows are
     immutable and overridden ones raise as conflicts exactly as they do for

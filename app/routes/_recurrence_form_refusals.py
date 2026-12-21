@@ -687,13 +687,15 @@ class StrandingCheck:
     """What the stranded-row refusal reads, gathered BEFORE an edit is applied.
 
     :func:`refuse_stranding_save` grades the state an edit would LEAVE, and
-    three facts it needs are about the state the edit REPLACES: for an
+    four facts it needs are about the state the edit REPLACES: for an
     ARCHIVED definition the rows its unarchive would restore (rulings
     **R-PC93**, **R-PC95**), which read after the edit would already leave out
     every row the edit moves below the books; which occurrences the definition
-    named, whose rows the save does not date (task plan#4849); and the account
+    named, whose rows the save does not date (task plan#4849); the account
     its money went to, which says whether the save is a move (ruling
-    **plan#4879**).  One value, built by :meth:`before_the_edit` where each
+    **plan#4879**); and whether it repeated, which says whether a save leaving
+    no rule cleared one (task plan#5092).  One value, built by
+    :meth:`before_the_edit` where each
     edit door captures its before-image, so no door can ask the refusal
     without having asked first.  Everything else the refusal reads is the
     state AFTER the edit, off a pass of its own (the round-8 review's L1).
@@ -708,11 +710,13 @@ class StrandingCheck:
             (``PreEditTemplateState.comes_on``).
         destination_id: The account the definition's money went to
             (:func:`~app.services.card_row_dates.destination_id`).
+        recurred: Whether the definition named a recurrence rule.
     """
 
     restorable: UnarchiveScope | None
     comes_on: RowsComeOn
     destination_id: int
+    recurred: bool
 
     @classmethod
     def before_the_edit(
@@ -735,6 +739,7 @@ class StrandingCheck:
             ),
             comes_on=comes_on,
             destination_id=destination_id(template),
+            recurred=template.recurs,
         )
 
 
@@ -775,8 +780,8 @@ def refuse_stranding_save(
     builds its own: the pre-write pass's loan caches are keyed by account
     alone and go stale once the edit or the standing payment's sync writes,
     so a preview read off it could decide over a state the save does not
-    leave.  For a definition with a rule -- the only one this refusal walks
-    -- nothing is written between this pass and the regeneration's.
+    leave.  Nothing is written between this pass and the regeneration's for a
+    definition that repeats, or did until this save: the only ones it grades.
 
     Args:
         template: The edited definition -- rule, amount and fields applied,
@@ -798,6 +803,7 @@ def refuse_stranding_save(
         planned_rows_books.SaveRegeneration(
             kind.preview_fn, effective_from, comes_on=check.comes_on,
             moves=destination_id(template) != check.destination_id,
+            clears_repeat=check.recurred and not template.recurs,
         ),
     )
     if stranded is None:

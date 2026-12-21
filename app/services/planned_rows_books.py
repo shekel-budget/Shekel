@@ -102,10 +102,15 @@ refused for the pass that would delete it, never as sitting inside them.
 re-priced as a conflict rather than retiring it, but the conflict chooser's
 "use" hands it back to its definition, and the save's own pass then retires it
 like any other.  An Apply is asked after its answers, so a row handed back is
-judged as that pass would leave it.  A row that answers NO occurrence (``occurs_on``
-``NULL``) is asked neither question here: no walk names it with or without
-the books, and ruling **R-PC96** judges it at the unarchive alone, leaving
-the books move allowed (finding REC-516 retains it either way).
+judged as that pass would leave it.
+A row that answers NO occurrence (``occurs_on`` ``NULL``) is asked neither
+question here: no walk names it with or without the books, and ruling
+**R-PC96** judges it at the unarchive alone, leaving the books move allowed
+(finding REC-516 retains it either way).
+
+**A save that CLEARS a repeat is asked too** (task plan#5092): its pass keeps a row
+left over from an ended paycheck and sends it wherever the save sends its definition,
+so with no walk left to drop anything, where each row it leaves sits still refuses.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): plain data and ORM
 reads in, a row or a sentence out; no Flask symbol, no writes, no clock.
@@ -172,7 +177,8 @@ class DefinitionWalk:
             reaches only through the rows it left ON the account (ruling
             **R-PC99**): its walk is bounded by books the restatement does
             not move, so only where its rows sit is asked (the round-7
-            review's L2; an archived one's scope still walks its rule).
+            review's L2; an archived one's scope still walks its rule) --
+            and for one whose repeat the save clears, which has no walk.
         definition: The
             :class:`~app.models.transaction_template.TransactionTemplate` or
             :class:`~app.models.transfer_template.TransferTemplate` itself --
@@ -215,12 +221,15 @@ class SaveRegeneration(NamedTuple):
             which the regeneration is handed too.
         moves: Whether the save sends the definition's money to another
             account: a bill's, or a transfer's destination.
+        clears_repeat: Whether the save ends the repeat the definition had, so
+            that its regeneration runs with no rule.
     """
 
     preview_fn: object
     effective_from: date
     comes_on: RowsComeOn | None = None
     moves: bool = False
+    clears_repeat: bool = False
 
 
 def first_row_below_the_books(
@@ -896,20 +905,21 @@ def definition_edit_refusal(
             :class:`~app.models.transfer_template.TransferTemplate`, its new
             field values and rule applied, not yet committed.
         ctx: A read pass for the owner built after the door's writes, as
-            the regeneration builds its own (for a definition with a rule,
-            nothing is written between them): the state the save leaves.
+            the regeneration builds its own (nothing is written between
+            them): the state the save leaves.
         restorable: :func:`restorable_before_the_edit`'s answer, asked
             before the edit was applied; ``None`` for an active definition.
         regeneration: How the save regenerates (:class:`SaveRegeneration`),
-            previewed only once the definition has a rule to walk.
+            previewed where it does: the definition repeats, or did until
+            this save.
 
     Returns:
         The refusal's sentence, or ``None`` when the save strands nothing --
-        including a definition with no rule, whose rows no walk names, and an
-        owner with no pay periods, who has no rows.
+        including a definition that never repeated, which no save
+        regenerates, and an owner with no pay periods, who has no rows.
     """
     resolved = resolved_rule_of(template, ctx, regeneration.comes_on)
-    if resolved is None:
+    if resolved is None and not regeneration.clears_repeat:
         return None
     save_pass = None
     if ctx.scenario is not None:

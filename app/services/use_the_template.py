@@ -196,11 +196,12 @@ def _keeps_its_place(
 
     Asked of a row its owner put on a card's date or on another account, to settle
     whether "use" leaves it held there.  It has none only where the pass would delete it:
-    the rule no longer names its date, in a paycheck the pass writes into.
+    nothing names its date, and a paycheck the pass writes into first funded it.
 
     * **A date the definition's books drop is still named.**  Such a row stays where it
       is because that is why the page offers it no move (ruling **R-PC99**).
-    * **A row left over from an ended paycheck stays whatever the rule names** (ruling
+    * **A row left over from an ended paycheck stays whatever the rule names**
+      (:meth:`~app.services.generation_schedule.GenerationSchedule.is_left_over`, ruling
       **plan#4960**), so it stays where its owner put it.  Handed back without its hold,
       the pass would keep it and move it.
     * **A row answering no date** has none to lose.
@@ -211,7 +212,7 @@ def _keeps_its_place(
         effective_from: The pass's bound.
 
     Returns:
-        ``False`` when the pass would delete it, an edit that ended the repeat included.
+        ``False`` when the pass would delete it.
     """
     if row.occurs_on is None:
         return True
@@ -221,10 +222,7 @@ def _keeps_its_place(
         for placement in (*reading.placements, *reading.below_the_books)
     }:
         return True
-    rule = row.template.recurrence_rule
-    return rule is not None and GenerationSchedule.for_pass(ctx).ended_paycheck_of(
-        rule, row, effective_from,
-    ) is not None
+    return GenerationSchedule.for_pass(ctx).is_left_over(row, effective_from)
 
 
 def sits_off_its_definitions_account(row: Transaction | Transfer) -> bool:

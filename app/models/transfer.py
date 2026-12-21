@@ -459,7 +459,7 @@ class Transfer(
     on_card_from = db.Column(db.Date, nullable=True)
     # The day the transfer's repeat gave it when it was written, the parallel of
     # ``Transaction.first_due_on``, which carries the full statement (ruling
-    # **plan#5109**).  NULL on a transfer no repeat wrote.
+    # **plan#5109**).  NULL on a transfer no repeat wrote or kept.
     first_due_on = db.Column(db.Date, nullable=True)
     # version_id + its version_id_col mapper config: from OptimisticLockMixin.
 

@@ -152,40 +152,30 @@ class PlacedRow(NamedTuple):
 
 
 class NamedOccurrences(NamedTuple):
-    """The occurrences a maintain pass keeps rows for, and what funds each.
+    """What a maintain pass creates rows for, and which existing rows it keeps.
 
-    **Two kinds, because the pass reads the rule from a date on** (finding
+    **Two answers, because the pass reads the rule from a date on** (finding
     plan#3036, ruling **plan#4960**).  *The rule does not name this date in a
     paycheck from today on* is not *the rule dropped this date*, and the pass read
     them as one until task plan#4809: an unpaid bill left over from a paycheck that
     had ended was hard-deleted by the next save of its definition, and checking read
-    its amount too high.  **A pass deletes a row only where it could have written it
-    again.**
+    its amount too high.
 
     Attributes:
         placements: The occurrences the rule names now in the paychecks this pass
             writes into -- ``recurrence_engine.PlannedOccurrence`` values,
             duck-typed on ``.occurrence`` and ``.period.period_id``.  The only ones
             a row is CREATED for.
-        leftovers: ``{occurrence: the paycheck its row is dated from}`` for the rows
-            this pass could not write again, whether or not the rule still names
-            their dates (``recurrence_engine._pass`` says which).
+        kept: ``{row id: the paycheck the rule funds its date in}`` for every row the
+            pass keeps, and ``None`` for one the rule names no date for, which is left
+            over and keeps its own (``recurrence_engine._pass`` says which rows are
+            here and why).  One mapping, read by the decision (a dated row not in it is
+            retired) and by the dates derived for each row, so no row is kept without
+            its date being settled.
     """
 
     placements: tuple
-    leftovers: dict
-
-    def funded_in(self) -> dict:
-        """Return ``{occurrence: the paycheck that funds it}`` for both kinds.
-
-        Read by the decision (a row answering none of these is retired) and by the
-        dates it derives for each row it keeps, so a row cannot be kept without a
-        paycheck to date it from.
-        """
-        return {
-            **{placed.occurrence: placed.period for placed in self.placements},
-            **self.leftovers,
-        }
+    kept: dict
 
 
 class MaintainWork(NamedTuple):
@@ -209,8 +199,9 @@ class MaintainWork(NamedTuple):
             entries may share a ``period_id``** since plan step R17: a cadence
             that names one paycheck twice writes both rows, which the re-keyed
             index stores and the paycheck-keyed one refused.
-        retire: Rows the rule no longer names, in a paycheck this pass could
-            write into, that carry nothing of the owner's, to be deleted.
+        retire: Rows the rule no longer names, first funded by a paycheck this
+            pass could write into, that carry nothing of the owner's, to be
+            deleted.
         overridden_ids: Conflicts -- the owner set this row's amount by hand.
         deleted_ids: Conflicts -- the owner removed this row.
         retained_ids: Conflicts -- the row carries the owner's own records, and
@@ -340,8 +331,9 @@ def classify_maintain_work(
     The whole decision of ruling **R-R19**: a row the rule still names is
     maintained, a row it no longer names is retired, and either becomes a
     conflict the moment the owner's own records are in the way.  A row left over
-    from a paycheck that has ended is maintained whatever the rule names now
-    (ruling **plan#4960**, :class:`NamedOccurrences`).  It READS --
+    from a paycheck that has ended is maintained whatever the rule names now, and
+    when nothing repeats any more (ruling **plan#4960**, :class:`NamedOccurrences`).
+    It READS --
     its own claimants among them -- and writes nothing, so what a regeneration
     decides can still be asserted without a database write.
 
@@ -359,8 +351,8 @@ def classify_maintain_work(
     2026-08-28 -- a row whose occurrence the rule has dropped is NOT named, so
     it retires when it carries nothing and is held back as a conflict when it
     carries the owner's records.  **Dropped means dropped from a paycheck this
-    pass could write into** (ruling **plan#4960**, 2026-12-20): a bill whose own
-    paycheck had ended was read as dropped too, though the pass had only not
+    pass could write into** (ruling **plan#4960**, 2026-12-20): a bill first funded by
+    a paycheck that had ended was read as dropped too, though the pass had only not
     looked there.  A row is never silently re-pointed at whatever
     occurrence is left over in its paycheck: that is a deduction only if every
     row answers some occurrence, and a NULL ``occurs_on`` denies it.  Ruling
@@ -469,9 +461,9 @@ def classify_maintain_work(
             what makes the RETIRE branch reachable.  It decides CLASSIFICATION
             -- update, retire, retain, and retain-as-undated -- and
             deliberately not creation.
-        named: The pass's :class:`NamedOccurrences`.  Both halves are empty for a
-            template whose recurrence was CLEARED, which correctly makes every
-            row an orphan.  Its placements were a
+        named: The pass's :class:`NamedOccurrences`.  A template whose recurrence
+            was CLEARED names no placement and keeps the rows left over alone, so
+            every other dated row is an orphan.  Its placements were a
             ``{period_id: occurs_on}`` map for one step, between plan step R17's
             two leaves; a map keyed by period cannot state two occurrences in
             one paycheck, which is exactly what the re-keyed index now stores.
@@ -484,7 +476,6 @@ def classify_maintain_work(
         The :class:`MaintainWork` this pass should apply.
     """
     work = MaintainWork([], [], [], [], [], [])
-    kept = named.funded_in()
     for row in existing:
         hold = owner_hold_on(row)
         if hold == BLOCK_IMMUTABLE:
@@ -516,7 +507,7 @@ def classify_maintain_work(
         if row.occurs_on is None:
             work.retained_ids.append(row.id)
             continue
-        if row.occurs_on not in kept:
+        if row.id not in named.kept:
             if row.id in with_records:
                 work.retained_ids.append(row.id)
             else:

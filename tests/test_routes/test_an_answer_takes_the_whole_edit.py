@@ -28,13 +28,19 @@ from werkzeug.datastructures import MultiDict
 from app.extensions import db
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
-from app.services import recurrence_engine
+from app.services import recurrence_engine, transfer_recurrence
 from app.services.balance_at import BalanceContext, balance_at
+from app.services.recurrence import ClosesOn
+from app.services.recurring_definition import resolved_definition
 from tests._test_helpers import (
+    bind_rule_to_loan,
     create_account_of_type,
+    create_loan_account,
+    make_loan_payment_template,
     restate_account_opening,
     state_template_price,
 )
+from tests.oracles.recurrence_baseline import MONTHLY
 from tests.test_routes._notices import LEFT_IN_PLACE
 from tests.test_routes._statement_forms import form_fields
 from tests.test_routes.test_an_edit_keeps_a_leftover_row import _edit, _live_dates
@@ -45,6 +51,7 @@ from tests.test_routes.test_card_repeating_row_moved import (
     _reads,
     _row_of,
     _save,
+    _schedule,
     _standing,
     _true_up,
 )
@@ -55,6 +62,7 @@ _JAN_1 = date(2026, 1, 1)
 _JAN_2 = date(2026, 1, 2)
 _JAN_10 = date(2026, 1, 10)
 _JAN_30 = date(2026, 1, 30)
+_FEB_1 = date(2026, 2, 1)
 _FEB_3 = date(2026, 2, 3)
 _FEB_10 = date(2026, 2, 10)
 _FEB_13 = date(2026, 2, 13)
@@ -66,6 +74,7 @@ _MAR_7 = date(2026, 3, 7)
 _MAR_10 = date(2026, 3, 10)
 _MAR_31 = date(2026, 3, 31)
 _APR_3 = date(2026, 4, 3)
+_INSTALLMENTS = [date(2026, 2, 15), date(2026, 3, 15), date(2026, 4, 15)]
 _ON_THE_10TH = [_FEB_10, _MAR_10, date(2026, 4, 10), date(2026, 5, 10)]
 
 
@@ -73,6 +82,13 @@ _ON_THE_10TH = [_FEB_10, _MAR_10, date(2026, 4, 10), date(2026, 5, 10)]
 def _on_jan_10():
     """Today is Jan 10, inside the owner's first paycheck and before every row."""
     with _held_at(_JAN_10):
+        yield
+
+
+@pytest.fixture(name="on_feb_1")
+def _on_feb_1():
+    """Today is Feb 1, ahead of the loan's first installment."""
+    with _held_at(_FEB_1):
         yield
 
 
@@ -105,6 +121,34 @@ def _paying(seed_user, kind):
     if kind == "transfer":
         return _standing(seed_user, _savings(seed_user), _FEB_3)
     return _bill(seed_user, seed_user["account"], _FEB_3, price="200.00")
+
+
+def _paying_off_a_loan(seed_user):
+    """$1,200.00 at 3% from Jan 15, $402.00 typed for the 15th: three payments clear it."""
+    loan = create_loan_account(
+        seed_user, db.session, name="Closes In April",
+        principal=Decimal("1200.00"), rate=Decimal("0.03000"), term=3,
+        origination_date=date(2026, 1, 15), payment_day=15,
+    )
+    template = make_loan_payment_template(
+        db.session, seed_user, loan, amount="402.00", derive_from_loan=False,
+        cadence=MONTHLY, fires_on_day=15,
+    )
+    bind_rule_to_loan(template.recurrence_rule, loan.id)
+    db.session.commit()
+    transfer_recurrence.generate_for_template(
+        template, _schedule(template.user_id), seed_user["scenario"].id,
+    )
+    db.session.commit()
+    return template
+
+
+def _stops_on(template):
+    """The day the loan *template* pays off stops it, on a fresh pass."""
+    closing = resolved_definition(
+        template, BalanceContext.build(template.user_id),
+    ).closing
+    return closing.derived
 
 
 def _type_over(client, row, figure, **typed):
@@ -409,6 +453,31 @@ class TestARowItsOwnerPutSomewhere:
         assert balance_at(
             card, BalanceContext.build(seed_user["user"].id, as_of=_FEB_14), _FEB_26,
         ) == Decimal("-100.00")
+
+
+class TestThePassReadsWhatTheAnswersWrote:
+    """The regeneration opens a read pass of its own, after the answers are written."""
+
+    @pytest.mark.usefixtures("on_feb_1", "seed_periods")
+    def test_a_followed_loan_payment_moves_the_payoff_back(self, auth_client, seed_user):
+        """$1,200.00 at 3%, $402.00 on the 15th: Feb, Mar and Apr clear it.
+
+        Feb typed to $900.00 leaves 1,200 + 3 - 900 = $303.00, which March's clears, so the
+        payment stops at Mar 15.  Followed at $405.00 it leaves $798.00 and March $395.00, so
+        April's payment is owed again.  Read before the answer, the payoff is still March
+        and the pass deletes it.
+        """
+        paying = _paying_off_a_loan(seed_user)
+        assert _live_dates(paying) == _INSTALLMENTS
+        row = _row_of(paying, _INSTALLMENTS[0])
+        _type_over(auth_client, row, "900.00")
+        assert _stops_on(paying) == ClosesOn(on=_INSTALLMENTS[1])
+
+        _answered(auth_client, paying, _follow(row), amount="405.00")
+
+        assert _live_dates(paying) == _INSTALLMENTS
+        assert _reads(_row_of(paying, _INSTALLMENTS[0]), _FEB_1) == Decimal("405.00")
+        assert _stops_on(paying) == ClosesOn(on=_INSTALLMENTS[2])
 
 
 class TestARefusedSaveUndoesTheAnswers:

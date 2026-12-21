@@ -380,7 +380,7 @@ def _apply_remaining_fields(
         transfer.on_card_from = updates["on_card_from"]
 
     # ── first_due_on ───────────────────────────────────────────────
-    # Sent only for a one-time transfer its new repeat takes up, which held none
+    # Sent only for a one-time transfer a new repeat's pass keeps, which held none
     # (``card_row_dates.RowDating.of_a_kept_row``, ruling plan#5109).
     if "first_due_on" in updates:
         transfer.first_due_on = updates["first_due_on"]

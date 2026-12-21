@@ -896,14 +896,15 @@ def _regenerate_and_commit_template(
     # projected transfer carrying the owner's own records, and flashes its own
     # notice beside this one -- so the two sentences contradicted each other on
     # a single save.  This one now says what it can promise, and the retained
-    # notice says which rows it did not reach.  (``routes/templates/crud.py``
-    # carries the same wording on the transaction side, stale since plan step
-    # R10-a; reported, not fixed here.)
+    # notice says which rows it did not reach.  **One left over from a paycheck
+    # that has ended stays too** (task plan#5092, ruling plan#4960): it is still
+    # owed, whether or not the transfer goes on repeating.
     if before.had_recurrence_rule and not template.recurs:
         flash(
             f"'{template.name}' no longer repeats. Its upcoming projected "
-            "transfers were removed, except any you have records against; "
-            "settled and hand-edited ones were kept.",
+            "transfers were removed, except any you have records against or "
+            "left over from a paycheck that has ended; settled and hand-edited "
+            "ones were kept.",
             "success",
         )
     else:

@@ -167,36 +167,50 @@ class DerivedRows(NamedTuple):
 
 
 def _named_by(plan, existing, schedule, effective_from) -> NamedOccurrences:
-    """Return the occurrences this pass keeps rows for.
+    """Return what this pass creates rows for and which existing rows it keeps.
+
+    A dated row is kept for one of three reasons, asked in this order:
+
+    * **the rule names its date in a paycheck this pass writes into**: the row is
+      the one the pass would write;
+    * **the rule names it out of the pass's reach**
+      (:attr:`~._plan.GenerationPlan.out_of_reach`): the bill still falls on that
+      date, and no pass from here on would write its row again.  One before the first
+      payday has no paycheck of its own, so it is dated from the one it sits in;
+    * **the row is left over** from a paycheck that has ended
+      (:meth:`~app.services.generation_schedule.GenerationSchedule.is_left_over`),
+      whatever the rule names now (ruling **plan#4960**).
 
     Args:
-        plan: The pass's :class:`~._plan.GenerationPlan`, or ``None`` for a CLEARED
-            recurrence: no rule funds anything, so nothing is named or left over and
-            every row is an orphan.
+        plan: The pass's :class:`~._plan.GenerationPlan`, or ``None`` for a definition
+            that repeats no more, its recurrence CLEARED or itself archived.  Such a
+            one names nothing, and a row left over from its repeat stays all the same.
         existing: The rows the pass may touch.
         schedule: The pass's
-            :class:`~app.services.generation_schedule.GenerationSchedule`, which says
-            which rows are left over
-            (:meth:`~app.services.generation_schedule.GenerationSchedule.ended_paycheck_of`).
+            :class:`~app.services.generation_schedule.GenerationSchedule`.
         effective_from: The pass's bound.
 
     Returns:
         The :class:`~app.services._recurrence_maintain.NamedOccurrences`.
     """
-    if plan is None:
-        return NamedOccurrences(placements=(), leftovers={})
-    placed = {placement.occurrence for placement in plan.placements}
-    ended = {
-        row.occurs_on: schedule.ended_paycheck_of(plan.rule, row, effective_from)
-        for row in existing
-        if row.occurs_on is not None and row.occurs_on not in placed
+    placements = () if plan is None else plan.placements
+    funded_in = {} if plan is None else {
+        **plan.out_of_reach,
+        **{placement.occurrence: placement.period for placement in placements},
     }
-    return NamedOccurrences(
-        placements=plan.placements,
-        leftovers={
-            occurrence: own for occurrence, own in ended.items() if own is not None
-        },
-    )
+    kept = {}
+    for row in existing:
+        if row.occurs_on is None:
+            continue
+        if row.occurs_on in funded_in:
+            own = funded_in[row.occurs_on]
+            kept[row.id] = (
+                schedule.calendar.period_by_id(row.pay_period_id)
+                if own is None else own
+            )
+        elif schedule.is_left_over(row, effective_from):
+            kept[row.id] = None
+    return NamedOccurrences(placements=placements, kept=kept)
 
 
 def _derived_rows(
@@ -217,14 +231,14 @@ def _derived_rows(
     Returns:
         The :class:`DerivedRows`.
     """
-    funded_in = named.funded_in()
-    if not funded_in:
-        return DerivedRows(kept={}, added={})
+    funded_in = {
+        placement.occurrence: placement.period for placement in named.placements
+    }
     dating = RowDating.of(template, comes_on=schedule.comes_on)
     return DerivedRows(
         kept={
             row.id: acts.derive_for(
-                template, dating.of_a_kept_row(row, funded_in[row.occurs_on]),
+                template, dating.of_a_kept_row(row, named.kept[row.id]),
             )
             for row in work.update
         },
@@ -292,8 +306,8 @@ class RegenerationPreview(NamedTuple):
             from (:attr:`DerivedRows.kept`).  A field the class does not carry (the
             row's paycheck, its occurrence) the pass leaves as it is.
         retires: The ids of the rows it deletes: those whose occurrence the
-            rule no longer names, in a paycheck it could write into, and which
-            carry nothing of the owner's.
+            rule no longer names, first funded by a paycheck it could write into,
+            and which carry nothing of the owner's.
         overridden_ids: The ids it holds back because the owner changed the row
             by hand (``RecurrenceConflict.overridden``).
         deleted_ids: The ids it holds back because the owner deleted the row
@@ -311,7 +325,7 @@ class _Decision(NamedTuple):
 
     Attributes:
         plan: The pass's :class:`~._plan.GenerationPlan`, or ``None`` for a
-            cleared recurrence.
+            definition that repeats no more.
         work: The :class:`~app.services._recurrence_maintain.MaintainWork`.
         derived: What the definition derives for each row *work* writes
             (:class:`DerivedRows`).
@@ -430,8 +444,9 @@ def regenerate_definition(
 
       1. the rule names the occurrence and an auto-generated row answers it, or
          the row is left over from a paycheck that has ended
-         (``GenerationSchedule.ended_paycheck_of``, ruling **plan#4960**) --
-         the row is UPDATED in place from the definition's derived fields;
+         (``GenerationSchedule.is_left_over``, ruling **plan#4960**) --
+         the row is UPDATED in place from the definition's derived fields, a
+         left-over one keeping its own date where the rule names it no more;
       2. the rule names it and nothing answers it -- a row is created;
       3. the rule NO LONGER names it -- the row is removed if it is empty, and
          RETAINED as a conflict if the owner has records against it;
@@ -447,8 +462,8 @@ def regenerate_definition(
     and the duplication is deliberate**: the first answers "is this your
     scenario" and the second "does this rule still fire", and a ``None`` plan
     would otherwise mean either.  Asking ownership first leaves the plan's
-    ``None`` meaning exactly one thing -- a CLEARED recurrence, which names no
-    occurrence and so considers every existing row for retirement.
+    ``None`` meaning exactly one thing -- a definition that repeats no more, which
+    names no occurrence and so keeps the left-over rows alone.
 
     Args:
         acts: The engine's own acts (:class:`MaintainActs`).

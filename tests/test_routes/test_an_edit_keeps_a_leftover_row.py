@@ -294,7 +294,7 @@ class TestWhatAnEditStillDeletes:
     def test_a_transfer_that_no_longer_repeats(
         self, auth_client, seed_user, seed_periods,
     ):
-        """No rule funds anything, so nothing is left over: "Does not repeat" clears it all."""
+        """Feb 13's paycheck funded the row and is open, so "Does not repeat" clears it all."""
         savings = create_account_of_type(
             seed_user, db.session, "Savings", "Savings",
             anchor_balance=Decimal("0.00"), observed_on=date(2026, 1, 2),
@@ -344,16 +344,16 @@ class TestTheBooksStillBoundIt:
     ):
         """Stored due Feb 13 and left due Feb 5 by the save, against books opened Feb 10.
 
-        The save re-funds the row, so it re-dates it onto a day the new account's opening
-        holds.  The query that finds such rows reads the date STORED, which is after the
-        opening.
+        The save funds the bill from the paycheck covering its date, so it re-dates the row
+        onto a day the new account's opening holds.  The query that finds such rows reads
+        the date STORED, which is after the opening.
         """
         bill = _bill(seed_user, seed_user["account"], _FEB_5)
         _funded_from(bill, _ON_OR_AFTER)
         later = _account_opened_on(seed_user, "Later", _FEB_10)
 
         page = _edit(
-            auth_client, bill, account_id=str(later.id), starts_on="2026-03-10",
+            auth_client, bill, account_id=str(later.id),
             recurrence_placement=_placement(_CONTAINING),
         ).data.decode()
 
@@ -364,6 +364,27 @@ class TestTheBooksStillBoundIt:
         assert (row.due_date, row.account_id) == (
             date(2026, 2, 13), seed_user["account"].id,
         )
+
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_bill_of_an_open_paycheck_moved_to_another_date_is_no_leftover(
+        self, auth_client, seed_user,
+    ):
+        """Ruling plan#5108: the same edit, and the bill's dates start on Mar 10 as well.
+
+        Feb 13's paycheck funded Feb 5's bill and is still open, so the edit replaces it:
+        nothing is left for the new account's opening to hold, and the save goes through.
+        """
+        bill = _bill(seed_user, seed_user["account"], _FEB_5)
+        _funded_from(bill, _ON_OR_AFTER)
+        later = _account_opened_on(seed_user, "Later", _FEB_10)
+
+        _saved(
+            auth_client, bill, account_id=str(later.id), starts_on="2026-03-10",
+            recurrence_placement=_placement(_CONTAINING),
+        )
+
+        assert _live_dates(bill) == [_MAR_10, date(2026, 4, 10), date(2026, 5, 10)]
+        assert _row_of(bill, _MAR_10).account_id == later.id
 
     def test_an_envelope_the_books_do_not_hold_goes_with_its_bill(
         self, auth_client, seed_user, seed_periods,

@@ -5,9 +5,10 @@ Shekel Budget App -- the dates a pass writes on a repeating row, on a card and o
 day it came onto its card (``on_card_from``), and its due date is worked out from that
 day: the later of it and the day the rule gives the row
 (:func:`~app.services.recurrence.day_on_a_card`, which says what a row dated earlier
-costs).  A pass works every unheld row's date out again from the rule, so a day kept
+costs).  A pass works every unheld row's date out again from the rule that names it, so a day kept
 nowhere is lost on the next rename: the rule names the paycheck's first day, or a day of
-the month already past, and a true-up made since holds the row.
+the month already past, and a true-up made since holds the row.  A row left over from an
+ended paycheck, on a date its rule names no more, keeps its own (ruling plan#4960).
 
 :class:`RowDating` is which day that is, for one definition in one pass.  Both engines ask
 it of every row they write, so the two kinds cannot come to date one differently, and the
@@ -64,8 +65,9 @@ class RowDates(NamedTuple):
         on_card_from: The day it came onto its card, ``None`` for a row no card counts
             from its date.
         first_due_on: The day its repeat first gave it, before any card moved that day
-            later (ruling **plan#5109**); ``None`` for a row no repeat wrote.  Stated for
-            a row a repeat writes or takes up, and handed back as it is to every other.
+            later (ruling **plan#5109**); ``None`` for a row no repeat wrote or kept.
+            Stated for a row a pass writes, or keeps holding none, and handed back as it
+            is to every other.
     """
 
     due_date: date
@@ -197,27 +199,56 @@ class RowDating:
         return self.today
 
     def of_a_kept_row(
-        self, row: Transaction | Transfer, period: DerivedPeriod,
+        self, row: Transaction | Transfer, period: DerivedPeriod | None,
     ) -> RowDates:
-        """Return the dates an edit leaves on *row*, whose occurrence its rule still names.
+        """Return the dates an edit leaves on *row*, which its definition's pass keeps.
 
         Args:
             row: The row, before any write.
             period: The paycheck the rule funds its occurrence in, which is not the one
-                it sits in when its owner moved it.
+                it sits in when its owner moved it.  ``None`` for a row left over from an
+                ended paycheck on a date the rule names no more: it is still owed for the
+                day it was due, so its own date stands (:meth:`_its_own_day`), and with it
+                the price on that date.
 
         Returns:
             Its :class:`RowDates`, on the card since :meth:`came_on`'s day.  The day its
-            repeat first gave it stands, and a row no repeat wrote (a one-time item given
-            a repeat that names its date) takes this one's: the first to give it any.
+            repeat first gave it stands, and a row holding none (a one-time item its
+            definition's new repeat keeps) takes the day it has here, before a card moves
+            it: the last read of that day there will be.
         """
-        rule_day = compute_due_date(self.rule, row.occurs_on, period)
-        first = rule_day if row.first_due_on is None else row.first_due_on
-        if self.today is None:
-            return RowDates(rule_day, None, first)
-        return _dates_since(
-            self.came_on(destination_id(row), row.on_card_from), rule_day, first,
+        day = (
+            self._its_own_day(row) if period is None
+            else compute_due_date(self.rule, row.occurs_on, period)
         )
+        first = day if row.first_due_on is None else row.first_due_on
+        if self.today is None:
+            return RowDates(day, None, first)
+        return _dates_since(
+            self.came_on(destination_id(row), row.on_card_from), day, first,
+        )
+
+    def _its_own_day(self, row: Transaction | Transfer) -> date:
+        """Return the day of a kept row its rule names no more.
+
+        The date it holds, on a card or off one.  **Except leaving a card**, whose arrival
+        day that date may be: it goes back to the day its repeat first gave it.  One going
+        to another card needs no such step, since it arrives there today
+        (:meth:`came_on`), after any day the first card gave it.
+
+        Args:
+            row: The row, before any write.
+
+        Returns:
+            The day, before :attr:`today`'s card moves it later.
+        """
+        if (
+            self.today is None
+            and row.on_card_from is not None
+            and row.first_due_on is not None
+        ):
+            return row.first_due_on
+        return row.due_date
 
     def of_a_row_put_here(self, row: Transaction | Transfer) -> RowDates:
         """Return the dates of *row*, put on the definition's account by no rule's pass.

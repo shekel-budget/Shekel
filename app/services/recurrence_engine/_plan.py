@@ -31,11 +31,11 @@ import logging
 from datetime import date
 from typing import NamedTuple
 
-from app.models.recurrence_rule import RecurrenceRule
 from app import ref_cache
 from app.enums import StatusEnum
+from app.services.generation_schedule import GenerationSchedule
 from app.services.pay_calendar import DerivedPeriod
-from app.services.recurrence import definition_recurs
+from app.services.recurrence import RuleReading, definition_recurs
 from app.services.recurring_definition import read_definition
 from app.services._recurrence_common import check_scenario_ownership
 
@@ -102,7 +102,6 @@ class GenerationPlan(NamedTuple):
     :func:`resolve_generation_plan`, which the transfer engine consumes.
 
     Attributes:
-        rule: The template's recurrence rule, already confirmed present.
         placements: One :class:`PlannedOccurrence` per occurrence this pass
             may write, ascending by occurrence date.  **A pay period can
             appear more than once** -- at a pay cadence of 30 days or more a
@@ -110,6 +109,11 @@ class GenerationPlan(NamedTuple):
             -- and since plan step **R17** re-keyed the unique index onto the
             occurrence, both rows STORE.  It was refused until then (plan
             ledger row D19), because the index held one row per paycheck.
+        out_of_reach: ``{occurrence: the paycheck that funds it}`` for the dates the
+            definition still names and this pass could not write a row for
+            (:func:`_named_out_of_reach`), so a row answering one is no row the rule
+            dropped (ruling **plan#4960**).  ``None`` stands for the paycheck of a
+            date before the owner's first payday, which has none.
         projected_id: The ``Projected`` status id every generated row carries.
 
     **It carried a fourth field until plan step C2-b2**, ``gaps`` -- the
@@ -127,11 +131,44 @@ class GenerationPlan(NamedTuple):
     ``recurrence/_occurrence.py``'s module docstring holds the full statement.
     """
 
-    rule: RecurrenceRule
     placements: tuple[PlannedOccurrence, ...]
+    out_of_reach: dict[date, DerivedPeriod | None]
     projected_id: int
 
 
+def _named_out_of_reach(
+    reading: RuleReading, schedule: GenerationSchedule, effective_from: date | None,
+) -> dict[date, DerivedPeriod | None]:
+    """Return the dates *reading* names whose paycheck this pass never writes into.
+
+    What a maintain pass keeps a row for although it could not write one (ruling
+    **plan#4960**): the bill still falls on that date, and its paycheck ended before
+    the pass's bound.  The dates the books drop are asked too, since one of them in an
+    ended paycheck is no more this pass's to delete than any other.
+
+    **A date no saved paycheck funds is two cases.**  Before the first payday no pass
+    ever writes it, so it is here with no paycheck.  Past the schedule's end it is not
+    here: the next extension of the schedule writes it, and a row kept until then would
+    hold its date in the wrong paycheck for good.
+
+    Args:
+        reading: The definition's :class:`~app.services.recurrence.RuleReading`.
+        schedule: The pass's schedule.
+        effective_from: The pass's bound
+            (:meth:`~app.services.generation_schedule.GenerationSchedule.writes_into`).
+
+    Returns:
+        :attr:`GenerationPlan.out_of_reach`.
+    """
+    opening = schedule.calendar.opening_bound()
+    return {
+        placement.occurrence: placement.period
+        for placement in (*reading.placements, *reading.below_the_books)
+        if (
+            placement.occurrence < opening if placement.period is None
+            else not schedule.writes_into(placement.period, effective_from)
+        )
+    }
 
 
 def resolve_generation_plan(
@@ -289,7 +326,6 @@ def resolve_generation_plan(
         # that read it); see ``recurrence.definition_recurs`` for the
         # archived arm.
         return None
-    rule = template.recurrence_rule
 
     # Narrow the walk's answer to what this pass may actually write.  Dropping
     # the window intersection would make a schedule extend re-walk every
@@ -326,5 +362,8 @@ def resolve_generation_plan(
         if not schedule.writes_into(period, effective_from):
             continue
         placements.append(PlannedOccurrence(placement.occurrence, period))
-    projected_id = ref_cache.status_id(StatusEnum.PROJECTED)
-    return GenerationPlan(rule, tuple(placements), projected_id)
+    return GenerationPlan(
+        placements=tuple(placements),
+        out_of_reach=_named_out_of_reach(reading, schedule, effective_from),
+        projected_id=ref_cache.status_id(StatusEnum.PROJECTED),
+    )

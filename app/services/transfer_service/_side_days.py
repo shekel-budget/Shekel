@@ -117,16 +117,33 @@ class CardDate:
     """The date a credit card keeps a payment on (ruling **plan#4906**).
 
     Attributes:
-        own: The payment's own date, one the card's books can hold.
-        restated_on: For a payoff booked at the figure the card worked out, the
-            first day from :attr:`own` on that the card's balance was stated for;
-            ``None`` with no such day, and for every other payment.  The card
-            works such a figure out from that statement, so it is money still to
-            leave after it (:mod:`._card_dates`).
+        own: The payment's own date, one the card's books can hold, or ``None``
+            where it has none.
+        after: The day of the last balance typed for the card that the payment is
+            known not to be in, or ``None`` (:mod:`._card_dates`).
     """
 
-    own: date
-    restated_on: date | None
+    own: date | None
+    after: date | None
+
+    def keeps(self, left_on: date) -> date:
+        """Return the day the card counts the payment from.
+
+        Its own date, and never after the day the money had left the other account
+        by.  Its own date says nothing where the payment came after a balance that
+        closed that date: it is then the day the money left.  Never before that
+        balance's day, whichever day the other account shows.
+
+        Args:
+            left_on: The day the money had left the other account by.
+
+        Returns:
+            The day.
+        """
+        day = left_on
+        if self.own is not None and (self.after is None or self.own > self.after):
+            day = min(self.own, left_on)
+        return day if self.after is None else max(day, self.after)
 
 
 class PairCardDates(NamedTuple):
@@ -151,21 +168,17 @@ def borrowed_day(
     **On a card it is the payment's own date** (ruling **plan#4906**), never
     after that day: the money had left the other account by then, whichever way
     that is known (a bank line, a balance stated over it, or the day Paid was
-    pressed).  Two things take that day itself:
-
-    * a day the owner TYPED for the other side, the real day of a payment sent
-      late or early (ruling plan#2889, "a later real day goes under 'Money moved
-      on'");
-    * a payoff booked at the figure the card worked out, where the card's
-      balance was stated between the two (:attr:`CardDate.restated_on`).  A
-      statement ON that day holds the money either way, so it moves nothing.
+    pressed).  :meth:`CardDate.keeps` is that rule, and what a payment known to have
+    come after a balance does instead.  A day the owner TYPED for the other side is
+    taken itself, the real day of a payment sent late or early (ruling plan#2889, "a
+    later real day goes under 'Money moved on'").
 
     Args:
         lender: The other side's own day, or ``None`` when it has none.
         fallback: The day to borrow when there is no lender
             (:func:`pair_fallback_day`).
         card: The date this side's card keeps the payment on, or ``None`` off a
-            card and where the card has none (:mod:`._card_dates`).
+            card (:mod:`._card_dates`).
 
     Returns:
         A ``borrowed`` :class:`SettleDay`.
@@ -173,9 +186,7 @@ def borrowed_day(
     day = lender.day if lender is not None else fallback
     typed = lender is not None and lender.basis is SettledDayBasisEnum.ENTERED
     if card is not None and not typed:
-        still_to_leave = card.restated_on is not None and card.restated_on < day
-        if not still_to_leave:
-            day = min(card.own, day)
+        day = card.keeps(day)
     return SettleDay(day=day, basis=SettledDayBasisEnum.BORROWED)
 
 

@@ -58,22 +58,24 @@ counter itself when a record or day moves.)
 from datetime import date
 
 from app import ref_cache
-from app.enums import StatusEnum
+from app.enums import SettledDayBasisEnum, StatusEnum
 from app.exceptions import ValidationError
 from app.models.transfer import Transfer
 from app.services import status_seam
+from app.services.cash_ledger import CashAnchorFact
 from app.services.match_press import Press
 from app.services.planned_rows_books import reject_revert_below_the_books
 from app.services.settle_day import recorded_settle_day
 from app.services.state_machine import verify_transition
 from app.services.transfer_legs import TransferLeg, side_legs, transfer_sides
 from app.services.transfer_service._card_dates import (
+    DatedPayment,
+    balance_it_came_after,
     pair_card_dates,
     repeats_on_due_dates,
 )
 from app.services.transfer_service._side_days import (
     NO_DAYS,
-    PairCardDates,
     PairDays,
     pair_fallback_day,
     resolve_pair_days,
@@ -89,10 +91,11 @@ from app.utils.dates import display_today
 def _resolved_days(
     legs: "tuple[TransferLeg, TransferLeg]",
     stated: PairDays,
-    fallback_day: date,
-    cards: PairCardDates,
-) -> PairDays:
-    """Return each side's day once this act lands -- the one derivation.
+    settlement: "status_seam.Settlement | None",
+) -> "tuple[PairDays, CashAnchorFact | None]":
+    """Return each side's day once this act lands, and the balance the payment came after.
+
+    The one derivation of both.
 
     Reads each side's CURRENT day off its RECORD (plan step
     ``balance:X-bi-6-4d-2``; the twin row's own day until then) and the day
@@ -109,26 +112,49 @@ def _resolved_days(
     still in the band first" had two statuses to order, and a transfer has
     one.
 
+    **On a card the days are resolved by the payment's dates first**, because those
+    are what say whether it needs a balance named to be told apart from one
+    (:func:`~._card_dates.balance_it_came_after`, task plan#5093), and again once one
+    is.
+
     Args:
         legs: The ``(expense, income)`` legs with their records
             (``transfer_legs.transfer_sides``).
         stated: What the act states, already admitted by its verb.
-        fallback_day: The day both sides share when neither holds a day of
-            its own (:func:`_fallback_day`).
-        cards: The date each side's card keeps the payment on
-            (:func:`~._card_dates.pair_card_dates`, ruling **plan#4906**).
+        settlement: What the act records, or ``None`` when it records no figure.
 
     Returns:
-        Both sides' days, for a pair in or entering the settled band.
+        ``(both sides' days, the last balance of the card the payment is not in or
+        None)``, for a pair in or entering the settled band.
     """
+    transfer = legs[0].transfer
     held = tuple(
         None if leg.record is None else recorded_settle_day(leg.record)
         for leg in legs
     )
     current = PairDays(expense=held[0], income=held[1])
-    return resolve_pair_days(
-        current, stated, pair_fallback_day(held, fallback_day), cards,
+    fallback_day = pair_fallback_day(held, _fallback_day(transfer))
+    # Off the RELATIONSHIPS: an endpoint move earlier in this act has assigned
+    # them, and the columns read the old accounts until a flush.
+    accounts = (transfer.from_account, transfer.to_account)
+    by_date = resolve_pair_days(
+        current, stated, fallback_day, pair_card_dates(legs, accounts, None),
     )
+    after = balance_it_came_after(DatedPayment(
+        transfer=transfer, settlement=settlement, by_date=by_date,
+        first_dated=current == NO_DAYS,
+        # The card's list states the payment's own date (``reconcile_service.
+        # _rows.Statement.settle_day_of``); the card's bank line is ``observed``.
+        ticked_on_card=(
+            stated.income is not None
+            and stated.income.basis is not SettledDayBasisEnum.OBSERVED
+        ),
+    ))
+    if after is None:
+        return by_date, None
+    return resolve_pair_days(
+        current, stated, fallback_day, pair_card_dates(legs, accounts, after),
+    ), after
 
 
 def _fallback_day(transfer: Transfer) -> date:
@@ -380,16 +406,9 @@ def apply_status_to_all_three(
     reject_stated_day_on_a_zero_close(legs, stated, settlement)
     # Each SIDE's day, resolved before either side is written; out of the
     # band the arm un-dates both, so nothing is resolved there.
-    days = (
-        _resolved_days(
-            legs, stated, _fallback_day(transfer),
-            # Off the RELATIONSHIPS: an endpoint move earlier in this act has
-            # assigned them, and the columns read the old accounts until a flush.
-            pair_card_dates(
-                legs, (transfer.from_account, transfer.to_account), settlement,
-            ),
-        )
-        if new_status_id in settled_status_ids() else NO_DAYS
+    settles = new_status_id in settled_status_ids()
+    days, after = (
+        _resolved_days(legs, stated, settlement) if settles else (NO_DAYS, None)
     )
     # The sides BEFORE the transfer's status, so the arm reads the status the
     # act is leaving.
@@ -397,6 +416,9 @@ def apply_status_to_all_three(
         legs, new_status_id, days=tuple(days), settlement=settlement,
         press=press,
     )
+    if settles:
+        # Kept across a revert, as the settled figure is: the next Paid reads it.
+        transfer.after_balance_id = None if after is None else after.anchor_id
     status_seam.apply_status_change(transfer, new_status_id)
 
 

@@ -16,43 +16,53 @@ on Jan 8, matched to checking's Jan 7 bank line, or ticked on checking's Jan 20
 statement, the $200 was recorded after the true-up that held it, so the card
 read $400 owed and its Jan 27 payment asked $400.
 
-**A payoff the card worked out after a true-up is the one exception**, in the
-ruling's own words: "A payoff row you didn't type over, when you trued up after
-its date: it still comes off the card on the day you mark it."  The card worked
-that figure out FROM the true-up (``balance_at._card_payment``), so it is
-money still to leave after it; dated before it, the true-up would swallow the
-payment and the next payoff would ask for the same money again: $800 owed and
-trued up Jan 17, the Jan 16 payoff pressed Paid Jan 18, and Jan 30 asks $800 a
-second time.  A figure somebody stated, on the row or as it was marked, is money
-the true-up held (ruling plan#2963, "A row you typed over behaves the same way"),
-and a payment repeating on the card's due dates is one the card company takes on
-the date (ruling plan#2889), so both keep their own date.
+**Which balance a payment came after is stored, and read from then on** (task
+plan#5093; :attr:`~app.models.transfer.Transfer.after_balance_id`).  Two days
+cannot say it: a balance closes its own day, so $800 owed and typed Jan 17, and the
+Jan 16 payoff marked paid that same day, read as already in the $800, and Jan 30
+asked for the $800 a second time.  The plan knows the answer until the payment is
+marked, so :func:`balance_it_came_after` writes it down in that act: the card's last
+balance by the day the money left, where the plan had the payment outside it and its
+dates alone would put it inside.  That is a payoff sent at the figure the card worked
+out from the balance (ruling plan#4906's exception: "A payoff row you didn't type
+over, when you trued up after its date: it still comes off the card on the day you
+mark it"), and any payment dated after the balance and sent early, on its day.  An
+amount somebody typed over a payoff, and a payment dated by the balance, are money it
+held (ruling plan#2963).  *Until then the exception was decided again at every save,
+from who had written the figure*, so correcting the amount put the payment back in.
 
-This leaf READS those facts; the rule over them is :mod:`._side_days`', which
+This leaf READS those facts; the rule over the days is :mod:`._side_days`', which
 stays pure.  Flask-isolated like the rest of the package, and it writes nothing.
 """
 
+from dataclasses import dataclass
 from datetime import date
 
+from app.enums import SettledDayBasisEnum
 from app.models.account import Account
 from app.models.transfer import Transfer
 from app.services.balance_at import card_books_open_on, tick_day_on_a_card
 from app.services.cash_ledger import (
     AmountRule,
+    CashAnchorFact,
     cash_anchor_facts,
     transfer_amount_rule,
 )
 from app.services.payoff_row import is_payoff_row
 from app.services.recurrence import cadence_of, follows_card_due_dates
-from app.services.status_seam import Settlement, recorded_settlement
+from app.services.status_seam import Settlement
 from app.services.transfer_legs import TransferLeg
-from app.services.transfer_service._side_days import CardDate, PairCardDates
+from app.services.transfer_service._side_days import (
+    CardDate,
+    PairCardDates,
+    PairDays,
+)
 
 
 def pair_card_dates(
     legs: "tuple[TransferLeg, TransferLeg]",
     accounts: "tuple[Account, Account]",
-    settlement: Settlement | None,
+    after: CashAnchorFact | None,
 ) -> PairCardDates:
     """Return the date each side's card keeps this payment on, where the side is a card.
 
@@ -60,26 +70,27 @@ def pair_card_dates(
         legs: The transfer's ``(expense, income)`` legs.
         accounts: The account each side is on once the act lands.  Passed beside
             the legs because an endpoint move asks before it assigns them.
-        settlement: What the act records, or ``None`` when it records no figure:
-            the transfer then keeps the one it stores.
+        after: The last balance of the to-side's card the payment is not in, or
+            ``None``.  A card takes payments and sends none, so the from-side has
+            no such balance.
 
     Returns:
         Each side's :class:`~._side_days.CardDate`, ``None`` for a side on any
         other account.
     """
-    expense, income = (
-        _card_date(leg, account, settlement)
-        for leg, account in zip(legs, accounts)
+    expense, income = legs
+    return PairCardDates(
+        expense=_card_date(expense, accounts[0], None),
+        income=_card_date(income, accounts[1], after),
     )
-    return PairCardDates(expense=expense, income=income)
 
 
 def _card_date(
-    leg: TransferLeg, account: Account, settlement: Settlement | None,
+    leg: TransferLeg, account: Account, after: CashAnchorFact | None,
 ) -> CardDate | None:
-    """Return the date *account* keeps *leg*'s money on, or ``None`` where it has none.
+    """Return the date *account* keeps *leg*'s money on, or ``None`` off a card.
 
-    ``None`` off a card, for a payment with no date, and for one dated by the
+    Its own date is ``None`` for a payment with no date, and for one dated by the
     card's books' opening, which already holds it: the side then takes the other
     side's day, as on every other account.  The day itself is the one the card's
     own reconcile panel records (``balance_at.tick_day_on_a_card``).
@@ -87,55 +98,135 @@ def _card_date(
     opened_on = card_books_open_on(account)
     if opened_on is None:
         return None
-    own = tick_day_on_a_card(leg, opened_on=opened_on)
-    if own is None:
-        return None
     return CardDate(
-        own=own,
-        restated_on=(
-            _first_stated_on_or_after(account, own)
-            if _is_an_unstated_payoff(leg.transfer, settlement) else None
-        ),
+        own=tick_day_on_a_card(leg, opened_on=opened_on),
+        after=None if after is None else after.observed_on,
     )
 
 
-def _is_an_unstated_payoff(
-    transfer: Transfer, settlement: Settlement | None,
-) -> bool:
-    """Return whether *transfer* is a payoff booked at the figure the card worked out.
-
-    The card's worked-out payment sent by hand each payday
-    (:func:`~app.services.payoff_row.is_payoff_row`), its figure stated by
-    nobody: not typed over on the row (the row then owns its amount), and neither
-    typed nor read off a bank line as it was marked
-    (:attr:`~app.services.status_seam.Settlement.stated`).
-    """
-    if transfer_amount_rule(transfer) is not AmountRule.CARD_PAYMENT:
-        return False
-    if not is_payoff_row(transfer):
-        return False
-    record = settlement if settlement is not None else recorded_settlement(transfer)
-    return record is None or not record.stated
-
-
-def _first_stated_on_or_after(card: Account, day: date) -> "date | None":
-    """Return the first day from *day* on that *card*'s balance was stated for.
-
-    A true-up closes its own day, so one dated *day* holds money dated *day*.
+def named_balance(transfer: Transfer) -> CashAnchorFact | None:
+    """Return the balance *transfer* says its payment came after, or ``None``.
 
     Args:
-        card: The card.
-        day: The payment's own date.
+        transfer: The transfer.
 
     Returns:
-        That day, or ``None`` with no true-up from *day* on.
+        The card's assertion its ``after_balance_id`` names.
     """
+    if transfer.after_balance_id is None:
+        return None
+    return next(
+        fact for fact in cash_anchor_facts(transfer.to_account_id)
+        if fact.anchor_id == transfer.after_balance_id
+    )
+
+
+@dataclass(frozen=True)
+class DatedPayment:
+    """An act that leaves a transfer settled, as :func:`balance_it_came_after` reads it.
+
+    Attributes:
+        transfer: The transfer, at its status before the act.
+        settlement: What the act records, or ``None`` when it records no figure.
+        by_date: Each side's day by the payment's dates alone.
+        first_dated: Whether neither side holds a day yet: the payment is being
+            marked paid, for the first time or again after a revert.
+        ticked_on_card: Whether the act states a day for the card that is no bank
+            line's: as a payment is marked, a tick on the card's own list, whose
+            balance showed the payment.
+    """
+
+    transfer: Transfer
+    settlement: Settlement | None
+    by_date: PairDays
+    first_dated: bool
+    ticked_on_card: bool
+
+    @property
+    def typed_day(self) -> bool:
+        """Whether the card's day is one a person typed, for the card or for the other side."""
+        expense, income = self.by_date
+        basis = (
+            expense.basis if income.basis is SettledDayBasisEnum.BORROWED
+            else income.basis
+        )
+        return basis is SettledDayBasisEnum.ENTERED
+
+
+def balance_it_came_after(payment: DatedPayment) -> CashAnchorFact | None:
+    """Return the last balance typed for the card that *payment* is not in, or ``None``.
+
+    What the act stores on the transfer (the module docstring).  Worked out as the
+    payment is marked paid; where nothing says it came after a balance then, and at
+    every later save, the transfer keeps what it says.  So a corrected amount and a
+    bank line matched later move nothing, and a revert and a second Paid lose
+    nothing.
+
+    ``None``, whatever the transfer says, for a close at ``$0.00``, which moved no
+    money; for a tick on the card's own list, whose balance showed the payment
+    (ruling plan#3046); and where a person types a day before the balance's own.
+
+    Args:
+        payment: The act.
+
+    Returns:
+        The assertion, or ``None``: off a card, and for a payment its dates place.
+    """
+    transfer = payment.transfer
+    if card_books_open_on(transfer.to_account) is None:
+        return None
+    if payment.first_dated and payment.ticked_on_card:
+        return None
+    if payment.settlement is not None and payment.settlement.amount == 0:
+        return None
+    if payment.first_dated:
+        latest = _last_by(transfer.to_account, payment.by_date.expense.day)
+        if (
+            latest is not None
+            and payment.by_date.income.day <= latest.observed_on
+            and _planned_after(transfer, payment.settlement, latest)
+        ):
+            return latest
+    named = named_balance(transfer)
+    if (
+        named is not None
+        and payment.typed_day
+        and payment.by_date.income.day < named.observed_on
+    ):
+        return None
+    return named
+
+
+def _last_by(card: Account, day: date) -> CashAnchorFact | None:
+    """Return the last balance typed for *card* dated *day* or before, or ``None``."""
     return next(
         (
-            fact.observed_on for fact in cash_anchor_facts(card.id)
-            if fact.observed_on >= day
+            fact for fact in reversed(cash_anchor_facts(card.id))
+            if fact.observed_on <= day
         ),
         None,
+    )
+
+
+def _planned_after(
+    transfer: Transfer, settlement: Settlement | None, balance: CashAnchorFact,
+) -> bool:
+    """Return whether the plan had *transfer*'s money still to leave after *balance*.
+
+    True for one dated after it, or not dated at all
+    (``balance_at._cash_plan._day_it_counts_from``), and for a payoff sent by hand
+    each payday (:func:`~app.services.payoff_row.is_payoff_row`) at the figure the
+    card worked out from its last balance: not typed over on the row, which then owns
+    its amount, and neither typed nor read off a bank line as it was marked
+    (:attr:`~app.services.status_seam.Settlement.stated`).
+    """
+    if transfer.due_date is None or transfer.due_date > balance.observed_on:
+        return True
+    return (
+        transfer_amount_rule(transfer) is AmountRule.CARD_PAYMENT
+        and is_payoff_row(transfer)
+        and settlement is not None
+        and not settlement.stated
     )
 
 

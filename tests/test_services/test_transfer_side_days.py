@@ -254,7 +254,7 @@ class TestACardKeepsThePaymentsOwnDate:
     def test_it_does_not_take_the_other_sides_day(self, basis):
         """The bank or a statement shows Checking LATE: the card keeps EARLY, a guess."""
         assert borrowed_day(
-            _day(LATE, basis), TODAY, CardDate(own=EARLY, restated_on=None),
+            _day(LATE, basis), TODAY, CardDate(own=EARLY, after=None),
         ) == _day(EARLY, BORROWED)
 
     def test_nor_the_day_paid_was_pressed(self):
@@ -262,35 +262,53 @@ class TestACardKeepsThePaymentsOwnDate:
         assert resolve_pair_days(
             NO_DAYS, NO_DAYS, TODAY,
             PairCardDates(
-                expense=None, income=CardDate(own=EARLY, restated_on=None),
+                expense=None, income=CardDate(own=EARLY, after=None),
             ),
         ) == PairDays(expense=_day(TODAY, BORROWED), income=_day(EARLY, BORROWED))
 
     def test_a_typed_day_moves_it(self):
         """The owner types LATE for Checking: the card follows (ruling plan#2889)."""
         assert borrowed_day(
-            _day(LATE, ENTERED), TODAY, CardDate(own=EARLY, restated_on=None),
+            _day(LATE, ENTERED), TODAY, CardDate(own=EARLY, after=None),
         ) == _day(LATE, BORROWED)
 
     def test_never_after_the_day_the_money_had_left_by(self):
         """Dated LATE but gone by EARLY: the card takes EARLY."""
         assert borrowed_day(
-            _day(EARLY, ASSERTED), TODAY, CardDate(own=LATE, restated_on=None),
+            _day(EARLY, ASSERTED), TODAY, CardDate(own=LATE, after=None),
         ) == _day(EARLY, BORROWED)
 
-    @pytest.mark.parametrize("restated_on, expected", [
+    @pytest.mark.parametrize("after, expected", [
         (EARLY, TODAY),
         (LATE, TODAY),
-        (TODAY, EARLY),
+        (TODAY, TODAY),
         (None, EARLY),
     ])
-    def test_a_payoff_worked_out_from_a_later_true_up_is_paid_after_it(
-        self, restated_on, expected,
+    def test_a_payment_that_came_after_a_balance_is_paid_after_it(
+        self, after, expected,
     ):
-        """Stated before the press day: the press day.  Stated that day or never: its date."""
+        """After a balance that closed its date, that same day's among them: the press day."""
         assert borrowed_day(
-            None, TODAY, CardDate(own=EARLY, restated_on=restated_on),
+            None, TODAY, CardDate(own=EARLY, after=after),
         ) == _day(expected, BORROWED)
+
+    def test_dated_after_that_balance_it_keeps_its_date(self):
+        """Dated LATE, after an EARLY balance, pressed TODAY: LATE."""
+        assert borrowed_day(
+            None, TODAY, CardDate(own=LATE, after=EARLY),
+        ) == _day(LATE, BORROWED)
+
+    def test_it_is_never_before_that_balance(self):
+        """The bank shows Checking EARLY, the balance is LATE's: LATE."""
+        assert borrowed_day(
+            _day(EARLY, OBSERVED), TODAY, CardDate(own=EARLY, after=LATE),
+        ) == _day(LATE, BORROWED)
+
+    def test_with_no_date_of_its_own_it_takes_the_other_sides(self):
+        """No date of its own and no balance named: the other side's day, as off a card."""
+        assert borrowed_day(
+            _day(LATE, OBSERVED), TODAY, CardDate(own=None, after=None),
+        ) == _day(LATE, BORROWED)
 
     def test_its_own_evidence_stands(self):
         """A card side the bank showed keeps that day, whatever the payment's date."""
@@ -298,6 +316,6 @@ class TestACardKeepsThePaymentsOwnDate:
             PairDays(expense=_day(LATE, OBSERVED), income=_day(LATE, OBSERVED)),
             NO_DAYS, TODAY,
             PairCardDates(
-                expense=None, income=CardDate(own=EARLY, restated_on=None),
+                expense=None, income=CardDate(own=EARLY, after=None),
             ),
         ) == PairDays(expense=_day(LATE, OBSERVED), income=_day(LATE, OBSERVED))

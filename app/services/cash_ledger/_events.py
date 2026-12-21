@@ -266,7 +266,7 @@ class CashAnchorFact:
 class CashSourceFact:  # pylint: disable=too-many-instance-attributes
     """One dated movement's signed effect on the account, when, and whose column.
 
-    Pylint: ``too-many-instance-attributes`` (11/7) -- one movement, its two
+    Pylint: ``too-many-instance-attributes`` (12/7) -- one movement, its two
     parent links (a plan row's, a transfer's) and what the fold reads of it.
     A leg's fact carries both until ``X-bi-6-4d`` (its shadow's id and its
     transfer's); from then the table takes an exactly-one-parent shape
@@ -400,6 +400,11 @@ class CashSourceFact:  # pylint: disable=too-many-instance-attributes
             when (:func:`._movement_scope.on_the_owners_word`): a row Credit put on
             a card.  Its one reader is that replay too, where no typed balance of
             a card holds it until its tick (ruling plan#5061).
+        after_balance_id: The last balance typed for this account that the movement
+            is known not to be in, for a payment into a card marked paid after it
+            (:attr:`app.services.transfer_legs.TransferLeg.after_balance_id`);
+            ``None`` for every other.  Its one reader is that replay
+            (:meth:`~._clearing.StatementCoverage.first_after`).
 
     **There is no instant on this record, and its absence is the ruling** (R-DH).
     It carried ``occurred_at`` -- ``paid_at`` normalized to UTC -- until
@@ -425,6 +430,7 @@ class CashSourceFact:  # pylint: disable=too-many-instance-attributes
     purchased_on: date
     is_purchase: bool
     on_the_owners_word: bool
+    after_balance_id: "int | None"
 
 
 def cash_anchor_facts(account_id: int) -> list[CashAnchorFact]:
@@ -723,6 +729,9 @@ def _source_fact(entry, parent, *, transfer_id: "int | None") -> CashSourceFact:
         purchased_on=entry.purchased_on,
         is_purchase=not entry.covers_settlement,
         on_the_owners_word=on_the_owners_word(entry, parent),
+        after_balance_id=(
+            None if transfer_id is None else parent.after_balance_id
+        ),
     )
 
 

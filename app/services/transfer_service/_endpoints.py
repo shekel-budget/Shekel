@@ -48,7 +48,10 @@ from app.services import status_seam
 from app.services.match_press import Press
 from app.services.settle_day import recorded_settle_day
 from app.services.transfer_legs import TransferLeg, transfer_sides
-from app.services.transfer_service._card_dates import pair_card_dates
+from app.services.transfer_service._card_dates import (
+    named_balance,
+    pair_card_dates,
+)
 from app.services.transfer_service._side_days import (
     NO_DAYS,
     PairDays,
@@ -300,6 +303,9 @@ def _apply_endpoint_move(
                 record, transfer.user_id, press,
             )
     transfer.from_account = endpoints.from_account
+    if transfer.to_account_id != endpoints.to_account.id:
+        # The balance the payment came after was the old account's.
+        transfer.after_balance_id = None
     transfer.to_account = endpoints.to_account
     for (leg, account), record, day in zip(moving, records, days):
         if record is not None and leg.account_id != account.id:
@@ -354,7 +360,9 @@ def _moved_days(
         pair_fallback_day(held, display_today()),
         pair_card_dates(
             tuple(leg for leg, _account in moving),
-            tuple(account for _leg, account in moving), None,
+            tuple(account for _leg, account in moving),
+            named_balance(moving[0][0].transfer)
+            if moving[1][0].account_id == moving[1][1].id else None,
         ),
     )
     return PairDays(

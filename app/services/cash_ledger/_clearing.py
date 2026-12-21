@@ -225,6 +225,34 @@ class StatementCoverage:
             return None
         return self.anchor_ids[index]
 
+    def first_after(self, anchor_id: int, settled_on: date) -> "int | None":
+        """Return the first assertion after *anchor_id* closing on or after *settled_on*.
+
+        The clearing rule of money known NOT to be in one assertion: a payment into
+        a card marked paid after the card's balance was typed (task plan#5093;
+        :attr:`~app.models.transfer.Transfer.after_balance_id`).  An assertion closes
+        its own day, so the date rule alone puts a payment made on that day inside
+        it: $800.00 typed Jan 17 and the $800.00 payment marked paid that day, and
+        the card went on owing $800.00.  From the named assertion on it is the date
+        rule, unchanged, so a second balance typed for Jan 17 holds the payment.
+
+        Args:
+            anchor_id: The assertion the money came after.
+            settled_on: The day the money moved.
+
+        Returns:
+            The assertion's id, or ``None`` when none made since closes over it.
+
+        Raises:
+            ValueError: When *anchor_id* is no assertion of this account, which
+                ``fk_transfers_after_balance`` makes unwritable.
+        """
+        index = max(
+            self.anchor_ids.index(anchor_id) + 1,
+            bisect_left(self.observed_days, settled_on),
+        )
+        return self.anchor_ids[index] if index < len(self.anchor_ids) else None
+
     def _recorded_anchor_id(self, line: ClearableLine) -> "int | None":
         """Return *line*'s recorded clearing assertion where the RESET admits it.
 
@@ -300,7 +328,7 @@ class StatementCoverage:
         named = self.named_anchor_id(line)
         if covering is None:
             return None
-        if self._day_of(named) != self._day_of(covering):
+        if self.day_of(named) != self.day_of(covering):
             return covering
         return named
 
@@ -334,7 +362,7 @@ class StatementCoverage:
             )
         return line.reconciled_by_id
 
-    def _day_of(self, anchor_id: int) -> date:
+    def day_of(self, anchor_id: int) -> date:
         """Return the civil day of one of this account's assertions.
 
         Args:

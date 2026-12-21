@@ -224,6 +224,20 @@ class Transfer(
             name="fk_transfers_owner_to_account",
             ondelete="RESTRICT",
         ),
+        # **THE BALANCE A PAYMENT CAME AFTER IS ONE TYPED FOR THE ACCOUNT IT
+        # GOES INTO** (task plan#5093), in the form
+        # ``fk_transaction_entries_reconciled_by`` has: keyed with
+        # ``to_account_id``, so another account's balance is unstorable, and a
+        # transfer moved to another account must let go of its own first
+        # (``transfer_service._endpoints``).
+        db.ForeignKeyConstraint(
+            ["to_account_id", "after_balance_id"],
+            ["budget.account_anchor_history.account_id",
+             "budget.account_anchor_history.id"],
+            name="fk_transfers_after_balance",
+            ondelete="RESTRICT",
+        ),
+        db.Index("idx_transfers_after_balance", "after_balance_id"),
         # Ad-hoc duplicate prevention (F-050 / C-22).  Without this index
         # a double-submit of the ad-hoc transfer form -- network retry,
         # double-click, browser back-and-resubmit -- creates two parent
@@ -461,6 +475,16 @@ class Transfer(
     # ``Transaction.first_due_on``, which carries the full statement (ruling
     # **plan#5109**).  NULL on a transfer no repeat wrote or kept.
     first_due_on = db.Column(db.Date, nullable=True)
+    # The last balance typed for the card that this payment is NOT in (task
+    # plan#5093): the mirror of a record's ``reconciled_by_id``, which names one
+    # that showed it.  A balance closes its own day, so a day cannot say that a
+    # payment was made after the balance typed that same day; this does, and only
+    # a later balance can then hold the payment (``StatementCoverage.first_after``).
+    # Written as a payment into a card is marked paid
+    # (``transfer_service._card_dates``) and kept across a correction and a
+    # revert, as the settled figure is.  NULL is every other transfer, and a
+    # payment whose dates alone say which balance holds it.
+    after_balance_id = db.Column(db.Integer, nullable=True)
     # version_id + its version_id_col mapper config: from OptimisticLockMixin.
 
     # Relationships

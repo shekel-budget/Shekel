@@ -26,6 +26,7 @@ Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
 from dataclasses import dataclass, replace
 from datetime import date, datetime, time, timezone
 from decimal import Decimal
+from itertools import pairwise
 from typing import TYPE_CHECKING
 
 from app.models.account import Account
@@ -76,12 +77,12 @@ def _typed_for(
 ) -> "tuple[CashLedgerWalk, tuple[OwnDatedItem, ...] | None]":
     """Return the account's walk and card items as they stand once a balance is typed for *day*.
 
-    The pass's own where one already is.  Otherwise the walk with an unsaved
-    assertion in its place among the others, whose figure nothing reads (the
-    replay measures what precedes it), and a card's plan keyed by that walk: a
-    payment into the card counts from its own date once a balance is typed for
-    that date or later (:func:`~._cash_plan._held_by_a_true_up`).  Off a card the
-    plan reads nothing of the walk, so it is not loaded again.
+    The walk with an unsaved assertion in its place among the others, after any
+    already typed for the day, whose figure nothing reads (the replay measures what
+    precedes it), and a card's plan keyed by that walk: a payment into the card
+    counts from its own date once a balance is typed for that date or later
+    (:func:`~._cash_plan._held_by_a_true_up`).  Off a card the plan reads nothing of
+    the walk, so it is not loaded again.
 
     Args:
         account: The account.
@@ -93,8 +94,6 @@ def _typed_for(
     """
     folded = _cash_fold.assembled_fold(account, ctx)
     anchors = folded.walk.anchor_facts
-    if any(anchor.observed_on == day for anchor in anchors):
-        return folded.walk, folded.plan.card_items
     unsaved = CashAnchorFact(
         anchor_id=_NOT_SAVED, account_id=account.id, anchor_balance=ZERO,
         observed_on=day,
@@ -147,9 +146,12 @@ def records_balance_at(
     FIRST assertion dated *as_of*, whether it is stored or is the one the form is
     about to save (:func:`_typed_for`).  First, not last: a later assertion on the
     same day carries the earlier one's reset inside it, so only the first sees the
-    records alone.  A day with none answered the account's balance until then,
-    which off a card is the same figure and on a card is not (the module
-    docstring).
+    records alone.  **And what each later one of the day takes in besides** (task
+    plan#5093), which the first cannot hold: a payment into a card that came after
+    it, or a line ticked on the later one.  $800.00 typed Jan 17, the $800.00
+    payment marked paid that day, and $0.00 typed: the records come to $0.00.  A
+    day with none answered the account's balance until then, which off a card is the
+    same figure and on a card is not (the module docstring).
 
     **``None`` is a SCOPE statement, not a failure.**  An account whose balance
     carries a MODELLED tier -- an HYSA accruing interest, a brokerage
@@ -190,11 +192,20 @@ def records_balance_at(
         # (S6-03).
         return None
     walk, card_items = _typed_for(account, ctx, as_of)
-    first = next(
+    of_the_day = [
         correction for correction in assertion_corrections(walk, card_items)
         if correction.observed_on == as_of
+    ]
+    taken_in_since = sum(
+        (
+            later.balance_before - earlier.anchor.anchor_balance
+            for earlier, later in pairwise(of_the_day)
+        ),
+        ZERO,
     )
     return RecordsBalance(
-        balance=round_money(first.balance_before),
-        on_top=round_money(on_top_by(walk, card_items, as_of)),
+        balance=round_money(of_the_day[0].balance_before + taken_in_since),
+        # The unsaved balance is the day's last, so it holds every payment into the
+        # card made by then: nothing but purchases is left on top.
+        on_top=round_money(on_top_by(walk, card_items, as_of).purchases),
     )

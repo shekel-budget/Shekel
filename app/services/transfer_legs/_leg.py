@@ -128,12 +128,13 @@ def side_movements(
 class TransferLeg:  # pylint: disable=too-many-public-methods
     """One side of a transfer, as the account on that side sees it.
 
-    Pylint: ``too-many-public-methods`` (24/20) -- each answers a question a
+    Pylint: ``too-many-public-methods`` (25/20) -- each answers a question a
     plan ROW answers (the grid's, the dashboard's, the fold's, since leaf
     ``X-bi-6-4a`` the owner's ``user_id``, since leaf
     ``X-bi-6-4c-1`` the statement register's ``covering_movements``, since
     ruling **plan#1983** the fragment renderers' ``purchases``, and since
-    ruling **plan#1984** the side's :attr:`record`, read where it was stored),
+    ruling **plan#1984** the side's :attr:`record`, read where it was stored,
+    and since task plan#5093 the balance its money came after),
     derived from the parent, its endpoints or the side's list on the parent,
     so every reader asks a row and a leg the same question.  Fewer would put a
     shape branch back at each reader's site, the thing :attr:`tracks_purchases`
@@ -332,6 +333,16 @@ class TransferLeg:  # pylint: disable=too-many-public-methods
     def due_date(self) -> date | None:
         """The parent's due date, or ``None`` for an undated transfer."""
         return self.transfer.due_date
+
+    @property
+    def after_balance_id(self) -> int | None:
+        """The last balance typed for this leg's account that its money is not in, or ``None``.
+
+        :attr:`~app.models.transfer.Transfer.after_balance_id` on the to-side, whose
+        account that balance is of.  ``None`` on the from-side: the fact is about the
+        card paid, never the account that pays it.
+        """
+        return self.transfer.after_balance_id if self.is_income else None
 
     @property
     def tracks_purchases(self) -> bool:

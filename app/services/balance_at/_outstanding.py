@@ -164,10 +164,14 @@ class CashOutstandingDifference:
         asserted: The balance the owner declared for that day, cent-quantized.
         books: What the account's books produce for that SAME day --
             :attr:`opening_equity` plus every posting dated on or before it,
-            with no assertion applied, less :attr:`on_top`.  Cent-quantized.
+            with no assertion applied, less :attr:`on_top` and :attr:`paid_since`.
+            Cent-quantized.
         on_top: The purchases on a card nobody had seen post by that day, which
             the declared balance leaves out and :attr:`books` therefore does too
             (ruling plan#5060): negative for purchases, ``0.00`` off a card.
+        paid_since: The payments into a card dated by that day and known to have
+            come after the declared balance (task plan#5093), left out of
+            :attr:`books` for the same reason: ``0.00`` off a card.
     """
 
     opened_on: date
@@ -176,6 +180,7 @@ class CashOutstandingDifference:
     asserted: Decimal
     books: Decimal
     on_top: Decimal
+    paid_since: Decimal
 
     @property
     def span(self) -> BooksSpan:
@@ -198,6 +203,15 @@ class CashOutstandingDifference:
             True when :attr:`on_top` is not zero, so the card says what it left out.
         """
         return self.on_top != ZERO
+
+    @property
+    def leaves_payments_out(self) -> bool:
+        """Return whether :attr:`books` leaves out a payment made since the declaration.
+
+        Returns:
+            True when :attr:`paid_since` is not zero, so the card says what it left out.
+        """
+        return self.paid_since != ZERO
 
     @property
     def amount(self) -> Decimal:
@@ -328,16 +342,20 @@ def cash_outstanding_difference(
     # The GOVERNING assertion: the loader's order makes it the last fact, and
     # this reads that order rather than restating it (see above).
     governing = folded.walk.anchor_facts[-1]
-    on_top = round_money(on_top_by(
+    on_top = on_top_by(
         folded.walk, folded.plan.card_items, governing.observed_on,
-    ))
+    )
+    purchases, payments = round_money(on_top.purchases), round_money(on_top.payments)
     return CashOutstandingDifference(
         opened_on=folded.walk.opening.opened_on,
         opening_equity=round_money(folded.walk.opening.opening_equity),
         asserted_on=governing.observed_on,
         asserted=round_money(governing.anchor_balance),
-        books=_books_balance_at(folded, governing.observed_on) - on_top,
-        on_top=on_top,
+        books=(
+            _books_balance_at(folded, governing.observed_on) - purchases - payments
+        ),
+        on_top=purchases,
+        paid_since=payments,
     )
 
 

@@ -24,6 +24,7 @@ from decimal import Decimal
 import pytest
 
 from app.extensions import db
+from app.models.transaction import Transaction
 from app.services.balance_at import (
     BalanceContext,
     cash_anchor_history,
@@ -37,6 +38,7 @@ from tests.test_services.test_card_bill_counts_from_its_date import _envelope
 from tests.test_services.test_card_payment_follows_what_is_owed import _true_up
 from tests.test_services.test_card_payment_price import _card, _one_off, _spend
 from tests.test_services.test_card_reconcile_tick_keeps_its_date import (
+    _checking_true_up,
     _statement,
     _tick,
 )
@@ -186,6 +188,26 @@ class TestTheFormChecksWhatTheSaveWill:
             Decimal("920.00"), _ZERO,
         )
         assert cash_balance_at(checking, _pass(seed_user), _JAN_20) == Decimal("920.00")
+
+    def test_a_line_ticked_on_a_days_second_balance_is_in_the_records(
+        self, seed_user, seed_periods,
+    ):
+        """$1,000.00 typed Jan 20, $900.00 typed again, a $100.00 bill ticked there: $900.00.
+
+        Until task plan#5093 the records stopped at the day's first balance, which the bill
+        is not in: a third balance typed for Jan 20 was checked against $1,000.00, a $100.00
+        bill he had just ticked read as spend not recorded.
+        """
+        checking = seed_user["account"]
+        _spend(seed_user, checking, seed_periods[1], "100.00", _JAN_20)
+        bill = db.session.query(Transaction).filter_by(account_id=checking.id).one()
+        _checking_true_up(seed_user, "1000.00", _JAN_20)
+        _checking_true_up(seed_user, "900.00", _JAN_20)
+        assert _tick(_statement(seed_user, checking), rows={bill.id}) == 1
+
+        assert _checked_against(seed_user, checking, _JAN_20) == (
+            Decimal("900.00"), _ZERO,
+        )
 
 
 class TestTheOutstandingDifferenceLeavesItOut:

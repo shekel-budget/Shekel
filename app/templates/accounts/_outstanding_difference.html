@@ -105,6 +105,14 @@
         that day. They count on top of the balance you recorded.
       </div>
       {% endif %}
+      {# So does a payment to the card marked paid after that balance was typed
+         (task plan#5093): in the books, and not in the balance. #}
+      {% if d.leaves_payments_out %}
+      <div class="text-body-secondary fs-xs">
+        Leaves out {{ money(d.paid_since) }} paid to the card after you recorded
+        that balance. It comes off what the card owes.
+      </div>
+      {% endif %}
       <div class="d-flex justify-content-between gap-3 border-top pt-1 mt-1">
         <dt>Outstanding difference</dt>
         <dd class="font-mono mb-0">{{ money(d.amount) }}</dd>

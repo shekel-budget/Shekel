@@ -44,6 +44,7 @@ from app.services.cash_ledger import (
     CashLedgerWalk,
     InFlightMovement,
     AmountBasis,
+    StatementCoverage,
     account_opening_fact,
     planned_cash_rows,
     planned_deltas,
@@ -124,6 +125,18 @@ class OwnDatedItem:
         on or after their day holds, marked or not (rulings plan#2926, plan#2963).
         """
         return isinstance(self.item, InFlightMovement)
+
+    @property
+    def after_balance_id(self) -> int | None:
+        """The last balance typed for the card that the item is not in, or ``None``.
+
+        A payment into the card that came after one
+        (:attr:`~app.services.transfer_legs.TransferLeg.after_balance_id`); ``None``
+        for everything else.
+        """
+        if isinstance(self.item, TransferLeg):
+            return self.item.after_balance_id
+        return None
 
 
 @dataclass(frozen=True)
@@ -435,7 +448,7 @@ def _stated_through(walk: CashLedgerWalk) -> date:
 
 @dataclass(frozen=True)
 class CardDates:
-    """The two days a card dates its items by, read off its walk.
+    """What a card dates its items by, read off its walk.
 
     Attributes:
         stated_through: The last day its balance was stated for
@@ -444,14 +457,17 @@ class CardDates:
         opened_on: The day its books opened, by which an item moves nothing, or
             for a purchase the bank has not taken counts from the day after
             (:meth:`OwnDay.on_books_from`).
+        balances: Its typed balances in order, by which a payment known to have
+            come after one counts (:func:`_day_it_counts_from`).
     """
 
     stated_through: date
     opened_on: date
+    balances: StatementCoverage
 
     @classmethod
     def of(cls, walk: CashLedgerWalk) -> "CardDates":
-        """Return the card's two days, read off *walk*.
+        """Return what the card dates its items by, read off *walk*.
 
         Args:
             walk: The card's walk.
@@ -459,7 +475,10 @@ class CardDates:
         Returns:
             The :class:`CardDates`.
         """
-        return cls(stated_through=_stated_through(walk), opened_on=walk.opening.opened_on)
+        return cls(
+            stated_through=_stated_through(walk), opened_on=walk.opening.opened_on,
+            balances=walk.coverage,
+        )
 
 
 @dataclass(frozen=True)
@@ -525,9 +544,7 @@ def counted_day(
     """
     if card is None:
         return CountedDay(day=_planned_day(item, calendar), own=None)
-    own = None if _is_worked_out(item) else own_day_on_a_card(
-        item, stated_through=card.stated_through, opened_on=card.opened_on,
-    )
+    own = None if _is_worked_out(item) else own_day_on_a_card(item, card)
     return CountedDay(day=dated_on_a_card(item, calendar), own=own)
 
 
@@ -594,7 +611,7 @@ def dated_on_a_card(item: _PlanItem, calendar: PayCalendar) -> date:
 
 
 def _day_it_counts_from(
-    item: "_PlanItem | TransactionEntry", stated_through: date,
+    item: "_PlanItem | TransactionEntry", card: CardDates,
 ) -> "date | None":
     """Return the day a plan item on a card counts from, or ``None`` for R-G's.
 
@@ -642,23 +659,29 @@ def _day_it_counts_from(
       a true-up closes its own day, so money moved later that same day is inside it.
       A tick on the card's reconcile panel records that date on both legs (ruling
       plan#3046), so ticking such a transfer leaves the card as it was.
+    * **A transfer known to have come after a balance is held by none up to it**
+      (task plan#5093; :attr:`~app.models.transfer.Transfer.after_balance_id`), so
+      it keeps R-G until a later one is typed, and then counts from its own date or
+      that balance's day, the later.  Reached by a payment marked paid after the
+      balance and then reverted, which keeps what it says.
 
     Args:
         item: A plan item on a card, not a worked-out payment, or a purchase in
             flight as it is stored.
-        stated_through: The last day the card's balance was stated for.
+        card: What the card dates its items by.
 
     Returns:
         The day it counts from, or ``None`` where it lands by ruling R-G.
     """
     own = _own_date(item)
-    if (
-        own is not None
-        and isinstance(item, TransferLeg)
-        and not _held_by_a_true_up(own, stated_through)
-    ):
+    if own is None or not isinstance(item, TransferLeg):
+        return own
+    after = item.after_balance_id
+    if after is None:
+        return own if _held_by_a_true_up(own, card.stated_through) else None
+    if card.balances.first_after(after, own) is None:
         return None
-    return own
+    return max(own, card.balances.day_of(after))
 
 
 def _held_by_a_true_up(dated_on: date, stated_through: date) -> bool:
@@ -729,7 +752,7 @@ class OwnDay:
 
 
 def own_day_on_a_card(
-    item: "_PlanItem | TransactionEntry", *, stated_through: date, opened_on: date,
+    item: "_PlanItem | TransactionEntry", card: CardDates,
 ) -> "OwnDay | None":
     """Return the day a card counts *item* from by itself, or ``None`` for R-G's.
 
@@ -741,14 +764,13 @@ def own_day_on_a_card(
 
     Args:
         item: A plan item on a card, not a worked-out payment.
-        stated_through: The last day the card's balance was stated for.
-        opened_on: The day the card's books opened.
+        card: What the card dates its items by.
 
     Returns:
         The :class:`OwnDay`, or ``None`` where the card lands it by ruling R-G.
     """
     return OwnDay.on_books_from(
-        item, _day_it_counts_from(item, stated_through), opened_on,
+        item, _day_it_counts_from(item, card), card.opened_on,
     )
 
 

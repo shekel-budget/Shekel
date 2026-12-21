@@ -18,7 +18,7 @@ from ._helpers import _committed_profile, _make_full_year_periods, _add_pretax_d
 class TestPreTaxDeductions:
     """A 401k pre-tax line reduces box 1 and the liability taxable base."""
 
-    def test_box1_and_taxable_use_modeled_pretax(self, app, db, seed_user):
+    def test_box1_and_taxable_use_modeled_pretax(self, db, seed_user):
         """500/period pre-tax (26/year) = 13,000 modeled annual pre-tax.
 
         gross stays 130,000; box 1 = 130,000 - 13,000 = 117,000.
@@ -51,7 +51,7 @@ class TestPreTaxDeductions:
             report.withholding.total.state
         )
 
-    def test_box1_floors_at_zero_when_pretax_exceeds_gross(self, app, db, seed_user):
+    def test_box1_floors_at_zero_when_pretax_exceeds_gross(self, db, seed_user):
         """6,000/period pre-tax against 5,000/period pay: box 1 is $0.00, never negative.
 
         finding#2660: box 1 is the engine's income-tax wage rule,
@@ -91,7 +91,7 @@ class TestAllPayrollTaxesLines:
     box 5 x 1.45%: the preview's wages and its withholding are one walk.
     """
 
-    def test_a_health_line_leaves_boxes_3_and_5(self, app, db, seed_user):
+    def test_a_health_line_leaves_boxes_3_and_5(self, db, seed_user):
         """200/period Health (26/year) = 5,200 off every wage box.
 
         gross = 5,000.00 x 26 = 130,000.00.
@@ -124,7 +124,7 @@ class TestAllPayrollTaxesLines:
         assert report.w2_preview.withheld.box4_ss_withheld == Decimal("7737.60")
         assert report.w2_preview.withheld.box6_medicare_withheld == Decimal("1809.60")
 
-    def test_both_kinds_part_at_boxes_3_and_5(self, app, db, seed_user):
+    def test_both_kinds_part_at_boxes_3_and_5(self, db, seed_user):
         """500/period 401k + 200/period Health: box 1 drops both, boxes 3 / 5 only Health.
 
         Annual pre-tax = (500 + 200) x 26 = 18,200; all-payroll-taxes = 5,200.
@@ -161,7 +161,7 @@ class TestAllPayrollTaxesLines:
 class TestSocialSecurityWageCap:
     """Box 3 caps the Social Security wages at the year's SS wage base."""
 
-    def test_box3_capped_above_wage_base(self, app, db, seed_user):
+    def test_box3_capped_above_wage_base(self, db, seed_user):
         """260,000 salary (> 184,500 base) -> box 3 = 184,500; box 5 raw.
 
         gross = 10,000.00 a paycheck (260,000 / 26) * 26 = 260,000.00.
@@ -189,7 +189,7 @@ class TestSocialSecurityWageCap:
             Decimal("10000.00"),
         ]
 
-    def test_the_lines_leave_box_3_before_the_cap(self, app, db, seed_user):
+    def test_the_lines_leave_box_3_before_the_cap(self, db, seed_user):
         """Gross above the wage base, Social Security wages below it: box 3 is not capped.
 
         gross = 7,200.00 x 26 = 187,200.00 (> 184,500); Health 200 x 26 = 5,200.
@@ -219,7 +219,7 @@ class TestSocialSecurityWageCap:
         assert report.w2_preview.wages.box3_ss_wages == Decimal("182000.00")
         assert report.w2_preview.withheld.box4_ss_withheld == Decimal("11284.00")
 
-    def test_box3_capped_after_the_lines_leave(self, app, db, seed_user):
+    def test_box3_capped_after_the_lines_leave(self, db, seed_user):
         """260,000 gross less 5,200 of Health: box 3 caps at the base, box 5 does not.
 
         Box 5 = 260,000 - 5,200 = 254,800.

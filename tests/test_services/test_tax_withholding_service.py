@@ -51,6 +51,8 @@ starting 2026-01-02 with a 14-day cadence):
 from datetime import date, timedelta
 from decimal import Decimal
 
+import pytest
+
 from app.enums import WithholdingKindEnum
 from app.extensions import db as _db
 from app.models.pay_period import PayPeriod
@@ -58,20 +60,19 @@ from app.models.ref import FilingStatus
 from app.models.salary_profile import SalaryProfile
 from app.models.ytd_tax_checkpoint import YtdTaxCheckpoint
 from app.services import paycheck_calculator
-from tests._tax_configs import tax_configs_for
 from app.services.balance_at import BalanceContext
 from app.services.pay_calendar import calendar_for
 from app.services.payroll_basis import PayrollBasis
-from tests._test_helpers import add_test_pay_stub, start_test_pay_list
-
 from app.services.tax_withholding_service import (
     CheckpointFigures,
-    year_paydays,
     WithholdingToDate,
     compute_withholding_to_date,
     latest_checkpoint,
     save_checkpoint,
+    year_paydays,
 )
+from tests._tax_configs import tax_configs_for
+from tests._test_helpers import add_test_pay_stub, start_test_pay_list
 
 ZERO = Decimal("0")
 
@@ -230,7 +231,7 @@ def _assert_projected_equals(projected, expected):
 class TestLatestCheckpoint:
     """latest_checkpoint returns the max in-year as_of_date, or None."""
 
-    def test_returns_max_as_of_date_in_year(self, app, db, seed_user):
+    def test_returns_max_as_of_date_in_year(self, db, seed_user):
         """Two 2026 checkpoints -> the later-dated one is returned."""
         profile = _committed_profile(seed_user)
         _add_checkpoint(profile, date(2026, 2, 1), ytd_gross=Decimal("10000.00"))
@@ -244,14 +245,14 @@ class TestLatestCheckpoint:
         assert result.id == march.id
         assert result.as_of_date == date(2026, 3, 1)
 
-    def test_none_when_no_checkpoint_in_year(self, app, db, seed_user):
+    def test_none_when_no_checkpoint_in_year(self, db, seed_user):
         """A 2025-dated checkpoint is not a candidate for year 2026."""
         profile = _committed_profile(seed_user)
         _add_checkpoint(profile, date(2025, 12, 20))
         db.session.commit()
         assert latest_checkpoint(profile.id, 2026) is None
 
-    def test_ignores_other_profiles_checkpoint(self, app, db, seed_user):
+    def test_ignores_other_profiles_checkpoint(self, db, seed_user):
         """A different profile's checkpoint is never returned."""
         profile_a = _committed_profile(seed_user, name="Profile A")
         profile_b = _make_profile(seed_user, name="Profile B")
@@ -263,7 +264,7 @@ class TestLatestCheckpoint:
 class TestSaveCheckpoint:
     """save_checkpoint upserts on (profile, as_of_date)."""
 
-    def test_insert_new_date(self, app, db, seed_user):
+    def test_insert_new_date(self, db, seed_user):
         """A new date inserts a row with the given figures."""
         profile = _committed_profile(seed_user)
         db.session.commit()
@@ -289,7 +290,7 @@ class TestSaveCheckpoint:
         )
         assert count == 1
 
-    def test_resave_same_date_updates_in_place(self, app, db, seed_user):
+    def test_resave_same_date_updates_in_place(self, db, seed_user):
         """Re-entering the same date REPLACES the row (no second row)."""
         profile = _committed_profile(seed_user)
         db.session.commit()
@@ -327,7 +328,7 @@ class TestSaveCheckpoint:
         )
         assert count == 1
 
-    def test_new_date_inserts_second_row(self, app, db, seed_user):
+    def test_new_date_inserts_second_row(self, db, seed_user):
         """A different date inserts a second row (history-keeping)."""
         profile = _committed_profile(seed_user)
         db.session.commit()
@@ -359,7 +360,8 @@ class TestSaveCheckpoint:
 class TestComputeNoCheckpoint:
     """With no checkpoint the whole year is modeled; measured is zero."""
 
-    def test_fully_modeled_sum(self, app, db, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_fully_modeled_sum(self, db, seed_user):
         """No checkpoint -> measured zeros, remainder = all 10 periods.
 
         Gross is exact: 130,000 / 26 = 5,000.00 per period, so
@@ -400,7 +402,8 @@ class TestComputeNoCheckpoint:
 class TestComputeWithCheckpoint:
     """A mid-year checkpoint splits measured (verbatim) from modeled remainder."""
 
-    def test_mid_period_split(self, app, db, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_mid_period_split(self, db, seed_user):
         """Checkpoint dated 2026-01-15 (mid-P0, after P0's 01-02 payday).
 
         P0's payday (01-02) is on/before the stub date, so P0 is MEASURED
@@ -460,7 +463,8 @@ class TestComputeWithCheckpoint:
         )
         assert result.total.medicare == Decimal("71.03") + expected["medicare"]
 
-    def test_on_payday_boundary(self, app, db, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_on_payday_boundary(self, db, seed_user):
         """Checkpoint dated exactly ON P1's payday (2026-01-16).
 
         ``start_date > as_of_date`` is STRICT, so P1 (start 01-16) is NOT in
@@ -484,8 +488,9 @@ class TestComputeWithCheckpoint:
         _assert_projected_equals(result.projected, expected)
         assert result.projected.wages == Decimal("5000.00") * 8
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_different_year_checkpoint_ignored(
-        self, app, db, seed_user, seed_periods,
+        self, db, seed_user,
     ):
         """A 2025 checkpoint is ignored for year 2026 -> fully modeled."""
         profile = _committed_profile(seed_user)
@@ -520,7 +525,7 @@ class TestComputeEmptyPeriods:
     beside a populated calendar never was one.
     """
 
-    def test_a_year_with_no_paydays_and_a_checkpoint(self, app, db, seed_user):
+    def test_a_year_with_no_paydays_and_a_checkpoint(self, db, seed_user):
         """No paydays -> projected zeros; total == measured (the checkpoint)."""
         profile = _committed_profile(seed_user)
         _add_checkpoint(
@@ -551,7 +556,7 @@ class TestComputeEmptyPeriods:
             profile, 2099,
             BalanceContext.build(seed_user["user"].id),
         )
-        assert year_paydays(calendar_for(seed_user["user"].id), 2099) == ()
+        assert len(year_paydays(calendar_for(seed_user["user"].id), 2099)) == 0
         # Remainder is empty -> projected all zero.
         assert result.projected.wages == ZERO
         assert result.projected.federal == ZERO
@@ -563,11 +568,11 @@ class TestComputeEmptyPeriods:
         assert result.total.federal == Decimal("6000.00")
         assert result.total.medicare == Decimal("870.00")
 
-    def test_a_year_with_no_paydays_and_no_checkpoint(self, app, db, seed_user):
+    def test_a_year_with_no_paydays_and_no_checkpoint(self, db, seed_user):
         """No paydays AND no checkpoint -> everything zero."""
         profile = _committed_profile(seed_user)
         db.session.commit()
-        assert year_paydays(calendar_for(seed_user["user"].id), 2099) == ()
+        assert len(year_paydays(calendar_for(seed_user["user"].id), 2099)) == 0
         result = compute_withholding_to_date(
             profile, 2099,
             BalanceContext.build(seed_user["user"].id),
@@ -582,7 +587,8 @@ class TestComputeEmptyPeriods:
 class TestStubPricedWithholding:
     """A pay stub gives hand-computable per-line withholding (plan step salary:S11-c-2c)."""
 
-    def test_stub_priced_remainder_exact(self, app, db, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_stub_priced_remainder_exact(self, db, seed_user):
         """A stub of the paycheck's lines and pay -> its own four taxes, exactly.
 
         RE-BASED by rulings **R-SAL42** and **R-SAL100** (plan step
@@ -676,7 +682,7 @@ class TestFullYearCapContext:
     remainder; these absolute hand-computed dollars fail against that code.
     """
 
-    def test_ss_cap_and_surtax_respected_in_remainder(self, app, db, seed_user):
+    def test_ss_cap_and_surtax_respected_in_remainder(self, db, seed_user):
         """260,000 salary, checkpoint 2026-06-30, 26 periods -> capped SS.
 
         Setup: annual 260,000 / 26 = 10,000.00 gross per period exactly
@@ -726,7 +732,6 @@ class TestFullYearCapContext:
             pay="10000.00",  # $260,000.00 a year / 26
         )
         _make_full_year_periods(seed_user["user"])
-        periods = _derived(seed_user["user"].id)
         _add_checkpoint(
             profile, date(2026, 6, 30),
             ytd_gross=Decimal("130000.00"),

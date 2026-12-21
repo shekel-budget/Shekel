@@ -25,14 +25,14 @@ from ._helpers import ZERO, _make_profile, _committed_profile, _make_full_year_p
 class TestDegradeCases:
     """No profile -> None; no periods -> all-modeled zero report."""
 
-    def test_no_active_profile_returns_none(self, app, db, seed_user):
+    def test_no_active_profile_returns_none(self, db, seed_user):
         """A user with a baseline scenario but no active profile -> None."""
         db.session.commit()
         assert compute_tax_report(
             seed_user["user"].id, 2026, date(2026, 3, 1),
         ) is None
 
-    def test_zero_period_year_degrades_to_zero(self, app, db, seed_user):
+    def test_zero_period_year_degrades_to_zero(self, db, seed_user):
         """Profile but no 2026 periods -> zeros, no crash, effective None.
 
         Withholding is all zero (empty periods, no checkpoint); the
@@ -68,7 +68,7 @@ class TestDegradeCases:
 class TestMultiProfileSum:
     """Two active profiles sum; filing inputs come from the primary."""
 
-    def test_sum_wages_primary_filing_inputs(self, app, db, seed_user):
+    def test_sum_wages_primary_filing_inputs(self, db, seed_user):
         """Primary (single, 2 kids, 130k) + secondary (MFJ, 100k), summed.
 
         **The report's wages are what the 26 MODELLED PAYCHECKS pay, not the
@@ -151,7 +151,7 @@ class TestScheduleAMortgageInterest:
     """
 
     def test_mortgage_interest_matches_year_end_hybrid(
-        self, app, db, seed_user, monkeypatch,
+        self, db, seed_user, monkeypatch,
     ):
         """A seeded mortgage gives nonzero 2026 interest == the seam figure.
 
@@ -209,7 +209,7 @@ class TestScheduleAMortgageInterest:
         assert report.schedule_a.components.property_tax is None
 
     def test_schedule_a_deducts_the_hand_computed_interest_in_the_year_paid(
-        self, app, db, seed_user, monkeypatch,
+        self, db, seed_user, monkeypatch,
     ):
         """THE VALUE: $500.00 of interest, PAID in 2025, deducts in 2025.
 
@@ -293,7 +293,7 @@ class TestScheduleAMortgageInterest:
         )
 
     def test_a_car_loans_interest_is_not_home_mortgage_interest(
-        self, app, db, seed_user, monkeypatch,
+        self, db, seed_user, monkeypatch,
     ):
         """An AUTO_LOAN contributes NOTHING to the Schedule A mortgage term.
 

@@ -35,14 +35,12 @@ from app.models.investment_params import InvestmentParams
 from app.models.paycheck_line import PaycheckLine
 from app.models.salary_profile import SalaryProfile
 from app.services import paycheck_calculator
-from app.services.pay_rhythm import FixedDays
-from app.services.balance_at import BalanceContext
-from app.services.balance_at._inputs import _contribution_inputs_for_accounts
+from app.services.balance_at import BalanceContext, _contribution_inputs_for_account
 from app.services.pay_calendar import PayCadence, PayCalendar, PayCalendarError
+from app.services.pay_rhythm import FixedDays
 from app.services.payroll_basis import PayrollBasis
-from tests._tax_configs import tax_configs_for
 from app.services.tax_report_service import compute_tax_report
-
+from tests._tax_configs import tax_configs_for
 from tests._test_helpers import (
     era_of,
     start_test_pay_list,
@@ -419,7 +417,7 @@ class TestWhichOwnerTheSeamSERVESAndWhichItREFUSES:
             assert report is not None
             assert report.withholding.total.wages == Decimal("0")
 
-    def test_the_tax_report_REFUSES_an_owner_with_no_schedule_row(
+    def test_the_tax_report_refuses_an_owner_with_no_schedule_row(
         self, app, db, seed_user,
     ):
         """The state the ruling moved, asserted as the refusal it now is.
@@ -449,8 +447,9 @@ class TestWhichOwnerTheSeamSERVESAndWhichItREFUSES:
             with pytest.raises(PayCalendarError, match="no pay calendar"):
                 compute_tax_report(user_id, 2026, date(2026, 3, 1))
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_the_balance_seam_serves_an_owner_with_a_cadence_and_no_paydays(
-        self, app, db, seed_user, seed_periods,
+        self, app, db, seed_user,
     ):
         """The seam's contribution loader answers for an owner with no paydays.
 
@@ -489,9 +488,9 @@ class TestWhichOwnerTheSeamSERVESAndWhichItREFUSES:
             )
             _strip_every_payday_keeping_the_schedule(db, user_id)
 
-            inputs = _contribution_inputs_for_accounts(
-                [account], BalanceContext.build(user_id),
-            )[account.id]
+            inputs = _contribution_inputs_for_account(
+                account, BalanceContext.build(user_id),
+            )
 
             # The owner is SERVED: a real bundle rather than a
             # ``PayCalendarError``, which is the whole subject of this case.
@@ -520,9 +519,10 @@ class TestWhichOwnerTheSeamSERVESAndWhichItREFUSES:
             assert inputs.investment_params is not None
             assert inputs.feed.is_payroll_linked is True
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_a_named_funding_profile_funds_the_employer_side_with_no_payday(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
+        self, app, db, seed_user,
+    ):
         """``funds_employer`` is the funding profile's presence, not a payday's.
 
         **The one presence fact an empty calendar moved at plan step
@@ -563,14 +563,15 @@ class TestWhichOwnerTheSeamSERVESAndWhichItREFUSES:
             _strip_every_payday_keeping_the_schedule(db, user_id)
 
             ctx = BalanceContext.build(user_id)
-            inputs = _contribution_inputs_for_accounts([account], ctx)[account.id]
+            inputs = _contribution_inputs_for_account(account, ctx)
 
             assert not ctx.reported_periods()
             assert inputs.feed.funds_employer is True
             assert inputs.feed.is_payroll_linked is True
 
-    def test_the_balance_seam_REFUSES_an_owner_with_no_schedule_row(
-        self, app, db, seed_user, seed_periods,
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_balance_seam_refuses_an_owner_with_no_schedule_row(
+        self, app, db, seed_user,
     ):
         """The state the ruling moved, asserted as the refusal it now is.
 
@@ -595,8 +596,8 @@ class TestWhichOwnerTheSeamSERVESAndWhichItREFUSES:
             _strip_every_payday(db, user_id)
 
             with pytest.raises(PayCalendarError, match="no pay calendar"):
-                _contribution_inputs_for_accounts(
-                    [account], BalanceContext.build(user_id),
+                _contribution_inputs_for_account(
+                    account, BalanceContext.build(user_id),
                 )
 
 
@@ -660,4 +661,6 @@ class TestTheSecondCountIsGone:
         the day ``SalaryProfile`` gained a ``profile`` attribute.
         """
         with pytest.raises(TypeError):
+            # Pylint: ``no-value-for-parameter`` -- the missing calendar is the
+            # refusal this case asserts.
             PayrollBasis(object())  # pylint: disable=no-value-for-parameter

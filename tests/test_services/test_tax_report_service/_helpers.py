@@ -24,27 +24,39 @@ ZERO = Decimal("0")
 # ── Helpers ───────────────────────────────────────────────────────
 
 
+#: The profile columns :func:`_make_profile` sets unless a case names its own:
+#: one active North Carolina job with no W-4 amounts and no dependents.
+_PROFILE_COLUMNS = {
+    "name": "Tax Report Profile",
+    "state_code": "NC",
+    "additional_income": Decimal("0.00"),
+    "additional_deductions": Decimal("0.00"),
+    "qualifying_children": 0,
+    "other_dependents": 0,
+    "sort_order": 0,
+}
+
+
 def _make_profile(
     seed_user,
     *,
-    name="Tax Report Profile",
     filing_status_name="single",
-    state_code="NC",
     pay="5000.00",  # $130,000.00 a year / 26
-    additional_income="0.00",
-    qualifying_children=0,
-    other_dependents=0,
-    sort_order=0,
     first_payday=date(2026, 1, 2),
+    **columns,
 ):
     """Build and flush an active salary profile for the seeded user.
 
     Mirrors the liability/withholding test profile helpers.  Salary
-    defaults to 130,000 (5,000.00/period at 26, no residue).  ``name`` is a
-    parameter because ``uq_salary_profiles_user_scenario_name`` forbids two
-    same-named profiles for one user + scenario.  ``first_payday`` is the day
-    the pay list starts: the 2026 calendar's first payday unless a case
-    prices another year (2025's is 2025-01-03, 26 x 14 days earlier).
+    defaults to 130,000 (5,000.00/period at 26, no residue).  ``first_payday``
+    is the day the pay list starts: the 2026 calendar's first payday unless a
+    case prices another year (2025's is 2025-01-03, 26 x 14 days earlier).
+
+    ``columns`` are :class:`SalaryProfile` columns that replace
+    :data:`_PROFILE_COLUMNS`' entries: the cases name ``name`` (a second
+    profile needs its own, since ``uq_salary_profiles_user_scenario_name``
+    forbids two same-named profiles for one user + scenario), ``sort_order``
+    and ``qualifying_children``.
     """
     filing_status = (
         _db.session.query(FilingStatus).filter_by(name=filing_status_name).one()
@@ -53,15 +65,9 @@ def _make_profile(
         period_end_days_before_payday=6,
         user_id=seed_user["user"].id,
         scenario_id=seed_user["scenario"].id,
-        name=name,
         filing_status_id=filing_status.id,
-        state_code=state_code,
         is_active=True,
-        additional_income=Decimal(additional_income),
-        additional_deductions=Decimal("0.00"),
-        qualifying_children=qualifying_children,
-        other_dependents=other_dependents,
-        sort_order=sort_order,
+        **{**_PROFILE_COLUMNS, **columns},
     )
     _db.session.add(profile)
     # From the 2026 calendar's first payday by default: every caller builds

@@ -180,7 +180,7 @@ Then, line by line:
   `~/projects/shekel-handoffs/HANDOFF-<lane>.md`, or, once the lane posted its first note, the
   same file under `~/projects/shekel-handoffs/archive/` (`/handoff` moves it there). Append each
   directory found to `current.sh` as `KITS="<dir> <dir> ..."`. For each with no kit, re-run with
-  `--unrehearsed plan#N`; `plan` then refuses the release for it.
+  `--unrehearsed step#N`; `plan` then refuses the release for it.
 - An `ADDED` migration needs no kit: step 4's row comparison rehearses every one
   (ruling#2873). `plan` takes no revision as unrehearsed: given one, it judges nothing (exit 2).
 - A refusal naming a card the tracker does not hold, a card that is no work, or an entry under

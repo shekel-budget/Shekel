@@ -46,6 +46,6 @@ bank importer reads a statement, stays in that arc too.
 
 **Security is a label** (ruling#2179), **not an arc, because it cuts across arcs**: it marks
 security work wherever its card sits, a `bank_import` card as readily as a `tooling` one. A person
-adds or removes it with `quill label plan#N --add security`, and files a step carrying it with
+adds or removes it with `quill label step#N --add security`, and files a step carrying it with
 `quill file step --label security` (ruling#2221). A card moves between arcs with
-`quill arc plan#N --to ARC`.
+`quill arc step#N --to ARC`.

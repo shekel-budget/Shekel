@@ -86,7 +86,12 @@ coordinates the others. Begin implementation work with `/charter`, present a des
   that lands in `main` (a release, a hotfix, a records-only merge) is followed by a resync, a pull
   request from `main` into `dev` through `dev`'s queue.
 - **A stop leaves its note on the task the next session starts** (`/handoff`), and that session's
-  whole prompt is `Resume plan#T`.
+  whole prompt is `Resume task#T`.
+- **A card's id names its kind**: `step#N`, `finding#N`, `ruling#N`, `question#N` or `task#N`, one
+  numbering across them all, in comments, commit subjects, pull request text and cards alike. An id
+  naming the wrong kind is refused. `plan#N`, how a card was named until 2026-12-21, is read for
+  good (git's history holds it) and never written, but in the `Task:` trailer and `plan/doing/N`,
+  which the commit hook reads.
 - **A session that stops to wait on the developer's answer alerts first**: a PushNotification naming
   the session and the question, in a call of its own, then the question in a later call (calls in
   one block run in no set order). An enqueue the auto-mode classifier refuses is such a question,
@@ -129,16 +134,16 @@ flask db upgrade
 # The tracker, through the installed quill, the plan server's client (--help lists every
 # command, and each command's --help its flags)
 quill next                 # the next step to build
-quill claim plan#N         # claim card N: branch card/N, checked out
-quill show plan#N          # a card, its comments and its git history
+quill claim step#N         # claim card N: branch card/N, checked out
+quill show ruling#N        # a card of any kind, its comments and its git history
 quill file step|finding|ruling|question|task ...
-quill start plan#T         # begin task T
-quill task-file plan#T     # task T's file, committed with its last piece
-quill pr plan#N --title T --body-file B   # N's pull request into dev
+quill start task#T         # begin task T
+quill task-file task#T     # task T's file, committed with its last piece
+quill pr step#N --title T --body-file B   # N's pull request into dev
 
 # A new lane, from a checkout's root in a new terminal: a worktree ~/projects/shekel-NAME at
-# origin/dev with its own venv, and a session in it whose first act claims plan#N
-.venv/bin/python -m tools.quill.lane NAME [plan#N]
+# origin/dev with its own venv, and a session in it whose first act claims step#N
+.venv/bin/python -m tools.quill.lane NAME [step#N]
 ```
 
 ## Architecture

@@ -115,11 +115,11 @@ R-BAL289):
 
 - a marker naming a card the plan does not hold, or a card of a kind no commit ships (a
   ruling, a question, a task): read as work it would pass as moving no money.  No command
-  of the plan deletes a card, or changes a step's or a finding's kind (a question becoming
-  its ruling is its one change of kind), and CI's landing check refuses either marker
-  before it lands (its rule 7, the plan server's ``server/landing.py``), so one reaching
-  here landed under the GitHub tracker, whose cards a person could delete or retype
-  (none of the cards the markers of ``dev`` and ``main`` named on 2026-12-14 was either);
+  of the plan deletes a card or changes its kind (ruling#5037), and CI's landing check
+  refuses either marker before it lands (its rule 7, the plan server's
+  ``server/landing.py``), so one reaching here landed under the GitHub tracker, whose
+  cards a person could delete or retype (none of the cards the markers of ``dev`` and
+  ``main`` named on 2026-12-14 was either);
 - an entry under ``plan/ships/`` that is no card's marker (a name that is no card number,
   a file in a directory below it, an entry that is no file), which the landing check
   refuses before it lands (its rule 1);

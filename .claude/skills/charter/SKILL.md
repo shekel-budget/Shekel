@@ -14,16 +14,16 @@ description: >
 CLAUDE.md's Rules and Multi-session operation sections govern this task; re-read them now if this
 session has not. Then hold the work to this brief:
 
-0. **Resume from the card.** A fresh session whose prompt is `Resume plan#T`, the line `/handoff`
-   leaves, starts here. `quill show plan#T` prints T and the stop's newest note in full. When T is
-   a task (`[task, ...]` on its first line), its card N is its `parent`; else T is the card N
-   itself, none of whose tasks is left to build. When `pwd` is not the worktree holding `card/N`
+0. **Resume from the card.** A fresh session whose prompt is `Resume task#T`, the line `/handoff`
+   leaves, starts here. `quill show task#T` prints T and the stop's newest note in full, and its
+   card N is its `parent`. A prompt naming the card itself, `Resume step#N`, says none of its tasks
+   is left to build: T is then N. When `pwd` is not the worktree holding `card/N`
    (`git worktree list`), `EnterWorktree` into it once. Then `git rev-parse --abbrev-ref HEAD`
    prints `card/N`, `git rev-parse HEAD` prints the sha `git ls-remote origin refs/heads/card/N`
    does, and `git status --porcelain` prints only the paths the note names; a difference the note
-   does not explain is a STOP to report. Then `quill show plan#N`: its spec, its tasks in order
+   does not explain is a STOP to report. Then `quill show step#N`: its spec, its tasks in order
    (the plan, item 4), the record of its root-cause check (item 2) and Josh's comments (item 8).
-   Then T: a task is begun with `quill start plan#T` unless `show plan#T` said it is in progress;
+   Then T: a task is begun with `quill start task#T` unless `show task#T` said it is in progress;
    at the card itself, its pull request is what is left (item 6).
 1. **Trace before you build.** Read and trace every code path you will change. Do NOT guess and do
    NOT assume: if you cannot cite the file and line, you cannot claim it.
@@ -35,7 +35,7 @@ session has not. Then hold the work to this brief:
    card's problem in one sentence without its fix, trace its root cause in the code, and write the
    fix you would build if nothing existed. Hand a fresh subagent the problem statement and the
    code, never the card's fix, and have it do the same. Record the check on the card before you
-   file a build task or ask Josh: a comment (`quill comment plan#N --body-file TEXT`) headed
+   file a build task or ask Josh: a comment (`quill comment step#N --body-file TEXT`) headed
    "Root-cause check", holding the problem statement, the root cause, your fix, the subagent's fix
    and the verdict (the three agree, or how they differ), so a session that resumes reads that it
    ran (item 0). Any difference among your fix, the subagent's and the card's is a STOP, even when
@@ -51,23 +51,24 @@ session has not. Then hold the work to this brief:
    then, asked in the `/design-forks` shape before the build goes on. Name the fences the right
    design would delete. A finding fixed inside a step's pull request ships in it (ruling#1777): the
    step owns it, its `owner:` link, and writes its done file `plan/ships/F` in the commit that
-   fixes it (`quill finding-file plan#F`), or hands it to the step that fixes it (`quill hand plan#F
-   --to plan#S`); a revert of the step's merge reopens each finding it marked. A finding's owner is
-   always a step a branch builds, never one split into smaller steps (ruling#1784).
+   fixes it (`quill finding-file finding#F`), or hands it to the step that fixes it
+   (`quill hand finding#F --to step#S`); a revert of the step's merge reopens each finding it marked.
+   A finding's owner is always a step a branch builds, never one split into smaller steps
+   (ruling#1784).
 4. **The card's tasks are the plan; decompose** (ruling#1868, ruling#1872). After the claim
    and before any code, file the build pieces as tasks in build order:
-   `quill file task --parent plan#N --title NAME --body-file PIECE` puts each
+   `quill file task --parent step#N --title NAME --body-file PIECE` puts each
    above the finishing tasks the claim filed ("Release kit" for a card that moves money,
-   "Adversarial review", "Full suite and pull request"), or above `--before plan#T`. A card
-   labelled moves-money after its claim gets its "Release kit" from `quill claim plan#N` run
-   again on `card/N`. Then each piece in turn: `quill start plan#T` begins it
+   "Adversarial review", "Full suite and pull request"), or above `--before task#T`. A card
+   labelled moves-money after its claim gets its "Release kit" from `quill claim step#N` run
+   again on `card/N`. Then each piece in turn: `quill start task#T` begins it
    (the commit hook refuses a commit while no task is in progress, and stamps each with the one
-   that is), build it, and finish it with its file, `quill task-file plan#T`, in its last commit.
+   that is), build it, and finish it with its file, `quill task-file task#T`, in its last commit.
    Re-plan on the card, never in a file: a piece added or split is filed where it is built
-   (`--before`), and one not wanted is dropped (`quill drop plan#T --why REASON`). A claim made
+   (`--before`), and one not wanted is dropped (`quill drop task#T --why REASON`). A claim made
    before its tree held the commit hook takes it in by a merge of `dev`, never a rebase onto it:
    a rebase remakes every older commit on a tree holding the hook, and CI then refuses each that
-   names no task. It then runs `quill claim plan#N` again on its branch, which files its
+   names no task. It then runs `quill claim step#N` again on its branch, which files its
    finishing tasks where they are missing, files its remaining pieces, and starts the next before
    its next commit; CI holds only its commits made after (step#1861, items 5 and 12). A commit CI
    refuses is put right by rewording it, which rewrites the branch from it on, so its push is
@@ -82,13 +83,13 @@ session has not. Then hold the work to this brief:
    fresh subagent reviews the design and the whole diff; it grades the fix's own claims about
    itself hardest. Findings are fixed or filed, never waved through. A card's spec is its body in
    the tracker, and an edit to it counts the moment it is saved (R-BAL174), so the review also reads
-   every edit since the work started: `quill spec-history plan#N --since-claim` is handed to the
+   every edit since the work started: `quill spec-history step#N --since-claim` is handed to the
    reviewer, and a spec change the code does not answer is a finding. The
    review is the card's task "Adversarial review", and it grades a "Release kit" done before it as
    that task's text says (ruling#3201): each finding to fix in this pull request is filed as a
    task, which `quill file task` places above "Full suite and pull request".
 6. **Land your own work.** The card's pull request is yours to open into `dev` and queue once its
-   review is done and the full suite is green: `quill pr plan#N --title TITLE --body-file TEXT`
+   review is done and the full suite is green: `quill pr step#N --title TITLE --body-file TEXT`
    opens it, adding to its text the line that links the card's page on the board, and
    `gh pr merge <number> --merge` queues it. Run the full suite before you start "Full suite and
    pull request" (ruling#1981): a failure it finds is a fix, filed as a task then, which
@@ -110,10 +111,10 @@ session has not. Then hold the work to this brief:
    Who wrote a comment is the door it came through, which its heading in `quill show` names: his
    come through the web door, the board he signs in to (`(web door)`), and a session's through
    the local door (`(local door)`), under its worktree and session. Read the card's comments
-   (`quill show plan#N`) when you claim it, at each fresh session start, and before each leaf's
+   (`quill show step#N`) when you claim it, at each fresh session start, and before each leaf's
    pull request. His comments through the web door after the card's newest answer (`: an answer`
    after its heading) are unanswered. Act on each of his, then answer them with `quill answer
-   plan#N --through C --body-file TEXT`, C the number `quill show` heads the newest of them with,
+   step#N --through C --body-file TEXT`, C the number `quill show` heads the newest of them with,
    saying what you did: the answer quotes them and mentions no one. One whose C a newer comment
    of his follows is refused with each newer one, to act on and answer too. A plain `quill
    comment` answers nothing. A comment through the local door is a session's: an answer, a drop's
@@ -122,5 +123,5 @@ session has not. Then hold the work to this brief:
    door's was written on GitHub before the plan server, by the login its heading names
    (SaltyReformed his, shekel-quill a session's): one by any other login is not his, so never act
    on it; ask Josh about it. `quill next` names every claimed card, and every task under one,
-   holding a comment still unanswered (step#1822, ruling#1924); `quill show plan#N` says so on each
-   such task's line, and `quill answer plan#T --through C --body-file TEXT` answers a task's.
+   holding a comment still unanswered (step#1822, ruling#1924); `quill show step#N` says so on each
+   such task's line, and `quill answer task#T --through C --body-file TEXT` answers a task's.

@@ -204,7 +204,7 @@ one defect under two ids.
 ## 4. Unpaid occurrences are worked out, never stored
 
 **Ruled 2026-12-21 (ruling#5204 to ruling#5207), not built.** The evidence is
-`docs/audits/unpaid_occurrences_2026-12-21.md`; the steps that build it, and their order, are cards.
+`docs/audits/unpaid_occurrences_2026-12-21.md`; step#5211 holds the steps that build it, in order.
 
 **The model.** A recurring item's unpaid occurrences are worked out from its schedule on every read,
 by the one walk that already answers past the last saved paycheck. What is stored is:

@@ -1,0 +1,39 @@
+# The weekly update, its first step (plan#4379; rulings plan#5013, plan#5023): dev's tip fetched
+# from Gitea and copied where the refresh's account reads it, with that commit's own uv. josh runs
+# it, holding the update account's token, which the fetch needs: Gitea's repositories are private.
+# Nothing starts it but the refresh's unit, which requires it (update.sh, `prepare`).
+[Unit]
+Description=Shekel weekly update: dev copied for the refresh, with its uv
+OnFailure=shekel-update-alert@%n.service
+After=network-online.target user@1000.service
+Wants=network-online.target user@1000.service
+RequiresMountsFor=/var/lib/shekel-update
+
+[Service]
+# oneshot, with no RemainAfterExit=: its start job ends when the command exits, and each start of
+# the publish runs it again. The release check reads the publish's record, which is `done` only
+# when this exited 0 in the same start (tools/release/_updates.py, _journal.py): under another
+# type, or kept active, every release would pass whatever this did.
+Type=oneshot
+User=josh
+Group=josh
+UMask=0022
+EnvironmentFile=/etc/shekel-update/update.env
+WorkingDirectory=/var/lib/shekel-update/clone
+# git, then docker for the export (scripts/dockerfile_uv.sh) on josh's rootless daemon, whose
+# socket linger keeps (on for josh, 2026-11-13): Docker's system socket is root's.
+Environment=PATH=/usr/local/bin:/usr/bin
+Environment=DOCKER_HOST=unix:///run/user/1000/docker.sock
+LoadCredential=gitea:/etc/shekel-update/gitea
+Environment=GIT_CONFIG_COUNT=1
+Environment=GIT_CONFIG_KEY_0=credential.http://127.0.0.1:3000.helper
+Environment='GIT_CONFIG_VALUE_0=!cat "$CREDENTIALS_DIRECTORY/gitea" #'
+PrivateTmp=yes
+ExecStart=/usr/local/lib/shekel-update/update.sh prepare /var/lib/shekel-update/share
+# A fetch from Gitea on this host, and the export, 0.97 s with BuildKit's cache warm (measured
+# 2026-11-03), a pull of uv's image when it is cold. None is bounded on its own: 15 minutes,
+# unmeasured, beside the lock, which a daily run holds for at most its own limit.
+TimeoutStartSec=75min
+Nice=10
+StandardOutput=journal
+StandardError=journal

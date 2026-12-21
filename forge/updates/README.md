@@ -1,0 +1,153 @@
+# The weekly update on this host
+
+Once Shekel's code is on this host's Gitea, this folder finds, judges and lands new versions of what
+Shekel pins, and tells the plan tracker what waits for a session (plan#4379). It replaces GitHub's
+`.github/workflows/updates.yml`, Dependabot and the update App, which run until the switch-over
+(plan#4383) deletes them. Every part runs on this host, never as a CI job: CI's machines reach no
+internet (ruling plan#4457).
+
+## What runs
+
+| Unit | When | As | What it does |
+| --- | --- | --- | --- |
+| `shekel-update-renovate` | Mondays 05:30 | josh, Renovate's token | Renovate opens a pull request for each new image, CI action and download (`renovate.yaml`) |
+| `shekel-update-prepare` | with the publish | josh, the update token | `dev`'s tip copied for the refresh, with that commit's uv |
+| `shekel-update-refresh` | with the publish | `shekel-update-refresh`, no token | the Monday lock refresh, which runs package code (`tools/update/refresh.py`) |
+| `shekel-update-publish` | Mondays 06:15 | josh, the update token | one pull request for each change the refresh found (`tools/update/gitea_publish.py`) |
+| `shekel-update-daily` | daily 08:45, once turned on | josh, the update token | each pull request ready to land queued, the rest told to the plan (`tools/update/gitea_queue.py`); a release due told (`tools/update/release_told.py`) |
+| `shekel-update-alert@` | when any of them fails | josh | the failure told to the plan (`tools/update/host_alert.py`) |
+
+Each runs `update.sh`, installed in `/usr/local/lib/shekel-update/`; its header says what each
+command does. The publish's timer starts the publish, which requires the refresh, which requires the
+preparation, so each Monday runs all three anew, and the publish ends `done` only when all three
+exited 0.
+
+**A release reads this.** Once `main` lacks `updates.yml`, the release check reads the publish's
+newest run from the journal, and refuses a release while it failed, never started, or ended more
+than 8 days ago (`tools/release/_updates.py`). `test_units.py` holds the units to what that reading
+rests on.
+
+**Whose code** (ruling plan#5023). Each run reads `dev`'s tip once and runs that commit's code: on
+Mondays the commit the preparation copied, which the refresh runs and the publish runs and builds
+each pull request on; daily, and for Renovate, the tip each fetches as it starts. A change that
+lands in `dev` is what the next run runs, with no release between.
+
+**Who may land what.** Renovate's account opens pull requests and may merge nothing into `dev`. The
+update account publishes the Monday refresh and is on `dev`'s list of who may merge, so the daily
+run can queue what is ready. Of what `forge/` pins, a pull request waits for a session, since a
+session installs it by hand; Renovate's own image is the exception, as `docker-compose.yml` runs
+from `dev`'s tip (`tools/quill/_versions.py`).
+
+**Renovate runs on the system daemon, on Gitea's network.** Gitea answers on the host's loopback
+alone, which no container on josh's rootless daemon reaches; on Gitea's network a container reaches
+Gitea by its name and the internet both (measured 2026-12-20).
+
+**The refresh's account** is handed no credential, reads no home folder, writes its own folder
+alone, and reaches no address of this host's own and none of Docker's networks
+(`shekel-update-refresh.service`). It reaches PyPI, and GitHub for uv's own Python.
+
+## Where everything lives
+
+| Path | Owner | What |
+| --- | --- | --- |
+| `/etc/shekel-update/update.env` | root, 0600 | `REPOSITORY=http://127.0.0.1:3000/OWNER/NAME.git`, the repository it all runs on |
+| `/etc/shekel-update/gitea` | root, 0600 | the update account and its token, `username=` and `password=` lines |
+| `/etc/shekel-update/renovate` | root, 0600 | Renovate's account and its token, the same two lines |
+| `/usr/local/lib/shekel-update/update.sh` | root | what each unit runs |
+| `/var/lib/shekel-update/clone` | josh, 0700 | josh's clone, made by the first run |
+| `/var/lib/shekel-update/keyed` | josh, 0700 | uv's cache and Python for the clone's venv |
+| `/var/lib/shekel-update/share` | josh, 0755 | the copy of `dev` and its uv, which the refresh reads |
+| `/var/lib/shekel-update/refresh` | `shekel-update-refresh`, 0755 | the refresh's clone and what it found, which the publish reads |
+
+systemd hands each unit its credentials; no token is in the environment or in josh's home.
+
+## Before apply
+
+**The two accounts**, Josh, in a terminal of his own, as the sessions' account is made
+(`forge/gitea/README.md`, "The accounts"): restricted Bot accounts with no password, each address
+`<account>@forge.invalid`, the form the publish names each commit's author by:
+
+```bash
+docker exec gitea gitea admin user create --username shekel-update \
+    --email shekel-update@forge.invalid --fullname "Shekel updates" --user-type Bot --restricted
+docker exec gitea gitea admin user create --username shekel-renovate \
+    --email shekel-renovate@forge.invalid --fullname "Shekel Renovate" --user-type Bot --restricted
+sudo install -d -m 0700 /etc/shekel-update
+tok=$(docker exec gitea gitea admin user generate-access-token --username shekel-update \
+    --token-name update --scopes write:repository,read:issue --raw) &&
+    printf 'username=shekel-update\npassword=%s\n' "$tok" |
+    sudo install -m 0600 /dev/stdin /etc/shekel-update/gitea; unset tok
+tok=$(docker exec gitea gitea admin user generate-access-token --username shekel-renovate \
+    --token-name renovate --scopes write:repository,write:issue,read:user,read:organization \
+    --raw) &&
+    printf 'username=shekel-renovate\npassword=%s\n' "$tok" |
+    sudo install -m 0600 /dev/stdin /etc/shekel-update/renovate; unset tok
+echo 'REPOSITORY=http://127.0.0.1:3000/OWNER/NAME.git' |
+    sudo install -m 0600 /dev/stdin /etc/shekel-update/update.env
+```
+
+The update account's scopes: a push and a pull request need `write:repository`, and the publish and
+the queue read each pull request's timeline, which needs `read:issue`. Renovate's are the ones its
+Gitea documentation names.
+
+**The repository's settings**, Josh, on `OWNER/NAME`:
+
+- Collaborators: `shekel-update` and `shekel-renovate`, each with **Write**.
+- Branches, the rule for `dev`: direct pushes refused, and the merge allowlist on, naming
+  `shekel-update` and never `shekel-renovate`. Whom else it names is `dev`'s rule's own (plan#4381,
+  plan#4383).
+
+**On the host:** linger for josh (`loginctl enable-linger josh`), so his rootless daemon runs with
+no session; and `gcc` and `pg_config` (`postgresql-libs`), which the refresh builds psycopg-c with.
+`install.sh apply` refuses where a tool is missing or a file above is not as it says.
+
+## Install it
+
+Josh, from a checkout of `dev`:
+
+```bash
+sudo forge/updates/install.sh apply
+```
+
+It installs `update.sh`, the refresh's account, the folders and the units, and starts Renovate's and
+the publish's timers. Run again after any change in this folder; it changes nothing that is already
+so.
+
+**The daily run's timer stays off until Gitea runs a merge queue** (version 29; plan#4381). On
+28.4.0 the queue's call answers 404, so each pull request ready to land counts as a failure each
+day. Once Gitea is 29:
+
+```bash
+sudo systemctl enable --now shekel-update-daily.timer
+```
+
+## Check it
+
+Each unit runs by hand at once, and its log is the journal's:
+
+```bash
+sudo systemctl start shekel-update-renovate.service
+sudo systemctl start shekel-update-publish.service    # the preparation and the refresh first
+sudo systemctl start shekel-update-daily.service
+journalctl -u 'shekel-update-*' --since today
+```
+
+A failure files a card in the plan ("The weekly update on this computer failed"), and a failure to
+file one pushes its log to Josh's phone (`notify-failure@`).
+
+## Replace a token
+
+Mint a new one as above under a new `--token-name`, write it over the file (`sudo install -m 0600`
+replaces it), and delete the old one as `forge/gitea/README.md`, "To replace the token", says. The
+next run reads the new one; nothing need be restarted.
+
+## Remove it
+
+```bash
+sudo forge/updates/install.sh remove
+```
+
+It stops and deletes every unit, the refresh's account, `/var/lib/shekel-update`,
+`/usr/local/lib/shekel-update` and Renovate's image. Left, for Josh to delete by hand: the three
+files in `/etc/shekel-update`, and the two accounts in Gitea (Site Administration, User Accounts),
+which deletes their tokens too.

@@ -1,0 +1,89 @@
+"""The units in this folder against what reads them.
+
+A release reads the Monday update from the journal by the publish's name and its timer's
+(``tools/release/_updates.py``, ``HOST``), and that reading rests on how the units chain: the timer
+starts the publish, which ``Requires=`` and is ``After=`` the refresh, which requires and follows
+the preparation, each ``Type=oneshot`` and none ``RemainAfterExit=``.  Then the publish's run is
+``done`` only when all three exited 0 in that start, and each start runs all three anew
+(``tools/release/_journal.py``).  A failure is told through an instance of the alert's unit for
+each unit (``tools/update/host_alert.py``), and the refresh's account reaches no token.
+"""
+from __future__ import annotations
+
+from collections import defaultdict
+from pathlib import Path
+
+import pytest
+
+from tools.release._updates import HOST
+
+HERE = Path(__file__).resolve().parent
+PREPARE, REFRESH, PUBLISH = ("shekel-update-prepare.service", "shekel-update-refresh.service",
+                             "shekel-update-publish.service")
+SERVICES = (PREPARE, REFRESH, PUBLISH, "shekel-update-daily.service",
+            "shekel-update-renovate.service")
+#: What starts the alert for a unit that failed: an instance for that one unit.
+ALERT = "shekel-update-alert@%n.service"
+
+
+def unit(name: str) -> dict[str, dict[str, list[str]]]:
+    """The unit file ``name`` in this folder: each section's keys, each with every value it is
+    given, in order; a value of several words split into them, as systemd reads a list."""
+    sections: dict[str, dict[str, list[str]]] = defaultdict(lambda: defaultdict(list))
+    section = ""
+    for line in (HERE / name).read_text(encoding="utf-8").splitlines():
+        if not line.strip() or line.startswith("#"):
+            continue
+        if line.startswith("["):
+            section = line.strip("[]")
+            continue
+        key, _, value = line.partition("=")
+        sections[section][key].extend(value.split())
+    return sections
+
+
+def test_the_release_check_names_the_publish_and_its_timer() -> None:
+    """HOST's unit is the publish's file, and its timer is the timer's, which starts it."""
+    assert (HERE / HOST.unit).is_file()
+    assert unit(HOST.timer)["Timer"]["Unit"] == [HOST.unit]
+    assert HOST.unit == PUBLISH
+
+
+@pytest.mark.parametrize(("name", "needs"), [(PUBLISH, REFRESH), (REFRESH, PREPARE)])
+def test_each_step_requires_and_follows_the_one_before(name: str, needs: str) -> None:
+    """So the publish ends ``dependency`` when either before it failed, and its start runs each
+    anew."""
+    sections = unit(name)["Unit"]
+    assert needs in sections["Requires"]
+    assert needs in sections["After"]
+
+
+def test_the_preparation_requires_no_step() -> None:
+    """It is the chain's first."""
+    assert not unit(PREPARE)["Unit"]["Requires"]
+
+
+@pytest.mark.parametrize("name", SERVICES)
+def test_each_is_a_oneshot_that_does_not_stay_active(name: str) -> None:
+    """Its start job ends when its command exits, so its result is the command's, and a start of
+    the publish runs it again."""
+    service = unit(name)["Service"]
+    assert service["Type"] == ["oneshot"]
+    assert "RemainAfterExit" not in service
+
+
+@pytest.mark.parametrize("name", SERVICES)
+def test_each_failure_starts_an_alert_for_that_unit(name: str) -> None:
+    """systemd hands the MONITOR_ variables only to a handler started for one unit."""
+    assert unit(name)["Unit"]["OnFailure"] == [ALERT]
+
+
+def test_the_refresh_holds_no_credential_and_reads_nothing_of_the_tokens() -> None:
+    """No credential handed to it, an account of its own, and the clone, the keyed half's folder
+    and the credentials' folder out of its sight."""
+    service = unit(REFRESH)["Service"]
+    assert not [key for key in service if key.startswith(("LoadCredential", "SetCredential"))]
+    assert service["User"] == ["shekel-update-refresh"]
+    assert {"/var/lib/shekel-update/clone", "/var/lib/shekel-update/keyed",
+            "/etc/shekel-update"} <= set(service["InaccessiblePaths"])
+    assert service["ProtectHome"] == ["yes"]

@@ -1,0 +1,46 @@
+# The weekly update, the step its timer starts (plan#4379; rulings plan#5013, plan#5023): what the
+# refresh left, published on Gitea from the commit the preparation copied, one pull request for
+# each change (tools/update/gitea_publish.py), by josh, holding the update account's token. The
+# clone's checkout and venv are moved to that commit first, so the code that publishes is the code
+# that refreshed (update.sh, `publish`).
+#
+# A release reads this unit's runs from the journal by its name and its timer's
+# (tools/release/_updates.py, HOST), and is refused while the newest failed, never started, or
+# ended more than 8 days ago: renamed, they are renamed there too. forge/updates/test_units.py
+# holds this file and the two it requires to what that reading rests on.
+[Unit]
+Description=Shekel weekly update: the refreshed lock published on Gitea
+Requires=shekel-update-refresh.service
+After=shekel-update-refresh.service
+OnFailure=shekel-update-alert@%n.service
+After=network-online.target
+Wants=network-online.target
+RequiresMountsFor=/var/lib/shekel-update
+
+[Service]
+# oneshot, with no RemainAfterExit=: its start job ends when the command exits, so its JOB_RESULT
+# is `done` only when the preparation, the refresh and this each exited 0 in this start, and
+# `dependency` when either before it failed (tools/release/_journal.py). Under another type, or
+# kept active, every release would pass whatever the update did.
+Type=oneshot
+User=josh
+Group=josh
+EnvironmentFile=/etc/shekel-update/update.env
+WorkingDirectory=/var/lib/shekel-update/clone
+# git, and the commit's own uv, from the share.
+Environment=PATH=/usr/local/bin:/usr/bin
+Environment=UV_CACHE_DIR=/var/lib/shekel-update/keyed/cache
+Environment=UV_PYTHON_INSTALL_DIR=/var/lib/shekel-update/keyed/python
+LoadCredential=gitea:/etc/shekel-update/gitea
+Environment=GIT_CONFIG_COUNT=1
+Environment=GIT_CONFIG_KEY_0=credential.http://127.0.0.1:3000.helper
+Environment='GIT_CONFIG_VALUE_0=!cat "$CREDENTIALS_DIRECTORY/gitea" #'
+PrivateTmp=yes
+ExecStart=/usr/local/lib/shekel-update/update.sh publish /var/lib/shekel-update/share /var/lib/shekel-update/refresh
+# 45 minutes is the limit GitHub's publish job had (.github/workflows/updates.yml, rulings
+# plan#2761-plan#2765), not measured here, beside the lock, which a daily run holds for at most
+# its own limit.
+TimeoutStartSec=105min
+Nice=10
+StandardOutput=journal
+StandardError=journal

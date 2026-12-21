@@ -1,0 +1,17 @@
+# The weekly update, Mondays (ruling plan#2351): the publish, which requires the refresh, which
+# requires the preparation, so each start runs all three anew (shekel-update-publish.service). A
+# release reads this timer by its name (tools/release/_updates.py, HOST).
+[Unit]
+Description=Shekel weekly update, Mondays (06:15 local)
+Documentation=file:///usr/local/lib/shekel-update/update.sh
+
+[Timer]
+# After Renovate's run (05:30) and the daily image scan (05:00). Persistent=true runs a missed
+# Monday at the next boot.
+OnCalendar=Mon *-*-* 06:15:00
+Persistent=true
+RandomizedDelaySec=5min
+Unit=shekel-update-publish.service
+
+[Install]
+WantedBy=timers.target

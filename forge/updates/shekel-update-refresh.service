@@ -1,0 +1,64 @@
+# The weekly update, its second step (plan#4379; ruling plan#5013): the Monday lock refresh
+# (tools/update/refresh.py), which runs package code nothing has judged yet, so it runs as an
+# account of its own (sysusers.conf) that is handed no credential, reads no home folder, writes its
+# own folder alone and reaches none of this host's own services (update.sh, `run`). It clones the
+# commit the preparation copied, and the publish reads what it leaves as data. Nothing starts it
+# but the publish's unit, which requires it.
+[Unit]
+Description=Shekel weekly update: the lock refreshed, by an account holding nothing
+Requires=shekel-update-prepare.service
+After=shekel-update-prepare.service
+OnFailure=shekel-update-alert@%n.service
+After=network-online.target
+Wants=network-online.target
+RequiresMountsFor=/var/lib/shekel-update
+
+[Service]
+# oneshot, with no RemainAfterExit=: its start job ends when the command exits, and each start of
+# the publish runs it again, so a re-run cannot pass an old lock off as new. The release check
+# reads the publish's record, which ends `dependency` when this failed (tools/release/_updates.py,
+# _journal.py): under another type, or kept active, every release would pass whatever this did.
+# When the command exits, systemd stops what is left of its processes before the publish starts,
+# so nothing of this account writes the folder while josh reads it.
+Type=oneshot
+User=shekel-update-refresh
+Group=shekel-update-refresh
+# josh's publish reads what this writes.
+UMask=0022
+# git, gcc and pg_config: psycopg-c builds from source when the refresh installs the week's lock.
+Environment=PATH=/usr/bin
+ExecStart=/usr/local/lib/shekel-update/update.sh run /var/lib/shekel-update/share /var/lib/shekel-update/refresh
+# It reaches PyPI, and GitHub for uv's own Python, never this host: no address of the host's own
+# (the loopback interface carries each), and none of Docker's networks, where Gitea and
+# production's database answer. The resolver is on the LAN (/etc/resolv.conf, 2026-12-20).
+RestrictNetworkInterfaces=~lo
+IPAddressDeny=172.16.0.0/12
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+ProtectSystem=strict
+ReadWritePaths=/var/lib/shekel-update/refresh
+InaccessiblePaths=/var/lib/shekel-update/clone /var/lib/shekel-update/keyed /etc/shekel-update
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectProc=invisible
+ProtectClock=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+CapabilityBoundingSet=
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+# A whole run, its install of the week's lock and its psycopg-c build included, took 22 s as
+# another account on this host's network (2026-12-20). 35 minutes is the limit GitHub's refresh
+# job had (.github/workflows/updates.yml, rulings plan#2761-plan#2765), not measured here.
+TimeoutStartSec=35min
+Nice=10
+StandardOutput=journal
+StandardError=journal

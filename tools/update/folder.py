@@ -6,7 +6,7 @@ The refresh (:mod:`tools.update.refresh`) runs package code and holds no secret;
 ``landing`` group's, installed from main's lock by hash.  So the folder crosses from a job
 that ran package code to one holding a key, as the workflow's artifact
 (``.github/workflows/updates.yml``), or on this computer as a folder the refresh's own account
-writes and josh's reads (``forge/updates/refresh.sh``), and is read as data: :func:`read`
+writes and josh's reads (``forge/updates/update.sh``), and is read as data: :func:`read`
 refuses it whole (:class:`FolderError`) where it holds anything outside this layout, before
 anything is published.
 

@@ -1,0 +1,15 @@
+# Renovate's weekly run (shekel-update-renovate.service; ruling plan#4999).
+[Unit]
+Description=Shekel weekly update: Renovate, Mondays (05:30 local)
+Documentation=file:///usr/local/lib/shekel-update/update.sh
+
+[Timer]
+# Before the Monday publish (06:15), so the daily run that day judges both. Persistent=true runs
+# a missed Monday at the next boot.
+OnCalendar=Mon *-*-* 05:30:00
+Persistent=true
+RandomizedDelaySec=5min
+Unit=shekel-update-renovate.service
+
+[Install]
+WantedBy=timers.target

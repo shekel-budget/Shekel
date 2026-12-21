@@ -1,0 +1,37 @@
+# Renovate's weekly run (plan#4379; ruling plan#4999): it finds each new version of an image, a CI
+# action or a downloaded tool and opens a pull request, as its own account, which may merge nothing
+# into dev. josh runs it from dev's tip (update.sh, `renovate`), on the system daemon, where
+# forge/updates/docker-compose.yml puts it on Gitea's network: the fetch needs the update
+# account's token, and Renovate its own.
+[Unit]
+Description=Shekel weekly update: Renovate's run
+OnFailure=shekel-update-alert@%n.service
+After=network-online.target docker.service
+Wants=network-online.target
+Requires=docker.service
+RequiresMountsFor=/var/lib/shekel-update
+
+[Service]
+# oneshot: its start job ends when the command exits, so its result is the run's.
+Type=oneshot
+User=josh
+Group=josh
+EnvironmentFile=/etc/shekel-update/update.env
+WorkingDirectory=/var/lib/shekel-update/clone
+Environment=PATH=/usr/local/bin:/usr/bin
+Environment=DOCKER_HOST=unix:///var/run/docker.sock
+LoadCredential=gitea:/etc/shekel-update/gitea
+LoadCredential=renovate:/etc/shekel-update/renovate
+Environment=GIT_CONFIG_COUNT=1
+Environment=GIT_CONFIG_KEY_0=credential.http://127.0.0.1:3000.helper
+Environment='GIT_CONFIG_VALUE_0=!cat "$CREDENTIALS_DIRECTORY/gitea" #'
+# No PrivateTmp=: the system daemon mounts the settings from where the run unpacked them, under
+# /tmp, which it resolves in the host's own mounts, not this unit's.
+ExecStart=/usr/local/lib/shekel-update/update.sh renovate
+# Its lookup-only trial runs took seconds each (2026-12-20); a run that clones the repository and
+# opens pull requests is not measured. 60 minutes, unmeasured, beside the lock, which a daily run
+# holds for at most its own limit.
+TimeoutStartSec=120min
+Nice=10
+StandardOutput=journal
+StandardError=journal

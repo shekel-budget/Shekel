@@ -82,7 +82,7 @@ what is already matched (:func:`~._candidates.matched_subjects`).
 
 **The matches run first for a second reason** (card step#4856): what an ADD is
 checked against is the review as the matches LEFT it
-(:meth:`~._adding.AddPass.after_the_matches`), read once between the two.  A
+(:meth:`~._adding.AddPass.after_the_matches`), read once for the pass.  A
 row this press matched to one line can no longer be another, and one whose
 match was refused still can.
 
@@ -139,6 +139,7 @@ from ._receipt_sentences import (
     match_summary,
     skip_summary,
 )
+from ._reads import ReviewSet
 from ._resolve import lock_lines
 from ._scope import ReviewScope
 from ._skipping import SkipRequest, skip_line
@@ -451,13 +452,17 @@ def _apply_matches(tally, batch: ReviewedBatch, scope: ReviewScope) -> None:
         ))
 
 
-def _apply_adds(tally, batch: ReviewedBatch, scope: ReviewScope) -> None:
-    """Run both ADD arms against ONE reading of the books, taken now.
+def _apply_adds(
+    tally, batch: ReviewedBatch, scope: ReviewScope,
+    review: ReviewSet | None,
+) -> None:
+    """Run both ADD arms against ONE reading of the books.
 
     **After the matches and before the first ADD**, which is what makes the
-    reading the right one (:mod:`._adding`), and once for both arms: nothing an
-    ADD writes can change what the next is asked, because each row one writes is
-    matched to its line as it is written.
+    reading the right one (:mod:`._adding`), and once for both arms: each row an
+    ADD writes is matched to its line as it is written, so it is no row the next
+    could be.  Which envelope a new one is, the one thing an ADD does settle for
+    the next, :class:`~._container.MintedEnvelopes` carries.
 
     A pass with no ADD reads nothing: the review is a tenth of a second or more
     and only these two arms ask it.
@@ -466,6 +471,7 @@ def _apply_adds(tally, batch: ReviewedBatch, scope: ReviewScope) -> None:
         tally: The running receipt.
         batch: What the owner ticked, or a standing rule filed.
         scope: The pass's derived offer set.
+        review: See :func:`apply_reviewed`.
     """
     if not batch.creations and not batch.incomes:
         return
@@ -476,6 +482,8 @@ def _apply_adds(tally, batch: ReviewedBatch, scope: ReviewScope) -> None:
         # matched line; that a rule fired at all is not, and it is a fact about
         # how this whole batch was assembled rather than about any one line.
         applied_by_rule=batch.consent.applied_by_rule,
+        # A match this pass has just landed changed what the caller read.
+        review=None if batch.matches else review,
     )
     _apply_creations(tally, batch, adds)
     _apply_incomes(tally, batch, adds)
@@ -617,7 +625,10 @@ def _apply_skips(tally, batch: ReviewedBatch, scope: ReviewScope) -> None:
         ))
 
 
-def apply_reviewed(batch: ReviewedBatch, scope: ReviewScope) -> BatchOutcome:
+def apply_reviewed(
+    batch: ReviewedBatch, scope: ReviewScope,
+    review: ReviewSet | None = None,
+) -> BatchOutcome:
     """Apply every act the owner ticked, and report each one.
 
     Does NOT commit -- the route owns the session boundary, so a request that
@@ -639,6 +650,11 @@ def apply_reviewed(batch: ReviewedBatch, scope: ReviewScope) -> BatchOutcome:
             the route needs that scope too -- to render the refusal a rolled-
             back pass leaves behind -- and a door that derives privately forces
             the caller to derive again.
+        review: The review *batch* was worked out from, where the caller read
+            it from *scope* in this same transaction and has written nothing
+            since: a standing rule's filing (:func:`~._filing.file_new_swipes`).
+            ``None`` for a page's press, whose review is the one an owner read
+            some time ago.
 
     Returns:
         The :class:`~._outcome.BatchOutcome`.
@@ -650,7 +666,7 @@ def apply_reviewed(batch: ReviewedBatch, scope: ReviewScope) -> BatchOutcome:
     lock_lines(scope.account_id, batch.line_ids)
     tally = Tally(applied=[], refused=[])
     _apply_matches(tally, batch, scope)
-    _apply_adds(tally, batch, scope)
+    _apply_adds(tally, batch, scope, review)
     # **LAST, and the module header says why**: a line a match in this
     # same pass has just answered must lose the skip rather than the
     # match, which is the 2026-08-19 precedence ruling one verb over.

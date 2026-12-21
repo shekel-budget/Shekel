@@ -54,6 +54,7 @@ from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 
 from ._accounts import PassAccounts
+from ._creations import NewEnvelope
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from collections.abc import Sequence
@@ -399,6 +400,21 @@ class StandingRule:
         unreachable from a browser at plan step X-f6a-3b.
         """
         return self.answer is RuleAnswer.NEW_ENVELOPE
+
+    @property
+    def new_envelope(self) -> "NewEnvelope | None":
+        """Return the envelope this answer asks for, or ``None``.
+
+        Returns:
+            Its name and category, for :attr:`RuleAnswer.NEW_ENVELOPE`: what a
+            line's placement makes, and what a press's own envelopes are looked
+            up by.  ``None`` for every other answer.
+        """
+        if not self.is_new_envelope:
+            return None
+        return NewEnvelope(
+            name=self.envelope_name, category_id=self.category_id,
+        )
 
     @property
     def is_income_category(self) -> bool:

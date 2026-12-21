@@ -660,6 +660,7 @@ def file_new_swipes(scope: ReviewScope, import_id: int) -> RuleFiling:
             consent=Consent.STANDING_RULE,
         ),
         scope,
+        review,
     )
     # **ONE withheld list over both directions, in the order the pass lists
     # its lines**: the receipt reads down the page and an owner does not think

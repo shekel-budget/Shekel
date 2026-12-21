@@ -20,7 +20,7 @@ from app.exceptions import ValidationError
 from app.models.statement_match import StatementMatch
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
-from app.services import entry_service
+from app.services import entry_service, statement_match
 from app.services.statement_match import (
     AddPass,
     Consent,
@@ -33,11 +33,14 @@ from app.services.statement_match import (
     apply_reviewed,
     create_purchase_from_line,
     file_new_swipes,
+    review_set,
 )
 from tests._test_helpers import typed
 
 from ._builders import (
     a_bank_line,
+    a_later_period,
+    a_one_off_envelope,
     a_purchase,
     a_rule,
     a_scope,
@@ -462,6 +465,28 @@ class TestOnePress:
             (exact.id,), (sent.line_id,),
         ]
 
+    def test_a_review_read_BEFORE_the_match_is_not_what_it_asks(
+        self, app, db, seed_user, groceries, logged, statement,
+    ):
+        """The caller's own reading still names the row the match has taken."""
+        _exact, sent, match = self._shop_and_match(
+            seed_user, groceries, logged, statement,
+        )
+        scope = a_scope(seed_user)
+        earlier = review_set(scope)
+        assert earlier.held_if_added(sent) is not None
+
+        outcome = apply_reviewed(
+            ReviewedBatch(
+                matches=(match,), creations=(sent,), incomes=(), skips=(),
+                consent=Consent.TICKED,
+            ),
+            scope,
+            earlier,
+        )
+
+        assert outcome.refused == ()
+
     def test_a_row_whose_match_was_REFUSED_still_is(
         self, app, db, seed_user, groceries, logged, statement,
     ):
@@ -517,6 +542,162 @@ class TestOnePress:
         assert [item.line_ids for item in outcome.refused] == [(first.id,)]
 
 
+class TestAnEnvelopeThisPressSettled:
+    """One press asks what two would, once it knows which envelope a new one is.
+
+    Food Lion's rule asks for a new envelope Shop, and the owner has made a
+    one-off of that name.  The first charge of a press goes into it and the rule
+    names it from then on, so a second charge drawn as a new envelope, in the
+    next paycheck, goes into the same Shop.
+    """
+
+    @pytest.fixture(name="later")
+    def _later(self, app, seed_user):  # pylint: disable=unused-argument
+        """The paycheck after the one Shop was made in."""
+        return a_later_period(seed_user)
+
+    @pytest.fixture(name="shop")
+    def _shop(self, app, seed_user):  # pylint: disable=unused-argument
+        """The one-off, and the rule that asks for an envelope of its name."""
+        shop = a_one_off_envelope(seed_user, name="Shop")
+        a_rule(
+            seed_user, MERCHANT, envelope_name=shop.name,
+            category_id=shop.category_id,
+        )
+        return shop
+
+    @pytest.fixture(name="charges")
+    def _charges(self, seed_user, statement, shop, later):
+        """``$20.00`` and ``$54.12``, each side of the payday.
+
+        Shop holds a ``$50.00`` weekly shop made the day of the first.
+        """
+        payday_eve = later.start_date - timedelta(days=1)
+        a_purchase(
+            seed_user, shop, amount="50.00", description="weekly shop",
+            purchased_on=payday_eve,
+        )
+        days = (payday_eve - seed_user["bootstrap_period"].start_date).days
+        return (
+            _a_charge(seed_user, statement, amount="-20.00", days_in=days),
+            _a_charge(seed_user, statement, days_in=days + 1),
+        )
+
+    def _second_of(self, seed_user, *adds):
+        """Press *adds* as the page sends them; return the refused one's reason."""
+        outcome = _press(seed_user, *answered(a_scope(seed_user), *adds))
+        assert [item.line_ids for item in outcome.applied] == [
+            (adds[0].line_id,),
+        ]
+        [refusal] = outcome.refused
+        assert refusal.line_ids == (adds[1].line_id,)
+        return refusal.reason
+
+    def test_the_second_charge_is_asked_about_what_is_in_it(
+        self, app, db, seed_user, shop, charges,
+    ):
+        """`$50.00` and `$54.12` for one shop, and the page had nothing to ask."""
+        first, second = charges
+        joining = PurchaseCreation(line_id=second.id, new_envelope=NewEnvelope(
+            name=shop.name, category_id=shop.category_id,
+        ))
+        [drawn] = answered(a_scope(seed_user), joining)
+        assert not drawn.separate_from
+
+        reason = self._second_of(seed_user, _into(shop, first), joining)
+
+        assert "already hold $50.00 leaving" in reason
+        [separate] = answered(a_scope(seed_user), PurchaseCreation(
+            line_id=second.id, template_id=shop.template_id,
+        ))
+        assert _press(seed_user, separate).recorded_count == 1
+
+    def test_and_wherever_else_the_owner_files_it(
+        self, app, db, seed_user, shop, charges, later,
+    ):
+        """Its rule names Shop now, so Shop is searched beside the one picked."""
+        first, second = charges
+        pets = a_transaction(
+            seed_user, name="Pets", is_envelope=True, period=later,
+        )
+
+        reason = self._second_of(
+            seed_user, _into(shop, first), _into(pets, second),
+        )
+
+        assert "already hold $50.00 leaving" in reason
+
+    @staticmethod
+    def _another_store_wanting(seed_user, statement, charges, wanted):
+        """Return Lowe's ``$60.00`` on the second day, typed as *wanted*.
+
+        No rule answers for Lowe's, so only the owner's own answer can lead to
+        Shop.
+        """
+        line = a_bank_line(
+            seed_user, statement, amount="-60.00", merchant="Lowe's",
+            posted_on=charges[1].posted_on,
+            description="POINT OF SALE (Lowe's)",
+        )
+        return PurchaseCreation(line_id=line.id, new_envelope=wanted)
+
+    def test_a_store_with_no_rule_is_asked_through_the_owners_answer(
+        self, app, db, seed_user, statement, shop, charges,
+    ):
+        """Typed under the same name and category, it goes into the same Shop."""
+        elsewhere = self._another_store_wanting(
+            seed_user, statement, charges, NewEnvelope(
+                name=shop.name, category_id=shop.category_id,
+            ),
+        )
+
+        reason = self._second_of(seed_user, _into(shop, charges[0]), elsewhere)
+
+        assert "already hold $50.00 leaving" in reason
+
+    def test_a_new_envelope_of_ANOTHER_category_is_another_envelope(
+        self, app, db, seed_user, statement, shop, charges,
+    ):
+        """Shop under Rent is made for it, and holds nothing to be asked about."""
+        elsewhere = self._another_store_wanting(
+            seed_user, statement, charges, NewEnvelope(
+                name=shop.name,
+                category_id=seed_user["categories"]["Rent"].id,
+            ),
+        )
+
+        outcome = _press(seed_user, *answered(
+            a_scope(seed_user), _into(shop, charges[0]), elsewhere,
+        ))
+
+        assert outcome.refused == ()
+        assert outcome.recorded_count == 2
+
+    def test_an_IMPORT_files_the_first_and_leaves_the_second(
+        self, app, db, seed_user, statement, shop, later,
+    ):
+        """The weekly shop is near the second charge and not near the first."""
+        a_purchase(
+            seed_user, shop, amount="50.00", description="weekly shop",
+            purchased_on=later.start_date + timedelta(days=1),
+        )
+        first = _a_charge(seed_user, statement, amount="-20.00")
+        second = _a_charge(
+            seed_user, statement, days_in=(
+                later.start_date - seed_user["bootstrap_period"].start_date
+            ).days,
+        )
+
+        filing = file_new_swipes(a_scope(seed_user), statement.id)
+
+        assert [item.line_ids for item in filing.outcome.applied] == [
+            (first.id,),
+        ]
+        [refusal] = filing.outcome.refused
+        assert refusal.line_ids == (second.id,)
+        assert "already hold $50.00 leaving" in refusal.reason
+
+
 class TestARulesOwnFiling:
     """No page and no answers, so what stops it is the books alone."""
 
@@ -538,6 +719,27 @@ class TestARulesOwnFiling:
         assert line.id in {
             member.bank_statement_line_id for member in match.members
         }
+
+    def test_it_works_the_review_out_ONCE(
+        self, app, db, seed_user, groceries, statement, monkeypatch,
+    ):
+        """What the rule files is checked against the reading it chose from."""
+        _a_charge(seed_user, statement)
+        a_rule(seed_user, MERCHANT, template_id=groceries.template_id)
+        scope = a_scope(seed_user)
+        searches = []
+        real = statement_match._reads.propose
+
+        def _counted(*args, **kwargs):
+            searches.append(args)
+            return real(*args, **kwargs)
+
+        monkeypatch.setattr(statement_match._reads, "propose", _counted)
+
+        filing = file_new_swipes(scope, statement.id)
+
+        assert filing.filed_count == 1
+        assert len(searches) == 1
 
     def test_a_row_that_COULD_be_the_charge_stops_a_rule_too(
         self, app, db, seed_user, groceries, logged, statement,

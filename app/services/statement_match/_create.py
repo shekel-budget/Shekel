@@ -539,7 +539,7 @@ def create_purchase_from_line(
     # **The last refusal before anything is staged** (card step#4856): the
     # ones above say this line may not become a purchase at all, and this one
     # says the owner has not answered for it as it now stands.
-    adds.reject_unreviewed(creation, line)
+    adds.reject_unreviewed(creation, line, minted)
     envelope, created = resolve_destination(
         creation, period,
         ActReads(

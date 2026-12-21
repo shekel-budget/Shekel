@@ -21,7 +21,10 @@ list alone would let that one through.
 first ADD** (:func:`~._batch.apply_reviewed`).  A row this press matched to
 another line can no longer be this one, and a row whose match was refused still
 can.  What the pass's own ADDs write is matched to its line as it is written, so
-no ADD can be the row the next one is asked about.
+no ADD can be the row the next one is asked about.  An ADD does settle which
+envelope a NEW one is, and with it whose purchases the next line filed there is
+asked about, so the door is handed that beside the review
+(:class:`~._container.MintedEnvelopes`).
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): plain data in, no
 Flask import.  It READS and never writes.
@@ -41,6 +44,7 @@ from ._scope import ReviewScope
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from app.models.statement_import import BankStatementLine
 
+    from ._container import MintedEnvelopes
     from ._creations import IncomeCreation, PurchaseCreation
 
 
@@ -68,18 +72,22 @@ class AddPass:
     @classmethod
     def after_the_matches(
         cls, scope: ReviewScope, *, applied_by_rule: bool,
+        review: "ReviewSet | None" = None,
     ) -> "AddPass":
         """Read the review as it stands now, for the ADDs about to run.
 
         Args:
             scope: The pass's derived offer set.
             applied_by_rule: See :attr:`applied_by_rule`.
+            review: The review as it stands now, where the caller has just read
+                it; ``None`` to read it here.
 
         Returns:
             The :class:`AddPass`.
         """
         return cls(
-            scope=scope, review=review_set(scope),
+            scope=scope,
+            review=review_set(scope) if review is None else review,
             applied_by_rule=applied_by_rule,
         )
 
@@ -87,6 +95,7 @@ class AddPass:
         self,
         creation: "PurchaseCreation | IncomeCreation",
         line: "BankStatementLine",
+        minted: "MintedEnvelopes | None" = None,
     ) -> None:
         """Refuse to add a line the owner has not answered for as it now stands.
 
@@ -98,6 +107,9 @@ class AddPass:
             creation: What was submitted: the line, the day the page showed for
                 it, and the rows the owner said it is not.
             line: The same line as it stands now, under the door's lock.
+            minted: What this press has settled about the new envelopes its
+                lines ask for, or ``None`` from the income door, whose rows go
+                in none.
 
         Raises:
             ValidationError: When the page's day is not the bank's day now, or
@@ -129,7 +141,7 @@ class AddPass:
                 f"money twice",
                 "Match it to that instead.",
             ))
-        held = self.review.held_if_added(creation)
+        held = self.review.held_if_added(creation, minted)
         if held is None or held.is_answered_by(creation.separate_from):
             return
         raise ValidationError(_not_added(

@@ -151,7 +151,7 @@ class Placement:
     merchant: str
     kind: PlacementKind
     destination: "PurchaseDestination | None" = None
-    new_envelope: "NewEnvelope | None" = None
+    new_envelope: NewEnvelope | None = None
     definition: "NamedDefinition | None" = None
     joins_new: bool = False
     unresolved_reason: "str | None" = None
@@ -492,9 +492,7 @@ def _new_envelope_placement(
                 f"it until you answer for {merchant} again."
             ),
         )
-    wanted = NewEnvelope(
-        name=rule.envelope_name, category_id=rule.category_id,
-    )
+    wanted = rule.new_envelope
     named = [
         destination for destination in offered
         if destination.is_the_envelope(wanted)

@@ -42,7 +42,9 @@ from decimal import Decimal
 
 import pytest
 
+from app import ref_cache
 from app.enums import StatusEnum
+from app.services import transaction_service
 from app.services.statement_match import MatchCandidates, RowKind, review_set
 from app.services.statement_match._already_held import (  # pylint: disable=protected-access
     ArrivalsAlreadyHeld,
@@ -52,6 +54,7 @@ from app.services.statement_match._pairing import (  # pylint: disable=protected
     DAY_WINDOW,
 )
 
+from tests._cards import add_savings
 from tests._test_helpers import payback_row_of
 
 from ._builders import (
@@ -482,6 +485,42 @@ class TestWhatIsNotSpendingTheBooksHold:
         assert held is not None
         assert [row.transaction_id for row in held.rows] == [paid.id]
         assert held.total == Decimal("-60.00")
+
+    def test_an_empty_envelope_paid_from_ANOTHER_account_and_REOPENED_is_a_plan(
+        self, app, db, seed_user,
+    ):
+        """A $500.00 Savings envelope paid from Checking, then reopened: not held.
+
+        Checking's statement offers the payment a reopened envelope keeps, with
+        no day, rather than the row, which is on Savings (ruling R-CC137).  It
+        is still only planned, whichever of the two shapes it is offered in, so
+        a $54.12 swipe at the store is not told the books may hold it.  The case
+        paid it from the card until ruling plan#5019 (no door pays an envelope
+        from a card).
+        """
+        envelope = an_envelope(seed_user, name=MERCHANT)
+        savings = add_savings(seed_user)
+        envelope.account_id = savings.id
+        envelope.template.account_id = savings.id
+        db.session.flush()
+        transaction_service.settle_transaction(
+            envelope, tender_account_id=seed_user["account"].id,
+        )
+        db.session.flush()
+        transaction_service.apply_requested_status(
+            envelope, ref_cache.status_id(StatusEnum.PROJECTED),
+        )
+        db.session.flush()
+        (payment,) = envelope.covering_movements
+        assert (payment.account_id, payment.settled_on) == (
+            seed_user["account"].id, None,
+        )
+        line = _a_swipe(seed_user, an_import(seed_user))
+
+        assert _offered(seed_user, RowKind.SETTLEMENT) == {
+            payment.id: Decimal("-500.00"),
+        }
+        assert _the_fact_for(seed_user, line) is None
 
     def test_a_card_PAYBACK_named_for_the_merchant_is_not(
         self, app, db, seed_user,

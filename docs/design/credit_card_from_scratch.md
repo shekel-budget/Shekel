@@ -17,8 +17,8 @@ left the next, is `~/projects/shekel-handoffs/HANDOFF-credit-card-from-scratch-2
 **AMENDED SINCE: read these first.** Five rulings of 2026-11-04 and 2026-11-05, made while `CC-6`
 (plan#1033) was built, came from the developer's account of how he really uses the card, and they
 override this document where they differ: sections 3.2, 3.3, 3.5, 3.10 and 4, and `R-CC15`,
-`R-CC16`, `R-CC18` and `R-CC22` with them. Each is a card in the tracker; plan#1033's text holds the
-worked example they share, and the rulings made after them.
+`R-CC16`, `R-CC18` and `R-CC22` with them. Each is a card in the tracker, and plan#1033's text holds
+the worked example they share. The rulings made after them are named below the five.
 
 - **plan#2887, Paid means paid.** A row marked Paid leaves checking in its paycheck, and a true-up
   restates what the card owes.
@@ -33,6 +33,27 @@ worked example they share, and the rulings made after them.
 - **plan#2926, each bill names the account that pays it, checking by default** (3.3), and a bill on
   the card counts on the card from its own date, marked or not; the grid's totals show what leaves
   checking.
+
+**Ruled after those five**, to 2026-12-21, by what each overrides here. plan#1033 owns them all, and
+the tracker's answer (`quill show`) outranks this list, which stops at that day:
+
+- **plan#3227, Paid from never lists a card** (overrides 3.2's first door, a bill settled with the
+  card as its tender): it lists the bill's own account and every cash account. Credit alone puts a
+  bill on a card, Paid means the bill was paid (plan#3225), and Undo CC takes it off again
+  (plan#3104). Received into, on money coming in, does list the cards (plan#3310).
+- **plan#2666, a fixed payment is a plain recurring transfer**, not one of the card's payment modes
+  (3.5), and a mode's dates are its repeat (plan#2671).
+- **What the payment counts** (3.5): a payment is never $0, so skipping one is canceling it
+  (plan#3854); a refund is no payment toward a minimum (plan#4258); a purchase put on the card is on
+  top of a typed balance until it is ticked as posted (plan#5060, plan#5061); a paycheck keeps one
+  payoff row (plan#4909, plan#4910).
+- **Which day a row on the card has**: plan#2948, plan#2963, plan#2965, plan#2976, plan#2991,
+  plan#3046, plan#4823, plan#4836, plan#4837, plan#4906.
+- **What each screen's totals count** (3.3, 3.9): the dashboard plan#3524 and plan#5174, the
+  calendar plan#3526 and plan#4938, the Recurring page plan#3527 and plan#3897, the savings page
+  plan#3896 and plan#4939, the Statements plan#4578, plan#4580 and plan#5044.
+- **The card's warning** (3.5, 3.9): plan#4116, plan#4117, plan#4118, plan#4159, plan#4178,
+  plan#4195, plan#4272, plan#4546, plan#4556.
 
 How the card's payment is priced as built is stated once, in
 `app/services/balance_at/_card_payment.py`'s module docstring (3.5 says so too).

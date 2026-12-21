@@ -151,7 +151,10 @@ class StatementImport(AccountScopedMixin, UserScopedMixin, CreatedAtMixin,
                         declares, so the rename moved no value.*
         stated_balance / stated_balance_on -- what the file's OWN header claims
                         the account held, and the day it names.  A CLAIM, kept
-                        verbatim and never rewritten.  Both-or-neither,
+                        verbatim and never rewritten, in the held sign:
+                        negative when a card owes (finding **plan#1512**; the
+                        reader's contract, ``statement_import
+                        .ParsedStatement.stated_balance``).  Both-or-neither,
                         enforced by
                         ``ck_statement_imports_stated_balance_paired``.
 

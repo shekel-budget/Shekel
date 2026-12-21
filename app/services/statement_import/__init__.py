@@ -82,6 +82,7 @@ from ._balance import (
     fold_bank_balances,
 )
 from ._errors import (
+    StatementAccountKindMismatch,
     StatementAccountMismatch,
     StatementBalanceUnexplained,
     StatementImportError,
@@ -136,6 +137,7 @@ __all__ = [
     "RecordedRun",
     "RecordedSpan",
     "SourceOption",
+    "StatementAccountKindMismatch",
     "StatementAccountMismatch",
     "StatementBalanceUnexplained",
     "StatementImportError",

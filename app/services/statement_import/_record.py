@@ -360,8 +360,12 @@ def record_statement(
         The :class:`ImportOutcome`.
 
     Raises:
-        StatementParseError: The file is not the shape the adapter reads, or
-            states one of its own ids twice.
+        StatementAccountKindMismatch: The source exports a card's statement
+            and the account is not a card, or a bank account's and it is a
+            debt.
+        StatementParseError: The file is not the shape the adapter reads,
+            states one of its own ids twice, or holds a line outside the days
+            it declares.
         StatementIntegrityError: The file's running balances do not follow
             from its own lines.
         StatementBalanceUnexplained: The file states a balance that no day it

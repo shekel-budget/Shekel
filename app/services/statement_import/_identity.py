@@ -23,7 +23,9 @@ from __future__ import annotations
 
 import logging
 
+from app.enums import StatementSourceEnum
 from app.extensions import db
+from app.models.account import Account
 from app.models.statement_import import AccountExternalIdentity, StatementImport
 from app.utils.log_events import (
     BUSINESS,
@@ -31,7 +33,8 @@ from app.utils.log_events import (
     log_event,
 )
 
-from ._errors import StatementAccountMismatch
+from ._adapters import adapter_for
+from ._errors import StatementAccountKindMismatch, StatementAccountMismatch
 
 _logger = logging.getLogger(__name__)
 
@@ -62,6 +65,34 @@ def _recorded_for(
         )
         .one_or_none()
     )
+
+
+def verify_account_kind(account_id: int, source: StatementSourceEnum) -> None:
+    """Refuse a source whose files are for another KIND of account.
+
+    A card's export belongs on a card and a bank account's on an account that
+    is not a debt (:meth:`~._adapters.SourceAdapter.fits`).  **It runs before
+    the file is parsed**, because the kind is the source's and not the file's:
+    an owner who chose the wrong export for this account is told that, rather
+    than whatever the wrong parser made of the bytes.  :func:`verify_identity`
+    cannot stand in for it: a FIRST import has no recorded name to disagree
+    with, so it would learn the wrong pairing instead of refusing it.
+
+    Args:
+        account_id: The account the user chose.  The caller has already proven
+            it is theirs, so the row exists.
+        source: The source the user stated on the upload form.
+
+    Raises:
+        StatementAccountKindMismatch: When the account is the other kind.
+        StatementParseError: When *source* has no adapter.
+    """
+    adapter = adapter_for(source)
+    account = db.session.get(Account, account_id)
+    if not adapter.fits(account):
+        raise StatementAccountKindMismatch(
+            account.name, for_a_card=adapter.for_a_card,
+        )
 
 
 def verify_identity(

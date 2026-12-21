@@ -546,13 +546,16 @@ class StatementSkipReleaseSchema(BaseSchema):
     )
 
 
-class AgreementDaySchema(BaseSchema):
-    """The one day the books-vs-bank drill-down is asked about.
+class StatementDaySchema(BaseSchema):
+    """The one day a page of the bank's record is asked about.
 
-    A GET fragment's only argument, declared as a schema rather than parsed
-    inline so the day it reads is a ``fields.Date`` under the project's one set
-    of rules -- and so a second reader of this URL cannot invent a second
-    spelling of what a day is.
+    Read by both pages that are about one day: the books-vs-bank drill-down
+    and the page of one day's recorded lines (step#1241), through
+    ``routes.accounts._asked_day``.  Declared as a schema rather than parsed
+    inline so the day it reads is a ``fields.Date`` under the project's one
+    set of rules -- and so a second reader of the argument cannot invent a
+    second spelling of what a day is.  It was ``AgreementDaySchema`` while
+    the drill-down was its only reader.
     """
 
     day = fields.Date(required=True)
@@ -575,6 +578,24 @@ class StatementImportDeleteSchema(BaseSchema):
     import_id = RowId(
         required=True,
         error_messages={"required": "Which import do you want to delete?"},
+    )
+
+
+class StatementLineRemoveSchema(BaseSchema):
+    """Validate the id of the recorded bank line being removed (step#1241).
+
+    Its own schema for the reason :class:`StatementImportDeleteSchema` is:
+    removing one line and deleting one import are different acts on
+    different objects, and one schema carrying both ids would have each
+    optional and refuse a submission naming neither.
+
+    **The id is a :class:`~app.schemas.validation._helpers.RowId`**, for the
+    delete schema's reason: it names a ROW.
+    """
+
+    line_id = RowId(
+        required=True,
+        error_messages={"required": "Which bank line do you want to remove?"},
     )
 
 

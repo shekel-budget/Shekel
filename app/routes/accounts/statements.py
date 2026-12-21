@@ -74,8 +74,10 @@ from app.routes.accounts._statement_doors import (
 from app.routes.accounts._cash_page import load_cash_account_or_404
 from app.routes.accounts._statement_receipt import (
     EVIDENCE_COPY,
+    NO_CHECKED_BALANCE_LEFT,
     NOT_PLACED_COPY,
     filing_sentence,
+    forgotten_merchants_sentence,
     import_flash,
 )
 from app.routes.accounts._statement_release import release_and_return
@@ -505,20 +507,12 @@ def _removal_flash(account_id: int, removal) -> tuple:
     # the owner should see stated here, not discover later.
     unplaced = (
         f"  {removal.anchors_released} other import(s) had placed a stated "
-        f"balance on these lines, so those placements were released and the "
-        f"account holds no checked balance from them; a later import can "
-        f"place one again."
+        f"balance on these lines, so those placements were released and "
+        f"{NO_CHECKED_BALANCE_LEFT}"
         if removal.anchors_released else ""
     )
-    # **Merchants nothing has a reason to remember** (plan step
-    # ``bank_import:X-gd-1``): named by no surviving line and carrying no
-    # standing answer, so keeping them would be the table with no ceiling.
-    # A merchant the owner HAS answered for stays, answer and all, which is
-    # why the count is of the unanswered ones alone.
-    forgotten_merchants = (
-        f"  {removal.merchants_forgotten} merchant(s) were forgotten: nothing "
-        f"else named them and you had stated no rule for them."
-        if removal.merchants_forgotten else ""
+    forgotten_merchants = forgotten_merchants_sentence(
+        removal.merchants_forgotten,
     )
     forgotten = (
         "  This was the last import for this account from that source, so the "

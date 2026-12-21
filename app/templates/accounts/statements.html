@@ -456,6 +456,9 @@
 {% endif %}
 
 {# ── The lines themselves ──────────────────────────────────────────── #}
+{# Each posted day links to the page of that day's recorded lines
+   (step#1241), where each line shows the imports that show it and has its
+   own Remove. #}
 {% if lines %}
 <div class="card mt-3">
   <div class="card-header">
@@ -476,7 +479,10 @@
       <tbody>
         {% for line in lines %}
         <tr>
-          <td class="text-nowrap font-mono small">{{ line.posted_on }}</td>
+          <td class="text-nowrap font-mono small">
+            <a href="{{ url_for('accounts.statement_lines', account_id=account.id, day=line.posted_on.isoformat()) }}"
+               title="Every line recorded on {{ line.posted_on }}, each with its own Remove">{{ line.posted_on }}</a>
+          </td>
           <td class="small">{{ line.description }}</td>
           <td class="text-muted small">{{ line.source_category or '--' }}</td>
           <td class="text-end font-mono">{{ money(line.amount) }}</td>

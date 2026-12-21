@@ -59,6 +59,9 @@ Module map:
   outstanding set and ``history``'s record of past assertions -- and the only
   one of them sourced from outside the app.  It RECORDS and does not
   reconcile.
+* :mod:`app.routes.accounts.statement_lines` -- One day's recorded bank
+  lines, each with its own Remove (step#1241): the repair a reworded line
+  owes, which the import refusals lead to.
 * :mod:`app.routes.accounts.statement_merchants` -- WHERE YOUR MERCHANTS GO
   (plan step ``bank_import:X-gk``, ruling **bank_import:R-IC**): one row per
   merchant this account has ever seen, carrying its standing answer or *You
@@ -138,6 +141,7 @@ from app.routes.accounts import opening  # noqa: F401, E402
 from app.routes.accounts import types  # noqa: F401, E402
 from app.routes.accounts import detail  # noqa: F401, E402
 from app.routes.accounts import statements  # noqa: F401, E402
+from app.routes.accounts import statement_lines  # noqa: F401, E402
 from app.routes.accounts import statement_reconcile  # noqa: F401, E402
 from app.routes.accounts import statement_merchants  # noqa: F401, E402
 from app.routes.accounts import bank_agreement  # noqa: F401, E402

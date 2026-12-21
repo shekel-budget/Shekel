@@ -39,7 +39,7 @@ from app.services.statement_import import (
     StatementLineConflict,
     bank_record,
     import_history,
-    line_removals,
+    lines_posted_on,
     remove_line,
 )
 from app.services.statement_import._reads import orphan_merchants_by_import
@@ -61,6 +61,15 @@ from ._id_builder import an_id
 from .test_undo import _ENTRIES, _file, _import, _match, _placements, _rows
 
 
+#: ``_ENTRIES`` with a second line on 03-02, oldest first as the builder
+#: chains them.
+_TWO_ON_THE_SECOND = [
+    _ENTRIES[0],
+    (date(2026, 3, 2), "-12.00", "POINT OF SALE DEBIT L340 BAKERY"),
+    _ENTRIES[1],
+]
+
+
 def _line_on(db, day):
     """Return the one recorded line posted on *day*."""
     return db.session.query(BankStatementLine).filter(
@@ -73,11 +82,15 @@ def _remove(seed_user, line_id):
     return remove_line(line_id, seed_user["user"].id, seed_user["account"].id)
 
 
-def _preview(seed_user, line_id):
-    """Return the page's preview of removing *line_id*."""
-    return line_removals(
-        seed_user["user"].id, seed_user["account"].id, {line_id},
-    )[line_id]
+def _preview(db, seed_user, line_id):
+    """Return the page's preview of removing *line_id*, off its day's page."""
+    day = db.session.get(BankStatementLine, line_id).posted_on
+    return {
+        recorded.line.id: recorded.removal
+        for recorded in lines_posted_on(
+            seed_user["user"].id, seed_user["account"].id, day,
+        )
+    }[line_id]
 
 
 def _in_file(seed_user):
@@ -177,7 +190,7 @@ class TestTheOwnersSkipGoesWithIt:
         )
         db.session.flush()
 
-        assert _preview(seed_user, doomed.id).skipped is True
+        assert _preview(db, seed_user, doomed.id).skipped is True
         removal = _remove(seed_user, doomed.id)
 
         assert removal.skip_forgotten is True
@@ -194,7 +207,7 @@ class TestTheOwnersSkipGoesWithIt:
         db.session.flush()
         doomed = _line_on(db, date(2026, 3, 2))
 
-        assert _preview(seed_user, doomed.id).skipped is False
+        assert _preview(db, seed_user, doomed.id).skipped is False
         removal = _remove(seed_user, doomed.id)
 
         assert removal.skip_forgotten is False
@@ -214,7 +227,7 @@ class TestTheMatchIsReleasedWhole:
         txn = a_transaction(seed_user, amount="180.00")
         _match(seed_user, line, txn)
 
-        assert _preview(seed_user, line.id).match_id is not None
+        assert _preview(db, seed_user, line.id).match_id is not None
         removal = _remove(seed_user, line.id)
 
         assert removal.match_released is True
@@ -250,7 +263,7 @@ class TestTheMatchIsReleasedWhole:
             scope,
         )
 
-        assert _preview(seed_user, going.id).freed_lines == 1
+        assert _preview(db, seed_user, going.id).freed_lines == 1
         removal = _remove(seed_user, going.id)
 
         assert removal.freed_lines == 1
@@ -272,7 +285,7 @@ class TestTheMatchIsReleasedWhole:
             seed_user, amount="-25.00",
         )
 
-        preview = _preview(seed_user, line.id)
+        preview = _preview(db, seed_user, line.id)
         removal = _remove(seed_user, line.id)
 
         assert (preview.rows, preview.cash) == (2, Decimal("-25.00"))
@@ -301,7 +314,7 @@ class TestTheMatchIsReleasedWhole:
         )
         db.session.flush()
 
-        preview = _preview(seed_user, line.id)
+        preview = _preview(db, seed_user, line.id)
         assert "you have edited that row since" in preview.blocked
         assert (preview.rows, preview.cash) == (0, Decimal("0.00"))
 
@@ -332,7 +345,7 @@ class TestTheBalancesWorkedOutOverItsDayAreWithdrawn:
         """
         outcome = _import(seed_user)
         doomed = _line_on(db, date(2026, 3, 2))
-        assert _preview(seed_user, doomed.id).anchors == 1
+        assert _preview(db, seed_user, doomed.id).anchors == 1
 
         removal = _remove(seed_user, doomed.id)
 
@@ -471,7 +484,7 @@ class TestThePreviewIsWhatThePressDoes:
         )
         db.session.flush()
 
-        preview = _preview(seed_user, doomed.id)
+        preview = _preview(db, seed_user, doomed.id)
         removal = _remove(seed_user, doomed.id)
 
         assert (
@@ -490,22 +503,76 @@ class TestThePreviewIsWhatThePressDoes:
     def test_a_days_previews_cost_the_same_statements_as_one(
         self, app, db, seed_user,
     ):
-        """The page previews a day's lines at once, in a fixed count."""
-        _import(seed_user)
-        one = _line_on(db, date(2026, 3, 2)).id
-        both = {one, _line_on(db, date(2026, 3, 4)).id}
+        """The page previews a day's lines at once, in a fixed count.
+
+        03-02 holds two lines and 03-04 one, so a read issuing a statement
+        per line, or per sighting's import, costs more on 03-02.
+        """
+        _import(seed_user, _file(_TWO_ON_THE_SECOND))
         owner, account = seed_user["user"].id, seed_user["account"].id
 
         single, alone = capture_sql_statements(
-            lambda: line_removals(owner, account, {one}),
+            lambda: lines_posted_on(owner, account, date(2026, 3, 4)),
         )
         pair, together = capture_sql_statements(
-            lambda: line_removals(owner, account, both),
+            lambda: lines_posted_on(owner, account, date(2026, 3, 2)),
         )
 
-        assert set(single) == {one}
-        assert set(pair) == both
+        assert len(single) == 1
+        assert len(pair) == 2
         assert len(together) == len(alone)
+
+
+class TestTheDaysPageReadsEveryLineOfItsDay:
+    """The page offering Remove: one day's lines, each with its imports."""
+
+    def test_each_line_comes_with_the_imports_that_show_it_newest_first(
+        self, app, db, seed_user,
+    ):
+        """Two lines on 03-02, shown by two imports; a third shows only 03-04.
+
+        The lines come in the order they were first recorded, each with
+        ``again.csv`` before ``statement.csv`` (the imports table's newest
+        first), and ``later.csv`` is on neither: it showed no 03-02 line.
+        The 03-04 line is not on 03-02's page.
+        """
+        _import(seed_user, _file(_TWO_ON_THE_SECOND))
+        _import(seed_user, _file(_TWO_ON_THE_SECOND), file_name="again.csv")
+        # 100.00 - 25.00 - 12.00 = 63.00 stood before 03-04, so the third
+        # file's chain agrees with the line it shows.
+        _import(seed_user, _file([_ENTRIES[1]], start="63.00"),
+                file_name="later.csv")
+
+        page = lines_posted_on(
+            seed_user["user"].id, seed_user["account"].id, date(2026, 3, 2),
+        )
+
+        assert [
+            (recorded.line.amount, recorded.line.description)
+            for recorded in page
+        ] == [
+            (Decimal("-25.00"),
+             "POINT OF SALE DEBIT L340 COFFEE (Big Cheese Clayton)"),
+            (Decimal("-12.00"), "POINT OF SALE DEBIT L340 BAKERY"),
+        ]
+        assert [
+            [statement.file_name for statement in recorded.imports]
+            for recorded in page
+        ] == [["again.csv", "statement.csv"], ["again.csv", "statement.csv"]]
+        assert [recorded.removal.imports for recorded in page] == [2, 2]
+        assert [recorded.removal.line_id for recorded in page] == [
+            recorded.line.id for recorded in page
+        ]
+
+    def test_a_day_with_nothing_recorded_is_an_empty_page(
+        self, app, db, seed_user,
+    ):
+        """03-03 sits inside the file's span and holds no line."""
+        _import(seed_user)
+
+        assert lines_posted_on(
+            seed_user["user"].id, seed_user["account"].id, date(2026, 3, 3),
+        ) == ()
 
 
 class TestItRefusesWhatIsNotThisOwnersLine:
@@ -527,7 +594,9 @@ class TestItRefusesWhatIsNotThisOwnersLine:
         with pytest.raises(ValidationError):
             remove_line(line.id, seed_user["user"].id, other.id)
 
-        assert line_removals(seed_user["user"].id, other.id, {line.id}) == {}
+        assert lines_posted_on(
+            seed_user["user"].id, other.id, line.posted_on,
+        ) == ()
         assert db.session.query(BankStatementLine).count() == 2
 
     def test_ANOTHER_OWNERS_line_is_refused(
@@ -542,9 +611,10 @@ class TestItRefusesWhatIsNotThisOwnersLine:
                 line.id, seed_second_user["user"].id, seed_user["account"].id,
             )
 
-        assert line_removals(
-            seed_second_user["user"].id, seed_user["account"].id, {line.id},
-        ) == {}
+        assert lines_posted_on(
+            seed_second_user["user"].id, seed_user["account"].id,
+            line.posted_on,
+        ) == ()
         assert db.session.query(BankStatementLine).count() == 2
         assert db.session.query(AnchorRelease).count() == 0
 

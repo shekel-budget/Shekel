@@ -409,7 +409,7 @@ def orphan_merchants_by_line(account_id: int) -> "dict[int, list[int]]":
     only that line's sightings name (:func:`_orphan_merchants_by`).  ONE
     derivation for the confirmation and the act, as
     :func:`orphan_merchants_by_import` is for an import:
-    :func:`~._line_removal.line_removals` previews the list and
+    :func:`~._line_removal.lines_posted_on` previews the list and
     :func:`~._line_removal.remove_line` deletes it.
 
     Args:

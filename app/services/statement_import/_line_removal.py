@@ -40,16 +40,17 @@ mean is decided once.
   the bank's account is untouched.
 
 **What the page previews and what the door does are ONE value**
-(:class:`LineRemovalPreview`): the page reads :func:`line_removals`, and
-:func:`remove_line` reads the same function for the line it removes and acts
-on what it returned -- the match it releases and the merchants it forgets --
-so a confirmation cannot name a removal different from the one the press
-performs.
+(:class:`LineRemovalPreview`): the page of one day's lines reads
+:func:`lines_posted_on`, and :func:`remove_line` reads the same producer
+(:func:`_previews`) for the line it removes and acts on what it returned --
+the match it releases and the merchants it forgets -- so a confirmation
+cannot name a removal different from the one the press performs.
 
 **It does not LOG the act**, for the import delete's reason: a business event
 asserting that a line was removed must not sit in the log when the transaction
-that would have removed it failed, so the route offering Remove (task#5288)
-emits ``EVT_STATEMENT_LINE_REMOVED`` after its commit.
+that would have removed it failed, so the route offering Remove
+(``routes.accounts.statement_lines``) emits ``EVT_STATEMENT_LINE_REMOVED``
+after its commit.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): plain data in, a
 frozen dataclass out, no ``flask`` / ``request`` / ``session`` /
@@ -63,12 +64,12 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
-from sqlalchemy import select
+from sqlalchemy import ColumnElement, select
 
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.account import Account
-from app.models.statement_import import BankStatementLine
+from app.models.statement_import import BankStatementLine, StatementImport
 from app.models.statement_line_skip import StatementLineSkip
 from app.models.statement_match import StatementMatchMember
 from app.services.statement_match import release_match, removals_by_match
@@ -132,6 +133,26 @@ class LineRemovalPreview:  # pylint: disable=too-many-instance-attributes
 
 
 @dataclass(frozen=True)
+class RecordedLine:
+    """One recorded bank line on the page of its day, and its Remove.
+
+    Attributes:
+        line: The line.  Its amount, and what the latest import to show it
+            calls it (:attr:`~app.models.statement_import.BankStatementLine
+            .description`), are read off it.
+        imports: The imports that show it, newest first by
+            :attr:`~app.models.statement_import.StatementImport.act_key`, the
+            order of the imports table.  Every one STANDS when the line is
+            removed, one line fewer.
+        removal: What removing it would take back, or what stops it.
+    """
+
+    line: BankStatementLine
+    imports: "tuple[StatementImport, ...]"
+    removal: LineRemovalPreview
+
+
+@dataclass(frozen=True)
 class LineRemoval:  # pylint: disable=too-many-instance-attributes
     """What removing one recorded bank line actually did.
 
@@ -177,28 +198,31 @@ class LineRemoval:  # pylint: disable=too-many-instance-attributes
 
 
 def _owned_lines(
-    owner_id: int, account_id: int, line_ids: "set[int]",
+    owner_id: int, account_id: int, which: "ColumnElement[bool]",
 ) -> "list[BankStatementLine]":
-    """Return the lines among *line_ids* on this owner's account.
+    """Return the lines *which* selects on this owner's account.
 
-    ONE read for the preview and the door, narrowed by the account and by its
-    OWNER: a line carries no ``user_id``, so the owner is reached through its
-    account.
+    ONE read for the page and the door, narrowed by the account and by its
+    OWNER whatever else selects the lines: a line carries no ``user_id``, so
+    the owner is reached through its account.
 
     Args:
         owner_id: The user the route proved owns the account.
         account_id: The account the lines must be on.
-        line_ids: The lines asked about.
+        which: What else selects them: one line's id for the door, one
+            posted day for the page.
 
     Returns:
-        The lines, ascending by id, each with its sightings loaded (the
-        relationship is eager).  An id naming no such line is absent.
+        The lines, ascending by id, each with its sightings and each
+        sighting's import loaded (both relationships are eager, so this is
+        one statement).  A line *which* selects on another account, or on
+        another owner's, is absent.
     """
     return (
         db.session.query(BankStatementLine)
         .join(Account, Account.id == BankStatementLine.account_id)
         .filter(
-            BankStatementLine.id.in_(line_ids),
+            which,
             BankStatementLine.account_id == account_id,
             Account.user_id == owner_id,
         )
@@ -329,25 +353,48 @@ def _previews(
     return previews
 
 
-def line_removals(
-    owner_id: int, account_id: int, line_ids: "set[int]",
-) -> "dict[int, LineRemovalPreview]":
-    """Return what removing each of *line_ids* would take back, and what stops it.
+def lines_posted_on(
+    owner_id: int, account_id: int, day: date,
+) -> "tuple[RecordedLine, ...]":
+    """Return every line recorded as posted on *day*, each with its Remove.
 
-    The read the page offering Remove previews with, and the one
-    :func:`remove_line` acts on.
+    **The read of the page offering Remove** (step#1241): the page the import
+    refusals lead to, so the owner sees the recorded line in the way, the
+    imports that show it, and what removing it would take.  Its previews are
+    :func:`_previews`, the producer :func:`remove_line` acts on.
+
+    A fixed number of statements however many lines the day holds: one for
+    the lines with their sightings and their imports, and :func:`_previews`'
+    fixed count.
 
     Args:
         owner_id: The user the route proved owns the account.
         account_id: The account the lines must be on.
-        line_ids: The lines to preview.
+        day: The day the bank posted them.
 
     Returns:
-        ``{line_id: LineRemovalPreview}`` for each id naming a line on this
-        owner's account.  An id naming none is absent.
+        The day's :class:`RecordedLine` values, in the order they were first
+        recorded (ascending id).  Empty when nothing is recorded on that day,
+        and when the account is not this owner's.
     """
-    lines = _owned_lines(owner_id, account_id, line_ids)
-    return _previews(owner_id, account_id, lines) if lines else {}
+    lines = _owned_lines(
+        owner_id, account_id, BankStatementLine.posted_on == day,
+    )
+    if not lines:
+        return ()
+    previews = _previews(owner_id, account_id, lines)
+    return tuple(
+        RecordedLine(
+            line=line,
+            imports=tuple(sorted(
+                (sighting.statement_import for sighting in line.sightings),
+                key=lambda statement_import: statement_import.act_key,
+                reverse=True,
+            )),
+            removal=previews[line.id],
+        )
+        for line in lines
+    )
 
 
 def remove_line(line_id: int, owner_id: int, account_id: int) -> LineRemoval:
@@ -377,7 +424,9 @@ def remove_line(line_id: int, owner_id: int, account_id: int) -> LineRemoval:
             release refuses before anything is written, and the refusal takes
             the whole removal with it.
     """
-    lines = _owned_lines(owner_id, account_id, {line_id})
+    lines = _owned_lines(
+        owner_id, account_id, BankStatementLine.id == line_id,
+    )
     if not lines:
         raise ValidationError(
             "That bank line is no longer there.  Reload the page; nothing "

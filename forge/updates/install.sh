@@ -27,6 +27,8 @@ readonly REFRESHER=shekel-update-refresh
 readonly SYSUSERS=/etc/sysusers.d/shekel-update.conf
 readonly STATE=/var/lib/shekel-update
 readonly UNIT_DIR=/etc/systemd/system
+# Where systemd keeps when each Persistent= timer last fired, past the unit's own removal.
+readonly STAMPS=/var/lib/systemd/timers
 # The timers apply starts, and every unit it installs.
 readonly STARTED=(shekel-update-renovate.timer shekel-update-publish.timer)
 readonly UNITS=(shekel-update-prepare.service shekel-update-refresh.service
@@ -120,6 +122,8 @@ cmd_remove() {
             fi
             rm -f "${UNIT_DIR}/${unit}"
         fi
+        # Left, a later apply would take each Monday since for a missed one, and run at once.
+        rm -f "${STAMPS}/stamp-${unit}"
     done
     systemctl daemon-reload
     if id -u "${REFRESHER}" >/dev/null 2>&1; then

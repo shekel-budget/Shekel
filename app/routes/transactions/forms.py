@@ -283,6 +283,12 @@ def render_full_edit(txn, *, page_refusal):
         # Undo CC takes nothing off a card or the card is left at or below
         # $0.00.
         left_in_credit=transaction_service.undo_credit_leaves_in_credit(txn, ctx),
+        # **Whether Credit would then put it back on the card** (plan task
+        # plan#5095): not on a card archived since, nor on a row that tracks
+        # its purchases now, so the caption promises it only where it is so.
+        credit_returns_it=transaction_service.credit_returns_it(
+            txn, credit_cards,
+        ),
         # **Whether Paid / Received would record $0.00** (plan step
         # ``credit_card:CC-5-4a-5``): such a settle takes a kept payment off
         # the books exactly as a typed $0.00 does, so Paid's caption names
@@ -403,6 +409,9 @@ def render_full_edit(txn, *, page_refusal):
         delete_preview=transaction_service.preview_deletion(
             txn, last_row_of_definition=last_row_of_definition,
         ),
+        # Money on a card did not leave "your account": the dialog says it
+        # was spent (plan task plan#5095).
+        has_money_on_a_card=movement_account.has_money_on_a_card(txn),
         # **What the delete takes out of a LATER paycheck** (plan step
         # ``balance:X-ax``, ruling **plan#3979**): the unspent budget Carry
         # Forward Unpaid rolled on from this envelope goes with it, off a row

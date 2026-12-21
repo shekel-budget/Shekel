@@ -4,7 +4,7 @@ Shekel Budget App -- Status Seam: the refusals
 The invariants of a settlement stated as GUARDS, so every caller of the seam
 inherits them rather than each door remembering one.  They are gathered here
 because they are one subject -- what a row may and may not assert about its own
-money -- and because :func:`._seam.apply_status_change` runs six of them
+money -- and because :func:`._seam.apply_status_change` runs seven of them
 ahead of any mutation, so a refused call leaves the row untouched; the two
 form readings beside it (``figure_for_status``, ``tender_for_status``) run
 the other three for the edit doors, ahead of the seam.
@@ -12,13 +12,15 @@ the other three for the edit doors, ahead of the seam.
 Split out of the single ``status_seam`` module at plan step **X-au-c3**; see
 :mod:`._record` for the ground the split was made on.
 
-Six of the nine are this project's answer to a rule that cannot be a CHECK
+Seven of the ten are this project's answer to a rule that cannot be a CHECK
 constraint, and each says so in its own docstring: the settled-status
 questions need ``ref.statuses.is_settled``, which a constraint on
 ``budget.transactions`` cannot see, and the ref convention keeps status ids out
 of a schema; the stated-figure-over-purchases question is a count over
-another table (:func:`reject_stated_figure_over_purchases`), and the spent
-carry's is ANOTHER row's status (:func:`reject_revert_of_a_spent_carry`).
+another table (:func:`reject_stated_figure_over_purchases`), the $0.00 close
+on a card's is which account the row's payment is on
+(:func:`reject_nothing_moved_on_the_card`), and the spent carry's is ANOTHER
+row's status (:func:`reject_revert_of_a_spent_carry`).
 One is the WORDS of a trigger: :func:`reject_settlement_on_a_deleted_row` says what
 :mod:`app.deleted_row_infrastructure` refuses.  (Another,
 ``reject_settle_day_without_a_record``, was the one that MIRRORED a CHECK --
@@ -26,14 +28,16 @@ One is the WORDS of a trigger: :func:`reject_settlement_on_a_deleted_row` says w
 that CHECK and the row's figure columns at plan step ``balance:X-bi-4b-2``.)
 
 Each reads columns and the settled-status predicate, then raises or returns.
-No mutation and no Flask.  Three of them read the session as well: the
+No mutation and no Flask.  Four of them read the session as well: the
 deleted-row refusal's words ask whether the row's recurring item is archived
 (:meth:`app.utils.hidden_row.HiddenRow.of`, ruling **R-CC107**), only of a row
 it is refusing; :func:`reject_revert_of_a_spent_carry` reads the row a
 carry landed in, only for a row that has a link, then prices the carried
 envelope and reads that row's paycheck, only where that row is paid; and
-:func:`reject_tender_off_the_card` reads the row's covering movement and its
-account, where the caller has not loaded them.
+:func:`reject_tender_off_the_card` and
+:func:`reject_nothing_moved_on_the_card` read the row's covering movement and
+its account, where the caller has not loaded them, the second only for a
+record of $0.00.
 """
 
 from datetime import date
@@ -50,12 +54,13 @@ from app.services.cash_ledger import (
 from app.services.settle_day import SettleDay
 from app.services.status_seam._record import (
     Settlement,
-    covering_movement_of,
+    card_paid_on,
     revert_moves_payment_home,
 )
 from app.utils.balance_predicates import settled_status_ids
 from app.utils.dates import display_today
 from app.utils.hidden_row import HiddenRow
+from app.utils.money import ZERO
 
 
 #: The rows this seam accepts.  ``Transfer`` carries no ``settled_on`` column --
@@ -246,10 +251,52 @@ def reject_tender_off_the_card(row: Transaction) -> None:
     if not revert_moves_payment_home(row):
         return
     raise ValidationError(
-        f"{row.name} is on {covering_movement_of(row).account.name}, so "
+        f"{row.name} is on {card_paid_on(row).name}, so "
         "'Paid from' cannot move it to another account. Press Undo CC to "
         "take it off the card, then mark it Paid from the account that paid "
         "it."
+    )
+
+
+def reject_nothing_moved_on_the_card(
+    row: Transaction, settlement: Optional[Settlement],
+) -> None:
+    """Refuse a record of $0.00 on a row put on the card from another account.
+
+    Plan task plan#5095, :func:`reject_tender_off_the_card`'s twin for the
+    figure.  A $0.00 record books no payment (ruling **R-CC54**), and on a row
+    Credit put on the card that payment is the one record of the card: with it
+    gone the row's money is its own account's again.  Worked, checking at
+    $1,000.00: an $80.00 row put on the Visa, its Actual typed $0.00 and then
+    $80.00, left checking $920.00 and the Visa owing $0.00, where the money
+    went on the Visa (checking $1,000.00, the Visa owing $80.00).  Its way off
+    the card is Undo CC, which the sentence names, as the tender's refusal
+    does; the Credit press refuses a $0.00 row already.
+
+    A bill that lives on the card may still record $0.00: with its payment
+    gone, the next figure typed is the card's as before.
+
+    Args:
+        row: The row being written, its status not yet changed, with
+            ``entries`` loaded or loadable.
+        settlement: The record this call writes, or ``None``.
+
+    Raises:
+        ValidationError: When *settlement* states $0.00 and *row* is on a card
+            and not filed on it (:func:`~._record.revert_moves_payment_home`).
+            A 400: reachable from the Actual box.
+    """
+    if (
+        settlement is None
+        or settlement.amount != ZERO
+        or not revert_moves_payment_home(row)
+    ):
+        return
+    card = card_paid_on(row).name
+    raise ValidationError(
+        f"{row.name} is on {card}, so its Actual cannot be $0.00. If nothing "
+        "went on the card, press Undo CC to take it off; if something did, "
+        "type what it cost."
     )
 
 

@@ -23,6 +23,7 @@ from datetime import date
 
 from sqlalchemy.orm import joinedload, selectinload
 
+from app.models.account import Account
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
@@ -38,7 +39,8 @@ from app.services.cash_flow_set import (
     load_plan_items,
 )
 from app.services.pay_calendar import PeriodWindow
-from app.services.transfer_legs import PlanItem, cell_key
+from app.services.status_seam import card_paid_on
+from app.services.transfer_legs import PlanItem, TransferLeg, cell_key
 
 
 @dataclass(frozen=True)
@@ -161,8 +163,9 @@ def _drawn_days(
     :func:`~app.services.balance_at.plan_item_day`): its paycheck's attribution
     day, or, for an item a card counts from its own date (ruling plan#2926),
     that date, marked or not (ruling plan#4575), on checking's calendar as on
-    the card's (ruling plan#4576).  Asked of the account the item is filed
-    on, through the pass whose calendar answered which
+    the card's (ruling plan#4576).  Asked of the account that counts it
+    (:func:`_counted_on`: the card a row was put on, else the account it is
+    filed on), through the pass whose calendar answered which
     paychecks the span touches, so an item is placed by the same derived spans
     it was selected by (plan step C2-f1, finding **P12**).  It was the
     paycheck's clamp for every item until that task, so $800.00 on the card
@@ -191,9 +194,38 @@ def _drawn_days(
         The map, covering every item.
     """
     return {
-        cell_key(item): balance_at.plan_item_day(item, item.account, balance_ctx)
+        cell_key(item): balance_at.plan_item_day(
+            item, _counted_on(item), balance_ctx,
+        )
         for item in items
     }
+
+
+def _counted_on(item: PlanItem) -> Account:
+    """Return the account whose day *item* is drawn on: the card it was put on, else its own.
+
+    **A row Credit put on the card is filed on checking and its money is on the
+    card** (plan task plan#5095), so the card counts it, from its own date.
+    Asked of the account it is filed on until that task, a checking bill dated
+    Jan 14 in the Jan 16 paycheck, Credit pressed, was drawn Jan 16 on both
+    calendars while the card owed it from Jan 14, and one dated Jan 31 in the
+    Feb 13 paycheck was drawn in February while January's card balance fell.
+
+    Args:
+        item: A row, with ``entries`` loaded, or a transfer leg.
+
+    Returns:
+        The account: a leg's own side; a row's card where it is Paid on one
+        (:func:`~app.services.status_seam.card_paid_on`), else the account it
+        is filed on.
+
+    Raises:
+        ValueError: From ``status_seam.covering_movement_of``, on a row
+            holding two covering movements.
+    """
+    if isinstance(item, TransferLeg):
+        return item.account
+    return card_paid_on(item) or item.account
 
 
 def query_transactions_for_range(

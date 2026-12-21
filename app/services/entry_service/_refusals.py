@@ -287,8 +287,8 @@ def _reject_future_posting_day(settled_on: "date | None") -> None:
             f"A posting date records the day your bank TOOK the money, so it "
             f"cannot be in the future: {settled_on.isoformat()} is after today "
             f"({today.isoformat()}).  Leave the posting date empty until you "
-            f"see the purchase on a statement -- an unposted purchase already "
-            f"holds its whole budget back."
+            f"see the purchase on a statement: Shekel counts the purchase "
+            f"without one."
         )
 
 
@@ -365,10 +365,10 @@ def _reject_flag_beside_another_account(
     """
     if is_credit and account_id != row_account_id:
         raise ValidationError(
-            "A purchase on another account than its row's already says how it "
-            "was paid, so the CC box does not apply to it: pick the card as "
-            "the purchase's account, or tick CC and leave the account as the "
-            "row's, not both."
+            "Tick CC or pick another account under \"Paid from\", not both: CC "
+            "says a purchase went on a card. If this one did, keep CC and set "
+            "\"Paid from\" back to the first account in its list; if it did "
+            "not, untick CC."
         )
 
 

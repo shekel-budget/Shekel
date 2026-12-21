@@ -507,6 +507,28 @@ def on_a_card(entry: TransactionEntry) -> bool:
     return entry.is_credit or purchase_card(entry) is not None
 
 
+def has_money_on_a_card(txn: Transaction) -> bool:
+    """Return whether any of *txn*'s money is on a credit card, moved or planned.
+
+    What tells the delete dialog its money did not all leave "your account"
+    (plan task plan#5095): a bill that lives on a card, a row Credit put on
+    one, a refund received into one, or an envelope holding a purchase ticked
+    CC (:func:`on_a_card`).  A bill that lives on a card and was paid from
+    Checking answers ``True`` too: the dialog's words for it, "spent on it",
+    hold of any row.
+
+    Args:
+        txn: The row, with ``entries`` loaded or loadable.
+
+    Returns:
+        ``True`` when the row is filed on a card or one of its movements, its
+        own payment record included, is on one.
+    """
+    return is_revolving(txn.account) or any(
+        on_a_card(entry) for entry in txn.entries
+    )
+
+
 def the_card(
     txn: Transaction, card_account_id: int | None, *, what: str, again: str,
 ) -> Account:

@@ -213,6 +213,105 @@ class TestThePopoverSaysWhatUndoCcDoes:
         assert f'id="off-card-{row.id}"' not in html
 
 
+class TestTheCaptionPromisesCreditOnlyWhereItIsOffered:
+    """"Credit puts it back on the card" where Credit would (plan task plan#5095)."""
+
+    _PAID_ALONE = "After that, Paid takes it from Checking."
+
+    def test_an_archived_card_takes_nothing_back(
+        self, auth_client, seed_user, seed_periods_today,
+    ):
+        """The Visa archived, the Amex active: Credit could name the Amex alone."""
+        card, row = _on_the_card(seed_user, seed_periods_today)
+        add_card(seed_user, name="Amex")
+        card.is_active = False
+        db.session.commit()
+
+        assert _caption(_popover(auth_client, row.id), row.id).endswith(self._PAID_ALONE)
+
+    def test_a_row_tracking_its_purchases_is_not_put_back(
+        self, auth_client, seed_user, seed_periods_today,
+    ):
+        """Its purchases are tracked since the press: Credit is each purchase's there."""
+        _card, row = _on_the_card(seed_user, seed_periods_today)
+        row.template.is_envelope = True
+        db.session.commit()
+        assert _fresh(row.id).tracks_purchases, "precondition: tracks its purchases"
+
+        assert _caption(_popover(auth_client, row.id), row.id).endswith(self._PAID_ALONE)
+
+
+class TestARowOnTheCardCannotRecordNothing:
+    """$0.00 typed in Actual, with the popover's own Save (plan task plan#5095)."""
+
+    def _saved_at(self, auth_client, row_id, figure):
+        """The popover's Save with *figure* typed in its Actual box."""
+        save = _the_save(_popover(auth_client, row_id))
+        assert save["settled_amount"] == "800.00", "precondition: the box shows what it recorded"
+        save["settled_amount"] = figure
+        return auth_client.patch(f"/transactions/{row_id}", data=save)
+
+    def _payments(self, row_id):
+        """The row's movements, as ``(account id, amount)``."""
+        return [(m.account_id, m.amount) for m in _fresh(row_id).entries]
+
+    def test_zero_is_refused_and_the_payment_stays_on_the_card(
+        self, auth_client, seed_user, seed_periods_today,
+    ):
+        """400 naming Undo CC, the $800.00 still on the Visa.
+
+        Taken, it withdrew the payment, the one record of the card, and the
+        next figure typed left checking: an $80.00 row read checking $920.00
+        and the Visa $0.00.
+        """
+        card, row = _on_the_card(seed_user, seed_periods_today)
+
+        response = self._saved_at(auth_client, row.id, "0.00")
+
+        assert response.status_code == 400
+        assert (
+            "Groceries is on Visa, so its Actual cannot be $0.00. If nothing "
+            "went on the card, press Undo CC to take it off"
+        ) in response.get_data(as_text=True)
+        assert self._payments(row.id) == [(card.id, _EIGHT_HUNDRED)]
+
+    def test_any_other_figure_corrects_it_on_the_card(
+        self, auth_client, seed_user, seed_periods_today,
+    ):
+        """$0.01 typed: 200, one cent on the Visa."""
+        card, row = _on_the_card(seed_user, seed_periods_today)
+
+        assert self._saved_at(auth_client, row.id, "0.01").status_code == 200
+
+        assert self._payments(row.id) == [(card.id, Decimal("0.01"))]
+
+    def test_a_bill_that_lives_on_the_card_may_record_zero(
+        self, auth_client, seed_user, seed_periods_today,
+    ):
+        """$0.00 withdraws its payment, and $80.00 typed next is on the Visa again, its own account."""
+        card, row = _on_the_card(seed_user, seed_periods_today, account="card")
+
+        assert self._saved_at(auth_client, row.id, "0.00").status_code == 200
+        assert self._payments(row.id) == []
+
+        save = _the_save(_popover(auth_client, row.id))
+        save["settled_amount"] = "80.00"
+        assert auth_client.patch(f"/transactions/{row.id}", data=save).status_code == 200
+        assert self._payments(row.id) == [(card.id, Decimal("80.00"))]
+
+    def test_the_box_offers_no_zero_the_save_would_refuse(
+        self, auth_client, seed_user, seed_periods_today,
+    ):
+        """A matched payment: "Recording $0.00 withdraws" is under no Actual box here."""
+        card, row = _on_the_card(seed_user, seed_periods_today)
+        _matched_on_the_card(seed_user, card, row)
+
+        html = _popover(auth_client, row.id)
+
+        assert f'id="off-card-{row.id}"' in html
+        assert f'id="zero-withdraws-{row.id}"' not in html
+
+
 class TestTheCaptionSaysWhatTheCardKeeps:
     """Its last sentence, where the payoff already sent the money."""
 

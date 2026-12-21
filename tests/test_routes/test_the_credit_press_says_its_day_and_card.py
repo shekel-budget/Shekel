@@ -316,3 +316,67 @@ class TestAMatchedLineIsNamed:
 
         assert "accepted match" not in _block(html, txn.id)
         assert "hx-vals" not in _credit_button(html)
+
+
+class TestAPressOnARowAlreadyOnACard:
+    """The same press again changes nothing; one naming another card or day is refused."""
+
+    def _on_the_visa(self, auth_client, seed_user, period):
+        """The Visa and the Amex, and Groceries put on the Visa from Jan 3 by the popover's press."""
+        visa = _card(seed_user)
+        amex = add_card(seed_user, name="Amex")
+        db.session.commit()
+        row = _groceries(seed_user, period)
+        press = {
+            "card_account_id": str(visa.id), "settled_on": "2026-01-03", "shown_lines": "",
+        }
+        url = f"/transactions/{row.id}/mark-credit"
+        assert auth_client.post(url, data=press).status_code == 200
+        return visa, amex, row, url, press
+
+    def _still_on_the_visa(self, row_id, visa):
+        """Assert the row is on *visa* from Jan 3, for $800.00."""
+        row, movement = _read(row_id)
+        assert row.settled_on == _JAN_3
+        assert (movement.account_id, movement.amount) == (visa.id, _EIGHT_HUNDRED)
+
+    def test_the_same_press_twice_changes_nothing(self, auth_client, seed_user, seed_periods):
+        """A double click, and the C key's press naming neither: 200, the row as it was."""
+        visa, _amex, row, url, press = self._on_the_visa(
+            auth_client, seed_user, seed_periods[0],
+        )
+
+        assert auth_client.post(url, data=press).status_code == 200
+        assert auth_client.post(url).status_code == 200
+
+        self._still_on_the_visa(row.id, visa)
+
+    def test_another_card_is_refused(self, auth_client, seed_user, seed_periods):
+        """The Amex picked: 400 naming Undo CC, the row still on the Visa.
+
+        It answered 200 with the row on the Visa and nothing said.
+        """
+        visa, amex, row, url, press = self._on_the_visa(
+            auth_client, seed_user, seed_periods[0],
+        )
+
+        response = auth_client.post(url, data={**press, "card_account_id": str(amex.id)})
+
+        assert response.status_code == 400
+        assert (
+            "Groceries is already on Visa, dated 2026-01-03. To put it on "
+            "another card or another day, press Undo CC, then Credit."
+        ) in response.get_data(as_text=True)
+        self._still_on_the_visa(row.id, visa)
+
+    def test_another_day_is_refused(self, auth_client, seed_user, seed_periods):
+        """Jan 5 typed: 400 naming Undo CC, the row still on the Visa from Jan 3."""
+        visa, _amex, row, url, press = self._on_the_visa(
+            auth_client, seed_user, seed_periods[0],
+        )
+
+        response = auth_client.post(url, data={**press, "settled_on": "2026-01-05"})
+
+        assert response.status_code == 400
+        assert "is already on Visa, dated 2026-01-03" in response.get_data(as_text=True)
+        self._still_on_the_visa(row.id, visa)

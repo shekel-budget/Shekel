@@ -172,6 +172,47 @@ class TestACardNothingCanPayIsRefused:
             ))) in resp.get_data(as_text=True)
             assert _named(seed_user, "Visa") is None
 
+    @pytest.mark.parametrize("type_name", ["401(k)", "Brokerage", "Property", "CD"])
+    def test_an_account_holding_no_cash_refuses_the_card(
+        self, app, auth_client, seed_user, type_name,
+    ):
+        """Checking archived, the grid falls back to an account that holds no cash: refused.
+
+        The card was made, its payment leaving that account each payday
+        (plan task plan#5095).
+        """
+        with app.app_context():
+            create_account_of_type(
+                seed_user, db.session, type_name, "Nest Egg",
+                anchor_balance=Decimal("9000.00"),
+            )
+            db.session.get(Account, seed_user["account"].id).is_active = False
+            db.session.commit()
+
+            resp = _post_account(auth_client, "Credit Card", "Visa")
+
+            assert str(escape(card_payoff.PRIMARY_CANNOT_PAY_A_CARD.format(
+                card="Visa", primary="Nest Egg",
+            ))) in resp.get_data(as_text=True)
+            assert _named(seed_user, "Visa") is None
+
+    def test_a_savings_account_the_grid_falls_back_to_pays_the_card(
+        self, app, auth_client, seed_user,
+    ):
+        """Checking archived and Savings left: it holds cash, so the Visa is paid from it."""
+        with app.app_context():
+            savings = create_account_of_type(
+                seed_user, db.session, "Savings", "Rainy Day",
+                anchor_balance=Decimal("900.00"),
+            )
+            db.session.get(Account, seed_user["account"].id).is_active = False
+            db.session.commit()
+
+            assert _post_account(auth_client, "Credit Card", "Visa").status_code == 200
+
+            [template] = _payments_into(_named(seed_user, "Visa").id)
+            assert template.from_account_id == savings.id
+
     def test_no_active_account_refuses_the_card(
         self, app, auth_client, seed_user,
     ):

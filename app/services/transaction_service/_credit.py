@@ -86,6 +86,7 @@ from app.services.match_press import Press
 from app.services.movement_account import OwnerAccounts, credit_cards, the_card
 from app.services.settle_day import recorded_settle_day
 from app.services.status_seam import (
+    card_paid_on,
     covering_movement_of,
     pending_payment_withdrawals,
     revert_moves_payment_home,
@@ -127,7 +128,9 @@ def mark_as_credit(
     name their own account, so Credit is per purchase), and a row that is
     not Projected (a stale press on a row another tab settled or cancelled).
     A row already on a card, or an old Credit row holding its live payback,
-    is a press already made, so a double click changes nothing; a row in
+    is a press already made, so a double click changes nothing, and one naming
+    another card or day than the row on a card records is refused, naming Undo
+    CC (:func:`_reject_another_card_or_day`); a row in
     status Credit holding no payback (what the Status dropdown wrote until
     plan task plan#3057 took the state machine's edge into Credit away,
     finding plan#2133) is refused as not Projected, as the old press refused
@@ -175,9 +178,11 @@ def mark_as_credit(
             "This transaction uses individual purchase tracking. "
             "Mark individual entries as credit instead of the whole transaction."
         )
-    if settled_on_a_card(txn) or (
-        is_credit(txn) and get_active_payback(txn.id) is not None
-    ):
+    card_on = card_paid_on(txn)
+    if card_on is not None:
+        _reject_another_card_or_day(txn, card_on, card_account_id, day)
+        return
+    if is_credit(txn) and get_active_payback(txn.id) is not None:
         return
     if not is_projected(txn):
         raise ValidationError(
@@ -208,6 +213,40 @@ def mark_as_credit(
         card_account_id=card.id,
         settled_on=txn.settled_on.isoformat(),
         amount=str(movement.amount),
+    )
+
+
+def _reject_another_card_or_day(
+    txn: Transaction, card_on: Account, card_account_id: int | None,
+    day: date | None,
+) -> None:
+    """Refuse a Credit press on a row already on a card that asks for something else.
+
+    Plan task plan#5095.  A press on a row already on the card changes
+    nothing, which is right for the same press made twice, and answered a
+    press naming the Amex on a row on the Visa the same way: 200, the row
+    still on the Visa and nothing said.  A press naming no card and no day
+    (the C key's) names nothing that differs.
+
+    Only the card and day the row records are named in the sentence, never the
+    posted card, which nothing here has checked is the owner's.
+
+    Args:
+        txn: The row pressed, Paid on *card_on*.
+        card_on: The card its payment is on (``status_seam.card_paid_on``).
+        card_account_id: The card the press named, or ``None``.
+        day: The day the press named, or ``None``.
+
+    Raises:
+        ValidationError: When the press names another card than *card_on*, or
+            another day than the payment's.  A 400 at the route.
+    """
+    if card_account_id in (None, card_on.id) and day in (None, txn.settled_on):
+        return
+    raise ValidationError(
+        f"{txn.name} is already on {card_on.name}, dated "
+        f"{txn.settled_on.isoformat()}. To put it on another card or another "
+        "day, press Undo CC, then Credit."
     )
 
 
@@ -331,6 +370,30 @@ def undo_credit_leaves_in_credit(
     if figure <= ZERO:
         return None
     return LeftInCredit(card=card, figure=figure)
+
+
+def credit_returns_it(txn: Transaction, cards: tuple[Account, ...]) -> bool:
+    """Return whether Credit would be offered to put *txn* back on its card after Undo CC.
+
+    What the popover's Undo CC caption promises (plan task plan#5095): "Credit
+    puts it back on the card" was drawn on every row put on a card, also where
+    the card has been archived since, or the row tracks its purchases now, and
+    Credit offers neither (``movement_account.credit_cards`` holds active cards
+    alone; :func:`credit_offered` refuses such a row).
+
+    Args:
+        txn: The row, with ``entries`` loaded or loadable.
+        cards: What ``movement_account.credit_cards`` answered for it.
+
+    Returns:
+        ``True`` when *txn* is on a card that is among *cards* and its
+        purchases are not tracked.
+
+    Raises:
+        ValueError: From ``status_seam.covering_movement_of``, on a row
+            holding two covering movements.
+    """
+    return not txn.tracks_purchases and card_paid_on(txn) in cards
 
 
 def credit_moves_payment(txn: Transaction, cards: tuple[Account, ...]) -> bool:

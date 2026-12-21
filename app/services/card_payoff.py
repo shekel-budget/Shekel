@@ -27,9 +27,13 @@ else, so the two cannot come to disagree about what a card's payment is.
 (:func:`app.services.account_resolver.resolve_grid_account` with no override,
 the bill form's default payer for the same reason, plan#2931): the caller
 resolves it before the card's write and hands it in, as the read pass is the
-caller's.  It must be able to pay a card, so a card is refused rather than
-replaced by a guess, and so is the account a re-type would make a card while
-the grid opens on it: the owner picks the grid's account, not the re-type.
+caller's.  It must be able to pay a card, so an account that holds no cash (a
+card, or with no active checking account the 401(k), brokerage account or
+property the grid falls back to, plan task plan#5095) is refused rather than
+replaced by a guess, by the fact "Paid from" lists accounts by
+(``ref.account_types.is_liquid``, ``movement_account.paid_from_accounts``), and
+so is the account a re-type would make a card while the grid opens on it: the
+owner picks the grid's account, not the re-type.
 
 **It starts in the current paycheck** (plan#2669): the repeat starts on the
 pass's day, and a pay-period repeat normalises that onto the paycheck holding
@@ -66,7 +70,6 @@ from app.models.account import Account
 from app.models.card_payment_settings import CardPaymentSettings
 from app.models.transfer_template import TransferTemplate
 from app.services import transfer_recurrence
-from app.services.account_projection import is_revolving
 from app.services.balance_at import BalanceContext
 from app.services.card_terms import is_configured_card
 from app.services.generation_schedule import GenerationSchedule
@@ -89,12 +92,13 @@ NO_ACCOUNT_TO_PAY_FROM = (
     "Add one first."
 )
 
-#: The refusal when the primary is a card.
+#: The refusal when the primary holds no cash: a card, a retirement or
+#: investment account, a property.
 PRIMARY_CANNOT_PAY_A_CARD = (
     "'{card}' needs an account to pay it from: a card's payment comes out of "
-    "the account the grid opens on, and that is '{primary}', which is a card. "
-    "Choose a checking or savings account as the grid's account in Settings "
-    "first."
+    "the account the grid opens on, and that is '{primary}', which holds no "
+    "cash. Choose a checking or savings account as the grid's account in "
+    "Settings first, or add one."
 )
 
 #: The refusal when a re-type would make the primary itself a card.
@@ -270,14 +274,14 @@ def plan_payoff(
 
     Raises:
         ValidationError: When there is no primary, when the primary is the
-            account becoming a card or is a card, or when the payment's name
-            is already a recurring transfer's.
+            account becoming a card or holds no cash, or when the payment's
+            name is already a recurring transfer's.
     """
     if primary is None:
         raise ValidationError(NO_ACCOUNT_TO_PAY_FROM.format(card=card_name))
     if primary.id == card_id:
         raise ValidationError(PRIMARY_CANNOT_BECOME_A_CARD.format(card=card_name))
-    if is_revolving(primary):
+    if not primary.account_type.is_liquid:
         raise ValidationError(PRIMARY_CANNOT_PAY_A_CARD.format(
             card=card_name, primary=primary.name,
         ))

@@ -550,15 +550,18 @@ def booked_tender_id(row: Transaction, named: Optional[int]) -> int:
     return tender_account_id_of(row) if named is None else named
 
 
-def settled_on_a_card(row: Transaction) -> bool:
-    """Return whether *row* is Paid with its money moved on a credit card.
+def card_paid_on(row: Transaction) -> Optional[Account]:
+    """Return the credit card *row* is Paid on, or ``None``.
 
     **What Credit IS since plan task plan#2929** (rulings plan#2887,
     plan#2888): a row put on the card is stored as Paid with its one covering
     movement on the card, and drawn as Credit (:func:`drawn_status_id`), so
-    the movement's account is the fact's one home and this reads it there.  A
-    Credit press asks it so a double press changes nothing
-    (``transaction_service._credit``).
+    the movement's account is the fact's one home and this reads it there.
+    The analytics calendar draws the row on the day this card counts it from,
+    whatever account it is filed on (``calendar_items._drawn_days``, plan task
+    plan#5095); a Credit press naming another card or day is refused by it
+    (``transaction_service._credit``); and :func:`settled_on_a_card` asks
+    whether there is one.
 
     **Paid, not the settled band** (plan task plan#3054).  Credit is an
     expense's (the press refuses income), and Paid is the one settled status
@@ -578,18 +581,39 @@ def settled_on_a_card(row: Transaction) -> bool:
         row: The transaction, with ``entries`` loaded or loadable.
 
     Returns:
+        The revolving :class:`~app.models.account.Account` its covering
+        movement is on when *row* is Paid, else ``None``.
+
+    Raises:
+        ValueError: From :func:`covering_movement_of`, on a row holding two.
+    """
+    if not is_done(row):
+        return None
+    movement = covering_movement_of(row)
+    if movement is None:
+        return None
+    account = db.session.get(Account, movement.account_id)
+    return account if is_revolving(account) else None
+
+
+def settled_on_a_card(row: Transaction) -> bool:
+    """Return whether *row* is Paid with its money moved on a credit card.
+
+    :func:`card_paid_on` as a yes or no: what draws a row Credit
+    (:func:`drawn_status_id`), and what tells a Credit press it was already
+    made (``transaction_service._credit``).
+
+    Args:
+        row: The transaction, with ``entries`` loaded or loadable.
+
+    Returns:
         ``True`` when *row* is Paid and its covering movement is on a
         revolving account.
 
     Raises:
         ValueError: From :func:`covering_movement_of`, on a row holding two.
     """
-    if not is_done(row):
-        return False
-    movement = covering_movement_of(row)
-    return movement is not None and is_revolving(
-        db.session.get(Account, movement.account_id),
-    )
+    return card_paid_on(row) is not None
 
 
 def revert_moves_payment_home(row: Transaction) -> bool:

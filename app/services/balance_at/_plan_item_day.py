@@ -46,10 +46,11 @@ def plan_item_day(item: PlanItem, account: Account, ctx: "BalanceContext") -> da
     day instead: finding N-58, open for every account.
 
     Args:
-        item: A row or a transfer leg on *account*, as the calendar loads it.
-        account: The account *item* is on, which must belong to the pass's owner
-            (:func:`~._cash_fold.assembled_fold` refuses another's).  Its fold is
-            assembled only when it is a card.
+        item: A row or a transfer leg *account* counts, as the calendar loads it.
+        account: The account that counts *item*: the one it is filed on, or the
+            card Credit put it on (``calendar_items._counted_on``).  It must
+            belong to the pass's owner (:func:`~._cash_fold.assembled_fold`
+            refuses another's).  Its fold is assembled only when it is a card.
         ctx: The read pass.
 
     Returns:

@@ -10,7 +10,8 @@ drawn Jan 16 with the card owing it from Jan 14, and $50 bought Jan 31 with its
 row in the Feb 13 paycheck was drawn, and counted, in February.  Both now ask one
 rule (``balance_at._cash_plan.counted_day``).  A marked row stays on its own date
 (ruling plan#4575), and checking's calendar draws a card's row there too (ruling
-plan#4576); checking's own rows keep their paycheck's day.
+plan#4576); checking's own rows keep their paycheck's day.  A checking bill put on
+the card by Credit is the card's from that press (plan task plan#5095).
 
 **The calendar** is ``seed_periods``': paydays Jan 2, Jan 16, Jan 30, Feb 13
 and fortnightly on.  The card (``Visa``) closes on the 5th and falls due on the
@@ -23,7 +24,7 @@ from decimal import Decimal
 
 from app.enums import StatusEnum
 from app.extensions import db
-from app.services import calendar_service
+from app.services import calendar_service, transaction_service
 from tests._test_helpers import add_txn, freeze_today
 from tests.test_services.test_card_payment_follows_what_is_owed import _true_up
 from tests.test_services.test_card_payment_price import _card, _one_off, _spend
@@ -188,3 +189,67 @@ def test_a_payment_into_the_card_is_drawn_on_its_date_before_and_after_a_true_up
     assert [day for day, entries in before.day_entries.items() if entries] == [14]
     assert [day for day, entries in after.day_entries.items() if entries] == [14]
     assert after.day_totals[14] == (Decimal("300.00"), _ZERO)
+
+
+def _put_on_the_card(seed_user, monkeypatch, period, amount, due_date, pressed):
+    """A checking bill in *period* dated *due_date*, Credit pressed on the day *pressed*."""
+    row = add_txn(
+        db.session, seed_user, period, "Groceries", Decimal(amount), due_date=due_date,
+    )
+    db.session.commit()
+    freeze_today(monkeypatch, pressed)
+    transaction_service.mark_as_credit(row)
+    db.session.commit()
+
+
+def test_a_checking_bill_put_on_the_card_is_drawn_on_the_day_the_card_owes_it(
+    seed_user, seed_periods, monkeypatch,
+):
+    """$800 dated Jan 14 on checking in the Jan 16 paycheck, Credit pressed Jan 16: drawn Jan 14.
+
+    On both calendars (ruling plan#4576, the day bought).  The Visa's line reads
+    $0.00 on Jan 13 and 0 - 800 = -$800.00 on Jan 14; checking counts it in no
+    figure.  Asked of checking, the account the row is filed on, it was drawn
+    on Jan 16 on both.
+    """
+    card = _card(seed_user)
+    _put_on_the_card(
+        seed_user, monkeypatch, seed_periods[1], "800.00", date(2026, 1, 14),
+        date(2026, 1, 16),
+    )
+
+    on_checking = _month(seed_user, monkeypatch, 1, date(2026, 1, 16))
+    on_the_card = _month(seed_user, monkeypatch, 1, date(2026, 1, 16), card)
+
+    for january in (on_checking, on_the_card):
+        assert _drawn(january, 14) == [("Groceries", Decimal("800.00"))]
+        assert _drawn(january, 16) == []
+    assert on_checking.total_expenses == _ZERO
+    assert on_the_card.day_totals[14] == (_ZERO, Decimal("800.00"))
+    assert _line(on_the_card, 13, 14) == [Decimal("0.00"), Decimal("-800.00")]
+
+
+def test_a_checking_bill_put_on_the_card_counts_in_the_month_the_card_owes_it(
+    seed_user, seed_periods, monkeypatch,
+):
+    """$50 dated Jan 31 in the Feb 13 paycheck, Credit pressed Feb 13: January's, not February's.
+
+    The Visa's January falls 0 - 50 = -$50.00 and February spends $0.00.  It
+    was drawn, and counted, on Feb 13.
+    """
+    card = _card(seed_user)
+    _put_on_the_card(
+        seed_user, monkeypatch, seed_periods[3], "50.00", date(2026, 1, 31),
+        date(2026, 2, 13),
+    )
+
+    january = _month(seed_user, monkeypatch, 1, date(2026, 2, 13), card)
+    february = _month(seed_user, monkeypatch, 2, date(2026, 2, 13), card)
+
+    assert _drawn(january, 31) == [("Groceries", Decimal("50.00"))]
+    assert (january.total_expenses, january.net) == (
+        Decimal("50.00"), Decimal("-50.00"),
+    )
+    assert _line(january, 30, 31) == [Decimal("0.00"), Decimal("-50.00")]
+    assert _drawn(february, 13) == []
+    assert february.total_expenses == _ZERO

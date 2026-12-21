@@ -113,7 +113,9 @@
     estimate (`retained`), and nothing carried in, which a $0.00 of the row's
     own would still record (`carried_in`, ruling plan#3978) -- so that one Save is named rather than refused as
     out of date at every try (ruling R-CC129, "Warn in both places").
-    `zero_caption`: a $0.00 typed in Actual takes it off.  `tender_caption`:
+    `zero_caption`: a $0.00 typed in Actual takes it off, but on a row put on
+    the card, where the seam refuses one and names Undo CC (plan task
+    plan#5095).  `tender_caption`:
     a different "Paid from" pick re-points it. -#}
 {% set withdraws_a_line = payment_withdraws and payment_withdraws.frees_a_line %}
 {% set paid_caption = withdraws_a_line and txn.status_id == STATUS_PROJECTED
@@ -122,7 +124,7 @@
    and correctable and budget_editable and retained[txn.id] is none
    and not carried_in[txn.id] %}
 {% set zero_caption = withdraws_a_line and txn.status and txn.status.is_settled
-   and correctable %}
+   and correctable and not put_on_the_card %}
 {% set tender_caption = withdraws_a_line and tender_picker %}
 {#- **The card's fifth caption: what leaving Credit frees** (plan step
     credit_card:CC-5-4a-5, ruling R-CC80: "all three card-payback buttons
@@ -138,8 +140,10 @@
     press").  Undo CC, and a Save setting Status back to Projected -- the
     unlock the settled row's notice below points to -- move its payment off
     the card onto the row's own account, so a later Paid takes it from that
-    account and a later Credit puts it back on the card; said on EVERY such
-    row, matched or not, since the revert-to-edit case is where the owner
+    account and a later Credit puts it back on the card, said only where
+    Credit would be offered (`credit_returns_it`, plan task plan#5095: not
+    onto an archived card, nor on a row tracking its purchases); said on EVERY
+    such row, matched or not, since the revert-to-edit case is where the owner
     would otherwise press Paid unwarned.  Where a match names the payment on
     the card it is withdrawn too, and the caption names those lines
     (`off_card_frees`, the lines `payment_withdraws` names).
@@ -355,7 +359,7 @@
   {%- endif %}
   {%- if put_on_the_card %}
   <div class="form-text mb-2" id="off-card-{{ txn.id }}">
-    Undo CC, or setting Status back to Projected, takes this off the card{% if off_card_frees %} and {{ frees_lines(payment_withdraws) }}{% endif %}. After that, Paid takes it from {{ txn.account.name }}, and Credit puts it back on the card.{% if left_in_credit %} {{ left_in_credit.card.name }} would then be {{ money(left_in_credit.figure) }} in credit.{% endif %}
+    Undo CC, or setting Status back to Projected, takes this off the card{% if off_card_frees %} and {{ frees_lines(payment_withdraws) }}{% endif %}. After that, Paid takes it from {{ txn.account.name }}{% if credit_returns_it %}, and Credit puts it back on the card{% endif %}.{% if left_in_credit %} {{ left_in_credit.card.name }} would then be {{ money(left_in_credit.figure) }} in credit.{% endif %}
   </div>
   {%- endif %}
 

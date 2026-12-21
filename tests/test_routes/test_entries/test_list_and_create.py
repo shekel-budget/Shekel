@@ -802,6 +802,9 @@ class TestTheAddFormNamesAnAccount:
             )
             assert resp.status_code == 400
             assert b"not both" in resp.data
+            # The way out it names is one the form has: "Paid from" lists no
+            # card (ruling plan#3227; plan task plan#5095).
+            assert "back to the first account in its list" in resp.get_data(as_text=True)
             assert db.session.query(TransactionEntry).filter_by(
                 transaction_id=txn.id,
             ).count() == 0

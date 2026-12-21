@@ -51,6 +51,7 @@ from app.services.status_seam._refusals import (
     StatusBearingRow,
     reject_figure_without_settled_status,
     reject_future_settle_day,
+    reject_nothing_moved_on_the_card,
     reject_revert_of_a_spent_carry,
     reject_settle_day_without_settled_status,
     reject_settlement_on_a_deleted_row,
@@ -532,7 +533,10 @@ def apply_status_change(
             :func:`reject_settlement_without_settled_status`), if *row* is a
             deleted ``Transaction`` and *settlement* would record money under
             it (:func:`reject_settlement_on_a_deleted_row`, ruling
-            **R-CC89**), or if a ``Transaction``'s revert to Projected lands
+            **R-CC89**), if *settlement* states $0.00 on a row put on a card
+            from another account
+            (:func:`~._refusals.reject_nothing_moved_on_the_card`, plan task
+            plan#5095), or if a ``Transaction``'s revert to Projected lands
             inside its books (propagated from
             :func:`~app.services.planned_rows_books.reject_revert_below_the_books`,
             ruling **R-PC97**) or undoes a carry already spent
@@ -612,6 +616,11 @@ def apply_status_change(
         # purchases (a transfer side holds its payment record alone:
         # ``ck_transaction_entries_side_link_is_a_record``).
         reject_stated_figure_over_purchases(row, settlement)
+
+        # A $0.00 record books no payment, and on a row put on the card that
+        # payment is all that says so (plan task plan#5095): its way off the
+        # card is Undo CC, so the figure is refused here, ahead of any mutation.
+        reject_nothing_moved_on_the_card(row, settlement)
 
     # Read BEFORE the assignment below, because it is a question about the
     # status the row is LEAVING.  A row entering the settled band owes a record

@@ -67,10 +67,15 @@ readonly GITEA_PORT=3000
 # machine makes goes through it, as its proxy.  machine-config names it to the
 # machine (init.sh).
 readonly INPUTS_PORT=3128
+# The port of the plan tracker's CI door: the tracker's own nginx, in front of
+# it, which passes the door's paths alone (shekel-tracker.git,
+# hooks/post_receive.py, FRONT_ADDRESS; ruling plan#4981).  machine-config names
+# the door to the machine, which tells its jobs (init.sh; ruling plan#4982).
+readonly PLAN_PORT=3129
 # The ports a machine may reach on CI_ADDR, and nothing else (ruling plan#4481).
 # Each is the port its service publishes on 127.0.0.1.  A card that adds a
 # service adds its port here, then runs apply and network-test.sh again.
-readonly CI_PORTS=("${GITEA_PORT}" "${INPUTS_PORT}")
+readonly CI_PORTS=("${GITEA_PORT}" "${INPUTS_PORT}" "${PLAN_PORT}")
 # The slots' /30s fill 10.250.0.0/24: 64 of them.
 readonly SLOT_PREFIX=10.250.0
 readonly SLOT_COUNT=64
@@ -478,8 +483,9 @@ cmd_tap_down() {
 
 # The machine's kernel configures eth0 from `ip=` (IP_PNP), with no name server.
 # `shekel.inputs=` is the server of CI's inputs, which init.sh hands Docker and
-# the runner as their proxy.  Firecracker takes a rate as a bucket of bytes and
-# the milliseconds that refill it: here, a tenth of a second's worth.
+# the runner as their proxy, and `shekel.plan_door=` the plan tracker's CI door,
+# which it hands the jobs.  Firecracker takes a rate as a bucket of bytes and the
+# milliseconds that refill it: here, a tenth of a second's worth.
 cmd_machine_config() {
     local slot=$1 tap machine host
     check_slot "${slot}"
@@ -488,11 +494,12 @@ cmd_machine_config() {
     host="$(host_addr "${slot}")"
     jq --arg tap "${tap}" --arg ip "ip=${machine}::${host}:255.255.255.252::eth0:off" \
         --arg inputs "shekel.inputs=http://${CI_ADDR}:${INPUTS_PORT}" \
+        --arg plan_door "shekel.plan_door=http://${CI_ADDR}:${PLAN_PORT}" \
         --argjson bucket "$((MACHINE_RATE / 10))" \
         '{"bandwidth": {"size": $bucket, "refill_time": 100}} as $rate
          | .["network-interfaces"] = [{"iface_id": "eth0", "host_dev_name": $tap,
                                        "rx_rate_limiter": $rate, "tx_rate_limiter": $rate}]
-         | .["boot-source"].boot_args += " " + $ip + " " + $inputs'
+         | .["boot-source"].boot_args += " " + $ip + " " + $inputs + " " + $plan_door'
 }
 
 main() {

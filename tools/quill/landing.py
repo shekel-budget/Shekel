@@ -183,10 +183,10 @@ branch; and an entry there that is no card's file, or a file naming no task, is 
 **The plan tracker's door is asked only when a card or a task must be judged**: when the
 change records a card by rule 5 or 6, or a claim writes a task's done file, and only once
 AFTER settles every marker, since what shipped is defined only then.  Its request carries
-three secrets the job is handed (:mod:`tools.ci.plan_door`): Cloudflare Access's service token
-and the tracker's landing key.  A run handed none (GitHub documents that a Dependabot run and a
-fork's pull request get no Actions secrets) asks nothing, so there a change that needs the door
-refuses to judge, and one that needs none is judged without it.
+secrets the job is handed (:mod:`tools.ci.plan_door`): the tracker's landing key and, where it
+goes through Cloudflare, Access's service token.  A run handed none (GitHub documents that a
+Dependabot run and a fork's pull request get no Actions secrets) asks nothing, so there a change
+that needs the door refuses to judge, and one that needs none is judged without it.
 
 **What cannot be read refuses to judge** (exit 2): a command line naming no pull request;
 the pull request, when no token or repository is set, GitHub answers an error or cannot be
@@ -194,9 +194,10 @@ reached, or its answer lacks a field; a merge that is not the pull request's; gi
 ignore file Docker refuses, where rule 9 reads it (:class:`_production.IgnoreFileError`); a marker
 or task's done file the change leaves that conflicts AFTER and not BEFORE (rule 8); when a
 card or task must be judged, a marker that conflicts AFTER; and the plan tracker's door, when
-a secret its request carries is not set or holds what no header can, it cannot be reached, or
-it answers anything but its refusals, still down for now after about a minute of asking again
-(:func:`_ci_door.refusals`).
+the address a job on CI's own machines is told of it is no address
+(:data:`tools.ci.plan_door.DOOR`), a secret its request carries is not set or holds what no
+header can, it cannot be reached, or it answers anything but its refusals, still down for now
+after about a minute of asking again (:func:`_ci_door.refusals`).
 
 Usage, at the repository root::
 
@@ -233,8 +234,8 @@ PULL_TOKEN_VARIABLE = "GITHUB_TOKEN"
 #: The environment variable naming the repository the run is of (a runner default).
 REPOSITORY_VARIABLE = "GITHUB_REPOSITORY"
 #: The environment variables holding the three secrets the plan tracker's door is asked with,
-#: as its client reads them (:mod:`tools.ci.plan_door`, its landing route's): the job hands each
-#: to the check under its name.
+#: as its client reads them (:mod:`tools.ci.plan_door`, its landing route's, through
+#: Cloudflare): the job hands each to the check under its name.
 DOOR_VARIABLES = (plan_door.ACCESS_ID, plan_door.ACCESS_SECRET, plan_door.LANDING.key)
 #: Each integration branch, by the name a pull request's base gives it, with its full name.
 BRANCHES = {branch.partition("/")[2]: tracking(branch) for branch in (DEV, MAIN)}

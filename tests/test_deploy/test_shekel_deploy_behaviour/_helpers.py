@@ -81,9 +81,9 @@ _FAKE_ANSWERS = "fake_answers.sh"
 
 #: The tree each stack runs: the script and the two files it loads, laid out as an installed
 #: tree lays them out (the script's header, "Where it runs"), the launcher production starts it
-#: through, and the settings file the stack writes beside the script.  The restore the script's
-#: refusals name is the tree's own, which the tests read and never run, so it is named and never
-#: copied.
+#: through, the emergency command's entry (:data:`_TREE_LINKS`), and the settings file the stack
+#: writes beside the script.  The restore the script's refusals name is the tree's own, which the
+#: tests read and never run, so it is named and never copied.
 _TREE_FILES = {
     pathlib.Path("deploy") / "shekel-deploy.sh": _DEPLOY_SCRIPT,
     pathlib.Path("deploy") / "_shekel_deploy_lib.sh": _DEPLOY_LIB,
@@ -92,8 +92,17 @@ _TREE_FILES = {
 }
 
 
+#: The links an installed tree holds, by what each points to, as the repository holds them: the
+#: emergency command's entry, the deploy started by another name (the script's header, "The
+#: signature check is not an option").
+_TREE_LINKS = {
+    pathlib.Path("deploy") / "shekel-deploy-unchecked.sh": pathlib.Path("shekel-deploy.sh"),
+}
+
+
 def _write_tree(root: pathlib.Path, *, leave_out: tuple[pathlib.Path, ...] = ()) -> pathlib.Path:
-    """Copy the deploy's files into a tree at *root*, laid out as production's is installed.
+    """Copy the deploy's files and links into a tree at *root*, laid out as production's is
+    installed.
 
     Args:
         root: The tree's folder, made here.
@@ -108,6 +117,8 @@ def _write_tree(root: pathlib.Path, *, leave_out: tuple[pathlib.Path, ...] = ())
         copy = root / relative
         copy.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source, copy)
+    for relative, target in _TREE_LINKS.items():
+        (root / relative).symlink_to(target)
     return root / "deploy" / "shekel-deploy.sh"
 
 
@@ -453,6 +464,8 @@ class _Stack:
             path.mkdir(parents=True, exist_ok=True)
         self.tree = tmp_path / "tree"
         self.script = _write_tree(self.tree)
+        #: The emergency command's entry in the tree: the deploy, checking no signature.
+        self.unchecked = self.tree / "deploy" / "shekel-deploy-unchecked.sh"
         self.restore_script = self.tree / "scripts" / "restore.sh"
         self.env_file = self.shekel_dir / ".env"
         self.env_file.write_text(f"SHEKEL_IMAGE={_OLD}\n", encoding="utf-8")
@@ -460,6 +473,9 @@ class _Stack:
         self.log = tmp_path / "docker.log"
         self.log.write_text("", encoding="utf-8")
         _write_fake_docker(self.bin_dir)
+        #: What the stub ``cosign`` was handed, a call a line; it accepts every signature until
+        #: a test installs another with :func:`_install_cosign`.
+        self.cosign_log = _install_cosign(self)
 
     def _pin_line(self) -> str | None:
         """The value of ``.env``'s first ``SHEKEL_IMAGE=`` line, as the script reads it.
@@ -649,8 +665,8 @@ class _Stack:
                 interpreter runs it as production's does; defaults to the
                 stack's tree's.  A link runs the tree it resolves to.
             args: The script's arguments, given whole; when absent they are
-                ``--no-verify``, then ``--dry-run`` per *dry_run*, then
-                *target* unless *pull_latest*, or those of a *rollback*.
+                ``--dry-run`` per *dry_run*, then *target* unless
+                *pull_latest*, or those of a *rollback*.
             settings: Settings joining or replacing the stack's
                 (:meth:`settings`) in the file written beside the script,
                 unless *settings_file* is False.
@@ -747,7 +763,7 @@ class _Stack:
         if args is None and rollback is not None:
             args = ["--rollback", rollback] + (["--dry-run"] if dry_run else [])
         elif args is None:
-            args = ["--no-verify"]
+            args = []
             if dry_run:
                 args.append("--dry-run")
             if not pull_latest:
@@ -899,10 +915,10 @@ _ISSUER = "https://token.actions.githubusercontent.com"
 
 
 def _install_cosign(stack, refusal: str | None = None) -> pathlib.Path:
-    """Put a stub ``cosign`` first on the stack's ``PATH``, logging each call's arguments.
+    """Put a stub ``cosign`` where the stack's settings name it, logging each call's arguments.
 
     Args:
-        stack: The stack whose ``PATH`` it joins.
+        stack: The stack whose stub it writes or replaces.
         refusal: What it writes to stderr before exiting 1, as cosign refuses a signature;
             None for one it accepts, exiting 0 with :data:`_PAYLOAD` on stdout.
 

@@ -121,8 +121,8 @@ class TestOnlyMainsBuildInTheNamedRepositoryVerifies:
     """The one signing identity ``cosign verify`` is handed (card L5; ruling D12, ruling#4384
     point 1).
 
-    Every other test here passes ``--no-verify`` or stops before the verify, so these alone
-    drive the verify call.  cosign compares ``--certificate-identity`` with the WHOLE of the
+    Every other test here runs a stub that accepts every signature, or stops before the verify,
+    so these alone read what the verify call is handed.  cosign compares ``--certificate-identity`` with the WHOLE of the
     certificate's SAN, so the identity handed is the whole claim, and these assert the call's
     every argument: no ``--certificate-identity-regexp``, which cosign searches for anywhere in
     the SAN and whose unanchored form once accepted a build of any ref, can ride beside it.

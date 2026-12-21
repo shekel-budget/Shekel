@@ -6,14 +6,25 @@
 #   shekel-deploy.sh sha256:abc...     # deploy that digest, from the image's address
 #   shekel-deploy.sh --rollback <address>@sha256:abc...
 #                                      # return to an image this machine holds
-#   shekel-deploy.sh --no-verify       # skip cosign (emergencies only)
 #   shekel-deploy.sh --dry-run         # show the plan, change nothing
 #   shekel-deploy.sh --dump-only       # dump the database, print the dump's path
 #   shekel-deploy.sh -h | --help
+#   shekel-deploy-unchecked.sh ...     # the same, checking no signature:
+#                                      # the emergency command
 #
 # Every run dumps the database before it touches the pin, and refuses to
 # re-pin when the previous image cannot resolve the schema revision the
 # database has been left at.  The notes below say why.
+#
+# The signature check is not an option (step#5223).  A deploy started as
+# shekel-deploy.sh checks every new target's signature, and no argument turns
+# that off.  The emergency command, deploy/shekel-deploy-unchecked.sh, a link
+# to this file, is the same deploy checking no signature, and says so in its
+# output and its alert.  Which of the two runs is the name it was started by,
+# so a caller of production's `shekel-deploy`, which starts shekel-deploy.sh
+# by a path of its own (deploy/shekel-deploy-launcher.sh), cannot reach the
+# other: `shekel-deploy-unchecked`, the launcher started by that name, is
+# outside the `sudo` rule that lets an account run `shekel-deploy`.
 #
 # --rollback takes the full reference of an image this machine's docker holds,
 # the previous pin, as a refusal prints it whole or a deploy printed it as its
@@ -172,6 +183,17 @@ fi
 unset -v _environ
 umask 0022
 cd /
+
+# Which command this run is: the emergency command when it was started by its
+# entry's name, else the deploy, which checks (the header's "The signature
+# check is not an option").  Taken from the path it was started by, which the
+# start again above keeps, and never from an argument.
+EMERGENCY_ENTRY=shekel-deploy-unchecked.sh
+if [ "${_invoked##*/}" = "$EMERGENCY_ENTRY" ]; then
+    checked=false
+else
+    checked=true
+fi
 
 # The file running, resolved once, its tree found from it: `usage` reads its
 # header, and the refusals name the restore beside it.
@@ -398,9 +420,9 @@ IMAGE_MIGRATIONS_DIR="${SHEKEL_IMAGE_MIGRATIONS_DIR:-migrations/versions}"
 # another ref, another workflow or another repository is refused, the
 # repository's earlier homes among them, as is an explicit
 # `shekel-deploy sha256:<digest signed before the move>`.  Built from
-# REPOSITORY and read from no variable, so nothing overrides it: `--no-verify`
-# skips the check, never widens it.  The automatic rollback and --rollback
-# re-pin without verifying, so this check never refuses either.
+# REPOSITORY and read from no variable, so nothing overrides it: the
+# emergency command skips the check, never widens it.  The automatic rollback
+# and --rollback re-pin without verifying, so this check never refuses either.
 COSIGN_IDENTITY="https://github.com/${REPOSITORY}/.github/workflows/docker-publish.yml@refs/heads/main"
 COSIGN_OIDC_ISSUER="https://token.actions.githubusercontent.com"
 
@@ -447,7 +469,6 @@ usage() {
     exit "${1:-0}"
 }
 
-verify=true
 dryrun=false
 dumponly=false
 explicit_digest=""
@@ -465,7 +486,6 @@ for a in "$@"; do
     fi
     case "$a" in
         -h | --help) usage 0 ;;
-        --no-verify) verify=false ;;
         --dry-run) dryrun=true ;;
         --dump-only) dumponly=true ;;
         --rollback)
@@ -489,8 +509,8 @@ for a in "$@"; do
             ;;
     esac
 done
-# A dump taken beside a digest, --dry-run or --no-verify would read as a
-# deploy, a plan or a skipped check that never happened.
+# A dump taken beside a digest or --dry-run would read as a deploy or a plan
+# that never happened.
 if $dumponly && [ "$#" -ne 1 ]; then
     echo "ERROR: --dump-only takes no other argument." >&2
     exit 2
@@ -511,6 +531,12 @@ if $rollback; then
    lowercase, as a refusal prints it (got '${rollback_ref}')." >&2
         exit 2
     fi
+fi
+
+# The emergency command says what it is before it touches anything, and its
+# alert below says it again.
+if ! $checked; then
+    log "UNCHECKED: ${EMERGENCY_ENTRY}, the emergency command, checks no signature."
 fi
 
 # ── Pre-flight ─────────────────────────────────────────────────────
@@ -696,45 +722,14 @@ if [ "$old_ref" = "$new_ref" ]; then
 fi
 
 # ── cosign verify ──────────────────────────────────────────────────
-# Not for a rollback, which runs the copy held here (the header's --rollback).
+# Not for a rollback, which runs the copy held here (the header's --rollback),
+# nor for the emergency command, which checks no signature.
 if $rollback; then
     log "no signature check: a rollback runs the copy held here, as the automatic rollback does."
-elif $verify; then
-    if ! [ -x "$COSIGN" ]; then
-        cat >&2 <<EOF
-[shekel-deploy] ERROR: cosign is not installed at ${COSIGN}.
-  Your prod image is keyless-signed by .github/workflows/docker-publish.yml
-  and your audit posture (F-155) requires verification before deploy.
-
-  Install (one-shot, current stable):
-    curl -sSL -o /tmp/cosign \\
-      https://github.com/sigstore/cosign/releases/latest/download/cosign-linux-amd64
-    sudo install -m 0755 /tmp/cosign ${COSIGN}
-    ${COSIGN} version
-
-  Then re-run this script.
-  Override (NOT recommended -- bypasses the supply-chain check):
-    $0 --no-verify $*
-EOF
-        exit 1
-    fi
-    log "cosign verify ${new_ref},"
-    log "  signed by ${COSIGN_IDENTITY} ..."
-    # Its stdout, the verified payload, is dropped and its stderr kept: on a
-    # refusal it names the identity the signature does carry.  After a move
-    # the release's dry run is that identity's first read (ruling#4384 point 6),
-    # and a bare "FAILED" would leave the operator to run cosign again by hand.
-    if ! cosign_said=$("$COSIGN" verify \
-        --certificate-identity "$COSIGN_IDENTITY" \
-        --certificate-oidc-issuer "$COSIGN_OIDC_ISSUER" \
-        "$new_ref" 2>&1 >/dev/null); then
-        die "cosign verify FAILED for ${new_ref}. Aborting.
-   cosign said:
-${cosign_said}"
-    fi
-    log "cosign verify OK."
+elif $checked; then
+    check_signature "$new_ref"
 else
-    log "WARN: cosign verify skipped (--no-verify)."
+    log "UNCHECKED: no signature check of ${new_ref}."
 fi
 
 # ── Migration pre-flight ───────────────────────────────────────────
@@ -843,8 +838,9 @@ else
     if wait_healthy; then
         log "deploy OK: ${old_short} -> ${new_short}"
         log "pre-deploy dump kept at: ${DUMP_PATH}"
-        ntfy_notify 3 "Shekel deployed" \
-            "${old_short} -> ${new_short}"
+        title="Shekel deployed"
+        $checked || title="Shekel deployed UNCHECKED"
+        ntfy_notify 3 "$title" "${old_short} -> ${new_short}"
         exit 0
     fi
     failure="${new_short} did not report healthy within ${HEALTH_TIMEOUT_S}s."

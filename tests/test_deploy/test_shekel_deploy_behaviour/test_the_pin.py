@@ -146,8 +146,8 @@ class TestTheRunningImageIsNamedByThePin:
 
 #: Each way to run the script, as its arguments: a deploy, a dry run and a dump.
 _EVERY_RUN = pytest.mark.parametrize("args", [
-    ["--no-verify", _NEW_DIGEST],
-    ["--no-verify", "--dry-run", _NEW_DIGEST],
+    [_NEW_DIGEST],
+    ["--dry-run", _NEW_DIGEST],
     ["--dump-only"],
 ], ids=["deploy", "dry-run", "dump-only"])
 

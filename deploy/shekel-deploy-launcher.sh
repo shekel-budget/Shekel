@@ -4,7 +4,16 @@
 #
 # Usage: the deploy's own (deploy/shekel-deploy.sh's header), which every
 # argument reaches unchanged.  Production's `shekel-deploy`, the command the
-# `sudo` rule names, is a link to this file in root's installed tree.
+# `sudo` rule names, is a link to this file in root's installed tree, and so
+# is `shekel-deploy-unchecked`, the emergency command, which it does not name.
+#
+# Which deploy (step#5223).  Started by the name `shekel-deploy-unchecked`, it
+# runs the emergency command's entry beside it, deploy/
+# shekel-deploy-unchecked.sh, which checks no signature; started by any other
+# name, the deploy, deploy/shekel-deploy.sh, which checks every new target's.
+# So the name the `sudo` rule lets an account run reaches only the deploy that
+# checks: no argument can choose the other, since the deploy takes which it is
+# from the path it was started by.
 #
 # Why a unit (step#5223).  Started by `systemd-run`, the deploy is a child of
 # the service manager, not of whoever asked for it: the caller's environment,
@@ -41,7 +50,7 @@
 #                         journal's time, host and process on each, and
 #                         without systemd-run's own summary.
 #
-# What runs is the deploy beside this file, found through `readlink -f` of it:
+# What runs is that entry beside this file, found through `readlink -f` of it:
 # the link resolves, once and at the start, to one installed commit's tree, so
 # an install during a run changes nothing the run reads.  `systemd-run` is
 # started with no environment at all, so nothing of the caller's that `sudo`
@@ -50,6 +59,11 @@
 set -euo pipefail
 
 _self=$(/usr/bin/readlink -f -- "${BASH_SOURCE[0]}")
+if [ "${BASH_SOURCE[0]##*/}" = shekel-deploy-unchecked ]; then
+    _entry=shekel-deploy-unchecked.sh
+else
+    _entry=shekel-deploy.sh
+fi
 exec /usr/bin/env -i /usr/bin/systemd-run --unit=shekel-deploy --collect \
     --expand-environment=no --wait --verbose --quiet --output=cat \
-    -- "${_self%/*}/shekel-deploy.sh" "$@"
+    -- "${_self%/*}/${_entry}" "$@"

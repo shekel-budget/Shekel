@@ -106,6 +106,48 @@ load_settings() {
     done <"$file"
 }
 
+check_signature() {
+    # check_signature <reference>: return when cosign finds, on the image the
+    # reference names, a signature by COSIGN_IDENTITY, the image-build
+    # workflow of REPOSITORY on main (deploy/shekel-deploy.sh's Settings
+    # block); refuse otherwise, before anything is written.  A deploy's every
+    # new target is checked, and no argument skips it (the script's header).
+    local reference="$1" cosign_said
+    if ! [ -x "$COSIGN" ]; then
+        cat >&2 <<EOF
+[shekel-deploy] ERROR: cosign is not installed at ${COSIGN}.
+  Your prod image is keyless-signed by .github/workflows/docker-publish.yml
+  and your audit posture (F-155) requires verification before deploy.
+
+  Install (one-shot, current stable):
+    curl -sSL -o /tmp/cosign \\
+      https://github.com/sigstore/cosign/releases/latest/download/cosign-linux-amd64
+    sudo install -m 0755 /tmp/cosign ${COSIGN}
+    ${COSIGN} version
+
+  Then re-run this script.  The emergency command, shekel-deploy-unchecked,
+  deploys without the check (NOT recommended -- it bypasses the supply-chain
+  check).
+EOF
+        exit 1
+    fi
+    log "cosign verify ${reference},"
+    log "  signed by ${COSIGN_IDENTITY} ..."
+    # Its stdout, the verified payload, is dropped and its stderr kept: on a
+    # refusal it names the identity the signature does carry.  After a move
+    # the release's dry run is that identity's first read (ruling#4384 point 6),
+    # and a bare "FAILED" would leave the operator to run cosign again by hand.
+    if ! cosign_said=$("$COSIGN" verify \
+        --certificate-identity "$COSIGN_IDENTITY" \
+        --certificate-oidc-issuer "$COSIGN_OIDC_ISSUER" \
+        "$reference" 2>&1 >/dev/null); then
+        die "cosign verify FAILED for ${reference}. Aborting.
+   cosign said:
+${cosign_said}"
+    fi
+    log "cosign verify OK."
+}
+
 image_migration_revisions() {
     # Echo the migration filenames an image carries, one per line, C-sorted.
     #

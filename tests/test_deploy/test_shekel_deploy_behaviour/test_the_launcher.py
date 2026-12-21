@@ -16,6 +16,8 @@ from __future__ import annotations
 import pathlib
 import subprocess
 
+import pytest
+
 from ._helpers import _marker_program, _write_tree
 
 
@@ -40,15 +42,16 @@ class _Launch:
     """An installed layout around a tree's launcher, with a stub ``systemd-run``.
 
     The layout is production's: the tree in a folder of its commit, a ``current`` link to it,
-    and a ``shekel-deploy`` link to the launcher through ``current``, as the installer lays it
-    out (task#5299).
+    and a link to the launcher through ``current``, ``shekel-deploy`` or the emergency command
+    ``shekel-deploy-unchecked``, as the installer lays it out (task#5299).
     """
 
-    def __init__(self, root: pathlib.Path) -> None:
+    def __init__(self, root: pathlib.Path, name: str = "shekel-deploy") -> None:
         """Write the layout and the stub under *root*; :attr:`script` is the commit's deploy.
 
         Args:
             root: The test's folder.
+            name: The name of the link to the launcher, the command the caller runs.
         """
         self.handed = root / "handed"
         stub = root / "systemd-run"
@@ -73,7 +76,7 @@ class _Launch:
             "runs it once, by that path: these tests put their stub in its place")
         launcher.write_text(text.replace(_SYSTEMD_RUN, str(stub)), encoding="utf-8")
         (root / "installed" / "current").symlink_to("commit-a")
-        self.command = root / "usr-local-bin" / "shekel-deploy"
+        self.command = root / "usr-local-bin" / name
         self.command.parent.mkdir()
         self.command.symlink_to(root / "installed" / "current" / "deploy" / launcher.name)
 
@@ -164,3 +167,30 @@ class TestTheLauncher:
         assert result.returncode == _STUB_STATUS, result.stderr
         _, command = _split(launch.argv())
         assert command == [str(launch.script.resolve()), *arguments], command
+
+
+class TestTheNameChoosesTheDeploy:
+    """The launcher started as ``shekel-deploy-unchecked`` runs the emergency command's entry,
+    and started by any other name the deploy that checks (task#5298): no argument chooses."""
+
+    def test_the_emergency_command_starts_its_entry(self, tmp_path):
+        """Through ``shekel-deploy-unchecked``: the entry beside the deploy, not resolved, since
+        the deploy takes which it is from that path."""
+        launch = _Launch(tmp_path, name="shekel-deploy-unchecked")
+        result = launch.run("--dry-run")
+        assert result.returncode == _STUB_STATUS, result.stderr
+        options, command = _split(launch.argv())
+        assert options == _OPTIONS, options
+        assert command == [
+            str(launch.script.resolve().parent / "shekel-deploy-unchecked.sh"), "--dry-run",
+        ], command
+
+    @pytest.mark.parametrize("name", ["shekel-deploy-launcher.sh", "shekel-deploy-unchecked.sh",
+                                      "Shekel-Deploy-Unchecked"])
+    def test_any_other_name_starts_the_deploy_that_checks(self, tmp_path, name):
+        """The launcher's own file name, the entry's and another spelling: the deploy."""
+        launch = _Launch(tmp_path, name=name)
+        result = launch.run("--no-verify")
+        assert result.returncode == _STUB_STATUS, result.stderr
+        _, command = _split(launch.argv())
+        assert command == [str(launch.script.resolve()), "--no-verify"], command

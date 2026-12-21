@@ -162,6 +162,7 @@ from app.utils.log_events import (
 
 from ._candidates import matched_subjects
 from ._creations import CreatedSubject
+from ._made_transfers import MadeTransfers
 from ._moving import move_members
 from ._paying_day import paying_days
 from ._offers import (
@@ -635,6 +636,13 @@ def record_match(
     :mod:`._paying_day`); and only then does any settle door run.  The order
     the MEMBERS move in is :func:`~._moving.move_members`'.
 
+    **A transfer the Transfer button made is read once, before any write**
+    (:class:`~._made_transfers.MadeTransfers`): its record says where the
+    transfer moves, and once the act's last write is done the record is
+    RESTAMPED at the revision this match left the transfer, where it was
+    still current (ruling#5259), so the undo does not read this match's own
+    writes as the owner's edit.
+
     **A GROUP's difference is a MEMBER this function mints**, not an exception
     to the balance it checks (plan step ``bank_import:X-f6d-4``, ruling
     **R-FN**).  Where several rows explain one line and fall short of it, the
@@ -764,10 +772,14 @@ def record_match(
     # **Where a transfer the Transfer button made MOVES, resolved here for the
     # residual's reason** (ruling#5260): matching the paying account's line
     # moves such a transfer to the paycheck holding that line's day, and that
-    # lookup can refuse too.
-    paying = paying_days(scope, rows, days)
+    # lookup can refuse too, as an argument resolved before ``move_members``
+    # writes anything.  Its record is read BEFORE the writes, which is when
+    # whether its revision is still current can be told.
+    made = MadeTransfers.among(scope, rows)
 
-    moved = move_members(scope, rows, landing, days, paying)
+    moved = move_members(
+        scope, rows, landing, days, paying_days(scope, made, days),
+    )
     # **AFTER the member rows have moved, and that ordering is deliberate.**
     # A settle verb can still refuse -- a future day, a posting day before its
     # purchase -- and a row minted before one did would be a record of money
@@ -808,6 +820,8 @@ def record_match(
         ),
         applied_by_rule=applied_by_rule,
     )
+    # AFTER the act's last write, so the revision recorded holds all of it.
+    made.restamp()
 
     accepted = AcceptedMatch(
         match_id=match.id,

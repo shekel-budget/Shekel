@@ -79,9 +79,17 @@ def _release_report(released) -> "tuple[str, str]":
         f"something is still filed under them, or you have edited them since."
         if released.kept_containers else ""
     )
+    # A transfer the Transfer button made stays where another account's line
+    # still rests on it or the owner has made it theirs (rulings 5259, 5423):
+    # money the owner may have expected to go, so the receipt says it stayed.
+    kept_transfers = (
+        f"  {released.kept_transfers} transfer(s) it made were kept: another "
+        f"account's line is still matched to it, or you have edited it since."
+        if released.kept_transfers else ""
+    )
     return (
         "Match undone.  Those statement lines are unexplained again; the days "
-        f"they corrected are unchanged.{removed}{kept}",
+        f"they corrected are unchanged.{removed}{kept}{kept_transfers}",
         "info",
     )
 

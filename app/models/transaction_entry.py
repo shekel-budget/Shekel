@@ -667,6 +667,25 @@ class TransactionEntry(
     # (measured: a card swipe adds no statement to the grid render), and
     # one load per distinct account per render otherwise.
     account = db.relationship("Account", foreign_keys=[account_id])
+    # The bank-line act naming this movement, as its member, or ``None``: at
+    # most one (``uq_statement_match_members_entry``).  The member's own
+    # ``entry`` reversed, joined on the same composite key so the account is
+    # in the JOIN, and ``viewonly`` for that relationship's reason: the
+    # match's writer states the member's columns.  Its reader is the undo of
+    # a transfer the Transfer button made (``statement_match._made_transfers
+    # ._other_side_act``, ruling#5259), which asks whether the transfer's
+    # other side is still matched; the act's loader brings it with the act.
+    match_member = db.relationship(
+        "StatementMatchMember",
+        primaryjoin=(
+            "and_(TransactionEntry.id"
+            " == foreign(StatementMatchMember.transaction_entry_id),"
+            " TransactionEntry.account_id"
+            " == foreign(StatementMatchMember.account_id))"
+        ),
+        uselist=False,
+        viewonly=True,
+    )
     user = db.relationship("User", lazy="joined")
     credit_payback = db.relationship(
         "Transaction", foreign_keys=[credit_payback_id],

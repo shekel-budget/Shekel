@@ -24,9 +24,10 @@ showed.  So the move states both, in the same call that dates the paying
 side.  Where the two lines share a paycheck only the due day moves.
 
 **Only a transfer the BUTTON made moves.**  What the button made is what its
-act records (``budget.statement_match_creations``, task#5267), so a transfer
-no act records is never moved by a match: 3 of the 26 matched transfer sides
-on production (2026-12-21) have a line dated in another paycheck than their
+act records (``budget.statement_match_creations``, task#5267), read once per
+match (:class:`~._made_transfers.MadeTransfers`), so a transfer no act
+records is never moved by a match: 3 of the 26 matched transfer sides on
+production (2026-12-21) have a line dated in another paycheck than their
 transfer's, and a match goes on leaving every such transfer where it is.
 
 **"Unless the owner moved it" is read BY POSITION**: the transfer is unmoved
@@ -67,14 +68,14 @@ from dataclasses import dataclass
 from datetime import date
 
 from app.enums import SettledDayBasisEnum
-from app.extensions import db
 from app.models.statement_match import StatementMatchCreation
 from app.models.transfer import Transfer
 from app.services.pay_calendar import DerivedPeriod
 from app.services.settle_day import recorded_settle_day
 from app.services.transfer_legs import transfer_side_leg
 
-from ._offers import CandidateRow, MatchDays
+from ._made_transfers import MadeTransfers
+from ._offers import MatchDays
 from ._scope import ReviewScope
 
 #: What the move is called in the refusal :meth:`~._scope.ReviewScope.period_holding`
@@ -166,21 +167,23 @@ def _unmoved(
 
 
 def paying_days(
-    scope: ReviewScope, rows: "list[CandidateRow]", days: MatchDays,
+    scope: ReviewScope, made: MadeTransfers, days: MatchDays,
 ) -> "dict[int, PayingDay]":
     """Return where each transfer the button made moves, keyed by transfer id.
 
     Asked by :func:`~._accept.record_match` before any member moves, because
-    resolving the paycheck can refuse.  A transfer side among *rows* moves
-    when all four hold: an act of the button's made its transfer (its record
-    names it); the money left THIS account, so this match is of the paying
-    account's line; the transfer still sits where the code last placed it;
-    and the paying line's day is not the day it is already due.  Every other
-    row is absent from the answer, and a match moves it as it always has.
+    resolving the paycheck can refuse.  A transfer side among the match's
+    rows moves when all four hold: an act of the button's made its transfer
+    (*made* holds its record); the money left THIS account, so this match is
+    of the paying account's line; the transfer still sits where the code
+    last placed it; and the paying line's day is not the day it is already
+    due.  Every other row is absent from the answer, and a match moves it as
+    it always has.
 
     Args:
         scope: The pass, on the account whose lines are being matched.
-        rows: The match's member rows, as submitted.
+        made: The records of the transfers among the match's rows that the
+            button made, read once for the match.
         days: The days the match writes; the paying side settles on
             ``posts_on``, so the transfer moves to it.
 
@@ -193,15 +196,8 @@ def paying_days(
             anything is written: a press on that line would be refused the
             same way.
     """
-    transfer_ids = {row.transfer_id for row in rows if row.transfer_id is not None}
-    if not transfer_ids:
-        return {}
-    creations = db.session.query(StatementMatchCreation).filter(
-        StatementMatchCreation.user_id == scope.owner_id,
-        StatementMatchCreation.transfer_id.in_(transfer_ids),
-    ).all()
     moves = {}
-    for creation in creations:
+    for creation in made.records:
         transfer = creation.transfer
         if transfer.from_account_id != scope.account_id:
             continue

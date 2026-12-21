@@ -199,11 +199,13 @@ from ._bars import (
     MerchantAnswers,
 )
 from ._release import (
+    release_match,
+    removals_by_match,
+)
+from ._removals import (
     PlannedRemoval,
     PlannedRemovals,
     ReleasedMatch,
-    release_match,
-    removals_by_match,
 )
 from ._batch import Consent, ReviewedBatch, apply_reviewed
 from ._came_back import FormEcho, refused_adds

@@ -47,7 +47,8 @@ from app.utils.log_events import (
 )
 
 from ._acts import NAMES_A_BANK_LINE, acts_of, named_rows
-from ._release import PlannedRemovals, planned_removals
+from ._release import planned_removals
+from ._removals import PlannedRemovals
 from ._sides import MatchSides
 from ._verbs import Verb
 

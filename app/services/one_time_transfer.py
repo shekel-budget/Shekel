@@ -15,7 +15,9 @@ Transfers page's create form when it says "Does not repeat"
 button on a bank line (step#5047), which makes the transfer a payment the
 books lack.  They differ only in what they put in
 :class:`OneTimeTransferToPlace` and in where the name comes from: the owner
-types it on the page, and the button asks :func:`free_name` for one.
+types it on the page, and the button asks :func:`free_name` for one.  The
+button's undo takes the two back through :func:`remove_one_time_transfer`
+(ruling#5259).
 
 **What the producer states, and why each clause is so.**
 
@@ -276,8 +278,81 @@ def place_one_time_transfer(
     )
 
 
+def _is_last_transfer_of_its_definition(transfer: Transfer) -> bool:
+    """Whether deleting *transfer* would leave a RULE-LESS definition with no transfer.
+
+    The transfer twin of ``definition_delete.is_last_row_of_its_definition``
+    (ruling **R-BAL23**: a definition with no rule and no row defines
+    nothing): ``False`` for a transfer that is not PLACED
+    (``Transfer.is_placed``: a recurring definition's transfers are its
+    rule's, and an ad-hoc transfer names none) and for one whose definition
+    holds any other transfer, a soft-deleted one included, since a
+    tombstone is still the definition's.
+
+    Args:
+        transfer: The transfer about to be deleted.
+
+    Returns:
+        Whether its definition holds no transfer but this one.
+    """
+    if not transfer.is_placed:
+        return False
+    another = db.session.query(Transfer.id).filter(
+        Transfer.transfer_template_id == transfer.transfer_template_id,
+        Transfer.id != transfer.id,
+    ).first()
+    return another is None
+
+
+def remove_one_time_transfer(transfer: Transfer, user_id: int) -> None:
+    """Delete a one-time transfer, and its definition with it when it is the last.
+
+    The inverse of :func:`place_one_time_transfer`, for the undo of the
+    Transfer button's act (step#5047, ruling#5259), which takes back the
+    one-time definition and the transfer it made.  Two acts, in this order:
+    the transfer goes through ``transfer_service.delete_transfer`` (hard),
+    which takes each side's payment record off the books first; then the
+    definition goes when the transfer was its last
+    (:func:`_is_last_transfer_of_its_definition`), its price versions and
+    any rule or loan settings with it by their ``delete-orphan`` cascades.
+    A definition holding another transfer stays, as the row twin keeps one
+    holding another row.  No loan's standing payment moves: that is a
+    recurring definition, and this one has no rule.
+
+    The definition is read BEFORE the delete, as the row twin reads its own
+    (``transaction_service.delete_transaction``): the question is about the
+    transfer as it stands, and a lazy load on a deleted instance is no read
+    to rely on.
+
+    Does NOT commit -- the caller owns the unit of work.
+
+    Args:
+        transfer: The transfer to remove, which the caller proved the
+            owner's.
+        user_id: The owner, which ``delete_transfer`` reconciles against the
+            transfer's.
+
+    Raises:
+        app.exceptions.NotFoundError: From ``delete_transfer``, when
+            *transfer* is not *user_id*'s.
+        app.exceptions.ValidationError: From ``delete_transfer``'s removal
+            act, when taking a side's record off the books would free a bank
+            line, which no caller names (``press`` is ``None``): the caller
+            withdraws every act naming one first.
+    """
+    definition = (
+        transfer.template if _is_last_transfer_of_its_definition(transfer)
+        else None
+    )
+    transfer_service.delete_transfer(transfer.id, user_id, soft=False)
+    if definition is not None:
+        db.session.delete(definition)
+        db.session.flush()
+
+
 __all__ = [
     "OneTimeTransferToPlace",
     "free_name",
     "place_one_time_transfer",
+    "remove_one_time_transfer",
 ]

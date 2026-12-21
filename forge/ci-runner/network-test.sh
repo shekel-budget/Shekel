@@ -19,8 +19,8 @@
 # tell which of them were answering; no verdict rests on that.  The test also
 # checks the switches of every tap there is, the slots' own among them, that a
 # relay refuses a connection from outside CI's range, and that the plan tracker's
-# front's socket is in a folder in memory, the front's own (network.sh,
-# FRONT_FOLDER).
+# front's socket is in a folder in memory, the front's own, whose mount follows
+# no symlink (network.sh, FRONT_FOLDER and FRONT_FOLDER_FLAGS).
 #
 # Its output names this host's addresses: it is recorded in shekel-audits
 # (ruling#4448), never in this tree.
@@ -253,20 +253,43 @@ standin() {
     die "the stand-in on $1:$2 did not start"
 }
 
+# front_state: what is at the front's socket, found by connecting to it, since
+# `ss` lists the sockets of its own network namespace alone and the front's is
+# in its container's.  It prints served, left (a socket with nothing listening,
+# as a killed front leaves), none, or the connect's error.
+front_state() {
+    python3 -I -c '
+import socket, sys
+try:
+    socket.socket(socket.AF_UNIX).connect(sys.argv[1])
+except FileNotFoundError:
+    print("none")
+except ConnectionRefusedError:
+    print("left")
+except OSError as error:
+    print(error)
+else:
+    print("served")
+' "${FRONT_SOCKET}"
+}
+
 # standin_front: an HTTP listener on the front's socket, as the front's own user
 # in its folder, unless the front listens there.  It refuses a socket left with
 # nothing listening, as a killed front leaves.  Its socket is writable by all,
 # as nginx makes the front's.  It logs nothing: the log names the caller's
 # address, which a socket's caller lacks, and its error ends the request.
 standin_front() {
-    local served
-    served="$(ss -lxH src "${FRONT_SOCKET}")"
-    if [[ -n ${served} ]]; then
-        echo "the front's socket is served already: it answers for itself"
-        return
-    fi
-    [[ ! -e ${FRONT_SOCKET} ]] \
-        || die "${FRONT_SOCKET} is left with nothing listening on it: start the front, which removes it"
+    local state
+    state="$(front_state)"
+    case ${state} in
+        served)
+            echo "the front's socket is served already: it answers for itself"
+            return
+            ;;
+        none) ;;
+        left) die "${FRONT_SOCKET} is left with nothing listening on it: start the front, which removes it" ;;
+        *) die "${FRONT_SOCKET} cannot be asked: ${state}" ;;
+    esac
     setpriv --reuid="${FRONT_ID}" --regid="${FRONT_ID}" --clear-groups -- python3 -I -c '
 import os, socketserver, sys
 from http.server import BaseHTTPRequestHandler
@@ -281,8 +304,8 @@ socketserver.ThreadingUnixStreamServer(sys.argv[1], Answer).serve_forever()
 ' "${FRONT_SOCKET}" >/dev/null 2>&1 &
     standins+=("$!")
     for _ in {1..20}; do
-        served="$(ss -lxH src "${FRONT_SOCKET}")"
-        if [[ -n ${served} ]]; then
+        state="$(front_state)"
+        if [[ ${state} == served ]]; then
             standin_socket="$(stat -c %i "${FRONT_SOCKET}")"
             return 0
         fi
@@ -558,6 +581,16 @@ folder_system="$(findmnt -n -o FSTYPE "${FRONT_FOLDER}" || true)"
 folder_owner="$(stat -c '%u:%g %a' "${FRONT_FOLDER}" 2>/dev/null || true)"
 check "the front's folder ${FRONT_FOLDER}: its file system, owner and mode" \
     "${folder_system} ${folder_owner}" "tmpfs ${FRONT_ID}:${FRONT_ID} 755"
+# Its mount's flags, those network.sh asks for that the kernel shows it holds.
+folder_options="$(findmnt -n -o VFS-OPTIONS "${FRONT_FOLDER}" || true)"
+folder_flags=()
+for flag in "${FRONT_FOLDER_FLAGS[@]}"; do
+    if [[ ,${folder_options}, == *",${flag},"* ]]; then
+        folder_flags+=("${flag}")
+    fi
+done
+check "the front's folder ${FRONT_FOLDER}: its mount's flags" \
+    "${folder_flags[*]}" "${FRONT_FOLDER_FLAGS[*]}"
 # Every tap there is: a write to the host's own forwarding changes the slots'
 # taps, and this test's two were made only now.  A slot between machines deletes
 # its tap, so one that is gone is passed over.

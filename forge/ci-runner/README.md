@@ -267,23 +267,35 @@ What refuses a machine's packet, by where it is sent:
 The relay for `PLAN_PORT` hands each connection to the front's socket,
 `/run/shekel-ci-front/front.sock`, never to a port on `127.0.0.1` (ruling#5357). The front reads
 requests made by pull requests' code, so its network is sealed as a machine is: `internal`, in
-Docker's gateway mode `isolated`, it has no route out, no outside name and no address of this
+Docker's gateway mode `isolated`, it has no route out, no outside name and no IPv4 address of this
 host's, and reaches the tracker's ci doors and nothing else (the tracker's `hooks/post_receive.py`,
-`FRONT_NETWORK`). Docker publishes no port on such a network, so the front listens on a socket. Its
-path is the contract between the repositories: `FRONT_SOCKET` in `network.sh` and in the tracker's
-`hooks/post_receive.py`.
+`FRONT_NETWORK`). This host holds an IPv6 link-local address on its bridge, which the front cannot
+use: Docker turns IPv6 off in its container (measured 2026-12-21, task#5366). Docker publishes no
+port on such a network, so the front listens on a socket. Its path is the contract between the
+repositories: `FRONT_SOCKET` in `network.sh` and in the tracker's `hooks/post_receive.py`.
 
 The socket's folder is a mount of its own, `run-shekel\x2dci\x2dfront.mount`, which `apply`
 installs:
 
-- **In memory**, so a front broken into fills no disk. It holds two files at most, itself and the
-  socket, and one page of data.
+- **In memory**, so a front broken into fills no disk. It holds one page of data and three files at
+  most: itself, the socket, and a socket removed while its listener still holds it, as when a front
+  starts while the proof's stand-in listens.
 - **The front's**: owned by its nginx, uid and gid 101, which no account on this host uses, with
   mode `0755`. The front makes its socket there writable by all, the relay's own user among them.
+- **Following no symlink**: mounted `nosuid`, `nodev`, `noexec` and `nosymfollow` (`network.sh`,
+  `FRONT_FOLDER_FLAGS`). The front owns the folder and the relay connects on this host, so a symlink
+  a front broken into put in its socket's place would lead CI's machines to any socket the relay's
+  user may write to, sshd's and D-Bus's among them. `nosymfollow` refuses that connect (task#5317).
 - **Mounted before Docker starts**, whenever it does: Docker wants it. A mount that fails stops the
   front alone, never Docker.
 - **Never made by Docker**: the tracker's definition asks Docker not to make it
-  (`create_host_path: false`), so a front without it does not start.
+  (`create_host_path: false`), so a front without it does not start. Where the mount fails, systemd
+  has made the folder already, root's, and leaves it: Docker finds it, and the front cannot make its
+  socket there, so it does not start either.
+- **Held by the front as it started**: its container keeps the folder it started with. After the
+  folder is mounted anew (`remove`, then `apply`, or its unit restarted), restart the front
+  (`docker restart shekel-ci-front`). Until then it stays healthy, since its check asks through its
+  own copy, and nothing reaches it.
 
 ### What one machine may take
 
@@ -342,8 +354,9 @@ Run again, it repairs what a run that failed part way left, since each step asks
   bridges to the `docker` zone when told of the reload.
 - It mounts the front's folder again in place every time, which keeps a running front's socket and
   takes a new size, but not a new owner or mode (`network.sh`, `FRONT_ID`).
-- It starts a relay again only when its unit file, or the plan's drop-in, is newer than it, which
-  ends the connections that relay holds.
+- It starts a relay again only when its unit file is newer than it, or for the plan's relay, its
+  drop-in or the folder's unit, which ends the connections that relay holds. The plan's relay holds
+  a copy of the folder's mount made as it started, so the mount's new flags reach it only then.
 
 Then apply the slots ("Applying them" below): the proofs share their names and images.
 
@@ -380,11 +393,13 @@ reader can tell which targets were answering; no verdict rests on it. Two never 
   (the test prints its state). An address is not assigned while it is tentative (RFC 4862).
 
 Where nothing listens behind a listed port, a stand-in does, which the plan tracker's checks fail
-on: on `127.0.0.1`, or on the front's socket, as the front's own user. A socket left there with
-nothing listening, as a killed front leaves, stops the test before its first probe. The test also
-checks the switches of every tap that exists, that a relay refuses a connection from outside CI's
-range, and that the front's folder is in memory and the front's. It stops before its first probe if
-the table's record has no room left. It deletes its machines, taps and stand-ins when it ends.
+on: on `127.0.0.1`, or on the front's socket, as the front's own user. It finds a front by
+connecting to its socket, since `ss` lists only the sockets of its own network namespace and the
+front's is in its container's. A socket left there with nothing listening, as a killed front leaves,
+stops the test before its first probe. The test also checks the switches of every tap that exists,
+that a relay refuses a connection from outside CI's range, and that the front's folder is in memory,
+the front's, and mounted with each of `FRONT_FOLDER_FLAGS`. It stops before its first probe if the
+table's record has no room left. It deletes its machines, taps and stand-ins when it ends.
 
 Its output names this host's addresses, so its record goes to `shekel-audits` (ruling#4448).
 
@@ -414,7 +429,8 @@ sudo shekel-ci-network remove
 
 It is refused while any slot's tap exists. It takes away the relays, the units, the table, the CI
 address, the zone (reloading firewalld), the front's folder and the NetworkManager setting. Without
-the folder the tracker's front does not start, and a running one is reached by nothing.
+the folder the tracker's front does not start, and a running one is reached by nothing. After a
+later `apply`, restart the front: it holds the folder it started with ("The plan's port").
 
 ## The slots
 

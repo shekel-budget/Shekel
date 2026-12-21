@@ -24,7 +24,7 @@ import pytest
 
 from tools.ci import gitcmd
 from tools.ci.environment import NotSet
-from tools.ci.plan_door import ALERT, Answer, DoorError, posted
+from tools.ci.plan_door import ALERT, CLOUDFLARE, Answer, DoorError, posted
 from tools.ci.scratch import ISOLATED, commit, commit_files, elsewhere, repository, run
 from tools.ci.scratch import with_origin
 from tools.quill.door import LOCK, GitHub
@@ -154,7 +154,7 @@ class _Plan:
         self.sent.append((route, body))
         if self.raises is not None:
             raise self.raises
-        return Answer(route, self.status, json.dumps(self.payload).encode(), 1)
+        return Answer(route, self.status, json.dumps(self.payload).encode(), 1, CLOUDFLARE)
 
     def told(self):
         """The inputs of each alert sent, in order, each checked as sent to the alert route

@@ -12,15 +12,16 @@ from collections.abc import Callable
 import pytest
 
 from tools.ci.environment import NotSet
-from tools.ci.plan_door import (ACCESS_ID, ACCESS_SECRET, DOWN, HOST, LANDING, QUOTED,
-                                TIMEOUT_SECONDS, USER_AGENT, WAITS, Answer, DoorError, Route,
-                                posted)
+from tools.ci.plan_door import (ACCESS_ID, ACCESS_SECRET, CLOUDFLARE, DOOR, DOWN, HOST, LANDING,
+                                QUOTED, TIMEOUT_SECONDS, USER_AGENT, WAITS, Answer, DoorError,
+                                Route, posted)
 from tools.ci.wire import Reply, Unanswered, Wire
 from tools.quill._ci_door import Merge, refusals
 from tools.quill._git import Stamp
 
-#: The landing route's place, as each error names it.
-URL = LANDING.url
+#: The landing route's place through Cloudflare, the way each test here asks (``DOOR`` unset; the
+#: other way is graded in ``tools/ci/test_plan_door.py``), as each error names it.
+URL = CLOUDFLARE.url(LANDING)
 #: The secret holding the tracker's landing key.
 KEY = LANDING.key
 #: Each secret, with the value the tests hand it.
@@ -50,7 +51,8 @@ def _sender(wire: Wire, waited: list[float]) -> Callable[[Route, object], Answer
 
 @pytest.fixture(name="secrets")
 def _secrets(monkeypatch):
-    """Each secret set as CI hands it."""
+    """Each secret set as CI hands it, to a machine told of no door of its own."""
+    monkeypatch.delenv(DOOR, raising=False)
     for name, value in SECRETS.items():
         monkeypatch.setenv(name, value)
 
@@ -271,7 +273,7 @@ def test_a_secret_unset_or_empty_raises_when_the_request_would_be_sent(
         monkeypatch, missing, unset):
     """Each secret unset or empty refuses as the request is about to be sent, naming it, and
     nothing is sent; a :class:`Merge` is made with none of them set."""
-    for name in SECRETS:
+    for name in (*SECRETS, DOOR):
         monkeypatch.delenv(name, raising=False)
     merge = Merge(None, frozenset(), frozenset(), frozenset(), frozenset(), (), frozenset())
     for name, value in SECRETS.items():

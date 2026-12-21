@@ -49,7 +49,7 @@ from app.services.statement_match._section import (  # pylint: disable=protected
     merchant_summary,
 )
 
-from ._builders import (
+from tests.test_services.test_statement_match._builders import (
     a_bank_line,
     a_merchant,
     a_rule,

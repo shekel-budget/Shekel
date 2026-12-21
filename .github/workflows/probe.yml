@@ -1,0 +1,21 @@
+name: Probe
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  p:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    strategy:
+      matrix:
+        n: [0, 1]
+    steps:
+      - uses: $/.github/actions/checkout
+      - env:
+          ACTION: ${{ github.event.action }}
+          SHA: ${{ github.sha }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          echo "PROBE action=$ACTION event.base=$(git log -1 --format=%s "$BASE") tip=$(git log -1 --format=%s "origin/$BASE_REF") github.sha parents=$(git log -1 --format=%s "$SHA^1"),$(git log -1 --format=%s "$SHA^2") made=$(git rev-parse HEAD) of $(git log -1 --format=%s HEAD^1),$(git log -1 --format=%s HEAD^2) git=$(git --version)"

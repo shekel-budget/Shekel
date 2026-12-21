@@ -99,9 +99,11 @@ class AddPass:
     ) -> None:
         """Refuse to add a line the owner has not answered for as it now stands.
 
-        A door calls it after its own refusals, so a line that is already
-        matched, barred or outside the books says so, and before it writes
-        anything.
+        A door calls it after what it refuses the LINE for, so one that is
+        already matched, barred or outside the books says so, and before it
+        writes anything.  The purchase door still refuses after it where the
+        pass does not offer the destination
+        (:func:`~._container.resolve_destination`).
 
         Args:
             creation: What was submitted: the line, the day the page showed for

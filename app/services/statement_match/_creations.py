@@ -169,8 +169,7 @@ class PurchaseDestination:
             have been a second copy of.
         """
         return (
-            self.name == wanted.name
-            and self.category_id == wanted.category_id
+            (self.name, self.category_id) == envelope_answer_key(wanted)
             and self.names_no_cadence
         )
 
@@ -228,12 +227,15 @@ def envelope_answer_key(new_envelope: NewEnvelope) -> "tuple[str, int]":
     """Return what identifies ONE new-envelope answer within one press.
 
     **The one spelling of "the same envelope this answer means"**, and it lives
-    here beside :class:`NewEnvelope` because the two callers are in different
+    here beside :class:`NewEnvelope` because its callers are in different
     modules: :class:`~._container.MintedEnvelopes` writes it as a press mints
-    definitions, and :func:`~._leftovers._marked_joining` reads it to say which
-    line CREATES and which JOINS.  A first version spelled the tuple twice, in
-    those two modules, which is exactly the silent drift a key stated once
-    prevents -- a mismatch converges nothing and raises nothing.
+    definitions, :func:`~._leftovers._marked_joining` reads it to say which
+    line CREATES and which JOINS, and a row or a definition already on the
+    books is compared with it (:meth:`PurchaseDestination.is_the_envelope`,
+    :meth:`~._placement.NamedDefinition.is_the_envelope`).  A first version
+    spelled the tuple twice, in the first two, which is exactly the silent
+    drift a key stated once prevents -- a mismatch converges nothing and raises
+    nothing.
 
     Both terms are load-bearing: the NAME and the CATEGORY are what the
     owner's answer states, and two answers spelling one word under two

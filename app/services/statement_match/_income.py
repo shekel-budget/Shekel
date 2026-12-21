@@ -350,8 +350,8 @@ def record_income_from_line(
     # theoretical.
     period = scope.period_holding(line.posted_on, "this deposit")
     pay_period_id = period.period_id
-    # The purchase door's own last refusal, on the same terms: the owner has
-    # answered for every row this deposit could be, as the row now stands
+    # The purchase door asks its line the same, on the same terms: the owner
+    # has answered for every row this deposit could be, as the row now stands
     # (ruling#5150).
     adds.reject_unreviewed(creation, line)
     candidate = mint_uncategorized(

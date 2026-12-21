@@ -410,9 +410,9 @@ def _rule_filings(
         that reaches it.
 
     **It no longer DECIDES which of the two it is** (plan step
-    ``bank_import:X-gf-3a``, finding **N-359**).  The verdict is
-    :attr:`~._reads.ReviewSet.rule_verdicts`, derived once by the pass, so the
-    sentence this receipt reports and the sentence the review screen prints
+    ``bank_import:X-gf-3a``, finding **N-359**).  The verdict is on each line
+    (:attr:`~._leftovers.CreatableLine.verdict`), derived once by the pass, so
+    the sentence this receipt reports and the sentence the review screen prints
     beside the same line are the same value rather than two spellings of one
     rule.  What stays here is the one narrowing that belongs to this DOOR and
     to no screen: ruling **R-GI**'s *new swipe lines only*.

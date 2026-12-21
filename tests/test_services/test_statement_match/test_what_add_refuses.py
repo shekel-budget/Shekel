@@ -35,7 +35,7 @@ from app.services.statement_match import (
     file_new_swipes,
     review_set,
 )
-from tests._test_helpers import typed
+from tests._test_helpers import state_template_price, typed
 
 from ._builders import (
     a_bank_line,
@@ -338,6 +338,38 @@ class TestWhatChangedSinceThePageWasDrawn:
 
         assert _on_the_books(db) == before
         assert "your records now hold" in refusal.reason
+        assert _press(
+            seed_user, *answered(a_scope(seed_user), sent),
+        ).recorded_count == 1
+
+    def test_a_BILL_whose_price_was_restated_is_asked_about_again(
+        self, app, db, seed_user, groceries, statement,
+    ):
+        """Its row is untouched: only what it comes to has moved.
+
+        A planned bill is worth what its recurring definition says, so a new
+        price there moves the figure and not the row's own revision.  Only the
+        figure in the answer can see it.
+        """
+        bill = a_transaction(seed_user, name="Food Lion club", amount="30.00")
+        line = _a_charge(seed_user, statement)
+        db.session.commit()
+        [sent] = answered(a_scope(seed_user), _into(groceries, line))
+        [answered_for] = sent.separate_from
+        state_template_price(
+            bill.template, Decimal("35.00"),
+            effective_on=seed_user["bootstrap_period"].start_date,
+        )
+        db.session.commit()
+        assert bill.version_id == answered_for.version_id, (
+            "the revision has not moved, so the figure alone is what is graded"
+        )
+        before = _on_the_books(db)
+
+        refusal = _refused(_press(seed_user, sent))
+
+        assert _on_the_books(db) == before
+        assert "your records now hold $35.00 leaving" in refusal.reason
         assert _press(
             seed_user, *answered(a_scope(seed_user), sent),
         ).recorded_count == 1

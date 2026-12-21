@@ -3,6 +3,7 @@ which consent reaches it, and the per-line safeguard against recording what the 
 hold.
 """
 
+from dataclasses import replace
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -20,6 +21,9 @@ from app.services.statement_match import (
     ReviewedBatch,
     ReviewedLine,
     review_set,
+)
+from app.services.statement_match._already_held import (  # pylint: disable=protected-access
+    IncomeHome,
 )
 
 from tests.test_services.test_statement_match._builders import (
@@ -574,3 +578,27 @@ class TestARuleSaysWhichRowsADepositCouldBe:
 
         assert held is not None
         assert held.total == Decimal(amount)
+
+    @pytest.mark.parametrize("amount, counts", [
+        ("2400.00", True), ("2400.01", False),
+    ])
+    def test_a_deposit_covers_a_row_of_its_OWN_amount(
+        self, app, db, seed_user, amount, counts,
+    ):
+        """Ruling#5172 says at least as big, which is where the two meet.
+
+        Asked of the value and not of the pass: an equal row near the deposit
+        is suggested as its match, so the pass never asks about one.
+        """
+        held = self._held_beside(
+            db, seed_user, name="Reimbursement", amount="2399.99",
+            category="Groceries",
+        )
+        [row] = held.rows
+
+        assert held.home == IncomeHome(
+            category_id=seed_user["categories"]["Salary"].id,
+        )
+        assert held.home.holds(
+            replace(row, cash_amount=Decimal(amount)), held.line,
+        ) is counts

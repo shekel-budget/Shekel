@@ -34,6 +34,7 @@ from ._creations import (
     NewEnvelope,
     PurchaseCreation,
     PurchaseDestination,
+    envelope_answer_key,
     place_token,
 )
 from ._rules import StandingRule, RuleAnswer, RuleView
@@ -103,10 +104,29 @@ class NamedDefinition:
     Attributes:
         template_id: The definition (``transaction_templates.id``).
         name: What to call it on the card.
+        category_id: What a row placed of it would file under
+            (:attr:`~._rules.RuleView.placeable_templates`).  ``None`` where
+            it states no category, and where no row of it may be placed: it
+            has a rule of its own, or is not offered any more.
     """
 
     template_id: int
     name: str
+    category_id: "int | None"
+
+    def is_the_envelope(self, wanted: NewEnvelope) -> bool:
+        """Return whether a row of this is the envelope *wanted* would create.
+
+        :meth:`~._creations.PurchaseDestination.is_the_envelope`'s question,
+        asked of a definition this paycheck holds no row of yet.
+
+        Args:
+            wanted: The envelope asked for.
+
+        Returns:
+            Whether both are one name under one category.
+        """
+        return (self.name, self.category_id) == envelope_answer_key(wanted)
 
 
 @dataclass(frozen=True)
@@ -388,6 +408,7 @@ def _template_placement(
     named = NamedDefinition(
         template_id=rule.template_id,
         name=view.template_names.get(rule.template_id, "a recurring envelope"),
+        category_id=view.placeable_templates.get(rule.template_id),
     )
     if len(matches) == 1:
         return Placement(

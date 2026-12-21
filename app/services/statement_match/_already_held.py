@@ -18,6 +18,13 @@ separate tests; ruling#5151 and ruling#5150 made them one.
   and is not this account's swipe in another shape
   (:attr:`~._subjects.CandidateRow.states_own_figure`).
 
+**Two kinds of row are left out that could be the money all the same.**  A plan
+the recorded statements do not reach is not held (:func:`~._reads._held_rows`,
+ruling#4889), so a deposit that lands before payday, as the newest bank line,
+is not checked against the paycheck planned for it (step#5198).  A row on
+another of the owner's accounts is not held either, so a card's charge is not
+checked against a purchase recorded as paid from checking (step#5197).
+
 **What makes a candidate count** is that it names the line's merchant, or that
 it is where recording the line would put it: in one of the envelopes a charge
 or a refund would go in (:class:`EnvelopeHome`), or among the income a deposit
@@ -103,8 +110,8 @@ class HeldRow:
         Returns:
             Whether the row is suggested for a line other than *line*, could
             be *line* itself, and names *line*'s merchant and not the other's.
-            Where it names both, the two lines are one store's and the
-            suggestion had the better claim: it matched the figure.
+            Where it names both, the two lines are one store's, nothing
+            here says which of them the row is, and the suggestion stands.
         """
         other = self.suggested_for
         return (
@@ -114,6 +121,19 @@ class HeldRow:
             and names_the_merchant(line, self.row)
             and not names_the_merchant(other, self.row)
         )
+
+    def is_offered_to(self, line: "BankLine") -> bool:
+        """Return whether the owner may match *line* against this row by hand.
+
+        Args:
+            line: The bank line whose MATCH pane this is about.
+
+        Returns:
+            Whether no suggestion names the row, or another line's took it
+            from this one.  ``False`` for a row *line*'s own suggestion names:
+            the pane draws those ticked, from the suggestion.
+        """
+        return self.suggested_for is None or self.is_suggested_away_from(line)
 
 
 @dataclass(frozen=True)
@@ -163,14 +183,10 @@ class HeldRows:
             line: The bank line whose MATCH pane is being drawn.
 
         Returns:
-            The unexplained rows and the ones another line's suggestion took
-            from this one, in offer order.  A row this line's own suggestion
-            names is in neither: the pane draws those ticked, from the
-            suggestion.
+            Each row :meth:`HeldRow.is_offered_to` answers for, in offer order.
         """
         return tuple(
-            held.row for held in self.rows
-            if held.suggested_for is None or held.is_suggested_away_from(line)
+            held.row for held in self.rows if held.is_offered_to(line)
         )
 
     def offers_any_to(self, line: "BankLine") -> bool:
@@ -183,10 +199,7 @@ class HeldRows:
             Whether MATCH has a row to offer.  It stops at the first one,
             because every card on the page asks.
         """
-        return any(
-            held.suggested_for is None or held.is_suggested_away_from(line)
-            for held in self.rows
-        )
+        return any(held.is_offered_to(line) for held in self.rows)
 
 
 @dataclass(frozen=True)

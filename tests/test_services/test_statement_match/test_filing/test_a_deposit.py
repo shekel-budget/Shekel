@@ -189,20 +189,19 @@ class TestARuleWithholdsADepositTheBooksMayAlreadyHold:
     **Recording a deposit the books already hold is the only way this door can
     count money twice**, and the outflow half's narrowing does not cover it:
     that one withholds where the pass did not finish LOOKING, which is a fact
-    about a search.  A deposit's hazard is that its own pay period already
-    holds unexplained income which could BE it.
+    about a search.  A deposit's hazard is income already written down near its
+    day, in whatever paycheck, which no bank line explains and which could BE
+    it.
 
     Under a human tick the card renders that warning and the person decides.
     There is no person here, so the rule withholds wherever the card would have
     warned -- and the sentence says which rows, so the owner can go and look.
 
-    **Measured on the developer's own account 2026-08-31, over all 16
-    recordable inflows**: quiet for the five dividends (`$0.12`-`$0.22`) and
-    the three merchant credits (`$11.73`-`$28.29`), and firing for the seven
-    payroll deposits and the `$200.00` member deposit -- whose period holds a
-    `$2,473.38` row and a `$100.00` row, so `$200.00` is not provably outside
-    them.  So it holds back exactly the line whose books cannot be shown to be
-    missing it, and costs this step nothing it was built for.
+    **The rule here files under Salary and every row is under Groceries**, so
+    a row counts only where the deposit is at least as big as it (ruling#5172,
+    :class:`~app.services.statement_match._already_held.IncomeHome`).  Which
+    rows count under the rule's own category, or none, is
+    ``test_income/test_what_it_refuses.py``'s.
     """
 
     def test_a_deposit_its_period_may_already_hold_is_WITHHELD(
@@ -215,8 +214,8 @@ class TestARuleWithholdsADepositTheBooksMayAlreadyHold:
                 income_category_id=seed_user["categories"]["Salary"].id,
             )
             day = seed_user["bootstrap_period"].start_date + timedelta(days=3)
-            # An unexplained income row of $100.00 in the SAME period, so a
-            # $150.00 deposit is not provably outside it.
+            # An unexplained income row of $100.00 under another category,
+            # which a $150.00 deposit covers.
             a_transaction(
                 seed_user, name="Some income", amount="100.00",
                 income=True,
@@ -253,14 +252,10 @@ class TestARuleWithholdsADepositTheBooksMayAlreadyHold:
     def test_a_deposit_SMALLER_than_every_such_row_is_still_filed(
         self, app, db, seed_user,
     ):
-        """The guard is a PROOF, not a threshold, and this is its other side.
+        """A `$0.15` dividend beside an unmatched `$2,473.38` paycheck.
 
-        A deposit smaller than the SMALLEST unexplained income row in its
-        period cannot be any subset of them, every one being positive -- so
-        there is nothing for the owner to check and withholding it would be the
-        warn-on-every-row shape this package measures money going through.
-        **This is the case the whole step exists for**: the developer's five
-        dividends sit in periods holding payroll rows worth thousands.
+        **This is the case the whole step exists for**: a dividend rule that
+        every paycheck near a dividend held back would file almost nothing.
         """
         with app.app_context():
             a_rule(
@@ -288,22 +283,14 @@ class TestARuleWithholdsADepositTheBooksMayAlreadyHold:
                 "filed": 1, "withheld": [], "refused": [],
             }
 
-    def test_the_bound_is_the_SMALLEST_row_and_not_the_largest(
+    def test_each_row_is_asked_about_on_its_OWN_figure(
         self, app, db, seed_user,
     ):
-        """The `min` this class's docstring rests on, graded at last.
+        """`$200.00` arrives between a `$2,473.38` row and a `$100.00` one.
 
-        **Both cases above stage a period holding exactly ONE unexplained
-        income row, where ``min`` and ``max`` are the same number** -- so the
-        PROOF the guard rests on (*a deposit smaller than the smallest of them
-        cannot be any subset of them, every one being positive*) was asserted
-        by neither.  A mutation review flipped that ``min`` to ``max`` and this
-        class stayed green; a pre-existing case elsewhere caught it, which is
-        not the same as this class grading its own claim.
-
-        Two rows and a deposit BETWEEN them is the discriminating shape, and it
-        is the developer's own: his `$200.00` member deposit sits in a period
-        holding `$2,473.38` and `$100.00`.
+        It is held back for the smaller alone.  Both cases above stage ONE
+        row, so neither says whether a larger row beside it hides it, or is
+        named with it.
         """
         with app.app_context():
             a_rule(
@@ -329,11 +316,11 @@ class TestARuleWithholdsADepositTheBooksMayAlreadyHold:
             filing = _file(seed_user, statement)
             db.session.flush()
 
-            # Under `max` the deposit is BELOW 2473.38 and would be filed;
-            # under `min` it is at or above 100.00 and is withheld.
             story = _story(filing)
             assert story["filed"] == 0, story
             assert "count the same money twice" in story["withheld"][0]
+            # $100.00 and not the two rows' $2,573.38.
+            assert "already hold $100.00 arriving" in story["withheld"][0]
 
     def test_the_DOORS_own_refusal_is_reported_as_a_withholding(
         self, app, db, seed_user,

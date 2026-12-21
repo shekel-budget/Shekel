@@ -301,6 +301,40 @@ class TestWhereARefusedAddIsAimedNow:
         assert add.opens_on_a_new_envelope
         assert add.new_envelope == wanted
 
+    def test_nor_is_it_the_RULES_one_off_of_that_name(
+        self, app, db, seed_user, statement,
+    ):
+        """The rule places Shop under Groceries; the owner typed Shop, Rent.
+
+        This paycheck holds no row of the rule's Shop, so the rule's answer is
+        the definition itself and not a row on offer.  Set to that, the card
+        would file the charge under Groceries at the next press.
+        """
+        later = a_later_period(seed_user)
+        a_rule(
+            seed_user, MERCHANT,
+            template_id=a_one_off_envelope(seed_user, name="Shop").template_id,
+        )
+        a_purchase(
+            seed_user, an_envelope(seed_user, name="Pets"),
+            amount="50.00", description=MERCHANT,
+            purchased_on=later.start_date,
+        )
+        line = _a_charge(seed_user, statement, day=later.start_date)
+        wanted = NewEnvelope(
+            name="Shop", category_id=seed_user["categories"]["Rent"].id,
+        )
+
+        outcome, echo = _press(seed_user, PurchaseCreation(
+            line_id=line.id, new_envelope=wanted, reviewed_line=as_shown(line),
+        ))
+        add = _card(seed_user, line, echo).panel.add
+
+        assert outcome.refused_count == 1
+        assert add.placement.places, "the rule still offers its own Shop"
+        assert add.opens_on_a_new_envelope
+        assert add.new_envelope == wanted
+
     def test_a_ONE_OFF_the_press_PLACED_is_the_row_it_placed(
         self, app, db, seed_user, statement,
     ):

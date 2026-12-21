@@ -460,7 +460,7 @@ def nothing_said():
         view=RuleView(
             rules={}, template_names={}, active_categories={},
             stale_templates={}, stale_categories={},
-            placeable_templates=frozenset(), placed_periods={},
+            placeable_templates={}, placed_periods={},
         ),
         bars=no_bars(),
     )

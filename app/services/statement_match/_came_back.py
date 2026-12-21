@@ -117,7 +117,7 @@ def aimed_again(
           .is_the_envelope`, the test a rule's own new envelope is put to);
         * what the merchant's rule comes to now, where it names the definition
           that was asked for, or, where the paycheck holds no row of it yet, the
-          definition a new envelope of that name has become;
+          definition a new envelope of that name and category has become;
         * otherwise what was submitted.  Where that is no longer on offer the
           control has no such option and opens on none.
     """
@@ -152,13 +152,13 @@ def _is_what_was_asked_for(
 
     Returns:
         Whether both name one definition, or the rule places the definition
-        that the ADD asked for by name as a new envelope.  The name is all a
-        placed definition states, and the control names it on the card.
+        that the ADD asked for as a new envelope, by its name and its category
+        (:meth:`~._placement.NamedDefinition.is_the_envelope`).
     """
     if refused.template_id is not None:
         return refused.template_id == placement.definition_id
     return (
         refused.new_envelope is not None
         and placement.places
-        and placement.home_name == refused.new_envelope.name
+        and placement.definition.is_the_envelope(refused.new_envelope)
     )

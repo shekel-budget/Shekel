@@ -122,16 +122,16 @@ class RowKind(enum.Enum):
 class CandidateRow:  # pylint: disable=too-many-instance-attributes
     """One app row a bank line could be, priced and dated as the app holds it.
 
-    Pylint: too-many-instance-attributes -- **fifteen fields because the
-    subject genuinely has fifteen**, not because the value wants splitting.
+    Pylint: too-many-instance-attributes -- **the subject genuinely has this
+    many facts**, and the value does not want splitting.
     It describes ONE row drawn from either of two tables, for seven consumers
     that each read a different subset: the proposer reads the amount, the days
     and whether the bank's own figure could be written here, the assignment
     reads the days, the screen reads the label and the kind, the accept door
     reads the kind, the id and the routing links, the unmatched-rows panel
     reads the projection day, the double-count safeguard
-    (:class:`~._already_held.EnvelopeHome`) reads the envelope's
-    definition and whether the row is itself an envelope, and
+    (:mod:`~._already_held`) reads the envelope's definition, the category
+    and whether the row is itself an envelope, and
     :func:`~._submission.as_reviewed` reads
     the figure and the revision together.  ``TransferSpec`` carries the same
     disable for the same reason.  Two fields were MERGED rather than disabled around:

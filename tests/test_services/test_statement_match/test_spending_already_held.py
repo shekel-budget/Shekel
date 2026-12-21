@@ -48,6 +48,7 @@ import pytest
 
 from app import ref_cache
 from app.enums import StatusEnum
+from app.models.transaction_entry import TransactionEntry
 from app.services import transaction_service
 from app.services.statement_match import MatchCandidates, RowKind, review_set
 from app.services.statement_match._pairing import (  # pylint: disable=protected-access
@@ -266,6 +267,69 @@ class TestARowInsideTheRulesEnvelopeIsFound:
         assert "named for Food Lion or inside Groceries" in (
             held.why_it_could_double_count
         )
+
+
+class TestAPurchaseAndABillMayShareAnId:
+    """They are rows of two tables, so an id alone names neither.
+
+    Each test numbers its purchase after its bill.
+    """
+
+    @staticmethod
+    def _numbered_after(db, purchase, bill):
+        """Give *purchase* the id *bill* has in its own table."""
+        db.session.query(TransactionEntry).filter_by(id=purchase.id).update(
+            {"id": bill.id}, synchronize_session=False,
+        )
+        db.session.expire_all()
+
+    def test_BOTH_are_named_and_counted(self, app, db, seed_user):
+        """A bill named for Food Lion, and a purchase only the envelope finds."""
+        groceries = an_envelope(seed_user)
+        shop = a_purchase(
+            seed_user, groceries, amount="50.00", description="weekly shop",
+        )
+        bill = a_transaction(seed_user, name="Food Lion club", amount="30.00")
+        self._numbered_after(db, shop, bill)
+        a_rule(seed_user, MERCHANT, template_id=groceries.template_id)
+        line = _a_swipe(seed_user, an_import(seed_user))
+
+        held = _the_fact_for(seed_user, line)
+
+        assert [(row.kind, row.row_id) for row in held.rows] == [
+            (RowKind.TRANSACTION, bill.id), (RowKind.PURCHASE, bill.id),
+        ]
+        # -30.00 and -50.00.
+        assert held.total == Decimal("-80.00")
+
+    def test_a_suggestion_takes_the_PURCHASE_and_not_the_bill(
+        self, app, db, seed_user,
+    ):
+        """Shell's `$50.00` charge is suggested the `$50.00` purchase alone."""
+        bought = a_purchase(
+            seed_user, an_envelope(seed_user), amount="50.00",
+            description=MERCHANT,
+        )
+        bill = a_transaction(seed_user, name="Food Lion club", amount="30.00")
+        self._numbered_after(db, bought, bill)
+        statement = an_import(seed_user)
+        shell = _a_swipe(
+            seed_user, statement, amount="-50.00", merchant="Shell",
+        )
+        line = _a_swipe(seed_user, statement, sequence_in_group=1)
+
+        held = _the_fact_for(seed_user, line)
+
+        [unexplained] = held.named_for_merchant
+        [taken] = held.suggested_elsewhere
+        assert (unexplained.kind, unexplained.row_id) == (
+            RowKind.TRANSACTION, bill.id,
+        )
+        assert (taken.row.kind, taken.row.row_id) == (
+            RowKind.PURCHASE, bill.id,
+        )
+        assert held.suggested_for(unexplained) is None
+        assert held.suggested_for(taken.row).line_id == shell.id
 
 
 class TestTheBoundIsTheDayWindow:

@@ -4,9 +4,9 @@ Shekel Budget App -- What the Reconcile page's REQUEST asked for
 Three readers of the query string, one per argument the screen carries --
 which TAB is open, whether the bound on the settled tabs is lifted, and which
 card's MATCH pane renders in the document (plan step ``bank_import:X-gi-1``)
--- and, since plan step ``bank_import:X-gi-2a``, the reader of what the FORM
-holds for one card's MATCH tab, and the ask the page is handed for the card it
-opens.
+-- and, since plan step ``bank_import:X-gi-2a``, the readers of what the FORM
+holds for one card's MATCH tab and its ADD tab, and the ask the page is handed
+for the card it opens.
 
 **They are here because the page module is FULL**, and that is the honest
 reason rather than a discovered cohesion: ``statement_reconcile`` stood at 993
@@ -29,8 +29,10 @@ Services boundary: these are HTTP-shaped concerns.  What they import from the
 service package is only the VALUES they hand back --
 :class:`~app.services.statement_match.Tab`,
 :class:`~app.services.statement_match.OpenedAsk`,
-:class:`~app.services.statement_match.MatchSubmission` -- and the one schema
-the form reader grades with.
+:class:`~app.services.statement_match.MatchSubmission` and
+:class:`~app.services.statement_match.PurchaseCreation`.  Each form reader is
+the validation package's payload reader and schema for its tab, and the
+construction :mod:`._statement_doors` builds the pass's own acts with.
 """
 
 from flask import abort, request

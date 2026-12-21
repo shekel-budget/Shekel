@@ -621,9 +621,10 @@ class RuleView:
     # The offerable definitions that have NO rule -- a grid one-off's, a
     # bank-born envelope's -- whose rows a TEMPLATE answer PLACES where a
     # paycheck holds none (:attr:`~._placement.PlacementKind.PLACE`, ruling
-    # **R-BAL24**, leaf 7b-3 of ``balance:X-bi-7b``).  Read off the same rows
-    # ``template_names`` is, so the two cannot name different definitions.
-    placeable_templates: "frozenset[int]"
+    # **R-BAL24**, leaf 7b-3 of ``balance:X-bi-7b``), each with the category
+    # its rows file under (``None`` where it states none).  Read off the same
+    # rows ``template_names`` is, so the two cannot name different definitions.
+    placeable_templates: "dict[int, int | None]"
     # For each placeable definition, the paychecks that already hold a LIVE
     # row of it -- any status, offerable or not -- so the PLACE arm is never
     # offered where R-BAL24's one row per paycheck already stands
@@ -656,15 +657,16 @@ class RuleView:
         offerable_rows = _offerable_template_rows(accounts.budget_ids)
         offerable = {row.id: row.name for row in offerable_rows}
         active = active_category_names(accounts.owner_id)
-        placeable = frozenset(
-            row.id for row in offerable_rows if not row.recurs
-        )
+        placeable = {
+            row.id: row.category_id
+            for row in offerable_rows if not row.recurs
+        }
         return cls(
             rules=rules,
             template_names=offerable,
             active_categories=active,
             placeable_templates=placeable,
-            placed_periods=_placed_periods(placeable),
+            placed_periods=_placed_periods(frozenset(placeable)),
             stale_templates=_named_templates(
                 {
                     rule.template_id for rule in rules.values()
@@ -861,7 +863,7 @@ def _placed_periods(placeable: "frozenset[int]") -> "dict[int, frozenset[int]]":
     the placeable definitions' rows, for the PLACE arm's guard.
 
     Args:
-        placeable: :attr:`RuleView.placeable_templates`.
+        placeable: The ids :attr:`RuleView.placeable_templates` holds.
 
     Returns:
         ``{template_id: frozenset(pay_period_id)}``; a definition with no

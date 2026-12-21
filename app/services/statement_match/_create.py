@@ -536,15 +536,17 @@ def create_purchase_from_line(
     # (``entry_service.entry_list_view``, which asks
     # ``DerivedPeriod.covers``) on a row this door had just built.
     period = scope.period_holding(made_on, "this purchase")
-    # **The last refusal before anything is staged** (card step#4856): the
-    # ones above say this line may not become a purchase at all, and this one
-    # says the owner has not answered for it as it now stands.
+    # **Asked before anything is staged** (card step#4856): the refusals above
+    # say this line may not become a purchase at all, and this one says the
+    # owner has not answered for it as it now stands.  It comes before
+    # ``resolve_destination``, which refuses a destination the pass does not
+    # offer and otherwise may write the envelope.
     adds.reject_unreviewed(creation, line, minted)
     envelope, created = resolve_destination(
         creation, period,
         ActReads(
             scope=scope, minted=minted,
-            placeable=answers.view.placeable_templates,
+            placeable=frozenset(answers.view.placeable_templates),
             posted_on=line.posted_on,
         ),
     )

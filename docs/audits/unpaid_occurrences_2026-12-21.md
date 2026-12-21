@@ -51,15 +51,40 @@ Production was read and never written.
 | Dates a schedule names inside the saved paychecks that no row answers | 0 |
 | Daily balances that move when the 586 are deleted and worked out instead | 0 of 9,801 |
 | The control: the 586 deleted and nothing worked out | 2,176 of 9,801 move |
-| Every account's per-paycheck balances, one fresh pass, median of 15 | 292 ms stored, 284 ms worked out |
+| The 9,801 daily balances, 7 runs interleaved, median | 12.25 s stored, 15.04 s worked out |
+| Every account's per-paycheck balances, 20 runs in alternating order, median | 510 ms stored, 344 ms worked out |
 
 The 9,801 are 9 accounts over 1,089 days, read through the balance seam. The model side was the seam's
 own walk allowed to cover saved paychecks (`WalkedPaychecks.SAVED_OR_PROJECTED`), which the loan plan
 already uses.
 
-**Working them out without a dated schedule is unsafe.** Of 28 monthly rules each moved four days
-later on that copy, 22 owed past months again: 86 occurrences that already had an answer came back
-unpaid. Root cause 2 is why the first cannot be fixed alone.
+Both timings ran on the configuration that gave the 0 of 9,801, on a machine other sessions were
+loading (load average near 38). Each daily run pairs a stored run with a worked-out one checked
+against it (0 moved in all 7), and the per-paycheck runs alternate which side goes first. A first
+timing here, 292 ms against 284 ms, left out one of that configuration's changes.
+
+**What dating the terms buys** (task#5319, re-measured on the same copy, each edit made through
+the form's write door). This section first recorded that 28 monthly rules moved four days later
+owed 86 answered occurrences again. That was counted by exact date, a month coming back whenever no
+row sat on its new day, and 18 of the 28 were yearly. Section 4 knows an occurrence by its month,
+year or payday, and counted that way the same move brings back none. Without dated terms, what does
+come back or move is:
+
+- **A change of how often.** Each of the 10 monthly rules moved to every paycheck, its Starts on
+  left as the form shows it, owes 82 to 156 past paydays again in all: 156 if a month's payment
+  answers no payday, 82 if it answers the payday of its own paycheck.
+- **The current month under ruling#5204.** One rule's December was unpaid and due after today.
+  Moved to an earlier day, it counts against the forecast from tomorrow, the option ruling#5204
+  turned down.
+- **An account change for an occurrence already due.** Three were due and unpaid, all in the
+  current paycheck.
+- **Repeated archives.** None since the audit log begins, 2026-05-06.
+
+Through the app since that date: 4 changes of a rule's first occurrence, 1 of its interval, 5 of
+its end and 1 of an envelope box; no change of unit, funding or account, and no archive. Root cause
+2 is why the first cannot be fixed alone: a change of how often re-keys every earlier occurrence.
+ruling#5374 dates the schedule and the accounts and keeps the envelope box one setting, and
+ruling#5375 moves every unpaid occurrence on an account change.
 
 **What these figures do not cover.** Only the seam's balances were compared. The grid's income and
 expense totals for a paycheck are summed from rows (`balance_at/_cash_periods.py`, `_budget_legs`), so

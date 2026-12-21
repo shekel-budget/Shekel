@@ -203,17 +203,22 @@ one defect under two ids.
 
 ## 4. Unpaid occurrences are worked out, never stored
 
-**Ruled 2026-12-21 (ruling#5204 to ruling#5207), not built.** The evidence is
+**Ruled 2026-12-21 (ruling#5204 to ruling#5207, ruling#5374 and ruling#5375), not built.**
+ruling#5374 and ruling#5375 decide which terms are dated, which ruling#5205 had left at "a schedule
+change is saved with its date" on evidence that did not hold (the audit says how). The evidence is
 `docs/audits/unpaid_occurrences_2026-12-21.md`; step#5211 holds the steps that build it, in order.
 
 **The model.** A recurring item's unpaid occurrences are worked out from its schedule on every read,
 by the one walk that already answers past the last saved paycheck. What is stored is:
 
-- **The definition**: its name, category and type, and when it was archived.
-- **Its terms, dated.** The schedule, the accounts, the envelope box and the funding choice, each
-  set of terms with the first occurrence it governs. A change ends one set and starts the next, so
-  an earlier occurrence keeps the terms it was planned under. Prices are already dated this way
-  (`budget.template_amount_versions`).
+- **The definition**: its name, category and type, and its envelope box, one setting for every
+  occurrence it names, paid ones included (ruling R-JQ, kept by ruling#5374).
+- **Its terms, dated (ruling#5374).** The schedule (how often, which day, which paycheck funds it,
+  when it starts and ends) and the account or accounts, each set of terms with the first occurrence
+  it governs. A change ends one set and starts the next, so an earlier occurrence keeps the terms it
+  was planned under. An archive ends the set in force and an un-archive starts the next, so each
+  archived stretch is a gap between two sets, however many times it happens. Prices are already
+  dated this way (`budget.template_amount_versions`).
 - **What the owner did to one occurrence**, and only that: paid it, skipped it, gave it its own
   price, paycheck, date or note, recorded a purchase against it, or carried money into it. A record
   states those facts and nothing the terms already say. Its existence alone means nothing.
@@ -225,16 +230,22 @@ by the one walk that already answers past the last saved paycheck. What is store
 | Pay | makes the record if there is none, and settles it |
 | Set back to unpaid | removes the settlement; the schedule says whether anything is owed |
 | Delete one occurrence | a stored skip, which only restoring that occurrence clears |
-| Archive | dates the definition's archive, and touches no occurrence |
-| Un-archive | owes nothing that fell due while it was archived (ruling#5206); skips stand |
+| Archive | ends the terms in force, and touches no occurrence |
+| Un-archive | starts new terms, so nothing that fell due while it was archived is owed (ruling#5206); skips stand |
 | A first purchase on an unpaid envelope | makes the record the purchase hangs on |
-| Change the day, an account or the funding | starts new terms (below) |
+| Change the schedule or an account | starts new terms (below) |
 | Move an opening past an unpaid occurrence | refused, naming it (ruling#5207 keeps ruling#523) |
 
 **A day change owes each occurrence once (ruling#5204).** One already paid or skipped is never owed
 again. An unpaid one moves to its new day only when that day is today or later; otherwise it keeps
 its old day and the new terms start with the next. The form shows the first new date before the
 save, and the owner can change it.
+
+**An account change reaches every unpaid occurrence, one already due included (ruling#5375).**
+Nothing about an account passes with time, so moving an unpaid occurrence to the new account puts
+nothing in the past. The new terms start with the earliest occurrence no payment answers, unless the
+owner states a later start; a paid occurrence keeps the account it was paid from. Where a change of
+funding starts for an occurrence already due was not asked: step#5218 asks it before it builds.
 
 **An occurrence is identified by its place in the cadence, not by its due day.** That is what makes
 "once" structural: the key is the definition, the scenario and the bucket the cadence fills once, so

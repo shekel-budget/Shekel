@@ -433,6 +433,7 @@ def _record(
         db.session.add(StatementMatchCreation(
             match_id=match.id,
             account_id=account_id,
+            user_id=scope.owner_id,
             transaction_id=(
                 subject.row_id if subject.kind is RowKind.TRANSACTION else None
             ),

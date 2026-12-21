@@ -1102,13 +1102,13 @@ one.
   / price to the definition without showing one, delete removes row and definition together (a
   rule-less definition with no row defines nothing)
   **subject to the same refusal `hard_delete_template` makes for a standing merchant rule** --
-  `fk_merchant_rules_template_account` is `ON DELETE CASCADE` (`merchant_rule.py:293`), so a bare
-  delete would take an owner's stated answer with it -- and the popover offers *make this repeat*,
-  which is `templates.edit_template`: the definition is reachable, not listed. The transaction
-  form's *Does not repeat* option is removed: it makes a definition with no occurrence, and the grid
-  is the one door for a one-off. The transfer twin keeps its period picker (that form IS its one-off
-  door) until its own leaf decides. The account-delete refusal (trace 6) then counts definitions
-  with a rule, so an account holding only a one-off archives as it does today.
+  `fk_merchant_rules_template_owner` is `ON DELETE CASCADE` (`merchant_rule.py`), so a bare delete
+  would take an owner's stated answer with it -- and the popover offers *make this repeat*, which is
+  `templates.edit_template`: the definition is reachable, not listed. The transaction form's
+  *Does not repeat* option is removed: it makes a definition with no occurrence, and the grid is the
+  one door for a one-off. The transfer twin keeps its period picker (that form IS its one-off door)
+  until its own leaf decides. The account-delete refusal (trace 6) then counts definitions with a
+  rule, so an account holding only a one-off archives as it does today.
 - *(b) One-offs are listed on the Recurring page in a One-time section with edit / archive / delete
   there* -- a second door for every act the popover already performs, and the transaction form's
   *Does not repeat* would need the period picker `R7b-4` removed from it.

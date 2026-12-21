@@ -246,6 +246,7 @@ def _a_creation(db, match, **overrides):
     fields = {
         "match_id": match.id,
         "account_id": match.account_id,
+        "user_id": match.user_id,
         "transaction_id": None,
         "transaction_entry_id": None,
         "created_version_id": 1,

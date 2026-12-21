@@ -54,7 +54,7 @@ class Account(
         # the primary key, so this key can reject no row -- and exists only
         # because PostgreSQL requires a UNIQUE over exactly the referenced
         # columns before a composite foreign key may target them.  The same
-        # construction, for the same reason, as ``uq_transactions_id_account``.
+        # construction, for the same reason, as ``uq_transactions_id_user``.
         db.UniqueConstraint("id", "user_id", name="uq_accounts_id_user"),
         db.CheckConstraint(
             "version_id > 0",

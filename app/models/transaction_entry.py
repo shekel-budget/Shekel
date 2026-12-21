@@ -255,7 +255,7 @@ class TransactionEntry(
         # exists only because PostgreSQL requires a UNIQUE over exactly the
         # referenced columns before a composite foreign key may target them.
         # The same construction, for the same reason, as
-        # ``uq_transactions_id_account``.
+        # ``uq_transactions_id_user``.
         db.UniqueConstraint(
             "id", "account_id", name="uq_transaction_entries_id_account",
         ),

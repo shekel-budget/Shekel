@@ -122,7 +122,7 @@ class TestASubjectBelongsToAtMostOneMatch:
         assert db.session.query(StatementMatchMember).count() == 2
 
 
-class TestASubjectIsReachedThroughTheAccountToo:
+class TestASubjectIsReachedThroughItsScopeToo:
     """Finding **bank_import:N-358**: the scope is in the JOIN, not in a filter.
 
     Plan step ``bank_import:X-gf-2``.  Three readers collected the ids off a
@@ -140,6 +140,10 @@ class TestASubjectIsReachedThroughTheAccountToo:
     subject.account_id = member.account_id``.  A reader cannot forget it and a
     new reader cannot fail to add it, because there is nothing to add.
 
+    **A created ROW is reached through its OWNER since plan task plan#5051**,
+    whose key it is: an act on a card's statement makes its envelope on
+    Checking, so the account is not a fact the two share.
+
     **What these grade is the PAIR.**  A relationship rebuilt on the single-id
     key would still work, still pass every behavioural test in the suite --
     the composite key makes the mismatched state unwritable, so no fixture can
@@ -148,20 +152,23 @@ class TestASubjectIsReachedThroughTheAccountToo:
     is why it is asserted directly rather than through a rendered page.
     """
 
-    @pytest.mark.parametrize("model, relation, target", [
-        (StatementMatchMember, "line", "bank_statement_lines"),
-        (StatementMatchMember, "entry", "transaction_entries"),
-        (StatementMatchCreation, "transaction", "transactions"),
-        (StatementMatchCreation, "entry", "transaction_entries"),
+    @pytest.mark.parametrize("model, relation, target, scope", [
+        (StatementMatchMember, "line", "bank_statement_lines", "account_id"),
+        (StatementMatchMember, "entry", "transaction_entries", "account_id"),
+        (StatementMatchCreation, "transaction", "transactions", "user_id"),
+        (StatementMatchCreation, "entry", "transaction_entries", "account_id"),
     ])
-    def test_the_join_carries_the_account(self, app, model, relation, target):
-        """The account column is one of the two the join pairs.
+    def test_the_join_carries_the_scope(
+        self, app, model, relation, target, scope,
+    ):
+        """The scope column is one of the two the join pairs.
 
         Args:
             app: The application, for the mapper configuration.
             model: The mapped class holding the relationship.
             relation: Its attribute name.
             target: The table the relationship reaches.
+            scope: The column the subject's composite key holds equal.
         """
         pairs = sqlalchemy.inspect(model).relationships[relation]
         paired = {
@@ -170,14 +177,14 @@ class TestASubjectIsReachedThroughTheAccountToo:
         }
 
         assert pairs.mapper.local_table.name == target
-        assert ("account_id", "account_id") in paired, (
-            f"{model.__name__}.{relation} joins on {sorted(paired)}: the "
-            f"account is not in the join, so the scope is back in whatever "
+        assert (scope, scope) in paired, (
+            f"{model.__name__}.{relation} joins on {sorted(paired)}: "
+            f"{scope} is not in the join, so the scope is back in whatever "
             f"the caller remembers to filter on"
         )
         assert len(paired) == 2, (
             f"{model.__name__}.{relation} pairs {sorted(paired)}: a subject "
-            f"is reached by its id AND its account, never by one of them"
+            f"is reached by its id AND its scope, never by one of them"
         )
 
     @pytest.mark.parametrize("model, relation", [

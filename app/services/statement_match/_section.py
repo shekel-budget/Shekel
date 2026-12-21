@@ -300,8 +300,8 @@ def merchant_summary(
     **The label is derived from "is it offerable", not from "is it in
     :attr:`~._rules.RuleView.stale_templates`", and the difference is what
     makes the option TOTAL** (plan step ``bank_import:X-gd-2``).  The two sets
-    agree on every row the database can hold -- a rule's template is on this
-    account by ``fk_merchant_rules_template_account``, and the stale read is
+    agree on every row the database can hold -- a rule's template is this
+    owner's by ``fk_merchant_rules_template_owner``, and the stale read is
     over exactly the non-offerable ids -- but they are two reads, so a template
     hard-deleted between them is offerable in neither and named by neither.
     A select with no option carrying its stored value displays and submits its

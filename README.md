@@ -167,9 +167,9 @@ Valkey replaces it. Database migrations run in the deploy, in the `migrate` serv
 If `docker volume ls` still lists `shekel-prod_static_files`, `shekel-prod_shekel-prod-app-state` or
 `shekel-prod_valkey-socket` once the update runs, they are an earlier release's. The app ran as uid
 1000 then, the number most Linux machines give their first login account, and now runs as 65520,
-which none hands out. A volume keeps the owner it was made with, so the release makes three new ones
-whose names end `-65520`. The old ones hold nothing it reads, and `docker compose down -v` does not
-remove them; remove them by name:
+which none hands out. A volume that holds files keeps its owner, and every volume keeps the settings
+it was made with, so the release makes three new ones whose names end `-65520`. The old ones hold
+nothing it reads, and `docker compose down -v` does not remove them; remove them by name:
 
 ```bash
 docker volume rm shekel-prod_static_files shekel-prod_shekel-prod-app-state shekel-prod_valkey-socket

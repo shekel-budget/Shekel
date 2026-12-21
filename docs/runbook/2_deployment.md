@@ -564,11 +564,11 @@ runs a card, its subsection is history, and the next change to this section dele
 
 The release carrying step#5296 moves the app's user from uid and gid 1000, the operating user's
 number on this host, to 65520, set in the image (ruling#5382), and makes the app's code root's
-(ruling#5386). The three volumes the app shares take names ending `-65520`, as a volume keeps the
-owner and the options it was made with (ruling#5383); the socket's folder is group 65520, which the
-base file gives the app's container whatever image it runs (ruling#5385); and production's app
-mounts no static-files volume. Nothing in the database changes. The host and the image move in this
-order:
+(ruling#5386). The three volumes the app shares take names ending `-65520`, as a volume holding a
+file keeps its owner and every volume keeps the options it was made with (ruling#5383); the socket's
+folder is group 65520, which the base file gives the app's container whatever image it runs
+(ruling#5385); and production's app mounts no static-files volume. Nothing in the database changes.
+The host and the image move in this order:
 
 - **The host before the image.** The new image's app reads `secret_key` and `totp_encryption_key`
   only through group 65520, and Valkey's socket only through the group the new compose files give
@@ -654,6 +654,9 @@ refuses where the re-read stamp needs the restore, as for any release (2.3): thi
 migration, so only another card's can move the stamp. Steps 1 and 2 stay, as today's image runs
 under both. Where today's image does not come up under the new files either, step 2's way back puts
 today's files back and starts it under them. Then 2.3's check of the image's own release grades it.
+After a re-pin `shekel-prod_app-state-65520` reads `1000:1000`, which is no fault: it stays empty,
+and Docker gives an empty volume the owner of the image's folder it is mounted over at each new
+container, so it reads as the image that last ran the deploy.
 
 **5. After step 3's checks**, the old volumes and today's kept files. No container mounts the old
 volumes after step 3, and `docker volume rm` refuses one a container still holds:
@@ -680,7 +683,14 @@ runs under the new files.
   reached Valkey; one given no group was refused.
 - **Why the volumes are renamed:** Docker Compose 5.8.1 keeps a volume whose options changed under
   the same name. It asks whether to make it again and, with no terminal, answers no and exits 0, so
-  an `up` would leave the socket's folder in group 1000 (this card's root-cause check).
+  an `up` would leave the socket's folder in group 1000 (this card's root-cause check). And Docker
+  29.10.2, both daemons' version, gives an empty volume the owner of the image's folder it is
+  mounted over, again at each new container, and keeps the owner once a file is in it. On the
+  rootless daemon a new volume read `65520:65520` mounted by a 65520 image, `1000:1000` by a 1000
+  one, then `65520:65520` again; after the 65520 image wrote a file it stayed `65520:65520` under
+  both (task#5391, again by task#5432). So the static volume and a seeded install's marker volume,
+  which hold files, keep 1000's owner under the old names. In task#5391's rollback,
+  `app-state-65520`, empty, read `1000:1000`.
 - **The checks of step 3** on a throwaway container of this card's image: `docker top` needs the
   `pid` column (without it the daemon answers `Couldn't find PID field in ps output`), and printed
   `65520 65520`; `.Config.User` was `65520:65520`.

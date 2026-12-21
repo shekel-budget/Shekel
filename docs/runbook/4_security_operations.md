@@ -464,8 +464,9 @@ sudo docker run --rm \
 
 The migrate service runs as the `shekel` user, uid and gid 65520 (the Dockerfile's `USER`,
 ruling#5382), and writes the seed-complete sentinel under `/home/shekel/app/state`. The volume,
-`app-state-65520` in `docker-compose.yml`, takes the in-image directory's ownership when it is first
-made, so this is mostly defensive. Verify once:
+`app-state-65520` in `docker-compose.yml`, takes that folder's owner from the image at each new
+container while it holds nothing, and keeps the owner once the sentinel is in it, so this is mostly
+defensive. Verify once:
 
 ```bash
 sudo docker run --rm \
@@ -476,7 +477,11 @@ sudo docker run --rm \
 # Expected: 65520:65520 /d
 ```
 
-If the volume came up root-owned, chown it to `65520:65520` the same way as the PGDATA volume above.
+An empty volume reads as the image that last mounted it at that folder: `1000:1000` after an image
+from before ruling#5382 ran the deploy, or `0:0` if none has, as when this check made it (a
+`docker run -v` makes a named volume it does not find). Neither is a fault while it is empty. If a
+volume holding the sentinel is owned by another, chown it to `65520:65520` the same way as the
+PGDATA volume above.
 
 **3. Bring up the stack and watch for healthy state.**
 

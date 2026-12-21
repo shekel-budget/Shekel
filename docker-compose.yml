@@ -791,12 +791,18 @@ volumes:
     external: true
   # The three volumes the app's user shares are named for its number,
   # 65520 (ruling#5382), and were named anew when it moved from 1000
-  # (ruling#5383): a volume keeps the owner it was made with, and the
-  # options it was made with, since compose keeps a same-named volume
-  # whose options changed (measured with Docker Compose 5.8.1: it asks
-  # whether to make it again, and with no terminal answers no and exits
-  # 0).  So an update by the README's steps meets only volumes made for
-  # 65520, never one of 1000's.  A new number takes new names again.
+  # (ruling#5383).  A volume holding a file keeps its owner: Docker
+  # gives an empty one the owner of the image's folder it is mounted
+  # over, again at each new container, and stops once a file is in it
+  # (measured with Docker 29.10.2, task#5391).  So the static files, and
+  # a seeded install's marker, keep 1000's owner under the old names.
+  # And a volume keeps the options it was made with, since compose keeps
+  # a same-named volume whose options changed (measured with Docker
+  # Compose 5.8.1: it asks whether to make it again, and with no
+  # terminal answers no and exits 0), so the socket's folder would keep
+  # group 1000.  So an update by the README's steps meets only volumes
+  # made for 65520, never one of 1000's.  A new number takes new names
+  # again.
   #
   # Static files shared between app and Nginx containers.
   static-files-65520:

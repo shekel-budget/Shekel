@@ -26,7 +26,10 @@ The public surface, and what each piece is for:
   is the WORDING the bank stated, reconciled a group at a time (plan step
   ``bank_import:X-f6a-4``).
 * :func:`verify_running_balance` -- the self-check a source with a running
-  balance affords, and the reason the CSV was chosen over the OFX.
+  balance affords.
+* :func:`available_sources` -- which of them the upload form offers for one
+  account: a card's file for a card, a bank account's for an account that is
+  not a debt.
 * :func:`plan_statement` -- that door's DECISION, every refusal included,
   returned as a :class:`StatementPlan` and read without performing it: what a
   file WOULD add, for a reader deriving the reconcile's acts on a copy before

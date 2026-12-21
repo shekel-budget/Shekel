@@ -74,9 +74,9 @@ category strings name a payment to an account the owner holds is the SOURCE ADAP
 knowledge (ruling **R-FP**), and it would sit beside
 :mod:`app.services.statement_import` if it could: that package imports this one
 (``_reads`` takes ``removals_by_match``), so the edge back would be a cycle.
-It is keyed by :class:`~app.enums.StatementSourceEnum` here so that the second
-adapter costs one entry rather than a rewrite, which is the whole of what
-``statement_import._adapters`` buys with its single row.
+It is keyed by :class:`~app.enums.StatementSourceEnum` here so that each
+adapter costs one entry rather than a rewrite, as it does in
+``statement_import._adapters``.
 
 **THE SECOND BAR IS INTERIM AND THE SEAM IS CLEAN.**  Paying a credit card is a
 transfer between two accounts the owner holds, and from scratch there is no

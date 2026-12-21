@@ -7,39 +7,42 @@ broke one costs something real: a card's file recorded on Checking, a debt's
 balance recorded as money held (finding **plan#1512**), or a line compared with
 nothing and recorded twice (finding **plan#3271**).
 
-**Every refusal is a FIRING CONTROL**, since no shipped reader breaks either
-promise, and each asserts that NOTHING was written, read from the audit log
+**The accounts' kinds and the held sign are graded with the shipped readers**, the
+card's over a made-up file in Capital One's shape.  **The days are graded by a
+stand-in**: no shipped reader hands over a line outside its own days, so those
+refusals are FIRING CONTROLS.  Each refusal asserts that NOTHING was written, read from the audit log
 rather than from the session: a refusal that had already flushed a row would
 leave the session looking clean.
 
-**The card's reader is a stand-in, the door is real.**  A case that needs a
-file no shipped reader could hand over replaces the one registered adapter
-(``_adapters._ADAPTERS``) for that case, so the lookup, both checks and the
-writer all run unchanged.
+**Where the reader is a stand-in, the door is real.**  Such a case replaces the
+checking adapter (``_adapters._ADAPTERS``) for itself alone, so the lookup, both
+checks and the writer all run unchanged.
 """
 
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 
 import pytest
 
-from app import ref_cache
-from app.enums import AcctCategoryEnum
-from app.models.ref import AccountType
+from app.enums import StatementSourceEnum
+from app.models.merchant import Merchant
 from app.models.statement_import import BankStatementLine, StatementImport
-from app.services import account_service
 from app.services.statement_import import (
     ParsedStatement,
     StatementAccountKindMismatch,
+    StatementAccountMismatch,
     StatementLine,
     StatementParseError,
     bank_levels,
 )
-# The registry is private to the package on purpose; replacing its one entry is
+# The registry is private to the package on purpose; replacing an entry of it is
 # how a case hands the real door a file no shipped reader could produce.
 from app.services.statement_import import _adapters
 
-from tests._test_helpers import create_account_of_type
+from tests._test_helpers import create_account_of_type, create_custom_debt
+from tests.test_services.test_statement_import import _csv_builder as build
+from tests.test_services.test_statement_import import _ofx_builder as ofx
 
 from ._helpers import (
     _SOURCE,
@@ -64,11 +67,22 @@ def _a_line(posted_on, *, external_id=None, transaction_on=None):
     )
 
 
-def _hand_over(monkeypatch, parsed, *, for_a_card=False):
-    """Make the registered source's reader answer *parsed*, whatever the bytes."""
-    monkeypatch.setitem(_adapters._ADAPTERS, _SOURCE, _adapters.SourceAdapter(
-        parse=lambda payload: parsed, for_a_card=for_a_card,
+def _hand_over(monkeypatch, parsed):
+    """Make the checking source's reader answer *parsed*, whatever the bytes."""
+    monkeypatch.setitem(_adapters._ADAPTERS, _SOURCE, replace(
+        _adapters._ADAPTERS[_SOURCE], parse=lambda payload: parsed,
     ))
+
+
+def _record_card_file(seed_user, account, payload=None):
+    """Run the door over a card's file: one $12.50 charge on March 3, all owed."""
+    return _record(
+        seed_user, payload or ofx.build(
+            [ofx.line(_MAR_3, "-12.50", "CORNER BOOKSHOP")], balance="-12.50",
+        ),
+        file_name="card.ofx", account=account,
+        source=StatementSourceEnum.CAPITAL_ONE_CARD_OFX,
+    )
 
 
 def _covering(start, end, lines, **balance):
@@ -87,31 +101,12 @@ def _a_card(db, seed_user):
     )
 
 
-def _a_custom_debt(db, seed_user):
-    """A debt of the owner's OWN type: a liability that is not a card.
-
-    The one debt besides a card whose statements page renders
-    (``account_resolver.serves_cash_detail`` refuses an amortizing loan), so
-    the one other account a bank's file can be offered to with its balance's
-    sign unanswered for.
-    """
-    debt_type = AccountType(
-        name="Store tab", user_id=seed_user["user"].id,
-        category_id=ref_cache.acct_category_id(AcctCategoryEnum.LIABILITY),
-    )
-    db.session.add(debt_type)
-    db.session.flush()
-    return account_service.create_account(account_service.AccountSpec(
-        user_id=seed_user["user"].id, account_type_id=debt_type.id,
-        name="Corner Store Tab", anchor_balance=Decimal("0.00"),
-        observed_on=date(2024, 1, 5),
-    ))
-
-
 class TestTheAccountsKind:
     """``_identity.verify_account_kind`` -- a source's files are for one kind."""
 
-    @pytest.mark.parametrize("a_debt", [_a_card, _a_custom_debt])
+    @pytest.mark.parametrize("a_debt", [
+        _a_card, lambda db, seed_user: create_custom_debt(seed_user, db.session),
+    ])
     def test_a_BANK_file_on_a_debt_is_refused_and_writes_nothing(
         self, app, db, seed_user, a_debt,
     ):
@@ -149,17 +144,13 @@ class TestTheAccountsKind:
         assert _record(seed_user, _file(), account=savings).recorded_count == 3
 
     def test_a_CARDS_file_on_a_bank_account_is_refused_and_writes_nothing(
-        self, app, db, seed_user, monkeypatch,
+        self, app, db, seed_user,
     ):
         """The other direction, on the seeded Checking account."""
-        _hand_over(
-            monkeypatch, _covering(_MAR_2, _MAR_4, [_a_line(_MAR_3)]),
-            for_a_card=True,
-        )
         before = _audit_watermark(db)
 
         with pytest.raises(StatementAccountKindMismatch) as caught:
-            _record(seed_user, b"")
+            _record_card_file(seed_user, seed_user["account"])
 
         assert str(caught.value) == (
             f"This kind of file is a credit card's statement, and "
@@ -170,16 +161,11 @@ class TestTheAccountsKind:
         assert _audited_writes_since(db, before) == {}
 
     def test_a_cards_file_on_a_debt_that_is_NOT_a_card_is_refused(
-        self, app, db, seed_user, monkeypatch,
+        self, app, db, seed_user,
     ):
         """A custom debt owes money and is still no card: the rule reads the card flag."""
-        _hand_over(
-            monkeypatch, _covering(_MAR_2, _MAR_4, [_a_line(_MAR_3)]),
-            for_a_card=True,
-        )
-
         with pytest.raises(StatementAccountKindMismatch):
-            _record(seed_user, b"", account=_a_custom_debt(db, seed_user))
+            _record_card_file(seed_user, create_custom_debt(seed_user, db.session))
 
     def test_the_kind_is_refused_before_the_file_is_READ(
         self, app, db, seed_user,
@@ -200,9 +186,9 @@ class TestTheHeldSign:
     """``ParsedStatement.stated_balance`` -- what the account HOLDS (plan#1512)."""
 
     def test_a_card_owing_money_is_recorded_NEGATIVE(
-        self, app, db, seed_user, monkeypatch,
+        self, app, db, seed_user,
     ):
-        """A card whose file says 12.50 is owed, handed over in the held sign.
+        """A card's file saying -12.50, which is how Capital One writes 12.50 owed.
 
         One $12.50 charge, so the card holds 0.00 - 12.50 = -12.50.  The
         import's own claim and the level the balance walk anchors on both
@@ -210,18 +196,74 @@ class TestTheHeldSign:
         why the reader has to state it in this one.
         """
         card = _a_card(db, seed_user)
-        _hand_over(monkeypatch, _covering(
-            _MAR_2, _MAR_4, [_a_line(_MAR_3)],
-            stated_balance=Decimal("-12.50"), stated_balance_on=_MAR_4,
-        ), for_a_card=True)
 
-        outcome = _record(seed_user, b"", account=card)
+        outcome = _record_card_file(seed_user, card)
 
         stored = db.session.get(StatementImport, outcome.import_id)
         assert stored.stated_balance == Decimal("-12.50")
         assert [
             level.anchor_balance for level, _release in bank_levels(card.id)
         ] == [Decimal("-12.50")]
+
+
+class TestACardsFileThroughTheDoor:
+    """The second source, end to end: what lands on the card, and landing it twice."""
+
+    def test_its_lines_land_on_the_card_under_the_stores_name(
+        self, app, db, seed_user,
+    ):
+        """The line keeps the bank's words and its rule key is the store alone."""
+        card = _a_card(db, seed_user)
+
+        outcome = _record_card_file(seed_user, card, ofx.build([
+            ofx.line(
+                _MAR_4, "-30.00", "BOOKSHOP.COM*4X7K20Q19", made=_MAR_3,
+            ),
+        ], balance="-30.00"))
+
+        assert outcome.recorded_count == 1
+        line = db.session.query(BankStatementLine).one()
+        assert line.account_id == card.id
+        assert (line.posted_on, line.transaction_on, line.amount) == (
+            _MAR_4, _MAR_3, Decimal("-30.00"),
+        )
+        assert line.description == "BOOKSHOP.COM*4X7K20Q19"
+        assert db.session.get(Merchant, line.merchant_id).name == "BOOKSHOP.COM"
+
+    def test_a_LATER_file_adds_only_what_is_new(self, app, db, seed_user):
+        """The second download covers the first one's days and one more charge.
+
+        The balance is what the lines say: 0.00 - 12.50 - 7.50 = -20.00.
+        """
+        card = _a_card(db, seed_user)
+        first = ofx.line(_MAR_3, "-12.50", "CORNER BOOKSHOP", line_id="A1")
+        _record_card_file(
+            seed_user, card, ofx.build([first], balance="-12.50"),
+        )
+
+        again = _record_card_file(seed_user, card, ofx.build([
+            ofx.line(_MAR_5, "-7.50", "CORNER BOOKSHOP", line_id="A2"), first,
+        ], balance="-20.00"))
+
+        assert again.recorded_count == 1
+        assert sorted(
+            row.amount for row in db.session.query(BankStatementLine)
+        ) == [Decimal("-12.50"), Decimal("-7.50")]
+
+    def test_ANOTHER_cards_file_is_refused_once_the_card_is_known(
+        self, app, db, seed_user,
+    ):
+        """The last four digits are the identity, so a second card's file stops."""
+        card = _a_card(db, seed_user)
+        _record_card_file(seed_user, card)
+        before = _audit_watermark(db)
+
+        with pytest.raises(
+            StatementAccountMismatch, match="Capital One card ending 1111",
+        ):
+            _record_card_file(seed_user, card, ofx.build([], account="1111"))
+
+        assert _audited_writes_since(db, before) == {}
 
 
 class TestTheDeclaredDays:
@@ -320,5 +362,23 @@ class TestTheDeclaredDays:
             StatementParseError, match="2026-03-04 to 2026-03-03, which ends",
         ):
             _record(seed_user, b"")
+
+        assert _audited_writes_since(db, before) == {}
+
+    @pytest.mark.parametrize("day", [date.min, date(1899, 12, 31), date.max])
+    def test_a_day_in_no_year_a_STATEMENT_is_from_is_refused(
+        self, app, db, seed_user, day,
+    ):
+        """A checking line dated at either end of the calendar, or just too early.
+
+        Year 1 has no day before its first, which is the day the opening
+        balance is read for: the import raised ``OverflowError`` there.
+        """
+        before = _audit_watermark(db)
+
+        with pytest.raises(StatementParseError, match="no statement is from"):
+            _record(seed_user, build.build([
+                build.row(day, "-12.50", "CORNER BOOKSHOP"),
+            ]))
 
         assert _audited_writes_since(db, before) == {}

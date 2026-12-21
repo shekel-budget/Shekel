@@ -40,6 +40,13 @@ from ._errors import StatementIntegrityError, StatementParseError
 from ._line import ParsedStatement
 
 
+#: The years a statement can be from.  A day outside them was misread or edited
+#: in, and the ends of the calendar have no day before or after them, which the
+#: balance walk steps to: a line dated in the year 1 ended the import in an
+#: ``OverflowError`` (measured 2026-12-20).
+_STATEMENT_YEARS = range(1900, 2100)
+
+
 def verify_declared_days(parsed: ParsedStatement) -> None:
     """Refuse a file whose lines fall outside the days it says it covers.
 
@@ -55,7 +62,8 @@ def verify_declared_days(parsed: ParsedStatement) -> None:
     Both edges are INSIDE the window.  A window that ends before it begins
     holds no day at all, so it is refused first, in its own words; the table
     refuses it too (``ck_statement_imports_declared_ordered``), and that is
-    the backstop rather than the check.
+    the backstop rather than the check.  A window outside
+    :data:`_STATEMENT_YEARS` is refused next.
 
     A line's stated TRANSACTION day is not held to the window: a card swiped
     on the last day of one statement posts in the next.
@@ -64,10 +72,11 @@ def verify_declared_days(parsed: ParsedStatement) -> None:
         parsed: What the file states.
 
     Raises:
-        StatementParseError: When the window is backwards, or on the first
-            line posted outside it.  A parse refusal, because a file that
-            contradicts itself about its days was read wrongly or is
-            defective, and nothing about the account can repair that.
+        StatementParseError: When the window is backwards or in no year a
+            statement can be from, or on the first line posted outside it.  A
+            parse refusal, because a file that contradicts itself about its
+            days was read wrongly or is defective, and nothing about the
+            account can repair that.
     """
     start, end = parsed.declared_start, parsed.declared_end
     if end < start:
@@ -75,6 +84,12 @@ def verify_declared_days(parsed: ParsedStatement) -> None:
             f"This file says it covers {start} to {end}, which ends before "
             f"it begins.  Nothing was imported.  Download it from your bank "
             f"again."
+        )
+    if start.year not in _STATEMENT_YEARS or end.year not in _STATEMENT_YEARS:
+        raise StatementParseError(
+            f"This file says it covers {start} to {end}, and no statement is "
+            f"from those years.  Nothing was imported.  Download it from your "
+            f"bank again."
         )
     for line in parsed.lines:
         if not start <= line.posted_on <= end:

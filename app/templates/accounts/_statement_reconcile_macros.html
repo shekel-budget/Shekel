@@ -372,11 +372,10 @@
          string.
 
          ABSENT renders as nothing at all rather than an empty element.  How
-         often that happens is a fact about the SOURCE: the one adapter
-         registered today (SECU) states a category on every line it parses --
-         378 of 378 recorded lines on the developer's own account, measured
-         2026-08-30 -- so the empty arm is for an adapter this app does not
-         have yet. #}
+         often that happens is a fact about the SOURCE: SECU's CSV states a
+         category on every line it parses -- 378 of 378 recorded lines on the
+         developer's own account, measured 2026-08-30 -- and the card's OFX
+         states one on none. #}
       <div class="rec-raw font-mono">{{ card.line.description }}{% if card.line.source_category %} {{ card.line.source_category }}{% endif %}</div>
     </div>
     <div class="rec-amount font-mono{% if card.line.amount < 0 %} rec-out{% endif %}">

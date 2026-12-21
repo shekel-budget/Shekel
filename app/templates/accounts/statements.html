@@ -19,11 +19,12 @@
    like it reconciled would be read as having reconciled; one that claimed it
    changed nothing while a rule moved money would be worse.
 
-   Context (accounts.statements): account, sources (the adapters with a
-   parser), span (RecordedSpan), imports (StatementImport, newest first),
-   lines (BankStatementLine, newest posted day first), filed_by_rules
-   (AcceptedGroup, the acts a standing rule performed, newest first) and
-   filed_limit (how many of them this card shows). #}
+   Context (accounts.statements): account, sources (the adapters whose files
+   are for this kind of account, possibly none), span (RecordedSpan), imports
+   (StatementImport, newest first), lines (BankStatementLine, newest posted
+   day first), filed_by_rules (AcceptedGroup, the acts a standing rule
+   performed, newest first) and filed_limit (how many of them this card
+   shows). #}
 
 {% block content %}
 <div class="d-flex justify-content-between align-items-center gap-2 mb-3 flex-wrap">
@@ -103,6 +104,7 @@
     <div class="card h-100">
       <div class="card-header"><i class="bi bi-upload"></i> Import a statement</div>
       <div class="card-body">
+        {% if sources %}
         <form method="post"
               action="{{ url_for('accounts.import_statement', account_id=account.id) }}"
               enctype="multipart/form-data">
@@ -115,27 +117,20 @@
               <option value="{{ source.value }}">{{ source.label }}</option>
               {% endfor %}
             </select>
-            {# **It said "with the running-balance column included" as though
-               that were a requirement, and it is not one.**  A file carrying no
-               balance column imports fine -- 376 lines of the developer's own
-               2026-08-20 export did, with `carries_running_balance` false and
-               the self-check simply not run.  Saying "included" sent them
-               hunting an export option their bank had been failing to produce
-               for a month, to satisfy a rule the importer does not enforce.
-               State what the column BUYS and let the owner decide. #}
-            <div class="form-text">
-              Export your transactions as CSV. If your bank offers a
-              <strong>running-balance</strong> column, include it: it is what
-              lets the import check the file against itself, so a missing line
-              is caught. Without it the import still works, and that check is
-              simply not available.
-            </div>
+            {# Each source brings its own words: what one bank's file holds is
+               not what another's does, so a sentence written here would be
+               wrong for one of them. #}
+            {% for source in sources %}
+            <div class="form-text">{{ source.download_note }}</div>
+            {% endfor %}
           </div>
 
           <div class="mb-3">
             <label for="statement_file" class="form-label">Statement file</label>
             <input class="form-control" type="file" id="statement_file"
-                   name="statement_file" accept=".csv,text/csv" required>
+                   name="statement_file"
+                   accept="{{ sources | map(attribute='file_types') | unique | join(',') }}"
+                   required>
           </div>
 
           <button type="submit" class="btn btn-primary">
@@ -149,6 +144,14 @@
           recognised and left alone, and the import reports how many it already
           knew.
         </p>
+        {% else %}
+        {# A debt that is not a card.  The door refuses every file for one, so
+           a form here would offer a choice with no right answer. #}
+        <p class="text-muted mb-0">
+          There is no file to import for this account. The app can read a bank
+          account's statement and a credit card's, and this account is neither.
+        </p>
+        {% endif %}
       </div>
     </div>
   </div>
@@ -176,8 +179,8 @@
         </div>
         {% else %}
         <p class="text-muted mb-0">
-          Nothing recorded yet. Import a statement to give this account its
-          first record of what the bank actually did.
+          Nothing recorded yet.{% if sources %} Import a statement to give this
+          account its first record of what the bank actually did.{% endif %}
         </p>
         {% endif %}
 

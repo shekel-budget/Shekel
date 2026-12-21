@@ -50,11 +50,14 @@ from app.models.statement_import import (
 #: Keyed by the adapter rather than by the string alone, because a category
 #: string is a source's private vocabulary: two banks may spell one meaning
 #: differently and one spelling differently, and a set unioned across sources
-#: would quietly apply one bank's meaning to another's words.  One entry today,
-#: for the one adapter ``statement_import._adapters`` registers.
+#: would quietly apply one bank's meaning to another's words.  One entry for
+#: each adapter ``statement_import._adapters`` registers.
 #:
 #: SECU's own value, verbatim, measured on the developer's 2026-08-16 export:
 #: 22 of the 378 recorded lines carry it.
+#:
+#: Capital One's card OFX states NO category, so its set is empty and no
+#: category bars a card's line.  What such a line is, is told by its name.
 #:
 #: **It must name EVERY member of the enum, including with an empty set**, and
 #: the reason is a fail-open an adversarial review 2026-08-24 measured: a
@@ -71,6 +74,7 @@ ACCOUNT_PAYMENT_CATEGORIES = {
     StatementSourceEnum.SECU_CHECKING_CSV: frozenset({
         "Financial Services/Credit Card Payment",
     }),
+    StatementSourceEnum.CAPITAL_ONE_CARD_OFX: frozenset(),
 }
 
 

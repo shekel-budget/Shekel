@@ -47,6 +47,7 @@ from ._accounts import (
     _LEDGER_SUITE_ANCHOR_BALANCE,
     create_account_via_service,
     create_account_of_type,
+    create_custom_debt,
 )
 from ._migrations import (
     _C4C_REVISION_FILE,

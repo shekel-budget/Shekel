@@ -136,14 +136,14 @@ class SpanAgreement:
             **A window is what the import SAYS it read** (ruling **R-BAL71**,
             plan step ``bank_import:X-f6b-1``, which closed finding **N-434**)
             -- the count reads the declared columns, not the lines.  What a
-            window SPANS is the adapter's: the SECU CSV, the only adapter
-            today, declares its own first..last line day, so a quiet day at
-            either edge of a statement still reads as un-imported, which
-            refuses more than it must and never less.  A source that states
-            its own range would declare that, quiet days included -- and the
+            window SPANS is the adapter's: the SECU CSV states no range and
+            declares its own first..last line day, so a quiet day at either
+            edge of a statement still reads as un-imported, which refuses more
+            than it must and never less.  Capital One's card OFX states its
+            range and declares that, quiet days included -- and the
             comparison, which draws only from the account's first recorded
-            line to the later of its last and the books' last record, would
-            then hold imported days it never compares (finding
+            line to the later of its last and the books' last record, then
+            holds imported days it never compares (finding
             **bank_import:BI-513**).
     """
 

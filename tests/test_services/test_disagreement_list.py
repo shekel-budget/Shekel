@@ -17,8 +17,8 @@ Mar 5 and the bank Mar 7.  The ruling's own words fix what it must answer:
 Feb 10-11 one two-day disagreeing stretch, Mar 5 and Mar 7 two one-day
 stretches, and the stretches adding up to all 58 days.  **Two lines the
 ruling does not name are added, and why is the builder's first paragraph**:
-the only adapter declares a statement's window as its own first..last line
-day, so a CSV statement declaring Jan 1 - Mar 31 has a line on each end.  The same
+the checking adapter declares a statement's window as its own first..last
+line day, so a CSV statement declaring Jan 1 - Mar 31 has a line on each end.  The same
 example after the reconcile's acts is graded too: it reconciles.  Every
 figure here is MADE UP (ruling **R-BAL132**).
 
@@ -124,7 +124,7 @@ class TestTheRulingsWorkedExample:
         """Books open 2026-02-01; a statement whose lines run Jan 1 - Mar 31.
 
         **The two edge lines are the ruling's "statement Jan 1 - Mar 31" as
-        the only adapter writes one**: the SECU CSV declares its window as its
+        the checking adapter writes one**: the SECU CSV declares its window as its
         own first..last line day, so ``-10.00`` on Jan 1 (before the books)
         and ``-5.00`` on Mar 31 (with its ``5.00`` row) are what make that
         window.  Without them Feb 2-9 and Mar 8-31 would lie in no window and

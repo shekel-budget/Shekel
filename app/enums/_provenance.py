@@ -29,8 +29,10 @@ class StatementSourceEnum(enum.Enum):
     source-independent: a new way for a statement to arrive is a new member here
     and a new parser, never a second path through the importer.
 
-        secu_checking_csv -- State Employees' Credit Union's own transaction
-                             export, as CSV.
+        secu_checking_csv    -- State Employees' Credit Union's own
+                                transaction export, as CSV.
+        capital_one_card_ofx -- the Capital One credit card's transaction
+                                download, as OFX (ruling **plan#5045**).
 
     **A member names a FORMAT at an INSTITUTION, not an institution**, because
     one bank publishes one statement several ways and the ways do not carry the
@@ -63,6 +65,7 @@ class StatementSourceEnum(enum.Enum):
     """
 
     SECU_CHECKING_CSV = "secu_checking_csv"
+    CAPITAL_ONE_CARD_OFX = "capital_one_card_ofx"
 
 
 class SettledDayBasisEnum(enum.Enum):

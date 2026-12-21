@@ -129,7 +129,7 @@ def statements(account_id):
     return render_template(
         "accounts/statements.html",
         account=account,
-        sources=available_sources(),
+        sources=available_sources(account),
         span=recorded_span(account_id),
         imports=import_history(current_user.id, account_id),
         lines=recent_lines(account_id),

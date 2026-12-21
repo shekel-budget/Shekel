@@ -68,12 +68,11 @@ import io
 import re
 from dataclasses import dataclass
 from datetime import date, datetime
-from decimal import Decimal, InvalidOperation
-
-from app.utils.money import round_money
+from decimal import Decimal
 
 from ._errors import StatementParseError
 from ._line import ParsedStatement, StatementLine
+from ._payload import decode, line_amount, money, refuse_past_line_limit
 
 #: The header names this adapter binds, and whether each is required.  Bound by
 #: NAME (see the module docstring); a header missing a required name is a file
@@ -97,6 +96,10 @@ _RUNNING_BALANCE = "Running Balance"
 #: something else: a day's closing balance, written only on that day's last
 #: line.  Refused by name.
 _DAILY_BALANCE = "Daily Balance"
+
+#: The marks SECU writes inside a figure: a dollar sign, and commas between
+#: thousands (:func:`~._payload.money`).
+_FIGURE_MARKS = "$,"
 
 #: What the trailing summary row puts in its category cell.
 _TOTALS_MARKER = "Totals:"
@@ -141,12 +144,6 @@ _STATED_DAY = re.compile(r"\bDATE (\d{2})-(\d{2})\b")
 #: export carries is 28 (``Department of motor vehicles``).
 _MERCHANT = re.compile(r"\(([^()]{1,100})\)\s*$")
 
-#: The largest file this adapter will read, in lines.  The developer's own
-#: full year-to-date export is 361; a decade of weekly activity is under 6,000.
-#: It exists because one import writes one row per line AND one audit row per
-#: line, so an unbounded file is an unbounded write amplified twice.
-MAX_LINES = 20_000
-
 
 @dataclass(frozen=True)
 class SecuTotals:
@@ -162,65 +159,6 @@ class SecuTotals:
     item_count: int
     credit_total: Decimal
     debit_total: Decimal
-
-
-def _money(raw: str, label: str) -> Decimal:
-    """Return *raw* as a cents-rounded finite Decimal, refusing anything else.
-
-    Constructed from the string per ``docs/coding-standards.md``: money never
-    passes through float, least of all at the boundary where it enters from a
-    file.  Rounded through :func:`app.utils.money.round_money` rather than a
-    bare ``quantize`` so a bank exporting sub-cent precision is handled by the
-    app's ONE rounding rule (``ROUND_HALF_UP``) -- SECU's own OFX writes six
-    decimal places (``-165.220000``), so the case is real.
-
-    **The finiteness check is not defensive style; it closes a measured hole.**
-    ``Decimal("NaN")`` does NOT raise on construction and does NOT raise in
-    ``round_money``'s quantize -- it returns ``Decimal('NaN')`` -- so without
-    this arm a file stating ``NaN`` for an amount is accepted, committed into a
-    ``Numeric(12,2)`` column (PostgreSQL takes it), and then poisons everything
-    downstream: it compares equal to nothing so no matcher can ever see it, it
-    makes ``SUM()`` over the account ``NaN``, and the ``money`` display macro's
-    ``value < 0`` raises ``InvalidOperation`` -- so every later render of the
-    page 500s, permanently, with no in-app way to remove the row.  ``sNaN``,
-    ``Infinity`` and overflowing exponents all raise on their own; quiet ``NaN``
-    is the one that gets through.
-
-    Args:
-        raw: The cell's text.
-        label: What to call it if it will not parse.
-
-    Returns:
-        The value, rounded to cents.
-
-    Raises:
-        StatementParseError: When the cell is not a finite number.
-    """
-    try:
-        value = Decimal(raw.strip().replace("$", "").replace(",", ""))
-    except (InvalidOperation, ValueError) as exc:
-        raise StatementParseError(
-            f"This file has {label} that is not an amount: {raw!r}.  Nothing "
-            f"was imported."
-        ) from exc
-    if not value.is_finite():
-        raise StatementParseError(
-            f"This file has {label} that is not a real number: {raw!r}.  "
-            f"Nothing was imported."
-        )
-    # **The rounding is INSIDE the refusal, and it was not.**  A finite figure
-    # with a large exponent -- ``1E+30`` and up -- passes the check above and
-    # then raises ``InvalidOperation`` from ``quantize``, outside any handler
-    # this module owns, so it reached the app's 500 page rather than the
-    # importer's own message.  Reachable from every cell this function reads.
-    # Found by adversarial robustness review 2026-08-22.
-    try:
-        return round_money(value)
-    except InvalidOperation as exc:
-        raise StatementParseError(
-            f"This file has {label} too large to record: {raw!r}.  Nothing "
-            f"was imported."
-        ) from exc
 
 
 def _bind_columns(header: "list[str]") -> "dict[str, int]":
@@ -297,7 +235,8 @@ def _row_amount(row: "list[str]", columns: "dict[str, int]") -> Decimal:
             being filled is the shape of the TOTALS row, so a data row in that
             state means the summary was not recognised and the parse cannot be
             trusted; neither being filled is a line that moves no money, which
-            SECU does not write and this adapter will not invent.
+            SECU does not write and this adapter will not invent; and one
+            filled with zero is refused for the same reason.
     """
     credit = _cell(row, columns, "Credit")
     debit = _cell(row, columns, "Debit")
@@ -314,7 +253,7 @@ def _row_amount(row: "list[str]", columns: "dict[str, int]") -> Decimal:
             f"A line on {date_text} fills NEITHER the credit nor the debit "
             f"column, so it states no amount.  Nothing was imported."
         )
-    return _money(credit or debit, "an amount")
+    return line_amount(credit or debit, ignoring=_FIGURE_MARKS)
 
 
 def _is_totals_row(row: "list[str]", columns: "dict[str, int]") -> bool:
@@ -366,11 +305,17 @@ def _read_totals(row: "list[str]", columns: "dict[str, int]") -> SecuTotals:
         # (or no debits) is an ordinary export, and refusing it would blame the
         # file for the adapter's assumption.
         credit_total=(
-            _money(_cell(row, columns, "Credit"), "a credit total")
+            money(
+                _cell(row, columns, "Credit"), "a credit total",
+                ignoring=_FIGURE_MARKS,
+            )
             if _cell(row, columns, "Credit") else Decimal("0.00")
         ),
         debit_total=(
-            _money(_cell(row, columns, "Debit"), "a debit total")
+            money(
+                _cell(row, columns, "Debit"), "a debit total",
+                ignoring=_FIGURE_MARKS,
+            )
             if _cell(row, columns, "Debit") else Decimal("0.00")
         ),
     )
@@ -642,40 +587,12 @@ def _stated_balance(
             f"This file says {row[0].strip()!r}, and that is not a date.  "
             f"Nothing was imported."
         ) from exc
-    return (_money(row[1], "the balance the file states"), day)
-
-
-def _decode(payload: bytes) -> str:
-    """Return *payload* as text, refusing what cannot be stored.
-
-    Args:
-        payload: The uploaded bytes.
-
-    Returns:
-        The decoded text.
-
-    Raises:
-        StatementParseError: When the bytes are not text, or carry a NUL.  A
-            NUL survives ``decode`` and ``csv.reader`` intact and only fails
-            deep inside the driver, at the write: psycopg2 raised a bare
-            ``ValueError`` that escaped the route's ``SQLAlchemyError``
-            handlers as a 500, and psycopg 3 (since plan step balance:X-dj)
-            raises a ``DataError`` those handlers turn into a generic failure.
-            Neither is the sentence this gives.
-    """
-    try:
-        text = payload.decode("utf-8-sig")
-    except UnicodeDecodeError as exc:
-        raise StatementParseError(
-            "This file is not text the importer can read.  Export it again as "
-            "CSV.  Nothing was imported."
-        ) from exc
-    if "\x00" in text:
-        raise StatementParseError(
-            "This file contains binary data where text was expected, so it is "
-            "not a CSV export.  Nothing was imported."
-        )
-    return text
+    return (
+        money(
+            row[1], "the balance the file states", ignoring=_FIGURE_MARKS,
+        ),
+        day,
+    )
 
 
 def _read_line(row: "list[str]", columns: "dict[str, int]") -> StatementLine:
@@ -746,7 +663,8 @@ def _read_line(row: "list[str]", columns: "dict[str, int]") -> StatementLine:
         source_category=_cell(row, columns, "Category")[:100] or None,
         external_id=None,
         running_balance=(
-            _money(running, "a running balance") if running else None
+            money(running, "a running balance", ignoring=_FIGURE_MARKS)
+            if running else None
         ),
     )
 
@@ -771,7 +689,7 @@ def parse(payload: bytes) -> ParsedStatement:
             summary, names more than one account, is not in date order, or
             states a balance line whose figure cannot be read.
     """
-    text = _decode(payload)
+    text = decode(payload, "CSV")
     try:
         rows = list(csv.reader(io.StringIO(text)))
     except csv.Error as exc:
@@ -810,11 +728,7 @@ def parse(payload: bytes) -> ParsedStatement:
             continue
         if not _cell(row, columns, "Date"):
             continue
-        if len(lines) >= MAX_LINES:
-            raise StatementParseError(
-                f"This file holds more than {MAX_LINES:,} transactions, which "
-                f"is far beyond any real statement.  Nothing was imported."
-            )
+        refuse_past_line_limit(len(lines) + 1)
         # **Read BEFORE the identity is taken, which is the order this loop
         # always had.**  Extracting the line build moved ``accounts.add``
         # ahead of the date parse, so a row with both a blank Account cell and

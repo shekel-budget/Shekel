@@ -710,8 +710,8 @@ class TestWhetherAStatementReconcilesTheSPAN:
         Since plan step balance:X-f3c-2b-2c every drawn day after the books
         open that an import covers is compared (rulings **R-BAL285**,
         **R-BAL291**), so a books day goes imported and uncompared only where
-        the comparison does not DRAW it; and the one
-        registered adapter (``statement_import._secu_csv``) declares each
+        the comparison does not DRAW it; and the
+        checking adapter (``statement_import._secu_csv``) declares each
         window as its own first and last line days, so a window reaching past
         its lines is not a state the import door writes -- the GAP case above
         records a review rejecting exactly that fixture.  One mis-dated line

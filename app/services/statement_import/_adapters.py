@@ -7,13 +7,12 @@ way for a statement to arrive is a parser plus one row here plus one
 :class:`~app.enums.StatementSourceEnum` member; it is never a branch in the
 importer.
 
-**One adapter today, and that is a scope decision rather than an oversight.**
-SECU's checking CSV is the only format the developer's own accounts need for
-this leaf: the Capital One card export has no Shekel account to be imported
-into until the credit-card arc creates one (card plan#1242), and the SimpleFIN
-feed that was to be the second was dropped after a trial (ruling **plan#4833**).
-What this module buys with one entry is that the second one costs nothing
-structural -- which is the whole of R-FP.
+**Two adapters, one per institution the developer banks with**: SECU's checking
+CSV (:mod:`._secu_csv`) and Capital One's card OFX (:mod:`._capital_one_ofx`,
+ruling **plan#5045**).  The two read different formats because the two banks put
+different facts in them, and each module says what was measured.  The SimpleFIN
+feed that was once to be the second was dropped after a trial (ruling
+**plan#4833**).
 """
 
 from __future__ import annotations
@@ -26,14 +25,14 @@ from app.models.account import Account
 from app.services.account_category import is_liability_account
 from app.services.account_projection import is_revolving
 
-from . import _secu_csv
+from . import _capital_one_ofx, _secu_csv
 from ._errors import StatementParseError
 from ._line import ParsedStatement
 
 
 @dataclass(frozen=True)
 class SourceAdapter:
-    """One source's reader, and which kind of account its files are for.
+    """One source's reader, which accounts its files are for, and how to get one.
 
     Attributes:
         parse: Reads the file's bytes into a :class:`~._line.ParsedStatement`,
@@ -43,10 +42,16 @@ class SourceAdapter:
             about the SOURCE rather than about one file, so it is known before
             a byte is read, and a reader whose format can state the other kind
             refuses such a file as one it does not read.
+        file_types: The files the form's picker shows, as its ``accept`` list.
+            A convenience for the owner: the reader decides what the bytes are.
+        download_note: What to ask the bank for, in words for the owner: which
+            format, and what it holds that its other formats do not.
     """
 
     parse: "Callable[[bytes], ParsedStatement]"
     for_a_card: bool
+    file_types: str
+    download_note: str
 
     def fits(self, account: Account) -> bool:
         """Return whether *account* is the kind this source's files are for.
@@ -77,7 +82,31 @@ class SourceAdapter:
 #: default parser that would read the wrong file happily.
 _ADAPTERS = {
     StatementSourceEnum.SECU_CHECKING_CSV: SourceAdapter(
-        parse=_secu_csv.parse, for_a_card=False,
+        parse=_secu_csv.parse,
+        for_a_card=False,
+        file_types=".csv,text/csv",
+        # **It offers the running-balance column rather than requiring it.**
+        # The note once read "with the running-balance column included", which
+        # sent the owner hunting an export option their bank had stopped
+        # producing, to satisfy a rule the importer does not enforce.  It says
+        # what the column BUYS and lets them decide.
+        download_note=(
+            "Export your transactions as CSV. If your bank offers a "
+            "running-balance column, include it: it is what lets the import "
+            "check the file against itself, so a missing line is caught. "
+            "Without it the import still works, and that check is simply not "
+            "available."
+        ),
+    ),
+    StatementSourceEnum.CAPITAL_ONE_CARD_OFX: SourceAdapter(
+        parse=_capital_one_ofx.parse,
+        for_a_card=True,
+        file_types=".ofx",
+        download_note=(
+            "Download your card's transactions from Capital One as OFX, not "
+            "CSV. Only the OFX file says what you owe and which days it "
+            "covers, and the import records both."
+        ),
     ),
 }
 
@@ -85,8 +114,9 @@ _ADAPTERS = {
 def supported_sources() -> "list[StatementSourceEnum]":
     """Return the sources an import can actually be performed from.
 
-    What the upload form offers.  Derived from :data:`_ADAPTERS` rather than
-    listed a second time, so a source whose ref row exists but whose parser
+    What the upload may submit; the form offers the ones that fit its account
+    (:func:`~._reads.available_sources`).  Derived from :data:`_ADAPTERS` rather
+    than listed a second time, so a source whose ref row exists but whose parser
     does not cannot be offered -- the form and the importer answer "which
     sources work" from one place.
 

@@ -247,9 +247,8 @@ def _day(raw: str, where: str) -> date:
 def read_card_export(payload: bytes) -> "list[CardLine]":
     """Return the lines of Capital One's CSV export.
 
-    **Read here because the app has no Capital One adapter yet**: the card has
-    no Shekel account to import into until the card arc gives it one
-    (``statement_import._adapters``), and this reads the file only to class
+    **The app's own Capital One reader reads the OFX**
+    (``statement_import._capital_one_ofx``); this reads the CSV, only to class
     Checking's movements against it.
 
     Args:

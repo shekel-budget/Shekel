@@ -16,6 +16,7 @@ from decimal import Decimal
 
 from app import ref_cache
 from app.extensions import db
+from app.models.account import Account
 from app.models.merchant_rule import MerchantRule
 from app.models.ref import StatementSource
 from app.models.statement_import import (
@@ -27,7 +28,7 @@ from app.models.statement_line_skip import StatementLineSkip
 from app.models.statement_match import StatementMatchMember
 from app.services.statement_match import removals_by_match
 
-from ._adapters import supported_sources
+from ._adapters import adapter_for, supported_sources
 from ._anchor import (
     ImportedBalance,
     LineChange,
@@ -39,40 +40,60 @@ from ._balance import bank_levels, file_names_of, placements_of
 
 @dataclass(frozen=True)
 class SourceOption:
-    """One adapter a user may actually import with.
+    """One adapter a user may import this account's files with.
 
     Attributes:
         value: The :class:`~app.enums.StatementSourceEnum` member's value --
             what the form submits and what
             :func:`~._adapters.parse_statement` resolves.
         label: The human-readable name, from ``ref.statement_sources``.
+        file_types: The files the form's picker shows
+            (:attr:`~._adapters.SourceAdapter.file_types`).
+        download_note: What to ask the bank for
+            (:attr:`~._adapters.SourceAdapter.download_note`).
     """
 
     value: str
     label: str
+    file_types: str
+    download_note: str
 
 
-def available_sources() -> "list[SourceOption]":
-    """Return the sources a user may choose, labelled.
+def available_sources(account: Account) -> "list[SourceOption]":
+    """Return the sources a user may choose for *account*, labelled.
 
-    The INTERSECTION of two facts, and it is an intersection deliberately: the
-    ref table says which sources the database knows about, and
-    :func:`~._adapters.supported_sources` says which ones have a parser.  A row
-    seeded ahead of its adapter -- which is exactly what happens when a later
-    leaf seeds a source before writing its reader -- must not be offerable, and
-    a parser whose ref row is missing must not be silently unlabelled.
+    The INTERSECTION of three facts, and it is an intersection deliberately: the
+    ref table says which sources the database knows about,
+    :func:`~._adapters.supported_sources` says which ones have a parser, and
+    :meth:`~._adapters.SourceAdapter.fits` says which are for this KIND of
+    account.  A row seeded ahead of its adapter -- which is exactly what happens
+    when a later leaf seeds a source before writing its reader -- must not be
+    offerable, a parser whose ref row is missing must not be silently
+    unlabelled, and a choice the door refuses every file of
+    (:func:`~._identity.verify_account_kind`, which asks the same method) is not
+    a choice.
+
+    Args:
+        account: The account whose statements page is being drawn.
 
     Returns:
         One :class:`SourceOption` per usable source, in enum declaration order.
+        EMPTY for a debt that is not a card: no reader answers for the sign its
+        bank would state a balance in.
     """
     labels = dict(
         db.session.query(StatementSource.name, StatementSource.display_name)
         .all()
     )
     return [
-        SourceOption(value=member.value, label=labels[member.value])
+        SourceOption(
+            value=member.value,
+            label=labels[member.value],
+            file_types=adapter_for(member).file_types,
+            download_note=adapter_for(member).download_note,
+        )
         for member in supported_sources()
-        if member.value in labels
+        if member.value in labels and adapter_for(member).fits(account)
     ]
 
 

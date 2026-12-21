@@ -34,7 +34,7 @@ _DAY = date(2026, 3, 2)
 
 
 def _secu():
-    """The one shipped source's ``ref.statement_sources`` id."""
+    """The checking source's ``ref.statement_sources`` id."""
     return ref_cache.statement_source_id(StatementSourceEnum.SECU_CHECKING_CSV)
 
 

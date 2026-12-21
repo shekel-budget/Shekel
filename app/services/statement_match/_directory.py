@@ -81,7 +81,7 @@ from ._section import MerchantSummary, merchant_summary, offered_answers
 #: bound.  A row here states a name, a phrase and two figures and costs no
 #: derivation at all, so this bounds the PAGE: 200 rows is past any account
 #: today (62 on the developer's own) and still refuses to draw the 20,000
-#: ``_secu_csv.MAX_LINES`` admits in one import.
+#: ``_payload.MAX_LINES`` admits in one import.
 #:
 #: **The ceiling is on the RENDER and not on the derivation**, and saying so is
 #: the honest half: reading the answers and the activity is one indexed query
@@ -90,7 +90,7 @@ from ._section import MerchantSummary, merchant_summary, offered_answers
 #:
 #: **It is a DEFAULT and not a refusal**, which this note said the opposite of
 #: until an adversarial review measured it (2026-08-31).  It read "still
-#: refuses to draw the 20,000 ``_secu_csv.MAX_LINES`` admits in one import" --
+#: refuses to draw the 20,000 ``_payload.MAX_LINES`` admits in one import" --
 #: and it refuses nothing: the footer renders a link that lifts it, and
 #: ``?all=1`` drew all 260 rows of a staged account.  What the ceiling gives is
 #: a bounded page BY DEFAULT and an owner who has to ask for the whole one.

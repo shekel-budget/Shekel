@@ -238,6 +238,10 @@ _REF_TABLE_SEEDS = (
     ("StatementSource", [
         {"name": "secu_checking_csv",
          "display_name": "SECU checking -- CSV export"},
+        # Migration ``a7c3e15d9b42`` inserts the same row where a database is
+        # already seeded.
+        {"name": "capital_one_card_ofx",
+         "display_name": "Capital One card -- OFX download"},
     ]),
     # The settle DAY's discriminator (balance arc, plan step X-az).  HOW a
     # settled row's ``settled_on`` is known: ``observed`` is a day a bank

@@ -52,6 +52,7 @@ from app.services.statement_import._reads import (
     orphan_merchants_by_import,
 )
 
+from tests._test_helpers import create_account_of_type, create_custom_debt
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
     a_merchant,
@@ -561,23 +562,44 @@ class TestTheLineListIsOrderedAndBounded:
 
 
 class TestTheOfferedSourcesAreTheUSABLEOnes:
-    """The form's options are the intersection of the ref table and the
-    adapter registry."""
+    """The form's options are the intersection of the ref table, the adapter
+    registry and the account's kind."""
 
-    def test_every_offered_source_has_a_label_and_a_parser(
-        self, app, db,
+    def test_each_KIND_of_account_is_offered_its_own_source(
+        self, app, db, seed_user,
     ):
-        """A source with no label could not be rendered; one with no parser
-        would fail deeper in with a worse message."""
-        offered = available_sources()
+        """A choice the door refuses every file of is not a choice.
 
-        assert offered
-        assert all(option.label for option in offered)
-        assert {option.value for option in offered} == {
+        And every member is offered to some account, so none is unreachable: a
+        source with no label could not be rendered, and one with no parser
+        would fail deeper in with a worse message.
+        """
+        card = create_account_of_type(
+            seed_user, db.session, "Credit Card", "Everyday Card",
+            anchor_balance=Decimal("0.00"),
+        )
+
+        on_checking = available_sources(seed_user["account"])
+        on_the_card = available_sources(card)
+
+        assert [option.value for option in on_checking] == ["secu_checking_csv"]
+        assert [option.value for option in on_the_card] == [
+            "capital_one_card_ofx",
+        ]
+        assert on_the_card[0].label == "Capital One card -- OFX download"
+        assert {option.value for option in on_checking + on_the_card} == {
             member.value for member in StatementSourceEnum
         }
 
-    def test_the_label_comes_from_the_ref_table(self, app, db):
+    def test_a_debt_that_is_NOT_a_card_is_offered_nothing(
+        self, app, db, seed_user,
+    ):
+        """No reader answers for the sign its bank would state a balance in."""
+        debt = create_custom_debt(seed_user, db.session)
+
+        assert available_sources(debt) == []
+
+    def test_the_label_comes_from_the_ref_table(self, app, db, seed_user):
         """IDs for logic, strings for display -- and the string lives in ref.
 
         **The expected string changed at plan step ``bank_import:X-gc``.**  It
@@ -591,7 +613,9 @@ class TestTheOfferedSourcesAreTheUSABLEOnes:
         graded -- that the label is READ FROM ``ref`` rather than written into
         the reader -- and the value it pins is now the true one.
         """
-        assert available_sources()[0].label == "SECU checking -- CSV export"
+        assert available_sources(seed_user["account"])[0].label == (
+            "SECU checking -- CSV export"
+        )
 
     def test_the_SEEDER_and_the_DATABASE_agree_about_that_label(
         self, app, db,

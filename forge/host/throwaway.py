@@ -1,4 +1,5 @@
-"""A throwaway repository a test commits to, as a session would push to a source."""
+"""A throwaway repository a test commits to, as a session would push to a source, and a build run
+as the test's own account."""
 
 import subprocess
 from pathlib import Path
@@ -40,3 +41,12 @@ class Repository:
     def switch(self, branch: str, create: bool = False) -> None:
         """Check out ``branch``, made from the one checked out when ``create``."""
         self.git("switch", "--quiet", *(["--create"] if create else []), branch)
+
+
+def directly(command: list[str], environment: dict[str, str]) -> list[str]:
+    """The command line that runs a build's ``command``, with ``environment`` alone, as the test.
+
+    The build in place of ``build.systemd_run``, which only root can start.
+    """
+    return ["/usr/bin/env", "-i", *(f"{key}={value}" for key, value in environment.items()),
+            *command]

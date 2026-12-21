@@ -37,14 +37,32 @@ class Mirror:
 
     def run(self, *arguments: str) -> subprocess.CompletedProcess[str]:
         """git ``arguments`` in the mirror, whatever its exit."""
+        return subprocess.run(self._git(arguments), check=False, capture_output=True, text=True,
+                              encoding="utf-8", errors="replace", env=self._environment())
+
+    def export(self, commit: str) -> bytes:
+        """``commit``'s tree, as the tar archive ``git archive`` writes.
+
+        Raises Refusal, quoting git, when it fails.
+        """
+        ran = subprocess.run(self._git(("archive", "--format=tar", commit)), check=False,
+                             capture_output=True, env=self._environment())
+        if ran.returncode != 0:
+            raise Refusal(f"git archive {commit} in {self.source.name}'s mirror: "
+                          f"{ran.stderr.decode('utf-8', 'replace').strip()}")
+        return ran.stdout
+
+    def _git(self, arguments: tuple[str, ...]) -> list[str]:
+        """The command line of git ``arguments`` in the mirror."""
+        return ["git", "-C", str(self.path), *arguments]
+
+    def _environment(self) -> dict[str, str]:
+        """git's whole environment: no setting but the mirror's own, and root's key for ssh."""
         ssh = (f"ssh -F none -o BatchMode=yes -o IdentitiesOnly=yes "
                f"-o IdentityFile={KEYS / self.source.name} -o UserKnownHostsFile={KNOWN_HOSTS} "
                f"-o StrictHostKeyChecking=yes")
-        return subprocess.run(["git", "-C", str(self.path), *arguments], check=False,
-                              capture_output=True, text=True, encoding="utf-8", errors="replace",
-                              env={"PATH": "/usr/bin", "GIT_CONFIG_NOSYSTEM": "1",
-                                   "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_TERMINAL_PROMPT": "0",
-                                   "GIT_SSH_COMMAND": ssh})
+        return {"PATH": "/usr/bin", "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null",
+                "GIT_TERMINAL_PROMPT": "0", "GIT_SSH_COMMAND": ssh}
 
     def output(self, *arguments: str) -> str:
         """What git prints for ``arguments`` in the mirror.

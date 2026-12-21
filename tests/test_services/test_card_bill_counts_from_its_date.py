@@ -58,7 +58,6 @@ from tests.test_services.test_card_payment_price import (
     _spend,
     _spent,
 )
-from tests.test_services.test_outstanding_difference import _FILE_CHAIN
 from tests.test_services.test_statement_import._placement_builder import _seed_import
 from tests._legacy_credit import plant_old_credit
 
@@ -865,7 +864,7 @@ class TestBooksVersusBank:
     def _statement(self, card, *lines):
         """A statement of *lines* covering Jan 3 through Jan 5."""
         _seed_import(
-            db, card, stated="-800.00", effective_on=_JAN_5, evidence=_FILE_CHAIN,
+            db, card, stated="-800.00", effective_on=_JAN_5, proved=True,
             lines=list(lines), period=(_JAN_3, _JAN_5),
         )
         db.session.commit()

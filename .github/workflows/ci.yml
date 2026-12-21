@@ -161,10 +161,11 @@ jobs:
       # request's number, or a queue group's branch, which ends with the number
       # of the one it merges (each event carries only its own field, and a push
       # neither, so ``PULL`` is empty on a push).  The job's own token reads
-      # that pull request's base, head branch and head commit, and a merge
-      # whose second parent is not that head is not judged (exit 2).  A push to
-      # main was judged in main's queue, its only way in (R-BAL322), so the
-      # check says so and exits 0.
+      # that pull request's base, head branch and head commit, from the API
+      # address the runner names (``GITHUB_API_URL``), and a merge whose second
+      # parent is not that head is not judged (exit 2).  A push to main was
+      # judged in main's queue, its only way in (R-BAL322), so the check says
+      # so and exits 0.
       #
       # Rule 7 is the plan tracker's to judge (its /ci/landing door; step 9.1,
       # card step#4279), asked only when the change records a card or writes a

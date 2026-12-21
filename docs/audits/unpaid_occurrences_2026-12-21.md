@@ -37,8 +37,9 @@ Each was driven through the real page on test data, and no page warned of it.
 | Deletes March, archives the bill, un-archives it | March is owed again | finding#1567 |
 | Deletes Aug 28, rebuilds the same future paychecks | Aug 28 is owed again | finding#5210 |
 
-Read in the code and not driven: the conflict chooser reviving a deleted month (finding#1566) and
-labelling one wrongly (finding#1781), and a funding switch that re-dates a row without moving its
+Read in the code and not driven: the conflict chooser reviving a deleted row its rule no longer
+names, above the books (finding#1566's open half: R-BAL253, shipped by step#1175, closed the rest),
+and labelling one wrongly (finding#1781), and a funding switch that re-dates a row without moving its
 paycheck (finding#1578).
 
 ## Measured on a copy of production

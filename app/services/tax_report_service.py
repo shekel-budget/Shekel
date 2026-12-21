@@ -13,7 +13,7 @@ preview, and the Schedule A check -- for one tax year:
   Child Tax Credit (T-P5), so a household whose CTC exceeds its tax still
   shows the ACTC as a refund.  Positive = refund, negative = owed (see
   :class:`RefundEstimate`).
-* **Hybrid W-2 preview** = per-filer W-2 boxes built from the hybrid gross
+* **Hybrid W-2 preview** = per-filer W-2 boxes built from the hybrid wages
   and the four hybrid withholding lines, labelled "measured through <stub
   date>, modeled after" via the carried measured / modeled split.
 * **Schedule A check** = itemized estimate (mortgage interest from the
@@ -229,12 +229,12 @@ class RefundEstimate:
 class W2Wages:
     """The four per-filer W-2 wage boxes.
 
-    ``box1_wages`` (and ``box16_state_wages``, equal to it) is hybrid gross
+    ``box1_wages`` (and ``box16_state_wages``, equal to it) is hybrid wages
     less the modeled annual pre-tax, both pre-tax kinds, floored at $0.00 by
     the engine's one rule for the income-tax wage
     (:func:`~app.services.paycheck_calculator.waterfall_taxable`;
     finding#2660: it was spelled here by hand without the floor);
-    ``box5_medicare_wages`` is hybrid gross less the modeled annual
+    ``box5_medicare_wages`` is hybrid wages less the modeled annual
     all-payroll-taxes lines alone (a Section 125 premium, a flexible spending
     account), the one rule the engine charges Social Security and Medicare on
     (:func:`~app.services.paycheck_calculator.waterfall_fica_wages`); and
@@ -244,7 +244,11 @@ class W2Wages:
     boxes 3 and 5 were built on the raw gross, which counted the
     all-payroll-taxes lines the employer's W-2 leaves out.  Box 3 caps the
     COMBINED figure at one wage base -- an estimate for a multi-job filer
-    whose real per-W-2 caps apply per employer.
+    whose real per-W-2 caps apply per employer.  The hybrid wages
+    (:attr:`~app.services.tax_withholding_service.WithholdingComponents.wages`)
+    hold every amount taxed and never paid to you, as the employer's W-2
+    boxes do (step#2638, task#5279): until then the modeled paychecks'
+    part of the year counted only the money paid.
     """
 
     box1_wages: Decimal
@@ -507,9 +511,9 @@ def compute_tax_report(user_id: int, year: int, today: date) -> TaxReport | None
     pretax = _aggregate_modeled_pretax(profiles, periods, balance_ctx)
 
     liability = compute_annual_liability(
-        primary_paychecks, year, withholding.total.gross, pretax.total_pre_tax,
+        primary_paychecks, year, withholding.total.wages, pretax.total_pre_tax,
     )
-    box1_wages = waterfall_taxable(withholding.total.gross, pretax.total_pre_tax)
+    box1_wages = waterfall_taxable(withholding.total.wages, pretax.total_pre_tax)
     next_stub = _next_stub(periods, today)
 
     return TaxReport(
@@ -654,7 +658,7 @@ def _sum_components(
     if not parts:
         return _ZERO_COMPONENTS
     return WithholdingComponents(
-        gross=sum((p.gross for p in parts), ZERO),
+        wages=sum((p.wages for p in parts), ZERO),
         federal=sum((p.federal for p in parts), ZERO),
         state=sum((p.state for p in parts), ZERO),
         social_security=sum((p.social_security for p in parts), ZERO),
@@ -702,7 +706,7 @@ def _build_w2_preview(
 ) -> W2Preview:
     """Build the per-filer hybrid W-2 preview from the summed withholding.
 
-    Box 5 (Medicare wages) is the hybrid gross less the modeled annual
+    Box 5 (Medicare wages) is the hybrid wages less the modeled annual
     all-payroll-taxes lines, by the engine's one rule
     (:func:`~app.services.paycheck_calculator.waterfall_fica_wages`); box 3
     (SS wages) caps that figure at the year's ``ss_wage_base``, the lines
@@ -712,7 +716,7 @@ def _build_w2_preview(
 
     Args:
         withholding: The summed withholding-to-date.
-        box1_wages: Hybrid gross less the modeled annual pre-tax, by
+        box1_wages: Hybrid wages less the modeled annual pre-tax, by
             :func:`~app.services.paycheck_calculator.waterfall_taxable`.
         pre_fica: The modeled annual all-payroll-taxes lines
             (:attr:`ModeledPretax.total_pre_fica`).
@@ -722,7 +726,7 @@ def _build_w2_preview(
     Returns:
         The populated :class:`W2Preview`.
     """
-    fica_wages = waterfall_fica_wages(withholding.total.gross, pre_fica)
+    fica_wages = waterfall_fica_wages(withholding.total.wages, pre_fica)
     if fica_config is not None:
         ss_wages = min(fica_wages, Decimal(str(fica_config.ss_wage_base)))
     else:

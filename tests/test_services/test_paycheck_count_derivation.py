@@ -417,7 +417,7 @@ class TestWhichOwnerTheSeamSERVESAndWhichItREFUSES:
             report = compute_tax_report(user_id, 2026, date(2026, 3, 1))
 
             assert report is not None
-            assert report.withholding.total.gross == Decimal("0")
+            assert report.withholding.total.wages == Decimal("0")
 
     def test_the_tax_report_REFUSES_an_owner_with_no_schedule_row(
         self, app, db, seed_user,

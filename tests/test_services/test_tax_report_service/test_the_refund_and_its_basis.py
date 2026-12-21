@@ -177,7 +177,7 @@ class TestSingleProfileFullyModeled:
 
         assert isinstance(report, TaxReport)
         # Withholding: gross exact, lines == oracle, fully modeled.
-        assert report.withholding.total.gross == Decimal("130000.00")
+        assert report.withholding.total.wages == Decimal("130000.00")
         assert report.withholding.total.federal == oracle["federal"]
         assert report.withholding.total.state == oracle["state"]
         assert report.withholding.measured_through is None
@@ -328,7 +328,7 @@ class TestThe2025WithholdingDocumentsLeaveARefund:
         """
         report = self._report(db, seed_user, children=0)
 
-        assert report.withholding.total.gross == Decimal("104000.00")
+        assert report.withholding.total.wages == Decimal("104000.00")
         assert report.withholding.total.federal == Decimal("8402.94")
         assert report.liability.federal.standard_deduction == Decimal("31500.00")
         assert report.liability.federal.taxable == Decimal("72500.00")
@@ -393,7 +393,7 @@ class TestCheckpointMovesRefundByDelta:
         elapsed_oracle = _project_sum(
             profile, 2026, elapsed,
         )
-        assert elapsed_oracle["gross"] == Decimal("65000.00")
+        assert elapsed_oracle["wages"] == Decimal("65000.00")
 
         cp = YtdTaxCheckpoint(
             salary_profile_id=profile.id,
@@ -412,7 +412,7 @@ class TestCheckpointMovesRefundByDelta:
         )
 
         # Wage income (and thus liability) unchanged: same 130,000.
-        assert report.withholding.total.gross == Decimal("130000.00")
+        assert report.withholding.total.wages == Decimal("130000.00")
         assert report.liability.federal.liability == (
             base.liability.federal.liability
         )

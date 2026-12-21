@@ -48,7 +48,7 @@ class TestDegradeCases:
         )
 
         assert report is not None
-        assert report.withholding.total.gross == ZERO
+        assert report.withholding.total.wages == ZERO
         assert report.liability.annual_wage_income == ZERO
         assert report.liability.federal.taxable == ZERO
         assert report.liability.federal.liability == ZERO
@@ -81,7 +81,7 @@ class TestMultiProfileSum:
         PA-07 had bought the round figure by giving the year's earliest
         paychecks an extra cent, which is finding N-239.  **Nothing here is
         inconsistent**: ``compute_annual_liability`` is handed
-        ``withholding.total.gross``, so the liability is computed on the same
+        ``withholding.total.wages``, so the liability is computed on the same
         wages the paychecks pay rather than on a salary nobody is paid.
 
         The liability uses the SUMMED wages with the PRIMARY's filing status
@@ -113,7 +113,7 @@ class TestMultiProfileSum:
             seed_user["user"].id, 2026, date(2026, 3, 1),
         )
 
-        assert report.withholding.total.gross == Decimal("229999.90")
+        assert report.withholding.total.wages == Decimal("229999.90")
         assert report.liability.annual_wage_income == Decimal("229999.90")
         assert report.liability.federal.taxable == Decimal("213899.90")
         assert report.liability.federal.qualifying_children == 2

@@ -435,8 +435,8 @@ class Earnings:
             (**ruling#5262**), which take-home, debt-to-income and the
             retirement pay target read.  The taxes are charged on the TAXED
             gross, this plus the "Taxed, not paid to you" lines
-            (:attr:`PayTotals.taxed_gross`, step#2638), which is the gross a
-            stub prints when it holds one.
+            (:attr:`taxed_gross`, step#2638), which is the gross a stub
+            prints when it holds one and the wages the Taxes tab sums.
         taxable_income: The taxed gross less the pre-tax deductions, floored
             at zero; the income-tax base.
         net_pay: The deposit: gross less both deduction passes and the
@@ -474,6 +474,19 @@ class Earnings:
     def total_after_tax(self) -> Decimal:
         """Return the sum of the after-tax earning lines."""
         return _summed(totals_by_kind(self.lines), AFTER_TAX_KINDS)
+
+    @property
+    def taxed_gross(self) -> Decimal:
+        """Return the gross the taxes were charged on: the gross plus what is never paid.
+
+        :attr:`PayTotals.taxed_gross` of its base pay and lines, through the
+        one totals function, so it is the figure the engine started both
+        taxed wages from.  The paycheck's wages as a W-2 counts them: the
+        Taxes tab sums it over the year's modeled paychecks (step#2638,
+        task#5279), where the gross alone would leave out the "Taxed, not
+        paid to you" lines.
+        """
+        return pay_totals(self.base_biweekly, self.lines).taxed_gross
 
     @property
     def total_not_paid(self) -> Decimal:

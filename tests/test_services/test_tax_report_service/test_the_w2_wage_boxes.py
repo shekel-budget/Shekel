@@ -71,7 +71,7 @@ class TestPreTaxDeductions:
             seed_user["user"].id, 2026, date(2026, 3, 1),
         )
 
-        assert report.withholding.total.gross == Decimal("130000.00")
+        assert report.withholding.total.wages == Decimal("130000.00")
         assert report.liability.annual_pretax == Decimal("156000.00")
         wages = report.w2_preview.wages
         assert wages.box1_wages == Decimal("0.00")
@@ -114,7 +114,7 @@ class TestAllPayrollTaxesLines:
             seed_user["user"].id, 2026, date(2026, 3, 1),
         )
 
-        assert report.withholding.total.gross == Decimal("130000.00")
+        assert report.withholding.total.wages == Decimal("130000.00")
         assert report.liability.annual_pretax == Decimal("5200.00")
         wages = report.w2_preview.wages
         assert wages.box1_wages == Decimal("124800.00")
@@ -159,7 +159,7 @@ class TestAllPayrollTaxesLines:
 
 
 class TestSocialSecurityWageCap:
-    """Box 3 caps the gross at the year's SS wage base."""
+    """Box 3 caps the Social Security wages at the year's SS wage base."""
 
     def test_box3_capped_above_wage_base(self, app, db, seed_user):
         """260,000 salary (> 184,500 base) -> box 3 = 184,500; box 5 raw.
@@ -179,7 +179,7 @@ class TestSocialSecurityWageCap:
             seed_user["user"].id, 2026, date(2026, 3, 1),
         )
 
-        assert report.withholding.total.gross == Decimal("260000.00")
+        assert report.withholding.total.wages == Decimal("260000.00")
         assert report.w2_preview.wages.box3_ss_wages == Decimal("184500")
         assert report.w2_preview.wages.box5_medicare_wages == Decimal("260000.00")
         assert report.w2_preview.wages.box1_wages == Decimal("260000.00")
@@ -214,7 +214,7 @@ class TestSocialSecurityWageCap:
             seed_user["user"].id, 2026, date(2026, 3, 1),
         )
 
-        assert report.withholding.total.gross == Decimal("187200.00")
+        assert report.withholding.total.wages == Decimal("187200.00")
         assert report.w2_preview.wages.box5_medicare_wages == Decimal("182000.00")
         assert report.w2_preview.wages.box3_ss_wages == Decimal("182000.00")
         assert report.w2_preview.withheld.box4_ss_withheld == Decimal("11284.00")

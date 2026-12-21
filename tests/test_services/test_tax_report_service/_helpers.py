@@ -154,7 +154,7 @@ def _project_sum(profile, year, periods):
         payroll_basis(profile, periods), periods, configs,
     )
     return {
-        "gross": sum((b.earnings.gross_biweekly for b in breakdowns), ZERO),
+        "wages": sum((b.earnings.taxed_gross for b in breakdowns), ZERO),
         "federal": sum((b.taxes.federal for b in breakdowns), ZERO),
         "state": sum((b.taxes.state for b in breakdowns), ZERO),
         "ss": sum((b.taxes.social_security for b in breakdowns), ZERO),

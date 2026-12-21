@@ -33,7 +33,7 @@ these tests pin is:
   absolute hand-computed dollars and is what grades the context itself;
 * the SPLIT IDENTITY ``total == measured + projected`` (component-wise);
 * the measured side taken VERBATIM from the checkpoint;
-* the gross figure, which is exactly computable (salary 130,000 / 26 =
+* the wages figure, which is exactly computable (salary 130,000 / 26 =
   5,000.00 per period, no rounding residue); and
 * the four withholding lines priced from a PAY STUB of the paycheck's own
   lines and pay, where each line is the stub's figure and the formulas'
@@ -208,7 +208,7 @@ def _expected_projected(basis, year, periods):
     configs = tax_configs_for(basis.profile, year)
     breakdowns = paycheck_calculator.project_salary(basis, periods, configs)
     return {
-        "gross": sum((b.earnings.gross_biweekly for b in breakdowns), ZERO),
+        "wages": sum((b.earnings.taxed_gross for b in breakdowns), ZERO),
         "federal": sum((b.taxes.federal for b in breakdowns), ZERO),
         "state": sum((b.taxes.state for b in breakdowns), ZERO),
         "social_security": sum(
@@ -220,7 +220,7 @@ def _expected_projected(basis, year, periods):
 
 def _assert_projected_equals(projected, expected):
     """Assert a WithholdingComponents matches an oracle dict component-wise."""
-    assert projected.gross == expected["gross"]
+    assert projected.wages == expected["wages"]
     assert projected.federal == expected["federal"]
     assert projected.state == expected["state"]
     assert projected.social_security == expected["social_security"]
@@ -363,7 +363,7 @@ class TestComputeNoCheckpoint:
         """No checkpoint -> measured zeros, remainder = all 10 periods.
 
         Gross is exact: 130,000 / 26 = 5,000.00 per period, so
-        projected.gross = 5,000.00 * 10 = 50,000.00.  The four withholding
+        projected.wages = 5,000.00 * 10 = 50,000.00.  The four withholding
         lines are delegated to project_salary and verified against the
         independent oracle over the same 10 periods.  total == projected
         (measured is zero).
@@ -384,13 +384,13 @@ class TestComputeNoCheckpoint:
         assert result.checkpoint is None
         assert result.measured_through is None
         # Measured side is all zeros.
-        assert result.measured.gross == ZERO
+        assert result.measured.wages == ZERO
         assert result.measured.federal == ZERO
         # Projected == oracle over all 10 periods.
         _assert_projected_equals(result.projected, expected)
-        assert result.projected.gross == Decimal("5000.00") * 10
+        assert result.projected.wages == Decimal("5000.00") * 10
         # total == measured + projected == projected (measured zero).
-        assert result.total.gross == result.projected.gross
+        assert result.total.wages == result.projected.wages
         assert result.total.federal == result.projected.federal
         assert result.total.state == result.projected.state
         assert result.total.social_security == result.projected.social_security
@@ -408,7 +408,7 @@ class TestComputeWithCheckpoint:
         remainder is P1..P9 (start_date > 2026-01-15), i.e. 9 periods.
 
         Measured = the checkpoint's five figures verbatim.
-        projected.gross = 4,812.34 * 9 = 43,311.06; projected withholding ==
+        projected.wages = 4,812.34 * 9 = 43,311.06; projected withholding ==
         oracle over P1..P9.  total.<line> = measured + projected.
 
         Made-up figures, swapped at plan step salary:S11-c-2c (strict ruling
@@ -442,16 +442,16 @@ class TestComputeWithCheckpoint:
         assert result.checkpoint.id == cp.id
         assert result.measured_through == date(2026, 1, 15)
         # Measured taken verbatim from the checkpoint.
-        assert result.measured.gross == Decimal("4812.34")
+        assert result.measured.wages == Decimal("4812.34")
         assert result.measured.federal == Decimal("503.17")
         assert result.measured.state == Decimal("186.42")
         assert result.measured.social_security == Decimal("301.66")
         assert result.measured.medicare == Decimal("71.03")
         # Projected == oracle over P1..P9 (P0 excluded).
         _assert_projected_equals(result.projected, expected)
-        assert result.projected.gross == Decimal("4812.34") * 9
+        assert result.projected.wages == Decimal("4812.34") * 9
         # Split identity, component-wise.
-        assert result.total.gross == Decimal("4812.34") + expected["gross"]
+        assert result.total.wages == Decimal("4812.34") + expected["wages"]
         assert result.total.federal == Decimal("503.17") + expected["federal"]
         assert result.total.state == Decimal("186.42") + expected["state"]
         assert (
@@ -465,7 +465,7 @@ class TestComputeWithCheckpoint:
 
         ``start_date > as_of_date`` is STRICT, so P1 (start 01-16) is NOT in
         the remainder -- its paycheck is covered by the stub.  Remainder is
-        P2..P9 (8 periods); projected.gross = 5,000.00 * 8 = 40,000.00.
+        P2..P9 (8 periods); projected.wages = 5,000.00 * 8 = 40,000.00.
         """
         profile = _committed_profile(seed_user)
         _add_checkpoint(profile, date(2026, 1, 16))
@@ -482,7 +482,7 @@ class TestComputeWithCheckpoint:
 
         assert result.measured_through == date(2026, 1, 16)
         _assert_projected_equals(result.projected, expected)
-        assert result.projected.gross == Decimal("5000.00") * 8
+        assert result.projected.wages == Decimal("5000.00") * 8
 
     def test_different_year_checkpoint_ignored(
         self, app, db, seed_user, seed_periods,
@@ -503,9 +503,9 @@ class TestComputeWithCheckpoint:
 
         assert result.checkpoint is None
         assert result.measured_through is None
-        assert result.measured.gross == ZERO
+        assert result.measured.wages == ZERO
         _assert_projected_equals(result.projected, expected)
-        assert result.projected.gross == Decimal("5000.00") * 10
+        assert result.projected.wages == Decimal("5000.00") * 10
 
 
 class TestComputeEmptyPeriods:
@@ -553,13 +553,13 @@ class TestComputeEmptyPeriods:
         )
         assert year_paydays(calendar_for(seed_user["user"].id), 2099) == ()
         # Remainder is empty -> projected all zero.
-        assert result.projected.gross == ZERO
+        assert result.projected.wages == ZERO
         assert result.projected.federal == ZERO
         assert result.projected.state == ZERO
         assert result.projected.social_security == ZERO
         assert result.projected.medicare == ZERO
         # total == measured (checkpoint verbatim).
-        assert result.total.gross == Decimal("60000.00")
+        assert result.total.wages == Decimal("60000.00")
         assert result.total.federal == Decimal("6000.00")
         assert result.total.medicare == Decimal("870.00")
 
@@ -572,10 +572,10 @@ class TestComputeEmptyPeriods:
             profile, 2099,
             BalanceContext.build(seed_user["user"].id),
         )
-        assert result.total.gross == ZERO
+        assert result.total.wages == ZERO
         assert result.total.federal == ZERO
-        assert result.projected.gross == ZERO
-        assert result.measured.gross == ZERO
+        assert result.projected.wages == ZERO
+        assert result.measured.wages == ZERO
         assert result.checkpoint is None
 
 
@@ -606,7 +606,7 @@ class TestStubPricedWithholding:
         before each (33,686.38 / 38,498.72 / 43,311.06) is far below the
         Social Security wage base and the Medicare surtax threshold.  Per
         paycheck the four taxes are the stub's; over the 2 modeled paychecks:
-          gross 9,624.68; federal 974.62; state 466.34; medicare 139.58;
+          wages 9,624.68; federal 974.62; state 466.34; medicare 139.58;
           SS 596.86.
         """
         profile = _committed_profile(seed_user, pay="4812.34")
@@ -652,16 +652,16 @@ class TestStubPricedWithholding:
             BalanceContext.build(seed_user["user"].id),
         )
 
-        assert result.projected.gross == Decimal("9624.68")
+        assert result.projected.wages == Decimal("9624.68")
         assert result.projected.federal == Decimal("974.62")
         assert result.projected.state == Decimal("466.34")
         assert result.projected.medicare == Decimal("139.58")
         assert result.projected.social_security == Decimal("596.86")
         # The split identity: total == measured + projected, component-wise
-        # (federal 3,851.23 measured + 974.62 modeled; gross 38,498.72 +
+        # (federal 3,851.23 measured + 974.62 modeled; wages 38,498.72 +
         # 9,624.68).
         assert result.total.federal == Decimal("4825.85")
-        assert result.total.gross == Decimal("48123.40")
+        assert result.total.wages == Decimal("48123.40")
         # Both modeled paychecks were priced from the 04-10 stub (R-SAL100).
         assert result.priced_from == (date(2026, 4, 10), date(2026, 4, 10))
 
@@ -743,7 +743,7 @@ class TestFullYearCapContext:
         )
 
         assert result.measured_through == date(2026, 6, 30)
-        assert result.projected.gross == Decimal("130000.00")
+        assert result.projected.wages == Decimal("130000.00")
         # The cap pin: 3,379.00 full-context vs 8,060.00 remainder-restart.
         assert result.projected.social_security == Decimal("3379.00")
         # The surtax pin: 2,425.00 full-context vs 1,885.00 remainder-restart.

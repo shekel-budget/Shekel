@@ -29,7 +29,7 @@
       Measured through {{ checkpoint.as_of_date.strftime('%b %-d, %Y') }}
     </p>
     <dl class="row mb-3 small">
-      <dt class="col-7 fw-normal">Gross</dt>
+      <dt class="col-7 fw-normal">Gross Pay</dt>
       <dd class="col-5 text-end mb-1">{{ money(checkpoint.ytd_gross) }}</dd>
       <dt class="col-7 fw-normal">Federal</dt>
       <dd class="col-5 text-end mb-1">{{ money(checkpoint.ytd_federal) }}</dd>
@@ -76,8 +76,12 @@
       {{ render_field("as_of_date", "Pay Stub Date", type="date",
                       value=form_values.get('as_of_date', ''),
                       required=true, errors=errors) }}
-      {{ render_input_group("ytd_gross", "YTD Gross", prefix="$", step="0.01",
+      {# The figure the stub prints, never the money paid: a stub's Gross
+         Pay counts an amount taxed but not paid to you (imputed income),
+         and these are the year's wages (step#2638, task#5279). #}
+      {{ render_input_group("ytd_gross", "YTD Gross Pay", prefix="$", step="0.01",
                             value=form_values.get('ytd_gross', ''),
+                            help_text="As your stub prints it, with any amount taxed but not paid to you.",
                             required=true, errors=errors) }}
       {{ render_input_group("ytd_federal", "YTD Federal", prefix="$", step="0.01",
                             value=form_values.get('ytd_federal', ''),

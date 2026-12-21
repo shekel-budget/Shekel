@@ -234,8 +234,8 @@
       <table class="table table-sm mb-0 tax-ledger">
         <tbody>
           <tr>
-            <td>Wages <small class="text-muted">(measured + modeled gross)</small></td>
-            <td class="text-end font-mono">{{ money(report.withholding.total.gross) }}</td>
+            <td>Wages <small class="text-muted">(measured + modeled, with any amount taxed but not paid to you)</small></td>
+            <td class="text-end font-mono">{{ money(report.withholding.total.wages) }}</td>
           </tr>
           <tr>
             <td>Less pre-tax deductions <small class="text-muted">(modeled)</small></td>

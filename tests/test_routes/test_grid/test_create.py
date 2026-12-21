@@ -434,8 +434,8 @@ class TestTheAddPurchaseFormReadsTheUsersClock:
         ``assert 'value="2019-07-04"' in ...``, measured 2026-08-01 on
         ``routes/transactions/_helpers._render_mobile_card`` and again
         2026-10-28 on ``routes/_mobile_card.render_mobile_card``, the one
-        renderer for a row's card and a transfer side's since ruling
-        plan#1983.
+        renderer for a row's card and a transfer side's since
+        ruling#1983.
         """
         # pylint: disable=import-outside-toplevel
         from app.routes import _mobile_card

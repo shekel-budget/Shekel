@@ -542,8 +542,8 @@ class TestNoPaymentMovesTheRecordedStart:
             resolved = resolved_loan(loan, ctx)
 
             # The loan's record, as the seam's own "has it been paid?" reads it
-            # (plan task plan#3387); the payment list this read until plan task
-            # plan#3388 is deleted.
+            # (task#3387); the payment list this read until
+            # task#3388 is deleted.
             assert len(ctx.loan_walk(loan).settled_splits) == 1, (
                 "precondition: the payment is recorded"
             )

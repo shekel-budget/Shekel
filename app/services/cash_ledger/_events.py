@@ -56,7 +56,7 @@ run, which is a corruption generator rather than a cache (plan step A3,
 carries :attr:`CashSourceFact.settled_on` and an assertion carries
 :attr:`CashAnchorFact.observed_on`; both are resolved ONCE at construction, and
 every consumer -- the partition, the fold's sampling, the period bucketing (and
-the posting writer's entry dating, until plan task plan#3133) -- reads that one
+the posting writer's entry dating, until task#3133) -- reads that one
 field.  Two independently-derived
 keys for one question is finding N-34's shape (the loan split keyed its rate on
 the pay period while its ordering keyed on the due date, and the two disagreed by
@@ -142,7 +142,7 @@ class CashAnchorFact:
     :func:`app.services.balance_at.assertion_corrections` measures each
     assertion against the one before -- the read fold's replay, and the
     ledger's too (:func:`app.services.ledger_lines._account_walk.account_corrections`
-    frames it, as the stored ledger's writer did from plan task plan#2525),
+    frames it, as the stored ledger's writer did from task#2525),
     where there were two replays.  So a fact list not
     non-decreasing in :attr:`observed_on` mis-states a ``ledger_before`` the
     worked-out ledger BOOKS as well as a balance the fold shows.  The read side used to
@@ -246,7 +246,7 @@ class CashAnchorFact:
         side's, ruling R-FL).  Both cash replays asked their sources through
         this until plan step X-f3a-1 moved them onto
         :class:`~._clearing.StatementCoverage`, and the posting walk's replay
-        is gone since plan task plan#2525: it reads the read fold's.
+        is gone since task#2525: it reads the read fold's.
 
         Returns:
             The :class:`~app.services.cash_ledger.ReconciledThrough` for this
@@ -450,7 +450,7 @@ def _anchor_facts_by_account(
     """Return each of *account_ids*' balance assertions, in assertion order.
 
     The ONE load of the assertion table, over one account's ids or every
-    account one owner holds (ruling **plan#2623**, as
+    account one owner holds (**ruling#2623**, as
     :func:`~._openings._governing_openings` is for the openings): one statement whatever
     the number of accounts, its order :func:`cash_anchor_facts`' and its
     reasons.  The rows are grouped by account in the order they arrive, so
@@ -584,7 +584,7 @@ def settled_cash_facts(
     which states each): a plan row's movements and a transfer leg's, dated,
     not on a card, under a parent that contributes -- taken over this one
     account (``_on_account``), the scope the worked-out ledger takes over an
-    owner (:func:`._movement_scope._of_owner`, plan task plan#2526).
+    owner (:func:`._movement_scope._of_owner`, task#2526).
 
     **It loads its own rows and takes no period window, deliberately.**  An
     argument a caller can get wrong is a defect, not a contract (plan Section
@@ -625,7 +625,7 @@ def _settled_facts_by_account(
 
     The facts of the movements :func:`._movement_scope._dated_arms` loaded,
     over one account (:func:`settled_cash_facts`) or every account one owner
-    holds (:func:`~._walk.owner_cash_records`, ruling **plan#2623**), so the
+    holds (:func:`~._walk.owner_cash_records`, **ruling#2623**), so the
     owner's read builds each account's facts from the movements it already
     loaded for their lines rather than loading them a second time.  Each
     movement is filed under the account its money moved through (ruling

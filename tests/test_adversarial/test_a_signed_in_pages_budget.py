@@ -1,6 +1,6 @@
 """Shekel Budget App -- Adversarial Tests: a signed-in page spends its known browser's own budget.
 
-Plan#2772, ruling **plan#3108**, fixing finding **plan#3107**.  The app's
+step#2772, **ruling#3108**, fixing **finding#3107**.  The app's
 default limits, thirty a minute and two hundred an hour on each page, count a
 signed-in request against its browser's own budget when the browser is known,
 else against its account's, which every other browser signed in to the
@@ -49,7 +49,7 @@ _PER_MINUTE = 30
 _OWNERS_ADDRESS = "7.7.7.7"
 
 #: The page every test spends, holding Change password and Log out all other
-#: sessions: the Security page, a page of its own since ruling plan#3435.
+#: sessions: the Security page, a page of its own since ruling#3435.
 _SECURITY_PAGE = "/security"
 
 #: What the security page shows, so a 200 is the page and not some other one.

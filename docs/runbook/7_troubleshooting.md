@@ -112,10 +112,10 @@ cd /opt/docker/shekel && docker compose run --rm --no-deps --pull never app \
 
 #### A deploy stops naming SECRET_KEY
 
-The deploy runs in the migrate service, which holds the owner's password and no web secret (ruling
-plan#3450). One migration reads one: `3748145b83e3` (2026-11-09) names each failed sign-in count's
-record by a digest keyed with `SECRET_KEY`, and needs the key only on a database older than it that
-holds a count or a lock. Such a deploy stops with
+The deploy runs in the migrate service, which holds the owner's password and no web secret
+(ruling#3450). One migration reads one: `3748145b83e3` (2026-11-09) names each failed sign-in
+count's record by a digest keyed with `SECRET_KEY`, and needs the key only on a database older than
+it that holds a count or a lock. Such a deploy stops with
 `SECRET_KEY environment variable is not set, so a guess record's email digest cannot be computed`
 and rolls back, changing nothing (`app/services/guess_record_service.py`, `_digest_key`). Production
 is past it; an install or a restored backup from before 2026-11-10 may not be.
@@ -141,7 +141,7 @@ docker compose up -d
 `run ... migrate` with no command runs the deploy, `scripts/deploy.sh`, the service's own command.
 The key is in that container's environment only while it runs: `--rm` removes it.
 
-Measured 2026-11-12 on a throwaway stack built from card plan#2166's branch, with production's
+Measured 2026-11-12 on a throwaway stack built from card step#2166's branch, with production's
 secret files mounted. Downgraded to `b7e4c19a2d60`, the revision before the migration, with one
 user's failed sign-in count at 3, the deploy stopped with the message above and exit 1, leaving the
 stamp at `b7e4c19a2d60` and the count on the user's row. The production form above then deployed to

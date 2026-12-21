@@ -8,7 +8,7 @@ memoized TIMELINE -- the loan's recorded facts and its forward plan in ONE walk
 since plan step **recurrence:R16-c-1** (:mod:`._loan_stream`).  The seam's SCALAR
 (:func:`app.services.balance_at.balance_at`) and its FORWARD view
 (:func:`app.services.balance_at.forward_balances`, the liability band's
-``liability_owed_at_dates`` until plan task plan#4146) read it as of step C3b1;
+``liability_owed_at_dates`` until task#4146) read it as of step C3b1;
 the per-period map (:func:`app.services.balance_at._inputs._account_balance_map`'s
 CONFIGURED-LOAN branch) reads :func:`positions_period_map` as of step C3b3, so every
 loan balance surface -- point, band, and map -- now answers from this one
@@ -20,10 +20,10 @@ Before this the seam's past balance was a sum of POSTINGS (the genesis reader
 fold over the loan's SOURCE events, which step B2 proves equal to the postings
 on every day (``tests/test_services/test_loan_fold_oracle.py``): the postings
 become a checked projection of the fold (asserted at write time from plan step
-E1a until plan task plan#3093), not the answer to "what do I owe".  A loan
+E1a until task#3093), not the answer to "what do I owe".  A loan
 whose POSTING ledger was missing (a cache miss) folded correctly from its
 source facts, so the read stopped being an outage when the cache was cold
-(B-8); no door writes that ledger since plan step plan#2914.
+(B-8); no door writes that ledger since step#2914.
 
 **The future is the same fold, over the plan's outcomes behind the facts
 (step C6b, merged at recurrence:R16-c-1).**  The loan's
@@ -417,8 +417,8 @@ def loan_payoff_date(
     deleted that walk (ruling R-R53).*  The drift is what C7's payment-drift
     warning surfaces.  A loan with NO recurring payment is planned as its
     contract line, whose last installment closes it at maturity whatever it
-    owes then (ruling **plan#3982**), and a DERIVE-mode payment bills that
-    installment what closes the loan on its record (ruling **plan#3980**), so
+    owes then (**ruling#3982**), and a DERIVE-mode payment bills that
+    installment what closes the loan on its record (**ruling#3980**), so
     a loan it pays as billed clears at maturity too: the later date, and
     ``None``, are a stated payment's, or a derive-mode plan's that paid less
     than the contract billed.
@@ -675,7 +675,7 @@ def loan_refinance_installments(
     process's month, beside a level payment derived a second time from the
     same three figures.*
 
-    Made-up figures (ruling plan#4029's loan, as a refinance): $3,000.00 at
+    Made-up figures (ruling#4029's loan, as a refinance): $3,000.00 at
     5% over three months, read Jan 15 on a loan due the 15th.  Feb 15 pays
     $12.50 of interest and $995.84 of principal from the level $1,008.34,
     Mar 15 $8.35 and $999.99, and Apr 15 closes the loan for $1,008.35, its
@@ -827,11 +827,11 @@ def loan_contract_required_extra(
     calendar said were left, its first installment the one after the first of
     that day's month whatever the record held.*
 
-    Made-up figures (ruling plan#4029's loan): $3,000.00 at 5% over three
+    Made-up figures (ruling#4029's loan): $3,000.00 at 5% over three
     months from Jan 15, nothing paid, read Feb 20, target Mar 15.  The
     contract bills Feb 15's $1,008.34 the day after the read and closes the
     loan Apr 15, so the target is met only if Mar 15's installment clears it.
-    The extra starts there, Feb 15 being overdue (ruling plan#4952), and
+    The extra starts there, Feb 15 being overdue (ruling#4952), and
     $1,004.17 is the least that does: Feb 15 pays $12.50 of interest and
     $995.84 of principal, leaving $2,004.16, and Mar 15's $2,012.51 is that
     and its $8.35 of interest.  A target before Mar 15 is ``None`` (no bill

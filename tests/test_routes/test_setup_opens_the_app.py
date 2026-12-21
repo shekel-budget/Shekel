@@ -1,6 +1,6 @@
-"""The setup page opens the authenticator app with the key filled in (ruling plan#3442).
+"""The setup page opens the authenticator app with the key filled in (ruling#3442).
 
-Plan#2407, task plan#3449.  A companion setting up two-factor on her phone
+step#2407, task#3449.  A companion setting up two-factor on her phone
 cannot scan the QR code the phone itself shows, so ``/mfa/setup`` has an "Open
 in my authenticator app" link to the ``otpauth://`` URI the QR code encodes:
 the phone hands it to her authenticator app, which adds Shekel with the key

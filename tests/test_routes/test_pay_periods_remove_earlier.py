@@ -245,7 +245,7 @@ class TestTheRouteCatchesTheDoorsRefusalsOnly:
         raised by what the door calls after its gate -- here the writer's
         delete -- propagates (the test client re-raises it; production answers
         500 and rolls back).  The injection was the door's ledger re-syncs
-        until plan task plan#3076 deleted them.
+        until task#3076 deleted them.
         """
         with app.app_context():
             user_id = bare_user["user"].id

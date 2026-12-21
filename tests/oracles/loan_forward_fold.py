@@ -29,7 +29,7 @@ every projection keeps its own date, and a hypothetical extra read that day
 starts with the plan's first payment and is there at every charge after it --
 which is precisely what ``_split_plan`` did from its seed.  A plan read later
 names the day (``as_of``), and the extra starts with its first payment due after
-it (ruling plan#4952).  ``fold_forward``'s origination gate (``0.00`` before
+it (ruling#4952).  ``fold_forward``'s origination gate (``0.00`` before
 ``owed_from``) is the empty prefix before the assertion.
 
 **Two kinds of plan, one timeline** (plan step recurrence:R16-c-2, ruling

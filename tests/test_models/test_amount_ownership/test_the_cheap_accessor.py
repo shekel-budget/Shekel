@@ -124,8 +124,8 @@ class TestTheCheapAccessorRefusesAnUnsettledRow:
         now constructs one instead of borrowing a fixture that no longer has it.
 
         The refusal is ``_resolve_transfer_amount``'s, reached through the set
-        door, ``amounts_by_key``, with the transfer a set of one since plan
-        step plan#4093 (ruling plan#4123: callers price a set).
+        door, ``amounts_by_key``, with the transfer a set of one since
+        step#4093 (ruling#4123: callers price a set).
         """
         with app.app_context():
             template = TransferTemplate(

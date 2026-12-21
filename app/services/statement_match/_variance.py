@@ -61,7 +61,7 @@ a per-paycheck gross four cents under the stub the employer issues, and its
 owner was ``salary:X-av``.  Plan step ``salary:X-av-3a`` removed the division:
 the salary is now what one paycheck pays, though its migration wrote the
 divided figure.  **This sentence said the gap stays until the owner fixes it,
-and plan#2866 measured the obvious fix false** (2026-11-06, the attribution is
+and step#2866 measured the obvious fix false** (2026-11-06, the attribution is
 :class:`~._landing.DifferenceLanding`'s): past the first raise the walked pay
 sits ABOVE the stub, so while no later entry covers those paydays a Fix of the
 first entry to the pre-raise pay widens the gap.  The ruled way to state a

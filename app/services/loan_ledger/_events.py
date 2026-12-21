@@ -129,7 +129,7 @@ def loan_event_stream(
             parameter's name is the shadow era's).  Each leg's
             cash is read through
             :func:`~app.services.row_valuation.settled_contribution` of its
-            parent (ruling **plan#1983**) -- the accessor whose NAME asserts
+            parent (**ruling#1983**) -- the accessor whose NAME asserts
             the payment has SETTLED -- rather than
             a resolver, because every leg here has, so it answers from the
             figure its TRANSFER stores as having moved

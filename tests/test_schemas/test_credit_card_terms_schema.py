@@ -9,8 +9,8 @@ is pinned:
   convention for every rate field, stated here so the rounding is a documented
   behaviour rather than a surprise;
 * the effective date and the five NOT NULL terms are required -- the date
-  because a submit is one version of the terms FOR a date (plan#2331, ruling
-  **plan#2333**), ``cashback_rate`` so a rate the owner stated is never
+  because a submit is one version of the terms FOR a date (step#2331,
+  **ruling#2333**), ``cashback_rate`` so a rate the owner stated is never
   silently rewritten as zero by a submit that carries no value -- each named
   in the errors when missing, and an empty control on one of them reads as
   missing;

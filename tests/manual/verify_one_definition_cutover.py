@@ -34,7 +34,7 @@ What it captures:
   builds them (``load_grid_items`` -> ``build_row_keys`` ->
   ``build_matched_by_row_period``), plus the budget map every cell reads its
   figure from (``cash_ledger.amounts_by_key``; ``amounts_by_id`` before
-  plan#1986 renamed it, the same map, a row keyed by its id either way);
+  task#1986 renamed it, the same map, a row keyed by its id either way);
 * **the companion pages** (``companion``): per companion user and paycheck,
   the row ids ``companion_service.get_visible_transactions`` shows;
 * **timeliness** (``timeliness``): ``payment_timeliness_from_txns`` over every
@@ -94,7 +94,7 @@ from app.services.row_valuation import settled_figure
 
 
 #: The grid's budget batch, read by the name the tree carries, so this one file
-#: grades both sides of plan#1986's rename: ``amounts_by_id`` on a tree before
+#: grades both sides of task#1986's rename: ``amounts_by_id`` on a tree before
 #: it, ``amounts_by_key`` after.  Both key a row by its id, so the dump is the
 #: same shape on both trees.
 _budgets_by_row = (
@@ -139,8 +139,8 @@ def _bare_rows(ctx):
     """Every bare (or minted) row of the owner, by id.
 
     Their figures are asked of the grid's budget batch once, over the whole
-    set (:data:`_budgets_by_row`), since plan step plan#4093 (ruling
-    plan#4123: callers price a set); each row was resolved alone by
+    set (:data:`_budgets_by_row`), since step#4093
+    (ruling#4123: callers price a set); each row was resolved alone by
     ``resolve_transaction_amount`` until then, which that batch answers with
     on either side of the cutover.
     """
@@ -181,7 +181,7 @@ def _grid(account, ctx, periods, categories):
     # The grid's window is rows AND transfer legs since balance:X-bi-6-1; this
     # harness measured definitions, which only rows carry.  The loader takes
     # the account's cash-flow SET (credit_card:CC-4-1), a set of one here, and
-    # answers one list since plan#2130, so the rows are taken out of it.
+    # answers one list since step#2130, so the rows are taken out of it.
     rows = [
         item for item in load_grid_items(CashFlowSet.single(account), ctx, periods)
         if isinstance(item, Transaction)

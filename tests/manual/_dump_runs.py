@@ -3,9 +3,9 @@
 ``run_statements_on_dump.py`` brings the release kit's bench up on a production dump with a
 base side and a head side.  Its frame is here, apart from what it measures, as it was when two
 more runners shared it, each deleted with the stored ledger it measured:
-``run_worked_out_ledger_on_dump.py`` (plan task plan#3077), which measured one side with no
+``run_worked_out_ledger_on_dump.py`` (task#3077), which measured one side with no
 pair, taking only that side's environment from here (:func:`side_environment`), and
-``run_deploy_rewrites_on_dump.py`` (plan task plan#3080):
+``run_deploy_rewrites_on_dump.py`` (task#3080):
 
 * **the runner's frame** (:func:`main`): its arguments (``--dump``, ``--out``, ``--base``,
   ``--head``), its report lines written to ``<out>/run.txt`` however the run ends, and its exit

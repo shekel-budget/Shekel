@@ -62,7 +62,7 @@ _R23 = load_migration_module(
     "cddb15ffba5f_a_mis_dated_loan_statement_is_withdrawn.py",
 )
 #: The revision that moves a source's id off the sighting into its own key
-#: (plan step plan#2232).  Stepped down FIRST and up LAST, for ``_LATEST``'s
+#: (step#2232).  Stepped down FIRST and up LAST, for ``_LATEST``'s
 #: reason: ``_LATER``'s downgrade reads ``statement_line_sightings
 #: .external_id``, which exists only below this revision.
 _ID_KEY = load_migration_module("6534c1bfeeb1_a_bank_id_names_one_line.py")

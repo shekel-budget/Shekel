@@ -1,4 +1,4 @@
-"""The year's withholding figures (ruling plan#3213, plan step salary:X-at-7).
+"""The year's withholding figures (ruling#3213, plan step salary:X-at-7).
 
 One set of federal rules, two formulas: a paycheck withholds on the figures the
 year's withholding documents print (Pub 15-T's standard deduction, the W-4's

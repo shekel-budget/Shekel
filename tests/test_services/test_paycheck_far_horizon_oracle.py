@@ -1,6 +1,6 @@
 """A paycheck past the two-year window, its four taxes worked by hand from the published law.
 
-Closes finding **SAL-598** (plan#1598): since plan step salary:S11-c-2c the paychecks past the
+Closes finding **SAL-598** (finding#1598): since plan step salary:S11-c-2c the paychecks past the
 saved schedule, which only the retirement and savings projections read, are priced by the tax
 formulas with no independent oracle.  This one is that oracle.  It prices a made-up owner's
 2041 paychecks through the read pass's pricer (``BalanceContext.paychecks()``), with no pay
@@ -18,7 +18,7 @@ is the 2026 document's, checked against it on 2026-11-02:
 * IRS Pub 15-T (2026), Worksheet 1A, and its 2026 Annual Percentage Method table, STANDARD
   Withholding Rate Schedules, Single: the row at least ``$113,200`` and less than ``$209,275``
   withholds ``$17,966.00`` plus 24% of the excess.  Line 1g is ``$8,600`` ("otherwise").  The
-  W-4 Step 2 box is taken as not checked: the app does not ask it (step plan#2683).
+  W-4 Step 2 box is taken as not checked: the app does not ask it (step#2683).
 * The 2026 Form W-4, Step 3: ``$2,200`` for each qualifying child (Rev. Proc. 2025-32 sec. 4.05).
 * Social Security 6.2% (IRC 3101(a)) to the 2026 wage base, ``$184,500`` (SSA); Medicare 1.45%
   (IRC 3101(b)(1)) plus 0.9% withheld on wages past ``$200,000`` in the year (IRC 3102(f)).
@@ -29,7 +29,7 @@ is the 2026 document's, checked against it on 2026-11-02:
 Carolina employer withholds is NCDOR's NC-30 (2026): 4.09% ("3.99% plus 0.1%"), ``$12,750``
 for a married filer too, ``$2,500`` for each NC-4 allowance, rounded to the whole dollar.  The
 app prices 3.99% on the return's deduction at the cent.  This test grades the formula the engine
-states; replacing it with NC-30's is the salary step plan#2682, which moves the figure below.
+states; replacing it with NC-30's is the salary step#2682, which moves the figure below.
 
 A figure is rounded half up at the cent where its derivation shows an arrow, and nowhere else:
 the federal line once, at the end; the state line's yearly tax and then its share; Medicare's two

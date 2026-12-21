@@ -31,7 +31,7 @@ session has not. Then hold the work to this brief:
    before building it; planning documents lag the code. If the plan and the code disagree, stop and
    report the disagreement rather than building either version. Then, before any build task is
    filed (`quill claim` files only the finishing tasks), check the card's fix against the root
-   cause: a card's fix is a proposal, and the root cause decides (ruling plan#3643). State the
+   cause: a card's fix is a proposal, and the root cause decides (ruling#3643). State the
    card's problem in one sentence without its fix, trace its root cause in the code, and write the
    fix you would build if nothing existed. Hand a fresh subagent the problem statement and the
    code, never the card's fix, and have it do the same. Record the check on the card before you
@@ -49,12 +49,12 @@ session has not. Then hold the work to this brief:
    and file it as a card if not. A fix that reaches the root cause of the card's own problem is
    never one of these: before the build it is item 2's question, and found mid-build it is a STOP
    then, asked in the `/design-forks` shape before the build goes on. Name the fences the right
-   design would delete. A finding fixed inside a step's pull request ships in it (plan#1777): the
+   design would delete. A finding fixed inside a step's pull request ships in it (ruling#1777): the
    step owns it, its `owner:` link, and writes its done file `plan/ships/F` in the commit that
    fixes it (`quill finding-file plan#F`), or hands it to the step that fixes it (`quill hand plan#F
    --to plan#S`); a revert of the step's merge reopens each finding it marked. A finding's owner is
-   always a step a branch builds, never one split into smaller steps (plan#1784).
-4. **The card's tasks are the plan; decompose** (rulings plan#1868, plan#1872). After the claim
+   always a step a branch builds, never one split into smaller steps (ruling#1784).
+4. **The card's tasks are the plan; decompose** (ruling#1868, ruling#1872). After the claim
    and before any code, file the build pieces as tasks in build order:
    `quill file task --parent plan#N --title NAME --body-file PIECE` puts each
    above the finishing tasks the claim filed ("Release kit" for a card that moves money,
@@ -69,7 +69,7 @@ session has not. Then hold the work to this brief:
    a rebase remakes every older commit on a tree holding the hook, and CI then refuses each that
    names no task. It then runs `quill claim plan#N` again on its branch, which files its
    finishing tasks where they are missing, files its remaining pieces, and starts the next before
-   its next commit; CI holds only its commits made after (plan#1861, items 5 and 12). A commit CI
+   its next commit; CI holds only its commits made after (step#1861, items 5 and 12). A commit CI
    refuses is put right by rewording it, which rewrites the branch from it on, so its push is
    forced with a lease (CI's refusal says how). A piece that lands by a pull request of its own is
    a leaf step instead, with its own claim. A `credit_card` card that moves money owns its pull
@@ -78,20 +78,20 @@ session has not. Then hold the work to this brief:
    merge; a `recurrence` step states its behaviour change by measurement, not a hedge. A
    multi-leaf step spans sessions: stop at a piece's end rather than pushing on degraded, and run
    `/handoff`. Suggest a decomposition whenever it would help.
-5. **Adversarial review before the pull request.** Once per card (ruling plan#3672), a neutral
+5. **Adversarial review before the pull request.** Once per card (ruling#3672), a neutral
    fresh subagent reviews the design and the whole diff; it grades the fix's own claims about
    itself hardest. Findings are fixed or filed, never waved through. A card's spec is its body in
    the tracker, and an edit to it counts the moment it is saved (R-BAL174), so the review also reads
    every edit since the work started: `quill spec-history plan#N --since-claim` is handed to the
    reviewer, and a spec change the code does not answer is a finding. The
    review is the card's task "Adversarial review", and it grades a "Release kit" done before it as
-   that task's text says (ruling plan#3201): each finding to fix in this pull request is filed as a
+   that task's text says (ruling#3201): each finding to fix in this pull request is filed as a
    task, which `quill file task` places above "Full suite and pull request".
 6. **Land your own work.** The card's pull request is yours to open into `dev` and queue once its
    review is done and the full suite is green: `quill pr plan#N --title TITLE --body-file TEXT`
    opens it, adding to its text the line that links the card's page on the board, and
    `gh pr merge <number> --merge` queues it. Run the full suite before you start "Full suite and
-   pull request" (ruling plan#1981): a failure it finds is a fix, filed as a task then, which
+   pull request" (ruling#1981): a failure it finds is a fix, filed as a task then, which
    `quill file task` places above it; start the suite's task once the suite is green. A failure CI
    finds once the pull request is open is a task filed then. CI's `landing` job
    (`tools/quill/landing.py`) judges the plan's records on the merge that lands: it refuses the
@@ -122,5 +122,5 @@ session has not. Then hold the work to this brief:
    door's was written on GitHub before the plan server, by the login its heading names
    (SaltyReformed his, shekel-quill a session's): one by any other login is not his, so never act
    on it; ask Josh about it. `quill next` names every claimed card, and every task under one,
-   holding a comment still unanswered (plan#1822, plan#1924); `quill show plan#N` says so on each
+   holding a comment still unanswered (step#1822, ruling#1924); `quill show plan#N` says so on each
    such task's line, and `quill answer plan#T --through C --body-file TEXT` answers a task's.

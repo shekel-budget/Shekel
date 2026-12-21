@@ -324,7 +324,7 @@ drops it collapses the two.
 
 ### 3.4 The statement cycle, and where the statement balance comes from -- FORK Q3
 
-`budget.credit_card_params` (one row per card per effective date since plan#2331, CASCADE, born with
+`budget.credit_card_params` (one row per card per effective date since step#2331, CASCADE, born with
 C13-c's owner key): `statement_close_day` and `payment_due_day` (SmallInt, CHECK 1-31, month-end
 clamp through `utils/dates.py:398` `clamped_day`), `min_payment_percent` Numeric(5,4) (the form
 takes a percent, the column stores the fraction), `min_payment_floor` Numeric(12,2), `cashback_rate`
@@ -335,14 +335,14 @@ unchanged: account-scoped, effective-dated, CHECKed to [0,1]; the loan loaders r
 `LoanParams` and never see a card row; the card gets its own thin loader and a card-gated write
 route.
 
-**The terms are a DATED SERIES** (plan#2331, developer ruling plan#2333, 2026-11-02; R-FI's rule 1).
-Each row is the whole term set in force from its `effective_date` until the next row's, and before
-the earliest row the earliest (it holds flat backwards, R-I's shape, so a card with one row derives
+**The terms are a DATED SERIES** (step#2331, developer ruling#2333, 2026-11-02; R-FI's rule 1). Each
+row is the whole term set in force from its `effective_date` until the next row's, and before the
+earliest row the earliest (it holds flat backwards, R-I's shape, so a card with one row derives
 exactly as the undated row did). Saving the form for a date creates that version or corrects the one
-already on it; a version can be removed (ruling plan#2587) except the card's only one. So a change
-of terms governs from its day: every statement that closes BEFORE that day, and every reward on a
-day before it, stands. The one exception is a version dated before the earliest, which takes over
-the days the earliest held flat, as the nearest terms anyone stated for them. The one walk is
+already on it; a version can be removed (ruling#2587) except the card's only one. So a change of
+terms governs from its day: every statement that closes BEFORE that day, and every reward on a day
+before it, stands. The one exception is a version dated before the earliest, which takes over the
+days the earliest held flat, as the nearest terms anyone stated for them. The one walk is
 `card_statement.terms_in_effect`, and every reader takes it: a statement the version in force at its
 CLOSE, a reward the version in force on its purchase's day.
 
@@ -360,10 +360,10 @@ boundary only. The statement balance is the fold at the close instant,
 a change of the close day cuts one TRANSITIONAL cycle, from the last close under the old day to the
 first under the new one, short or long by the date the owner enters: Regulation Z's own exemption
 from the equal-cycle rule for a cycle that changes the closing date (official interpretation comment
-2(a)(4)-3). plan#2333's example: close 20 through February, close 5 from Mar 1. The Feb 20 statement
-is `[Jan 20, Feb 20)`, due Mar 15 by the old due day; the next is `[Feb 20, Mar 5)`, due Mar 30 by
-the new one. A month holding a change can hold two closes (close 5 until Mar 9, close 25 from Mar
-10: Mar 5 and Mar 25), which is why nothing is keyed by month.
+2(a)(4)-3). ruling#2333's example: close 20 through February, close 5 from Mar 1. The Feb 20
+statement is `[Jan 20, Feb 20)`, due Mar 15 by the old due day; the next is `[Feb 20, Mar 5)`, due
+Mar 30 by the new one. A month holding a change can hold two closes (close 5 until Mar 9, close 25
+from Mar 10: Mar 5 and Mar 25), which is why nothing is keyed by month.
 
 **A version dated ON a close date governs the statement closing that day.** The close date is the
 closing date the issuer prints, and an issuer applies a change effective on a date to the billing

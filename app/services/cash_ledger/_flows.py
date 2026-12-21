@@ -8,13 +8,13 @@ item's delta is what the seam's cash fold adds up, by landing day for the
 balance line and by pay period for the grid's subtotal rows, not a step on the
 way to a balance.
 
-ONE function since plan step plan#4541 (ruling plan#4568):
+ONE function since task#4541 (ruling#4568):
 :func:`planned_deltas`, the amount model's door onto a whole PLAN, which loads
 what it prices once and answers each item's signed figure.  It replaced
 ``sum_projected``, a Projected-only ``(income, expense)`` reduction the fold
 asked once per landing day and again once per pay period, over rows its own
 loader had pre-loaded with pricing's options: so each item was priced once per
-grouping, and the load lived at the caller, which is what plan step plan#4093
+grouping, and the load lived at the caller, which is what step#4093
 removes.  Measured on a ten-period scratch fold (every figure identical to the
 cent): 16 statements per fold under the caller's load, 63 had each group
 loaded what it lacked, 17 with one load over the whole plan whatever its size.
@@ -39,7 +39,7 @@ production caller (the grid footer) and X-c2b3 deleted them.
 
 What survives here is the half that made the old identity hold and still makes
 the new one hold: ONE per-item valuation, so no grouping can price an item
-differently from the balance it reconciles against.  Since plan#4541 it is
+differently from the balance it reconciles against.  Since task#4541 it is
 also ONE pricing of each item, which the two groupings read rather than
 re-derive.  Two producers that agreed only by coincidence is what F-002 Pair C
 / F-004 were, and E-25 restored.
@@ -84,8 +84,8 @@ def planned_deltas(
 ) -> "dict[PlanItem | InFlightMovement, Decimal]":
     """Return what each still-planned item moves its account by, keyed by the item.
 
-    **The amount model's door onto a whole plan** (plan step plan#4541,
-    ruling plan#4568), the set door the seam's cash fold asks ONCE per
+    **The amount model's door onto a whole plan** (task#4541,
+    ruling#4568), the set door the seam's cash fold asks ONCE per
     account (``balance_at._cash_fold._cash_plan``) before it adds the
     figures up by landing day and by pay period.  It loads what it prices
     for the whole set first -- what the parents miss of
@@ -104,7 +104,7 @@ def planned_deltas(
       contributing gate is the one condition on it;
     * a still-Projected :class:`~app.models.transaction.Transaction`, or a
       :class:`~app.services.transfer_legs.TransferLeg` of a still-projected
-      transfer, is priced as its PARENT (ruling **plan#1983**): an income
+      transfer, is priced as its PARENT (**ruling#1983**): an income
       item moves the account UP by what the parent contributes
       (:func:`~._amounts._contribution_of`), an expense DOWN by what it holds
       back (:func:`~._amounts._entry_aware_amount`, the envelope
@@ -125,7 +125,7 @@ def planned_deltas(
     settled facts are split -- never by the figure's sign, since an expense
     whose figure inverted is still an expense.  The two groupings read ONE
     figure per item; this is ``sum_projected``'s per-item rule, which priced
-    each item once per grouping until ruling plan#4568.
+    each item once per grouping until ruling#4568.
 
     **The basis is REQUIRED** (plan step S1-c): one record, built once per
     account by the reader that owns the walk, so a caller cannot hand the

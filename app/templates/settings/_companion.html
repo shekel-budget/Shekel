@@ -107,8 +107,8 @@
             {{ comp.display_name or comp.email }}
           </div>
           <div class="text-muted small">{{ comp.email }}</div>
-          {# Her two-factor, which every companion must have (ruling
-             plan#3434): until she has it, Shekel holds her at its setup. #}
+          {# Her two-factor, which every companion must have
+             (ruling#3434): until she has it, Shekel holds her at its setup. #}
           {% if comp.has_two_factor %}
           <span class="flag-chip flag-chip--neutral mt-1">Two-factor on</span>
           {% else %}
@@ -125,7 +125,7 @@
             <i class="bi bi-pencil"></i> Edit
           </a>
           {% if comp.has_two_factor %}
-          {# For a lost or replaced phone (ruling plan#3441): she sets
+          {# For a lost or replaced phone (ruling#3441): she sets
              two-factor up again at her next sign-in.  Amber outline per the
              D5 convention: a reset is a deactivate-genus control. #}
           <form method="POST"
@@ -151,8 +151,8 @@
           </form>
         </div>
       </div>
-      {# Her trusted devices, each forgettable by the owner (ruling
-         plan#3439): the rows the Security page lists one's own as. #}
+      {# Her trusted devices, each forgettable by the owner
+         (ruling#3439): the rows the Security page lists one's own as. #}
       {% set devices = companion_devices[comp.id] %}
       {% if devices %}
       <div class="small fw-semibold mt-3">Trusted devices</div>

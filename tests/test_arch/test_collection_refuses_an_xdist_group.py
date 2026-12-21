@@ -1,10 +1,10 @@
 """Architecture test: collection refuses a test that carries an ``xdist_group``.
 
-plan#2954 deleted every ``xdist_group`` and ``--dist=loadgroup``, so the suite
+step#2954 deleted every ``xdist_group`` and ``--dist=loadgroup``, so the suite
 runs under xdist's default scheduling and the marker would keep nothing
 together: a test that relied on it would fail only when the scheduler split it
-from its partner, the failure pytest 9.2.0 caused.  Ruling plan#3768 made
-collection refuse the marker, and ruling plan#3814 made the refusal a collection
+from its partner, the failure pytest 9.2.0 caused.  ruling#3768 made
+collection refuse the marker, and ruling#3814 made the refusal a collection
 error: ``tests/conftest.py``'s ``pytest_make_collect_report`` wrapper fails the
 collector whose report holds a test or class carrying it.
 
@@ -79,7 +79,7 @@ class TestACollectorHoldingAGroupFails:
     def test_the_message_says_where_each_kind_of_state_belongs(self):
         """The error says the suite has no groups and where a test's state goes."""
         report = _collected(_passed(_Node(f"{_COLLECTOR}::t", pytest.mark.xdist_group("g"))))
-        assert report.longrepr.startswith("The suite has no xdist_group (plan#2954)")
+        assert report.longrepr.startswith("The suite has no xdist_group (step#2954)")
         assert "its rows in its own clone of the database" in report.longrepr
         assert "its process-wide state in a session-scoped fixture" in report.longrepr
 

@@ -387,7 +387,7 @@ document.addEventListener('click', function(e) {
 });
 
 // Fill the raise form from a source's data-raise-* attributes and open it.
-// The ONE fill for the form's two sources (task plan#3136): a row's edit
+// The ONE fill for the form's two sources (task#3136): a row's edit
 // button, which holds the stored raise, and the reason box of a refused
 // save (#raise-refusal), which holds what was typed.  A source naming an
 // edit URL switches the form's action/hx-post to the update endpoint; the
@@ -460,7 +460,7 @@ function _fillRaiseForm(source) {
 }
 
 // A refused raise save is answered with the Raises card redrawn at 422
-// (task plan#3136), the reason box holding what was typed; fill the form
+// (task#3136), the reason box holding what was typed; fill the form
 // from it.  afterSettle, not afterSwap: base.html settles the class
 // attribute, so a class the fill set at afterSwap -- the collapse's
 // "show" -- would be put back to the drawn one ~20 ms later, closing the
@@ -525,8 +525,8 @@ function _syncRaiseEndYearVisibility() {
 // reset returns both end-year radios to unchecked, because neither carries
 // a `checked` attribute for form.reset() to restore -- which is what keeps
 // "unanswered" distinguishable from "no end year" on the next add.  The
-// reason box of a refused save goes with what it described (task
-// plan#3136).
+// reason box of a refused save goes with what it described
+// (task#3136).
 function _resetRaiseForm() {
     _resetForm('raise-form', 'raise-submit-btn', '<i class="bi bi-plus"></i>');
     _syncRaiseEndYearVisibility();

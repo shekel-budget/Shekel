@@ -13,7 +13,7 @@ Covers:
     (``app.audit_infrastructure.require_audit_triggers``, ``scripts/deploy.sh``
     step 3).
 
-The role is the CLUSTER's, never a test's (plan#3636).
+The role is the CLUSTER's, never a test's (task#3636).
 ``scripts/build_test_db_image.py`` creates it in the baked image before the
 template is built, as production's database container creates it before the
 deploy migrates, so no test creates or drops it.  A test's grants to it live in
@@ -304,7 +304,7 @@ def shekel_app_role(db):
     database, the grants ``scripts/init_db_role.sql`` gives it on every
     deploy on the schemas these tests exercise.  It copies those grants
     rather than running the file, so it carries none of the file's
-    ``ALTER DEFAULT PRIVILEGES``; plan#3771 is the step that runs the file.
+    ``ALTER DEFAULT PRIVILEGES``; step#3771 is the step that runs the file.
     Nothing is revoked afterwards: the grants live in the clone, which the next
     test's setup drops with them.
 
@@ -347,7 +347,7 @@ def shekel_app_role(db):
 
 
 class TestTheRoleIsTheClustersFromItsStart:
-    """The baked cluster held ``shekel_app`` before its template was built (plan#3636).
+    """The baked cluster held ``shekel_app`` before its template was built (task#3636).
 
     Production's database container creates the role
     (``deploy/postgres/provision_roles.sh``) before the deploy migrates

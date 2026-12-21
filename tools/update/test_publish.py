@@ -1,4 +1,4 @@
-"""The Monday update's publish (:mod:`tools.update.publish`, rulings plan#2351, plan#2450): each
+"""The Monday update's publish (:mod:`tools.update.publish`, ruling#2351, ruling#2450): each
 change one commit on the ``dev`` commit the refresh read, its pull request opened or refreshed,
 and each branch whose change is gone deleted.
 
@@ -388,7 +388,7 @@ def _closed_at(fake, tmp_path, change, **closed):
 @pytest.mark.parametrize("locked", [True, False], ids=["its lock", "its requirement alone"])
 def test_a_pull_request_the_developer_closed_stays_closed_at_the_release_it_proposes(
         tmp_path, capsys, locked):
-    """Rulings plan#2774, plan#2776: closed by the developer, a held-back change is neither
+    """ruling#2774, ruling#2776: closed by the developer, a held-back change is neither
     committed nor opened again while it proposes the release its closed head did, read from
     the lock or, where uv could not lock it, from its moved requirement, though the week
     moved another package under it since."""

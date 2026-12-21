@@ -22,7 +22,7 @@ the walk books -- the loan's own lines in the ledger the statements read
 from the same two rules) -- then the plan's payments, the trajectory's
 projected splits, the payoff, a balance grid, the what-if lever and the
 projected interest.  It reads only producers present on both sides of
-R16-c-2, so the one file runs on both trees.  *Since plan task plan#4780 the
+R16-c-2, so the one file runs on both trees.  *Since task#4780 the
 two rules answer ledger lines, so the file runs only on trees holding that
 task.*
 
@@ -109,8 +109,8 @@ back, so an id-bearing dump reads as a difference between two runs of
 identical code.  The ledger lines name rows the clone already holds (a
 pay period, the loan a chart key names), which no run re-assigns.
 
-**Each door runs alone, and a refused door ends nothing** (finding
-plan#1859).  Each opens a savepoint and ``Session.rollback()`` afterwards
+**Each door runs alone, and a refused door ends nothing**
+(finding#1859).  Each opens a savepoint and ``Session.rollback()`` afterwards
 discards the whole outer transaction with it, on every path, so the database
 is unchanged and no door sees another's writes.  A door the app REFUSES (a
 :class:`~app.exceptions.ShekelError`) prints ``# DOOR n REFUSED`` with the
@@ -405,7 +405,7 @@ def _confirmed_legs(account_id):
     Read off the posted ledger's walk -- each settled split whose
     ``visible_on`` has arrived -- which is the set the read pass's bound
     keeps by the same ``payment_visible_on`` (``loan_ledger.load_loan_record_as_of``;
-    ``confirmed_shadows_through`` until plan task plan#4002, whose signature
+    ``confirmed_shadows_through`` until task#4002, whose signature
     changed at plan step R16-c-2's leaf: ruling R-R107 dates a ``$0.00``
     close on the loan's installment grid, so it took the origination too);
     the walk's outcomes
@@ -467,7 +467,7 @@ def _next_projected_van():
     than pinned to a date or an id, so every same-day clone has one the doors
     can take: the 2026-09-22 installment DOOR 2 was pinned to is Paid on the
     2026-09-24 and 2026-09-25 clones, and DOOR 4's first-row-after-``AS_OF``
-    pick (finding plan#1859) took that same row, Paid and bank-matched on the
+    pick (finding#1859) took that same row, Paid and bank-matched on the
     2026-10-28 clone, which the delete door refuses.
     """
     return (

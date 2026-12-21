@@ -442,8 +442,8 @@ def transfer_side_record(db_session, transfer_id, account_id):
 def side_records_by_key(xfer):
     """Return ``{(transfer id, account id): record}`` for each side of *xfer* holding one.
 
-    The map ``transfer_legs.covering_movements_by_leg`` answered until ruling
-    **plan#1984** deleted it, built from what replaced it: each side's leg
+    The map ``transfer_legs.covering_movements_by_leg`` answered until
+    **ruling#1984** deleted it, built from what replaced it: each side's leg
     reads its record off the transfer's list for that side
     (``TransferLeg.record``), both lists loaded in one statement
     (``transfer_legs.transfer_sides``).  The cases that asserted that

@@ -60,7 +60,7 @@ def create_params(account_id):
     :class:`LoanAnchorEvent` for the balance the owner states (when the loan
     originated before the date it is stated for), and the standing payment's
     start brought onto the contract -- then the single commit.  (The genesis
-    posting ledger was reconciled over all of it too, until plan task plan#3076
+    posting ledger was reconciled over all of it too, until task#3076
     deleted the stored ledger's syncs; the worked-out ledger reads the loan's
     terms and statements as they stand.)  A refusal anywhere ahead of the
     commit rolls the whole write back.
@@ -100,7 +100,7 @@ def create_params(account_id):
 
     **An origination on or after a day the account already records money
     moving, or has matched a bank line on, is refused before anything is
-    written** (card plan#2436, rulings **plan#3954** and **plan#4040**;
+    written** (card step#2436, **ruling#3954** and **ruling#4040**;
     :func:`_setup_refusal`): the terms move the account's books start to the
     origination, and a loan's original amount is what it owed at the end of
     that day, so the money would be counted twice.  No stated day can
@@ -151,8 +151,8 @@ def create_params(account_id):
 
     # How the note accrues interest (plan step recurrence:R16-d).  The list
     # holds one convention, ``monthly_1_12``, until a member's first consumer
-    # adds the next (ruling plan#3354), so the door states it rather than the
-    # form; the field that lets the owner choose arrives with plan#3355.  An
+    # adds the next (ruling#3354), so the door states it rather than the
+    # form; the field that lets the owner choose arrives with step#3355.  An
     # FK id is not a static literal, so it is stated here, never defaulted.
     params = LoanParams(
         account_id=account.id,
@@ -196,7 +196,7 @@ def create_params(account_id):
         # The standing-payment helper below is called once the door's write
         # is FLUSHED (its contract), so the origination rate and the stated
         # balance land here, outside its refusal's catch.  The stored ledger's
-        # genesis sync stood here and flushed them until plan task plan#3076.
+        # genesis sync stood here and flushed them until task#3076.
         db.session.flush()
         # A recurring transfer that already pays into this account is the
         # loan's standing payment from this moment, and its start is the
@@ -312,8 +312,8 @@ def _setup_refusal(
       before today that could satisfy it, and asserts nothing.  Today is the
       DISPLAY day, the civil day the owner is typing on, the same day the
       form's date defaulted to;
-    * the loan's START against the account's RECORDS (card plan#2436, rulings
-      **plan#3954** and **plan#4040**).  The terms move the account's books
+    * the loan's START against the account's RECORDS (card step#2436,
+      **ruling#3954** and **ruling#4040**).  The terms move the account's books
       start to ``origination_date``, so an origination on or after a day the
       account already records money moving, or has matched a bank line on,
       would put that money inside the loan's original amount.  Payments can be
@@ -407,7 +407,7 @@ def update_params(account_id):
     # worked-out ledger reads them as they stand.  The edit is FLUSHED before
     # the standing-payment helper below, by that helper's contract, and outside
     # its refusal's catch.  (The stored ledger's genesis re-sync stood here
-    # and flushed it, until plan task plan#3076.)
+    # and flushed it, until task#3076.)
     db.session.flush()
     # Re-derive the standing payment's OPENING bound before committing: a
     # PAYMENT-DAY change moves the loan's first contractual installment
@@ -558,7 +558,7 @@ def true_up_balance(account_id):
         return redirect(url_for("loan.dashboard", account_id=account_id))
 
     # ``apply_loan_anchor_true_up`` committed the event (and the posting
-    # re-sync, until plan task plan#3076).  The recurring payment's closing
+    # re-sync, until task#3076).  The recurring payment's closing
     # bound is not written here or anywhere (plan step R7d-g): the payoff this
     # true-up moves is derived on every read through the composed door.
 
@@ -689,7 +689,7 @@ def record_tracking_start(account_id):
         return redirect(url_for("loan.dashboard", account_id=account_id))
 
     # ``record_loan_tracking_start`` committed the event (and the posting
-    # re-sync, until plan task plan#3076); the payoff it moves is derived on
+    # re-sync, until task#3076); the payoff it moves is derived on
     # every read (plan step R7d-g), as at the true-up route above.
 
     logger.info(

@@ -92,7 +92,7 @@ def weekday_token(page, *, counts_from_end):
 
     The option is identified by what it reads, off its ``data-places``: in a
     31-day month the 31st is read only as the last such weekday (there is no
-    fifth, ruling plan#2670), and the 1st only as the first.
+    fifth, ruling#2670), and the 1st only as the first.
 
     Args:
         page: The rendered page.

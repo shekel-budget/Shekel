@@ -42,8 +42,8 @@ def _create_debt_account(user, db_session, account_type, name, principal,
     Routes through :func:`tests._test_helpers.create_loan_account` (the ONE
     shared loan builder), which writes the loan as ``loan.create_params``
     does in production.  *The hand-rolled block this replaced never opened
-    the stored ledger's genesis postings, which the factory did until plan
-    task plan#3132, so every debt here exercised a no-ledger fallback.*
+    the stored ledger's genesis postings, which the factory did until
+    task#3132, so every debt here exercised a no-ledger fallback.*
 
     Args:
         user: The owning :class:`~app.models.user.User`.
@@ -289,7 +289,7 @@ class TestDebtStrategyCalculate:
         """POST with extra=0 returns results.
 
         The strategies still save against As Billed here: each passes a
-        paid-off loan's payments on (ruling plan#4932).
+        paid-off loan's payments on (ruling#4932).
         """
         user = seed_user["user"]
         _create_auto_loan(user, db.session)
@@ -312,7 +312,7 @@ class TestDebtStrategyCalculate:
     ):
         """The reference column is each loan's contract, as the loan pages state it.
 
-        Ruling plan#4932: its interest is the sum of what
+        ruling#4932: its interest is the sum of what
         ``balance_at.loan_contract_installments`` -- the loan page's own
         reading -- charges both loans, and its debt-free date the later of
         their last installments, whatever extra is asked for.

@@ -1,6 +1,6 @@
 """The deduction cadences' memo: one resolved cadence's paydays, walked as far as asked.
 
-A leaf of :mod:`app.services.payroll_basis` (task plan#3576), read by
+A leaf of :mod:`app.services.payroll_basis` (task#3576), read by
 :class:`~app.services.payroll_basis.PayrollBasis`'s ``line_applies_on``.
 """
 from dataclasses import dataclass

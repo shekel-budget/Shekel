@@ -44,7 +44,7 @@ deploy/
 │   ├── users.acl                       Valkey's ACL users and the
 │   │                                   commands each may run, the one
 │   │                                   home of those rules (ruling
-│   │                                   plan#2350).
+│   │                                   ruling#2350).
 │   └── start.sh                        The valkey service's command in
 │                                       every compose file: adds the
 │                                       app user's password hash to the
@@ -125,7 +125,7 @@ networks it already uses). Edit `/opt/docker/docker-compose.yml` and add the ser
 `deploy/docker-compose.prod.yml` under "OPERATOR PRE-FLIGHT". `/opt/docker/cloudflared` does NOT
 join `shekel-frontend`: it reaches nginx over a bridge of its own, `edge-tunnel`, shared with nginx
 and Alloy alone, and nginx trusts `CF-Connecting-IP` from its one address there and from no other
-peer (rulings plan#3942, plan#4066).
+peer (ruling#3942, ruling#4066).
 
 `/opt/docker/cloudflared/config.yml` must also be updated so the Shekel ingress rule routes through
 `https://nginx:443`, with `originServerName` naming the Shekel hostname, instead of straight at
@@ -220,7 +220,7 @@ under the compose files in place, dumps the database, rewrites `SHEKEL_IMAGE`, a
 migrate service, which runs the deploy, then the app. It waits for the app to be healthy, and on a
 failure returns to the previous image or refuses, naming why (2.3). CI
 (`.github/workflows/docker-publish.yml`) builds and signs on every push to `main`, and rebuilds
-`main` every Monday so the image takes Debian's newest fixes (ruling plan#3724); its "Image digest"
+`main` every Monday so the image takes Debian's newest fixes (ruling#3724); its "Image digest"
 summary prints each build's `SHEKEL_IMAGE` line.
 
 To check a signature by hand as `shekel-deploy` checks it: CI signs keyless, through sigstore's OIDC

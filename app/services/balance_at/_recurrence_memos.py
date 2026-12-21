@@ -182,8 +182,8 @@ class RecurrenceMemosMixin:
     def read_books_of(self, definitions: Iterable[object]) -> None:
         """Read where the books of every account *definitions* move money in start, at once.
 
-        For a caller about to resolve many definitions (card plan#4524,
-        ruling **plan#4626**): :meth:`resolved_for` reads an account's books
+        For a caller about to resolve many definitions (card step#4524,
+        **ruling#4626**): :meth:`resolved_for` reads an account's books
         on the first definition that names it, so resolving an owner's
         definitions one after another read their accounts one after another,
         and a page's cost grew with how many accounts the owner has.  The

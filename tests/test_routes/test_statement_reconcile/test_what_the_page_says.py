@@ -579,7 +579,7 @@ class TestTheBooksAlreadyHoldSentenceIsONESpelling:
 
 
 class TestTheHeroSaysHowFarTheRecordsRun:
-    """Finding **BAL-651**, ruling plan#2346, through a real render.
+    """Finding **BAL-651**, ruling#2346, through a real render.
 
     On the books and statement ruling **R-BAL286**'s service test reaches
     Done with (``test_reconcile.test_the_hero``'s

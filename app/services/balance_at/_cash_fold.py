@@ -8,8 +8,8 @@ D-fold made on the loan side, for the same reason -- *a fold is a balance; a wal
 is a fact* -- and the same placement: because the prefix-sum lives HERE, a
 consumer legitimately holding a
 :class:`~app.services.cash_ledger.CashLedgerWalk` (the worked-out ledger's
-account corrections; the posting writer from plan step X-d until plan task
-plan#3133) cannot reach a balance from a public leaf name.
+account corrections; the posting writer from plan step X-d until
+task#3133) cannot reach a balance from a public leaf name.
 
 **Four tiers, ONE :func:`~app.services.balance_at._fold.sample_cumulative`, no
 branch.**  Every date is answered off a single running total
@@ -22,7 +22,7 @@ from:
   ruling R-I's back-projection).  See :func:`_actual_steps`.
 * the **ACTUAL** steps -- X-a's walk re-keyed by the day each event became
   visible (:func:`app.services.cash_ledger.dated_deltas`, the ONE statement of
-  that clock, shared with the posting writer until plan task plan#3133 so the
+  that clock, shared with the posting writer until task#3133 so the
   fold and the posted ledger could not drift).
 * the **PLANNED** steps -- the still-Projected rows, each landing at
   ``max(its attribution date, as_of + 1 day)`` (ruling R-G: "a plan cannot have
@@ -32,8 +32,8 @@ from:
 * the **ESTIMATED** steps -- past the owner's last saved paycheck, where no
   row exists, what each recurring definition on the account would generate
   there, priced as its row would be and landing where its row would (plan
-  step ``pay_calendar:C9``, rulings plan#3930 and plan#3932).  Worked out as
-  far as the reader samples (ruling plan#4036), so it is the one tier the
+  step ``pay_calendar:C9``, ruling#3930 and ruling#3932).  Worked out as
+  far as the reader samples (ruling#4036), so it is the one tier the
   assembly does not hold whole: see :mod:`._cash_estimate`.
 
 **Three readers of that ONE row set** (plan steps X-c1 / X-c2b2, ruling R-K).
@@ -211,7 +211,7 @@ class AssembledCashFold:  # pylint: disable=too-many-instance-attributes
     reader already has.
 
     **A reader samples through** :meth:`through` **and never reads the steps
-    whole** (plan step ``pay_calendar:C9``, ruling plan#4036).  The ESTIMATED
+    whole** (plan step ``pay_calendar:C9``, ruling#4036).  The ESTIMATED
     tier past the last saved paycheck has no end of its own, so the steps a
     reader samples are the recorded and planned ones plus the estimate
     through the last day that reader samples.  The recorded and planned
@@ -302,7 +302,7 @@ class AssembledCashFold:  # pylint: disable=too-many-instance-attributes
         The saved paychecks' counterpart of :attr:`estimate`'s transfers in,
         for the contribution tier.  Kept on this record because the pass keeps
         this record once per account: folding one account under many lever sets
-        then reads its transfers once (plan task plan#4844).  Lazy because only
+        then reads its transfers once (task#4844).  Lazy because only
         an account with a contribution to model asks.
 
         Raises:
@@ -318,7 +318,7 @@ class AssembledCashFold:  # pylint: disable=too-many-instance-attributes
         through *last_day* (:meth:`~._cash_estimate.EstimatedCashTier
         .day_nets_through`), merged ascending.  Every reader that samples
         this fold asks here with the LAST day it samples, so the estimate
-        runs as far as that reader asks and no further (ruling plan#4036).
+        runs as far as that reader asks and no further (ruling#4036).
         A step after *last_day* would move no sample at or before it, so
         sampling any day up to *last_day* reads the same balance whichever
         later day was asked for.
@@ -573,7 +573,7 @@ def balances_at(
     a contract this docstring stated; it is now a property of the signature.
 
     **Past the last saved paycheck it reads the ESTIMATED tier through the
-    latest of *dates*** (plan step ``pay_calendar:C9``, ruling plan#4036), so
+    latest of *dates*** (plan step ``pay_calendar:C9``, ruling#4036), so
     a date there counts every recurring item through that day rather than
     reading the balance the saved schedule ended on.
 
@@ -664,7 +664,7 @@ def _actual_steps(
     :func:`app.services.cash_ledger.dated_deltas` plus the assertion RESETS this
     fold has chosen to apply; nothing is re-keyed, re-valued or compensated.
     That restraint is deliberate: the same re-key is what the posting writer
-    consumed from plan step X-d until plan task plan#3133, and a second
+    consumed from plan step X-d until task#3133, and a second
     statement of "which day does this
     event count from, and for how much" is precisely how the fold and the posted
     ledger drift apart (the shape plan step E1a found on the loan side).
@@ -790,7 +790,7 @@ class _CashPlan:
             here so each item is priced once and both groupings -- by day
             (:func:`_planned_day_nets`) and by pay period
             (:func:`~._cash_periods._budget_legs`) -- add up the same
-            figures (ruling plan#4568).
+            figures (ruling#4568).
         basis: The READ PASS's
             :class:`~app.services.cash_ledger.AmountBasis` -- what every row is
             priced through -- carried here and threaded into every reduction so
@@ -945,9 +945,9 @@ def _planned_day_nets(plan: _CashPlan) -> "dict[date, Decimal]":
     the entries-aware reservation for an envelope expense.  The same figures
     are what :func:`~._cash_periods._budget_legs` adds up by pay period, so
     the two groupings reconcile to the cent by construction: each item is
-    priced once (ruling plan#4568), where ``sum_projected`` priced every
-    group apart, once per day here and again per period there, until plan
-    step plan#4541.
+    priced once (ruling#4568), where ``sum_projected`` priced every
+    group apart, once per day here and again per period there, until
+    task#4541.
 
     **The reservation reads no clock, and that is the whole of finding N-39's
     resolution.**  This reduction once passed *as_of* as the reservation's

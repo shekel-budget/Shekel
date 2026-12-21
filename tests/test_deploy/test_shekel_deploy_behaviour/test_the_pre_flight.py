@@ -181,7 +181,7 @@ class TestABrokenProbeIsNeverReadAsSafe:
 
 
 class TestThePreflightAsksWhetherThePreviousImageRunsHere:
-    """Card plan#2166: a re-pin is a recovery only under compose files the image can run.
+    """Card step#2166: a re-pin is a recovery only under compose files the image can run.
 
     The migrate service runs ``scripts/owner_entrypoint.sh`` from the app's
     image, which an image built before the card does not hold, so the
@@ -228,7 +228,7 @@ class TestThePreflightAsksWhetherThePreviousImageRunsHere:
 
 
 class TestComposeFilesWithNoMigrateServiceAreRefused:
-    """Card plan#2166: the compose files in place must hold the service that runs the deploy.
+    """Card step#2166: the compose files in place must hold the service that runs the deploy.
 
     The files reach the host by a release's host steps and the image by this script, so a run
     before those steps meets files from before the card: nothing there would run the target's
@@ -305,7 +305,7 @@ class TestComposeFilesWithNoMigrateServiceAreRefused:
 
 
 class TestATargetThatCannotRunHereIsRefused:
-    """Card plan#2166: an image that cannot run under the compose files in place is never deployed.
+    """Card step#2166: an image that cannot run under the compose files in place is never deployed.
 
     ``--rollback`` takes any image the machine holds, one built before the card among them.  Its
     migrate container could not start, so its ``up`` would fail once the app serving now had been

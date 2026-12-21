@@ -1,6 +1,6 @@
 """The plan tracker's door client (:mod:`tools.ci.plan_door`) beyond what its landing route's
 caller grades (``tools/quill/test__ci_door.py``): the alert route's own key, every connection
-closed, and the way each machine says (``DOOR``; ruling plan#4982), through Cloudflare over TLS or
+closed, and the way each machine says (``DOOR``; ruling#4982), through Cloudflare over TLS or
 to the address told.  The network is stood in for ``http.client``'s socket (:mod:`tools.ci.wire`),
 but for one test's own server on this machine's loopback: nothing reaches a network."""
 from __future__ import annotations

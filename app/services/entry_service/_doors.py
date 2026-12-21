@@ -363,7 +363,7 @@ def create_entry(
     )
 
     # A settled row that records one fixed figure takes no purchase; a paid
-    # envelope whose purchases are its figure does (ruling **plan#4901**).
+    # envelope whose purchases are its figure does (**ruling#4901**).
     _reject_closed_purchases(txn)
 
     # WHICH ACCOUNT the money moved through, gated against the ROW's owner
@@ -594,7 +594,7 @@ def update_entry(
     # row's purchases are closed -- and that refusal reads the parent ROW,
     # which a transfer's payment record will not have.
     _reject_settlement_record(entry)
-    # The rule the other two doors ask (ruling **plan#4901**), after ownership
+    # The rule the other two doors ask (**ruling#4901**), after ownership
     # so a non-owner still gets the 404 rather than a message confirming the
     # row exists.  Only a PURCHASE reaches it, and the one door that writes a
     # purchase (:func:`create_entry`) writes it under a row, never a shadow.
@@ -812,7 +812,7 @@ def delete_entry(
     # is withdrawn and the line is unexplained again (developer ruling
     # 2026-08-25, plan step ``bank_import:X-gb``) -- then deleted out of its
     # envelope's ``entries``.  The act reversed its stored cash leg first and
-    # re-checked the anchor corrections after until plan task plan#3097.  Its
+    # re-checked the anchor corrections after until task#3097.  Its
     # PARENT is untouched:
     # removing one purchase leaves the envelope and every other purchase in it
     # asserting exactly what they did.  The X names the line first since plan

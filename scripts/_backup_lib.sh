@@ -9,7 +9,7 @@
 # missed in backup.sh would silently drop that schema from every backup,
 # discovered only at restore time), the log() function, the docker
 # prerequisite stanza, and the decrypt/decompress pipeline.  Since card
-# plan#2166 also the compose project a container was made from, which
+# step#2166 also the compose project a container was made from, which
 # restore.sh starts the app with and verify_backup.sh runs the integrity
 # check in.
 #
@@ -23,7 +23,7 @@
 # public  -- alembic_version (migration state).  Named here, so a --clean
 #            dump drops it and makes it again, and a restore as the superuser
 #            leaves it the superuser's: the hand-over gives it back
-#            (deploy/postgres/provision_roles.sh, finding plan#3735)
+#            (deploy/postgres/provision_roles.sh, finding#3735)
 # ref     -- lookup/reference tables
 # auth    -- users, sessions, MFA
 # budget  -- pay periods, transactions, accounts, templates

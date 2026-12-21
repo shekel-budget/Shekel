@@ -189,7 +189,7 @@ def test_an_unrehearsed_name_stating_a_kind_not_its_cards_judges_nothing(repo, n
 
 
 def test_an_added_migration_needs_no_kit_so_its_revision_judges_nothing(repo):
-    """Ruling plan#2873: the release's row comparison rehearses every migration, so an added
+    """ruling#2873: the release's row comparison rehearses every migration, so an added
     one with no kit refuses nothing, and its revision given as unrehearsed names nothing the
     command judges: it stops rather than read as a kit looked for."""
     base, first, _ = _migration_history(repo)
@@ -238,7 +238,7 @@ _AA_DELETED = (f"it adds migration aa ({VERSIONS}/aa_first.py), which the releas
 def test_an_earlier_cut_adding_a_migration_the_cut_does_not_is_refused(repo):
     """dev took aa, then deleted it, took bb under a new id and shipped #40, a money mover
     with no kit.  The cut is refused for #40 alone.  The cut after aa is no cut to offer,
-    though no rehearsal refuses it (ruling plan#2873): taken, it would stamp production at
+    though no rehearsal refuses it (ruling#2873): taken, it would stamp production at
     aa, which no later cut of dev carries, so the next release's deploy could not resolve
     production's revision."""
     base = repo.commit("base")

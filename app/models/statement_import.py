@@ -298,7 +298,7 @@ class BankStatementLine(AccountScopedMixin, db.Model):
     holds that source's wording, stated transaction day, running balance,
     category and the MERCHANT its word names (the source's own id for the
     line is a :class:`~app.models.line_source_id.LineSourceId` row, held
-    once, since plan step plan#2232).  A line lives while any
+    once, since step#2232).  A line lives while any
     sighting does
     (``budget.remove_line_left_unsighted``, :mod:`app.sighting_infrastructure`),
     which is what lets a second source start recording over the first's
@@ -369,7 +369,7 @@ class BankStatementLine(AccountScopedMixin, db.Model):
     source says it was.  A source's own id for a line is neither a column
     here nor a sighting's: it is a :class:`~app.models.line_source_id
     .LineSourceId` row, the one home whose unique key holds a source to one
-    line per id (plan step plan#2232), and no line property exposes it.
+    line per id (step#2232), and no line property exposes it.
 
     **A line's stored IDENTITY is ``(account_id, posted_on, amount,
     sequence_in_group)``**, and the ordinal is what makes that key total.  Two

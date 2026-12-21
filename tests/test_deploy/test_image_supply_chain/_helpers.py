@@ -211,8 +211,8 @@ PIP_PATH = re.compile(r"/pip(?:x|[\d.]*\*?|-\S*)?(?=[\s\"'/]|$)")
 
 
 def _runs_pip(instruction: str) -> bool:
-    """Whether a RUN ``instruction`` runs pip, by a spelling read here (rulings plan#2443,
-    plan#2446).
+    """Whether a RUN ``instruction`` runs pip, by a spelling read here (ruling#2443,
+    ruling#2446).
 
     A command (:func:`_commands`) is refused that names pip (:data:`PIP_BY_NAME`), runs
     ``-m venv`` without ``--without-pip`` (venv seeds pip by running ensurepip), or names a
@@ -266,11 +266,11 @@ TAG_AND_DIGEST_PATTERN = re.compile(r"^[^@\s]+:[\w.-]+@sha256:[0-9a-f]{64}$")
 #: - The app's: the base file names it ``:latest`` for an end user's ``docker compose up``,
 #:   and the prod override pins it through ``SHEKEL_IMAGE``, the image's full reference
 #:   (:class:`TestProdComposeOverridePinsByDigest`).
-#: - The image scan's probe, production's own image, whichever it is running (ruling
-#:   plan#4234): ``tools/update/scan.py`` reads the id of the image production's container
+#: - The image scan's probe, production's own image, whichever it is running
+#:   (ruling#4234): ``tools/update/scan.py`` reads the id of the image production's container
 #:   runs, refuses one that is not ``sha256:`` and its 64 hex digits, runs no probe unless
 #:   the load names that image, and hands the probe, as ``SCAN_PROBE``, the name it gives that
-#:   image for the run alone (ruling plan#4274; ``tools/update/test_scan.py``'s
+#:   image for the run alone (ruling#4274; ``tools/update/test_scan.py``'s
 #:   ``test_a_container_that_names_no_image_digest_saves_nothing`` and
 #:   ``test_a_load_that_names_another_image_runs_no_probe``); its line is that variable
 #:   alone, required (``tests/test_deploy/test_scan_compose.py``'s

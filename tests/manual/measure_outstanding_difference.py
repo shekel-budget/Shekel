@@ -19,15 +19,15 @@ It prints the balance seam's own fold per account,
 declared balance less its stored opening equity plus every posting through that
 day.
 
-**It no longer corroborates that answer.**  Until plan task plan#3080 it printed
+**It no longer corroborates that answer.**  Until task#3080 it printed
 a second, independently-derived one beside it, the persisted double-entry
 ledger's ``account_trueup`` net on the account's linked ledger account, written
 by ``account_posting_service`` and read by SQL that touched ``balance_at`` at no
 point, and the two had to agree to the cent; that ledger leg's counter leg on
 ``<account> -- Opening`` (``anchor_equity``) IS finding **N-171**.  The stored
-ledger's writers went at plan task plan#3133, and the worked-out ledger that
+ledger's writers went at task#3133, and the worked-out ledger that
 replaced it books each account's corrections off the seam's own replay
-(``ledger_lines._account_walk``, plan task plan#2525, rule 14), so its
+(``ledger_lines._account_walk``, task#2525, rule 14), so its
 ``account_trueup`` net is the seam's answer read a second time: one measurement
 with more witnesses, the shape ``lessons.md`` names, never a corroboration.  No
 second producer of this figure remains.

@@ -52,7 +52,7 @@ is the pass's pinned ``as_of`` (ledger row **SAL-572**, plan step
 salary:X-av-3a).  The one reordering: the pass is built BEFORE the template
 guard below runs, where the route-tier original guarded first -- one scenario
 query for a profile without a template, a state ``create_profile`` never
-produces.  The route package's adapter built it until task plan#3106; each
+produces.  The route package's adapter built it until task#3106; each
 door builds it now and the adapter takes it, so a door that read the
 calendar before its write hands that same pass here.
 
@@ -113,7 +113,7 @@ def regenerate_salary_transactions(
             this unit of work writes -- the write this walk follows, or a
             paycheck row the walk updates in place -- lost a version race,
             which the calling route reports in its own voice; it is not a
-            failure of the regeneration (task plan#3126).
+            failure of the regeneration (task#3126).
         sqlalchemy.exc.SQLAlchemyError: Any other, re-raised from the
             regeneration's flush after the profile id is logged (C-46 /
             F-145), so the route's own handler still reports it.
@@ -129,12 +129,12 @@ def regenerate_salary_transactions(
     # ``PendingRollbackError`` in place of the error it was logging.  A door
     # whose pass is built after its write flushes in that pass's scenario
     # query, before this walk, so its write's own failures never reach here;
-    # the ``/retirement`` rail's Save builds its pass first, and since task
-    # plan#3106 the salary update and Fix doors hand over a pass built before
+    # the ``/retirement`` rail's Save builds its pass first, and since
+    # task#3106 the salary update and Fix doors hand over a pass built before
     # their writes too.  A lost version race was how it showed: the route
     # reported its generic failure rather than its conflict (measured
-    # 2026-11-09, task plan#3106).  A race leaves by the ``StaleDataError``
-    # arm since task plan#3126, which logs this id too; any other flush
+    # 2026-11-09, task#3106).  A race leaves by the ``StaleDataError``
+    # arm since task#3126, which logs this id too; any other flush
     # failure reaches the handler below, which would meet the expired profile
     # if it read the id itself.
     profile_id = profile.id
@@ -163,7 +163,7 @@ def regenerate_salary_transactions(
         # arm as its designed conflict and one without as its generic
         # failure.  Caught by the arm below, as the SQLAlchemyError it also
         # is, every race lost inside the walk was an ERROR with a traceback
-        # beside the route's report (task plan#3126).  It is logged here at
+        # beside the route's report (task#3126).  It is logged here at
         # INFO, the level a conflict is logged at, because only its message
         # says WHICH row lost: a route's conflict line names the door's row,
         # so a paycheck row's race would leave no record of the table.

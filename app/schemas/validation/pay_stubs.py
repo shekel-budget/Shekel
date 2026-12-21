@@ -136,7 +136,7 @@ class PayStubUseAsPaySchema(BaseSchema):
       :class:`~app.schemas.validation.TransactionUpdateSchema` for the
       contract), so the base written is the base the owner saw;
     * ``entry_version_id`` -- the counter of the pay amount a Fix corrects
-      (ruling **plan#3962**), posted only by a Fix's button.  Its presence
+      (**ruling#3962**), posted only by a Fix's button.  Its presence
       is which of the two the page offered; the door refuses a press whose
       offer has since become the other.
     """

@@ -1,9 +1,9 @@
 """How the plan's records in git, and a claim's branches, are named: each card's ship marker
 ``plan/ships/N`` (R-BAL359), each task's done file ``plan/tasks/T`` (R-BAL386), the file
-naming a card's task in progress ``plan/doing/N`` (ruling plan#2009), a claim's branch
+naming a card's task in progress ``plan/doing/N`` (ruling#2009), a claim's branch
 ``card/N`` and a released claim's ``released/N/<when>``, and the trailer ``Task: plan#T`` naming
-the task a commit builds (ruling plan#1872); with the ONE reading of a card's number in each
-(:func:`card_number`, ruling plan#4288).  Each keeps the number as it spells it, whatever the
+the task a commit builds (ruling#1872); with the ONE reading of a card's number in each
+(:func:`card_number`, ruling#4288).  Each keeps the number as it spells it, whatever the
 card's kind (ruling#5036).
 
 And how a person names a card (:class:`Named`, :func:`card_named`): by its id, the card's kind
@@ -12,7 +12,7 @@ state no kind and are read for good (ruling#5035).  The plan tracker's ``server/
 the same rule for every id it writes.
 
 It reads no git: :mod:`tools.quill._git`, which reads and writes these records, imports each
-name from here (split out of it by plan#4279, when it passed 1,000 lines).
+name from here (split out of it by step#4279, when it passed 1,000 lines).
 """
 from __future__ import annotations
 
@@ -24,20 +24,20 @@ MARKERS = "plan/ships"
 #: The directory holding every task's done file, one file per task (R-BAL386).
 TASKS = "plan/tasks"
 #: The directory holding the file naming each card's task in progress, one file per card
-#: (ruling plan#2009).
+#: (ruling#2009).
 DOING = "plan/doing"
 #: A claim's branch is this and the card's number (:func:`card_branch`).
 CARD_BRANCH = "card/"
 #: Where a released claim's work is kept (:func:`tools.quill._git.release`).
 RELEASED = "released/"
 #: The largest card number: the plan tracker stores one as SQLite's 64-bit integer (its
-#: ``server/db.py``, ``LARGEST_INTEGER``), so a larger one names no card (ruling plan#4288).
+#: ``server/db.py``, ``LARGEST_INTEGER``), so a larger one names no card (ruling#4288).
 LARGEST_CARD = 2**63 - 1
 #: A card's number, as a marker's file and a claim's branch spell it (:func:`card_number`): no
 #: more digits than :data:`LARGEST_CARD` has, so a longer run never reaches ``int()``, which
 #: refuses one past 4,300 digits with a ``ValueError``.
 _NUMBER = re.compile(rf"[1-9][0-9]{{0,{len(str(LARGEST_CARD)) - 1}}}")
-#: The trailer by which a commit names the task it builds, ``Task: plan#T`` (ruling plan#1872).
+#: The trailer by which a commit names the task it builds, ``Task: plan#T`` (ruling#1872).
 TASK_TRAILER = "Task"
 #: A task as :data:`TASK_TRAILER`'s value names it.
 _TASK_NAMED = re.compile(r"plan#([1-9][0-9]*)")
@@ -83,7 +83,7 @@ def task_file(number: int) -> str:
 
 def doing_file(number: int) -> str:
     """``plan/doing/<number>``: the one file naming card ``number``'s task in progress, on its
-    branch (ruling plan#2009; :func:`tools.quill._git.in_progress`)."""
+    branch (ruling#2009; :func:`tools.quill._git.in_progress`)."""
     return f"{DOING}/{number}"
 
 
@@ -91,7 +91,7 @@ def card_number(text: str) -> int | None:
     """The card number ``text`` spells: a whole number with no leading zero, from 1 to
     :data:`LARGEST_CARD`; None for any other text.  The ONE reading of a card's number, by
     which every name of a card's or a task's file, a claim's branch and a task's trailer is
-    read, so a number the plan cannot hold names no card anywhere (ruling plan#4288)."""
+    read, so a number the plan cannot hold names no card anywhere (ruling#4288)."""
     return int(text) if _NUMBER.fullmatch(text) and int(text) <= LARGEST_CARD else None
 
 
@@ -138,8 +138,8 @@ def task_named(value: str) -> int | None:
 
 
 def task_trailer(task: int) -> str:
-    """The trailer by which a commit names task ``task``, ``Task: plan#<task>`` (ruling
-    plan#1872): :func:`tools.quill._git.start`'s commit carries it, and the commit hook stamps
+    """The trailer by which a commit names task ``task``, ``Task: plan#<task>``
+    (ruling#1872): :func:`tools.quill._git.start`'s commit carries it, and the commit hook stamps
     it on each commit of the piece (``tools/quill/commit_hook.py``)."""
     return f"{TASK_TRAILER}: plan#{task}"
 

@@ -2,7 +2,7 @@
 
 The release (``docker-publish.yml``'s ``build-and-push``) builds the image it pushes and signs
 by this action, and ci.yml's ``image`` job builds by it the image it loads and checks
-(:mod:`tools.ci.test_ci_image`), so the settings the two share have one home (ruling plan#2752)
+(:mod:`tools.ci.test_ci_image`), so the settings the two share have one home (ruling#2752)
 and the job checks the build the release makes.  Its first step lists a CI job machine's
 settings for the build's downloads, and its second runs the pinned ``docker/build-push-action``,
 which runs only on a runner: why each setting is there, and what of each was measured or read,
@@ -21,7 +21,7 @@ from tools.ci import arcs
 from tools.ci.test_ci_workflow import _every_step, _workflows
 
 #: The action's directory, and the ``$/`` form GitHub loads it by from the running commit
-#: (ruling plan#2375).
+#: (ruling#2375).
 DIRECTORY = ".github/actions/build-image"
 USES = f"$/{DIRECTORY}"
 #: The file that defines the action.
@@ -44,7 +44,7 @@ class TestTheAppImageHasOneRecipe:
         given; one output, the digest the release signs, from its build step.  That step runs
         the build action pinned by its commit on the checkout's Dockerfile, with no layer cache,
         no builder of its own and the provenance record at ``mode=max`` asked for by name
-        (rulings plan#2471, plan#2742, plan#2746), and passes as secrets the files the step
+        (ruling#2471, ruling#2742, ruling#2746), and passes as secrets the files the step
         before it lists (:class:`TestAMachinesSettings`): its ``with`` is read exactly, so a
         cache or another record added here fails it, and no input can add one.  The step before
         it runs a script with no expression in it, so nothing a workflow says reaches it."""

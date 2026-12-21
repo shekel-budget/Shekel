@@ -4,7 +4,7 @@ Shekel Budget App -- which accounts a transfer pays into.
 One presence question, for the "nothing linked yet" prompt on ``/retirement``
 (:mod:`app.services.retirement_projection`).  What each transfer is WORTH is the
 balance seam's answer (``balance_at._recorded_transfers``); this module priced
-them a second time for the growth engine until plan task plan#4847.
+them a second time for the growth engine until task#4847.
 
 Boundary discipline (``CLAUDE.md``: "services are isolated from Flask"): no
 Flask symbol; plain data in, plain data out.

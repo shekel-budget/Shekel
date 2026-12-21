@@ -179,7 +179,7 @@ class TestWhoseRecordsItReads:
     ):
         """Checking opened at $1,000.00, and the owner's schedule stripped: two lines.
 
-        The owner finding plan#2875 names: a correction (Checking's opening)
+        The owner finding#2875 names: a correction (Checking's opening)
         and no pay schedule, which :func:`calendar_for` refuses (the control).
         The read answered that refusal while it filed each correction in a
         paycheck; it asks no calendar now, so it reads the opening's two lines,
@@ -262,7 +262,7 @@ class TestWhoseRecordsItReads:
 
 
 class TestItsStatementsDoNotGrowWithItsSources:
-    """Finding plan#2147's requirement (ruling plan#2136), and ruling plan#2623's."""
+    """finding#2147's requirement (ruling#2136), and ruling#2623's."""
 
     def test_three_times_the_sources_read_in_the_same_statements(
         self, app, db, seed_user, seed_periods,
@@ -310,7 +310,7 @@ class TestItsStatementsDoNotGrowWithItsSources:
     def test_six_accounts_read_in_the_statements_two_do(
         self, app, db, seed_user, seed_periods,
     ):
-        """Two non-loan accounts, then six: one count (ruling plan#2623).
+        """Two non-loan accounts, then six: one count (ruling#2623).
 
         Each account holds its opening, its balance check and a settled
         transfer from Checking, so every account the second read walks has
@@ -350,14 +350,14 @@ class TestItsStatementsDoNotGrowWithItsSources:
     def test_three_loans_read_in_the_statements_one_does(
         self, app, db, seed_user, seed_periods,
     ):
-        """One loan, then three: one count (ruling plan#2623, plan task plan#2649).
+        """One loan, then three: one count (ruling#2623, task#2649).
 
         Each loan holds its terms, a true-up, an escrow line and a settled
         payment from Checking, so every loan the second read walks has
         records of each kind its walk folds.  The loans' terms, statements,
         rate history, escrow lines and payments are each loaded once whatever
         the number of loans (``loan_ledger.walk_loan_ledgers``, the terms by
-        the loans' ids since finding plan#2691), so a per-loan
+        the loans' ids since finding#2691), so a per-loan
         load -- a walk that loads its own loan's records -- makes the second
         read issue more statements per added loan and fails this.  Each read
         starts from an expired session, and the second reads more lines than

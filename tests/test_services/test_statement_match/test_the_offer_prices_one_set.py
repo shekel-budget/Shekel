@@ -1,4 +1,4 @@
-"""The statement screen prices its offer list as one set (plan#4093, ruling plan#4557).
+"""The statement screen prices its offer list as one set (step#4093, ruling#4557).
 
 Each offer arm asks the settle composition's per-item form once for its
 whole list, where it asked each item alone (a ``try`` around a set of one)

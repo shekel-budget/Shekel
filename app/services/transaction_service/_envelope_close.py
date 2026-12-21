@@ -60,7 +60,7 @@ def settle_from_entries(
     estimate through :func:`~._settle.settle_transaction`, and that difference is RULED
     rather than incidental** (ruling **R-FJ**, finding **N-230**).  The two are
     answering different questions, and **the LINK is what tells them apart**
-    (*rolled_into*, plan step ``balance:X-ax``, ruling **plan#3973**).  A
+    (*rolled_into*, plan step ``balance:X-ax``, **ruling#3973**).  A
     carried envelope's unspent budget is the next paycheck's: the close
     records which row it rolled into, and that row's amount counts whatever
     this one did not spend, derived from this row each time it is read -- so
@@ -162,7 +162,7 @@ def settle_from_entries(
             for a close that carries nothing (the statement matcher's, the
             reconcile panel's and the Paid button's).  ``carry_forward_service``
             is the one caller that names one, and it names one for a FULLY
-            SPENT envelope too (ruling **plan#3976**), so a purchase removed
+            SPENT envelope too (**ruling#3976**), so a purchase removed
             later still rolls forward.  A row of *txn*'s own definition and
             scenario, as ``fk_transactions_rolled_into`` requires.
 

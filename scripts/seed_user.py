@@ -12,9 +12,9 @@ password guard, the idempotent already-exists skip, redacted
 logging, and the credential scrub.
 
 **The published default password is refused everywhere but a host run
-and the suite** (ruling plan#3448).  The deploy runs this script under
-``FLASK_ENV=deploy`` on any stack it seeds (ruling plan#3451; the dev
-stack's seeds no user, ruling plan#3509), so the configuration's name
+and the suite** (ruling#3448).  The deploy runs this script under
+``FLASK_ENV=deploy`` on any stack it seeds (ruling#3451; the dev
+stack's seeds no user, ruling#3509), so the configuration's name
 cannot say which stack is production: the guard refuses unless the name
 is one of the two that
 never deploy (:data:`_DEFAULT_PASSWORD_ALLOWED_UNDER`), and a stack it
@@ -47,7 +47,7 @@ has served its one-shot purpose.  Gunicorn never holds them at all,
 which closes the ``cat /proc/<gunicorn>/environ`` exposure called out
 in audit finding F-022: this script runs in the migrate service
 (``scripts/deploy.sh``), and the web server's container is not given
-the seed's variables (card plan#2166).  See audit finding F-022 and
+the seed's variables (card step#2166).  See audit finding F-022 and
 remediation Commit C-34.
 
 Usage:
@@ -86,7 +86,7 @@ _SEED_SECRET_ENV_VARS: tuple[str, ...] = (
 _DEFAULT_PASSWORD = "ChangeMe!2026"
 
 #: The configurations (``app.config.CONFIG_MAP`` keys) under which the seed may
-#: use :data:`_DEFAULT_PASSWORD` (ruling plan#3448): a host run and the suite,
+#: use :data:`_DEFAULT_PASSWORD` (ruling#3448): a host run and the suite,
 #: the two that never deploy.  Named by what is ALLOWED, so every other name,
 #: ``deploy`` and ``production`` among them and any added later, refuses.
 _DEFAULT_PASSWORD_ALLOWED_UNDER: frozenset[str] = frozenset({
@@ -322,7 +322,7 @@ def seed_user():
 def _check_seed_password():
     """Reject an unsafe seed password unless this is a host run or the suite.
 
-    The one statement of the guard (ruling plan#3448): :func:`seed_user`
+    The one statement of the guard (ruling#3448): :func:`seed_user`
     and ``__main__`` both call it, ``__main__`` before ``create_app()`` so
     the check works even when DATABASE_URL is not set (e.g., direct script
     invocation outside Docker).  Under a configuration named in
@@ -380,7 +380,7 @@ def _scrub_seed_env_vars() -> None:
     This scrub helps only within this script's process tree.  Gunicorn's
     ``/proc/<pid>/environ`` is kept clear another way: this script runs in
     the migrate service (``scripts/deploy.sh``), and the web server's
-    container is not given the seed's variables (card plan#2166).
+    container is not given the seed's variables (card step#2166).
 
     DISPLAY_NAME is intentionally retained.  It is not a secret and
     has operational value (e.g. an operator confirming they seeded

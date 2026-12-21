@@ -38,10 +38,10 @@ The message arm is still hand-written, and that is correct -- an exact sentence
 cannot be derived from an AST.  What it no longer has to carry alone is
 completeness.
 
-**The raise form joined at task plan#3125**, when its doors moved onto the
+**The raise form joined at task#3125**, when its doors moved onto the
 shared loader: :class:`TestEveryRaiseRefusalIsHeard` is its completeness arm,
 and its sentences are driven through the doors themselves in
-``tests/test_routes/test_salary/test_raise_form.py``.  Ruling **plan#3135**
+``tests/test_routes/test_salary/test_raise_form.py``.  **ruling#3135**
 put marshmallow's whole-form key on the list, so the stale arm knows that one
 key is real although no schema declares it.
 """
@@ -383,7 +383,7 @@ def _fields_the_raise_schema_refuses():
 
 
 class TestEveryRaiseRefusalIsHeard:
-    """The raise form's completeness arm (task plan#3125).
+    """The raise form's completeness arm (task#3125).
 
     Every key the raise schema refuses against must be on the list, or its
     sentence is dead copy behind the generic prompt -- which each of them was
@@ -431,7 +431,7 @@ class TestTheAllowlistNamesRealFields:
         survived the rename here and matched nothing thereafter.  The one key
         no schema declares and every schema can raise is marshmallow's own
         whole-form key, :data:`~marshmallow.exceptions.SCHEMA`, where a
-        cross-field rule naming no control lands (ruling **plan#3135**).
+        cross-field rule naming no control lands (**ruling#3135**).
         """
         declared = _declared_schema_fields() | {SCHEMA}
 
@@ -562,7 +562,7 @@ class TestEveryRecurrenceRefusalIsHeard:
 
 
     def test_the_transfer_templates_same_account_rule_is_heard(self, app):
-        """A whole-form refusal, silent until ruling plan#3135 put its key on the list."""
+        """A whole-form refusal, silent until ruling#3135 put its key on the list."""
         with app.app_context():
             with pytest.raises(ValidationError) as exc_info:
                 TransferTemplateCreateSchema().load(

@@ -28,14 +28,14 @@ class TestRateLimitConfig:
 
         DevConfig and TestConfig keep it, so host ``flask run`` and the
         suite need no Valkey; the configurations beside Valkey name its
-        socket instead (ruling plan#2633).
+        socket instead (ruling#2633).
         """
         assert BaseConfig.RATELIMIT_STORAGE_URI == "memory://"
 
     def test_no_environment_variable_moves_the_store(self, monkeypatch):
         """RATELIMIT_STORAGE_URI in the environment changes no configuration.
 
-        Ruling plan#2633: the deployment fixes where the store is, so the
+        ruling#2633: the deployment fixes where the store is, so the
         app names it in code and reads no setting for it.  Each class is
         re-evaluated under the variable (module reload), and each still
         names its own store.
@@ -104,8 +104,8 @@ class TestRateLimitConfig:
     def test_devconfig_stays_in_memory_given_a_password(self, monkeypatch):
         """Host ``flask run`` (DevConfig) is in memory even with a password.
 
-        Ruling plan#2619: host ``flask run`` cannot reach dev's Valkey,
-        which listens only on a socket in a volume.  Ruling plan#2651: the
+        ruling#2619: host ``flask run`` cannot reach dev's Valkey,
+        which listens only on a socket in a volume.  ruling#2651: the
         containerized dev app has a configuration of its own, so a store
         password in the host's environment switches nothing here.
         """
@@ -134,7 +134,7 @@ class TestRateLimitConfig:
         """The store's address, in code: Valkey's socket file.
 
         The socket ``deploy/valkey/start.sh`` makes in the volume the app
-        mounts at /run/valkey (ruling plan#2612), and a scheme that makes
+        mounts at /run/valkey (ruling#2612), and a scheme that makes
         limits use the valkey client, the one the lock holds (ruling
         R-BAL298), over a socket file.
         """
@@ -146,7 +146,7 @@ class TestRateLimitConfig:
     ):
         """The containerized dev app refuses to boot without the store's password.
 
-        Ruling plan#2651: it needs the store as production does, so a
+        ruling#2651: it needs the store as production does, so a
         missing or empty password stops it by name rather than leaving
         every rate-limited request to fail on a store it cannot log in to.
         """
@@ -164,7 +164,7 @@ class TestRateLimitConfig:
 
         The password rides as a storage option beside the address, never
         inside it, so no character it holds can change what the address
-        names (plan#2586's review finding 7).
+        names (task#2586's review finding 7).
         """
         monkeypatch.setenv("VALKEY_PASSWORD", "p/a?s#s@w:o%rd")
         config = DevContainerConfig()
@@ -179,7 +179,7 @@ class TestRateLimitConfig:
     ):
         """ProdConfig refuses a missing or empty store password by name.
 
-        Ruling plan#2633: with the limiter fail-closed, an app that could
+        ruling#2633: with the limiter fail-closed, an app that could
         not log in to its store would fail every rate-limited request
         while the boot and /health passed.
         """

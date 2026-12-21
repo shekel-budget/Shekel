@@ -670,8 +670,8 @@ class TestTheRetainedReadTakesTheSourceOffTheMovement:
         """Each leg holds one record, and its retained read is the transfer's figure and source.
 
         Read through ``status_seam.recorded_settlement`` of the leg's parent,
-        the read the transfer settle takes its retained record by (ruling
-        plan#1983); it was the leg-shaped twin ``recorded_leg_settlement``
+        the read the transfer settle takes its retained record by
+        (ruling#1983); it was the leg-shaped twin ``recorded_leg_settlement``
         from plan step balance:X-bi-6-4d-2, which hung each side's record off
         the transfer, and ``recorded_settlement`` off each shadow until then
         (ruling R-BAL167 class 4).  The figure and who wrote it are stored once on the

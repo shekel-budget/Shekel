@@ -7,7 +7,7 @@ Covers audit findings:
     F-020  Flat shared "homelab" network exposes app to co-tenants
     F-063  Cloudflare Tunnel bypasses Nginx on the WAN path
     F-064  Shared Nginx vhost adds no security headers for Shekel
-           (answered by ruling plan#4210: the app is their one home,
+           (answered by ruling#4210: the app is their one home,
            so no nginx file sets them)
     F-129  UniFi + shared Nginx vhosts expand cross-service lateral movement
     F-156  ``server_tokens`` not explicitly disabled in Nginx

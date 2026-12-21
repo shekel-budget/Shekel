@@ -1,8 +1,8 @@
 """A real uv, under the project's own settings, refuses a source build whose build tool no
-hash covers (task plan#2575).
+hash covers (task#2575).
 
-pyproject.toml's ``[tool.uv]`` sets ``require-build-hashes`` (task plan#2550, ruling
-plan#2494): every build tool a source build installs must be one of its
+pyproject.toml's ``[tool.uv]`` sets ``require-build-hashes`` (task#2550,
+ruling#2494): every build tool a source build installs must be one of its
 ``build-constraint-dependencies``, each held by its hash.
 :mod:`test_image_supply_chain.test_dockerfile` reads that the line is there.  These tests run
 uv on it:
@@ -27,7 +27,7 @@ The uv run is the one on PATH.  In CI that is the Dockerfile's: the ``test`` job
 install-lock puts the uv ``.github/actions/dockerfile-uv`` exports after the venv's ``bin``,
 which holds none, so an update of the Dockerfile's uv that drops or renames the setting fails
 the pull request that brings it.  Locally it is the same one, which ``scripts/test.sh``
-exports and puts there (ruling plan#4699).
+exports and puts there (ruling#4699).
 """
 from __future__ import annotations
 
@@ -49,7 +49,7 @@ import pytest
 from tests.test_deploy._compose import REPO_ROOT
 
 #: The project file every uv run reads its settings from, the build hashes it requires among
-#: them (task plan#2550).
+#: them (task#2550).
 PYPROJECT = REPO_ROOT / "pyproject.toml"
 #: The line of :data:`PYPROJECT` that requires them, as written (its ``[tool.uv]`` holds it
 #: once, which ``test_image_supply_chain.test_dockerfile`` checks).

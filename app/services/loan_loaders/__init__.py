@@ -13,11 +13,11 @@ The pure data-loading functions every loan consumer shares, in three modules:
 * :mod:`._legs` -- WHICH transfers are an account's payments and which of
   them have HAPPENED: the single settled/projected partition every
   settled-payment consumer reads.
-* :mod:`._records` -- many loans' records at once (plan task plan#2649): each
+* :mod:`._records` -- many loans' records at once (task#2649): each
   kind a loan's walk folds, loaded once for every loan an owner holds, over
   the same bodies the one-loan doors above call.
-* :mod:`._configured` -- whether an account IS a configured loan (plan task
-  plan#3964, ruling plan#3954): the one Python statement of it, which the
+* :mod:`._configured` -- whether an account IS a configured loan
+  (task#3964, ruling#3954): the one Python statement of it, which the
   balance seam's dispatch and the books boundary both ask.
 
 The graph has no cycle -- ``_terms`` imports ``_legs`` for the settled set the
@@ -34,7 +34,7 @@ stays true.
 
 Extracted from ``loan_payment_service`` (the read switch's final arc) so it
 and the loan POSTING package both depended on one leaf instead of on each
-other.  Both are gone: the posting package at plan task plan#3133, and the
+other.  Both are gone: the posting package at task#3133, and the
 service at plan step recurrence:R16-f, when a read pass's one load of a loan's
 contract (:class:`app.services.loan_ledger.LoanContract`) replaced the second
 load it held (finding **REC-559**).

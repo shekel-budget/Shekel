@@ -1,8 +1,8 @@
 """Unit tests for the effective-dated leaf's hold-flat span.
 
 Pure-function tests (no database) for
-:func:`app.utils.effective_dated.span_in_effect_or_earliest` (plan#2331's
-review, plan#2576): the row :func:`~app.utils.effective_dated.in_effect_or_earliest`
+:func:`app.utils.effective_dated.span_in_effect_or_earliest` (step#2331's
+review, task#2576): the row :func:`~app.utils.effective_dated.in_effect_or_earliest`
 names for a day, and the span ``[start, end)`` of days that walk gives it.
 What is pinned: an empty series is ``None``; the earliest row's span opens at
 the beginning of time (``None``) because the series holds flat backwards, on a

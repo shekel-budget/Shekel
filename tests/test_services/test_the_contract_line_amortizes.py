@@ -31,7 +31,7 @@ rule of the replay's rather than a new figure:
 Both end at the payoff: the line's last installment is the engine's last row.
 *The line ran on to the term's last installment, each one past the payoff a
 refund in full into a zero balance, until the replay stopped projecting on a
-loan that owes nothing (finding REC-539, plan task plan#4004).*
+loan that owes nothing (finding REC-539, task#4004).*
 
 Three engine tests have no re-cut, their state graded elsewhere: a zero starting
 balance (a retired loan, ``test_the_contract_line``'s
@@ -235,7 +235,7 @@ class TestARecastPaysItsPeriodsPayment:
     """A second rate period from Jan 1, 2027 at 7.5%: its rate and its P&I, verbatim.
 
     Jan 1's installment, due the day the rate changes, bills the old period
-    and Feb 1's is the first at the new one (ruling plan#4832).  The period
+    and Feb 1's is the first at the new one (ruling#4832).  The period
     started Feb 1 until that ruling; every figure is unchanged.
     """
 

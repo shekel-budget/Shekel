@@ -6,8 +6,8 @@
 # Writes the uv binary the Dockerfile's ``uv`` stage holds to DIR/uv, DIR an
 # absolute path made when it is not there, and prints its version.
 #
-# The one recipe for the uv this project runs outside the image (task
-# plan#2484, ruling plan#4699): CI's jobs take theirs through
+# The one recipe for the uv this project runs outside the image
+# (task#2484, ruling#4699): CI's jobs take theirs through
 # .github/actions/dockerfile-uv and the local suite through scripts/test.sh,
 # and each calls this.  BuildKit, the reader that builds the image, exports the
 # stage the builder copies its uv from (``COPY --from=uv``), so all three run

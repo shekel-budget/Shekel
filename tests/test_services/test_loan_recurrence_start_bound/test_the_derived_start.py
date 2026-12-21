@@ -98,7 +98,7 @@ class TestFirstInstallmentDate:
         later in the origination month would part them.  It was named
         ``test_it_equals_the_engine_schedule_row_zero`` and read the
         from-origination schedule's first row until plan step
-        recurrence:R16-f deleted that schedule (ruling plan#4107).
+        recurrence:R16-f deleted that schedule (ruling#4107).
         """
         with app.app_context():
             acct = create_loan_account(

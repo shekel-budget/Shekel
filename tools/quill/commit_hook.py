@@ -1,11 +1,11 @@
 """The commit hook: each commit on a card's branch names the piece it builds, and none is made
-while no piece is begun (ruling plan#1872; plan#1861's spec, item 4).
+while no piece is begun (ruling#1872; step#1861's spec, item 4).
 
 **A commit on ``card/N`` names its task** by the trailer ``Task: plan#T``
 (:func:`_git.task_trailer`), T the task in progress on the branch by quill's one reading of it
 (:func:`_git.in_progress` at ``HEAD``, from local git and no network): the one the branch's
 file ``plan/doing/N`` names, which ``quill start`` wrote, while ``HEAD`` holds no done file
-for it (ruling plan#2009).  So the commit that adds T's file is T's, and the next is refused
+for it (ruling#2009).  So the commit that adds T's file is T's, and the next is refused
 until ``quill start`` begins the next piece.  As each commit's message is written, the hook
 (:func:`judge`):
 
@@ -25,7 +25,7 @@ is one whose editor is still to open: it is not stamped, since a stamp is text, 
 turn the empty message that aborts a commit into a commit (measured), and it is refused only
 while no task is in progress; ``commit-msg`` judges what the editor leaves.  So a commit made
 with both ``--no-verify`` and the editor is not stamped: that is left to CI's backstop at the
-pull request (``tools/quill/_stamps.py``, plan#1880).  An amend of the commit that finished a
+pull request (``tools/quill/_stamps.py``, task#1880).  An amend of the commit that finished a
 piece is refused, that piece's file being at the tip: ``git reset --soft HEAD~1``, then commit
 again.
 
@@ -36,7 +36,7 @@ refs and their commits are read (``HEAD``, ``MERGE_HEAD``, and ``dev``'s and ``m
 remote-tracking branches, as fetched last), and the message, never the index being committed.
 Nothing it imports reads the tracker or needs an installed package: its refusal and exit
 status are :mod:`_exits`'s, not ``_command``'s, whose reads of the tracker load ``requests``
-and ``cryptography`` (plan#1990), and its test runs it under ``python -S``.
+and ``cryptography`` (task#1990), and its test runs it under ``python -S``.
 
 Usage, as pre-commit runs it (its hook ``quill-task``, with the checkout's own interpreter)::
 

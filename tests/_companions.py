@@ -1,7 +1,7 @@
 """The owner's Settings > Companions as its tests read it, and a companion they need.
 
 Each active companion's row there carries her two-factor, her trusted devices
-(ruling plan#3439) and the owner's Reset two-factor (ruling plan#3441):
+(ruling#3439) and the owner's Reset two-factor (ruling#3441):
 :func:`companion_row` finds a companion's row in the page, :func:`text_of`
 reads it as a person would, and :func:`landed_on_companions` checks a door sent
 the owner back there.  :func:`another_owners_companion` makes the

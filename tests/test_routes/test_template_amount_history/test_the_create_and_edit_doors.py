@@ -129,7 +129,7 @@ class TestOpeningTheSeriesBumpsNoCounter:
     """A create leaves the definition's counter at 1 and sends no UPDATE of its row.
 
     The counter guards a price a form was shown, and a series with no version
-    in the database has shown none.  Until plan#2734 the write door bumped it
+    in the database has shown none.  Until task#2734 the write door bumped it
     for any definition already INSERTed, and the three doors here flush the
     definition before they state its price, so each sent an UPDATE taking
     ``version_id`` from 1 to 2, which the audit log recorded.  (The investment

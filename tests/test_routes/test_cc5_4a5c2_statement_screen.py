@@ -433,7 +433,7 @@ class TestAHeldRowNothingCanPriceOrWorthNothing:
         no price on its day, a state no door writes, so the pricer answers
         ``None`` for the one payment -- the way ``test_batch`` reaches its
         own unreachable arms -- rather than leaving the arm ungraded.  The
-        arm prices its held payments as one set (ruling plan#4557), so the
+        arm prices its held payments as one set (ruling#4557), so the
         set's answer is the one replaced.
         """
         with app.app_context():

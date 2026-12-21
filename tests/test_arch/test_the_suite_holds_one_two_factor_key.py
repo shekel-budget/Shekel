@@ -1,6 +1,6 @@
 """Architecture test: the whole suite holds ONE two-factor encryption key.
 
-Ruling plan#3890.  ``tests/conftest.py`` writes ``TOTP_ENCRYPTION_KEY`` before
+ruling#3890.  ``tests/conftest.py`` writes ``TOTP_ENCRYPTION_KEY`` before
 the ``app`` package is imported, so the app's config reads it at import, as
 production's does, and every build, test, worker and run holds that one key.
 A seeded start state is built once per worker, and its owner's two-factor

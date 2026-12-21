@@ -86,7 +86,7 @@ class TestApplyRequestedStatusTheDoorVerb:
         books money -- a line for this row, its movement, or anything else --
         moves a net here, and the same answer before and after a call is the
         whole of "it posted nothing".  It read the stored journal's entry ids
-        until plan step plan#2914 took the store's grading off the suite.
+        until step#2914 took the store's grading off the suite.
         """
         nets = {}
         for scenario_id, line in owner_worked_out_lines(db.session, user_id):

@@ -51,7 +51,7 @@ ceiling before it is bounced, exactly as when the check ran inside the view
 It sits after the owner's write lock too, whose hook asks a signed-in
 command's sign-in again once the lock is held and answers one that ended
 during the wait as this gate answers a signed-out request, before the gate
-runs (:mod:`app.db_transaction`, ruling plan#4070).  It
+runs (:mod:`app.db_transaction`, ruling#4070).  It
 also sits BEFORE the session-activity stamp, and that half is a pin rather
 than a safeguard: the stamp writes only for an authenticated session, so
 nothing would differ if the gate followed it -- when the check lived on the
@@ -60,9 +60,9 @@ order is pinned so that it is one thing, in
 ``tests/test_routes/test_auth_required.py``.
 
 **A signed-in user without two-factor is held at its setup**, whatever their
-role: every account must use two-factor, and there is no switch (plan#3452,
-widening ruling plan#3434 from companions to every account), and no account
-can turn it off (ruling plan#3604).  Such a user reaches the endpoints in
+role: every account must use two-factor, and there is no switch (step#3452,
+widening ruling#3434 from companions to every account), and no account
+can turn it off (ruling#3604).  Such a user reaches the endpoints in
 :data:`TWO_FACTOR_SETUP_ENDPOINTS` -- setup, its confirmation, and signing out
 -- and the public ones, and nothing else: every other request is sent to
 setup without running, an htmx one by ``HX-Redirect``
@@ -113,7 +113,7 @@ PUBLIC_ENDPOINTS = frozenset({
 })
 
 #: What a signed-in user without two-factor may reach beside the public
-#: endpoints, by ENDPOINT NAME (ruling plan#3434): the setup page, the POST
+#: endpoints, by ENDPOINT NAME (ruling#3434): the setup page, the POST
 #: that confirms it, and signing out.  ``tests/test_routes/test_auth_required.py``
 #: pins this set's exact contents and that every name resolves, as it does
 #: :data:`PUBLIC_ENDPOINTS`.

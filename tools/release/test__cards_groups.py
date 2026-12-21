@@ -3,7 +3,7 @@ what the plan says of its cards (rulings ``balance:R-BAL287`` - ``R-BAL289``, an
 coordinator's rulings under ``R-BAL207``): over throwaway repositories under tmp_path and the
 plan server's read as a test's plan answers it (``conftest.FakePlan``).  A plan only the
 GitHub tracker could hold (a filing mark, a person's close as completed, a finding blocked by
-two cards) is no test here since plan#4309: the plan server holds none.  No network, no
+two cards) is no test here since step#4309: the plan server holds none.  No network, no
 docker, never a real checkout."""
 from __future__ import annotations
 
@@ -213,7 +213,7 @@ def test_a_group_leaf_reverted_and_split_since_is_held_to_its_group(repo):
 
 
 def test_a_step_below_a_leaf_reverted_and_split_since_names_each_step_it_is_under(repo):
-    """The same one level down (plan#4309's review, its 4): #511, the leaf #51 was split into,
+    """The same one level down (step#4309's review, its 4): #511, the leaf #51 was split into,
     shipped with #52, is undone and re-planned as #5111, not shipped.  #511 is no leaf now and
     production holds it at neither cut nor will it never ship, so it is no member, and the
     group's line names its way up: under #51, a step, never ``owned by`` it, which a finding's

@@ -7,7 +7,7 @@ the session, which the harness never flushes and rolls back, and an
 the resolver.  ``_PERTURBATIONS`` pairs them.
 
 Split out of ``verify_amount_resolver.py`` when that script passed 1,000 lines
-(plan#3835; ruling plan#3544).  Every name kept its leading underscore and its
+(task#3835; ruling#3544).  Every name kept its leading underscore and its
 docstring; the argument for each arm is that script's module docstring.
 """
 

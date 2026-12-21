@@ -785,7 +785,7 @@ class TestLoanSetup:
         to the origination day without saying the stated balance is then
         dropped.  Following it configures the loan with no tracking start.
         A payment ON or before the origination is refused at setup instead
-        (ruling plan#4040; ``test_a_loans_start_is_refused_on_its_records.py``):
+        (ruling#4040; ``test_a_loans_start_is_refused_on_its_records.py``):
         the loan's books open on its origination, so that money is already
         inside its opening.
         """
@@ -920,7 +920,7 @@ class TestLoanSetup:
         # payment.
         ("2026-03-01", "60", "2025-01-01",
          b"A payment into this loan already moved money on Feb 27"),
-        # The loan's start one (card plan#2436, ruling plan#4040): an
+        # The loan's start one (card step#2436, ruling#4040): an
         # origination on the Feb 27 payment's own day.
         ("2026-03-01", "60", "2026-02-27",
          b"This loan cannot start on 2026-02-27"),

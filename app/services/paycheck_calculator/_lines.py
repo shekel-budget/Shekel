@@ -41,8 +41,8 @@ function over the year's earlier paydays, so a taxable allowance paid in
 March is in the Social Security wage base by April rather than only on the
 paycheck it rode -- the shape :func:`_cumulative_line_before` has always had
 for a capped line (``CLAUDE.md`` rule 14: one walk).  **So do the
-all-payroll-taxes lines, since plan step salary:S11-e** (ruling
-**plan#2639**; ledger row **SAL-566**): the total sums each earlier payday's
+all-payroll-taxes lines, since plan step salary:S11-e**
+(**ruling#2639**; ledger row **SAL-566**): the total sums each earlier payday's
 Social Security and Medicare wages, its gross less the
 :func:`~._breakdown.pre_fica_total` of the lines :func:`priced_kind` prices for
 that kind -- the call :func:`_compute_deductions` makes for the paycheck
@@ -254,8 +254,8 @@ def _priced_lines(ctx, kind_id):
 def line_per_paycheck(basis: PayrollBasis, line, payday: date) -> Decimal:
     """Return what *line* is set to come to per paycheck, before its yearly cap.
 
-    The amount a page states as "what you put in each paycheck" (task
-    plan#4916, ruling plan#4915), so it does not fall to nothing on the
+    The amount a page states as "what you put in each paycheck"
+    (task#4916, ruling#4915), so it does not fall to nothing on the
     paychecks after the year's cap is reached, nor on one the line skips: the
     line's amount at *payday*'s pay, spread over the paychecks its rule skips
     (:meth:`~app.services.payroll_basis.PayrollBasis.line_per_paycheck`).

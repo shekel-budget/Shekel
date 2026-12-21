@@ -1,7 +1,8 @@
 """What the card's findings require of the worked-out read: a source that left the settled set has
 no line (N-162), a moved settle day is read where it lands (N-310), a transfer's effect has one
 rule (N-164), a refund, a card purchase, an over-posted envelope and a purchase beside a stated
-close book what moved (N-318), and a loan's terms written by id mid-session are read (plan#2691).
+close book what moved (N-318), and a loan's terms written by id mid-session are read
+(finding#2691).
 """
 
 from datetime import date, timedelta
@@ -154,11 +155,11 @@ def _checked_today(checking):
 
 
 class TestASourceThatLeftHasNoLine:
-    """Finding N-162 (plan#1356): a source that left the settled set drops out.
+    """Finding N-162 (finding#1356): a source that left the settled set drops out.
 
     A walk that re-derives one account cannot see a source that LEFT it,
     because the walk reads only what is still there; the stored ledger needed
-    the reversal a door wrote as the source left, until plan step plan#2914
+    the reversal a door wrote as the source left, until step#2914
     stopped the doors writing it.  The worked-out read has no store to
     reverse: it is the records each time it is read, so a source
     that left reads as one that never settled -- its movement lines AND what
@@ -279,7 +280,7 @@ class TestASourceThatLeftHasNoLine:
 
 
 class TestAMovedSettleDayIsReadWhereItLands:
-    """Finding N-310 (plan#1310): what a moved settle day owes the corrections.
+    """Finding N-310 (finding#1310): what a moved settle day owes the corrections.
 
     Nothing special: the read is the records each time, so a settle day
     moved across a balance check moves the movement's lines and the check's
@@ -349,7 +350,7 @@ def _folded_cash(account, movement, scenario_id):
 
 
 class TestATransferHasOneRule:
-    """Finding N-164 (plan#1358): a transfer's effect is the movement rule's alone."""
+    """Finding N-164 (finding#1358): a transfer's effect is the movement rule's alone."""
 
     def test_each_side_is_its_own_movements_two_lines_valued_as_the_fold_values_it(
         self, app, db, seed_user, seed_periods,
@@ -403,7 +404,7 @@ class TestATransferHasOneRule:
 
 
 class TestRefundsCardsAndOverPostedEnvelopes:
-    """Finding N-318 (plan#1304), re-measured through the read, and its kin."""
+    """Finding N-318 (finding#1304), re-measured through the read, and its kin."""
 
     def test_a_refund_books_money_back_against_its_category(
         self, app, db, seed_user, seed_periods,
@@ -535,7 +536,7 @@ class TestRefundsCardsAndOverPostedEnvelopes:
 
 
 class TestALoansTermsAreReadAsTheyStand:
-    """Finding plan#2691: terms written by id after the read loaded the account are read."""
+    """finding#2691: terms written by id after the read loaded the account are read."""
 
     def test_terms_written_by_account_id_in_the_session_are_walked(
         self, app, db, seed_user, seed_periods,

@@ -1,4 +1,4 @@
-"""A statement door's refusal reaches the app log (finding plan#1464).
+"""A statement door's refusal reaches the app log (finding#1464).
 
 A refused import was flashed and never logged, so the log held every success
 and no trace of a refusal.  Both door helpers in

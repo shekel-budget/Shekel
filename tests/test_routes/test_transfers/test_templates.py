@@ -306,7 +306,7 @@ class TestTemplateCreate:
             }, follow_redirects=True)
 
             assert response.status_code == 200
-            # Its own words since ruling plan#3135, which put the whole-form
+            # Its own words since ruling#3135, which put the whole-form
             # key the same-account rule lands under on the shared allowlist.
             assert b"From and To accounts must be different." in response.data
 
@@ -651,7 +651,7 @@ class TestTemplateUpdate:
             assert b"Keep" in resp.data and b"Use" in resp.data
             # The "Keep" side names what the hand-edited transfer IS: its own
             # $350.00, priced as its from-side leg by the amount model's set
-            # door (``transfer_legs.item_of``, plan step plan#4093).
+            # door (``transfer_legs.item_of``, step#4093).
             assert b'Keep <span class="font-mono">$350.00</span>' in resp.data
             # Rolled back: the template keeps its pre-edit amount.
             db.session.expire_all()

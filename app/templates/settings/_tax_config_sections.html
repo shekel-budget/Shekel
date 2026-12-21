@@ -111,10 +111,10 @@
           </button>
         </h6>
         <div class="{{ 'collapse show' if loop.first else 'collapse' }}" id="federal-brackets-{{ year.tax_year }}">
-          {# The law states the per-child credits once for every filer (ruling
-             plan#3340), so the year shows them once.  A paycheck withholds on
+          {# The law states the per-child credits once for every filer
+             (ruling#3340), so the year shows them once.  A paycheck withholds on
              the return's figures unless the year's withholding documents print
-             others (ruling plan#3213): the W-4's child credit is the year's,
+             others (ruling#3213): the W-4's child credit is the year's,
              Pub 15-T's standard deduction each status's. #}
           {% set credits = year.federal_credits %}
           <div class="mb-3 small">

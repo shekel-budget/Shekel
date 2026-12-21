@@ -186,7 +186,7 @@ def load_loan_anchor_facts(params: LoanParams) -> list[LoanAnchorFact]:
       had no ``ORDER BY`` and its two consumers each broke a tie their own way:
       the fold's walk (:func:`app.services.loan_ledger.walk_loan_ledger`) reset
       at the LAST of a tie, the resolver (``loan_resolver.select_latest_anchor``,
-      deleted at plan task plan#4165 with its last reader gone) took ``max()``,
+      deleted at task#4165 with its last reader gone) took ``max()``,
       the FIRST -- so on a full tie carrying two balances they were GUARANTEED to
       name opposite rows, and which row each named was whatever PostgreSQL
       returned.  Finding **N-133 / R1** ruled this same question on the cash
@@ -208,7 +208,7 @@ def load_loan_anchor_facts(params: LoanParams) -> list[LoanAnchorFact]:
 
     A door over :func:`_merged_anchor_facts`, the merge, which the owner's
     load (:func:`._records.load_loan_records`) runs over statements it
-    loaded for every loan at once (plan task plan#2649).
+    loaded for every loan at once (task#2649).
 
     Args:
         params: The loan's :class:`LoanParams` row (supplies the account id
@@ -281,7 +281,7 @@ def load_standing_loan_assertions(account_id: int) -> list[LoanAnchorFact]:
     spelling of the chronology key; it now reads this order.
 
     A door over :func:`_standing_assertions_by_account`, the one query, which
-    the owner's load runs over every loan at once (plan task plan#2649).
+    the owner's load runs over every loan at once (task#2649).
 
     Args:
         account_id: The loan account whose statements to load.
@@ -364,7 +364,7 @@ def synthesize_origination_anchor(params: LoanParams) -> LoanAnchorFact:
     from-origination contractual schedule
     (``balance_at._resolution.contractual_schedule_from_origination``) read it
     alone, without the loan's true-up assertions, until plan step
-    recurrence:R16-f deleted that schedule (ruling plan#4107); the contract from
+    recurrence:R16-f deleted that schedule (ruling#4107); the contract from
     origination reads the opening off the loan's stream instead
     (:func:`app.services.balance_at._loan_stream.origination_contract_line`).
 
@@ -454,7 +454,7 @@ def load_rate_history(account_id: int) -> list[RateHistory]:
     account the rows belong to is the caller's question.
 
     A door over :func:`_rate_history_by_account`, the one query, which the
-    owner's load runs over every loan at once (plan task plan#2649).
+    owner's load runs over every loan at once (task#2649).
 
     Args:
         account_id: The account whose rate history to load.
@@ -528,8 +528,8 @@ def load_loans_params(account_ids: Collection[int]) -> dict[int, LoanParams]:
     ``Account.loan_params`` as the session loaded it -- a relationship already
     loaded is not re-read by a later query, so an account whose terms were
     loaded as ``None`` before a ``LoanParams`` row naming it was written by its
-    ``account_id`` (the loan setup route does) would walk to nothing (finding
-    plan#2691).  A query by id reads the row the session holds, its pending
+    ``account_id`` (the loan setup route does) would walk to nothing
+    (finding#2691).  A query by id reads the row the session holds, its pending
     write flushed first.  No statement when *account_ids* is empty.
 
     Args:
@@ -554,11 +554,11 @@ def load_loan_account_ids_for_user(user_id: int) -> list[int]:
 
     Every :class:`LoanParams` row whose account belongs to *user_id*, joined
     through :class:`~app.models.account.Account`.  Its all-owners counterpart
-    backed the deploy-time backfill until plan task plan#3077 deleted both.
+    backed the deploy-time backfill until task#3077 deleted both.
     The loan form's destination locks read it
     (``routes._loan_destination._loan_destination_lock_set``).  It also backed
     a PER-USER re-sync (``loan_posting_service.resync_user_loan_postings``),
-    which ``pay_period_admin._refile_ledger`` called until plan task plan#3076
+    which ``pay_period_admin._refile_ledger`` called until task#3076
     to rebuild only one user's loan genesis postings after a reset's wipe or a
     "Remove earlier paychecks" delete (plan step
     ``pay_calendar:C21``) -- the period CASCADE (``journal_entries.pay_period_id
@@ -599,7 +599,7 @@ def load_escrow_lines(account_id: int) -> list:
     loader, one source of truth, no separate active/all split.
 
     A door over :func:`_escrow_lines_by_account`, the one query, which the
-    owner's load runs over every loan at once (plan task plan#2649).
+    owner's load runs over every loan at once (task#2649).
 
     Args:
         account_id: The loan account whose escrow lines to load.
@@ -624,8 +624,8 @@ def _escrow_lines_by_account(
     total: the escrow route keeps at most one ACTIVE line per name and
     account (:class:`~app.models.escrow_line.EscrowLine`), so a removed line
     and an active one can share a name, and a query over many loans need not
-    break that tie as a query over one did.  It was the bare ``name`` until plan task
-    plan#2649.
+    break that tie as a query over one did.  It was the bare ``name`` until
+    task#2649.
 
     Args:
         account_ids: The loan accounts whose escrow lines to load.
@@ -817,8 +817,8 @@ def loan_payment_due_date(
     interval it falls in names the charge it clears -- so moving it moves the
     loan's balance, which every reader works out from it as it stands.  A
     writer of ``due_date`` had to follow it with a posting reconcile, which
-    ``transfer_service._POSTING_RELEVANT_FIELDS`` enforced, until plan task
-    plan#3075 deleted the stored ledger's transfer doors.
+    ``transfer_service._POSTING_RELEVANT_FIELDS`` enforced, until
+    task#3075 deleted the stored ledger's transfer doors.
 
     Its ``pay_period`` is read on EVERY call since the derivation moved into the
     shared :func:`installment_for` (previously only the no-``due_date`` branch

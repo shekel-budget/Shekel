@@ -410,7 +410,7 @@ class _ScopeIds:
     ``cash_flow`` was ``account_id`` until plan step CC-4-3: the rows a
     window loads are the paycheck's across checking and its cards (ruling
     ``R-CC16``), read through the one clause every plan-item reader appends.
-    The owner's ``user_id`` rode here too until plan step **plan#2130**, read
+    The owner's ``user_id`` rode here too until **step#2130**, read
     only by the calendar-span loader to scope its pay-period join; the one
     loader states that join against each item's own owner
     (:class:`~app.services.cash_flow_set.AttributionSpan`), so the field had

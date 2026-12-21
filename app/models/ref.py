@@ -209,7 +209,7 @@ class AccountType(db.Model):
     user_id = db.Column(
         db.Integer,
         # Named as migration d477228fee56 named it, which production holds
-        # (plan#1858).
+        # (finding#1858).
         db.ForeignKey(
             "auth.users.id",
             name="fk_account_types_user_id_users",
@@ -298,8 +298,8 @@ class RecurrenceUnit(db.Model):
     invariant.  See :class:`~app.enums.RecurrenceUnitEnum` for the per-value
     semantics.
 
-    **Which units are measured in months lives HERE, and only here** (plan
-    step plan#2302, ruling plan#2748): ``months_per_unit`` is the stride the
+    **Which units are measured in months lives HERE, and only here** (
+    step#2302, ruling#2748): ``months_per_unit`` is the stride the
     occurrence engine walks (``recurrence._months.months_per_step``, read
     through ``ref_cache``), and ``has_day_of_month`` is GENERATED from it, so
     the flag a rule's CHECKs read and the stride the engine walks are one fact
@@ -612,7 +612,7 @@ class InterestAccrualConvention(db.Model):
 
     The list behind ``budget.loan_params.interest_accrual_convention_id``
     (plan step recurrence:R16-d, finding D52); one row, ``monthly_1_12``, until
-    a member's first consumer adds the next (ruling plan#3354).
+    a member's first consumer adds the next (ruling#3354).
     :class:`app.enums.InterestAccrualConventionEnum` carries each member's
     rule.  Resolved through ``ref_cache`` and compared by ID, never by name.
     """

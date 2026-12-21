@@ -103,7 +103,7 @@ def _create_concurrent_user(db_session):
     a fresh user via the test session and then have each worker
     open its own app context for its own session.  The user is made with
     two-factor (``enable_mfa``), as every account past setup has it: the login
-    gate holds one without it at setup (plan#3452).
+    gate holds one without it at setup (step#3452).
     """
     from datetime import date as _date  # pylint: disable=import-outside-toplevel
 
@@ -220,7 +220,7 @@ def _make_auth_client(app, email, password):
 
     It signs in through the shared sign-in (``tests._two_factor_sign_in``), on
     a browser the account trusts: the account has two-factor, as every account
-    past setup does (plan#3452), so the password signs it in with no code.
+    past setup does (step#3452), so the password signs it in with no code.
     """
     return sign_in_from_a_trusted_browser(
         app.test_client(use_cookies=True), email, password, OWNERS_PAGE,

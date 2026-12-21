@@ -1,10 +1,10 @@
-"""The cash fold's estimated tier past the last saved paycheck (plan step C9, task plan#3941).
+"""The cash fold's estimated tier past the last saved paycheck (plan step C9, task#3941).
 
 Past the owner's last saved paycheck no row exists, so until this tier every
 account's balance froze on that day.  Each recurring definition's occurrences
 on PROJECTED paychecks are priced as their rows would be and land where their
-rows would (rulings plan#3930 and plan#3932), as far as each read asks (ruling
-plan#4036).
+rows would (ruling#3930 and ruling#3932), as far as each read asks
+(ruling#4036).
 
 **The schedule every case reads**, the ``seed_periods`` fixture: ten saved
 biweekly paychecks from 2026-01-02, so the saved horizon is 2026-05-21.  The
@@ -114,7 +114,7 @@ class TestCheckingPastTheHorizon:
         on the 1st and lands on its due date inside the paycheck holding it:
         06-01 (in 05-22 .. 06-04) and 07-01 (in 06-19 .. 07-02), each
         -$1,500.00.  The 05-01 rent sits in a SAVED paycheck and is not
-        estimated (ruling plan#3932).  Net through 07-31:
+        estimated (ruling#3932).  Net through 07-31:
         6 x $1,800.00 - 2 x $1,500.00 = $7,800.00.  The old fold read flat
         from the horizon on.
         """
@@ -141,7 +141,7 @@ class TestCheckingPastTheHorizon:
         The same three definitions read as one scalar at 2026-06-30, with no
         longer read on the pass first: 05-22, 06-05 and 06-19 at +$1,800.00
         and rent on 06-01 at -$1,500.00, so $3,900.00 above the horizon's
-        balance (ruling plan#4036: no page states how far it reads).
+        balance (ruling#4036: no page states how far it reads).
         """
         _a_month_of_bills(seed_user)
         checking = seed_user["account"]
@@ -158,7 +158,7 @@ class TestAnArchivedDefinitionIsNotEstimated:
     """An archived definition names no occurrence, so the estimate skips it.
 
     The predicate is ``recurrence.definition_recurs``, the one the engine
-    resolves a plan by (task plan#4154): an archived definition generates no
+    resolves a plan by (task#4154): an archived definition generates no
     row, so its estimate would be money no row will ever move.
     """
 
@@ -403,7 +403,7 @@ class TestThePayerStopsAtTheLoansPayoff:
 
         The loan and payment above, but the 05-01 payment's row is never
         written.  It sits in the saved paycheck 04-24 .. 05-07, where the
-        saved rows are checking's plan (ruling plan#3932), so the estimate
+        saved rows are checking's plan (ruling#3932), so the estimate
         debits only the occurrences on PROJECTED paychecks: -$1,000.00 on
         06-01 and on 07-01, and nothing on 05-01.  The loan's own plan
         prices the unwritten occurrence (ruling R-R64), so its payoff is

@@ -1,6 +1,6 @@
 """Tests for the MFA reset CLI script.
 
-**The seed owner is made with two-factor** (plan#3600), as every account past
+**The seed owner is made with two-factor** (task#3600), as every account past
 setup has it, so a reset here resets the owner's own.  A case that needs its
 row to hold backup codes gives it some (:func:`tests._test_helpers.store_backup_codes`).
 An account with no two-factor row at all is the seed companion, whom her owner
@@ -54,9 +54,9 @@ class TestResetMfa:
     ):
         """The reset moves ``trusts_ended_at`` to the moment it ran.
 
-        That is what forgets every trusted device (plan#2173, ruling
-        plan#2406); the one act it runs ends the user's sessions by deleting
-        their sign-ins' records (ruling plan#3927,
+        That is what forgets every trusted device (step#2173,
+        ruling#2406); the one act it runs ends the user's sessions by deleting
+        their sign-ins' records (ruling#3927,
         ``tests/test_adversarial/test_every_sign_out_everywhere.py``).
         """
         with app.app_context():
@@ -292,7 +292,7 @@ def _run_the_reset(app, email):
 
 
 class TestTheResetWaitsForASaveInFlight:
-    """The reset takes every account's write lock before it reads anything (ruling plan#3823)."""
+    """The reset takes every account's write lock before it reads anything (ruling#3823)."""
 
     def test_a_reset_during_regenerate_lands_after_it(self, app, seed_user):
         """A reset started while Regenerate backup codes saves waits for it, then clears its codes.
@@ -300,7 +300,7 @@ class TestTheResetWaitsForASaveInFlight:
         Without the lock the reset committed between the login gate's read of
         the two-factor row and Regenerate's write, and Regenerate wrote ten
         new backup codes back onto the row the reset had just cleared
-        (measured 2026-11-13, plan#3775).  With it the reset waits on the
+        (measured 2026-11-13, task#3775).  With it the reset waits on the
         owner's lock the save holds, and runs once the save has committed,
         so the row ends reset, with none of the save's codes.
         """

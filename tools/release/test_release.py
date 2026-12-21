@@ -197,7 +197,7 @@ def test_plan_given_no_way_to_read_the_journal_exits_2(repo, capsys):
     captured = capsys.readouterr()
     assert captured.out == ""
     assert captured.err == ("release plan: nothing was judged: a release reads the image "
-                            "scan's runs from this host's journal (ruling plan#4027), and no "
+                            "scan's runs from this host's journal (ruling#4027), and no "
                             "way to read it was given\n")
 
 

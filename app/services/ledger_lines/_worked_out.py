@@ -1,12 +1,12 @@
 """The ledger worked out from the records: every line, for one owner and scenario.
 
-The read X-ew's first leaf built (plan step plan#2513, plan task plan#2526):
+The read X-ew's first leaf built (step#2513, task#2526):
 for one owner and one scenario, every line the stored journal held a net for,
 worked out from today's records by the very rules the stored ledger's writers
 posted from -- built BESIDE the store, proven equal to it to the cent by the
-parity test (plan#2527) and the production run (plan#2528), and the one read
-X-ew's second leaf (plan#2515) moved every report onto before plan task
-plan#3133 deleted the writers.  Three kinds of line:
+parity test (task#2527) and the production run (task#2528), and the one read
+X-ew's second leaf (step#2515) moved every report onto before
+task#3133 deleted the writers.  Three kinds of line:
 
 * **the movement lines**: each dated, non-card movement under a contributing
   parent books its cash leg on the account its money moved through and its
@@ -18,24 +18,24 @@ plan#3133 deleted the writers.  Three kinds of line:
   from the one records walk (:func:`._account_walk.account_corrections`,
   :func:`._account_anchors.account_correction_lines`), naming no paycheck:
   a reader windowing by paycheck files each by its day on the paychecks the
-  owner has when it asks (ruling plan#2519, :meth:`LedgerLine.filed_period_id`);
+  owner has when it asks (ruling#2519, :meth:`LedgerLine.filed_period_id`);
 * **the loan lines**: each loan's opening, true-ups and settled payment
   splits off its one walk (:func:`._loan_corrections.loan_correction_lines`).
 
 **It issues no write of its own and creates no row of any table**: every
-line names its chart account by a :class:`~._chart.ChartKey` (ruling
-plan#2518), never by a stored chart row.  **Its queries read the caller's pending rows as
+line names its chart account by a :class:`~._chart.ChartKey`
+(ruling#2518), never by a stored chart row.  **Its queries read the caller's pending rows as
 flushed**: its first query autoflushes whatever the session holds pending,
 as every query in the session does, so a balance check or a movement a
 write has staged is read rather than missed -- which is why the read leaves
 autoflush on, and why "it flushes nothing" is true only of a clean session.
 A loan's terms are read by the loans' ids for the same reason, never off
 ``Account.loan_params`` as the session loaded it: terms written by their
-``account_id`` after that load were missed until finding plan#2691 moved the
+``account_id`` after that load were missed until finding#2691 moved the
 read (:func:`app.services.loan_ledger.walk_loan_ledgers`).
 
-**The records are read owner-wide, each kind once** (finding plan#2147's
-requirement, ruling plan#2136; ruling plan#2623):
+**The records are read owner-wide, each kind once** (finding#2147's
+requirement, ruling#2136; ruling#2623):
 :func:`app.services.cash_ledger.owner_cash_records` loads the owner's
 movements under the fold's own clause set, and every non-loan account's
 opening and assertions, in four statements whatever the number of accounts
@@ -43,14 +43,14 @@ or movements, and hands back each account's walk built from its own slice --
 so a movement's lines and its account's walk read it once.  Each walk is
 then framed and booked in memory (:func:`._account_walk.account_corrections`).
 Every loan is walked from one load too
-(:func:`app.services.loan_ledger.walk_loan_ledgers`, plan task plan#2649):
+(:func:`app.services.loan_ledger.walk_loan_ledgers`, task#2649):
 its terms, statements, rate history, escrow lines and settled payments
 each loaded once for all of the owner's loans.  So the read's statements do not grow with
 the number of accounts, loans or movements: they depend only on which kinds of
 record the owner holds (an escrow line's versions, a settled payment's
 paychecks, a $0.00 close's records are each one statement when any exists).
 
-**It asks no pay calendar** (finding plan#2875): a line carries the paycheck
+**It asks no pay calendar** (finding#2875): a line carries the paycheck
 its record names, a movement's parent's or a loan payment's, and an opening
 or true-up names none.  Filing that kind by its day is the concern of a reader
 that windows by paycheck (:meth:`LedgerLine.filed_period_id`), so a reader
@@ -90,7 +90,7 @@ def worked_out_lines(owner_id: int, scenario_id: int) -> list[LedgerLine]:
     archived account's corrections still stand, as the stored ledger's
     writers' account set kept them
     (``account_posting_service._sync._non_loan_accounts_id_query``, until
-    plan task plan#3133 deleted it).
+    task#3133 deleted it).
 
     The owner's accounts are loaded once, up front, and held for the read:
     each movement's account (its cash line's key) and each walked account
@@ -108,11 +108,11 @@ def worked_out_lines(owner_id: int, scenario_id: int) -> list[LedgerLine]:
     a movement under a parent that contributes to no balance each book
     ``$0.00``, and no rule leaves one out itself.
 
-    **It asks no pay calendar** (finding plan#2875): an opening or true-up
+    **It asks no pay calendar** (finding#2875): an opening or true-up
     names no paycheck (:attr:`LedgerLine.budgeted_period_id`), so an owner
     holding a correction and no pay schedule, which
     :func:`~app.services.pay_calendar.calendar_for` refuses, reads its
-    ledger.  It took a calendar SOURCE from plan task plan#2771 until then,
+    ledger.  It took a calendar SOURCE from task#2771 until then,
     asked only when a correction was to be filed.
 
     Args:
@@ -152,7 +152,7 @@ def worked_out_lines(owner_id: int, scenario_id: int) -> list[LedgerLine]:
 def accounts_hold_lines(accounts: Iterable[Account]) -> bool:
     """Return whether any of *accounts* holds a line, in any scenario of its owner.
 
-    The one question the re-type refusal asks (ruling plan#2785, task plan#2778),
+    The one question the re-type refusal asks (ruling#2785, task#2778),
     at both of its doors: a line is an account's when its key names the account
     as its record (:func:`._chart.chart_record_type`), which is the account's own
     line, its correction counters and a loan's components, and never a category
@@ -161,7 +161,7 @@ def accounts_hold_lines(accounts: Iterable[Account]) -> bool:
 
     Each owner's ledger is read once per scenario, by the one read the statements
     fold (:func:`worked_out_lines`).  A line's key decides, never its paycheck,
-    so it asks no pay calendar (finding plan#2875): it refused an owner holding
+    so it asks no pay calendar (finding#2875): it refused an owner holding
     a correction and no pay schedule until then.
 
     Args:
@@ -225,8 +225,8 @@ def _movement_lines(
     :func:`._movements.purchase_target`'s two legs in its parent's paycheck
     on its own bank day.  Which movements the ledger holds is the loader's
     answer, and what each is worth the leg's: a second statement of both here,
-    ``purchase_posts``, was deleted at plan task plan#4780 (finding
-    plan#3294).
+    ``purchase_posts``, was deleted at task#4780
+    (finding#3294).
 
     Args:
         movements: The owner's dated movements, each with its parent, in
@@ -258,8 +258,8 @@ def _correction_lines(
     opening and true-ups are framed off its records walk (*corrections*),
     each walk built by the owner's one load of its kind.  The dispatch is
     :func:`_is_loan`'s, the one the read chose each map's accounts by (the
-    stored ledger's two writers split their account sets by it until plan
-    task plan#3133 deleted them).  A loan with no terms walks to nothing, so
+    stored ledger's two writers split their account sets by it until
+    task#3133 deleted them).  A loan with no terms walks to nothing, so
     it books nothing.
 
     Args:

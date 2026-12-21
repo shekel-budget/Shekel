@@ -1,12 +1,12 @@
 """A bank source's own id names one line, held by a database key.
 
-Plan step plan#2232 (``bank_import``), rulings **plan#2233** (an id stays with
-its line for as long as the line exists), **plan#3209** (the key lands before
-SimpleFIN's feed) and **plan#3220** (the sighting's id column and its index are
+step#2232 (``bank_import``), **ruling#2233** (an id stays with
+its line for as long as the line exists), **ruling#3209** (the key lands before
+SimpleFIN's feed) and **ruling#3220** (the sighting's id column and its index are
 dropped).  MOVES NO MONEY: no line, amount, day or level is written; the id a
 source gave a line moves from each import's sighting to one row per id.
 
-Review: Josh, 2026-11-10 -- APPROVED (ruling **plan#3220**), having been told
+Review: Josh, 2026-11-10 -- APPROVED (**ruling#3220**), having been told
 production holds no value in the dropped column (0 of 1,388 sightings, read
 2026-11-10 12:23 UTC) and what the downgrade does with an id whose source no
 longer shows its line.
@@ -40,8 +40,8 @@ stated an id on only some of its sightings of a line would have it written
 onto those that never stated it, and no such source exists (the one shipped
 adapter, SECU's CSV, states none).  Two states it cannot write back exactly:
 
-* **An id whose source no longer shows its line** -- the state ruling
-  **plan#2233** keeps and the old schema cannot hold.  It is DROPPED, which is
+* **An id whose source no longer shows its line** -- the state
+  **ruling#2233** keeps and the old schema cannot hold.  It is DROPPED, which is
   exactly the old rule: below this revision an id was held only while a
   sighting from its own source carried it.
 * **One line holding two ids from one source** -- below this revision each

@@ -1,7 +1,7 @@
 """The ``/release`` skill's tested half: what a release carries, and what to clean up after it.
 
 Not ``quill release``, which deletes a card's claim: this is a release of code to
-production (card ``plan#9``).  Everything with a person or a judgment in it -- the
+production (card ``step#9``).  Everything with a person or a judgment in it -- the
 developer's two questions, the CI reads, the rehearsal, the deploy and its checks -- is
 the skill's prose (``.claude/skills/release/SKILL.md``, X-cx's piece L9a-2); this
 command reads git, the plan's cards through the installed quill's ``release-cards`` read
@@ -21,7 +21,7 @@ him.
 each pull request's own change and apart what none of them changed, and each version it
 moves in the files that pin versions, those outside production under a heading of their own
 (:mod:`tools.release._changes`), for the approval question to name where no rehearsal kit or
-card covered it (R-BAL281's interim, rulings plan#2351, plan#2876).
+card covered it (R-BAL281's interim, ruling#2351, ruling#2876).
 ``census`` lists every worktree, every branch ``main`` already holds or a kit names, and
 every dev database, marking what this release made: its ``release/<date>`` branch and what
 each rehearsal kit's manifest names (:mod:`tools.release._census`).
@@ -37,7 +37,7 @@ Usage, from the repository root, after ``git fetch origin``::
 ``--unrehearsed`` names a money-moving card (``step#N`` or ``finding#N``) for which the skill
 found no rehearsal kit; the release is refused for it.  The report names each card by its kind,
 as the plan's answer says it, and a name stating another kind judges nothing (ruling#5033).  A
-migration needs none, since the skill's row comparison rehearses every one (ruling plan#2873),
+migration needs none, since the skill's row comparison rehearses every one (ruling#2873),
 so a revision names nothing and judges nothing.  Each card's money flag is its label, and nothing
 is declared (R-BAL287).
 ``--kit`` names a rehearsal kit's directory, which holds the kit's ``release-manifest.txt``:

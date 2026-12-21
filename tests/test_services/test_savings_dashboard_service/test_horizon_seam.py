@@ -1,8 +1,8 @@
 """Savings dashboard service tests: the Horizon reads every account through the balance seam's
 forward view.
 
-Plan task plan#4147 (rulings plan#4134 and plan#4135), which closes finding BAL-520 (plan#1522),
-and plan task plan#4845 (ruling plan#4198).  Until the first the Horizon valued checking, interest
+task#4147 (ruling#4134 and ruling#4135), which closes finding BAL-520 (finding#1522),
+and task#4845 (ruling#4198).  Until the first the Horizon valued checking, interest
 savings and a Property with a growth model of its own (today's balance compounded at the account's
 rate, plain cash flat) and read only a DEBT through the seam; until the second a retirement or
 investment account came from the /retirement engine.  So a planned move between two accounts could
@@ -11,7 +11,7 @@ against hand-computed dollars or the seam's own scalar for the same date, the fi
 page shows.
 
 Every later sample is labelled with its year end and valued at the end of the pay period holding
-it (plan task plan#4149, ruling plan#4139), so a case grading a band against the seam reads the
+it (task#4149, ruling#4139), so a case grading a band against the seam reads the
 seam on that day (:func:`_valued_on`), and :class:`TestEveryBandValuesASampleOnOneDay` pins the
 rule itself.
 
@@ -46,7 +46,7 @@ from tests._test_helpers import (
 def _valued_on(bctx: BalanceContext, sample: date) -> date:
     """Return the day the Horizon values a later *sample* on: the end of the pay period holding it.
 
-    Ruling plan#4139.  Read off the owner's calendar, saved or projected
+    ruling#4139.  Read off the owner's calendar, saved or projected
     (``PayCalendar.span_containing``), rather than the Horizon's own frame, so
     the oracle does not share the producer's search.
     """
@@ -75,7 +75,7 @@ class TestTheHorizonReadsTheSeam:
                          (1,000 - 200)      (-500 - 120 + 200)
 
         Net falls by the ``120.00`` purchase alone; the payment moves money between two of the
-        owner's own accounts.  Before plan task plan#4147 checking held flat at ``1,000.00``
+        owner's own accounts.  Before task#4147 checking held flat at ``1,000.00``
         while the card followed its fold, so the net read ``580.00``: the payment as an
         ``80.00`` gain over today, at every sample (finding BAL-520).
         """
@@ -123,7 +123,7 @@ class TestTheHorizonReadsTheSeam:
     ):
         """Moving ``500.00`` from checking into a 4% savings account adds only its interest.
 
-        Ruling plan#4134's worked example, one account at a time.  Savings holds ``4,000.00`` at
+        ruling#4134's worked example, one account at a time.  Savings holds ``4,000.00`` at
         a 4.00% APY compounded daily, and ``500.00`` moves from checking into it in period 6.
         Past the move, checking holds ``1,000.00 - 500.00 = 500.00`` (hand-computed: it has
         no other row), and savings holds whatever the seam says it holds: its balance today,
@@ -133,7 +133,7 @@ class TestTheHorizonReadsTheSeam:
                 = net today + (savings held - savings today - 500.00)
                 = net today + interest
 
-        Reading checking's plan alone (ruling plan#4134's option B) fails here: savings would
+        Reading checking's plan alone (ruling#4134's option B) fails here: savings would
         still grow from today's balance without the move, so the move would read as a
         ``500.00`` loss.  The deleted growth model read neither leg and compounded savings by a
         formula of its own; measured on this fixture, its net moved by ``125.03`` at 2026-12-31
@@ -142,7 +142,7 @@ class TestTheHorizonReadsTheSeam:
         Savings is read through the seam's own scalar (``balance_at.balance_at``), the figure
         the account page shows, so the Horizon cannot carry an interest formula of its own.  It
         is read at each sample's valuation day, the end of the pay period holding the year end
-        (ruling plan#4139, the developer's confirmation under CLAUDE.md rule 5 for moving this
+        (ruling#4139, the developer's confirmation under CLAUDE.md rule 5 for moving this
         oracle off the year end).
         """
         with app.app_context():
@@ -197,13 +197,13 @@ class TestTheHorizonReadsTheSeam:
         compounded at its rate from TODAY to each sample.  The seed and the clock were nine
         days apart, so every sample carried nine days of growth that had not happened: measured
         on this fixture, ``$415,597.89`` at 2026-12-31 where the seam holds ``$415,196.16``.
-        Ruling plan#4134 changed that behaviour (CLAUDE.md rule 5's one exception).
+        ruling#4134 changed that behaviour (CLAUDE.md rule 5's one exception).
 
         A ``400,000.00`` Property appreciating at 4.00% beside the seeded checking account,
         which has no row planned and so holds ``1,000.00`` at every date (asserted, from the
         seam).  The asset band at each later sample is therefore the Property's seam figure
-        plus ``1,000.00``, both read at the end of the pay period holding the year end (ruling
-        plan#4139, the developer's rule-5 confirmation for moving this oracle off the year end).
+        plus ``1,000.00``, both read at the end of the pay period holding the year end
+        (ruling#4139, the developer's rule-5 confirmation for moving this oracle off the year end).
         """
         with app.app_context():
             checking = seed_user["account"]
@@ -243,8 +243,8 @@ class TestTheHorizonReadsTheSeam:
         """Each composition band at today is its accounts' money.
 
         The behavioural half of what ``test_net_worth_band_vocabulary``'s
-        ``test_the_horizon_projects_every_band_it_publishes`` held statically until plan task
-        plan#4147: that the Horizon's band producers left no band a permanent zero while the
+        ``test_the_horizon_projects_every_band_it_publishes`` held statically until
+        task#4147: that the Horizon's band producers left no band a permanent zero while the
         ``2 years`` range beside it reported the money.  One producer values every ACCOUNT now,
         and both ranges sum through one reduction, so this plants one account in each category and
         reads every band at today against the grid's own subtotal for it and against the
@@ -303,7 +303,7 @@ class TestTheHorizonReadsTheSeam:
 class TestEveryBandValuesASampleOnOneDay:
     """Every Horizon band values a later sample at the end of the pay period holding its year end.
 
-    Ruling plan#4139.  Until plan task plan#4149 cash and debts were read on the year end itself,
+    ruling#4139.  Until task#4149 cash and debts were read on the year end itself,
     a few days before the end of the period holding it, where the 401(k) was read.
     """
 
@@ -324,14 +324,14 @@ class TestEveryBandValuesASampleOnOneDay:
             Dec 31           checking   750.00   401(k) 10,250.00   net 11,000.00
                              (1,000 - 250)      (10,000 + 250)
 
-        Before plan task plan#4149 checking was read on Dec 31, before the transfer lands, while
+        Before task#4149 checking was read on Dec 31, before the transfer lands, while
         the 401(k) was read at the period's end, after it: net ``11,250.00``, the transfer as a
         ``250.00`` gain at that one sample.
 
         **Why the pass is pinned to the year end's own period.**  The gap this grades is inside
-        one pay period, and only a saved one can hold the transfer.  Until plan task plan#4845 it
+        one pay period, and only a saved one can hold the transfer.  Until task#4845 it
         was also the only place one transfer could read net worth flat: from a March clock the
-        engine credited the transfer's AVERAGE to every earlier period too (finding plan#3923).
+        engine credited the transfer's AVERAGE to every earlier period too (finding#3923).
         :class:`TestAMoveIntoOrOutOfRetirementMovesNoNet` reads from March.
         """
         with app.app_context():
@@ -390,7 +390,7 @@ _VALUED_ON = (date(2026, 12, 31), date(2028, 1, 13), date(2029, 1, 11))
 
 
 class TestAMoveIntoOrOutOfRetirementMovesNoNet:
-    """Money between checking and a retirement account is one row, read on both (plan#4143).
+    """Money between checking and a retirement account is one row, read on both (step#4143).
 
     Checking holds ``1,000.00`` and the 401(k) ``10,000.00``, net ``11,000.00``, read on
     2026-03-01 over the ``seed_periods`` calendar.  The 401(k) earns 0% and has no employer money
@@ -460,7 +460,7 @@ class TestAMoveIntoOrOutOfRetirementMovesNoNet:
                          the owner's own instruction, so the limit does not shorten it (it caps
                          the modelled payroll deduction)
 
-        Until plan task plan#4844 the /retirement engine read no transfer out, dropped an overdue
+        Until task#4844 the /retirement engine read no transfer out, dropped an overdue
         one and stopped the third at ``500.00``, so each read as a gain or a loss: ``+250.00`` for
         a withdrawal, ``-300.00`` for the third.
 
@@ -510,7 +510,7 @@ class TestAMoveIntoOrOutOfRetirementMovesNoNet:
             2028-01-13   27 more    (Jan 1 .. Dec 31)            12,400.00            -1,400.00
             2029-01-11   26 more    (Jan 14 .. Dec 29)           13,700.00            -2,700.00
 
-        Until plan task plan#4844 the /retirement engine credited the AVERAGE of the account's
+        Until task#4844 the /retirement engine credited the AVERAGE of the account's
         transfers past the saved calendar, where checking pays the recurring amount itself.
         """
         with app.app_context():

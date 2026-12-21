@@ -1,4 +1,4 @@
-"""The Monday update as a release reads it (:mod:`tools.release._updates`, ruling plan#2351):
+"""The Monday update as a release reads it (:mod:`tools.release._updates`, ruling#2351):
 the newest run on ``main`` whose publish succeeded, dated by its refresh's start, read only
 once production's tree holds the workflow, and the refusal when none published in the eight
 days to the release."""
@@ -125,7 +125,7 @@ def test_no_update_in_the_eight_days_refuses_and_says_how_to_start_one(repo):
 
 
 def test_an_update_exactly_eight_days_old_is_not_more_than_eight_days_old(repo):
-    """The refusal is for an update MORE than eight days old (ruling plan#2351)."""
+    """The refusal is for an update MORE than eight days old (ruling#2351)."""
     runs = Runs(monday(1, NOW - STALE_AFTER))
     assert not read(repo.root, _held(repo), NOW, runs.actions).refusals
 

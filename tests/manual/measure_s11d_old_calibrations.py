@@ -1,6 +1,6 @@
 """Show every old calibration's five figures beside its pay stub's, before the drop.
 
-Plan step **salary:S11-d** (card plan#1155, task plan#2584), the rehearsal half
+Plan step **salary:S11-d** (card step#1155, task#2584), the rehearsal half
 of ruling **R-SAL127** ("Taxes in the update, gross at rehearsal"): "Before the
 release, the rehearsal shows you all five, the Gross Pay added up by the same
 code the stub page uses, while the old entries still exist."  Migration

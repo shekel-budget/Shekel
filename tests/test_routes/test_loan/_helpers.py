@@ -98,7 +98,7 @@ def _create_loan_account(seed_user, db_session, account_type, name, principal,
     (``rate_period_engine.py``, the ``terms.is_arm and first is not None``
     condition), and the origination rate row holds either way.  *The
     hand-rolled block this replaced opened no stored ledger, which the factory
-    did until plan task plan#3132, so every loan here then ran on a fallback.*
+    did until task#3132, so every loan here then ran on a fallback.*
 
     Args:
         seed_user: The ``seed_user`` (or ``seed_second_user``) fixture dict.
@@ -335,7 +335,7 @@ def _behind_by_unplanned_installments(seed_user, db_session, loan, periods, dues
     through the transfer door, as the owner deletes one.  A loan with no
     recurring payment is never behind in its plan: it is planned as its
     contract line, a missed installment billed the day after the read
-    (rulings plan#3982, plan#3983), which is why the fixtures that made a loan
+    (ruling#3982, ruling#3983), which is why the fixtures that made a loan
     behind by paying it nothing take this since plan step recurrence:R16-f.
 
     Args:

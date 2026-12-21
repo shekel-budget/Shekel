@@ -32,7 +32,7 @@ class TestLoanNotYetOriginated:
     the seam: ``select_latest_anchor`` picked the latest anchor BY DATE with no
     ``as_of`` filter, so the resolver seeded ``current_balance`` from an anchor
     dated in the FUTURE.  Six surfaces outside the seam read that field.  (The
-    field went at plan step D2a, and the pick at plan task plan#4165.)
+    field went at plan step D2a, and the pick at task#4165.)
 
     The loan here originates 2026-04-15 -- AFTER the suite's frozen today
     (2026-03-20) and INSIDE the seeded period range -- so all four regions of its
@@ -201,8 +201,8 @@ class TestLoanNotYetOriginated:
     ):
         """The long-horizon forward view walks the same trajectory.
 
-        It reports what the loan HOLDS, negative when owed (ruling plan#4141,
-        plan task plan#4146), so the figures below are minus what it owes.
+        It reports what the loan HOLDS, negative when owed (ruling#4141,
+        task#4146), so the figures below are minus what it owes.
         """
         with app.app_context():
             acct = self._upcoming_mortgage(seed_user, db.session)
@@ -281,9 +281,9 @@ class TestLoanNotYetOriginated:
         period: with the clock at 2026-05-07 the loan has originated, so the
         2026-05-01 installment is now a PAST due date with NO payment record
         behind it.  The loan has no recurring payment, so its plan is its
-        contract line (ruling plan#3982), which bills that missed installment
+        contract line (ruling#3982), which bills that missed installment
         the day after the read and splits it as if paid on its due date
-        (rulings plan#3983, plan#4029): nothing has paid it by today, and by
+        (ruling#3983, ruling#4029): nothing has paid it by today, and by
         the future period it has, to the sibling tests' ``AFTER_FIRST_PAYMENT``
         (where the clock stays at 2026-03-20 and the 05-01 installment is still
         ahead).  Until plan step recurrence:R16-f the plan billed no missed
@@ -609,8 +609,8 @@ class TestBrokenLoanFailsLoud:
         $0.00.  Under D2a both follow the fold: retired, paid off, no forward
         payoff to date.  The fold's hand-worked $0.00 is the control's teeth:
         the replay's $239,761.08 is a different figure.  The replay's own
-        balance was also asserted in-test until plan task plan#3393 deleted its
-        suite assembly (ruling plan#3383).
+        balance was also asserted in-test until task#3393 deleted its
+        suite assembly (ruling#3383).
         """
         # pylint: disable=import-outside-toplevel
         from tests._test_helpers import (

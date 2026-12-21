@@ -22,10 +22,10 @@ this change, the user sees a banner explaining what happened" and
 that contract spans the route's commit and the context processor's
 read.
 
-The seed owner is made with two-factor (plan#3600): the regenerate cases
+The seed owner is made with two-factor (task#3600): the regenerate cases
 act on its own, and the setup cases set it up as the owner after a reset
 (``no_two_factor_client``).  ``/mfa/disable`` wrote ``mfa_disabled`` until no
-account could turn two-factor off (ruling plan#3604); a row that recorded it
+account could turn two-factor off (ruling#3604); a row that recorded it
 still shows its banner, which the rendering cases below grade.
 """
 import re
@@ -343,7 +343,7 @@ class TestBannerRendering:
     def test_a_stored_mfa_disabled_event_still_shows_its_copy(
         self, auth_client, seed_user,
     ):
-        """A row that recorded ``mfa_disabled`` before ruling plan#3604 shows its banner.
+        """A row that recorded ``mfa_disabled`` before ruling#3604 shows its banner.
 
         Nothing writes the kind now, so the row is stamped the way
         ``/mfa/disable`` stamped it; its title and detail are the kind's own.
@@ -396,10 +396,10 @@ class TestBannerRendering:
 
 
 class TestNoBannerAtTheTwoFactorHold:
-    """A user held at two-factor setup is shown no banner (plan#3862).
+    """A user held at two-factor setup is shown no banner (task#3862).
 
     The login gate holds a user without two-factor at its setup
-    (``app/login_gate.py``, plan#3452), and the banner's "Review security
+    (``app/login_gate.py``, step#3452), and the banner's "Review security
     settings" link and its Dismiss both lead back there.  A banner shows
     until it is dismissed, so an owner's undismissed event outlives a reset
     of his two-factor: a companion who enrolled and was reset meets exactly

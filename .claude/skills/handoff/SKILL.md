@@ -11,8 +11,8 @@ description: >
 
 # /handoff: stop clean at a boundary
 
-Card `plan#9` (X-cx L9b); the note left its file for the card in plan#1861 (rulings plan#1921,
-plan#1922). Josh clears a session at a boundary and starts a fresh one, because a filling context
+Card `step#9` (X-cx L9b); the note left its file for the card in step#1861 (ruling#1921,
+ruling#1922). Josh clears a session at a boundary and starts a fresh one, because a filling context
 degrades (his rule, 2026-09-18). The fresh session's WHOLE prompt is `Resume plan#T`, the line
 `quill note` prints; nobody writes it a separate one (R-BAL282). It resumes from three things
 (`/charter` item 0): the card, whose spec and tasks in order are the plan; git, which says where
@@ -78,7 +78,7 @@ pieces (a piece added or split is a task: `/charter` item 4), or the next sessio
 (`/charter` item 0). A decision made at the build goes in the piece's commit message, for the
 review to grade; a ruling is a card. Nothing in it asks Josh for anything: a question he must
 answer is asked before the stop, by AskUserQuestion (CLAUDE.md, Multi-session operation).
-`quill note` refuses a note over 2,000 characters (ruling plan#1922).
+`quill note` refuses a note over 2,000 characters (ruling#1922).
 
 ## 4. The check
 
@@ -116,7 +116,7 @@ session and the note it resumed from left standing, say in the session's last ou
 not be removed and the check's items, and the memory hook (step 6) and the alert (step 7) say the
 card landed.
 
-A lane that kept a handoff file before plan#1861 moves it into the archive once its first note is
+A lane that kept a handoff file before step#1861 moves it into the archive once its first note is
 posted, so no session follows its stale section 0:
 `mv ~/projects/shekel-handoffs/HANDOFF-<lane>.md ~/projects/shekel-handoffs/archive/`.
 

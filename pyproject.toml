@@ -1,13 +1,13 @@
 # Shekel Budget App -- the dependencies, declared here and locked in uv.lock
 #
 # THIS FILE SAYS WHICH PACKAGES AND WHICH RANGE; ``uv.lock`` SAYS WHICH VERSION
-# (ruling balance:R-BAL294, plan#1027).  Every package, indirect ones included,
+# (ruling balance:R-BAL294, ruling#1027).  Every package, indirect ones included,
 # is pinned in ``uv.lock`` with its sha256, and CI, the Docker image and the
 # local venv all install exactly that lock.  A range here is a policy, never
 # a version: each direct dependency is held to its current major (``uv add
 # --bounds major``'s form, so a 0.x package is held to its minor), the exact
 # version has ONE home, the lock (CLAUDE.md rule 14), and a major version
-# moves only by an edit to this file -- which needs a card (ruling plan#2351).
+# moves only by an edit to this file -- which needs a card (ruling#2351).
 # Minor and patch moves are the lock's alone, refreshed each Monday.  The one
 # exception is the build tools a source build may run (``[tool.uv]``'s
 # ``build-constraint-dependencies``): uv locks no build tool, so each one's
@@ -133,7 +133,7 @@ dev = [
     # flagging unchanged files.
     "yamllint>=1.38.0,<2.0.0",
     # jactionlint replaced rhysd/actionlint, a host binary pinned by download
-    # in CI, on 2026-10-30 (ruling plan#2355): actionlint's last release,
+    # in CI, on 2026-10-30 (ruling#2355): actionlint's last release,
     # 1.7.12 of 2026-03-30, knows no ``ubuntu-26.04`` runner label, and its
     # repository has had no commit since 2026-04-19.  jactionlint is its
     # maintained fork (jdx/jactionlint, MIT); ``.github/jactionlint.yaml``
@@ -183,7 +183,7 @@ landing = [
 # The one package the release rehearsal adds to the runtime set: its side
 # probe (``tools/rehearsal/side/``) pins each side's clock with it, and the
 # bench builds each side's venv from that side's lock, the runtime set and
-# this group (ruling plan#2404).  No range: it is held by its entry in
+# this group (ruling#2404).  No range: it is held by its entry in
 # ``dev``, and the lock gives both one version.
 rehearsal = [
     "time-machine",
@@ -196,7 +196,7 @@ package = false
 default-groups = ["dev"]
 exclude-newer = "7 days"
 
-# THE BYTES A SOURCE BUILD MAY RUN (ruling plan#2494).  The lock holds two
+# THE BYTES A SOURCE BUILD MAY RUN (ruling#2494).  The lock holds two
 # packages only as source, psycopg-c (the image's C driver) and pylint-flask
 # (a dev linter), and uv builds each in an environment of its own from the
 # build requirement its own source declares, so no copy of that requirement

@@ -6,7 +6,7 @@ answers and which database it writes, the record of checks, the paced settle,
 and the readers that ask a real ``FormData`` what the browser would post.
 
 Split out of ``verify_recurrence_form.py`` when that script passed 1,000 lines
-(plan#2680; ruling R-IR, the session that breaks a module splits it).  Every
+(task#2680; ruling R-IR, the session that breaks a module splits it).  Every
 name kept its leading underscore and its docstring, so a reader of either
 drive finds the reason each reader exists beside it.
 """
@@ -63,11 +63,11 @@ MARK = "ZZVERIFY-RECURRENCE"
 #: **The limit is also 200 an HOUR per route** (``RATELIMIT_DEFAULT``,
 #: ``app/config.py``), a moving window this pacing cannot reach: it bounds
 #: how often a whole run can happen, not how fast one goes.  Measured
-#: 2026-11-02 at plan#2680, which added the weekday drives: one whole run
+#: 2026-11-02 at task#2680, which added the weekday drives: one whole run
 #: (``VERIFY_WRITE=1``) makes 136 preview fetches; a run started within the
 #: hour after other runs met 132 preview 429s through every preview check,
 #: and the same code passed every check in a fresh window.  Measured again
-#: 2026-11-05 at plan#2935, with every loan arm running on a copy holding a
+#: 2026-11-05 at task#2935, with every loan arm running on a copy holding a
 #: payment-less loan and a one-time transfer into it: 185 fetches, so a drive
 #: adding more than 15 would meet 429s in a fresh window too.  Run it once an
 #: hour; the preview route's counter is
@@ -324,7 +324,7 @@ def _watch_previews(page) -> tuple[list[str], Callable[[], None]]:
     the text left on screen is not: it reads the same whether or not a fetch
     happened.  The stop removes the listener, so a later drive on the same
     page records into no list nobody reads.  One recorder for the week
-    unit's drive and the weekday reading's (plan#2680), which had each
+    unit's drive and the weekday reading's (task#2680), which had each
     spelled it.
 
     Args:

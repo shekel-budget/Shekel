@@ -14,7 +14,7 @@ were no longer kept from ``X-bi-6-4d-2``: nothing read them.
 
 Its tail was the posting reconcile (``_posting_sync._reconcile_postings_after_
 update``), which brought the stored double-entry ledger back in step after the
-kwargs landed, until plan task plan#3075 deleted it with the stored ledger's
+kwargs landed, until task#3075 deleted it with the stored ledger's
 transfer doors: the worked-out ledger reads the transfer and its sides' records
 as they stand, so nothing follows a write.
 
@@ -137,8 +137,8 @@ def _grade_submitted_figure(
     settle day.  A figure the user CHANGED is a different thing and is refused.
 
     The record is the transfer's one settled figure, read off the transfer
-    itself (``row_valuation.settled_figure`` of the parent, ruling
-    **plan#1983**): both legs would answer it, so neither is asked.
+    itself (``row_valuation.settled_figure`` of the parent,
+    **ruling#1983**): both legs would answer it, so neither is asked.
 
     Args:
         transfer: The transfer, at its pre-update status.
@@ -303,7 +303,7 @@ def _apply_remaining_fields(
     # (``ck_transaction_entries_side_record_states_no_figure``).
     new_status_id = updates.get("status_id", transfer.status_id)
     # The transfer's one settled figure, read off the transfer itself
-    # (ruling plan#1983): both legs would answer it, so neither is asked.
+    # (ruling#1983): both legs would answer it, so neither is asked.
     # A figure only ever reaches here as a CORRECTION -- a settling one is the
     # settle's (:data:`_SETTLE_OWNED_FIELDS`), and one on an unsettled pair was
     # refused before any field was written (:func:`_grade_submitted_figure`).
@@ -550,7 +550,7 @@ def _apply_transfer_updates(transfer_id, user_id, updates, *, settle_only=False,
     # is left pointing AT.  See :func:`_apply_endpoint_move`.  A loan payment
     # moved OFF a loan owes that loan nothing: the loan's walk reads its
     # payment set as the transfers INTO it, as they stand.  (Its stored ledger
-    # was re-synced after the move until plan task plan#3075 deleted that.)
+    # was re-synced after the move until task#3075 deleted that.)
     _apply_endpoint_move(transfer, endpoints, press)
 
     # ── WHO OWNS the transfer's figure ─────────────────────────────
@@ -600,7 +600,7 @@ def _apply_transfer_updates(transfer_id, user_id, updates, *, settle_only=False,
     # Transfer arm's (``status_seam._side``) since plan step
     # ``balance:X-bi-6-4d-2``: it compared the twin rows' counters here
     # until then.  **The flush is the door's own**, and it outlived the
-    # posting reconcile it once preceded (plan task plan#3075): the module's
+    # posting reconcile it once preceded (task#3075): the module's
     # contract is that the update flushes, so its version check and its
     # constraints raise inside this call rather than at whichever later
     # statement or commit happens to flush it.

@@ -22,13 +22,13 @@ bill stating the same cadence over the same accounts.
 ``starts_on`` is its first occurrence (ruling **R-R16**) -- the rhythm's
 anchor and, for a rule that begins in the future, its start -- and it is
 authored.  "Not before my account's books" is where the account's books
-START (``cash_ledger.books_starts``; card plan#2436, ruling **plan#3954**): a
+START (``cash_ledger.books_starts``; card step#2436, **ruling#3954**): a
 configured loan's origination, from its terms, and every other account's
 governing ``budget.account_openings`` row, which is RESTATED.  A copy of
 either on the rule would be a second home needing a reconciler
 (``CLAUDE.md`` rule 14); reading it here, on every pass, is what makes the
-bound follow a restatement with nothing to keep in step.  Until plan task
-plan#4087 this read the opening record for a loan too, so a recurring
+bound follow a restatement with nothing to keep in step.  Until
+task#4087 this read the opening record for a loan too, so a recurring
 transfer into a loan whose record a migration dated years after its
 origination dropped every occurrence between the two days, though the
 loan's balance and every movement into it start at the origination.
@@ -250,8 +250,8 @@ def definition_books_opened_on(
     The floor a definition's occurrences start above: a transfer moves money
     in both of its accounts, so neither's books may be written below, and the
     later start is the binding one.  Each account's day is where its books
-    start (:func:`~app.services.cash_ledger.books_starts`, ruling
-    **plan#3954**): a configured loan's origination, every other account's
+    start (:func:`~app.services.cash_ledger.books_starts`,
+    **ruling#3954**): a configured loan's origination, every other account's
     governing opening record -- the day every movement into it is judged by,
     in Python and in the database alike.  It is read once per pass through
     *memo* -- the caller's -- so a render resolving many definitions over one
@@ -302,7 +302,7 @@ def read_books_opened_on(
     and for every account a batch of definitions moves money in before any of
     them is resolved
     (:meth:`~app.services.balance_at.BalanceContext.read_books_of`, card
-    plan#4524, ruling **plan#4626**), so a pass that resolves many pays for
+    step#4524, **ruling#4626**), so a pass that resolves many pays for
     their books once rather than once per account.
 
     Args:

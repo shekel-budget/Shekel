@@ -1,6 +1,6 @@
 """An empty envelope row moves to the next paycheck instead of leaving one behind each payday.
 
-Plan step balance:X-ax (ruling plan#4902, over plan#3976).  A fully spent envelope is linked
+Plan step balance:X-ax (ruling#4902, over ruling#3976).  A fully spent envelope is linked
 to a row of the next paycheck so a purchase removed later rolls forward, and where that
 paycheck holds no row of it one is created at `$0.00`.  Each later Carry Forward closed that
 empty row and created another.  Now a row that states `$0.00` of its own, records nothing and
@@ -93,7 +93,7 @@ def _spent_then_carried(seed_user, seed_periods, *purchases):
 
 
 class TestOneEmptyRowFollowsTheSpentEnvelope:
-    """Ruling plan#4902: however many paydays pass, one empty row."""
+    """ruling#4902: however many paydays pass, one empty row."""
 
     def test_four_paydays_leave_two_rows(self, app, db, seed_user, seed_periods):
         """`$100.00` spent whole, carried four times: the paid row and one empty one.

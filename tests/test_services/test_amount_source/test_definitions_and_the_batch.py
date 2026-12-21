@@ -349,8 +349,8 @@ class TestABudgetIsNotAContribution:
         answers, and the pairing this docstring named until that step deleted it
         (finding **BAL-462**).  The contribution half is unchanged, and so are
         both figures: what the pair separates was never the accessor's doing.
-        *The plan half is asked of the set door alone since plan step
-        plan#4093* (ruling plan#4123: pricing one row is the amount model's
+        *The plan half is asked of the set door alone since
+        step#4093* (ruling#4123: pricing one row is the amount model's
         own), and the resolver's separate assertion beside it went, being the
         same ask of the same door.
 

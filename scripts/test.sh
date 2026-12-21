@@ -179,7 +179,7 @@ if [ -n "$_daemon" ]; then
 fi
 unset _daemon
 
-# THE SUITE RUNS WHAT THIS TREE'S LOCK NAMES (ruling plan#2828).  A lane has a
+# THE SUITE RUNS WHAT THIS TREE'S LOCK NAMES (ruling#2828).  A lane has a
 # venv of its own, built from its own ``uv.lock`` (``tools/quill/lane.py`` makes
 # a new lane's), and this keeps it on that lock through every merge; what that
 # costs is in docs/testing-standards.md, Test Run Guidelines.  This block and the
@@ -200,7 +200,7 @@ unset _daemon
 # ``import valkey`` (measured 2026-11-04).
 #
 # THE uv THAT SYNCS IT, AND THAT THE SUITE'S OWN TESTS FIND ON ``PATH``, IS THE
-# DOCKERFILE'S, as CI's is, never the host's (ruling plan#4699): the host's moves
+# DOCKERFILE'S, as CI's is, never the host's (ruling#4699): the host's moves
 # with the host, and uv 0.13.15 turned every lane's suite red on 2026-12-16 with no
 # change to any tree.  ``scripts/dockerfile_uv.sh``, the recipe CI runs, exports it
 # once for each Dockerfile, into a directory of the user's cache named by that

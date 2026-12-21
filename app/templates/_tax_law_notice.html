@@ -1,19 +1,19 @@
 {# The tax-law notice (plan step salary:X-at-4; rulings salary:R-SAL74,
-   R-SAL86, R-SAL87 and plan#3198).
+   R-SAL86, R-SAL87 and ruling#3198).
 
    Rendered from base.html on every owner page when ``tax_law_gaps`` is
    non-empty: from November 1, when the app lacks next year's tax law, and
    from January on for as long as it lacks the current year's.  The gaps
    (``app/services/tax_law_alarm.py``) come one per missing piece, by year,
    and each missing YEAR is one sentence pair, however many pieces it lacks
-   (ruling plan#3198), so they are grouped here by year.  Within a year the
+   (ruling#3198), so they are grouped here by year.  Within a year the
    whole-year gap and the missing states are each picked out by their own
    filter on ``state``, so a sentence never rests on which gap comes first.
    ``gaps`` never gives one year both, because it judges a year it carries
    by its states and a year it lacks as a whole, so each year is one pair.
 
    A year missing states names them together, in the one wording of a list
-   of states (the ``name_states`` filter, ruling plan#3202), and says their
+   of states (the ``name_states`` filter, ruling#3202), and says their
    tax uses "older rules".  A whole missing year says its paychecks and
    estimates use the newest year's rules -- the words ruling R-SAL87
    approved -- unless a state is priced on a year older still

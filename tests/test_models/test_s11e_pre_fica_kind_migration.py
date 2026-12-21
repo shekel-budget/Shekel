@@ -1,6 +1,6 @@
 """Migration ``47beea2b628a`` -- pre-tax splits in two.
 
-Plan step **salary:S11-e** (ruling **plan#2639**, "A new line kind"; ledger row
+Plan step **salary:S11-e** (**ruling#2639**, "A new line kind"; ledger row
 **SAL-566**): ``pre_fica_deduction`` ("Pre-tax, all payroll taxes") joins
 ``ref.paycheck_line_kinds``.  Every assertion reads the DATABASE for the rows,
 both directions are driven through the migration's own shipped callables, and

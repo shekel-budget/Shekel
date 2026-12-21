@@ -70,8 +70,8 @@ def _fk_ondelete_code(session, schema: str, name: str) -> str | None:
     Reads the raw single-character code (``a`` = NO ACTION, ``r`` =
     RESTRICT, ``c`` = CASCADE, ``n`` = SET NULL).  Callers assert the
     letter itself, PostgreSQL's own spelling, so the oracle is the
-    catalog's and never the migration's table under test (ruling
-    plan#3737); the raw code is returned here so the test can detect
+    catalog's and never the migration's table under test
+    (ruling#3737); the raw code is returned here so the test can detect
     "constraint absent" (None) vs "constraint present with action X"
     in a single read.
     """

@@ -1,6 +1,6 @@
-"""The contribution tier runs past the last saved paycheck (plan step C9, plan#1097).
+"""The contribution tier runs past the last saved paycheck (plan step C9, step#1097).
 
-Ruling **plan#3930** supersedes balance ruling **R-AG**: past the owner's last
+**ruling#3930** supersedes balance ruling **R-AG**: past the owner's last
 saved payday the modelled fold kept ACCRUING an investment's return while its
 payroll CONTRIBUTION tier stopped, because :func:`._asset_fold.resolve` walked
 the calendar's ``saved()`` periods (ledger row **P7**).  It walks the
@@ -59,7 +59,7 @@ def _contributed_through(account, ctx, as_of, params, feed):
 
 
 class TestTheContributionTierPastTheHorizon:
-    """Ruling plan#3930: a projected payday contributes as a saved one does."""
+    """ruling#3930: a projected payday contributes as a saved one does."""
 
     def test_a_deduction_keeps_landing_on_every_projected_payday(
         self, seed_user, seed_periods,
@@ -100,9 +100,9 @@ class TestTheContributionTierPastTheHorizon:
         rule (pay ``min(amount, limit - ytd)``, never below zero).  All ten
         saved paydays use the limit, ``10 * $500.00 = $5,000.00``: 01-02 is
         inside the balance entry, so it is not contributed again, and the
-        $500.00 it paid still counts against the year (ruling plan#4868; this
-        case read $5,500.00 and $6,000.00 while the walk left it out, finding
-        plan#4840).  The other nine contribute
+        $500.00 it paid still counts against the year (ruling#4868; this
+        case read $5,500.00 and $6,000.00 while the walk left it out,
+        finding#4840).  The other nine contribute
         ``$4,500.00``; the first projected payday, 05-22, takes the year to
         ``$5,500.00``; every later 2026 payday, 06-05 through 12-18, is capped
         at ``$0.00``.  So ``4,500 + 500 = $5,000.00`` is contributed through
@@ -219,7 +219,7 @@ def _a_recurring_transfer_into(db, seed_user, account, seed_periods, amount):
 
 
 class TestTheBaseCountsTheEstimatedTransfers:
-    """Ruling R-R consequence (a) past the horizon (task plan#3943).
+    """Ruling R-R consequence (a) past the horizon (task#3943).
 
     A recurring transfer into a 401(k) is cash the fold already moves, so it
     is never contributed again; it is read for how much of the year's limit
@@ -238,8 +238,8 @@ class TestTheBaseCountsTheEstimatedTransfers:
         below zero.  The transfer and the deduction both use the limit on
         every payday, 01-02 included; that day's deduction is inside the
         balance entry, so it is not contributed again, and it still counts
-        against the year (ruling plan#4868; this case read $5,800.00 and
-        $6,300.00 while the walk left it out, finding plan#4840).  Through the
+        against the year (ruling#4868; this case read $5,800.00 and
+        $6,300.00 while the walk left it out, finding#4840).  Through the
         horizon: ``ytd = 10 * (300 + 500) =
         $8,000.00``, and the nine later saved deductions contribute
         ``9 * $500.00 = $4,500.00``, the control that nothing inside the saved

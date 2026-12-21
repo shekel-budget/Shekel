@@ -118,16 +118,16 @@ def insert_trueup_event(loan_params, anchor_balance, anchor_date=None):
     owed, so the fold books the excess (``test_the_row_economics.py``'s
     ``test_extra_payment_row_shows_the_actual_split_and_extra``).  *It said
     that "under the contractual-schedule balance model" a cash overpayment
-    did not reduce the balance and a true-up recorded it, until plan task
-    plan#3736 measured the fold booking it.*
+    did not reduce the balance and a true-up recorded it, until
+    task#3736 measured the fold booking it.*
 
     Like production, the event row is the whole of the act:
     ``apply_loan_anchor_true_up`` appends it
     (``loan_anchor_service._append_loan_anchor_and_commit``, which then
     commits; this helper leaves the commit to its caller), and every loan
     surface walks the loan from it on its next read.  *It re-synced the stored
-    ledger's genesis postings here too, as the door did, until plan task
-    plan#3132 deleted that call after plan task plan#3076 had deleted the
+    ledger's genesis postings here too, as the door did, until
+    task#3132 deleted that call after task#3076 had deleted the
     door's.*
 
     Args:
@@ -185,7 +185,7 @@ def insert_tracking_start_event(loan_params, anchor_balance, anchor_date):
     ``record_loan_tracking_start`` appends it (it shares
     ``loan_anchor_service._append_loan_anchor_and_commit`` with the true-up,
     which then commits; this helper leaves the commit to its caller).  It
-    re-synced the stored ledger here too until plan task plan#3132, as
+    re-synced the stored ledger here too until task#3132, as
     :func:`insert_trueup_event` says.
 
     Args:
@@ -245,8 +245,8 @@ def create_loan_account(
     was duplication.
 
     *It opened the loan's genesis postings in the stored ledger too, as
-    ``loan.create_params`` did, until plan task plan#3132 deleted that call
-    after plan task plan#3076 had deleted the door's; a loan's ledger is
+    ``loan.create_params`` did, until task#3132 deleted that call
+    after task#3076 had deleted the door's; a loan's ledger is
     worked out from these rows when read.*
 
     Commits before returning so the loan is fully resolvable.
@@ -381,8 +381,8 @@ def create_loan_account(
     # here.
     #
     # Once the terms below exist, this record decides nothing: a configured
-    # loan's books open on its origination (ruling plan#3954), and money moved
-    # on or before that day is refused (ruling plan#4040; it said an
+    # loan's books open on its origination (ruling#3954), and money moved
+    # on or before that day is refused (ruling#4040; it said an
     # installment settled before the loan closes was legitimate until then).
     # The record is still opened this early because the account exists before
     # its terms, as at the setup door, and until they are written its record
@@ -561,7 +561,7 @@ def create_loan_with_a_late_opening_record(
 ):
     """Create a configured loan whose opening RECORD is later than its origination.
 
-    Production's shape (card plan#2436, ruling plan#3954): the Van Loan
+    Production's shape (card step#2436, ruling#3954): the Van Loan
     originated 2023-02-14, and its governing ``budget.account_openings`` row
     says 2026-04-22, dated by migration ``d3b6f1c8a274`` from the app's own
     records.  A reader of the record and a reader of the loan's start answer
@@ -572,7 +572,7 @@ def create_loan_with_a_late_opening_record(
     :func:`create_loan_account` opens the record before the origination; the
     later record is appended with no door in front of it, since the restate
     door refuses a loan.  The database accepts it: the loan records no money,
-    and its books open on its origination anyway (plan task plan#3960).
+    and its books open on its origination anyway (task#3960).
     Commits, so the loan is fully resolvable.
 
     Args:

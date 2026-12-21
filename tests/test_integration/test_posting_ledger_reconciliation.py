@@ -1,7 +1,7 @@
 """The posting-ledger reconciliation oracle (Build-Order Step 2, Commit 6).
 
 This is the correctness gate for the double-entry ledger's transfer half: the
-ledger worked out from the records since plan step plan#2913, and the stored
+ledger worked out from the records since step#2913, and the stored
 one before it (whose Step 2 changed no read path).  The ledger is validated
 against the **settled-transfer subset** of transactions rather than against
 full projected balances.  The invariants below are exactly plan Section 6:
@@ -16,7 +16,7 @@ full projected balances.  The invariants below are exactly plan Section 6:
      is stored once on the transfer since that step's 4d-4 half; the oracle
      keeps the name "settled-shadow effect" (ruling R-BAL167 class 4).
   2. **Per-entry balance** was the stored journal's own invariant, and its
-     grading went with the suite's grading of the store (plan#2914).
+     grading went with the suite's grading of the store (step#2914).
   3. **Trial balance**: the worked-out lines of every owner, in every scenario,
      sum to ``0`` (a cheap self-check on the read).
   4. **Multi-scenario isolation**: lines in scenario X never reconcile
@@ -35,7 +35,7 @@ independent ways that must all agree:
     $100 + $250, so its ledger MUST be exactly ``-350.00``), owing nothing to
     either producer or either service helper;
   * **independent cross-table reconciliation** -- the ledger side is the worked-out
-    read (``tests/_ledger_reads.py``, plan step plan#2913), and the transaction
+    read (``tests/_ledger_reads.py``, step#2913), and the transaction
     side (``_independent_txn_effect``) reads the ``transfers`` and
     ``transaction_entries`` tables;
     asserting the two equal reconciles what the read BOOKS against the
@@ -46,7 +46,7 @@ independent ways that must all agree:
     cross-table, whole-DB sweep the literals cannot.)
   * **the records oracle** -- ``tests/_records_oracle.py``'s
     ``settled_transfer_effect`` must match the hand-computed literals too
-    (``posting_service``'s until plan task plan#3132).
+    (``posting_service``'s until task#3132).
 
 Adversarial cases prove the oracle is not vacuous: a read that loses lines makes
 the per-account reconciliation and the trial balance FAIL -- driven through the real
@@ -97,7 +97,7 @@ from app.models.amount_ownership import AmountOwnership
 # ---------------------------------------------------------------------------
 #
 # The ledger side of this oracle is the worked-out read (``tests/_ledger_reads.py``,
-# plan step plan#2913).  The transaction side below reads ``transfers`` and their
+# step#2913).  The transaction side below reads ``transfers`` and their
 # side records with independently-written SQL, and both are also pinned to
 # hand-computed literals.
 
@@ -634,8 +634,8 @@ class TestOwnerIsolation:
 # every day.  What it asserted: the two producers posted leg-for-leg identical
 # entries for one settled transfer, and the ledger reconciled either way.  Every
 # other case here still asserts the second half, of the ledger worked out from
-# the records since plan step plan#2913; the go-forward writer went at plan
-# task plan#3133, and the historical half has no future.
+# the records since step#2913; the go-forward writer went at
+# task#3133, and the historical half has no future.
 
 
 # ---------------------------------------------------------------------------

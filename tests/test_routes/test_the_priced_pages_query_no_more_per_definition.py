@@ -1,8 +1,8 @@
 """The Recurring and savings pages run no more statements for more definitions.
 
-Plan step X-bp (plan#1045), task plan#2733: Review A of plan#2686, finding 2.
+Plan step X-bp (step#1045), task#2733: Review A of task#2686, finding 2.
 Both pages price every definition on the read pass's day through
-``obligations_aggregator.todays_price`` (ruling plan#2693), which reads a
+``obligations_aggregator.todays_price`` (ruling#2693), which reads a
 definition's price history (``amount_versions``) and whether it owns its price:
 a transaction definition's salary link (``salary_profiles``), a transfer's
 loan-payment settings (``settings``).  All three are lazy relationships, so a
@@ -17,9 +17,9 @@ checking into a goal's account (the transfer section, the floor and the goal's
 monthly contribution) and one archived of each kind (the Archived drawer), so
 every loader behind the two pages is measured.
 
-**Since plan#4236 no loader on either page loads what pricing reads**: the
+**Since task#4236 no loader on either page loads what pricing reads**: the
 pages price their definitions as one set, and the amount model's definition
-doors load what they price (ruling plan#4162).  The ``/savings`` goal cards
+doors load what they price (ruling#4162).  The ``/savings`` goal cards
 priced each goal's definitions apart until then, so a second case grows the
 number of GOALS, each on an account of its own with a transfer into it, and
 counts the statements on the tables pricing a definition reads.  Only those:
@@ -178,7 +178,7 @@ def test_the_goal_cards_price_no_more_for_more_goals(
 ):
     """Two goals and eight: the same statements on the tables pricing reads.
 
-    Every goal's definitions are priced in one set (plan#4236); a page that
+    Every goal's definitions are priced in one set (task#4236); a page that
     priced each goal's apart would read them again for each goal, since no
     loader loads them for it.  Measured with the grouped ask replaced by one
     ask per goal: 12 statements at two goals and 30 at eight, three a goal

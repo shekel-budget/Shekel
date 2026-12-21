@@ -307,7 +307,7 @@ class TestShekelBalanceSeamChecker(CheckerTestCase):
         PUBLIC balance-ingredient packages W9910 cannot protect:
 
         * ``_LOAN_LEDGER_DEFINING_MODULES`` (``loan_ledger`` and ``loan_walk_reads``:
-          the walk and the page's reads of it; its writers went at plan#3133)
+          the walk and the page's reads of it; its writers went at task#3133)
         * ``_CASH_LEDGER_MODULES`` (``cash_ledger``, D1a then D1c)
         * ``_ROW_VALUATION_MODULES`` (``row_valuation``, X-au-c2 -- the
           producer-free valuation arms, extracted BELOW ``cash_ledger`` so the
@@ -328,7 +328,7 @@ class TestShekelBalanceSeamChecker(CheckerTestCase):
           no ``__init__`` edit, and W9910 cannot see attribute access -- and,
           since ruling R-BAL146, ``balance_at._recurrence_memos``, the mixin
           it inherits three of those methods from)
-        * ``_LEDGER_LINES_MODULES`` (``ledger_lines``, plan task plan#2526 --
+        * ``_LEDGER_LINES_MODULES`` (``ledger_lines``, task#2526 --
           the worked-out ledger, which took every ledger target rule, two of
           them ruled under ``loan_posting_service``, and the read beside them)
 

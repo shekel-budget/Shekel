@@ -10,7 +10,7 @@ balance.  This oracle validates that ledger against an independent second
 opinion re-derived from the SOURCE tables (``budget.transactions`` +
 ``budget.account_anchor_history``), never against a displayed balance and never
 against the read that produced it.  (The rule was the stored ledger's write
-side until plan task plan#3133 deleted its writer.)
+side until task#3133 deleted its writer.)
 
 The absolute invariant, per non-loan account A in scenario S::
 
@@ -53,15 +53,15 @@ cash oracle is (the ``test_posting_ledger_cash_reconciliation`` package):
     amounts (e.g. anchor 500, spend 200 pre-true-up, true-up to 350, spend 100
     post-true-up => linked ledger 250.00), owing nothing to any producer;
   * **independent cross-table queries** -- the ledger side is the worked-out read
-    (``tests/_ledger_reads.py``, plan step plan#2913) and the source side
+    (``tests/_ledger_reads.py``, step#2913) and the source side
     (``_independent_post_assertion_source_effect``) reads ``transactions`` and
     the transfers' side records with
     independently-written Python / SQL, so asserting the two reconcile checks
     what the read BOOKS against the transaction source of truth;
   * **the records oracle** -- ``tests/_records_oracle.py``'s
     ``settled_transfer_effect`` / ``posted_purchase_effect`` must match the
-    hand-computed literals too (they were ``posting_service``'s until plan
-    task plan#3132).
+    hand-computed literals too (they were ``posting_service``'s until
+    task#3132).
 
 Every account and every settle is produced through the REAL go-forward
 primitives -- ``create_account``, ``create_settled_cash_transaction`` /

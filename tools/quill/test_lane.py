@@ -111,7 +111,7 @@ def test_a_lane_is_a_worktree_detached_at_the_dev_a_fetch_just_brought(checkout,
 # -- the venv ----------------------------------------------------------------------------------
 
 def test_a_lane_builds_a_venv_of_its_own_from_its_own_lock(checkout, launched, uv, capsys):
-    """Ruling plan#2828: ``uv sync --locked`` runs once, in the new worktree, ``VIRTUAL_ENV``
+    """ruling#2828: ``uv sync --locked`` runs once, in the new worktree, ``VIRTUAL_ENV``
     naming that worktree's venv; the ``.venv`` is a directory and no link, and the main
     checkout's is left as it was.  The session starts only after it."""
     main, _ = checkout

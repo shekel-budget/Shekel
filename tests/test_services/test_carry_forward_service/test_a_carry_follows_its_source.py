@@ -1,7 +1,7 @@
 """A carry is a link: whatever the source records afterwards, the target follows.
 
-Plan step balance:X-ax (rulings plan#3973, plan#3976 and plan#3978; findings plan#1426,
-once N-249, and plan#4553).  Carry-forward settles an envelope and names the row its
+Plan step balance:X-ax (ruling#3973, ruling#3976 and ruling#3978; finding#1426,
+once N-249, and finding#4553).  Carry-forward settles an envelope and names the row its
 unspent budget rolls into; the amount model works the money out each time that row is
 priced.  ``test_the_carried_amount.py`` grades the model over links written by hand; every
 case here makes the carry through ``carry_forward_unpaid`` and changes the source through
@@ -94,7 +94,7 @@ class TestALateChangeOnTheSourceMovesTheTarget:
 
     Two `$100.00` budgets stand across the two paychecks, so what the source
     recorded plus what the target is worth is `$200.00` before and after every
-    change that does not overspend the source.  Finding plan#1426: the target
+    change that does not overspend the source.  finding#1426: the target
     kept the leftover worked out on the day of the carry.
     """
 
@@ -132,7 +132,7 @@ class TestALateChangeOnTheSourceMovesTheTarget:
 
         Two `$500.00` envelopes.  The next is worth ``500 + (500 - 57.96) =
         $942.04``, and after the correction ``500 + (500 - 67.96) = $932.04``,
-        in one step (ruling **plan#4901**).
+        in one step (**ruling#4901**).
         """
         with app.app_context():
             template = _create_envelope_template(
@@ -257,7 +257,7 @@ class TestALateChangeOnTheSourceMovesTheTarget:
 
 
 class TestAFullySpentEnvelopeIsLinkedToo:
-    """Ruling plan#3976: nothing rolls on the day, and a later removal still does."""
+    """ruling#3976: nothing rolls on the day, and a later removal still does."""
 
     def test_a_purchase_removed_later_rolls_forward(
         self, app, db, seed_user, seed_periods,
@@ -357,7 +357,7 @@ class TestTheTargetKeepsItsOwnPrice:
 
         `$35.00` rolled in.  The recurrence chooser's "use the template's
         amount" replaces the owner's `$250.00` with the definition's `$100.00`
-        and leaves the `$35.00` on top (ruling plan#3978).
+        and leaves the `$35.00` on top (ruling#3978).
         """
         with app.app_context():
             source, target, _ = _carried(seed_user, seed_periods, "65.00")
@@ -375,7 +375,7 @@ class TestTheTargetKeepsItsOwnPrice:
 
 
 class TestTwoEnvelopesOfOneDefinitionInOneCarry:
-    """One definition's envelopes land in one row, decided once (finding plan#4553)."""
+    """One definition's envelopes land in one row, decided once (finding#4553)."""
 
     @staticmethod
     def _pair(seed_user):

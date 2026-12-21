@@ -1,4 +1,4 @@
-"""The session-start hook's word on a release (:mod:`tools.quill.release_due`, ruling plan#4305):
+"""The session-start hook's word on a release (:mod:`tools.quill.release_due`, ruling#4305):
 the due line after a fetch of its own, and, when the fetch fails or is stopped at the cap, the
 line read from the copies last fetched and saying so.  Over a throwaway repository with a real
 bare ``origin`` (the ``code`` fixture, ``conftest.py``), each branch moved from another clone,

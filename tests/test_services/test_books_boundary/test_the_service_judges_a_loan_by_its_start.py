@@ -1,6 +1,6 @@
 """A configured loan's books start on its origination, at the Python tier.
 
-Card plan#2436, task plan#3964, ruling **plan#3954**: the service asks where an
+Card step#2436, task#3964, **ruling#3954**: the service asks where an
 account's books START (:func:`app.services.cash_ledger.books_start`) with the
 balance's own dispatch, so it refuses exactly what the database tier
 (``test_a_loan_opens_on_its_origination.py``) refuses.  Every loan here carries
@@ -10,11 +10,11 @@ record and a reader of the loan's start answer differently on every day
 between the two, and each case is placed in that window or on its edge.
 
 ``books_start`` is the batch of one of
-:func:`app.services.cash_ledger.books_starts` (card plan#4524), whose own class
+:func:`app.services.cash_ledger.books_starts` (card step#4524), whose own class
 grades each account's answer inside a batch and what the batch costs.
 
 The last class grades the refusal's sentence for each of the three starts
-(task plan#4207): a loan not yet set up, and a cash account beside it, each
+(task#4207): a loan not yet set up, and a cash account beside it, each
 refused on its record's own day.
 """
 
@@ -145,7 +145,7 @@ class TestTheStartFollowsTheBalancesDispatch:
     ):
         """FIRING CONTROL for the TERMS half: a loan type whose terms were never
         entered is cash to the balance, and starts on its record, one only the
-        loan's setup replaces (task plan#4207)."""
+        loan's setup replaces (task#4207)."""
         with app.app_context():
             account = create_account_of_type(
                 seed_user, db.session, AcctTypeEnum.AUTO_LOAN.value,
@@ -309,7 +309,7 @@ class TestTheMovementRefusalJudgesALoanByItsStart:
         self, app, db, seed_user,
     ):
         """FIRING CONTROL: the start day itself is inside the loan's full amount
-        (ruling plan#4040), and the sentence names the loan, not an opening."""
+        (ruling#4040), and the sentence names the loan, not an opening."""
         with app.app_context():
             loan = _loan_with_a_late_record(db, seed_user)
 
@@ -337,7 +337,7 @@ class TestTheMovementRefusalJudgesALoanByItsStart:
     ):
         """Through the transfer writer: a $50.00 payment settled 2026-03-13 into
         the loan lands and commits, the database agreeing at COMMIT.  Before
-        plan task plan#3964 the leg's settle (``status_seam._side``) read the
+        task#3964 the leg's settle (``status_seam._side``) read the
         record and refused it."""
         with app.app_context():
             loan = _loan_with_a_late_record(db, seed_user)
@@ -379,9 +379,9 @@ class TestTheMovementRefusalJudgesALoanByItsStart:
 class TestEachStartsRefusalNamesItsOwnDoor:
     """The movement refusal sends the owner to the one door that moves its start.
 
-    Task plan#4207 (the card's adversarial review's L7).  Each case refuses
+    task#4207 (the card's adversarial review's L7).  Each case refuses
     money on the day the books start, which every start holds (ruling
-    **R-HG**; ruling plan#4040 for a loan), so only the sentence differs.  A
+    **R-HG**; ruling#4040 for a loan), so only the sentence differs.  A
     set-up loan's sentence is graded above, in
     ``test_the_origination_day_is_refused_naming_the_loans_start``.
     """

@@ -92,7 +92,7 @@ def test_a_done_file_from_no_claim_is_refused_unread(check, code, head):
                                   "plan/tasks", "plan/tasks/9223372036854775808"])
 def test_an_entry_that_is_no_tasks_done_file_is_refused_and_its_delete_lands(check, code, path):
     """A name that is no task number, a leading zero, a directory below, the directory itself
-    a file, and a number past the plan's largest (ruling plan#4288) are no task's done file:
+    a file, and a number past the plan's largest (ruling#4288) are no task's done file:
     refused from any branch; a change deleting one lands, the door never asked."""
     root, base = code
     status, out, _ = check(base, commit_files(root, base, "stray", {path: "x\n"}), "feat/x")

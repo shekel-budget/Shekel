@@ -201,7 +201,7 @@ class TransactionTemplate(
         Its readers ask it of a definition whose row does not exist yet: the
         balance seam's estimate, for the side of the account an occurrence
         moves money on, and the salary pricer's income gate
-        (``cash_ledger.transaction_definition_cash_by_row``), task plan#4154.
+        (``cash_ledger.transaction_definition_cash_by_row``), task#4154.
         Each spelled the comparison by hand until then.
         """
         return ref_cache.transaction_type_is_income(self.transaction_type_id)

@@ -30,7 +30,7 @@ def test_a_name_of_before_the_kinds_is_read_and_states_none(text):
     str(LARGEST_CARD + 1), "9" * 5000])
 def test_any_other_text_names_no_card(text):
     """No number, a leading zero, a word that is no kind, more than one name, and a number past
-    the plan's largest (ruling plan#4288): none names a card, and none raises."""
+    the plan's largest (ruling#4288): none names a card, and none raises."""
     assert card_named(text) is None
 
 

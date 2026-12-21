@@ -12,7 +12,7 @@ from app.services.balance_at import BalanceContext
 # Pylint: ``shekel-private-module-import`` -- the seam publishes a loan's
 # balance through ``positions``, over the pass's whole timeline; these cases
 # grade the fold over the facts walk the rows are read off, which is the
-# seam-private fold the confirmed view's balance read until plan task plan#4165.
+# seam-private fold the confirmed view's balance read until task#4165.
 # pylint: disable-next=shekel-private-module-import
 from app.services.balance_at._fold import fold_from_walk
 from tests._test_helpers import (
@@ -107,7 +107,7 @@ def _balance(loan, seed_user, as_of=_AS_OF, scenario_id=None):
     The read pass's walk (``BalanceContext.loan_walk``) at the same scenario
     and as-of :func:`_rows` reads, a pure function of the three, folded at
     *as_of* (``balance_at._fold.fold_from_walk``): what the confirmed view's
-    ``balance`` was until plan task plan#4165 deleted it.
+    ``balance`` was until task#4165 deleted it.
 
     Args:
         loan: The loan account.

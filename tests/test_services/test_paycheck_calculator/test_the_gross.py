@@ -162,14 +162,14 @@ class TestTheGrossIsARateAndNotAShareOfAYear:
         first two of the post-raise run an extra cent, so each run held two
         figures.
 
-        **Between the runs is ONE paycheck the raise starts inside** (ruling
-        plan#3089, task plan#3100): each paycheck pays Sunday through the
+        **Between the runs is ONE paycheck the raise starts inside**
+        (ruling#3089, task#3100): each paycheck pays Sunday through the
         Saturday six days before its Friday payday, so 07-03 (Jan 2 + 13*14
         days) pays 06-14..06-27, wholly before the raise, and 07-17 pays
         06-28..07-11, 2 weekdays before and 8 after: $2307.69 x 2/10 =
         461.538 -> $461.54 and $2538.46 x 8/10 = 2030.768 -> $2030.77,
         $2492.31.  So the runs are 14 paychecks (01-02..07-03) and 11
-        (07-31..12-18); until plan#3100 they were 13 and 13, the raise whole
+        (07-31..12-18); until task#3100 they were 13 and 13, the raise whole
         from 07-03.  The yearly figure each paycheck reports is its RATE x 26
         (ruling R-SAL59), the pay in force on its last day, so 07-17 reports
         the new $65,999.96, not its own base x 26 = $64,800.06: $59,999.94
@@ -324,7 +324,7 @@ class TestGrossPerPaycheck:
         $2,100.10.  A money figure must never reach the even-rounding default
         implicitly.  Read on 2026-01-30, which pays 01-11..01-24, wholly
         after the raise; 01-02 pays 12-14..12-27 and was the case's payday
-        until ruling plan#3089 (task plan#3100) priced each weekday at its
+        until ruling#3089 (task#3100) priced each weekday at its
         own pay, so it pays $2,000.10 now.
         """
         profile = FakeProfile(

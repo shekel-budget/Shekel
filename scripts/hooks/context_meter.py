@@ -2,10 +2,10 @@
 """PostToolBatch: tell the session when its context passes 33%, 45% and 65%.
 
 A building session stops at about a third of its context (the developer,
-2026-10-09).  Until the coordinator session retired (plan#10), it read every
+2026-10-09).  Until the coordinator session retired (step#10), it read every
 lane's transcript with a script of its own and told each lane when; no
 session saw its own figure.  Now each session hears it from this hook
-(ruling plan#1834, card plan#1823), once per line, with the project's rule
+(ruling#1834, card step#1823), once per line, with the project's rule
 for that line:
 
 * 33%: the session finishes the work in flight, then runs ``/handoff``;
@@ -78,7 +78,7 @@ from typing import NamedTuple
 #: its answer carries the name, and the transcript files earlier answers under it.
 HOOK_EVENT = "PostToolBatch"
 
-#: The sessions' context window, in tokens (card plan#1823: "of 1,000,000").
+#: The sessions' context window, in tokens (card step#1823: "of 1,000,000").
 CONTEXT_WINDOW = 1_000_000
 
 #: The three usage fields whose sum is the context one request sent.
@@ -110,7 +110,7 @@ class ContextLine(NamedTuple):
         return f"context passed the {self.percent}% line"
 
 
-#: The lines, lowest first (ruling plan#1834; card plan#1823's spec).
+#: The lines, lowest first (ruling#1834; card step#1823's spec).
 LINES = (
     ContextLine(33, "the session finishes the work in flight, then runs /handoff"),
     ContextLine(45, "the session starts no new build loop"),
@@ -255,7 +255,7 @@ def announcement(tokens: int, due: list[ContextLine]) -> str:
     return "\n".join(
         f"Context meter (scripts/hooks/context_meter.py): this session's "
         f"{line.tag}, at {figure}. The project's rule at this line "
-        f"(ruling plan#1834): {line.rule}."
+        f"(ruling#1834): {line.rule}."
         for line in due
     )
 

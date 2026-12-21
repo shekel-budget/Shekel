@@ -4,8 +4,8 @@ Shekel Budget App -- Cash ledger: what one loan INSTALLMENT costs.
 Amount rule 4's per-INSTALLMENT tier: the rule that prices one installment
 against the loan's contract terms -- the DERIVE arm's installment P&I plus
 that installment's own escrow plus any standing extra, save the term's LAST
-installment, which bills what closes the loan on its record (ruling
-plan#3980, finding **REC-517**).  The MANUAL arm lived
+installment, which bills what closes the loan on its record
+(ruling#3980, finding **REC-517**).  The MANUAL arm lived
 here too until plan step X-au-g-2c-2; see the note at the foot of this file for
 where it went and why.
 
@@ -86,7 +86,7 @@ them are MASKS, over 9 modules** -- a target imported under
 
 **It reads the loan's TERMS, and its SETTLED payments for the term's last
 installment alone -- never an unsettled one** (plan step recurrence:R16-f,
-ruling plan#3980).  The last installment bills what closes the loan on its
+ruling#3980).  The last installment bills what closes the loan on its
 record (:func:`app.services.loan_ledger.closing_cash`), so it reads the
 loan's record: its assertions and its settled payments, each at the figure
 its transfer stores as having moved, never at a price.  So no price reads a
@@ -100,8 +100,8 @@ the loan's own payment history -- only to read
 deleted; the terms' one loader since plan step recurrence:R25 is the pass's
 memo, :attr:`app.services.loan_ledger.LoanContract.calendar`, which
 loads the rate history and escrow lines and builds the calendar from them
-(``loan_ledger._calendars.build_loan_calendar``, pure since plan task
-plan#2649), and ``test_a_loans_price_reads_its_terms
+(``loan_ledger._calendars.build_loan_calendar``, pure since
+task#2649), and ``test_a_loans_price_reads_its_terms
 .TestALoansPriceDoesNotReadItsOwnPayments`` grades that no unsettled payment
 moves a price and that an installment before the last issues no statement
 against the payment rows.
@@ -171,7 +171,7 @@ def _installment_cash(
     drives the P&I --
     the level payment of the rate period it bills
     (:func:`~app.services.rate_period_engine.period_billing`: on the day a
-    rate changes, the old one, ruling plan#4832) -- and the
+    rate changes, the old one, ruling#4832) -- and the
     escrow -- :func:`~app.services.escrow_calculator.escrow_monthly_as_of` on
     the same day.  One date for both is what makes them one installment's
     price rather than two answers about two moments; deriving it once rather
@@ -236,7 +236,7 @@ def _installment_cash(
     installment is still the wrong figure for all but one of them.
 
     **The term's LAST installment bills what closes the loan on its record**
-    (ruling **plan#3980**, finding **REC-517**; plan step recurrence:R16-f).
+    (**ruling#3980**, finding **REC-517**; plan step recurrence:R16-f).
     The lender's last bill is not the level payment: $200,000.00 at 6% over
     360 months levels at $1,199.10 and closes at $1,200.14, so a level last
     installment left $1.04 owing and a 361st payment that refunded nearly all

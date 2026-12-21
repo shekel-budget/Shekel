@@ -9,7 +9,7 @@ questions below are the only two shapes of it anything asks.  Beside them,
 since plan step salary:X-av-2, is the count per YEAR the rhythm in force on a
 day pays (:func:`cadence_on`) -- the era's count, where
 :attr:`~._calendar.PayCalendar.cadence` answers the latest era's -- and,
-since task plan#3171, the paycheck a later era's rhythm is first paid on
+since task#3171, the paycheck a later era's rhythm is first paid on
 (:func:`first_paycheck_at`), the first that count is read at.
 
 **Why it is a count and not a window, which is the whole point of the module.**
@@ -208,10 +208,10 @@ def projection_paydays_in_month_through(
     stopped at the horizon and its count did not: 29 month cards, 2028-08
     through 2030-12, read "3 paychecks, income ``$0.00``, balance
     ``$9,539.92``".  This counted the SAVED paydays alone until plan step
-    ``pay_calendar:C9`` (task plan#3945, closing ledger row **N-394**): the
+    ``pay_calendar:C9`` (task#3945, closing ledger row **N-394**): the
     cash tier now estimates every projected paycheck, so the card's money
     runs forward as far as this count does.  Nothing estimates a paycheck
-    before the first saved one (ruling plan#3932), so the backward half
+    before the first saved one (ruling#3932), so the backward half
     still has no money beside it.
 
     Args:
@@ -602,12 +602,12 @@ def first_paycheck_at(calendar: PayCalendar, index: int) -> date:
     weekly rhythm's first paycheck, and this answers it where
     ``first_payday_of`` answers 02-02.
 
-    The one statement of where a change of rhythm begins (task plan#3171):
+    The one statement of where a change of rhythm begins (task#3171):
     the paycheck engine's seams take effect from the first day this
     paycheck pays for, and the salary page's rhythm notice names this day.
     It was ``first_day_paid_at`` until then, which found this paycheck and
     returned only its first paid day, so the notice dated a change by the
-    planned payday instead (finding plan#1587).
+    planned payday instead (finding#1587).
 
     Args:
         calendar: The owner's calendar.

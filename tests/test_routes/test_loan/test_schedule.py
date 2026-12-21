@@ -73,7 +73,7 @@ class TestAmortizationSchedule:
         The loan originates on 2026-03-01 so its first installment (Apr 1)
         is after the frozen 2026-03-20 today.  Originated a month earlier,
         the Mar 1 installment would be due and unpaid, billed the day after
-        the read (rulings plan#3982, plan#3983); had the owner deleted a
+        the read (ruling#3982, ruling#3983); had the owner deleted a
         recurring payment's row for it, the table would honestly run past
         360 -- ``test_schedule_lists_the_plan_when_an_installment_is_overdue``.
         """
@@ -287,7 +287,7 @@ class TestAmortizationSchedule:
         installment was simply unpaid (B-9: a plan cannot have already
         happened); such a loan is planned as its contract line now, which
         bills a missed installment the day after the read and closes at #360
-        (rulings plan#3982, plan#3983).
+        (ruling#3982, ruling#3983).
         """
         acct = _create_fresh_mortgage(
             seed_user, db.session, origination_date=date(2026, 1, 1),

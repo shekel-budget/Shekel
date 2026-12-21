@@ -1,6 +1,6 @@
 """Which days a paycheck PAYS FOR: the employer's pay period behind a payday.
 
-Plan step **salary plan#3048** (task plan#3099), ruling **plan#3096**: a job
+Plan step **salary step#3048** (task#3099), **ruling#3096**: a job
 learns its pay periods from one stub's Pay Date and Period End, and keeps one
 fact, how many days each period ends before the payday payroll SCHEDULED.  This
 module is the calendar's half of that rule; the fact itself is the job's
@@ -10,7 +10,7 @@ module is the calendar's half of that rule; the fact itself is the job's
 (:class:`~._derive.DerivedPeriod`) runs from a payday to the day before the
 next one: it is where money is FILED.  The employer's runs over the days the
 paycheck pays wages FOR, which end some days before the payday and begin the
-day after the previous paycheck's end.  Ruling **plan#3089** prices each of
+day after the previous paycheck's end.  **ruling#3089** prices each of
 those weekdays at the pay in force that day, which is why the second span has
 to exist at all.
 
@@ -90,7 +90,7 @@ def previous_payday(calendar: PayCalendar, payday: date) -> date:
     """Return the payday of the paycheck just before the one paid on *payday*.
 
     **The one statement of "the paycheck before"** for the pay period's
-    readers (task plan#3122): :func:`days_paid_for` starts a paycheck's days
+    readers (task#3122): :func:`days_paid_for` starts a paycheck's days
     the day after this one's end, and the engine's banner reads which days
     this one priced (:meth:`~app.services.payroll_basis.PayrollBasis
     .banner_on`), so the two cannot disagree about which paycheck came
@@ -120,12 +120,12 @@ def days_paid_for(
 ) -> PaidDays:
     """Return the days the paycheck paid on *payday* pays wages for.
 
-    **The one producer of a paycheck's pay period** (ruling **plan#3096**):
+    **The one producer of a paycheck's pay period** (**ruling#3096**):
     from the day after the previous paycheck's period end through its own, a
     period end being the scheduled payday (:func:`scheduled_payday`) less
     *ends_days_before*.
 
-    **It takes the PAYDAY, not a period value**, since task plan#3100: the
+    **It takes the PAYDAY, not a period value**, since task#3100: the
     paycheck engine prices paydays below the record that the calendar
     counts but never makes periods of (:func:`~._rhythm
     .paydays_in_year_before`, ruling ``pay_calendar:R-PC14``), and a payday

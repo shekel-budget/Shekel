@@ -3,7 +3,7 @@
 Revision ID: 5f2c46a35a79
 Revises: 6534c1bfeeb1
 Create Date: 2026-11-10
-Review: developer, 2026-11-10 (rulings plan#3210 and plan#3211, card plan#1142,
+Review: developer, 2026-11-10 (ruling#3210 and ruling#3211, card step#1142,
 answered "1A 2A 3A": the delete checks the rows against "the law as it stood
 when the rows stopped being read", and "Approve. All six tables go in one
 release, and the undo works as above": "The undo would bring back the five
@@ -12,7 +12,7 @@ names.  Your old rows would not come back."
 Destructive: the five tables, their rows and their audit triggers, and
 ref.tax_types with its three rows, are dropped)
 
-Plan step **salary:X-at-2**, card plan#1142.  Until plan step salary:X-at-1
+Plan step **salary:X-at-2**, card step#1142.  Until plan step salary:X-at-1
 each user held a copy of the tax law in five ``salary`` tables -- the federal
 bracket sets and their brackets, North Carolina's rate and standard deduction,
 FICA, and North Carolina's child-deduction tiers -- which signup and every
@@ -20,14 +20,14 @@ deploy copied in and the Settings page could overwrite.  Since X-at-1 the law
 lives once, in the code (``app/tax_law``, ruling **R-SAL74**), and nothing reads
 or writes the tables.  ``ref.tax_types`` existed only so a stored state row
 could name its tax type by a key; the law states it as ``TaxTypeEnum``, which
-the calculator now compares itself (plan#2025's amendment to the card, ruling
-**plan#3211**).  This revision deletes all six:
+the calculator now compares itself (step#2025's amendment to the card,
+**ruling#3211**).  This revision deletes all six:
 
   1. **It refuses, writing nothing** (:func:`refuse_a_row_the_law_lacks`), while
      any stored row of the five tables is not a row of :data:`FEDERAL`,
      :data:`FICA`, :data:`STATES`, :data:`NC_STANDARD_DEDUCTION` and
-     :data:`NC_CHILD_TIERS`, naming each such row (rulings **plan#3210** and
-     **plan#3285**): a row passes only when it is exactly one of the law's,
+     :data:`NC_CHILD_TIERS`, naming each such row (**ruling#3210** and
+     **ruling#3285**): a row passes only when it is exactly one of the law's,
      so a figure the app never seeded, a year, state or filing status it
      never had, or the law's own figure on another row refuses.  A row the
      law has and a table lacks refuses nothing: its absence throws no figure
@@ -37,12 +37,12 @@ the calculator now compares itself (plan#2025's amendment to the card, ruling
      brackets before their sets, then ``ref.tax_types``.
 
 **What is compared against what.**  The law as X-at-1 left it, frozen here,
-because the law in the code moves: plan step salary:X-at-7 (plan#1143) corrects
+because the law in the code moves: plan step salary:X-at-7 (step#1143) corrects
 2025's federal standard deductions ($15,000 to $15,750 for a single filer) and
 2026's head-of-household 24% / 32% boundary ($201,775 to $201,750), and a
 comparison against the code would then refuse rows nobody touched.  It is a
 copy because a migration imports nothing from the app.  **Measured on
-2026-11-10** (plan#3274): its 130 rows (8 bracket sets, 56 brackets, 8 state
+2026-11-10** (task#3274): its 130 rows (8 bracket sets, 56 brackets, 8 state
 rows, 2 FICA rows and 56 child-deduction tiers) equal row for row, on the
 columns below, both ``app.tax_law``'s 2025 and 2026 at ``dev``'s ``2df736ba1``
 and the seed constants signup copied, ``app/services/tax_seed_data.py`` at
@@ -51,7 +51,7 @@ as signup's ``_seed_tax_data_for_user`` and the seed's row builders mapped it:
 no row on one side only, and a figure planted in the code's copy was found.
 At ``2df736ba1``, ``app/tax_law/_year_2025.py``, ``_year_2026.py`` and
 ``_north_carolina.py`` each have one commit, X-at-1's ``2ceedf9e4``.  The 2027
-law (plan#1141) adds no stored row.  Each table is compared on the
+law (step#1141) adds no stored row.  Each table is compared on the
 columns that state law, with its filing status and tax type by their ``ref``
 names:
 
@@ -103,7 +103,7 @@ refusal passes vacuously; the rebuild migration (``a5be2a99ea14``) no longer
 attaches the five triggers on replay, which its existence guard absorbs.
 
 **The downgrade recreates ``ref.tax_types`` with its three names and the five
-tables EMPTY, in production's exact shape** (ruling plan#3211), read off
+tables EMPTY, in production's exact shape** (ruling#3211), read off
 production's catalogue at ``897a6663d221`` on 2026-11-10: every column in
 production's order with its type, nullability and default, and every key,
 CHECK and index under production's name.  That shape is not quite the one the
@@ -520,7 +520,7 @@ def rows_the_law_lacks(stored: dict[str, list[sa.engine.Row]]) -> list[str]:
 def refuse_a_row_the_law_lacks(stored: dict[str, list[sa.engine.Row]]) -> None:
     """Refuse, naming each, while a stored row is not a row of the law X-at-1 left.
 
-    Rulings plan#3210 and plan#3285: a row that is not exactly one of the
+    ruling#3210 and ruling#3285: a row that is not exactly one of the
     law's may be one someone typed, so the tables are not deleted while one
     is stored.
 
@@ -537,8 +537,8 @@ def refuse_a_row_the_law_lacks(stored: dict[str, list[sa.engine.Row]]) -> None:
         f"X-at-2 refuses: {len(lacking)} stored row(s) of the five per-user tax "
         "tables are not rows of the tax law as plan step salary:X-at-1 left it "
         "(a figure the app never seeded, or a year, state or filing status it "
-        "never had), so the tables cannot be deleted yet (rulings plan#3210 and "
-        "plan#3285): "
+        "never had), so the tables cannot be deleted yet (ruling#3210 and "
+        "ruling#3285): "
         + "; ".join(lacking)
         + ".  Nothing has read these tables since X-at-1, so no figure here "
         "prices anything.  Bring each row named above to the developer, who "

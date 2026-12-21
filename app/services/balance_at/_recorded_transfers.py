@@ -7,7 +7,7 @@ The cash fold carries them (:attr:`~._cash_fold.AssembledCashFold
 .recorded_transfers_in`) beside its ESTIMATED transfers past the last saved
 paycheck, because the fold is what a read pass keeps once per account: a page
 that folds one account under many lever sets reads its transfers from the
-database once (plan task plan#4844; /retirement re-read them at every plan
+database once (task#4844; /retirement re-read them at every plan
 point its retire-later search tried).
 
 No lever reaches this module.  Which of these transfers a typed contribution
@@ -39,7 +39,7 @@ class RecordedTransferIn:
     Attributes:
         payday: The payday of the paycheck the transfer is filed under, the key
             a projected paycheck's estimate files under too
-            (task plan#3943).
+            (task#3943).
         transfer: The transfer itself, for a reader asking what defined it.
         amount: What it is worth: the figure it settled at, or what the amount
             model prices it at while it is still projected.
@@ -66,11 +66,11 @@ def recorded_transfers_in(
     contribution that has SETTLED is read by
     :func:`~app.services.loan_loaders.settled_income_legs` and worth the figure
     its transfer stores (:func:`~app.services.row_valuation
-    .settled_contribution` of its parent, ruling **plan#1983**); one still
+    .settled_contribution` of its parent, **ruling#1983**); one still
     PROJECTED is read by :func:`~app.services.loan_loaders
     .projected_income_legs` and worth what the amount model prices the parent
     at (:func:`~app.services.cash_ledger.amounts_by_key`, the account's
-    projected legs asked as ONE set: plan step plan#4093, ruling plan#4123).
+    projected legs asked as ONE set: step#4093, ruling#4123).
 
     Unwindowed by pay period, deliberately: the limit is a CALENDAR-YEAR
     recurrence, so a windowed feed would under-count the year a projection
@@ -80,8 +80,8 @@ def recorded_transfers_in(
     **Neither half adds a load to its producer's.**  A settled leg is worth a
     column of the parent the producer loads and is dated by the record its one
     join attaches.  A projected leg's parent is priced through its definition,
-    and the amount model's door loads what that reads before it prices (ruling
-    plan#4121).  The payday each files under is its parent's period, which both
+    and the amount model's door loads what that reads before it prices
+    (ruling#4121).  The payday each files under is its parent's period, which both
     producers load to sort on.
 
     Args:

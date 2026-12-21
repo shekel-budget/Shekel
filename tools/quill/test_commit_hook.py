@@ -1,4 +1,4 @@
-"""The commit hook (ruling plan#1872, ``commit_hook``): each commit on ``card/N`` stamped with
+"""The commit hook (ruling#1872, ``commit_hook``): each commit on ``card/N`` stamped with
 the task in progress, refused while none is, and a merge, a detached ``HEAD`` and any other
 branch left alone.  Its rule over plain inputs (:func:`commit_hook.judge`); its reads over the
 ``code`` fixture's real git, a claim and its starts made by ``quill`` over the in-memory
@@ -174,7 +174,7 @@ def test_the_hook_reads_a_message_as_git_keeps_it(code, tmp_path):
 
 def test_a_reverted_piece_is_in_progress_again_only_while_the_cards_file_names_it(
         code, tmp_path):
-    """Ruling plan#2009: one task is in progress at most, the one the card's file names.  A
+    """ruling#2009: one task is in progress at most, the one the card's file names.  A
     revert of a finished piece's done file makes it in progress again while the file still
     names it; once the next piece has begun, the file names that one, which the hook stamps,
     and the reverted piece is not started."""
@@ -195,7 +195,7 @@ def test_a_reverted_piece_is_in_progress_again_only_while_the_cards_file_names_i
 
 
 def test_another_cards_branch_merged_in_begins_nothing_here(code, tmp_path, capsys):
-    """Plan#1991's case: card/1 merges card 5's branch, on which task 55 is begun.  Card 1's
+    """task#1991's case: card/1 merges card 5's branch, on which task 55 is begun.  Card 1's
     hook stamps none of card 5's tasks, refusing the commit while no task of card 1 is in
     progress, and ``quill start`` begins card 1's next task, which the hook then stamps."""
     tracker = _claimed_with_tasks(code)
@@ -237,7 +237,7 @@ def test_the_hook_stamps_a_commit_with_no_package_installed(code, tmp_path, monk
     neither ``requests`` nor ``cryptography`` can be imported), the hook stamps a commit as
     it does in the venv: it imports the standard library and quill's git reads alone, so no
     package can fail a commit, as a ``python`` lacking ``cryptography`` failed every commit
-    while the hook took its refusal from ``_command``, which loads ``_github`` (plan#1990)."""
+    while the hook took its refusal from ``_command``, which loads ``_github`` (task#1990)."""
     tracker = _claimed_with_tasks(code)
     assert run(tracker, code, "start", "plan#2") == 0
     message = tmp_path / "MESSAGE"
@@ -268,7 +268,7 @@ def _through_pre_commit(code, tmp_path, monkeypatch):
     ``pre-commit install`` writes for each message stage, in a hooks directory of the test's.
     ``code``'s own interpreter, ``.venv/bin/python``, runs this test's, as a lane's ``.venv``
     holds one, while the ``python`` first on ``PATH`` fails every run, as the
-    host's did from a shell without the venv active (plan#1990).  The working directory's
+    host's did from a shell without the venv active (task#1990).  The working directory's
     ``tools`` is put on the path the hook's ``python -m`` reads.  The command running ``git``
     with those hooks; ``git`` started through ``tools.ci.gitcmd``, bound to ``code`` alone."""
     config = yaml.safe_load((REPO / ".pre-commit-config.yaml").read_text(encoding="utf-8"))

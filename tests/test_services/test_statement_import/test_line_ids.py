@@ -1,7 +1,7 @@
-"""A source's own id for a line, through the record door (plan step plan#2232).
+"""A source's own id for a line, through the record door (step#2232).
 
 The id lives once, in ``budget.line_source_ids``, and stays with its LINE for
-as long as the line is recorded (ruling **plan#2233**).  These cases grade the
+as long as the line is recorded (**ruling#2233**).  These cases grade the
 door over that key: the writer records each id once, on the line it names; a
 re-sent id meets that line even after the import that first showed it is
 undone, while another import still shows the line; the two shapes that
@@ -152,7 +152,7 @@ class TestTheWriterRecordsEachIdOnce:
 
 
 class TestTheIdStaysWithItsLine:
-    """Ruling **plan#2233**: undoing one import does not free an id another import's line keeps."""
+    """**ruling#2233**: undoing one import does not free an id another import's line keeps."""
 
     def test_a_re_dated_id_is_REFUSED_after_its_import_is_undone(
         self, app, db, seed_user, monkeypatch,

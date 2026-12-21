@@ -111,11 +111,11 @@ class TestRestoreSaysWhereAFailureLeftIt:
 
 
 class TestRestoreTakesAPreDeployDump:
-    """Ruling plan#3675: a pre-deploy dump is restored in ONE transaction.
+    """ruling#3675: a pre-deploy dump is restored in ONE transaction.
 
     ``pg_restore --clean`` drops only what the dump holds, so a table the failed
-    release's committed migration added made the typed restore refuse (finding
-    plan#3674).  The script drops the app's schemas inside the transaction first,
+    release's committed migration added made the typed restore refuse
+    (finding#3674).  The script drops the app's schemas inside the transaction first,
     and sends its COMMIT only once ``pg_restore`` has written the whole dump.
     """
 

@@ -1,6 +1,6 @@
 """Shekel Budget App -- Adversarial Tests: a trusted device skips only the code.
 
-Plan#2173, ruling **plan#2406**.  On ``/mfa/verify`` an authenticator code with
+step#2173, **ruling#2406**.  On ``/mfa/verify`` an authenticator code with
 "Trust this device" ticked records the browser and sets its cookie; a later
 ``/login`` with the correct password on that browser, for that user, signs in
 without the code.  Everything else still asks for it.  These tests drive the
@@ -17,7 +17,7 @@ real app through its two forms, with real TOTP codes:
 **One code per user per test**, because replay prevention refuses a second
 code inside its thirty-second step: every sign-in after the first either skips
 the code or stops at the code form.  The owners are made with two-factor
-(plan#3600), so a test types its own account's code (``two_factor_secret_of``);
+(task#3600), so a test types its own account's code (``two_factor_secret_of``);
 the companion is made without it, so a test of hers turns it on.
 """
 
@@ -187,7 +187,7 @@ class TestTheTrust:
     def test_an_unticked_code_trusts_nothing(self, app, seed_user):
         """The browser is known and holds no trust: the next sign-in asks the code.
 
-        Ruling plan#2994: every finished sign-in writes the record and the
+        ruling#2994: every finished sign-in writes the record and the
         cookie, so what an unticked box leaves out is the trust alone.
         """
         user_id = seed_user["user"].id
@@ -208,8 +208,8 @@ class TestTheTrust:
     def test_a_backup_code_never_trusts_even_ticked(self, app, seed_user):
         """A crafted post ticking the box beside a backup code trusts nothing.
 
-        The browser is known all the same: it finished a sign-in (ruling
-        plan#2994).
+        The browser is known all the same: it finished a sign-in
+        (ruling#2994).
         """
         user_id = seed_user["user"].id
         store_backup_codes(db.session, user_id, [_BACKUP_CODE])
@@ -323,7 +323,7 @@ class TestWhatTheCookieCannotDo:
 
 
 class TestWhatForgetsTheDevice:
-    """Every sign-out everywhere forgets it (ruling plan#3927), and so do thirty days."""
+    """Every sign-out everywhere forgets it (ruling#3927), and so do thirty days."""
 
     def test_a_sign_out_of_all_sessions(self, app, seed_user):
         """"Log out all other sessions", then the next sign-in asks the code."""
@@ -384,7 +384,7 @@ class TestWhatForgetsTheDevice:
         """The owner sets the companion a new password: her device asks the code.
 
         It used the database's clock (``now()``) before the one act moved
-        every writer onto the process's (ruling plan#3927).
+        every writer onto the process's (ruling#3927).
         """
         companion_id = seed_companion["user"].id
         enable_mfa(db.session, companion_id)

@@ -1,14 +1,14 @@
 """A carry's amount is derived from its source every time it is read.
 
-Task **plan#3987** under plan step **balance:X-ax**, ruling **plan#3973**: a row's
+**task#3987** under plan step **balance:X-ax**, **ruling#3973**: a row's
 amount is its OWN amount plus the unspent budget of every settled envelope a
-carry-forward linked into it (``Transaction.rolled_into_id``, plan#3985), each
+carry-forward linked into it (``Transaction.rolled_into_id``, task#3985), each
 source's budget being its own resolved amount, so a chain composes::
 
     amount(row)  = own amount(row) + sum(unspent(source) for source into row)
     unspent(src) = max(amount(src) - sum(src.entries), 0)
 
-A carry-forward writes the link (plan#3989; ``test_carry_forward_service/
+A carry-forward writes the link (task#3989; ``test_carry_forward_service/
 test_a_carry_follows_its_source.py`` grades the two together).  The cases here
 grade the amount model alone, so each writes its link by hand on a source
 settled through the app's own envelope close
@@ -269,8 +269,8 @@ class TestTheCarriedAmount:
 
         A source that spent nothing, carrying its whole `$500.00`
         (`500 + 500 = $1,000.00` before the delete).  Deleted through its own
-        door, which clears the link: the state this set by hand until plan task
-        plan#3993, a deleted row still linked, is one the database refuses.
+        door, which clears the link: the state this set by hand until
+        task#3993, a deleted row still linked, is one the database refuses.
         """
         template = _envelope(db.session, seed_user, "500.00")
         source = _settled(db.session, seed_user, template, seed_periods[0])
@@ -353,8 +353,8 @@ class TestTheChooserOffersTheOwnAmount:
         """A target holding `$442.04` carried: "your amount" is its own `$500.00`.
 
         The chooser asks whether to keep the row's figure or take the
-        definition's; the carried money stays on top either way (ruling
-        plan#3978), so offering the `$942.04` total would offer to drop it.
+        definition's; the carried money stays on top either way
+        (ruling#3978), so offering the `$942.04` total would offer to drop it.
         """
         # Pylint: ``import-outside-toplevel`` -- a route module's import pulls
         # the blueprint stack, which only this case needs.
@@ -416,7 +416,7 @@ class TestTheCarriesLoadPerLevel:
     """More carries one level deep, the same statements: never a query per row.
 
     The carried-from chain is loaded with the row's other pricing inputs
-    (ruling plan#4052), a statement per LEVEL of the deepest chain loaded.  So
+    (ruling#4052), a statement per LEVEL of the deepest chain loaded.  So
     three carries into one row cost what one does, and a second chain as deep
     as the first costs nothing more.
     """

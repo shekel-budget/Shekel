@@ -19,7 +19,7 @@ in that paycheck (reader-contract C-2): a movement's in its parent's, a loan
 payment split's in its payment's, an opening's or true-up's by its day on the
 caller's calendar
 (:meth:`~app.services.ledger_lines.LedgerLine.filed_period_id`), the one
-reader that asks a calendar of the ledger (finding plan#2875).  A
+reader that asks a calendar of the ledger (finding#2875).  A
 ``"month"`` / ``"year"`` window takes the lines by their civil day (C-3), so
 an early-settled movement appears in its actual paid month even when its
 parent's paycheck sits elsewhere -- both are honest answers to different
@@ -72,13 +72,13 @@ def compute_income_statement(
     ``<select>``, so resolving a second here made the heading and the option
     the reader picked it from two reads of one table on one render.  **A
     ``"pay_period"`` window files its corrections on that same calendar**
-    (:func:`_window_test`; the read filed them on it, as plan task plan#2771
-    built, until finding plan#2875 moved the filing here), so the render
+    (:func:`_window_test`; the read filed them on it, as task#2771
+    built, until finding#2875 moved the filing here), so the render
     derives the owner's schedule once
     (``tests/test_arch/test_one_read_pass_per_render/``).  **Another owner's
     calendar is refused**, whatever the window: an opening filed in another
     owner's paycheck would be in no paycheck of its own owner's, and the read
-    refused the pairing while it filed (plan task plan#2771).
+    refused the pairing while it filed (task#2771).
 
     **And it closed a hole the route had to guard.**  This was
     ``db.session.get(PayPeriod, window.period_id)`` -- UNSCOPED, so a foreign

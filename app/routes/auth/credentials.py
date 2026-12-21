@@ -110,7 +110,7 @@ def _check_the_password(email: str, password: str) -> _PasswordChecked:
     """Check the password typed at ``/login``; return the account, the browser, and what to clear.
 
     Two flows, chosen by what this browser's cookie is worth for the account
-    typed (plan#2772):
+    typed (step#2772):
 
     * **A browser known to the account** checks its password under the
       account's owner lock, taken first (ruling **R-CC121**, "Lock, then
@@ -120,14 +120,14 @@ def _check_the_password(email: str, password: str) -> _PasswordChecked:
       with no lock held and no record loaded
       (:func:`_users_knowing_this_browser`): so a made-up cookie never makes
       a stranger take the lock, and the email typed never changes that
-      question's work (ruling plan#3130).  Under the lock the browser is read
+      question's work (ruling#3130).  Under the lock the browser is read
       again (:func:`_browser_standing`), and a browser whose record its own
       guesses deleted between the two reads goes on as a stranger, with the
       lock it already took still held through its check: it held a live
       cookie for this account a moment ago, so its wait is no clue to
       whether the email has one.
     * **Every other try is a stranger's** and runs the same steps whatever the
-      email and the answer, with no lock held (ruling plan#3110): the
+      email and the answer, with no lock held (ruling#3110): the
       password check, the guess record's one statement and a commit
       (:func:`~app.services.auth_service.check_strangers_password`).  So a
       wrong password at a real account costs what one at an email no account
@@ -199,10 +199,10 @@ def login():
             login_data = LoginSchema().load(request.form)
             email = login_data["email"]
             # The password, a known browser's under the owner's lock and a
-            # stranger's with none held until it is right (ruling plan#3110).
+            # stranger's with none held until it is right (ruling#3110).
             # What this browser's cookie is worth for the account is read
             # once, and the count and the code's skip below turn on it
-            # (plan#2772).
+            # (step#2772).
             user, standing, checked = _check_the_password(
                 email, login_data["password"],
             )
@@ -215,7 +215,7 @@ def login():
             )
             if mfa_config:
                 # A trusted device skips only the code, never this
-                # password (plan#2173, ruling plan#2406).
+                # password (step#2173, ruling#2406).
                 if standing is not None and standing.trusted:
                     device_id = standing.device.id
                     response = _complete_sign_in(
@@ -374,7 +374,7 @@ def register():
 def logout():
     """End this browser's session, on the server and in its cookie, then redirect to login.
 
-    The sign-in's record is deleted first (ruling plan#3925), so a copy of
+    The sign-in's record is deleted first (ruling#3925), so a copy of
     this browser's session cookie is refused from then on, while the user's
     other browsers stay signed in and every trust and known browser stays.
     Then Flask-Login clears its own keys from this browser's cookie.

@@ -1,7 +1,7 @@
-"""The daily update queue (:mod:`tools.update.queue`, ruling plan#2449): each bot's pull request
+"""The daily update queue (:mod:`tools.update.queue`, ruling#2449): each bot's pull request
 put in the merge queue only when its trial merge moves pinned versions alone, at the head judged;
 and each that cannot be told to the plan tracker, a ``told`` alert for each thing it waits on
-(rulings plan#2450, plan#2467, plan#2468, plan#4320; plan#4324).
+(ruling#2450, ruling#2467, ruling#2468, ruling#4320; task#4324).
 
 GitHub's API is faked (:class:`_GitHub`) over recorded pull requests, answering as GitHub did
 when read on 2026-10-31 (#626, #628) and 2026-11-01: a bot named by its slug, a trial merge
@@ -32,7 +32,7 @@ from tools.update import queue
 from tools.update.queue import DEPENDABOT, REREAD_SECONDS, REREADS
 
 #: A slug the tests' update App goes by, as GraphQL names its bot and as the queue is handed it
-#: from the mint of its token (:data:`tools.update.app.SLUG_VARIABLE`, ruling plan#4394).
+#: from the mint of its token (:data:`tools.update.app.SLUG_VARIABLE`, ruling#4394).
 _APP = "shekel-updates"
 #: The repository the queue reads.
 _REPOSITORY = "owner/shekel"
@@ -133,7 +133,7 @@ class _GitHub:
 
 
 #: What the plan's answer says, as the faked door gives it: the queue prints it whole.
-_TAKEN = "filed plan#4400 for 1 thing told at owner/shekel PR 7 (ruling plan#3619)"
+_TAKEN = "filed step#4400 for 1 thing told at owner/shekel PR 7 (ruling#3619)"
 
 
 class _Plan:
@@ -412,8 +412,8 @@ def test_a_trial_merge_never_made_is_left_after_the_rereads(world, capsys):
 
 def test_every_unmade_trial_merge_is_waited_for_together_a_minute_at_most(world, capsys):
     """Three pull requests whose trial merges GitHub never makes: each read again in every
-    round, and the run waits :data:`REREADS` times in all, not that many for each (ruling
-    plan#2764); each left, nothing written."""
+    round, and the run waits :data:`REREADS` times in all, not that many for each
+    (ruling#2764); each left, nothing written."""
     making = [_node(number, _NOWHERE, None) for number in (7, 8, 9)]
     fake = _GitHub(making, rereads={pull["number"]: [pull] * REREADS for pull in making})
     assert _run(world, fake) == (0, [REREAD_SECONDS] * REREADS)
@@ -534,7 +534,7 @@ def test_the_queue_starts_only_with_each_of_its_variables(monkeypatch, capsys, w
     each one: the App's slug among them, which the workflow hands the queue from the mint of its
     token, so a step handed none, or a mint that named none, fails the run before it reads
     anything, which the workflow's alert reports, rather than judging none of the App's pull
-    requests in silence (ruling plan#4394)."""
+    requests in silence (ruling#4394)."""
     for name, value in {queue.TOKEN_VARIABLE: "token", queue.SLUG_VARIABLE: _APP,
                         queue.REPOSITORY_VARIABLE: _REPOSITORY, **variables}.items():
         if value is None:
@@ -550,7 +550,7 @@ def test_the_queue_starts_only_with_each_of_its_variables(monkeypatch, capsys, w
 
 def test_the_queue_runs_as_the_app(monkeypatch, world):
     """With its variables set, the queue runs over the repository they name as the App whose
-    slug the mint of its token named, whatever the App is called (ruling plan#4394), judging
+    slug the mint of its token named, whatever the App is called (ruling#4394), judging
     its pull requests beside Dependabot's and telling the plan through the door's client."""
     monkeypatch.setenv(queue.TOKEN_VARIABLE, "token")
     monkeypatch.setenv(queue.SLUG_VARIABLE, "budget-updates")
@@ -564,21 +564,21 @@ def test_the_queue_runs_as_the_app(monkeypatch, world):
                                                               world.work, posted)
 
 
-# -- what is told on each pull request (rulings plan#2450, plan#2467, plan#2468, plan#3622) --
+# -- what is told on each pull request (ruling#2450, ruling#2467, ruling#2468, ruling#3622) --
 
 @pytest.mark.parametrize("checks", ["FAILURE", "ERROR"])
 def test_a_red_version_only_change_is_left_and_told_for_its_head_on_each_run(world, capsys,
                                                                              checks):
     """Version-only, a check failed or errored at its head: left, and told to the plan as one
     ``told`` alert for that head, its place the pull request named with its repository
-    (ruling plan#4320), its mark the digest of what it tells, its title the pull request's;
+    (ruling#4320), its mark the digest of what it tells, its title the pull request's;
     the next day's run at that head tells the same again, which the plan takes once (the
     contract), and a new head, red too, is told afresh, its own mark."""
     head, merge = world.pull(7, {LOCK: _lock("12.4.1")})
     fake, plan = _GitHub([_node(7, head, merge, commits=_checks(checks, head))]), _Plan()
     words = (f"This pull request moves pinned versions alone, but its checks at {{}} are "
              f"{checks}. The daily update queue puts it in the merge queue once every check at "
-             f"that commit passes, and judges it afresh at a new one (ruling plan#2351).")
+             f"that commit passes, and judges it afresh at a new one (ruling#2351).")
     assert _run(world, fake, plan=plan) == (0, [])
     assert plan.told() == [_alert(7, [f"red {head}"], words.format(head[:12]))]
     assert _run(world, fake, plan=plan) == (0, [])
@@ -619,7 +619,7 @@ def test_a_pull_request_removed_from_the_merge_queue_at_its_head_waits_for_a_new
         "GitHub removed this pull request from the merge queue at ffffffffffff "
         "(failed_checks). The daily update queue leaves it until its commit changes (a "
         "Dependabot rebase, or the next Monday's update); `gh pr merge 7 --merge` puts it back "
-        "by hand (ruling plan#2468)."))] * 2
+        "by hand (ruling#2468)."))] * 2
     assert not fake.writes
     left = ("#7 (update/7): left: GitHub removed it from the merge queue at ffffffffffff "
             f"(failed_checks), so it waits for a new commit; told the plan: {_TAKEN}\n")
@@ -655,7 +655,7 @@ def test_a_change_waiting_for_a_card_is_marked_for_each_major_it_enters(world):
     assert plan.told()[2] == _alert(7, ["card pillow 14"], (
         "This pull request waits for a card: uv.lock moves pillow from 12.3.0 to 14.0.0, a new "
         "major version. A session reads the changelog, claims a card and takes its change; "
-        "until then the daily update queue leaves it (rulings plan#2351, plan#2450)."))
+        "until then the daily update queue leaves it (ruling#2351, ruling#2450)."))
     assert not fake.writes
 
 
@@ -669,8 +669,8 @@ _OLEFILE = ('\n[[package]]\nname = "olefile"\nversion = "0.47"\n'
 def test_a_major_beside_a_package_added_is_told_once_for_each_major(world):
     """The lock adds olefile and moves pillow to 13; made again, it moves pillow to 14 and
     still adds olefile: the second major is told, though the refusal beside it is the same,
-    since each major is a thing it waits on beside the refusal (rulings plan#2450,
-    plan#2467)."""
+    since each major is a thing it waits on beside the refusal (ruling#2450,
+    ruling#2467)."""
     fake, plan = _GitHub([]), _Plan()
     for number, version in ((7, "13.0.0"), (17, "14.0.0")):
         head, merge = world.pull(number, {LOCK: _lock(version) + _OLEFILE})
@@ -682,8 +682,8 @@ def test_a_major_beside_a_package_added_is_told_once_for_each_major(world):
     assert later == _alert(7, ["card pillow 14", f"card {added}"], (
         f"This pull request waits for a card: {added}; uv.lock moves pillow from 12.3.0 to "
         "14.0.0, a new major version. A session reads the changelog, claims a card and takes "
-        "its change; until then the daily update queue leaves it (rulings plan#2351, "
-        "plan#2450)."))
+        "its change; until then the daily update queue leaves it (ruling#2351, "
+        "ruling#2450)."))
 
 
 def test_a_long_title_is_cut_to_the_plan_s_cap_and_quoted_whole_in_a_fence_past_it(world):

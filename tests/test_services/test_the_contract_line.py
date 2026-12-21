@@ -8,7 +8,7 @@ P&I and escrow, the term's last closing the loan
 (:class:`~app.services.loan_ledger.ClosingCash`), composed and replayed by
 ``loan_ledger.contract_line``.  An installment due before the read
 that nothing paid is billed the day after the read and splits as its
-installment would (ruling plan#4029, amending plan#3983's figures).
+installment would (ruling#4029, amending ruling#3983's figures).
 
 Every interest figure is the balance x rate / 12, rounded once to the cent
 (:func:`~app.utils.money.installment_interest`, the monthly convention).
@@ -23,7 +23,7 @@ from app.services.balance_at import BalanceContext
 # line's projections alone (``balance_at.loan_contract_installments``), so the
 # tests of its from-origination reading reach the seam module that composes
 # it, as the timeline's do (``test_loan_plan_assembly``); the line itself is
-# the leaf's (``loan_ledger.contract_line``) since plan task plan#4002.
+# the leaf's (``loan_ledger.contract_line``) since task#4002.
 # pylint: disable-next=shekel-private-module-import
 from app.services.balance_at._loan_stream import origination_contract_line
 from app.services.loan_ledger import (
@@ -100,7 +100,7 @@ def _calendar(
     )
 
 
-#: Ruling plan#4029's example: $3,000.00 at 5% over three months from Jan 15,
+#: ruling#4029's example: $3,000.00 at 5% over three months from Jan 15,
 #: whose level payment is $1,008.34 (amortization_engine's formula).
 _THREE_MONTHS = _calendar("0.05", 3, date(2026, 1, 15), "1008.34")
 _THREE_MONTHS_LENT = "3000.00"
@@ -123,7 +123,7 @@ class TestTheContractBillsWhatTheRecordHasNotReached:
         Feb 15: $12.50 of interest (3,000.00 x 0.05 / 12), $995.84 of
         principal, $2,004.16 left.  Mar 15: $8.35 ($8.3507), $999.99, leaving
         $1,004.17.  Apr 15 closes it: $1,004.17 and $4.18 ($4.1840),
-        $1,008.35.  Interest $25.03 in all, ruling plan#4029's option A,
+        $1,008.35.  Interest $25.03 in all, ruling#4029's option A,
         where walking the two on Mar 21 (option B) would charge $29.20.
         """
         facts = _facts(_THREE_MONTHS, _THREE_MONTHS_LENT)
@@ -157,7 +157,7 @@ class TestTheContractBillsWhatTheRecordHasNotReached:
         """The same loan billed with a $100.00 standing extra: both missed bills carry it.
 
         It is part of what the recurring payment bills, where an extra only
-        tried out joins no overdue bill (ruling plan#4952).  Feb 15: $12.50
+        tried out joins no overdue bill (ruling#4952).  Feb 15: $12.50
         of interest and $1,095.84 of principal, $1,904.16 left.  Mar 15:
         $7.93 (1,904.16 x 0.05 / 12 = 7.934), $1,100.41, $803.75 left.  Apr
         15 closes it, with no extra: $803.75 and $3.35 (3.349), $807.10.
@@ -181,7 +181,7 @@ class TestTheContractBillsWhatTheRecordHasNotReached:
 
         The level payment is $1,032.80; the first was $500.00 short of it.
         The contract bills Mar 1 through Dec 1 at $1,032.80, and the last
-        installment pays what closes the loan: ruling plan#3982's figure, the
+        installment pays what closes the loan: ruling#3982's figure, the
         $500.00 shortfall grown at 0.5% a month for eleven months on top of
         the on-schedule last payment.  The recorded payment splits exactly as
         the facts alone split it.
@@ -312,7 +312,7 @@ class TestTheContractFromOrigination:
         from-origination schedule's (``contractual_schedule_from_origination``,
         ``test_balance_at_resolution``) until plan step recurrence:R16-f
         deleted it; the contract from origination over the one replay gives
-        them on the same dates (ruling plan#4107).
+        them on the same dates (ruling#4107).
         """
         with app.app_context():
             loan = create_loan_account(

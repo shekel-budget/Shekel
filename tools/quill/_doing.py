@@ -1,5 +1,5 @@
-"""CI's write rule for the file naming a card's task in progress, ``plan/doing/N`` (rulings
-plan#2009 and plan#2022; plan#1861's spec, item 3), judged by the landing check
+"""CI's write rule for the file naming a card's task in progress, ``plan/doing/N``
+(ruling#2009 and ruling#2022; step#1861's spec, item 3), judged by the landing check
 (``tools/quill/landing.py``) in its one walk of the plan's records.
 
 **Card N's task in progress is that file on its branch** (:func:`_git.in_progress`): ``quill
@@ -15,7 +15,7 @@ Over each entry under ``plan/doing`` a change writes (:func:`refused`):
    or a submodule's commit (a gitlink).  **So is a file whose line names no task**
    (``plan#T``, :func:`_git.doing_named`), which :func:`_git.in_progress` reads as nothing in
    progress, silently.
-2. **A delete passes, from any branch** (ruling plan#2022), as a marker's and a done file's do:
+2. **A delete passes, from any branch** (ruling#2022), as a marker's and a done file's do:
    a revert of the card's merge that added the file lands from a branch of no card and deletes
    it with the rest, and a claim cut from a ``dev`` holding none has nothing in progress, the
    right answer.  A revert of a merge that CHANGED the file -- a card landed again after a

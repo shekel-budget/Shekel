@@ -888,10 +888,10 @@ class TestPaycheckLineCheck:
 
 
 class TestSalaryRaiseCheck:
-    """``salary.salary_raises.effective_date`` CHECKs (F-077; plan#3048).
+    """``salary.salary_raises.effective_date`` CHECKs (F-077; step#3048).
 
     The year window moved onto the start DATE when migration ``6740ce13e174``
-    replaced the year and month with it (ruling plan#3090), and the date
+    replaced the year and month with it (ruling#3090), and the date
     gained the one rule the pair could not state: a recurring raise never
     starts on February 29.
     """

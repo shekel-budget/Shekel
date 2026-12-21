@@ -481,7 +481,7 @@ class TestTheFirstTrackingStartChargesTheMonthItLandsIn:
                 _owed_on(walk, on) for on in (_STRADDLE_START, _STRADDLE_DUE)
             ] == [Decimal("24604.17"), Decimal("24206.69")]
         # "An extra $100 a month", tried out on the start's own day, joins the
-        # next bill not due yet (ruling plan#4952): Mar 1's when it is
+        # next bill not due yet (ruling#4952): Mar 1's when it is
         # planned, once, whatever month the start charged again.  Recorded,
         # Mar 1 is paid and the extra has no bill to join.
         [topped] = replayed_with(
@@ -809,7 +809,7 @@ class TestAProjectionNeverPrecedesAFact:
 
         Charges Aug 1 and Sept 1 are the recorded September payment's;
         October's is the projection's.  Read on Sept 1, the extra starts with
-        October's bill (ruling plan#4952), so with $100.00 a month the
+        October's bill (ruling#4952), so with $100.00 a month the
         recorded payment is byte-identical to the no-extra walk, and the
         October projection carries exactly one helping.
         """
@@ -865,8 +865,8 @@ class TestTheOutcomeIsTheRecord:
         """One payment has one rule: due the day a rate changes, it bills the old rate.
 
         An early extra dated Jan 20 on a loan whose rate steps to 12% that
-        day names the period a charged payment due then would (ruling
-        plan#4832), and one dated Jan 21 the new one.
+        day names the period a charged payment due then would
+        (ruling#4832), and one dated Jan 21 the new one.
         """
         old = rate_period(_RATE, start_date=date(2026, 1, 1))
         new = rate_period(Decimal("0.12"), start_date=date(2026, 1, 20))

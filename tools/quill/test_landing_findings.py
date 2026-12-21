@@ -1,5 +1,5 @@
-"""CI's landing check over a finding's marker and the findings a claim's card owes (rulings
-plan#1777, "With its fix, enforced", and plan#1784, "One owner, always a leaf").
+"""CI's landing check over a finding's marker and the findings a claim's card owes
+(ruling#1777, "With its fix, enforced", and ruling#1784, "One owner, always a leaf").
 
 A finding fixed inside the pull request of the step that owns it (``R-BAL395``: its one
 owner) ships in that pull request: the step's branch writes the finding's marker
@@ -195,7 +195,7 @@ def test_the_records_door_sends_each_card_it_passes_as_shipped(check, code):
     """A change into main through the records-only door (R-BAL363) adds the marker of step 2,
     and the same change adding finding 5's marker beside it: each card is sent as one the door
     passes, and as shipped, so the plan tracker's door judges step 2 owing finding 5 in the
-    first (every door keeps the rule, plan#1784) and owing it no more in the second."""
+    first (every door keeps the rule, ruling#1784) and owing it no more in the second."""
     root, base = code
     records = commit_files(root, base, "records", {marker(2): "landed before records\n"})
     both = commit_files(root, base, "both", {marker(2): "landed before records\n",

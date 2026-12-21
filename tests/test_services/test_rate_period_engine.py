@@ -7,7 +7,7 @@ and is rounded HALF_UP to cents at each step.
 
 *The replay's three classes -- ``TestReplaySchedule``,
 ``TestReplayTakesTheWholeFeed`` and ``TestReplayScheduleLatePayment`` -- went
-with ``replay_schedule`` at plan step recurrence:R16-e (ruling plan#3382,
+with ``replay_schedule`` at plan step recurrence:R16-e (ruling#3382,
 finding D60's third walk).  What they pinned the walk no longer does: the
 loan's one walk charges and allocates every payment
 (``test_loan_contract_calendar``), and the contract line's start is
@@ -238,7 +238,7 @@ class TestPeriodForDate:
 
 
 class TestPeriodBilling:
-    """period_billing names the period an installment bills (ruling plan#4832)."""
+    """period_billing names the period an installment bills (ruling#4832)."""
 
     def test_an_installment_due_on_the_change_day_bills_the_old_period(self):
         """Boundary 2025-01-01: due that day bills month 0's period, the next the new one.

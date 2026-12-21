@@ -32,7 +32,7 @@ class TestARevertedOrDeletedPayment:
     ``balance:X-bi-6-3`` (ruling **R-BAL102**), so a payment that leaves the
     walk -- reverted, deleted, moved -- leaves its key with nothing, and its
     cash line goes with its record's day.  The stored ledger reversed the key
-    at its own period (the R2 rule) until plan step plan#2914 deleted the
+    at its own period (the R2 rule) until step#2914 deleted the
     store; each case here checks the split was on the read before the act, so
     its absence afterwards cannot pass on a payment that never booked.
     """
@@ -51,7 +51,7 @@ class TestARevertedOrDeletedPayment:
         no split, the new period holds none either, and the interest line nets
         back to zero.  Arithmetic: the P1 split was interest 500.00 / principal
         500.00.  It was ``test_revert_and_move_reverses_into_the_original_period``,
-        reading the store's reversal pair in P1, until plan step plan#2914.
+        reading the store's reversal pair in P1, until step#2914.
         """
         with app.app_context():
             scenario_id = seed_user["scenario"].id
@@ -93,7 +93,7 @@ class TestARevertedOrDeletedPayment:
         none.  The loan's own line returns to the opening (-250000) + true-up
         (+150000) = -100000.00 and the interest line to 0.00.  It was
         ``test_hard_delete_reverses_the_correction_at_its_own_key``, reading
-        the store's reversal, until plan step plan#2914.
+        the store's reversal, until step#2914.
         """
         with app.app_context():
             scenario_id = seed_user["scenario"].id
@@ -131,9 +131,9 @@ class TestASettleDayEditReDatesTheLines:
     worked-out ledger moves the payment's effect to the new day, in both
     directions.  The class was ``TestCheckedProjection`` and held the
     checked-projection assert's negative control and its lineage pass's two
-    heals until plan task plan#3093 deleted the assert and the pass ahead of
+    heals until task#3093 deleted the assert and the pass ahead of
     the store; its two cases checked the stored reconcile converged in one
-    pass until plan step plan#2914 deleted the store.
+    pass until step#2914 deleted the store.
     """
 
     def test_settle_day_edit_redates_the_lines(

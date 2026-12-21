@@ -66,7 +66,7 @@ class PlannedPayment:
             loan with no definition, the contract's own installment, the
             term's last a closing payment
             (:attr:`~app.services.loan_ledger.ClosingCash.WHAT_CLOSES_THE_LOAN`,
-            ruling **plan#3982**) the replay resolves as it walks.
+            **ruling#3982**) the replay resolves as it walks.
             Escrow-INCLUSIVE as the owner pays it, which is why the charge it
             clears is backed out of principal rather than added to it.
         is_estimated: ``True`` for an occurrence or contractual installment
@@ -81,7 +81,7 @@ class PlannedPayment:
             answer no definition's occurrence.  Carried so the account PAYING
             the loan reads its estimate off this plan rather than walking
             the definition a second time (plan step ``pay_calendar:C9``,
-            ruling plan#3932: loan payments follow the loan's own figures,
+            ruling#3932: loan payments follow the loan's own figures,
             so the loan and the account paying it agree).  The fold does not
             read it.
     """

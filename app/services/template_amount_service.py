@@ -317,14 +317,14 @@ def _series_changed(template) -> None:
     the loaded one, so a concurrent writer still raises ``StaleDataError``
     and an edit that also writes a column of the row bumps once.
 
-    **Opening a series bumps nothing** (plan#2734).  A form can hold the
+    **Opening a series bumps nothing** (task#2734).  A form can hold the
     counter only of a price it was shown, and a series with no version in
     the database has shown none: a definition being created, which every
     create door prices in the request that INSERTs it, or a salary
     profile's definition, whose archive opens its series at today's
     paycheck (its edit form shows no Amount box while the profile prices
-    it, ruling plan#2694).  This skipped only a definition not yet
-    INSERTed until plan#2734, so the three create doors that flush the
+    it, ruling#2694).  This skipped only a definition not yet
+    INSERTed until task#2734, so the three create doors that flush the
     definition before pricing it (both recurring forms and the one-off
     producer) sent an UPDATE taking ``version_id`` from 1 to 2, with an
     audit-log row for it.  The versions are read rather than the template

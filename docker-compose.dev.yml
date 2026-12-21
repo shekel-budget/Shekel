@@ -32,13 +32,13 @@
 #      .env's DATABASE_URL names: the database owner, shekel_owner,
 #      with the OWNER_ROLE_PASSWORD below, the login the migrate
 #      service runs the deploy as, so a host migration makes the
-#      owner's tables (ruling plan#3608); the limiter
+#      owner's tables (ruling#3608); the limiter
 #      runs on DevConfig's in-memory store, always, since the valkey
 #      service listens only on a socket in a volume host flask run
-#      cannot reach (ruling plan#2619).  The containerized app runs
+#      cannot reach (ruling#2619).  The containerized app runs
 #      its own configuration, development-container, which needs the
-#      store (ruling plan#2651).  Nothing reads RATELIMIT_STORAGE_URI
-#      (ruling plan#2633), so a line naming it in .flaskenv or .env
+#      store (ruling#2651).  Nothing reads RATELIMIT_STORAGE_URI
+#      (ruling#2633), so a line naming it in .flaskenv or .env
 #      changes nothing: delete it)
 #
 # There is no test database here.  ``scripts/test.sh`` starts a throwaway
@@ -65,7 +65,7 @@ services:
     # this digest and the one in docker-compose.yml's db service in the
     # same commit, which
     # tests/test_deploy/test_image_supply_chain/test_compose_pins.py
-    # holds (ruling plan#2560, until plan#2561 gives the pin one home).
+    # holds (ruling#2560, until step#2561 gives the pin one home).
     image: postgres:18-alpine@sha256:10a5c69a83035ab5239f5620d708520e8b28f5aa1f2b20143e6024532edadfb5
     container_name: shekel-dev-db
     restart: unless-stopped
@@ -74,8 +74,8 @@ services:
       POSTGRES_PASSWORD: shekel_pass
       POSTGRES_DB: shekel
       # The two logins' passwords, which deploy/postgres/provision_roles.sh
-      # (mounted below) sets, as in production (rulings plan#3412,
-      # plan#3413).  Non-secret development values -- anyone reading this
+      # (mounted below) sets, as in production (ruling#3412,
+      # ruling#3413).  Non-secret development values -- anyone reading this
       # file knows them and the dev DB is host-only -- written once each:
       # the anchors hand the migrate service the owner's and the app its
       # own.  Production uses real random secrets (docker-compose.yml's
@@ -134,14 +134,14 @@ services:
   # Mirrors the production valkey service (parity audit 2026-06-12,
   # finding D04): the SAME image, the SAME start (deploy/valkey/
   # start.sh, which holds the persistence-off and memory flags) and the
-  # SAME ACL rules (deploy/valkey/users.acl, their one home, ruling
-  # plan#2350), so the prod rate-limit path -- fail-closed Valkey
+  # SAME ACL rules (deploy/valkey/users.acl, their one home,
+  # ruling#2350), so the prod rate-limit path -- fail-closed Valkey
   # storage, the ACL's allowlist and key pattern, counters that survive
   # app restarts -- is exercised in dev instead of silently degrading
   # to ``memory://``, and a grant production lacks fails here first.
   # The password is a committed dev-only value, consistent with the
   # other public dev credentials in this file (see the db service
-  # comment).  It runs as production's does (ruling plan#2619): no
+  # comment).  It runs as production's does (ruling#2619): no
   # network and no port, reached only over its socket file in the
   # valkey-socket volume, which the app mounts read-only as production's
   # does.  No hardening keys beyond ``user`` and the network, matching
@@ -151,7 +151,7 @@ services:
     # The same image and digest as docker-compose.yml's valkey service;
     # bump both in the same commit, which
     # tests/test_deploy/test_image_supply_chain/test_compose_pins.py
-    # holds (ruling plan#2560, until plan#2561 gives the pin one home).
+    # holds (ruling#2560, until step#2561 gives the pin one home).
     image: valkey/valkey:9.2.2-alpine@sha256:ae04a5023e8dcdcf6aee74542ca38e1e55769bad888e7b2fb99c232b6a63b21a
     container_name: shekel-dev-valkey
     restart: unless-stopped
@@ -175,7 +175,7 @@ services:
           nocopy: true
     environment:
       # The dev-only password, written once: the anchor hands the app
-      # below this same value (ruling plan#2633).  start.sh hashes it
+      # below this same value (ruling#2633).  start.sh hashes it
       # into the ACL.
       VALKEY_PASSWORD: &valkey-password dev-only-shekel-valkey-password
     healthcheck:
@@ -207,7 +207,7 @@ services:
         condition: service_healthy
     environment:
       FLASK_APP: run.py
-      # The containerized dev app's own configuration (ruling plan#2651):
+      # The containerized dev app's own configuration (ruling#2651):
       # DevConfig on the valkey store above, refusing to boot without its
       # password as production does.  Host ``flask run`` keeps
       # ``development``, in memory.
@@ -334,7 +334,7 @@ services:
   # starts.  ``up`` runs it again on every up, so a new migration in the
   # checkout is applied when the stack next comes up.
   #
-  # It seeds no user (ruling plan#3509): it is given no SEED_USER_*
+  # It seeds no user (ruling#3509): it is given no SEED_USER_*
   # variable, so the deploy skips the seed, and no checkout needs a seed
   # sentinel.  The dev database is a copy of production, which an invented
   # user would only add to; an empty one gets its first user from

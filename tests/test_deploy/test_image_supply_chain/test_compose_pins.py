@@ -148,7 +148,7 @@ class TestBaseComposeDocumentsOverride:
         assert app_match is not None, "no ``app:`` service in base compose"
         # Find the image line after the app service marker: the YAML
         # anchor the migrate service runs the same image by, and a bundled
-        # install's pin, SHEKEL_IMAGE (ruling plan#3753), with ``:latest``
+        # install's pin, SHEKEL_IMAGE (ruling#3753), with ``:latest``
         # at the address the deploy pulls a new target from as its default,
         # built from the deploy script's one name of the repository (ruling
         # D12).
@@ -338,8 +338,8 @@ class TestEveryComposeImageIsPinnedByDigest:
 class TestDevComposeRunsProductionsImages:
     """Each service ``docker-compose.dev.yml`` and ``docker-compose.yml`` both run from an
     image runs ONE image in both, tag and digest, so dev exercises what production runs (parity
-    audit findings D04, the store, and D15, the database).  An interim fence (ruling
-    plan#2560): each file still writes the pin, until step plan#2561 gives each image one
+    audit findings D04, the store, and D15, the database).  An interim fence
+    (ruling#2560): each file still writes the pin, until step#2561 gives each image one
     home, a service file both extend, and deletes this class."""
 
     def test_each_service_both_files_run_from_an_image_runs_one_image(self) -> None:
@@ -353,5 +353,5 @@ class TestDevComposeRunsProductionsImages:
         differing = {name: pair for name, pair in shared.items() if pair[0] != pair[1]}
         assert not differing, (
             f"docker-compose.dev.yml runs other images than docker-compose.yml: {differing}.  "
-            "Move both files' pins in one change (ruling plan#2560; plan#2561 gives each one "
+            "Move both files' pins in one change (ruling#2560; step#2561 gives each one "
             "home).")

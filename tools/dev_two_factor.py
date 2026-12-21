@@ -7,7 +7,7 @@ The dev database is a copy of production.  The owner's two-factor secret there
 ``TOTP_ENCRYPTION_KEY``, which dev does not hold, so the dev app cannot decrypt
 it and ``/mfa/verify`` refuses every code.  Sessions once deleted the copy's
 two-factor row and signed in with the password alone; once every account must
-use two-factor (plan#3452), an account without it reaches only setup.  So the
+use two-factor (step#3452), an account without it reaches only setup.  So the
 copy's account gets a key of dev's own instead: one this module writes under
 the dev app's ``TOTP_ENCRYPTION_KEY``, and whose current code the dev-app tools
 type at ``/mfa/verify``, each through this module's one sign-in

@@ -1,6 +1,6 @@
 """A paycheck's banner: the changes to its pay it is the first to show, as values.
 
-Task plan#3168 (findings plan#1585, SAL-581, and plan#3118; ruling
+task#3168 (finding#1585, SAL-581, and finding#3118; ruling
 **R-SAL85**).  :meth:`~app.services.payroll_basis.PayrollBasis.banner_on`
 returns a :class:`PayBanner`, and every surface reads it: the paycheck
 anatomy's banners, the projection ledger's row and badges, the "Next raise"
@@ -17,8 +17,8 @@ passed through uncleaned.  Each change here states its direction
 (:attr:`RecordedChange.is_cut`, :attr:`ForecastRaise.is_cut`) and its words
 (``label``) from its own figures, once.
 
-**A banner names EVERY change its paycheck is the first to show** (finding
-plan#3118): a recorded pay entry's change, when it changes the pay, and each
+**A banner names EVERY change its paycheck is the first to show**
+(finding#3118): a recorded pay entry's change, when it changes the pay, and each
 forecast raise the paycheck is the first to pay a day of.  The banner
 answered with the recorded change alone until this task, so a raise landing
 inside the pay period of a paycheck where an entry is recorded was never
@@ -61,7 +61,7 @@ class RecordedChange:
     """What a recorded pay entry changes: its pay against the pay before it.
 
     Rulings **R-SAL84** ("Banner the pay change"), **R-SAL89** ("Yearly pay
-    across a seam") and **plan#3091** (pay with pay): the entry's pay against
+    across a seam") and **ruling#3091** (pay with pay): the entry's pay against
     the pay in force the day before its paycheck opens, per paycheck, or a
     year where the two are paid at different counts.  An entry changing
     nothing is no change, and its paycheck badges none
@@ -92,7 +92,7 @@ class RecordedChange:
 
 @dataclass(frozen=True)
 class ForecastRaise:
-    """A forecast raise its paycheck is the first to pay a day of (ruling **plan#3092**).
+    """A forecast raise its paycheck is the first to pay a day of (**ruling#3092**).
 
     Attributes:
         terms: The raise, as the walk applied it.

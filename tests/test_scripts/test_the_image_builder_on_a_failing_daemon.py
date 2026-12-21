@@ -3,7 +3,7 @@
 ``scripts/build_test_db_image.py`` verifies the cached image on every ``scripts/test.sh`` run,
 so how it ends when a cluster does not start decides whether a damaged image is rebuilt or
 kept for ever, and whether a good one is thrown away.  These run the script as a process,
-since what a signal leaves behind only a process can show (plan#4640's review).
+since what a signal leaves behind only a process can show (step#4640's review).
 """
 from __future__ import annotations
 

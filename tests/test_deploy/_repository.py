@@ -1,5 +1,5 @@
 """The repository Shekel's deploy names, read from the one line of ``deploy/shekel-deploy.sh``
-that names it (ruling D12, plan#4384 point 2), and what the script builds from it: the address a
+that names it (ruling D12, ruling#4384 point 2), and what the script builds from it: the address a
 new target is pulled from and the identity cosign must find on the image's signature.
 
 A test that needs the repository reads it here rather than spelling it, so a move of the code
@@ -18,7 +18,7 @@ from tests._repo_root import REPO_ROOT
 #: The deploy script, which names the repository once.
 DEPLOY_SCRIPT = REPO_ROOT / "deploy" / "shekel-deploy.sh"
 
-#: The functions the script runs, which it sources from beside itself (ruling plan#3544).
+#: The functions the script runs, which it sources from beside itself (ruling#3544).
 DEPLOY_LIB = REPO_ROOT / "deploy" / "_shekel_deploy_lib.sh"
 
 #: The script's line naming the repository: ``REPOSITORY="owner/name"``, alone on its line.

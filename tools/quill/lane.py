@@ -1,5 +1,5 @@
 """Start a lane: a worktree of its own made from ``origin/dev``, and a session in it whose
-first act claims its step (step plan#1824, ruling plan#1835).
+first act claims its step (step#1824, ruling#1835).
 
 The developer runs it in a new terminal, from the root of any checkout of the code
 repository, naming the lane and, to choose a step other than the one ``quill next`` hands
@@ -12,7 +12,7 @@ system ``python`` lacks quill's packages).  It makes the worktree ``shekel-NAME`
 main checkout (``~/projects/shekel-NAME``), DETACHED at the ``origin/dev`` its one fetch has
 just brought, so it makes no branch and writes no upstream into the configuration every
 worktree shares (``git worktree add -b`` from a remote-tracking branch writes one); builds
-the worktree's own ``.venv`` from the lock its tree holds (ruling plan#2828: ``uv sync
+the worktree's own ``.venv`` from the lock its tree holds (ruling#2828: ``uv sync
 --locked``, which ``scripts/test.sh`` runs again before each suite, so a lane's packages follow
 its merges; the session's hooks stay on the main checkout's venv, ``scripts/hooks/_hooklib.sh``);
 and starts ``claude`` there in place of this process, with that venv active (:func:`start`), so

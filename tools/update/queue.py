@@ -1,19 +1,19 @@
-"""The daily update queue (ruling plan#2449): each open pull request of Dependabot or the update
+"""The daily update queue (ruling#2449): each open pull request of Dependabot or the update
 App put in ``dev``'s merge queue when it moves pinned versions alone, none across a major, at the
 head it was judged at; and each that cannot be told to the plan tracker, which files a card for
-it once for each thing told (rulings plan#2450, plan#2467, plan#2468, plan#3619, plan#3722).
+it once for each thing told (ruling#2450, ruling#2467, ruling#2468, ruling#3619, ruling#3722).
 
 **It runs main's own code** (``.github/workflows/updates.yml``'s ``queue`` job), holding the
-update App's token (ruling plan#2448), the secrets the tracker's door takes
+update App's token (ruling#2448), the secrets the tracker's door takes
 (:mod:`tools.ci.plan_door`), and only the ``landing`` group's packages; GitHub hands the App's
 key and the tracker's alerts' key only to a job of a run on ``main`` (the environment
-``update``, ruling plan#2472), so they are used by code already released and never by a pull
+``update``, ruling#2472), so they are used by code already released and never by a pull
 request's.
 
 **Which pull requests**: each open one of this repository (none from a fork) opened by
 Dependabot or by the App, as GraphQL names a bot: by its slug, ``dependabot``, where REST says
 ``dependabot[bot]`` (measured on #626, 2026-10-31); the App's is the one the mint of its token
-names (:data:`tools.update.app.SLUG_VARIABLE`, ruling plan#4394), so the App whose key the run
+names (:data:`tools.update.app.SLUG_VARIABLE`, ruling#4394), so the App whose key the run
 holds is the App whose pull requests it judges.
 
 - **Into ``main``**: a Dependabot security update, which ignores the config's
@@ -30,10 +30,10 @@ holds is the App whose pull requests it judges.
   next day's run.
 
 **What is told** goes to the plan tracker, one ``told`` alert for each pull request that
-waits (:func:`_told`, through :func:`tools.update.teller.told`; plan#4324), as the teller
+waits (:func:`_told`, through :func:`tools.update.teller.told`; task#4324), as the teller
 :data:`tools.update.teller.UPDATE`: the tracker files a card for the pull request, first in
 the High group, or puts what is new on the card open for it, and takes nothing it took before
-(the tracker's ``server/alerts.py``, rulings plan#3619, plan#3620, plan#3722).  So the queue
+(the tracker's ``server/alerts.py``, ruling#3619, ruling#3620, ruling#3722).  So the queue
 reads nothing back and tells each thing on every run it still holds: the tracker's record of
 what each card holds, which no edit can drop, says once.  A pull request the plan refused, or
 that could not be told, is one that failed (below).
@@ -44,13 +44,13 @@ that could not be told, is one that failed (below).
   (measured 2026-11-01 on #589 and #592).  A removal that tested another head, as one a push
   causes does (the publish moving a queued ``update/lock``), or that names no merge, is none
   at the new head, which is judged afresh.  It is left until its head changes, a Dependabot
-  rebase or the next Monday's publish (ruling plan#2468), never put back daily, and told for
+  rebase or the next Monday's publish (ruling#2468), never put back daily, and told for
   that head, which the plan takes once.
 - **waiting for a card**: the walk gives a reason, so a session must take it onto a card.
   It is told for each thing it waits on (:class:`~tools.quill.door.Reason`), each of which
   the plan takes once, so a new major is taken once however often its branch is made again on
-  a later ``dev``, and again when a later major arrives on the same pull request (ruling
-  plan#2450), a major beside a package the lock adds included.  **One case is taken once per
+  a later ``dev``, and again when a later major arrives on the same pull request
+  (ruling#2450), a major beside a package the lock adds included.  **One case is taken once per
   pull request**: a change the
   Monday refresh prepares alone whose moved requirement uv cannot lock carries
   ``pyproject.toml`` alone, which pins no version, so the walk reads no major in it and it
@@ -62,7 +62,7 @@ that could not be told, is one that failed (below).
   every check there passes (a re-run), or judged afresh at its next head.
 
 Each alert's place is the pull request, named with its repository
-(``shekel-budget/Shekel PR 12``, ruling plan#4320), since a pull request's number restarts with
+(``shekel-budget/Shekel PR 12``, ruling#4320), since a pull request's number restarts with
 its repository and a thing told on one is held for good.  Its marks are the digest of each
 thing it tells (:func:`tools.update.app.mark`), since a wait can be a whole refusal sentence,
 past the 100 characters a mark holds.  Its title is the pull request's, cut to the plan's cap
@@ -77,7 +77,7 @@ never judged.
 **A trial merge GitHub has not made** reads ``UNKNOWN`` while GitHub makes it in the
 background, which the read itself starts (measured on #626 and #628: a read seconds later held
 it); GitHub's documentation directs a re-read after a wait.  The run waits for every such pull
-request together (:func:`_made`, ruling plan#2764): each still unmade is read again in rounds,
+request together (:func:`_made`, ruling#2764): each still unmade is read again in rounds,
 up to :data:`REREADS` of them :data:`REREAD_SECONDS` apart, so the run sleeps that many times
 at most however many there are, beside one read a round of each still unmade, and each is
 judged once the rounds end, after the others.
@@ -280,7 +280,7 @@ def _making(pull: Pull) -> bool:
 
 def _made(queue: Queue, pulls: Sequence[Pull]) -> tuple[list[Pull], list[tuple[Pull, str]]]:
     """``pulls``, each read while GitHub was making its trial merge, waited for together
-    (ruling plan#2764): each still :func:`_making` read again in rounds, up to :data:`REREADS`
+    (ruling#2764): each still :func:`_making` read again in rounds, up to :data:`REREADS`
     of them :data:`REREAD_SECONDS` apart, so the run sleeps that many times at most however
     many there are.  Each as last read, in order; and each whose read failed, read no more,
     with why."""
@@ -331,7 +331,7 @@ def _body(queue: Queue, pull: Pull, words: str) -> str:
     anything, then ``words``, the queue's own sentences, joined onto one line, which each
     caller opens with a word of its own: so no line of them opens a construct of Markdown that
     spans lines (a code fence, an HTML block), and the plan's own lines after them are read as
-    its own (the contract, plan#4280's comment 1572)."""
+    its own (the contract, step#4280's comment 1572)."""
     return "\n".join([
         f"The daily update queue tells this of pull request {pull.number} of "
         f"{queue.repository}, <{pull.url}>, titled:", "", block(pull.title), "",
@@ -358,24 +358,24 @@ def _told(queue: Queue, pull: Pull, things: Sequence[str], words: str) -> str:
 
 def _removed(queue: Queue, pull: Pull) -> str:
     """Tell for its head that GitHub removed ``pull`` from the merge queue there, where it
-    waits for a new head (ruling plan#2468), which the plan takes once: its line's text."""
+    waits for a new head (ruling#2468), which the plan takes once: its line's text."""
     said = _told(queue, pull, [f"removed {pull.head}"],
                  f"GitHub removed this pull request from the merge queue at "
                  f"{pull.head[:12]} ({pull.removed}). The daily update queue leaves it until "
                  f"its commit changes (a Dependabot rebase, or the next Monday's update); "
-                 f"`gh pr merge {pull.number} --merge` puts it back by hand (ruling plan#2468).")
+                 f"`gh pr merge {pull.number} --merge` puts it back by hand (ruling#2468).")
     return (f"left: GitHub removed it from the merge queue at {pull.head[:12]} "
             f"({pull.removed}), so it waits for a new commit; {said}")
 
 
 def _waiting(queue: Queue, pull: Pull, reasons: Sequence[Reason]) -> str:
-    """Tell for each thing it waits on that ``pull`` waits for a card for ``reasons`` (ruling
-    plan#2450), which the plan takes once for each: its line's text."""
+    """Tell for each thing it waits on that ``pull`` waits for a card for ``reasons``
+    (ruling#2450), which the plan takes once for each: its line's text."""
     clauses = "; ".join(reason.clause for reason in reasons)
     said = _told(queue, pull, sorted({f"card {reason.waits_on}" for reason in reasons}),
                  f"This pull request waits for a card: {clauses}. A session reads the "
                  f"changelog, claims a card and takes its change; until then the daily update "
-                 f"queue leaves it (rulings plan#2351, plan#2450).")
+                 f"queue leaves it (ruling#2351, ruling#2450).")
     return f"left: it does more than move pinned versions: {clauses}; {said}"
 
 
@@ -386,7 +386,7 @@ def _red(queue: Queue, pull: Pull) -> str:
                  f"This pull request moves pinned versions alone, but its checks at "
                  f"{pull.head[:12]} are {pull.checks}. The daily update queue puts it in the "
                  f"merge queue once every check at that commit passes, and judges it afresh at "
-                 f"a new one (ruling plan#2351).")
+                 f"a new one (ruling#2351).")
     return (f"left: it moves pinned versions alone, but its checks at {pull.head[:12]} are "
             f"{pull.checks}; {said}")
 
@@ -551,7 +551,7 @@ def main(argv: Sequence[str] | None = None, root: Path = REPO,
     """Run the queue over the repository and with the token the environment names, as the App
     whose slug it names beside the token, telling the plan tracker by ``send``."""
     argparse.ArgumentParser(prog="python -m tools.update.queue",
-                            description="The daily update queue (ruling plan#2449).",
+                            description="The daily update queue (ruling#2449).",
                             ).parse_args(argv)
     if missing := unset(TOKEN_VARIABLE, SLUG_VARIABLE, REPOSITORY_VARIABLE):
         print(f"update queue: {', '.join(missing)} unset, so nothing was read",

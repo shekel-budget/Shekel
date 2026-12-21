@@ -22,8 +22,8 @@ step ``recurrence:R8-c`` widened it to the weekday readings as
 nothing of :mod:`._resolution`, which imports it.
 
 No Flask, no ORM, no clock, and no database read: what a unit's reference row
-states comes from the reference cache, loaded once per process (ruling
-plan#2748).
+states comes from the reference cache, loaded once per process
+(ruling#2748).
 """
 import calendar as calendar_module
 from datetime import date
@@ -148,7 +148,7 @@ def _require_nominal_day_pair(
     in-memory half here, so both values that carry the pair
     (:class:`RecurrenceSpec` and :class:`ResolvedRecurrence`) refuse it before
     they exist.  There is no state left for a generation-time fence to catch.
-    The unit half of the rule reached the table at plan step plan#2302
+    The unit half of the rule reached the table at step#2302
     (``ck_recurrence_rules_nominal_day_unit``); this answers in front of it.
 
     **Membership in :func:`offerable_nominal_days`, and not a second list of

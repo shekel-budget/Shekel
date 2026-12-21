@@ -48,7 +48,7 @@ from ._context import (
 # template's macro context.
 PLAN_KIND_ENVELOPE = "envelope"
 # An envelope row holding nothing, which moves to the target instead of closing
-# (``_context._TargetKind.MOVE``, ruling **plan#4902**).
+# (``_context._TargetKind.MOVE``, **ruling#4902**).
 PLAN_KIND_EMPTY_ENVELOPE = "empty_envelope"
 PLAN_KIND_DISCRETE = "discrete"
 PLAN_KIND_TRANSFER = "transfer"
@@ -145,7 +145,7 @@ class CarryForwardPlan:  # pylint: disable=too-many-instance-attributes
             blocked.
         target_estimated_after: Envelope-only.  What the target row is worth
             AFTER it: the same figure again for a fully spent envelope, which
-            is linked and rolls nothing (ruling **plan#3976**).  ``None``
+            is linked and rolls nothing (**ruling#3976**).  ``None``
             when blocked.
         target_will_be_generated: Envelope-only.  True when a new
             destination row will appear -- either the recurrence engine
@@ -342,7 +342,7 @@ def preview_carry_forward(
         for transfer in ctx.transfers
     ]
     # Every figure the modal names for what moves, priced as ONE set through
-    # the amount model's set door (plan step plan#4093, ruling plan#4123),
+    # the amount model's set door (step#4093, ruling#4123),
     # which loads what it prices first.  The preview writes nothing, so no
     # read here can move another's figure.
     budgets = amounts_by_key(
@@ -377,7 +377,7 @@ def _envelope_plans(
     Where a carry lands is then decided ONCE per definition, as the execution
     decides it (``_execute._settle_and_link_envelopes``): every envelope of one
     definition carried out of one paycheck lands in one row of the next.  A
-    FULLY SPENT envelope is asked too (ruling **plan#3976**): it is linked like
+    FULLY SPENT envelope is asked too (**ruling#3976**): it is linked like
     any other, so it needs a row to point at and meets the same refusals.
     Every destination is priced in one ask per kind (:func:`_target_bases`),
     and each plan takes its destination half
@@ -392,8 +392,8 @@ def _envelope_plans(
     row were promised as `$170.00` and `$150.00` where the row ended at
     `$220.00`; and only the first creates a row that did not exist.
 
-    **An EMPTY row that moves is planned as the move it is** (ruling
-    **plan#4902**, ``_TargetKind.MOVE``): it settles at nothing and rolls into
+    **An EMPTY row that moves is planned as the move it is**
+    (**ruling#4902**, ``_TargetKind.MOVE``): it settles at nothing and rolls into
     nothing, so it has no source or destination half.  It IS the destination
     of its definition's other envelopes, which start from its `$0.00`.
 
@@ -508,8 +508,8 @@ def _build_envelope_plan(
     :func:`_resolve_envelope_target_fields`, which
     :func:`_envelope_plans` applies once every destination the batch
     rolls into has been decided and priced together (:func:`_target_bases`).
-    One call built both halves until plan step plan#4093, pricing each
-    destination alone (ruling plan#4123: a caller prices a set).
+    One call built both halves until step#4093, pricing each
+    destination alone (ruling#4123: a caller prices a set).
 
     Args:
         source_txn: The envelope source row.
@@ -583,7 +583,7 @@ def _resolve_envelope_target_fields(
         as a creation rather than a bump.
 
     A fully spent envelope takes the same switch with a *leftover* of zero
-    (ruling **plan#3976**); it asked no decision until plan step
+    (**ruling#3976**); it asked no decision until plan step
     ``balance:X-ax``, when the mutating path never looked at its target.
 
     Args:
@@ -630,7 +630,7 @@ def _closed_reason(
     finalised, or a row of it elsewhere already answers the day a fresh one
     would be placed on.  And two remedies, by what the envelope has left.  One
     holding unspent budget has money to move by hand.  A FULLY SPENT one
-    (ruling **plan#3976** put it under this refusal) has none, so telling its
+    (**ruling#3976** put it under this refusal) has none, so telling its
     owner to move "the unspent amount" would name nothing: marking it paid
     settles it at its purchases, which is all the carry had to do.
 
@@ -678,7 +678,7 @@ def _target_bases(
     """Return what each definition's destination row stands at before the batch.
 
     The "before" of each actionable destination, priced in ONE ask per
-    kind (plan step plan#4093, ruling plan#4123: a caller prices a set): the
+    kind (step#4093, ruling#4123: a caller prices a set): the
     preview writes nothing, so no destination's figure can move while
     another's is read.  Keyed by definition since plan step ``balance:X-ax``,
     one destination per definition (:func:`_envelope_plans`), where it was
@@ -689,7 +689,7 @@ def _target_bases(
         ``estimated_amount`` COLUMN, which a derived row does not carry),
         money an earlier batch carried into it included.
       * ``GENERATE`` -- what the row the engine would generate there resolves
-        to (plan step X-bp, plan#2700, an edge case decided under ruling
+        to (plan step X-bp, task#2700, an edge case decided under ruling
         R-BAL207).  The mutating path links to the FIRST row
         ``generate_for_template`` creates in the target
         (``_execute._resolve_or_create_target_row``), which keeps its own
@@ -712,7 +712,7 @@ def _target_bases(
         (``salary_row_pricing.salary_net_for``), which an envelope's row is
         because every door refuses an envelope to an income definition.
         Asked of the amount model's definition door
-        (``cash_ledger.stated_prices``, ruling plan#4162), which loads what it
+        (``cash_ledger.stated_prices``, ruling#4162), which loads what it
         reads.
       * ``CREATE`` / ``MOVE`` -- ``Decimal("0")``: a fresh row has no amount
         of its own and is worth what rolls into it, and an empty one that
@@ -795,7 +795,7 @@ def _build_transfer_plan(item: TransferLeg, budget: Decimal) -> CarryForwardPlan
 
     **The subject is the TRANSFER since plan step balance:X-bi-6-4c-2**, and
     two things follow.  Its figure is the parent's amount (the set door
-    values a leg as its transfer, ruling **plan#1983**), which is what
+    values a leg as its transfer, **ruling#1983**), which is what
     ``resolve_transaction_amount`` answered for either shadow on every
     door-written state: a derived shadow delegated to exactly that
     (``cash_ledger``'s amount rule 5), and an owner-priced one held an OWN

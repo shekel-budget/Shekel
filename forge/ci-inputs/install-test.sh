@@ -1,5 +1,5 @@
 #!/bin/bash
-# The proof of what install.sh put on this host (task plan#4741).
+# The proof of what install.sh put on this host (task#4741).
 #
 #   - A second apply changes nothing.
 #   - The filler runs under its own account and limits, and has fetched every input and Debian's
@@ -12,7 +12,7 @@
 #     reach itself shows nothing, and is not counted.
 #
 # Its output names addresses of this host, as network-test.sh's does, so its record goes to
-# shekel-audits (ruling plan#4448).
+# shekel-audits (ruling#4448).
 #
 # Usage: sudo forge/ci-inputs/install-test.sh     after install.sh apply
 

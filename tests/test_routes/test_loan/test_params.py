@@ -443,7 +443,7 @@ class TestRecordTrackingStartRoute:
         a tracking start posted there is recorded (the setup door's gap is its
         own: there the origination day states nothing).  A payment ON or
         before the origination never reaches this door: setting the loan up
-        over it is refused (ruling plan#4040), its books opening on its
+        over it is refused (ruling#4040), its books opening on its
         origination.
         """
         paid_on, period_index = date(2026, 2, 28), 4

@@ -7,8 +7,8 @@ the limit it is measured against (plan step **credit_card:CC-2**, design
 ``docs/design/credit_card_from_scratch.md`` 3.4, rulings **R-CC2** and
 **R-CC4**).
 
-**The terms are a DATED SERIES: one row per card per effective date** (plan#2331,
-developer ruling **plan#2333**, 2026-11-02; ruling **R-FI**'s rule 1, "every
+**The terms are a DATED SERIES: one row per card per effective date** (step#2331,
+developer **ruling#2333**, 2026-11-02; ruling **R-FI**'s rule 1, "every
 financial quantity that VARIES OVER TIME is a dated series resolved as-of").
 Each row is the WHOLE term set in force from its ``effective_date`` until the
 next row's -- the ``budget.rate_history`` shape the card's APR already has --

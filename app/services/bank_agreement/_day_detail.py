@@ -1,7 +1,7 @@
 """One day of the bank comparison, opened: every line and every row behind it.
 
 The DRILL-DOWN half of :mod:`app.services.bank_agreement`, split from the
-agreement fold by plan step ``balance:X-bk-2`` (plan#1192, task plan#2363)
+agreement fold by plan step ``balance:X-bk-2`` (step#1192, task#2363)
 because the module stood at 988 lines and that step adds to the fold.  The two
 halves share no code: the fold prices every drawn day from the cash walk and
 the imported runs, and this lists what makes up ONE day -- the bank's lines
@@ -36,7 +36,7 @@ class DayLine:
     Attributes:
         line_id: The ``budget.bank_statement_lines`` row, so a reader that
             must ACT on the line -- the one-time reconcile's act sheet (plan
-            step ``balance:X-bk-2``, plan#1192) -- names it rather than
+            step ``balance:X-bk-2``, step#1192) -- names it rather than
             re-finding it by day and figure, which two same-day lines of one
             amount would make ambiguous.
         amount: The signed figure the bank posted.

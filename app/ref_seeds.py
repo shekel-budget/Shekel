@@ -173,7 +173,7 @@ _REF_TABLE_SEEDS = (
     # ``InterestAccrualConvention`` -- how interest accrues over a window, the
     # list behind ``budget.loan_params.interest_accrual_convention_id`` (plan
     # step recurrence:R16-d).  ONE row until a member's first consumer adds
-    # the next (ruling plan#3354).  Its migration inline-seeds the same row
+    # the next (ruling#3354).  Its migration inline-seeds the same row
     # (the dual-seed pattern), so a freshly upgraded database resolves the
     # enum before this idempotent reseed runs.
     ("InterestAccrualConvention", ["monthly_1_12"]),
@@ -187,7 +187,7 @@ _REF_TABLE_SEEDS = (
     # DB resolves those enums before this idempotent reseed runs -- the same
     # dual-seed pattern the posting refs use.  Names match the enum
     # ``.value`` strings in ``app/enums/`` exactly.  ``months_per_unit``
-    # (plan step plan#2302, ruling plan#2748) is the units' one statement of
+    # (step#2302, ruling#2748) is the units' one statement of
     # which are measured in months and how many; migration ``c4e8a1f7d2b6``
     # writes it onto the rows that exist, and ``has_day_of_month`` is
     # generated from it.

@@ -63,9 +63,9 @@ def due_in_following_month(reference: date, payment_day: int) -> date:
     (:func:`first_installment_date`) and steps to the installment after a
     date's own (:func:`installment_after`).  *It seeded the rate engine's
     replayed schedule from its latest row or anchor too, until plan step
-    recurrence:R16-e deleted that replay (ruling plan#3382), and stepped the
+    recurrence:R16-e deleted that replay (ruling#3382), and stepped the
     schedule-slot walk (``amortization_engine.schedule_dates``) past a
-    contested month until plan task plan#3389 deleted that walk.*
+    contested month until task#3389 deleted that walk.*
 
     Args:
         reference: Any date; only its month is read.
@@ -103,7 +103,7 @@ def accrual_window(due: date, payment_day: int) -> tuple[date, date]:
     not on the origination date.**  Under ``MONTHLY_1_12`` the two are the
     same one month, because the first installment always falls in the month
     after origination (:func:`first_installment_date`).  A convention that
-    counts DAYS (plan#3355's daily accrual) has to decide whether the first
+    counts DAYS (step#3355's daily accrual) has to decide whether the first
     window opens here or on the funding date; the two differ by days.
 
     Args:
@@ -327,8 +327,8 @@ def installment_after(
 ) -> date:
     """Return the first installment due strictly AFTER *day*.
 
-    **The installment a loan's record has not reached yet** (ruling
-    plan#3382, plan step recurrence:R16-e): handed the date of the record's
+    **The installment a loan's record has not reached yet**
+    (ruling#3382, plan step recurrence:R16-e): handed the date of the record's
     last event -- a payment's own due date or an assertion's date, in
     contract time -- it names where the contract's remaining installments
     begin (:func:`app.services.loan_ledger.contract_projections`; the payoff

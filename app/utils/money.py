@@ -255,7 +255,7 @@ def _monthly_1_12(
 #: id, ``None``, the member's name string), is a ``KeyError`` at the first call
 #: rather than a silent ``0`` -- the savings producer's unrecognised-frequency
 #: arm (``interest_projection.accrued_interest``) is the shape this refuses.
-#: One entry, because the list has one member (ruling plan#3354).
+#: One entry, because the list has one member (ruling#3354).
 _ACCRUAL_RULES: dict[
     InterestAccrualConventionEnum,
     Callable[[Decimal, Decimal, date, date], Decimal],
@@ -274,7 +274,7 @@ def accrued_interest(
     """Return the interest *balance* accrues over ``[start, end)`` under *convention*, UNROUNDED.
 
     **The ONE interest producer** (plan step recurrence:R16-d, finding **D52**;
-    rulings plan#3348 and plan#3354).  How interest accrues is a fact of the
+    ruling#3348 and ruling#3354).  How interest accrues is a fact of the
     agreement -- a loan's note states it, and the loan holds it as
     ``budget.loan_params.interest_accrual_convention_id`` -- so the rule is a
     member of :class:`~app.enums.InterestAccrualConventionEnum` passed in, never
@@ -294,7 +294,7 @@ def accrued_interest(
     **Full precision**, because a caller that sums windows must round once, at
     the end, rather than per window: the savings fold credits whole cents off a
     full-precision running total (``balance_at._asset_fold``, ruling R-X) and
-    joins this producer at plan#3356.  A loan's charge rounds each installment,
+    joins this producer at step#3356.  A loan's charge rounds each installment,
     and that is :func:`installment_interest`, the one place the rounding is
     spelled.
 

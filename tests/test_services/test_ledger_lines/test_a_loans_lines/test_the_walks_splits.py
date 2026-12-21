@@ -95,7 +95,7 @@ class TestComputeLoanPaymentSplits:
         Arithmetic: interest 500.00; principal = 1500 - 500 - 0 = 1000.00, the
         extra captured with no true-up.  *The resolver's contractual replay
         booked only the scheduled principal here and needed one, until plan
-        step recurrence:R16-e deleted it (task plan#3385).*
+        step recurrence:R16-e deleted it (task#3385).*
         """
         with app.app_context():
             loan = _make_loan(seed_user)
@@ -282,7 +282,7 @@ class TestComputeLoanPaymentSplits:
         effective 2026-02-02 to 12%, the day after P1's installment, governs
         P2 (due 2026-03-01): interest = round(99500 * 0.12 / 12) = 995.00,
         principal = 1000 - 995 = 5.00.  The change was effective 2026-03-01
-        until ruling plan#4832; the test below holds that day.  P2 and not a later payment since plan step
+        until ruling#4832; the test below holds that day.  P2 and not a later payment since plan step
         recurrence:R16-c-2: every contractual installment is charged now, so
         a payment skipping March would clear March's interest too (the
         fixture is restated so nothing is left unpaid, ruling R-R103).
@@ -311,8 +311,8 @@ class TestComputeLoanPaymentSplits:
     ):
         """A rate step to 12% effective 2026-03-01 leaves P2, due that day, at 6%.
 
-        The payment due on the change day covers the month before it (ruling
-        plan#4832).  P1 (due 2026-02-01): interest 500.00, principal 500.00,
+        The payment due on the change day covers the month before it
+        (ruling#4832).  P1 (due 2026-02-01): interest 500.00, principal 500.00,
         balance 99,500.00.  P2 (due 2026-03-01): interest
         round(99500 * 0.06 / 12) = 497.50, principal 1000 - 497.50 = 502.50;
         at 12% it would be 995.00 and 5.00.
@@ -488,7 +488,7 @@ class TestWalkReadsNoClock:
     AFTER the suite's frozen today (2026-03-20), which ``origination_date``
     permits (unlike a true-up's ``anchor_date``, it carries no not-future
     validator, and the developer ruled the app must support it).  No payment
-    into it can be recorded before it starts: ruling plan#4040 refuses money
+    into it can be recorded before it starts: ruling#4040 refuses money
     into a loan on or before its origination.  So the filter's other
     consequence, a payment settled before closing split against a $0.00
     balance, is a state that can no longer be stored, and the opening is the
@@ -517,12 +517,12 @@ class TestWalkReadsNoClock:
         2026-03-20 (before it closes); the clock then moves past origination to
         2026-05-07 and the SAME read re-runs.  It was
         ``test_the_posted_ledger_is_identical_at_two_different_clocks``, an
-        unchanged stored entry count beside the figure, until plan step
-        plan#2914 deleted the store.
+        unchanged stored entry count beside the figure, until
+        step#2914 deleted the store.
 
         The OPENING line is what the clock moved: -$200,000.00 on the loan's own
         line.  No payment rides beside it, since none can be recorded at the
-        first clock (ruling plan#4040; the class docstring).
+        first clock (ruling#4040; the class docstring).
 
         NEGATIVE CONTROL: restore the ``anchor.anchor_date <= as_of`` filter --
         it would now go in ``loan_ledger.loan_event_stream``, where the reset

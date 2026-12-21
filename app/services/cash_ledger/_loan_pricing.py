@@ -38,11 +38,11 @@ R-BAL13; Transfer Invariant 5 restated).  What this module still makes no
 statement against is that table for a FIGURE of its own: a loan's price is its
 terms, never its payment rows -- save the term's last installment, which since
 plan step recurrence:R16-f reads the loan's SETTLED payments, at the figure
-each transfer stores as having moved (ruling plan#3980), and never an
+each transfer stores as having moved (ruling#3980), and never an
 unsettled one.*
 
 **It takes the basis's SCENARIO again since plan step recurrence:R16-f, for
-one installment** (ruling plan#3980).  It took none from plan step X-au-g-1
+one installment** (ruling#3980).  It took none from plan step X-au-g-1
 (*"the parameter only ever existed to scope the payment rows this no longer
 reads"*): the scenario only ever scoped the config map, and a loan's terms
 are not scenario-scoped.  The term's LAST installment bills what closes the
@@ -192,7 +192,7 @@ def loan_pricing(terms: LoanCalendars, scenario_id: int) -> LoanPricing:
     :class:`LoanPricing`: a loan's contractual terms resolve on the installment
     they govern (ruling **R-IJ**), so a read pass has no date to hand this.
     It takes the basis's scenario again since plan step recurrence:R16-f, for
-    the record a term's last installment is priced on (ruling plan#3980).
+    the record a term's last installment is priced on (ruling#3980).
 
     Args:
         terms: The read pass's

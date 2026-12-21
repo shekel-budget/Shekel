@@ -170,7 +170,7 @@ class TestARevertUnDatesAndAReSettleReDates:
     and the only home of who wrote the figure -- follows the record rather
     than the band.  Every revert here goes through the door production uses
     (``transaction_service.apply_requested_status``), which ran the family
-    reconcile after the seam until plan task plan#3097; the seam's own half is
+    reconcile after the seam until task#3097; the seam's own half is
     graded alone in :class:`TestTheBareSeamUnDatesAndKeeps`.
     """
 
@@ -488,8 +488,8 @@ class TestTheBareSeamUnDatesAndKeeps:
     so this class asserts nothing about postings: the ledger every reader
     reads is worked out from the movements, where an un-dated one books
     nothing (``cash_ledger.load_dated_movements``).  Integrity check DC-10 graded
-    the stored legs a caller of the bare seam could leave until plan task
-    plan#3077 deleted it with the deploy's ledger hooks.
+    the stored legs a caller of the bare seam could leave until
+    task#3077 deleted it with the deploy's ledger hooks.
     """
 
     def test_the_seam_alone_un_dates_the_movement_and_keeps_it(
@@ -523,10 +523,10 @@ class TestAMoveOutsideTheBandReadsNoRecord:
     assigns the status and calls the covering arm only for a move it answers
     True for, as the transfer's status writer asks it before it loads the
     sides' records (``test_no_path_reads_a_sides_record_alone``'s cancel
-    case, plan#2138).  Each case holds a bill a revert left a kept movement
+    case, task#2138).  Each case holds a bill a revert left a kept movement
     under, so the arm would have a record to read.  Graded at the bare seam,
     chosen while a transaction's door loaded the row's entries for its ledger
-    reconcile whatever the seam read (until plan#3097).  Measured at plan#2139: calling the
+    reconcile whatever the seam read (until task#3097).  Measured at task#2139: calling the
     arm for every move fails both cases, and the predicate answering True
     for a cancel fails the cancel case and the transfer's together.
     """

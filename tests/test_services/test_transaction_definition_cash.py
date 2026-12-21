@@ -1,11 +1,11 @@
 """A transaction template's unwritten occurrence is priced as its row would be.
 
-Plan step ``pay_calendar:C9``, task plan#3940 (ruling plan#3930: past the last
+Plan step ``pay_calendar:C9``, task#3940 (ruling#3930: past the last
 saved paycheck, money comes from the recurring items, priced the way their
 real rows would be).
 :func:`app.services.cash_ledger.transaction_definition_cash_by_row` prices
 each occurrence no row answers yet by the arms a written transaction takes
-(a set door since plan#4093, ruling plan#4162): rule 2,
+(a set door since step#4093, ruling#4162): rule 2,
 a paycheck, through the salary profile on the paycheck the row would live in,
 saved or projected; rule 3, any other definition, through its price series on
 the row's due date.  Each case grades two things: the figure an occurrence
@@ -18,7 +18,7 @@ biweekly paychecks from 2026-01-02 (01-02 .. 05-08), so the saved horizon is
 06-05 and 06-19.  The occurrences are the seam's own walk's
 (:func:`app.services.balance_at._definition_walk.unwritten_occurrences_each`
 over the one definition, the walk the cash tier prices them from), on
-projected paychecks only (ruling plan#3932).  An every-paycheck definition's
+projected paychecks only (ruling#3932).  An every-paycheck definition's
 row is due on its payday.
 """
 
@@ -92,7 +92,7 @@ def _estimate_and_row(template, saved_period):
     and its declaration are what generation writes; the estimate is priced on
     that due date and on the saved paycheck the row lives in, as the read
     pass's calendar derives it.  The row is asked of the amounts door as a set
-    of one (ruling plan#4123), against the same pass's basis.
+    of one (ruling#4123), against the same pass's basis.
     """
     row = generate_row_of(template, saved_period)
     db.session.commit()

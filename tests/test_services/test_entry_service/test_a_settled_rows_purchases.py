@@ -154,7 +154,7 @@ class TestTheMarkPurchaseSettledHelperGuardsItsPrecondition:
 
 
 class TestASettledRowsPurchasesFollowItsFigure:
-    """Ruling **plan#4901**: what a settled row's figure IS decides, not that it settled.
+    """**ruling#4901**: what a settled row's figure IS decides, not that it settled.
 
     * Closed FROM its purchases, the row stores no figure of its own: an add, a
       change or a removal moves what it cost by exactly what the purchase
@@ -169,7 +169,7 @@ class TestASettledRowsPurchasesFollowItsFigure:
     **R-GE** then let a bank statement alone make one, because a carry was
     settled at what was spent and the next paycheck kept a stored leftover: the
     same dollars counted twice.  The carry is worked out from the source's
-    record now (ruling **plan#3973**), so there is nothing to count twice, and
+    record now (**ruling#3973**), so there is nothing to count twice, and
     deleting the purchase and adding it again always reached the same end.
     """
 
@@ -187,7 +187,7 @@ class TestASettledRowsPurchasesFollowItsFigure:
     ):
         """A `$50.00` purchase corrected to `$500.00` makes the row `$500.00`.
 
-        Refused until ruling **plan#4901**.  The figure says a person typed it.
+        Refused until **ruling#4901**.  The figure says a person typed it.
         """
         with app.app_context():
             txn = db.session.get(
@@ -358,7 +358,7 @@ class TestASettledRowsPurchasesFollowItsFigure:
         """The edit form sends the day and the amount together, and both land.
 
         `$50.00` corrected to `$55.00` with the day the bank took it.  Refused
-        until ruling **plan#4901**.
+        until **ruling#4901**.
         """
         with app.app_context():
             txn = db.session.get(

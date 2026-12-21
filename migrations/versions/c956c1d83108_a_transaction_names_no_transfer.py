@@ -5,14 +5,14 @@ Revises: b7d2e4f19a63
 Create Date: 2026-10-27
 Review: developer, 2026-09-20 (ruling R-BAL86: X-bi-6-5 deletes the rows and
 transactions.transfer_id with its constraints by migration) and 2026-10-27
-(ruling plan#1843: X-bi-6-5 is four leaf steps, the first drops the
+(ruling#1843: X-bi-6-5 is four leaf steps, the first drops the
 transaction's transfer column, every branch that tests it and the unused
-parent-transfer amount source) and 2026-10-27 (ruling plan#1851: leaf 1 drops
+parent-transfer amount source) and 2026-10-27 (ruling#1851: leaf 1 drops
 82f7b7ed4332's twin copy; destructive: a column, its foreign key, two indexes
 and a CHECK dropped, a CHECK re-cut without the column's term, a reference row
 deleted, and a table of kept rows dropped)
 
-Plan step **balance:X-bi-6-5**, its first leaf, card plan#1844.  A transfer
+Plan step **balance:X-bi-6-5**, its first leaf, card step#1844.  A transfer
 had two hidden twin ``budget.transactions`` rows, each naming it by
 ``transfer_id`` and declaring its amount ``parent_transfer`` (worth what the
 transfer is: amount rule 5).  Revision ``82f7b7ed4332`` (plan step
@@ -51,13 +51,13 @@ deletes the column and what existed only for it:
      names a relation no row can now hold.  ``template`` is the one relation
      left; the OWN state is the absence of one.
   6. **It drops the twin copy**, ``system.transfer_twin_purge``
-     (ruling **plan#1851**, "Drop it in leaf 1"): ``82f7b7ed4332``'s kept copy
+     (**ruling#1851**, "Drop it in leaf 1"): ``82f7b7ed4332``'s kept copy
      of every twin it deleted, read by that revision's downgrade alone, which
      restored each twin EXACTLY from it (ruling **R-BAL260**).  Only where it
      exists: a database built at head by ``scripts/init_database.py``
      (``create_all``, then a stamp) never ran that upgrade and holds none.
 
-**No money moves.**  No reader reads the column: plan#1844's first commit
+**No money moves.**  No reader reads the column: step#1844's first commit
 (``bec6f2218``) deleted every branch that tested it, and this revision's own
 commit deletes amount rule 5, whose refusal of a row declaring the relation
 was the last code to read it.  No row declares that relation (step 1).  A database at head holds

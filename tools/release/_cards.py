@@ -2,7 +2,7 @@
 groups each is under: the release tool's card reader (step X-cx's
 L9a-1b, T-a a1; rulings ``balance:R-BAL287`` - ``R-BAL289``), read from the ship markers
 since step X-cx's M3 (ruling ``R-BAL359``), and from the plan through the plan server's
-``release-cards`` read since plan#4309 (ruling plan#4303).
+``release-cards`` read since step#4309 (ruling#4303).
 
 **What a release carries is git's answer, read from the ship markers**: card N shipped
 when its marker ``plan/ships/N`` is in the tree (``tools/quill/_git.py``).  A release of
@@ -21,7 +21,7 @@ which also says which changed entries are markers at all; a
 card's commits are those of ``<base>..<cut>`` that changed its marker, by quill's one walk
 (:func:`tools.quill.door.marker_changes`): its claim and the merge that landed it.
 
-**What the plan says of those cards is the plan server's answer** (ruling plan#4303): its
+**What the plan says of those cards is the plan server's answer** (ruling#4303): its
 ``release-cards`` read (the tracker's ``server/release_cards.py``), run as the installed
 client runs it (:func:`ask`), takes the cards the release names and the cards production holds
 after its cut, git's facts sent with the read, and answers by the plan's own rules
@@ -37,7 +37,7 @@ steps below it that are work; and which of those steps and named cards will neve
 answer not of the read's shape judges nothing (:func:`answered`); one of that shape is the
 plan's word, so this reader takes a card as work by its money flag and its line as given,
 and checks neither against its kind: knowing which kinds ship would be a second home of the
-server's rule (ruling plan#4347; step plan#4348 makes the answer say each fact once).
+server's rule (ruling#4347; step#4348 makes the answer say each fact once).
 
 **A group is a card labelled deploy-together**, and **after a release that touches a
 group, production holds it wholly or not at all** (R-BAL288; the coordinator's C', under
@@ -63,11 +63,11 @@ whole group out is whole too.
 **Nothing hangs below a group unread**: the plan reads every card in one statement
 (``server/plan.py``), so a group's steps read down and its cards' lines read up come from
 one moment, and a step's parent is always a step (``server/check.py``, the import's
-``server/import_rules.py``; ruling plan#4341 asks the plan's schema to hold it too), so no
+``server/import_rules.py``; ruling#4341 asks the plan's schema to hold it too), so no
 step sits below a group under a card the walk down does not read.  The plan has no filing
 state either (a card is filed in one write), so no step is left out of a group's leaves
-while it is filed (finding plan#4294).  The two checks that refused a torn read and a step
-hung under a card that is no step guarded GitHub's tracker, and went with it (plan#4309);
+while it is filed (finding#4294).  The two checks that refused a torn read and a step
+hung under a card that is no step guarded GitHub's tracker, and went with it (step#4309);
 so did the two that refused a finding with no one owner (two blockers, or one outside the
 tracker) and a card of no type, since the plan keys a finding's ``owner`` row on its card,
 its owner a card the plan holds, and holds every card's ``kind`` NOT NULL, checked against
@@ -164,7 +164,7 @@ from tools.release._model import Carried, Group, ReleaseError, Step, first_paren
 
 #: The plan server's read of the cards a release names, as the installed client runs it: its
 #: inputs read from its standard input, a pipe :func:`ask` writes them to, so they are written
-#: to no file (as plan#4280's image scan runs ``quill alert``).
+#: to no file (as step#4280's image scan runs ``quill alert``).
 ASK = ("quill", "release-cards", "--inputs-file", "/dev/stdin")
 #: The members of the read's answer, and of each card's and each group's entry in it.
 _ANSWER = frozenset({"cards", "groups", "never_ships"})
@@ -340,7 +340,7 @@ def answered(text: str, named: Collection[int]) -> Cards:
             types, ``money`` and ``line`` null together, both null for a card of no kind), or
             answers for other cards than ``named``: misread, it would judge a release by facts
             the plan never stated.  What an answer of that shape says is the plan's word
-            (ruling plan#4347).
+            (ruling#4347).
     """
     try:
         document = _shaped(json.loads(text), _ANSWER, "the document")

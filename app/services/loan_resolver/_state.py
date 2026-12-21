@@ -3,9 +3,9 @@
 :func:`resolve_loan` is the single-source-of-truth producer every loan-touching
 surface reads through.  *Two cheaper lookups that skipped the schedule
 generation stood beside it -- ``compute_monthly_payment_baseline`` (the
-payment) and ``current_rate_baseline`` (the rate) -- until plan task plan#3498
-deleted them (ruling plan#3496): the first's one caller was the escrow floor's
-threshold, deleted at plan task plan#3388, and the second had none since plan
+payment) and ``current_rate_baseline`` (the rate) -- until task#3498
+deleted them (ruling#3496): the first's one caller was the escrow floor's
+threshold, deleted at task#3388, and the second had none since plan
 step X-au-g-2b.*
 
 There is deliberately no BALANCE here (plan step D2a).  ``LoanState`` carried a
@@ -106,7 +106,7 @@ def resolve_loan(
     caller hands the set in
     (:func:`app.services.loan_ledger.resolve_periods`) since plan step
     recurrence:R16-f, which moved its builder beside the one replay, above
-    this package (ruling plan#3984).  **It generated a schedule too until plan
+    this package (ruling#3984).  **It generated a schedule too until plan
     step recurrence:R16-f** (ruling **R-R53**), the confirmed history plus
     the composer's contractual forward, and summed its interest; it took the
     loan's confirmed view only to seed that forward, so it takes none now.

@@ -232,8 +232,8 @@ class W2Wages:
     ``box1_wages`` (and ``box16_state_wages``, equal to it) is hybrid gross
     less the modeled annual pre-tax, both pre-tax kinds, floored at $0.00 by
     the engine's one rule for the income-tax wage
-    (:func:`~app.services.paycheck_calculator.waterfall_taxable`; finding
-    plan#2660: it was spelled here by hand without the floor);
+    (:func:`~app.services.paycheck_calculator.waterfall_taxable`;
+    finding#2660: it was spelled here by hand without the floor);
     ``box5_medicare_wages`` is hybrid gross less the modeled annual
     all-payroll-taxes lines alone (a Section 125 premium, a flexible spending
     account), the one rule the engine charges Social Security and Medicare on

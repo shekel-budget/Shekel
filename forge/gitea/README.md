@@ -1,13 +1,13 @@
 # Shekel's forge: Gitea on this host
 
-Gitea holds Shekel's code on this machine, so no outside company can hide it (ruling plan#4359).
-This folder is its whole setup: the compose file, Gitea's settings (`config/app.ini`) and this
-runbook. Gitea and its PostgreSQL (ruling plan#4434) are reachable from this host alone.
+Gitea holds Shekel's code on this machine, so no outside company can hide it (ruling#4359). This
+folder is its whole setup: the compose file, Gitea's settings (`config/app.ini`) and this runbook.
+Gitea and its PostgreSQL (ruling#4434) are reachable from this host alone.
 
 The host runs this folder from a clone of Shekel's repository of its own, never from a session's
-worktree (ruling plan#4435). The files on the host are the repository's files, not a copy: a change
-lands here by a pull request, then reaches the host by a fetch and a restart, and a hand edit on the
-host shows in `git status`.
+worktree (ruling#4435). The files on the host are the repository's files, not a copy: a change lands
+here by a pull request, then reaches the host by a fetch and a restart, and a hand edit on the host
+shows in `git status`.
 
 ## Where everything lives
 
@@ -148,7 +148,7 @@ git config --global 'credential.http://127.0.0.1:3000.helper' \
 The helper answers for Gitea's address alone and only reads: git's `store` helper would also erase
 the file after a refused sign-in. Josh adds `shekel-session` to every repository as a collaborator
 with **Write**, never Admin: the weekly restore test pushes as it in each one, and fails on a
-repository it cannot write (ruling plan#4605).
+repository it cannot write (ruling#4605).
 
 **What its token may do** (measured 2026-12-14 on a scratch repository): `write:repository` alone
 pushes, opens a pull request and merges one. A comment on a pull request needs `write:issue`, which
@@ -205,18 +205,18 @@ the filler on it.
 **What these accounts cannot stop.** Every session runs as `josh`, who is in the `docker` group, and
 Docker access is root on this host: a session can run Gitea's command line, as the commands above
 do, or read Gitea's files. The accounts bind what goes through Gitea, which is what guards against a
-mistake; plan#4360 takes sessions out of the `docker` group. Gitea's data and secrets are already
+mistake; step#4360 takes sessions out of the `docker` group. Gitea's data and secrets are already
 another user's (uid 1100) for that day, but not the check it runs at every push: `/opt/docker/gitea`
 itself, the clone (`pre-receive.sh`, `gitleaks.toml`, `known-findings`) and
 `/opt/docker/gitea/gitleaks/` are `josh`'s (measured 2026-12-15), so a session without Docker could
-still loosen the check, or change the code Gitea runs as uid 1100. Who owns them is plan#4360's to
+still loosen the check, or change the code Gitea runs as uid 1100. Who owns them is step#4360's to
 decide.
 
 ## The secret check
 
 A push whose new commits or tags hold a secret is refused, and so is one whose ref names or push
-options hold one (rulings plan#4437, plan#4461, plan#4621). So is every push a CI job makes (ruling
-plan#4773). `secret-check/pre-receive.sh` says how in its header; in short:
+options hold one (ruling#4437, ruling#4461, ruling#4621). So is every push a CI job makes
+(ruling#4773). `secret-check/pre-receive.sh` says how in its header; in short:
 
 - **Who may push:** an account, and nothing else. This computer fetches from the internet what the
   branches here name (`forge/ci-inputs/`), so a CI job that could push could make it fetch, and a
@@ -246,12 +246,12 @@ plan#4773). `secret-check/pre-receive.sh` says how in its header; in short:
   list of findings already in Shekel's history, `secret-check/known-findings`, both read from this
   clone, never from the push, so a push cannot loosen its own check: rules, an ignore file, git
   attributes or a `gitleaks:allow` comment that a push carries count for nothing. The rules are
-  gitleaks's own, less every allowlist naming a path and the global one (ruling plan#4620; their
-  header says what was cut, and why). Shekel's `.gitleaks.toml`, which exempts `.env` files and test
-  files from the working-tree scan, is never read: while the check read it, a made-up key passed at
-  10 of 12 paths tried, `deploy/.env`, `package-lock.json`, `docs/report.pdf` and `node_modules/`
-  among them. With its own rules the live Gitea refused a push of each, as the sessions' account,
-  and of the three secrets the cut allowlists of gitleaks's rules had passed (measured 2026-12-15).
+  gitleaks's own, less every allowlist naming a path and the global one (ruling#4620; their header
+  says what was cut, and why). Shekel's `.gitleaks.toml`, which exempts `.env` files and test files
+  from the working-tree scan, is never read: while the check read it, a made-up key passed at 10 of
+  12 paths tried, `deploy/.env`, `package-lock.json`, `docs/report.pdf` and `node_modules/` among
+  them. With its own rules the live Gitea refused a push of each, as the sessions' account, and of
+  the three secrets the cut allowlists of gitleaks's rules had passed (measured 2026-12-15).
 - **Fails closed:** a scan that does not run in full refuses the push. gitleaks itself passes one
   whose git failed, so the check also reads git's own trace; and it skips a message it takes for an
   archive or cannot read, so the check also requires its count of the bytes it read to be every byte
@@ -268,17 +268,17 @@ plan#4773). `secret-check/pre-receive.sh` says how in its header; in short:
   through the API, whose message Gitea pushes, was refused with a key in it, a squash too (measured
   2026-12-16 on a throwaway Gitea 28.4.0 with these settings). Wikis, which are git repositories of
   their own with no check in them, are off, and so are releases, whose notes and files Gitea keeps
-  outside git (`config/app.ini`, ruling plan#4462): the sessions' token is refused listing, reading
-  and making a release (403), and tags still push and list (measured 2026-12-14).
+  outside git (`config/app.ini`, ruling#4462): the sessions' token is refused listing, reading and
+  making a release (403), and tags still push and list (measured 2026-12-14).
 - **Not read:** no path is exempt. A file git counts as binary, which the sessions' token can push,
   is not read; nor is a tag made through Gitea's tag API, which Gitea writes into the repository
   with no push, so with no check (measured 2026-12-14: a key in its message passed). The tag rule
-  (below) leaves that door to Josh's administrator alone (ruling plan#4468): a tag he makes in the
-  web page is his own act, unread.
-- **Not read: text written through Gitea's API with no push**, so no hook runs (ruling plan#4621).
-  Gitea keeps it in its database, and so in the backups. Every write Gitea's API describes was tried
-  with the sessions' token (measured 2026-12-16 on a throwaway Gitea 28.4.0 with these settings).
-  Those that took a made-up key, the first four of which took text on the live Gitea too:
+  (below) leaves that door to Josh's administrator alone (ruling#4468): a tag he makes in the web
+  page is his own act, unread.
+- **Not read: text written through Gitea's API with no push**, so no hook runs (ruling#4621). Gitea
+  keeps it in its database, and so in the backups. Every write Gitea's API describes was tried with
+  the sessions' token (measured 2026-12-16 on a throwaway Gitea 28.4.0 with these settings). Those
+  that took a made-up key, the first four of which took text on the live Gitea too:
   - a pull request's title and body, as it is opened or edited, whose old text Gitea keeps;
   - a review, its comments on lines and a reply to one;
   - a commit status: its context, description and address;
@@ -299,13 +299,12 @@ docker exec gitea /srv/shekel/forge/gitea/secret-check/install-hook.sh \
 That writes `hooks/pre-receive.d/secret-check`, a shim running the check from this clone. Gitea runs
 every executable file in that folder and **skips one that is not executable without a word**, which
 would pass every push unchecked: the script reads its shim back, and the weekly restore test pushes
-a planted secret and requires the refusal (ruling plan#4436). `gitea admin regenerate hooks`
-rewrites `hooks/pre-receive` and `pre-receive.d/gitea` and leaves the shim alone (measured
-2026-12-14).
+a planted secret and requires the refusal (ruling#4436). `gitea admin regenerate hooks` rewrites
+`hooks/pre-receive` and `pre-receive.d/gitea` and leaves the shim alone (measured 2026-12-14).
 
 **The sessions' account and the tag rule**, Josh, in the repository's settings beside the check:
 under Collaborators, `shekel-session` with Write, and `shekel-ci-filler` with Read where CI runs;
-under Tags, a protected tag `*` with `josh` alone allowed (ruling plan#4468). The rule refuses the
+under Tags, a protected tag `*` with `josh` alone allowed (ruling#4468). The rule refuses the
 sessions' account a tag at every door: the tag API, a push, deleting a tag and a release that makes
 one (measured 2026-12-14 on a throwaway Gitea 28.4.0: each 422, or the push refused with
 `Tag NAME is protected`). A site administrator the rule does not name is refused too (measured
@@ -315,7 +314,7 @@ after an upgrade require, in each repository, the tag API and a tag push both re
 
 Shekel's own repository takes the rule only after the move's first push, which brings its seven
 existing tags: once the rule is on, only Josh's administrator makes a tag, and it pushes nothing.
-The secret check reads them, and they pass as they are (measured 2026-12-15 for plan#4460).
+The secret check reads them, and they pass as they are (measured 2026-12-15 for task#4460).
 
 **Check it by hand** on a scratch repository, as the sessions' account: a commit holding a made-up
 key (`AKIA` and sixteen letters from A-Z and 2-7) is refused with `secret check:` and its rule,
@@ -333,9 +332,9 @@ nor by a change to Shekel's `.gitleaks.toml`, which the check does not read. Tha
 pushed without the refused commit; once this clone takes it (below), the push passes.
 
 **The list before the move's first push.** `secret-check/known-findings` holds every finding the
-check reads in Shekel's branches and tags on GitHub as they stood on 2026-12-15 (plan#4460), each
+check reads in Shekel's branches and tags on GitHub as they stood on 2026-12-15 (task#4460), each
 group reviewed, those in the test files Shekel's `.gitleaks.toml` had exempted among them
-(plan#4627). A commit made since can hold one too. So once GitHub takes no more pushes, and before
+(task#4627). A commit made since can hold one too. So once GitHub takes no more pushes, and before
 the first push of Shekel into Gitea, the move runs the check over every branch and tag GitHub holds,
 in a throwaway repository inside Gitea's own image, from any checkout of Shekel on this host:
 
@@ -385,8 +384,8 @@ the setup. Nothing watches for gitleaks's releases.
 
 ## Backups
 
-Gitea must be stopped to be copied whole (ruling plan#4436), so two timers run the scripts in
-`backup/`, each failure alerting through `notify-failure@`:
+Gitea must be stopped to be copied whole (ruling#4436), so two timers run the scripts in `backup/`,
+each failure alerting through `notify-failure@`:
 
 - **Nightly at 01:40** (`gitea-backup.timer`): `backup.sh` stops Gitea, dumps its database, makes a
   reflink copy of `data/` and starts Gitea again, a few seconds in which a push fails and is retried
@@ -400,8 +399,8 @@ Gitea must be stopped to be copied whole (ruling plan#4436), so two timers run t
   and PostgreSQL up on it with no network, and requires `git fsck` to pass in every repository, the
   refs to equal the copy's list, the dump to load, Gitea to answer its health check and pass four
   named `gitea doctor check` checks, and, in every repository, as `shekel-session` with a token made
-  in the throwaway (ruling plan#4605), a clean commit to push, a tag on it to be refused by the tag
-  rule and a made-up key to be refused by the secret check.
+  in the throwaway (ruling#4605), a clean commit to push, a tag on it to be refused by the tag rule
+  and a made-up key to be refused by the secret check.
 
 What the checks catch, each measured 2026-12-14 on a copy broken for it: a corrupt object
 (`git fsck`), refs that moved, a truncated dump, a secret Gitea cannot read (no health check), and a
@@ -442,7 +441,7 @@ systemctl list-timers 'gitea-*'
 
 The units run as root, and run the scripts from this clone, so a script's change needs no install.
 The clone is `josh`'s, as is `/opt/docker/scripts/`, whose scripts the host's other backup units run
-as root: who may change what root runs is plan#4360's to decide.
+as root: who may change what root runs is step#4360's to decide.
 
 **By hand:** `sudo systemctl start gitea-backup.service` makes a copy now (before an upgrade,
 `backup.sh --leave-stopped` makes it: Upgrades, below);
@@ -672,7 +671,7 @@ database's container again on 18.7's image over the same volume, and reported it
 check, whose first try stopped at a `mktemp` template filled in by hand (step 2 says why its block
 is now wrapped).
 
-**Run again 2026-12-15** (plan#4619) on a scratch stack beside the live one, each changed block in
+**Run again 2026-12-15** (task#4619) on a scratch stack beside the live one, each changed block in
 zsh as it stands, a root container standing in for `sudo`, with the old block run beside it:
 
 - the secrets (setup, step 3): each written as `generate` printed it, with no newline added, 0400

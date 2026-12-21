@@ -136,12 +136,12 @@ def rows_to_generate_in_period(template, period_id, scenario_id, *, schedule):
     a target paycheck the engine would fill takes ``GENERATE``), and its
     preview names what the row the leftover rolls into is worth on its own, its
     definition's price on the row's OWN due date (amount rule 3), which
-    only the row's derivation states (plan step X-bp, plan#2700).  So the
+    only the row's derivation states (plan step X-bp, task#2700).  So the
     answer is the engine's own :class:`~._amounts.DerivedRowFields`, built by
     the producer the write path builds them with, for the occurrences the
     write path would write, in the order it writes them.  It was widened
     from ``can_generate_in_period``, whether the engine would create any
-    row, which plan#2735 deleted once nothing in the app asked it.
+    row, which task#2735 deleted once nothing in the app asked it.
 
     The decision applies the same gates as ``generate_for_template``, and
     ``()`` is any of them skipping:

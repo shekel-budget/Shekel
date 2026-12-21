@@ -5,7 +5,7 @@ builder of the loan's terms reads.
 
 *It built the loan's rate periods too (``resolve_periods``), and carried the
 params and rate changes they came from into the resolver (``LoanInputs``),
-until plan step recurrence:R16-f (ruling plan#3984): a recast the lender did
+until plan step recurrence:R16-f (ruling#3984): a recast the lender did
 not state is derived from the one replay's balance, which the loan ledger
 above this package holds, so the builder is
 :func:`app.services.loan_ledger.resolve_periods` and
@@ -14,14 +14,14 @@ above this package holds, so the builder is
 *It replayed a loan's confirmed payments forward from its governing anchor
 too, one contractual step per payment record (``_replay_from_anchor`` over
 ``rate_period_engine.replay_schedule``), until plan step recurrence:R16-e
-deleted the replay (ruling plan#3382, finding D60's third walk): what the
+deleted the replay (ruling#3382, finding D60's third walk): what the
 composer kept of it were two calendar facts, and the loan's record stated
 both until plan step recurrence:R16-f deleted the composer's contractual
 forward that read them (ruling R-R53).  What only that forward read went at
-plan task plan#4165: the governing anchor's selection
+task#4165: the governing anchor's selection
 (``select_latest_anchor``), the anchors it chose from
 (``LoanInputs.anchor_events``), and the balance and last event's date of
-the confirmed view (``ConfirmedLedgerView``), which plan task plan#4006
+the confirmed view (``ConfirmedLedgerView``), which task#4006
 deleted whole: the seam answers the loan's schedule rows themselves
 (:func:`app.services.balance_at.loan_schedule_rows`).*
 

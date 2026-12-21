@@ -1,7 +1,7 @@
 """A failed run of the weekly update or the weekly image build, told to the plan tracker
-(:mod:`tools.update.alert`, rulings plan#2466, plan#4318, plan#4319): one ``failed`` alert, one
+(:mod:`tools.update.alert`, ruling#2466, ruling#4318, ruling#4319): one ``failed`` alert, one
 fixed mark for each teller, linking the run and naming each job's result, sent from a module
-that imports the standard library alone (plan#2481).  The door is faked as the door's client
+that imports the standard library alone (task#2481).  The door is faked as the door's client
 returns its answers; what the client sends is graded in ``tools/ci/test_plan_door.py``, and
 how a teller reads each answer in ``test_teller.py``."""
 from __future__ import annotations
@@ -18,7 +18,7 @@ from tools.update import alert
 
 _RUN = "https://github.com/owner/shekel/actions/runs/7"
 #: What the plan's answer says, as the faked door gives it.
-_FILED = "filed plan#4401 for 1 thing told at the weekly update (ruling plan#3788)"
+_FILED = "filed task#4401 for 1 thing told at the weekly update (ruling#3788)"
 
 
 class _Door:
@@ -42,8 +42,8 @@ class _Door:
     ("image-build", "the weekly image build", "The weekly image build failed"),
 ])
 def test_each_teller_tells_its_one_failure_at_its_own_place(teller, place, title):
-    """A ``failed`` alert at the teller's place, each failure its one fixed mark (ruling
-    plan#4319), titled for the place, its text the run's link and each job's result."""
+    """A ``failed`` alert at the teller's place, each failure its one fixed mark
+    (ruling#4319), titled for the place, its text the run's link and each job's result."""
     assert alert.inputs(teller, _RUN, [("refresh", "success"), ("publish", "failure")]) == {
         "kind": "failed", "place": place, "marks": ["failed"], "title": title,
         "body": f"A run of {place} failed: <{_RUN}>\n\nEach job's result:\n\n"
@@ -90,7 +90,7 @@ def test_main_with_a_secret_unset_sends_nothing_and_exits_1(monkeypatch, capsys)
 def test_the_module_runs_with_no_package_installed():
     """Run as its job runs it, by an interpreter given no installed package (``-S``; ``-E``
     so no variable of this run's puts one back), the module imports and answers: a failed
-    install of the lock cannot also stop the alert (plan#2481)."""
+    install of the lock cannot also stop the alert (task#2481)."""
     done = subprocess.run([sys.executable, "-E", "-S", "-m", alert.__name__, "--help"],
                           cwd=REPO, capture_output=True, text=True, check=False)
     assert (done.returncode, done.stderr) == (0, "")

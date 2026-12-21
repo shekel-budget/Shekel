@@ -1,4 +1,4 @@
-"""The Monday lock refresh (:mod:`tools.update.refresh`, ruling plan#2351): every package moved
+"""The Monday lock refresh (:mod:`tools.update.refresh`, ruling#2351): every package moved
 but each move that needs a card, held back until the lock lands with none.
 
 uv is faked (:func:`_uv`): it resolves from a table of releases, each package at its newest
@@ -7,7 +7,7 @@ it out.  The real uv was run once against the live index (2026-10-31): six packa
 pyee held below 14, the lock byte for byte the one ``uv lock --upgrade --upgrade-package
 'pyee<14'`` writes by hand.
 
-Each package that needs a card, prepared as a change of its own (ruling plan#2450), is tested
+Each package that needs a card, prepared as a change of its own (ruling#2450), is tested
 against a fuller fake (:func:`_resolver`): it reads the ``pyproject.toml`` it is given, keeps
 the lock's version of each package it does not free while the version still fits, as uv
 prefers it, and finds no solution as uv does, exit 1.  Its world (:data:`_SHEKEL`) is the
@@ -15,7 +15,7 @@ real one of 2026-10-31, where a lock with every range lifted moved pyee to 14.0.
 0.3.0 and setuptools to 84.2.1, and ``uv lock --upgrade-package pyee`` from ``dev``'s lock
 moved nothing.
 
-What uv refuses to install (plan#4406) is faked too (:func:`_refusing`), over the case that
+What uv refuses to install (step#4406) is faked too (:func:`_refusing`), over the case that
 failed on 2026-12-14 (:data:`_DRIVER`): psycopg pins psycopg-c exactly, whose new release uv
 would not build.  How uv is asked is ``test_install.py``'s.
 """
@@ -168,7 +168,7 @@ def test_a_move_adding_a_package_is_held_at_its_version():
 
 def test_a_move_needing_a_package_the_lock_holds_is_held_at_its_version():
     """qrcode 8.3 needs zeta too, which the lock already holds: no package is added, but
-    what qrcode needs changes (ruling plan#2490), so qrcode is held at 8.2 and the week
+    what qrcode needs changes (ruling#2490), so qrcode is held at 8.2 and the week
     moves the rest."""
     releases = _MINORS | {"qrcode": [("8.2", ("pillow",)), ("8.3", ("pillow", "zeta"))]}
     lock, calls = _uv(releases)

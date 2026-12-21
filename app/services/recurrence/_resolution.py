@@ -52,8 +52,8 @@ Plan step R2e-3 deleted it: "does not recur" is NO RULE naming the definition,
 on either template kind, which never reaches this module at all.
 
 No Flask, no ORM, no clock, and no database read: what a unit's reference row
-states comes from the reference cache, loaded once per process (ruling
-plan#2748).  Its two inputs are the
+states comes from the reference cache, loaded once per process
+(ruling#2748).  Its two inputs are the
 authored spec and the owner's
 :class:`~app.services.pay_calendar.PayCalendar`, so every derivation below can
 be exercised at exact dates.
@@ -155,7 +155,7 @@ def _require_month_ceiling_pair(
     is how a value comes to be maintained by nobody and believed by someone.
 
     The actionable check in front of ``ck_recurrence_rules_max_per_month_unit``
-    (plan step plan#2302), which holds a writer that never reaches this one.
+    (step#2302), which holds a writer that never reaches this one.
 
     Membership is :func:`~app.services.recurrence.can_repeat_within_month`,
     and not a second list of units: that predicate is what the picker offers
@@ -290,7 +290,7 @@ class ResolvedRecurrence:  # pylint: disable=too-many-instance-attributes
         weekday_reading: How *starts_on* is read by its WEEKDAY -- "the
             third Tuesday" from the month's start, "the last Friday" from its
             end -- or ``None`` to read it by its day of the month (plan step
-            recurrence:R8-c, rulings plan#2668, plan#2670).  The week number
+            recurrence:R8-c, ruling#2668, ruling#2670).  The week number
             and the weekday come from *starts_on*, so this is the whole of
             what a rule states about them.  Exclusive with *nominal_day* and
             refused at construction where the date does not fit it
@@ -568,7 +568,7 @@ class RecurrenceSpec:  # pylint: disable=too-many-instance-attributes
             third Tuesday" from the month's start, "the last Friday" from its
             end -- or ``None``, the default and every rule authored before
             plan step recurrence:R8-c, to read it by its day of the month
-            (rulings plan#2668, plan#2670).  The week number and the weekday
+            (ruling#2668, ruling#2670).  The week number and the weekday
             come from *starts_on*, so this is the whole of what a caller
             states about them.  Refused at construction beside a
             *nominal_day*, on a unit with no month coordinate, and where the

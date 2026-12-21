@@ -96,7 +96,7 @@ class TestDockerfileDigestPin:
         cannot read a file, so this is where the image is held to it.  The
         build itself also refuses a mismatch (``UV_PYTHON_DOWNLOADS=never``
         leaves uv no interpreter to fetch), and ci.yml's ``image`` job builds
-        the image before every merge (task plan#2366), so a mismatch is a red
+        the image before every merge (task#2366), so a mismatch is a red
         build there too; this check is the one naming the two files to move
         together.
         """
@@ -132,7 +132,7 @@ class TestDockerfileDigestPin:
         version tag and its digest (:data:`UV_STAGE_PATTERN`).
 
         A digest pin alone (:meth:`test_no_floating_tag_only_from`) passes a uv image from
-        any registry.  Until task plan#2484 the install action's own reading of this line
+        any registry.  Until task#2484 the install action's own reading of this line
         refused one; BuildKit, which reads it there now, refuses none.
         """
         found = _uv_stages(text)
@@ -178,7 +178,7 @@ class TestDockerfileOpenSSLUpgrade:
         package F-025 names, as a command of a RUN instruction of their own
         (:func:`_upgrades_openssl`, which reads its words, not whether the shell reaches it).
 
-        Since ruling plan#2443 the upgrade is the image's only OpenSSL control.  The
+        Since ruling#2443 the upgrade is the image's only OpenSSL control.  The
         runtime stage carries its own libssl3t64 (postgresql-client needs it), which an
         upgrade in the builder alone would leave at the base image's.  A comment naming the
         command is no RUN instruction, and a command that only names it runs nothing.
@@ -219,7 +219,7 @@ class TestDockerfileInstallsTheLock:
     ``pip install -r requirements.txt``): with no pip invoked in the build
     and none seeded into ``/opt/venv``, that CVE has no build-time pip to
     reach, which the old control only narrowed.  The runtime stage deletes
-    the base image's own pip with ``rm`` (rulings plan#2443, plan#2446), and
+    the base image's own pip with ``rm`` (ruling#2443, ruling#2446), and
     ci.yml's ``image`` job checks the built image holds none.
     """
 
@@ -319,7 +319,7 @@ class TestDockerfileInstallsTheLock:
         ``--locked`` refuses a lock that no longer matches pyproject.toml,
         and ``require-build-hashes`` refuses a source build whose tools no
         hash covers (pyproject.toml's ``build-constraint-dependencies``,
-        ruling plan#2494), in this sync (task plan#2550).
+        ruling#2494), in this sync (task#2550).
         """
         exact = ["uv", "sync", "--locked", "--compile-bytecode", "--no-install-project",
                  "--no-default-groups", "--group", "server"]
@@ -347,7 +347,7 @@ class TestDockerfileInstallsTheLock:
         assert requires_hashes(pyproject), (
             "pyproject.toml no longer sets ``require-build-hashes = true`` "
             "under ``[tool.uv]``; a source build could install a build tool "
-            "no hash covers (ruling plan#2494)."
+            "no hash covers (ruling#2494)."
         )
         assert pyproject.count(BUILD_HASHES_SETTING) == 1
         assert not requires_hashes(pyproject.replace(BUILD_HASHES_SETTING, ""))
@@ -363,7 +363,7 @@ class TestDockerfileInstallsTheLock:
         ci.yml's ``image`` job finds its packages exactly the lock's
         runtime and server set, and finds no file by uv's names in the
         built image, so neither a uv the builder copied into the venv nor
-        the uv package passes (task plan#2543).
+        the uv package passes (task#2543).
         """
         runtime = _stages(text)[-1]
         assert _taken_from_elsewhere(runtime) == [self.VENV_COPY], (
@@ -482,7 +482,7 @@ class TestDockerfileRequiresPsycopgC:
     into an import failure, so an image without psycopg-c cannot start
     rather than running slower unnoticed.  ci.yml's ``image`` job builds the
     image before every merge and refuses one that does not run the C
-    implementation (task plan#2366), but an image that holds psycopg-c runs it
+    implementation (task#2366), but an image that holds psycopg-c runs it
     with this line or without it, so that job cannot see the line dropped:
     this text assertion is what holds it.
     """
@@ -509,12 +509,12 @@ class TestDockerfilePinsTheAppsTimezone:
     The app still reads the process clock as its civil day in places
     (``date.today()``), and the base image's default zone is UTC, so an image
     without the pin turns the user's day over at 19:00 New York in winter and
-    20:00 in summer (parity audit finding M01; rulings plan#3807, plan#3811).
+    20:00 in summer (parity audit finding M01; ruling#3807, ruling#3811).
     The zone is the one
     ``app.utils.dates.DISPLAY_TIMEZONE`` names, read here rather than spelled
     a second time, so a move of the app's zone that leaves this line behind
-    fails.  The clock rework, plan#1068, deletes the pin and this class once
-    each user's own zone answers every civil-day read (ruling plan#3857).
+    fails.  The clock rework, step#1068, deletes the pin and this class once
+    each user's own zone answers every civil-day read (ruling#3857).
     """
 
     def test_the_runtime_stage_sets_tz_to_the_display_timezone(self) -> None:

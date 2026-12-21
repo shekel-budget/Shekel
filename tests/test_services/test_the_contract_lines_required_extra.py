@@ -328,7 +328,7 @@ class TestTheSearchOverTheContract:
 
 
 class TestTheSearchStartsWhereTheRecordStands:
-    """The search starts at the first installment after the record's last event (plan#3382)."""
+    """The search starts at the first installment after the record's last event (ruling#3382)."""
 
     def test_an_installment_due_later_in_the_reads_month_is_searched(self):
         """Due the 22nd, read Mar 14, clear by Mar 31: Mar 22's installment carries $1,004.17.
@@ -392,11 +392,11 @@ class TestTheSearchStartsAfterAMissedInstallment:
     """A missed installment is billed as it stands; the extra starts with the next bill.
 
     The contract bills an installment nothing paid the day after the read
-    (ruling plan#4029), and an extra tried out never joins it (ruling
-    plan#4952, where Josh chose that over joining every unpaid bill).
+    (ruling#4029), and an extra tried out never joins it
+    (ruling#4952, where Josh chose that over joining every unpaid bill).
     """
 
-    #: Ruling plan#4029's loan: $3,000.00 at 5% over three months from
+    #: ruling#4029's loan: $3,000.00 at 5% over three months from
     #: Jan 15, 2026, level payment $1,008.34, nothing paid.
     THREE_MONTHS = _calendar(
         _Terms(Decimal("3000.00"), Decimal("0.05"), 3, 15, Decimal("1008.34")),
@@ -412,7 +412,7 @@ class TestTheSearchStartsAfterAMissedInstallment:
         (3,000.00 x 0.05 / 12) and $995.84 of principal, leaving $2,004.16.
         Mar 15 owes that and $8.35 (2,004.16 x 0.05 / 12 = 8.351), $2,012.51,
         so the extra is what its $1,008.34 is short of it.  Joined to Feb 15
-        too, as until ruling plan#4952, $501.04 would have done.
+        too, as until ruling#4952, $501.04 would have done.
         """
         read = date(2026, 2, 20)
         line = _line(self.THREE_MONTHS, self.LENT, read)
@@ -453,7 +453,7 @@ class TestTheSearchStartsAfterAMissedInstallment:
         ] == [Decimal("2004.16"), Decimal("1004.17"), _ZERO]
 
     def test_the_rulings_loan_is_paid_off_by_its_target(self):
-        """Ruling plan#4952's example: clear by Jun 15, 2027 takes $708.14 a month.
+        """ruling#4952's example: clear by Jun 15, 2027 takes $708.14 a month.
 
         $20,000.00 at 6% over 36 months from Jan 1, 2026, level payment
         $608.44, read Mar 20 with Feb 1's and Mar 1's bills unpaid.  Paid bill

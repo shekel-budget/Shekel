@@ -142,12 +142,12 @@ _SOCKET_DIR_PREFIX = "shekel-cluster-"
 # cluster in (``scripts/_bake_container.py``), and a start copies it out to :data:`PGDATA`.
 BAKED_PGDATA = "/pgdata-baked"
 
-# THE CLUSTER RUNS IN MEMORY (plan#4640, ruling plan#4660), the bake's too: its data directory,
+# THE CLUSTER RUNS IN MEMORY (step#4640, ruling#4660), the bake's too: its data directory,
 # WAL and all, is a tmpfs of its container's own.  ``fsync=off`` stops PostgreSQL's syncs, not
 # the kernel's write-back: in the container's writable layer a full run (19,511 tests, each
 # cloning a database and dropping it) dirtied 500 GB of pages, and the disk under it took
 # 121 GB, net of its background rate (2026-12-15).  The SAME ``docker run`` that mounts it
-# copies the baked cluster in before the image's entrypoint runs (ruling plan#4659): a mount
+# copies the baked cluster in before the image's entrypoint runs (ruling#4659): a mount
 # exists only from a container's start, and an entrypoint that finds PGDATA populated skips initdb.
 PGDATA = "/pgdata"
 # A tmpfs holds only the pages written, so this is a ceiling, not a reservation.  A full run
@@ -194,7 +194,7 @@ _SOCKET_DIR_BYTES = _SUN_PATH_BYTES - len(f"/{_SOCKET_FILE}".encode())
 # the same reason: a runaway statement is bounded by the cluster, loudly, rather than by
 # the test runner.
 #
-# ``idle_in_transaction_session_timeout`` is DELIBERATELY NOT carried (ruling plan#3027,
+# ``idle_in_transaction_session_timeout`` is DELIBERATELY NOT carried (ruling#3027,
 # 2026-11-06), though the shared cluster set it at 30 seconds.  It bounded no runaway: it
 # bounded a connection that was only idle.  A test using the seed fixtures holds a
 # transaction open on their session, since their reads leave it open and any later read of
@@ -410,7 +410,7 @@ def endpoint() -> str:
     one is there, else ``""``, docker's own default.  An absent rootless socket is no fallback
     to anything: :func:`daemon` then refuses what docker's default turns out to be.  Public
     for the image scan, which runs its scanner here once :func:`asked_rootless` says so
-    (``tools/update/scan.py``, ruling plan#3822)."""
+    (``tools/update/scan.py``, ruling#3822)."""
     given = os.environ.get("DOCKER_HOST", "")
     if given:
         return given
@@ -444,7 +444,7 @@ def asked_rootless() -> bool | None:
     ``docker info`` lists, or None when it cannot be asked: its socket outlives a stopped
     daemon, so a stopped one is never called one that is not rootless.  The ONE spelling of
     that question, which :func:`daemon` asks and the image scan asks before it runs its
-    scanner (``tools/update/scan.py``, ruling plan#3822), with no sanction."""
+    scanner (``tools/update/scan.py``, ruling#3822), with no sanction."""
     try:
         asked = _docker("info", "--format", "{{.SecurityOptions}}")
     except ClusterError:

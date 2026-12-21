@@ -1,8 +1,8 @@
 """
 Shekel Budget App -- Adversarial Tests: no remember-me cookie signs anyone in
 
-Finding S-02 of the 2026-10-29 security review, fixed by plan#2173 (ruling
-plan#2406).  A "Remember me" cookie is Flask-Login's
+Finding S-02 of the 2026-10-29 security review, fixed by step#2173
+(ruling#2406).  A "Remember me" cookie is Flask-Login's
 ``encode_cookie(str(user.id))`` -- ``"<id>|HMAC(SECRET_KEY, '<id>')"``, the
 SAME value for every remembered sign-in of a user, with no server-side
 expiry -- and Flask-Login restores a session from one on any request that
@@ -16,8 +16,8 @@ after "log out all sessions", three requests of three.
 
 Deleting the checkbox could not reach a cookie already copied, so
 ``load_user`` refuses any session no sign-in of the loaded user started, and
-reads a session without ``_session_last_activity_at`` as stale.  Since rulings
-plan#3925 and plan#3927 what says which sign-in started it is the record its
+reads a session without ``_session_last_activity_at`` as stale.  Since
+ruling#3925 and ruling#3927 what says which sign-in started it is the record its
 token names, which holds its user
 (``app.utils.session_helpers.sign_in_is_live``): an empty session carries no
 token, and another user's carries a token of that user's.  The user is the
@@ -109,7 +109,7 @@ class TestARememberCookieSignsNobodyIn:
     def test_refused_with_no_sign_out_on_record(self, app, seed_user):
         """With ``trusts_ended_at`` never set, the cookie is refused.
 
-        The case the loader before plan#2173 had no answer for at all: nothing
+        The case the loader before step#2173 had no answer for at all: nothing
         to compare against, and no stamp to compare.  Repeated, because an
         attacker who discards the response's session cookie arrives with an
         empty session every time.

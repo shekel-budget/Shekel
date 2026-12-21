@@ -1,22 +1,22 @@
 """Shekel Budget App -- Adversarial Tests: a session ends thirty days after its sign-in.
 
-Plan#2772, ruling **plan#3069**: a session ends thirty days after its sign-in,
-however active, the same thirty days a browser stays known after it (ruling
-**plan#2995**), so a browser that is signed in is a known one, unless its own
+step#2772, **ruling#3069**: a session ends thirty days after its sign-in,
+however active, the same thirty days a browser stays known after it
+(**ruling#2995**), so a browser that is signed in is a known one, unless its own
 ten wrong guesses removed its record.  These tests drive the real app:
 
 * :class:`TestThirtyDaysAfterItsSignIn` -- the boundary, to the second, read
-  from the sign-in's record on the server (ruling plan#3925), and a session
+  from the sign-in's record on the server (ruling#3925), and a session
   with no sign-in token, which every session open at that release is.
 * :class:`TestNothingButASignInRenewsIt` -- Log out all and Change password
-  each give the pressing browser's sign-in a new token (ruling plan#4010), and
+  each give the pressing browser's sign-in a new token (ruling#4010), and
   neither moves the sign-in, so a session that pressed one near day 30 still
   ends on day 30.
 * :class:`TestTheSessionAndItsRecord` -- the sign-in's record holds the
   browser record's ``last_signed_in_at``, and a browser kept active for 29
   days still gets past a stranger's lock.
 
-The seed owner is made with two-factor (plan#3600), so a browser signs in with
+The seed owner is made with two-factor (task#3600), so a browser signs in with
 no code owed only on a browser the owner trusts, the shared sign-in
 (``tests._seed_owner_fixtures.log_in_seed_user``).
 """
@@ -41,7 +41,7 @@ from tests._seed_owner_fixtures import (
 )
 from tests._session_copies import is_signed_in, token_of
 
-#: Ruling plan#3069's thirty days, spelled here as an oracle the model's
+#: ruling#3069's thirty days, spelled here as an oracle the model's
 #: constant cannot move silently.
 _THIRTY_DAYS = timedelta(days=30)
 
@@ -99,7 +99,7 @@ def _sign_in_of(browser):
 def _signed_in_at(browser, moment):
     """Move *browser*'s sign-in to *moment*, as a sign-in then would have made it.
 
-    The record holds the sign-in's instant (ruling plan#3925), so that is
+    The record holds the sign-in's instant (ruling#3925), so that is
     where its age is set; the cookie carries only the token naming it.
     """
     sign_in = _sign_in_of(browser)
@@ -154,7 +154,7 @@ def _the_session_after(browser, act):
 
     The sign-in is moved to thirty days less a minute ago, as a sign-in then
     would have made it, and the act runs.  The act must give the session's
-    sign-in a new token (each of these does, ruling plan#4010) and leave the
+    sign-in a new token (each of these does, ruling#4010) and leave the
     session signed in; two minutes later, kept active, the session is asked
     for again.
 

@@ -73,7 +73,7 @@ def through_nginx(client_address):
 def signed_in_browser(app, address):
     """Return a browser that finished the seed user's sign-in from *address*, still signed in.
 
-    The shared sign-in (ruling plan#3621): the browser is one the seed user
+    The shared sign-in (ruling#3621): the browser is one the seed user
     trusts, so the password finishes the sign-in with no code, and the browser
     holds the cookie of its record: it is known.  It typed no code, so every
     code of the account's current step is the test's to type.

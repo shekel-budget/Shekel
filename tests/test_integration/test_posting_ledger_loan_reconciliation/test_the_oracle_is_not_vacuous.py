@@ -9,8 +9,8 @@ from decimal import Decimal
 import pytest
 
 from app.enums import LedgerAccountKindEnum
-# The two families' kind tables are the chart's own, package-private since plan
-# task plan#3155 deleted their public sets (the stored chart's writer filed the
+# The two families' kind tables are the chart's own, package-private since
+# task#3155 deleted their public sets (the stored chart's writer filed the
 # two under different columns); a family filter reads them by name so the fact
 # keeps one spelling.
 from app.services.ledger_lines._chart import _LOAN_KINDS
@@ -110,8 +110,8 @@ class TestOracleIsNotVacuous:
         $10 too little principal, so both ledger producers over-state the debt by
         exactly $10 against the hand-worked figure.  The honest reference is that
         literal, 99,001.12 (:data:`_SCHEDULED_PI`: interest 500.00, principal
-        998.88); it was the old schedule replay until plan task plan#3384
-        (ruling plan#3383), and plan task plan#3385 deleted that replay with
+        998.88); it was the old schedule replay until task#3384
+        (ruling#3383), and task#3385 deleted that replay with
         walk 3.  This proves two things at once,
         mirroring the manual experiment:
 

@@ -1,6 +1,6 @@
 """A unit's months live on its reference row; its day-of-month flag is generated from them
 
-Plan step plan#2302, ruling plan#2748 (developer, 2026-11-03: "Build option
+step#2302, ruling#2748 (developer, 2026-11-03: "Build option
 A").  Which recurrence units are measured in months, and how many, was a code
 table (``recurrence._months._MONTHS_PER_UNIT``: month 1, year 12, paycheck and
 week absent) that every refusal of a unit pairing derived from.  A CHECK on

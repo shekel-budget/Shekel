@@ -99,7 +99,7 @@ class TestProdComposeSecretsBlock:
         """The app service's ``secrets:`` list grants access to each of its own secrets.
 
         Its own and no other: which secrets each service may NOT be given is
-        ``test_compose_layout.py``'s (rulings plan#3412, plan#3413).
+        ``test_compose_layout.py``'s (ruling#3412, ruling#3413).
         """
         granted = _service_secret_names(prod_compose, "app")
         assert secret_name in granted, (

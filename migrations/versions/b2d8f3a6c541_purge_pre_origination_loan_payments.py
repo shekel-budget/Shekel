@@ -50,7 +50,7 @@ parent and both shadows -- is snapshotted whole into
 exact pre-migration state rather than re-deriving it.
 
 **A missing snapshot is read as an empty one** (finding BAL-627, card
-plan#1778): the downgrade restores nothing and finishes.  A database built at
+finding#1778): the downgrade restores nothing and finishes.  A database built at
 head by ``scripts/init_database.py`` (``create_all``, then a stamp) never ran
 this upgrade and holds no snapshot table, and the downgrade died there with
 ``UndefinedTable`` -- the shape ``82f7b7ed4332``'s downgrade already reads this

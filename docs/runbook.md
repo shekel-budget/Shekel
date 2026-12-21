@@ -77,9 +77,9 @@ Measured against the running maintainer host 2026-08-08. The nginx row differs b
 | Container | Image | Network(s) | Health Check |
 |-----------|-------|------------|--------------|
 | `shekel-prod-db` | `postgres:18-alpine` (digest-pinned; server 18.4) | backend | `pg_isready` every 10s |
-| `shekel-prod-valkey` | `valkey/valkey:<version>-alpine` (digest-pinned in `docker-compose.yml`; Valkey replaced Redis under ruling R-BAL298) | none: the app reaches it over a socket file in the `valkey-socket` volume (ruling plan#2612) | `valkey-cli ping` over the socket as the `healthcheck` ACL user every 10s |
+| `shekel-prod-valkey` | `valkey/valkey:<version>-alpine` (digest-pinned in `docker-compose.yml`; Valkey replaced Redis under ruling R-BAL298) | none: the app reaches it over a socket file in the `valkey-socket` volume (ruling#2612) | `valkey-cli ping` over the socket as the `healthcheck` ACL user every 10s |
 | `shekel-prod-app` | `<address>@sha256:...`, the image's full reference `shekel-deploy` pins in `.env` as `SHEKEL_IMAGE` | backend, monitoring | `GET /health` every 30s |
-| `shekel-prod-migrate` | the app's image, by the same `SHEKEL_IMAGE`. From the compose files since card plan#2166, not measured on the host | backend | none: a one-shot that runs the deploy as the database owner and exits, so `docker compose ps -a` shows it `Exited (0)` between deploys |
+| `shekel-prod-migrate` | the app's image, by the same `SHEKEL_IMAGE`. From the compose files since card step#2166, not measured on the host | backend | none: a one-shot that runs the deploy as the database owner and exits, so `docker compose ps -a` shows it `Exited (0)` between deploys |
 | `shekel-prod-nginx` | the `nginx:<minor>-alpine` tag `docker-compose.yml` pins (`1.29-alpine` since #434) -- **bundled mode only**. In shared mode (this host) there is no such container; the shared `nginx` reverse proxy fronts it | frontend, backend | `wget /health` every 30s |
 
 ### Script Inventory
@@ -109,7 +109,7 @@ the secrets the entrypoint loaded.
 | `scripts/seed_ref_tables.py` | Seed reference lookup tables (every deploy runs it) | `docker compose run --rm --no-deps --pull never migrate python scripts/seed_ref_tables.py` |
 | `scripts/seed_user.py` | Create initial seed user (the deploy's last step runs it) | `docker compose run --rm --no-deps --pull never migrate python scripts/seed_user.py`, with `SEED_USER_*` in `.env` |
 
-Measured 2026-11-12 on a throwaway stack built from card plan#2166's branch, with production's
+Measured 2026-11-12 on a throwaway stack built from card step#2166's branch, with production's
 secret files mounted: each command above exited 0 in the service it names; the audit cleanup deleted
 a row older than its retention as the owner, a delete the web login was refused; and the audit
 cleanup run in the app service, and the TOTP rotation run in the migrate service, each exited 1,

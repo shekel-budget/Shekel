@@ -100,7 +100,7 @@ def _tree_with(root: Path, dockerfile: str) -> Path:
 @pytest.mark.parametrize("daemon", ["", "unix:///run/user/1000/docker.sock"])
 def test_the_image_builder_runs_under_the_locale_its_tree_pins_whatever_the_shell_has(
         tmp_path, monkeypatch, shell, daemon):
-    """Finding plan#2900: the builder hands its template builder the locale it is given, and
+    """finding#2900: the builder hands its template builder the locale it is given, and
     that builder's ``create_app`` refuses any but the image's.  So the tree's ``Dockerfile``
     value is given over a shell with none (this host's) or another, a sentinel so a value
     the bench spelled itself would fail here; ``DOCKER_HOST`` names the daemon only when the
@@ -191,7 +191,7 @@ def _side(root: Path) -> Path:
 def test_a_side_s_pins_are_its_locked_runtime_set_and_its_rehearsal_group(tmp_path):
     """The side's lock's pins for its runtime set and its ``rehearsal`` group, every pin with
     its sha256, and none of the dev tools, the server or the build tools, which uv installs
-    only where it builds (ruling plan#2494).  The text names no path, so two sides with one
+    only where it builds (ruling#2494).  The text names no path, so two sides with one
     lock give one text, and one cache key."""
     pins = bench.side_pins(_side(tmp_path / "a"))
     names = set(re.findall(r"^([a-z0-9][a-z0-9._-]*)==", pins, re.MULTILINE))

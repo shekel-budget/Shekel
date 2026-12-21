@@ -272,7 +272,7 @@ class TestTheTwoStatementsOfTheLatestAssertedDay:
     * :func:`~app.services.cash_ledger.reconciled_through` is one indexed
       ``MAX`` for a caller that holds no walk -- the dashboard's pulse, which
       should not walk an account to render one row (the posting self-heal's
-      skip predicate was one more until plan task plan#3133).
+      skip predicate was one more until task#3133).
 
     **A THIRD statement is what this pins against.**  ``account_posting_service``
     grew its own (``MAX(created_at)`` as an instant, compared against a civil
@@ -399,8 +399,8 @@ class TestTheTwoStatementsOfTheLatestAssertedDay:
 
         What it would cost is not abstract.  It feeds the dashboard's pulse
         alone (``dashboard_service._pulse``): the balance's as-of caption and its
-        staleness count.  The posting self-heal's skip read it too until plan
-        task plan#3133, and the entry list's indicator and the reconcile panel
+        staleness count.  The posting self-heal's skip read it too until
+        task#3133, and the entry list's indicator and the reconcile panel
         before that.  Unscoped, a savings account trued up today would caption
         checking as true today and mark its balance fresh.
 

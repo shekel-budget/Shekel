@@ -96,7 +96,7 @@ class TestEnvelopePostingLifecycle:
     # is unreachable now -- a settled row's purchases are closed on all three
     # doors -- so they grade the shape ruling **R-FM** is about: a PROJECTED
     # envelope whose purchases carry a recorded bank posting day.  The
-    # reconcile itself went at plan task plan#3097; what they grade is the
+    # reconcile itself went at task#3097; what they grade is the
     # worked-out ledger each entry change moves.  Every end figure is the one
     # the settled ordering produced.
     #

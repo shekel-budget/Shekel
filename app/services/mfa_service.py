@@ -518,19 +518,19 @@ def has_mfa_material(mfa_config: MfaConfig) -> bool:
 
 
 def reset_two_factor(user: User) -> bool:
-    """Reset *user*'s two-factor: the ONE act of every reset (ruling plan#3441).
+    """Reset *user*'s two-factor: the ONE act of every reset (ruling#3441).
 
     What ``scripts/reset_mfa.py`` does for a lost authenticator and what the
     owner's "Reset two-factor" on Settings > Companions does for a companion,
     stated once so the two cannot drift.  It clears every piece of stored MFA
     material and disables the row (:func:`clear_mfa_material`), and in the
     same transaction signs the user out everywhere by the one act
-    (:func:`~app.services.sign_in_service.sign_out_everywhere`, ruling
-    plan#3927), keeping no browser: every session of theirs ends and every
+    (:func:`~app.services.sign_in_service.sign_out_everywhere`,
+    ruling#3927), keeping no browser: every session of theirs ends and every
     trusted device of theirs is forgotten.  A reset is exactly when a trust
     the old authenticator vouched for must die, or a browser trusted under it
     would skip the code of the one enrolled after.  Every account must have
-    two-factor (plan#3452), so the login gate then holds the user at setup
+    two-factor (step#3452), so the login gate then holds the user at setup
     from their next sign-in.
 
     A row already disabled but still carrying material (an orphaned secret

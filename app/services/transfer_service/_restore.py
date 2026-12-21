@@ -96,7 +96,7 @@ def restore_transfer(transfer_id, user_id):
     xfer.is_deleted = False
 
     # The door's own flush, kept when the stored ledger's re-syncs that
-    # followed it went (plan task plan#3075): the module flushes, so the
+    # followed it went (task#3075): the module flushes, so the
     # un-delete's constraints raise inside this call rather than at whichever
     # later statement or commit happens to flush it.  The worked-out ledger
     # reads the restored transfer as it stands, a ``$0.00`` loan payment's

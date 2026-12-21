@@ -94,7 +94,7 @@ class TestMarkDoneRoutePostsTransaction:
         Arithmetic: the row is estimated at 50 but settled with a manual actual
         of 75, and the settle records its covering movement at that actual:
         cash leg -75.00, not -50.00.  (The store's reconcile ran AFTER
-        ``actual_amount`` was applied, until plan task plan#3097, so that it was
+        ``actual_amount`` was applied, until task#3097, so that it was
         not fired at the status flip, which would have booked the stale 50.)
         """
         with app.app_context():
@@ -141,7 +141,7 @@ class TestPatchPostingLifecycle:
         ``status_id`` through the seam, and the read books the row's current
         ``category_id`` = Rent: cash -50.00 / Rent-Expense +50.00, with the
         Groceries ledger never touched.  (While the store's reconcile ran LAST,
-        until plan task plan#3097, its ordering proof for a field applied
+        until task#3097, its ordering proof for a field applied
         *after* the seam was the manual-``actual_amount`` test above;
         ``category_id`` here is set pre-seam, so this pins the recategorize-on-
         settle OUTCOME rather than isolating that ordering.)
@@ -240,7 +240,7 @@ class TestPatchPostingLifecycle:
 
         ``notes`` moves no record the worked-out ledger reads, so Checking
         still nets $950.00.  The PATCH door gated its store reconcile on
-        ``_POSTING_RELEVANT_FIELDS`` until plan task plan#3097 deleted both;
+        ``_POSTING_RELEVANT_FIELDS`` until task#3097 deleted both;
         what this grades is the ledger, which never depended on the gate.
         """
         with app.app_context():

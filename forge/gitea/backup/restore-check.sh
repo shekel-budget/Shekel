@@ -1,5 +1,5 @@
 #!/bin/bash
-# The forge's weekly restore test (plan#4445; ruling plan#4436; runbook: forge/gitea/README.md).
+# The forge's weekly restore test (task#4445; ruling#4436; runbook: forge/gitea/README.md).
 #
 # Restores the newest nightly copy of Gitea (backup.sh) and Gitea's secrets from the newest
 # docker-stack snapshot in the OFF-SITE restic repository, the one /opt/docker/RESTORE.md's

@@ -54,7 +54,7 @@ def simple_tax_configs(simple_bracket_set, nc_state_config, standard_fica):
     Most periods here are 2026's.  A case that hands a 2027 period this set
     (``test_fica_and_the_year.py``) prices it on 2026's rules, and its tax
     lines' ``rules`` say 2026, unsubstituted: the one-set mode prices and
-    labels a paycheck on whatever set it is handed, which plan#3476 deletes.
+    labels a paycheck on whatever set it is handed, which step#3476 deletes.
     No such case reads the label.
     """
     return hand_built_law(

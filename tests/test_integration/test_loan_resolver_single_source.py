@@ -117,7 +117,7 @@ def _create_arm_loan(seed_user):
     The shared factory carries no ARM knobs, so the ARM columns are set the way
     production's own ARM edit does (``loan.update_params``): assign the params,
     then commit.  (Both the door and this helper re-synced the stored ledger's
-    genesis postings before the commit until plan tasks plan#3076 and plan#3132.)
+    genesis postings before the commit until task#3076 and task#3132.)
 
     Args:
         seed_user: The ``seed_user`` fixture dict.
@@ -227,8 +227,8 @@ def test_fixed_loan_card_equals_savings_equals_resolver_before_settle(
     confirmed payments.  Both display surfaces must show
     ``$300,000.00`` exactly -- the seam-folded balance for
     ``as_of = date.today()``.  It also checked the old anchor replay as a
-    sanity floor until plan task plan#3393 deleted that replay's suite
-    assembly (ruling plan#3383); the two literal checks below need none.
+    sanity floor until task#3393 deleted that replay's suite
+    assembly (ruling#3383); the two literal checks below need none.
 
     Pre-Commit-15 this would have rendered the stored
     ``LoanParams.current_principal`` ($300,000) on the loan card and
@@ -320,7 +320,7 @@ def test_arm_monthly_payment_card_equals_resolver_constant(  # C15-2
     our fixture ($400,000, 6%, 360 months) this is exactly
     ``$2,398.20`` and is held constant for every ``as_of`` inside the
     60-month fixed-rate window.  *The resolver took the loan's anchor
-    facts too until plan task plan#4165; no balance assertion reaches
+    facts too until task#4165; no balance assertion reaches
     the payment.*
     """
     with app.app_context():

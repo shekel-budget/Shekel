@@ -18,12 +18,12 @@ no terms, and nothing can render it on a screen.
 **What this proves, and what it does not.**  The fold reads the loan's SOURCE
 events; the window sums the lines the read derives from the same walk.  So an
 equality on every day grades how the read dates and signs those lines.  It says
-nothing of the stored ledger, which it read until plan#2913 and does not now, and
+nothing of the stored ledger, which it read until step#2913 and does not now, and
 it is NOT an independent proof of the split's VALUE.  That is pinned elsewhere: the
 Step-4 reconciliation oracle's hand-worked figures (the
 ``test_posting_ledger_loan_reconciliation`` package, which ran beside the old
-schedule replay until plan task plan#3384 regraded it on literals, ruling
-plan#3383), A2's hand-computed Taxes oracle, and B1's hand-computed fold figures
+schedule replay until task#3384 regraded it on literals,
+ruling#3383), A2's hand-computed Taxes oracle, and B1's hand-computed fold figures
 (``test_loan_ledger.py``).  Do not read this file's equalities as the correctness
 proof.
 
@@ -433,7 +433,7 @@ class TestTheWalkWorksOutTheLedgerOnce:
         Each working-out is the owner's whole ledger.  Measured 2026-11-06, asking
         per day took the nine tests that walk from 2-4 s to 14-31 s on CI, and one
         reading of 45, at 30.87 s, refused a pull request whatever it changed
-        (plan#3017).  Counted rather than timed, so this cannot itself fail on a
+        (step#3017).  Counted rather than timed, so this cannot itself fail on a
         slow runner.
         """
         with app.app_context():

@@ -1,8 +1,8 @@
 """The pay list's walk: what a payday is priced at (plan step salary:X-av-3a).
 
 :meth:`~app.services.payroll_basis.PayrollBasis.base_pay_on` prices each
-weekday a paycheck pays for at the pay in force that day (task plan#3100,
-ruling plan#3089): from the latest pay entry whose paycheck opens on or
+weekday a paycheck pays for at the pay in force that day (task#3100,
+ruling#3089): from the latest pay entry whose paycheck opens on or
 before the day (else the first), carried across each change of rhythm at the
 yearly figure, and raised by each forecast raise landing AFTER that entry
 opens, rounding every step to the cent.  On this file's calendar every
@@ -11,7 +11,7 @@ from July 1 reaches 07-16 for 8 of its 10 weekdays and 07-02 not at all.
 Each class pins one ruling on its own worked example, every figure made up;
 ``test_a_paycheck_pays_its_weekdays`` pins the weekday rule itself:
 
-* **R-SAL59** ("Dated pay list + forecasts") as plan#3091 amends it: a
+* **R-SAL59** ("Dated pay list + forecasts") as ruling#3091 amends it: a
   recorded entry replaces the forecast raises dated by the first day its
   paycheck pays for, later raises compound on it, a Fix moves only the
   paychecks its entry covers, and paychecks before the first entry use it;
@@ -23,11 +23,11 @@ Each class pins one ruling on its own worked example, every figure made up;
   entry recorded, the pay is the yearly pay over the new count, and the
   salary page names it; on a day a raise also lands, the change comes first;
 * **R-SAL84** / **R-SAL85** and **R-SAL89** ("Yearly pay across a
-  seam"), as plan#3091 amends them: the paycheck where a recorded entry
+  seam"), as ruling#3091 amends them: the paycheck where a recorded entry
   begins badges ``Pay +/-$X`` against the pay in force the day before it
   opens -- in yearly pay across a change of rhythm -- and a replaced forecast
   raise badges nothing; a raise the entry does not hold is named beside the
-  change, each in its own direction (task plan#3168, finding plan#3118).
+  change, each in its own direction (task#3168, finding#3118).
 
 Built on a real :class:`~app.services.pay_calendar.PayCalendar` and a
 duck-typed profile, with the raise set handed in as
@@ -66,7 +66,7 @@ class _Profile:
     pay_entries: list
     lines: list = field(default_factory=list)
     raises: list = field(default_factory=list)
-    #: The job's pay periods end six days before payday (ruling plan#3096),
+    #: The job's pay periods end six days before payday (ruling#3096),
     #: as every profile the suite builds states.
     period_end_days_before_payday: int = 6
 
@@ -115,7 +115,7 @@ def _percent(year, month, pct, *, recurring=False):
 
 
 def _raise_on(day):
-    """A one-time 3% merit raise from *day*, any day of its month (ruling plan#3090)."""
+    """A one-time 3% merit raise from *day*, any day of its month (ruling#3090)."""
     return RaiseTerms(
         effective_date=day, is_recurring=False, percentage=Decimal("0.03"),
         flat_amount=None, terminal_year=None, raise_type_name="merit",
@@ -180,7 +180,7 @@ class TestADatedPayList:
         """No recorded change: 2,000.00; x 1.03 = 2,060.00 from 07-01; x 1.03 = 2,121.80 a year on.
 
         07-02 pays 06-13..06-26, before the raise: 2,000.00 (it read 2,060.00
-        until ruling plan#3089).  07-16 pays 06-27..07-10, 2 weekdays before
+        until ruling#3089).  07-16 pays 06-27..07-10, 2 weekdays before
         and 8 after: 2,000.00 x 2/10 = 400.00 and 2,060.00 x 8/10 =
         1,648.00, 2,048.00.  07-30 is wholly after: 2,060.00.  2027-07-01
         pays 2027-06-12..06-25, before that year's raise: 2,060.00 (it read
@@ -197,7 +197,7 @@ class TestADatedPayList:
     def test_an_entry_before_a_raise_keeps_the_raise(self):
         """From 07-02: 2,070.00, which opens 06-13 -- so July 2026's 3% still lands on it.
 
-        Ruling plan#3091: recorded pay holds only the raises dated by the
+        ruling#3091: recorded pay holds only the raises dated by the
         first day its paycheck pays for, and July 1 is after 06-13.  07-16
         pays 2,070.00 x 2/10 = 414.00 and 2,070.00 x 1.03 = 2,132.10 x 8/10
         = 1,705.68: 2,119.68 (it read 2,070.00 when an entry held every raise
@@ -262,8 +262,8 @@ class TestADatedPayList:
     def test_a_raise_landing_ON_the_day_the_entry_opens_is_inside_it(self):
         """Entry from 01-29, which opens Saturday 01-10, and 3% landing 01-10: the entry holds it.
 
-        "On or before the first day its paycheck pays for" (ruling
-        plan#3091, amending R-SAL59's "on or before its payday"): 01-29 pays
+        "On or before the first day its paycheck pays for"
+        (ruling#3091, amending R-SAL59's "on or before its payday"): 01-29 pays
         2,000.00, and no January paycheck (01-01, 01-15, 01-29) badges the
         raise the entry replaced.  The same raise from Sunday 01-11 is after
         the entry opens and before every weekday 01-29 pays for, so 01-29
@@ -271,7 +271,7 @@ class TestADatedPayList:
         before" from "before" (an adversarial review of plan step
         salary:X-av-3a: the boundary flipped passed 1,111 tests).  It was
         stated on an entry from 01-01 with the raise ON that payday until
-        ruling plan#3091 moved the boundary to the day the entry opens.
+        ruling#3091 moved the boundary to the day the entry opens.
         """
         entries = [(date(2026, 1, 29), "2000.00")]
         on = _basis(_biweekly(), entries, (_raise_on(date(2026, 1, 10)),))
@@ -293,7 +293,7 @@ class TestEachRaiseRounds:
         Each is the pay in force from its raise's day, and the first paycheck
         paid wholly at it pays it: 2026-07-30, 2027-07-29, 2028-07-27.  The
         first payday after each raise read the same three figures until
-        ruling plan#3089; each pays the days before its raise at the old pay
+        ruling#3089; each pays the days before its raise at the old pay
         now: 2026-07-02 pays 1,999.00 (06-13..06-26), 2027-07-01 pays
         2,058.97 (2027-06-12..06-25), and 2028-07-13 pays 2028-06-24..07-07,
         five weekdays each side, 2,110.44 x 5/10 = 1,055.22 and 2,173.75 x
@@ -325,7 +325,7 @@ class TestAFlatRaiseIsDollarsAYear:
         """1,300.00 / 26 = 50.00 -> 2,050.00 from 07-01, which 07-30 pays.
 
         07-02 pays 06-13..06-26, before it: 2,000.00 (it read 2,050.00 until
-        ruling plan#3089).
+        ruling#3089).
         """
         basis = _basis(
             _biweekly(), [(date(2026, 1, 1), "2000.00")],
@@ -337,8 +337,8 @@ class TestAFlatRaiseIsDollarsAYear:
     def test_1000_a_year_rounds_to_38_46(self):
         """1,000.00 / 26 = 38.4615 -> 38.46 -> 2,038.46 from 07-01, which 07-30 pays.
 
-        07-02, before it, pays 2,000.00 (it read 2,038.46 until ruling
-        plan#3089).
+        07-02, before it, pays 2,000.00 (it read 2,038.46 until
+        ruling#3089).
         """
         basis = _basis(
             _biweekly(), [(date(2026, 1, 1), "2000.00")],
@@ -353,7 +353,7 @@ class TestAFlatRaiseIsDollarsAYear:
         The weekly paychecks pay Saturday through Friday six days before
         payday.  2027-07-15 pays 07-03..07-09, wholly after the raise:
         1,025.00.  07-01 pays 06-19..06-25, before it: 1,000.00 (it read
-        1,025.00 until ruling plan#3089).  07-08 pays 06-26..07-02, 3
+        1,025.00 until ruling#3089).  07-08 pays 06-26..07-02, 3
         weekdays before and 2 after: 1,000.00 x 3/5 = 600.00 and 1,025.00 x
         2/5 = 410.00, 1,010.00.
         """
@@ -375,8 +375,8 @@ class TestYearlyPayCarries:
         The weekly rhythm takes effect from 2026-12-19, the first day its
         first paycheck (2027-01-07) pays for.  2027-07-15 is the first
         paycheck wholly past the 2027 raise: 1,060.90.  2027-07-01 pays
-        06-19..06-25, before it: 1,030.00 (it read 1,060.90 until ruling
-        plan#3089).
+        06-19..06-25, before it: 1,030.00 (it read 1,060.90 until
+        ruling#3089).
         """
         basis = _basis(
             _biweekly_then_weekly(), [(date(2026, 1, 8), "2000.00")], _EVERY_JULY,
@@ -418,10 +418,10 @@ class TestYearlyPayCarries:
     def test_the_first_rhythm_carried_back_is_named(self):
         """The first entry is $1,000.00 weekly from 2027-01-07: 2026's paychecks are carried back, and said.
 
-        Finding plan#1586: every paycheck before the first entry is priced
+        finding#1586: every paycheck before the first entry is priced
         from it (R-SAL59), so the every-two-weeks paychecks of 2026 pay
         1,000.00 x 52 / 26 = 2,000.00, from the yearly 1,000.00 x 52 =
-        52,000.00.  Nothing named them until task plan#3171: a change was
+        52,000.00.  Nothing named them until task#3171: a change was
         looked for only from the change on, where this entry IS recorded.
         """
         basis = _basis(_biweekly_then_weekly(), [(date(2027, 1, 7), "1000.00")])
@@ -436,11 +436,11 @@ class TestYearlyPayCarries:
 
 
 class TestEachChangeOfCountIsNamedOnce:
-    """A change is named on the side its pay is carried, and only a change of count (task plan#3575).
+    """A change is named on the side its pay is carried, and only a change of count (task#3575).
 
     Before the first entry every paycheck is that entry carried to its own
     count (R-SAL59), so each stretch of a rhythm whose count is not the
-    entry's is named "before" the change that ends it.  Until task plan#3575
+    entry's is named "before" the change that ends it.  Until task#3575
     only the FIRST change was looked at for that, and a change before the
     first entry was also named "from" it, so the notices could name a change
     keeping the count, twice.
@@ -453,7 +453,7 @@ class TestEachChangeOfCountIsNamedOnce:
         every-two-weeks stretches pay 1,000.00 x 52 / 26 = 2,000.00 from the
         yearly 1,000.00 x 52 = 52,000.00.  The count changes on 2027-01-07
         alone; 2026-07-02 keeps it.  The page said "changes on 2026-07-02"
-        twice, before and from, until task plan#3575 (the card's review).
+        twice, before and from, until task#3575 (the card's review).
         """
         calendar = _calendar(
             [date(2026, 1, 8) + timedelta(days=14 * step) for step in range(13)]
@@ -482,8 +482,8 @@ class TestEachChangeOfCountIsNamedOnce:
         2026-07-09: the yearly 2,600.00 x 13 = 33,800.00.  Carried back, the
         every-two-weeks paychecks pay 33,800.00 / 26 = 1,300.00 and the weekly
         ones 33,800.00 / 52 = 650.00.  Each stretch is named by the change
-        ending it: 04-02 at 650.00 and 07-09 at 1,300.00.  Until task
-        plan#3575 the second read "changes on 2026-04-02 and no pay is
+        ending it: 04-02 at 650.00 and 07-09 at 1,300.00.  Until
+        task#3575 the second read "changes on 2026-04-02 and no pay is
         recorded from then", at 1,300.00, and 07-09 was not named.
         """
         calendar = _calendar(
@@ -512,13 +512,13 @@ class TestEachChangeOfCountIsNamedOnce:
 
 
 class TestAChangeIsNamedByItsFirstPaycheck:
-    """The notice names the first paycheck paid at the new rhythm (finding plan#1587).
+    """The notice names the first paycheck paid at the new rhythm (finding#1587).
 
     Made-up: biweekly records 2026-01-02 and 01-16, weekly from 02-02, and
     $2,307.69 a paycheck from 01-02; the weekly rhythm's first paycheck is
     carried 2,307.69 x 26 / 52 = 1,153.845 -> 1,153.85, from the yearly
     2,307.69 x 26 = 59,999.94.  The notice named the era's planned 02-02
-    until task plan#3171, whatever day the record was paid.
+    until task#3171, whatever day the record was paid.
     """
 
     @staticmethod
@@ -552,7 +552,7 @@ class TestAChangeIsNamedByItsFirstPaycheck:
         """Weekly from Saturday 2027-01-09 under ``prior``: first paid, and named, Friday 01-08.
 
         The era's planned first payday is already moved under its own
-        convention, so this case named the right day before task plan#3171
+        convention, so this case named the right day before task#3171
         too; it pins the claim that the planned day and the first paycheck
         part only at a record paid on another day.  2,000.00 x 26 / 52 =
         1,000.00, from the yearly 52,000.00.
@@ -579,11 +579,11 @@ class TestThePayChangeBadge:
         """From 07-30 (opens 07-11): 'Pay +$72.10'; 08-13 nothing; 2027-07-15 the forecast.
 
         2,132.10 against the 2,060.00 in force on 07-10, the day before the
-        entry opens (ruling plan#3091: pay with pay).  The entry holds July
+        entry opens (ruling#3091: pay with pay).  The entry holds July
         2026's raise, so no later paycheck badges it.  July 2027's badges
-        2027-07-15, paying 06-26..07-09, the first paycheck it reaches (ruling
-        plan#3092); it badged 2027-07-01, paying 06-12..06-25, until task
-        plan#3101.  An entry from 07-02,
+        2027-07-15, paying 06-26..07-09, the first paycheck it reaches
+        (ruling#3092); it badged 2027-07-01, paying 06-12..06-25, until
+        task#3101.  An entry from 07-02,
         which opens 06-13, holds no July raise and the raise goes on reaching
         07-16 (``test_an_entry_before_a_raise_keeps_the_raise``), so 07-16
         badges it: 'Merit +3%'.  That case badged '' while an entry held
@@ -609,10 +609,10 @@ class TestThePayChangeBadge:
     def test_the_forecast_badges_where_no_entry_replaces_it(self):
         """No recorded change: July 2026's merit raise badges 07-16 alone.
 
-        07-16 is the first paycheck it reaches (ruling plan#3092), paying
+        07-16 is the first paycheck it reaches (ruling#3092), paying
         06-27..07-10; 07-02 pays 06-13..06-26, before it, and 07-30 is the
-        second.  It badged all three, every payday dated in July, until task
-        plan#3101.
+        second.  It badged all three, every payday dated in July, until
+        task#3101.
         """
         basis = _basis(_biweekly(), [(date(2026, 1, 1), "2000.00")], _EVERY_JULY)
         assert [
@@ -625,7 +625,7 @@ class TestThePayChangeBadge:
 
         1,930.00 - 2,000.00 = -70.00.  The screens show it amber because the
         change says it lowers the pay, not because its words start with a
-        minus (finding plan#1585).
+        minus (finding#1585).
         """
         basis = _basis(
             _biweekly(),
@@ -697,9 +697,9 @@ class TestThePayChangeBadge:
 
 
 class TestABannerNamesEveryChange:
-    """A paycheck where an entry is recorded names the raises it first pays too (plan#3118).
+    """A paycheck where an entry is recorded names the raises it first pays too (finding#3118).
 
-    Task plan#3168.  A 3% merit raise from Wednesday 2026-07-01 (made-up):
+    task#3168.  A 3% merit raise from Wednesday 2026-07-01 (made-up):
     07-16 pays Saturday 06-27 through Friday 07-10, ten weekdays, the first
     two before the raise, and 07-02, paying 06-13..06-26, none of it.  An
     entry recorded from 07-16 opens 06-27, so it holds no raise dated after
@@ -776,7 +776,7 @@ class TestOnOneDayTheRhythmChangesFirst:
         """2,001.01 biweekly; weekly from 2027-07-01, and 3% landing 2027-06-12.
 
         The weekly rhythm takes effect from 2027-06-12, the first day its
-        first paycheck (07-01) pays for (task plan#3100), and the raise lands
+        first paycheck (07-01) pays for (task#3100), and the raise lands
         that day too.  Rhythm first: 2,001.01 x 26 / 52 = 1,000.505 ->
         1,000.51, x 1.03 = 1,030.5253 -> 1,030.53.  The raise first would
         read 2,001.01 x 1.03 = 2,061.0403 -> 2,061.04, x 26 / 52 = 1,030.52:

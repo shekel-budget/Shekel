@@ -217,8 +217,8 @@ def create_contribution_transfer(account_id):
 
     Creates a RecurrenceRule (every-period pattern), a TransferTemplate
     (from the selected source to the investment account), and generates
-    its Transfer records from the paycheck containing today on (ruling
-    plan#4132): none in a pay period that ended before the day it is created.
+    its Transfer records from the paycheck containing today on
+    (ruling#4132): none in a pay period that ended before the day it is created.
 
     The amount defaults to a suggested per-period contribution based on
     the annual limit and remaining periods.  The user may override it.
@@ -304,11 +304,11 @@ def create_contribution_transfer(account_id):
 
     # State the every-period cadence (one occurrence per paycheck), starting
     # on the day it is created, which the cadence resolves to the paycheck
-    # containing it (ruling plan#4132).  WRITTEN below, once the template that
+    # containing it (ruling#4132).  WRITTEN below, once the template that
     # owns it exists (plan step R-F6).
     #
     # It started at the OPENING of the owner's schedule until plan step R7f
-    # (finding plan#1388, ledger row D34): the value an absent opening bound
+    # (finding#1388, ledger row D34): the value an absent opening bound
     # resolved to before plan step R7c-b, so a new contribution wrote a row
     # into every pay period the owner had, closed ones included, and the
     # projection lands every unpaid past row on tomorrow.  The start is the

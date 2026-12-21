@@ -223,7 +223,7 @@ class TestRestrictBehavior:
         with app.app_context():
             # The shared builder, so the profile holds its first pay
             # entry: the database refuses a profile with none at commit
-            # (task plan#3167).  Its filing status is the row in use, read
+            # (task#3167).  Its filing status is the row in use, read
             # before the commit: the rewound schema (``_c43_schema``) lacks
             # columns the model's joined loads name, so no row is reloaded.
             profile = make_salary_profile(seed_user, db.session)

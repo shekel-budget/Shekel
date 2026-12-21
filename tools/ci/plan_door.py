@@ -1,10 +1,10 @@
 """The client of the plan tracker's ``/ci/`` door (the tracker's ``server/ci_door.py``): the ONE
-home of its HTTP rules (ruling plan#4321).  CI's landing check asks its ``/ci/landing``
+home of its HTTP rules (ruling#4321).  CI's landing check asks its ``/ci/landing``
 (:mod:`tools.quill._ci_door`), and the weekly update's tellers its ``/ci/alert``.  Standard
-library alone (``http.client``), so a job that installs nothing (``python3 -S``, plan#2481)
+library alone (``http.client``), so a job that installs nothing (``python3 -S``, task#2481)
 sends through it as the landing check does.
 
-- **The way** (:class:`Way`; ruling plan#4982): the machine says where the door is, and the
+- **The way** (:class:`Way`; ruling#4982): the machine says where the door is, and the
   client never guesses the forge.  A job on one of CI's own machines is told the door's address
   there in :data:`DOOR` (``forge/ci-runner/init.sh``), and the request goes to it over plain
   HTTP.  It stays on that computer because the machine's sealed network reaches that address
@@ -23,7 +23,7 @@ sends through it as the landing check does.
   anything but visible ASCII is refused by its name, never sent: a header cannot carry it as it
   is, and ``http.client``'s own refusal quotes the value.  It names itself :data:`USER_AGENT`:
   Cloudflare refuses a client by the standard library's ``urllib`` name before Access and lets
-  an explicit one through (the contract, plan#4279's comment 1566; measured with this name on
+  an explicit one through (the contract, step#4279's comment 1566; measured with this name on
   2026-12-13, ``http.client`` from the developer's host, without secrets: Access's 401 page,
   where ``urllib``'s name met ``403 error code: 1010``), and ``http.client`` sends no name of
   its own.  It waits at most :data:`TIMEOUT_SECONDS` to connect to each of the host's addresses
@@ -33,13 +33,13 @@ sends through it as the landing check does.
 - **The answer** (:class:`Answer`): the last answer's status and body, whatever they are, and
   how many times the door was asked.  What it means is the route's caller's to read;
   :meth:`Answer.error` is how a caller says it cannot read one.
-- **Down for now** (ruling plan#4287): an answer of 502, 503 or 504 (:data:`DOWN`), or a
+- **Down for now** (ruling#4287): an answer of 502, 503 or 504 (:data:`DOWN`), or a
   connection that fails or times out (an ``OSError``), is asked again after each of
   :data:`WAITS` in turn, about a minute in all; then the down answer is returned, or the
   failure raised.  The status alone decides: nginx's 502 or 504 and the door's 503 are the
   ruling's, and a server in front of nginx says the same by them.  Asking again is safe on
   both routes: ``/ci/landing`` only reads, so it judges the same merge the same way, and
-  ``/ci/alert`` takes nothing a run of the same request took (plan#4280's comment 1572).
+  ``/ci/alert`` takes nothing a run of the same request took (step#4280's comment 1572).
   Every other answer is final at once: a wrong key or a malformed request never mends itself;
   so is an answer ``http.client`` cannot read (an ``HTTPException`` that is no ``OSError``, a
   body cut short among them), raised.  The minute covers a move of the tracker's code (the
@@ -84,10 +84,10 @@ USER_AGENT = "shekel-ci-door-client"
 #: and a run past it is cancelled, which CI's verdict reads as red, without the caller's
 #: message.
 TIMEOUT_SECONDS = 30
-#: The answers that mean the door is down for now (ruling plan#4287), asked again.
+#: The answers that mean the door is down for now (ruling#4287), asked again.
 DOWN = frozenset({502, 503, 504})
-#: The waits, in seconds, before each time the door is asked again, 60 s in all (ruling
-#: plan#4287); once they are spent, a down answer is returned and a failure raised.
+#: The waits, in seconds, before each time the door is asked again, 60 s in all
+#: (ruling#4287); once they are spent, a down answer is returned and a failure raised.
 WAITS = (5, 10, 15, 30)
 #: How much of an answer's body an error quotes, as quill quotes GitHub's
 #: (``_github._refusal``): the door's JSON error whole, and a page's title.
@@ -121,7 +121,7 @@ class Route:
 
 #: Rule 7 of CI's landing check (:mod:`tools.quill._ci_door`), with the tracker's landing key.
 LANDING = Route("/ci/landing", "PLAN_CI_KEY")
-#: What the weekly update's workflows tell, with the tracker's alerts' key (plan#4324).
+#: What the weekly update's workflows tell, with the tracker's alerts' key (task#4324).
 ALERT = Route("/ci/alert", "PLAN_ALERT_KEY")
 
 

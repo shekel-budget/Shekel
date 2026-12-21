@@ -1,7 +1,7 @@
 """Cross-migration inline-seed parity for the migration-seeded ref enums.
 
 Introduced for the stored posting ledger's four enums, whose ``ref`` tables went
-at plan task plan#4783, and extended before that -- the scan is enum-driven, so
+at task#4783, and extended before that -- the scan is enum-driven, so
 every ref enum that follows the dual-seed pattern is registered in the tuples
 below and needs no new harness.
 The recurrence redesign's two-axis vocabulary (``RecurrenceUnitEnum``,

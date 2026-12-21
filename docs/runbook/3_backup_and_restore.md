@@ -64,7 +64,7 @@ with neither. The restore script will:
 6. Restore. A nightly backup: drop and recreate the database with schemas, then restore the backup
    into it. A pre-deploy dump: in ONE transaction, drop the app's schemas and restore the dump into
    them, so nothing the dump lacks survives there (a table a failed release's migration added:
-   finding plan#3674), and a restore that fails part way changes nothing
+   finding#3674), and a restore that fails part way changes nothing
 7. Hand every restored object to the owner login, `shekel_owner`, with the database container's
    provisioning script: a backup holds no owners or grants, so the restore makes every object the
    superuser's, and a pre-deploy dump from before the cutover names the superuser as each one's

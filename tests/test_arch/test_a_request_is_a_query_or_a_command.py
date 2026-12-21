@@ -32,7 +32,7 @@ The case measured was the posting-ledger reconciles' (read what is posted,
 write the difference): the divergence ruling **R-EN** measured at
 ``$4,000.00`` asserted against ``$1,000.00`` settled, with the trial balance
 still ``$0.00`` because the anchor-equity leg mirrors the error, so nothing
-failed loudly.  No door runs those reconciles since plan step plan#2914.
+failed loudly.  No door runs those reconciles since step#2914.
 
 So "make everything REPEATABLE READ, it is strictly safer" is a plausible,
 wrong change, and :func:`test_a_command_stays_read_committed` is the control

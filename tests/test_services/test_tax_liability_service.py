@@ -213,7 +213,7 @@ class TestConfigYearSelection:
 
         2025 single (std ded 15,750, P.L. 119-21 by Rev. Proc. 2025-32 sec.
         3.01 -- the return's, not Pub 15-T (2025)'s 15,000 a paycheck
-        withholds on; plan step salary:X-at-7, ruling plan#3213):
+        withholds on; plan step salary:X-at-7, ruling#3213):
           taxable   = 110000 + 1200 - 12000 - 15750 = 83,450.00
           brackets  = 11925*0.10 + (48475-11925)*0.12 + (83450-48475)*0.22
                     = 1192.50 + 4386.00 + 7694.50 = 13,273.00

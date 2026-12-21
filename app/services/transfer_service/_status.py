@@ -328,8 +328,8 @@ def apply_status_to_all_three(
     # **R-PC97**).
     reject_revert_below_the_books(transfer, new_status_id)
     reject_stated_days_without_settle(new_status_id, stated)
-    # Both sides' records in ONE statement (ruling plan#2136), each read LIVE
-    # off the transfer's list for its side (ruling plan#1984), so a record an
+    # Both sides' records in ONE statement (ruling#2136), each read LIVE
+    # off the transfer's list for its side (ruling#1984), so a record an
     # earlier write of the same request appended is what this act reads --
     # and only for a move that reads them: one with neither end in the band
     # (a cancel) moves no record, and the arm returns before its first read.

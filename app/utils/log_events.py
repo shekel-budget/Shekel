@@ -235,7 +235,7 @@ EVT_ACCOUNT_LOCKED = _register(
 EVT_KNOWN_DEVICE_DELETED = _register(
     "known_device_deleted", AUTH,
     "Threshold-many consecutive wrong guesses from a known browser deleted "
-    "its record, so it is a stranger again (ruling plan#2996).",
+    "its record, so it is a stranger again (ruling#2996).",
 )
 
 
@@ -646,7 +646,7 @@ EVT_MERCHANT_RULE_STATED = _register(
 EVT_STATEMENT_DOOR_REFUSED = _register(
     "statement_door_refused", BUSINESS,
     "A statement door refused the request with a designed refusal -- the "
-    "sentence the owner read -- and wrote nothing (finding plan#1464: a "
+    "sentence the owner read -- and wrote nothing (finding#1464: a "
     "refusal used to reach the screen and no log line, so an operator reading "
     "the log after the fact had no trail of it).  Logged at WARNING by the "
     "two statement door helpers when a refusal stops the whole request, "

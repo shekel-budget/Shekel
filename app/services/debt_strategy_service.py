@@ -16,8 +16,8 @@ StrategyResult with per-account payoff timelines and aggregate metrics.
 No database access, no Flask imports -- this is a pure function service
 that the route layer calls with pre-fetched data.
 
-**Every figure is the one loan replay's** (plan step recurrence:R16-f, ruling
-plan#3986).  A debt is its loan's CONTRACT line
+**Every figure is the one loan replay's** (plan step recurrence:R16-f,
+ruling#3986).  A debt is its loan's CONTRACT line
 (:func:`app.services.loan_ledger.contract_line`): its recorded facts, then
 every installment its lender still bills, on its own due day, at the rate and
 level payment recorded for that day, the term's last closing it.  A strategy
@@ -30,19 +30,19 @@ and a 600-month horizon to stop a debt its payment never cleared.  The
 contract's last installment closes every loan, so there is nothing for a
 horizon to stop.*
 
-**One whole loan at a time, in payoff order** (ruling plan#4930).  Money
+**One whole loan at a time, in payoff order** (ruling#4930).  Money
 reaches a loan only once every loan ahead of it is paid off, so until then
 that loan's walk IS its contract line, and what the loans behind the first
 free is known before the first is walked.  Each loan is therefore replayed
 at most once, over its own bills plus the money the others free
 (:func:`_cascade`), and the replay needs no form that steps.
 
-**Money waits for the next bill** (ruling plan#4931).  What a paid-off loan's
+**Money waits for the next bill** (ruling#4931).  What a paid-off loan's
 last payment did not need, and each later payment it would have taken, is
 there on that payment's own day and joins the first bill due on or after it
 (:func:`app.services.loan_ledger.money_per_bill`).  It is never counted toward
 a bill already past, and never sent as a payment of its own between two bills.
-The owner's extra starts with the next bill not due yet (ruling plan#4952), by
+The owner's extra starts with the next bill not due yet (ruling#4952), by
 the loan page's own rule (:func:`app.services.loan_ledger.monthly_money`).
 """
 
@@ -471,7 +471,7 @@ def _pay(debt: DebtAccount, money: Iterable[DatedMoney]) -> _PaidDebt:
     """Replay *debt*'s contract line with *money* joined to its bills.
 
     Each amount joins the first bill due on or after the day it is there
-    (:func:`app.services.loan_ledger.money_per_bill`, ruling plan#4931), and
+    (:func:`app.services.loan_ledger.money_per_bill`, ruling#4931), and
     the whole line is replayed once.  The closing bill, which pays what is
     owed whatever is ready, takes its money through what it leaves over
     (:func:`_walked`).
@@ -524,7 +524,7 @@ def _extra_money(
     """Return the owner's monthly extra, one amount per month, as dated money.
 
     It goes with the FIRST debt's payment, from that debt's next bill not due
-    yet (:func:`app.services.loan_ledger.monthly_money`, ruling plan#4952),
+    yet (:func:`app.services.loan_ledger.monthly_money`, ruling#4952),
     and keeps that debt's due day once it is paid off, as the debt's own
     payment does.  So each month from that bill on has one, whichever debt it
     reaches.
@@ -642,7 +642,7 @@ def as_billed_result(
 ) -> StrategyResult:
     """Return what happens with no strategy: each debt paid as its lender bills it.
 
-    The reference every strategy is compared with (ruling plan#4932): the
+    The reference every strategy is compared with (ruling#4932): the
     contract lines themselves, with no extra and nothing a paid-off debt frees
     passed on, so it says what the loan pages' own contract figures say.  The
     strategies at $0.00 extra still pass a paid-off debt's payments on, so

@@ -1,6 +1,6 @@
 """Each compose service holds its own credentials and no other, and the deploy runs in the
-one-shot migrate service before the web server starts (card plan#2166; rulings plan#3412,
-plan#3413).
+one-shot migrate service before the web server starts (card step#2166; ruling#3412,
+ruling#3413).
 
 Read in each way the files run: ``docker-compose.yml`` alone (the bundled quick start), it with
 ``deploy/docker-compose.prod.yml`` (shared-mode production) and ``docker-compose.dev.yml`` (the
@@ -31,7 +31,7 @@ from tests.test_deploy._repository import image_address
 ENV_EXAMPLE = REPO_ROOT / ".env.example"
 #: The image the base file runs when nothing pins one: the newest release.
 _LATEST = f"{image_address()}:latest"
-#: A pin of one release (``SHEKEL_IMAGE``, rulings plan#3753 and D11); never pulled.
+#: A pin of one release (``SHEKEL_IMAGE``, ruling#3753 and D11); never pulled.
 _PINNED = f"{image_address()}@sha256:" + "1" * 64
 
 #: Each credential, as the variables that carry it and the secret files that hold it.
@@ -71,7 +71,7 @@ HOLDERS: dict[str, frozenset[str]] = {
     _URL: frozenset(),
 }
 #: Who holds the seed's variables, by stack: the deploy, where it may seed, and no service in
-#: the dev stack, which seeds no user (ruling plan#3509).
+#: the dev stack, which seeds no user (ruling#3509).
 SEED_HOLDERS = {"bundled": frozenset({"migrate"}), "production": frozenset({"migrate"}),
                 "dev": frozenset()}
 
@@ -173,7 +173,7 @@ def _reads(script: Path, helper: str) -> dict[str, str]:
 
 
 class TestEachServiceHoldsItsOwnCredentials:
-    """No service is given a credential it does not use (rulings plan#3412, plan#3413)."""
+    """No service is given a credential it does not use (ruling#3412, ruling#3413)."""
 
     def test_each_credential_is_held_by_its_services_alone(
         self, stack: tuple[str, dict[str, object]],
@@ -285,7 +285,7 @@ class TestTheDeployRunsInTheMigrateService:
     ) -> None:
         """``SHEKEL_IMAGE`` names the image of the app and of migrate alike: a bundled
         install's, the newest release when it is unset, and production's, which its override
-        requires (finding plan#3747, rulings plan#3753 and D11).  An override of the app's
+        requires (finding#3747, ruling#3753 and D11).  An override of the app's
         ``image:`` alone would reach the app and leave migrate on ``:latest``, which is why
         the pin is one setting."""
         env = production_compose_environment()

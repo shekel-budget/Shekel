@@ -28,8 +28,8 @@ The same sequence seeded every user's missing tax rows (its step 5;
 salary:X-at-1 gave the tax law one home in the code (:mod:`app.tax_law`),
 which no deploy copies.  On an existing database it also ran three hooks that
 re-synced the stored ledger (``budget.journal_entries``) to the records, until
-plan task plan#3077 deleted them with the store's doors (plan step plan#2914),
-and plan step plan#2915 dropped its tables, so there is nothing left for a
+task#3077 deleted them with the store's doors (step#2914),
+and step#2915 dropped its tables, so there is nothing left for a
 deploy to bring to target.
 
 **All of it is ONE transaction, committed once** (plan step
@@ -51,7 +51,7 @@ Database role policy:
     This script is part of the deployment pipeline -- not the
     application's request-time path -- so it runs as the owner role,
     under the deploy's configuration (``FLASK_ENV=deploy``, which the
-    deploy's start sets; ruling plan#3451).  That configuration
+    deploy's start sets; ruling#3451).  That configuration
     (:class:`app.config.DeployConfig`) connects by ``DATABASE_URL``
     alone and never reads ``DATABASE_URL_APP``, the web login's URL,
     so nothing in the environment or a ``.env`` line can move this
@@ -159,7 +159,7 @@ def init_fresh_database(connection):
        on or before its account's books open unstorable, graded from the
        row's side, from the opening's and from the writes that make an
        account a configured loan, whose books open on its origination
-       (ruling plan#3954).  Raw SQL outside the model
+       (ruling#3954).  Raw SQL outside the model
        registry, exactly like the one above, so ``db.create_all`` does not
        produce it.  There is nothing to legalise on this path: the
        database is empty.
@@ -233,7 +233,7 @@ def init_fresh_database(connection):
     )
     print("Pay-stub refusal ready.")
 
-    # A salary profile holds at least one pay entry (task plan#3167, ruling
+    # A salary profile holds at least one pay entry (task#3167, ruling
     # R-SAL68).  Same fresh-DB reason, same three-caller contract: the stamp
     # below marks c3a7e5d91f42 applied without running it.  Nothing to check
     # first on this path: the database holds no profile.
@@ -300,7 +300,7 @@ def _bring_to_release(connection):
        (:func:`app.audit_infrastructure.require_audit_triggers`).
 
     An existing database ran three ledger hooks between steps 3 and 4 until
-    plan task plan#3077 deleted them (the module docstring says why); the
+    task#3077 deleted them (the module docstring says why); the
     cache they shared is the one step 3 still loads.
 
     **Why the seed precedes the cache.**  ``ref_cache.init`` refuses a ref
@@ -383,7 +383,7 @@ def _session_joined_to(connection):
     connection, and a later ``commit()`` after a rollback WOULD commit it:
     a later step's writes landing without the migrations the rollback undid
     (measured 2026-09-23 on a throwaway database, before ruling R-BAL118,
-    with the ledger hooks' writes that plan task plan#3077 deleted).
+    with the ledger hooks' writes that task#3077 deleted).
 
     The block BORROWS the app context's session slot.  Whatever session the
     context held is put back untouched when the block exits, so a caller's
@@ -421,7 +421,7 @@ def initialise_database():
 
     Ruling **R-BAL105**'s future step.  Before it the migrations committed in
     ``migrations/env.py``'s own transaction BEFORE the three ledger hooks ran
-    (deleted at plan task plan#3077), so a hook that refused (ruling
+    (deleted at task#3077), so a hook that refused (ruling
     **R-BAL104**'s legacy-net refusal, the loan sync's checked-projection
     assert, an unbalanced entry at a hook's commit, the anchor walk's
     refusals) left a stamp the previous image could not resolve, and
@@ -455,12 +455,12 @@ def initialise_database():
     inside a transaction nobody commits.  ``ref_cache.init`` rolls back when a
     ref table is missing (``_load_rows``), but since ruling R-BAL122 the
     reference seed reads every table the cache reads before it does (measured
-    2026-09-23, and last 2026-12-16 at plan task plan#4783, which dropped four
+    2026-09-23, and last 2026-12-16 at task#4783, which dropped four
     of them: the cache's 25 tables are the seed's 25), so a missing table
     fails the seed first; the cache's
     rollback is unreachable from the deploy while that holds.  Nothing else
-    the deploy runs commits or rolls back (census re-run 2026-11-09 at plan
-    task plan#3077, over ``app/ref_seeds.py``, ``app/ref_cache/``,
+    the deploy runs commits or rolls back (census re-run 2026-11-09 at
+    task#3077, over ``app/ref_seeds.py``, ``app/ref_cache/``,
     ``app/migration_runner.py``, the ``app/*_infrastructure`` modules and
     ``migrations/versions/``: ``ref_cache._state._load_rows``' is the one
     ``rollback()``, and none holds a ``commit()`` or a ``begin_nested``; the
@@ -474,7 +474,7 @@ def initialise_database():
     ``op.get_bind().commit()`` would commit the deploy's transaction in place;
     and a ``COMMIT`` sent as SQL would end it at the server without SQLAlchemy
     knowing.  The census (2026-09-23, re-run at salary:S11-a's merge and on
-    2026-11-09 at plan task plan#3077, over ``app/`` and
+    2026-11-09 at task#3077, over ``app/`` and
     ``migrations/versions/``, which run inside the transaction, and over
     ``scripts/seed_tax_brackets.py`` until plan step salary:X-at-1 deleted it)
     finds none of the three: no ``db.engine``, ``create_engine`` or

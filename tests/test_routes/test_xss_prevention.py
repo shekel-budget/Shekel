@@ -109,7 +109,7 @@ def _create_mortgage_account_with_params(seed_user):
     ``LoanParams`` and the origination rate the resolver requires in one
     transaction -- exactly as ``loan.create_params`` does in production.
     *The hand-rolled block this replaced never opened the stored ledger's
-    genesis postings, which the factory did until plan task plan#3132, so the
+    genesis postings, which the factory did until task#3132, so the
     escrow route ran against a loan in a state production could not produce.*
 
     Returns:
@@ -561,7 +561,7 @@ class TestXSSPrevention:
 
         Uses the unauthenticated ``client`` fixture to register a new
         user, then logs in.  A new account has no two-factor, so the login
-        gate holds it at setup (plan#3452), and the navbar checked is that
+        gate holds it at setup (step#3452), and the navbar checked is that
         page's: ``base.html`` draws it on every signed-in page.
         """
         with app.app_context():

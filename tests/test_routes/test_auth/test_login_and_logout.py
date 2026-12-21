@@ -1,7 +1,7 @@
 """Auth route tests: the safe-redirect check, /login, /logout, and lockout through the /login
 route.
 
-The seed owner is made with two-factor (plan#3600), so a sign-in that must
+The seed owner is made with two-factor (task#3600), so a sign-in that must
 finish at ``/login`` itself, as the redirect cases' do, is on a browser the
 owner trusts (``tests._trusted_devices.trust_browser``); from any other
 browser the password leads to the code form, and a case that finishes there

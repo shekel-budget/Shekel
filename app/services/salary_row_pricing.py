@@ -10,7 +10,7 @@ and :func:`salary_net_on` an occurrence no row answers yet, and both end in
 :meth:`SalaryPricing.net_on`, so the estimate and the row cannot part.
 
 **It left** :mod:`app.services.income_service` **at plan step
-``pay_calendar:C9``** (task plan#4156, ruling plan#4188), when a merge of
+``pay_calendar:C9``** (task#4156, ruling#4188), when a merge of
 ``dev`` took that module past 1,000 lines.  The cut is by responsibility:
 that module says what a salary PROFILE pays on each payday
 (:class:`~app.services.income_service.ProfilePaychecks`, reached through the
@@ -182,7 +182,7 @@ class SalaryPricing:
         """Return the NET the profile driving *template_id* pays on *period*.
 
         **The one net of a paycheck, its row written or not** (plan step
-        ``pay_calendar:C9``, task plan#3940): :meth:`net_for` ends here once
+        ``pay_calendar:C9``, task#3940): :meth:`net_for` ends here once
         it has found a written row's saved period by id, and
         :func:`salary_net_on` prices an occurrence no row answers yet here,
         on the saved or projected period its row would live in.  So a
@@ -338,7 +338,7 @@ def salary_net_on(
     """Return what the salary profile pays for an occurrence no row answers yet.
 
     Amount rule 2 for a paycheck generation has NOT written (plan step
-    ``pay_calendar:C9``, task plan#3940; ruling plan#3930, "priced the way
+    ``pay_calendar:C9``, task#3940; ruling#3930, "priced the way
     its real row would be"): :func:`salary_net_for` again, over the values
     the row would carry instead of a row.  Both doors ask
     :func:`_states_a_net` and end in :meth:`SalaryPricing.net_on`, so the

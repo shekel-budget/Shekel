@@ -428,7 +428,7 @@ def edit_transfer_template(template_id):
     # memo, the second for free, and a loan-tracking payment is priced by it.
     pass_ctx = BalanceContext.build(current_user.id)
     # The owner's day, once, for the history panel and the Amount box; see
-    # the transaction twin (plan#2732).
+    # the transaction twin (task#2732).
     today = display_today()
 
     return render_template(
@@ -606,7 +606,7 @@ def update_transfer_template(template_id):
     # (build + link) branches.
     #
     # Ahead of both, a typed amount on a derive-mode loan payment is refused:
-    # it states no price, and its form shows no Amount box (ruling plan#2694).
+    # it states no price, and its form shows no Amount box (ruling#2694).
     refusal = refuse_a_typed_worked_out_amount(template, data, edit_form)
     if refusal is None:
         settled = settle_destination_for_update(

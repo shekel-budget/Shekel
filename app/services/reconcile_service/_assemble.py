@@ -411,7 +411,7 @@ def outstanding_set(statement: _rows.Statement) -> OutstandingSet:
     # **ONE amount basis for the whole panel** (plan step X-au-j, finding
     # **N-295**).  Both source-row arms price their offered rows through the
     # settle composition (``transaction_service.settle_amounts_by_key``, one
-    # set per arm since plan step plan#4093; ``settle_amount`` per row
+    # set per arm since step#4093; ``settle_amount`` per row
     # before), and each of those asks built its own basis -- so K
     # offered paychecks ran the paycheck engine K times over the owner's whole
     # pay-period set, and K offered shadows each paid the scenario-wide
@@ -488,7 +488,7 @@ def record_reconciliation(submission: ReconcileSubmission) -> int:
     envelope's settled figure is the sum of ALL its entries whatever their
     posting days, and the worked-out ledger reads the records the act leaves,
     not the order it wrote them in.  The ledger reconcile each arm ran until
-    plan task plan#3097 was idempotent and order-free too (the purchase arm's,
+    task#3097 was idempotent and order-free too (the purchase arm's,
     in what is now ``_refresh_stamped_purchases``, reconciled the whole family,
     so both orders converged on the same legs).  A rule whose reason has been deleted
     must not go on presenting itself as an invariant: the next reader would
@@ -535,8 +535,8 @@ def record_reconciliation(submission: ReconcileSubmission) -> int:
     **Nothing re-checks the anchor corrections at the act's close any more.**
     The act held every settle's re-check of the stored ledger's anchor
     corrections and ran it once at its close
-    (``posting_service.holding_the_anchor_re_check``, ruling **plan#2574**)
-    until plan task plan#3075 deleted the transfer doors' syncs, the last it
+    (``posting_service.holding_the_anchor_re_check``, **ruling#2574**)
+    until task#3075 deleted the transfer doors' syncs, the last it
     held: the worked-out ledger reads the records as the last arm leaves them.
 
     Args:

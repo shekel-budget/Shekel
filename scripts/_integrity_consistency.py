@@ -35,8 +35,8 @@ def check_data_consistency(session):
         which deleted the twin rows it counted and made the database
         refuse a new one (rulings **R-BAL166**, **R-BAL258**): a transfer
         has no twins to count.  DC-10 ("an un-dated movement holding a live
-        journal leg") was removed at plan task plan#3077 with the deploy's
-        ledger hooks (plan step plan#2914 stops every write of the stored
+        journal leg") was removed at task#3077 with the deploy's
+        ledger hooks (step#2914 stops every write of the stored
         ledger): the ledger every screen reads is worked out from the
         movements, where an un-dated movement books nothing
         (``cash_ledger._movement_scope._dated_arms`` loads the dated ones), so the

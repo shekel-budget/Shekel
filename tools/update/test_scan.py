@@ -1,7 +1,7 @@
-"""The daily image scan (:mod:`tools.update.scan`) of production's image (ruling plan#3822):
+"""The daily image scan (:mod:`tools.update.scan`) of production's image (ruling#3822):
 production's image read on its daemon and scanned on the rootless one, run with a stand-in for
 docker, and the lock's set worked out by a stand-in for uv from this checkout's own commit
-(rulings plan#3877, plan#3884), answering ``recorded/tree.json`` (``test_scan_lock.py``).  The
+(ruling#3877, ruling#3884), answering ``recorded/tree.json`` (``test_scan_lock.py``).  The
 scanner answers the trimmed copy of a real scan, ``recorded/scan.json``, whose judge
 ``test_scan_judge.py`` tests, and writes the recorded catalog (``recorded/catalog.json``, read
 in ``test_scan_seen.py``), which lists each package those matches name at the version they
@@ -27,9 +27,9 @@ from tools.update import scan, scan_seen
 
 #: The trimmed copy of a real scan.
 RECORDED = Path(__file__).resolve().parent / "recorded" / "scan.json"
-#: The trimmed copy of a real catalog, the scanner's second report (ruling plan#3875).
+#: The trimmed copy of a real catalog, the scanner's second report (ruling#3875).
 CATALOGUED = RECORDED.with_name("catalog.json")
-#: The trimmed copy of a real ``uv tree``, the lock's set for the image (ruling plan#3877).
+#: The trimmed copy of a real ``uv tree``, the lock's set for the image (ruling#3877).
 TREE = RECORDED.with_name("tree.json")
 #: Real copies of an image's os-release and of its dpkg status file, trimmed to the stanzas of
 #: the four Debian packages the recorded catalog lists (``test_scan_debian.py``).
@@ -72,7 +72,7 @@ _REPORTED = {"version": "3.14.8", "executable": "/usr/local/bin/python3.14", "pr
              "libc": "glibc", "release": {"ID": "debian", "VERSION_ID": "13"},
              "dpkg": STATUS.read_text(encoding="utf-8")}
 #: What the stand-in's uv is run with: the lock's set for that image and the groups the
-#: Dockerfile installs (ruling plan#3884).
+#: Dockerfile installs (ruling#3884).
 _TREE = ["tree", "--frozen", "--offline", "--python", "cpython", "--python-platform",
          "x86_64-unknown-linux-gnu", "--python-version", "3.14.8", "--format", "json",
          "--no-default-groups", "--group", "server"]
@@ -174,12 +174,12 @@ def _saved(docker: _Docker) -> Path:
 
 #: The compose run each service of the scanner's file is run by.
 _RUN = ["compose", "--file", str(REPO / scan.COMPOSE), "run", "--rm", "--no-TTY"]
-#: The teardown of the scanner's compose project (plan#3864).
+#: The teardown of the scanner's compose project (task#3864).
 _DOWN = ["compose", "--file", str(REPO / scan.COMPOSE), "down"]
 
 
 #: The name the scan gives its loaded copy of production's image: its repository and a tag of
-#: the run's own, a uuid's 32 hex digits (ruling plan#4274).
+#: the run's own, a uuid's 32 hex digits (ruling#4274).
 _PROBE_NAME = re.compile(re.escape(scan.PROBED) + r":[0-9a-f]{32}")
 
 
@@ -205,15 +205,15 @@ def _handed(docker: _Docker) -> dict[str, str]:
 def test_a_scan_reads_production_on_its_daemon_and_scans_the_saved_file_on_the_rootless_one():
     """Production's container's image is read and saved on the system daemon, by its digest;
     on the rootless daemon the saved file is loaded, given a name of the run's own, the
-    image's own python run in it by that name and that name removed, no other (rulings
-    plan#3876, plan#4274), then the scanner reads the file, world-readable,
-    and writes its catalog to a file made for it to write (ruling plan#3875), each run handed
+    image's own python run in it by that name and that name removed, no other
+    (ruling#3876, ruling#4274), then the scanner reads the file, world-readable,
+    and writes its catalog to a file made for it to write (ruling#3875), each run handed
     every variable the compose file names; the commit is the scanned image's label; uv works
     out the lock's set from that commit's lock, for the groups its Dockerfile installs and the
-    platform the image's python reported (rulings plan#3877, plan#3884); the scanner's compose
+    platform the image's python reported (ruling#3877, ruling#3884); the scanner's compose
     project is taken down, handed the same variables, so the network compose made for the
-    scanner goes too (plan#3864); the files are gone once the scan ends (ruling plan#3822); and
-    each Debian package's source is the recorded status file's (ruling plan#4166)."""
+    scanner goes too (task#3864); the files are gone once the scan ends (ruling#3822); and
+    each Debian package's source is the recorded status file's (ruling#4166)."""
     docker, uv = _Docker(), _Uv()
     assert scan.scanned(REPO, docker, uv) == scan.Scanned(_IMAGE, _BUILT_FROM, (_CRITICAL,), {
         "libc-bin": "glibc", "libkrb5-3": "krb5", "openssl": "openssl", "perl": "perl"})
@@ -262,7 +262,7 @@ def test_the_probe_s_script_reports_this_interpreter_as_the_scan_reads_it():
 @pytest.mark.usefixtures("rootless")
 def test_a_venv_that_is_not_the_lock_s_set_refuses_the_scan():
     """uv's set for the image lacking a package the catalog lists in the venv: the scan is
-    refused, naming it (ruling plan#3788), the lock's files gone all the same."""
+    refused, naming it (ruling#3788), the lock's files gone all the same."""
     tree = json.loads(TREE.read_text(encoding="utf-8"))
     del tree["resolution"]["alembic==1.20.0@registry+https://pypi.org/simple"]
     uv = _Uv(json.dumps(tree).encode())
@@ -294,7 +294,7 @@ def test_an_image_built_from_a_commit_this_checkout_lacks_runs_no_uv():
 
 @pytest.mark.usefixtures("rootless")
 def test_an_image_whose_python_uv_cannot_be_told_of_runs_no_uv():
-    """An image whose python is no CPython is refused before uv runs (ruling plan#3877)."""
+    """An image whose python is no CPython is refused before uv runs (ruling#3877)."""
     uv = _Uv()
     with pytest.raises(scan.NotAScan, match="the image's python is pypy"):
         scan.scanned(REPO, _Docker(probe=json.dumps({**_REPORTED, "implementation": "pypy"})
@@ -335,7 +335,7 @@ def test_a_removal_that_fails_is_reported_never_read_as_a_clean_scan(probe_fails
 @pytest.mark.usefixtures("rootless")
 def test_a_load_that_names_another_image_runs_no_probe():
     """The probe runs the image the load says it loaded, production's, or nothing runs; the
-    scan named nothing, so it removes nothing (ruling plan#4274)."""
+    scan named nothing, so it removes nothing (ruling#4274)."""
     docker = _Docker(load=b"Loaded image: shekel:latest\n")
     with pytest.raises(scan.ScanFailed, match=f"loaded no image {_IMAGE}, production's"):
         scan.scanned(REPO, docker, _Uv())
@@ -345,7 +345,7 @@ def test_a_load_that_names_another_image_runs_no_probe():
 @pytest.mark.usefixtures("rootless")
 def test_a_tag_that_fails_removes_nothing():
     """A tag that fails gave the loaded image no name of the run's: the probe never runs, and
-    the scan removes nothing, as any name the image holds is another's (ruling plan#4274)."""
+    the scan removes nothing, as any name the image holds is another's (ruling#4274)."""
     docker = _Docker(failing=frozenset({"tag"}))
     with pytest.raises(scan.ScanFailed, match="^docker tag failed$"):
         scan.scanned(REPO, docker, _Uv())
@@ -356,7 +356,7 @@ def test_a_tag_that_fails_removes_nothing():
 @pytest.mark.usefixtures("rootless")
 def test_each_scan_names_the_loaded_image_by_a_tag_of_its_own():
     """Two scans give production's image two names, each the scan's repository and a tag of
-    the run's own, so neither removes a name the other made (ruling plan#4274)."""
+    the run's own, so neither removes a name the other made (ruling#4274)."""
     names = []
     for _ in range(2):
         docker = _Docker()
@@ -370,7 +370,7 @@ def test_each_scan_names_the_loaded_image_by_a_tag_of_its_own():
 def test_the_compose_project_is_taken_down_however_its_runs_end(failing):
     """A load, a tag, a probe or a scanner that fails: the scanner's compose project is taken
     down all the same, last, on the rootless daemon, handed the variables the runs are, and the
-    failure is the one that ended the runs (plan#3864)."""
+    failure is the one that ended the runs (task#3864)."""
     docker = _Docker(failing=frozenset({failing}))
     with pytest.raises(scan.ScanFailed, match=f"^docker {failing} failed$"):
         scan.scanned(REPO, docker, _Uv())
@@ -408,7 +408,7 @@ def test_a_teardown_that_fails_is_reported_never_read_as_a_clean_scan(failing, a
 ], ids=["no_catalog_written", "no_report", "another_interpreter"])
 def test_a_scan_that_did_not_see_the_interpreter_is_refused(answers, said):
     """A scanner that wrote no catalog, a probe that reported nothing, or a catalog that lists
-    not the interpreter the image runs: the scan is refused (ruling plan#3788), the files gone
+    not the interpreter the image runs: the scan is refused (ruling#3788), the files gone
     all the same."""
     docker = _Docker(**answers)
     with pytest.raises(scan.NotAScan, match=re.escape(said)):
@@ -481,7 +481,7 @@ class _Stopping(_Docker):
     """The stand-in for docker, the process sent SIGTERM once the command ``at`` names has
     answered, still inside the scan's call to it, as systemd stops a run at its unit's limit or
     at a shutdown.  So it stops a scan between a command's end and its next step, never one
-    whose command docker is still at work on, which plan#4400 is for."""
+    whose command docker is still at work on, which step#4400 is for."""
 
     def __init__(self, at: str) -> None:
         """A stand-in that answers as :class:`_Docker` does, sending SIGTERM at ``at``."""

@@ -1,8 +1,8 @@
 """Controls for ``.github/actions/dockerfile-uv``, where CI takes the uv it runs, and for
 ``scripts/dockerfile_uv.sh``, the one recipe it runs, as the local suite does
-(``scripts/test.sh``; ruling plan#4699).
+(``scripts/test.sh``; ruling#4699).
 
-BuildKit exports the Dockerfile's ``uv`` stage to the runner (task plan#2484): the install
+BuildKit exports the Dockerfile's ``uv`` stage to the runner (task#2484): the install
 action takes every job's uv from it (:mod:`tools.ci.test_install_action`), and ci.yml's
 ``image`` job its uv for the package check (:mod:`tools.ci.test_ci_image`).  That the real
 export writes the binary the image's builder copies was measured 2026-11-01 on the rootless
@@ -23,7 +23,7 @@ from tools.ci import arcs
 from tools.ci.test_ci_workflow import _every_step, _run_step
 
 #: The action's directory, and the ``$/`` form GitHub loads it by from the running commit
-#: (ruling plan#2375).
+#: (ruling#2375).
 DIRECTORY = ".github/actions/dockerfile-uv"
 USES = f"$/{DIRECTORY}"
 #: The file that defines the action.

@@ -1,12 +1,12 @@
 """
 Shekel Budget App -- migration ``c956c1d83108``: a transaction names no transfer.
 
-Plan step ``balance:X-bi-6-5``'s first leaf, card plan#1844 (rulings
-**R-BAL86**, plan#1843).  The revision drops ``budget.transactions.transfer_id``
+Plan step ``balance:X-bi-6-5``'s first leaf, card step#1844 (rulings
+**R-BAL86**, ruling#1843).  The revision drops ``budget.transactions.transfer_id``
 with its key, its two indexes and ``ck_transactions_names_no_transfer``,
 re-cuts ``ck_transactions_one_pricing_link`` to two terms, deletes the
 ``parent_transfer`` amount source, refusing while a stored row declares it,
-and drops ``82f7b7ed4332``'s twin copy (ruling plan#1851).
+and drops ``82f7b7ed4332``'s twin copy (ruling#1851).
 The cases read the schema at head, drive the downgrade and the upgrade, and
 grade what the catalog and the reference table hold after each.
 """
@@ -287,7 +287,7 @@ class TestTheUpgradeRefuses:
 
 
 class TestTheTwinCopyIsDropped:
-    """Ruling plan#1851: the upgrade drops ``82f7b7ed4332``'s copy, kept twins and all."""
+    """ruling#1851: the upgrade drops ``82f7b7ed4332``'s copy, kept twins and all."""
 
     def test_a_copy_holding_kept_twins_is_dropped(
         self, app, seed_user, seed_periods,

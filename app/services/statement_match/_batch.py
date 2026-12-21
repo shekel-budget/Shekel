@@ -37,7 +37,7 @@ DESIGNED refusal, never a failure.
 ``RuntimeError`` a walk raises on one (``cash_ledger``'s readers, for
 instance) is a fact about the account rather than about the item, so it fails
 the whole request loud (``CLAUDE.md`` rule 4).  *It was the stored ledger's
-``PostingError``, from a door's ledger reconcile, until plan step plan#2914
+``PostingError``, from a door's ledger reconcile, until step#2914
 stopped the doors reconciling that ledger.*
 
 **Order: every match, then every create, then every income, then every skip,

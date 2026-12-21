@@ -471,7 +471,7 @@ def _build_needed_path(
 ) -> list[Decimal]:
     """What the owner would need to hold at each period's end to retire on target.
 
-    **Your path plus the shortfall, discounted back** (ruling plan#4915).  The
+    **Your path plus the shortfall, discounted back** (ruling#4915).  The
     two lines are one plan, so they differ only by what is missing at its end::
 
         needed(t) = your_path(t) + missing / (1 + r) ** (days after t / 365)

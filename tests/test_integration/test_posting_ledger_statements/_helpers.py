@@ -79,7 +79,7 @@ def _noon(year: int, month: int, day: int) -> datetime:
 #
 # These re-derive each statement figure from scratch so the oracle is a genuine
 # second opinion: the balance-sheet totals are re-summed by chart CLASS off the
-# worked-out read (``tests/_ledger_reads.py``, plan step plan#2913; a different
+# worked-out read (``tests/_ledger_reads.py``, step#2913; a different
 # path than the reader's per-source attribution), signed by a test-local
 # debit-normal set, with retained earnings derived here -- so a bug in the
 # reader's attribution or presentation cannot reproduce these numbers.  A bug in
@@ -244,8 +244,8 @@ def _true_up_at(account, balance, created_at) -> None:
     ``tests/test_services/test_ledger_lines/test_an_accounts_corrections/``;
     this oracle validates the resulting statements against an independent
     second opinion.  *It also drove the stored ledger's all-scenarios
-    reconcile, as the chokepoint did, until plan task plan#3132 (the
-    chokepoint's went at plan task plan#3076).*
+    reconcile, as the chokepoint did, until task#3132 (the
+    chokepoint's went at task#3076).*
 
     The account is re-fetched into the CURRENT session first, a habit from the
     ``current_anchor_balance`` cache this once wrote (deleted at plan step

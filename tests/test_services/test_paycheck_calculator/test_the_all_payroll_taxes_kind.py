@@ -1,6 +1,6 @@
 """A "Pre-tax, all payroll taxes" line leaves the Social Security and Medicare wages too.
 
-Plan step **salary:S11-e** (ruling **plan#2639**, "A new line kind"; ledger row
+Plan step **salary:S11-e** (**ruling#2639**, "A new line kind"; ledger row
 **SAL-566**): the pre-tax kind split in two.  A ``pre_fica_deduction`` (a
 Section 125 premium, a flexible spending account) leaves the Social Security
 and Medicare wages as well as the income-tax base; a ``pre_tax_deduction`` (a

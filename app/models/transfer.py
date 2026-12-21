@@ -425,7 +425,7 @@ class Transfer(
     # it therefore changes the loan's balance, which every reader works out
     # from the column as it stands, so a writer of it owes nothing after.  (It
     # was in ``transfer_service._POSTING_RELEVANT_FIELDS``, and a writer had to
-    # follow it with a posting reconcile, until plan task plan#3075 deleted
+    # follow it with a posting reconcile, until task#3075 deleted
     # the stored ledger's transfer doors.)
     due_date = db.Column(db.Date, nullable=True)
     # WHICH OCCURRENCE this transfer is.  A GENERATED transfer's is the date
@@ -563,7 +563,7 @@ class Transfer(
 
         What ``Transaction.purchases`` answers for a plan row -- what a person
         recorded against it, less the status seam's covering movement --
-        asked of the other parent (ruling **plan#1983**, "price the parent,
+        asked of the other parent (**ruling#1983**, "price the parent,
         draw the side").  A movement filed under a transfer is a side's
         RECORD (``ck_transaction_entries_side_link_is_a_record``), never a
         purchase, so the answer is the schema's.  It is asked by the rules

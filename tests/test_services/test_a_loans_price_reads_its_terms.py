@@ -3,14 +3,14 @@
 Two controls over the loan pricing tier -- the pass's
 :class:`~app.services.loan_ledger.LoanCalendars` and the amount model's
 :meth:`~app.services.cash_ledger.LoanPricing.derive_cash` over it -- moved here
-from ``test_loan_payment_service/test_the_contractual_payment.py`` when plan
-task plan#3388 deleted that package's payment list and, with it, the test
+from ``test_loan_payment_service/test_the_contractual_payment.py`` when
+task#3388 deleted that package's payment list and, with it, the test
 package (ruling **R-R93**).  Neither control ever graded the deleted code: the
 first used the list only to show the payment rows existed before it deleted
 them, and asks the rows directly now.
 
 **Since plan step recurrence:R16-f the term's LAST installment reads the
-loan's SETTLED payments** (ruling plan#3980): it bills what closes the loan on
+loan's SETTLED payments** (ruling#3980): it bills what closes the loan on
 its record, and the record holds each settled payment at the figure its
 transfer stores as having moved.  So the first control is narrowed to the
 UNSETTLED rows rather than deleted, and the second to the installments before
@@ -58,7 +58,7 @@ def _create_loan_account(seed_user):
     moved here with the two classes below.  It sets the loan's original
     principal (250,000) apart from the account's cash anchor (200,000), the
     one decoy left since plan step R20 dropped ``current_principal``.  *What
-    also told the two factories apart, until plan task plan#3132, was that the
+    also told the two factories apart, until task#3132, was that the
     shared one opened the loan's genesis postings in the stored ledger and this
     one did not; neither opens anything now.*
 
@@ -149,8 +149,8 @@ def _statements_issued():
 class TestALoansPriceDoesNotReadItsOwnPayments:
     """A loan's monthly P&I is its TERMS, so no unsettled payment row can move it.
 
-    **Narrowed, not deleted, at plan step recurrence:R16-f** (ruling
-    plan#3980): the term's last installment bills what closes the loan on its
+    **Narrowed, not deleted, at plan step recurrence:R16-f**
+    (ruling#3980): the term's last installment bills what closes the loan on its
     record, which a SETTLED payment is part of, at the figure it stored.  What
     still holds for every installment is that an UNSETTLED row -- a projected
     payment, the rows these prices are written onto -- moves no price, and
@@ -180,8 +180,8 @@ class TestALoansPriceDoesNotReadItsOwnPayments:
     payment feed at all now.*
 
     *The first test proved the rows existed, and then that they were gone,
-    through the payment list* (``get_payment_history``) *until plan task
-    plan#3388 deleted the list; it counts the transfers into the loan
+    through the payment list* (``get_payment_history``) *until
+    task#3388 deleted the list; it counts the transfers into the loan
     directly since, which is the relation the list was read from.*
     """
 
@@ -251,7 +251,7 @@ class TestALoansPriceDoesNotReadItsOwnPayments:
 
         Neither ``budget.transactions`` nor ``budget.transfers``: the terms
         load, and the price of an installment before the term's last over it
-        (the last reads the loan's settled payments, ruling plan#3980).
+        (the last reads the loan's settled payments, ruling#3980).
 
         The direction that matters: a producer reading the rows and agreeing
         with them is indistinguishable from one that never read them, by value

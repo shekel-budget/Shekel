@@ -1,10 +1,10 @@
-"""CI's landing check over the file naming a card's task in progress, ``plan/doing/N`` (rulings
-plan#2009 and plan#2022; ``tools/quill/_doing.py``): only ``card/N`` adds or changes it, a
+"""CI's landing check over the file naming a card's task in progress, ``plan/doing/N``
+(ruling#2009 and ruling#2022; ``tools/quill/_doing.py``): only ``card/N`` adds or changes it, a
 release or a resync carries it, a delete passes from any branch, and an entry there that is no
 card's file, or a file naming no task, is refused.
 
 Graded hardest on a revert of a card's merge, which lands from a branch of no card and deletes
-the file (ruling plan#2022), and on a re-claim writing the very line its first claim did, which
+the file (ruling#2022), and on a re-claim writing the very line its first claim did, which
 the marker's rule 3 would refuse.  A release and a resync carrying the file are graded where
 they carry the task files beside it (``test_landing_tasks.py``, whose cards begin each task as
 ``quill start`` does).  Every history is built and judged by the builders the landing tests
@@ -121,7 +121,7 @@ def test_a_claim_writing_another_cards_file_is_refused(check, code):
                          ids=["a revert", "a branch of no card", "a fork's"])
 def test_a_revert_of_a_cards_merge_deletes_its_file_from_any_branch_unread(check, code, head):
     """Card 7 lands on dev with its file naming task 12.  A revert of its merge deletes the
-    file with its marker, work and done file, from a branch of no card (ruling plan#2022): a
+    file with its marker, work and done file, from a branch of no card (ruling#2022): a
     delete, which lands, the door never asked."""
     root, base = code
     point_dev(root, landed := merge(root, base, built(root, base, 7, 12), "Merge card/7"))

@@ -1,6 +1,6 @@
 """An amount typed on an envelope holding carried money is its own budget.
 
-Plan step balance:X-ax, task plan#3992, ruling plan#3978: *"The box shows `$100.00` with
+Plan step balance:X-ax, task#3992, ruling#3978: *"The box shows `$100.00` with
 '+ `$157.60` carried from May 21' beside it, so typing `$200` gives a total of `$357.60`.
 A later `$30` purchase on the old envelope makes it `$327.60`. What you type stays what you
 typed."*  The two forms that offer an amount, the edit card and the inline quick edit, open
@@ -185,7 +185,7 @@ class TestTheBoxStatesTheOwnBudget:
     def test_a_fully_spent_envelope_has_no_line(
         self, app, auth_client, seed_user, seed_periods, form,
     ):
-        """All `$100.00` spent and linked all the same (ruling plan#3976): nothing to say."""
+        """All `$100.00` spent and linked all the same (ruling#3976): nothing to say."""
         with app.app_context():
             template = _envelope(seed_user)
             source, target = (

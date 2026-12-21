@@ -14,7 +14,7 @@ job shifts every index after it, and the shift both runs some tests twice and
 runs others nowhere, with every job green.  Here an item the other jobs do not
 collect lands in exactly one shard anyway, and no other item moves.
 
-**No test needs another on its shard** (plan#2954).  Each test's rows are in
+**No test needs another on its shard** (step#2954).  Each test's rows are in
 its own clone of the template, so any item may run in any shard.  This module
 once kept each ``xdist_group`` whole on one shard; the suite has none now.
 

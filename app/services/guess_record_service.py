@@ -2,7 +2,7 @@
 Shekel Budget App -- Guess Record Service
 
 A stranger's wrong guesses count on a record of the email they typed, whether
-or not an account has that email (plan#2772, ruling plan#3110).  This module
+or not an account has that email (step#2772, ruling#3110).  This module
 owns the record's acts: the email's keyed digest, the one judgment of a try,
 the read of the lock, and the clear.  The account's threshold and the lock's
 length are the caller's (``app.services.auth_service`` reads them), so the
@@ -11,12 +11,12 @@ lock's numbers are stated where they always were.
 **One statement judges every try** (:func:`judge_try`): a try the lock refuses
 is not counted, a wrong one is counted, and the count reaching the threshold
 opens the lock and zeroes the count.  Every judgment stamps its time, so it
-writes one row, and the audit trail holds one row per judgment (ruling
-plan#3113), which is one per try but for a sign-in whose password changed
+writes one row, and the audit trail holds one row per judgment
+(ruling#3113), which is one per try but for a sign-in whose password changed
 during its check, judged again as wrong: a refused try and a counted one cost
 the same write.  The statement is the same
 text for every try, whether the email has a record, an account, an open lock or
-a right password (ruling plan#3110): an insert of the email's first record
+a right password (ruling#3110): an insert of the email's first record
 that, where the email has one, judges that one instead.  The row lock it takes
 is held to the caller's commit, so two tries at one email are judged one after
 the other and never count once; no other lock is needed for that.
@@ -27,12 +27,12 @@ applies both to the record an email has and to the empty one its first try
 starts from.
 
 **A finished sign-in clears only what its checks saw** (:func:`clear`).  A
-stranger's try takes no owner lock (ruling plan#3110), so a wrong guess can be
+stranger's try takes no owner lock (ruling#3110), so a wrong guess can be
 judged after a sign-in's checks and before its clear.  The clear therefore
 deletes the record only while it still holds exactly what it held when the
 checks were judged (:class:`Held`): the same record, count and lock end.  A
 guess counted since, or a lock opened since, leaves it standing, so every
-wrong guess still counts (ruling plan#3007).
+wrong guess still counts (ruling#3007).
 
 **The clean-up is in the same write** (:func:`_delete_quiet_records`), as a
 finished sign-in's purge of the user's dead browsers is: each judgment deletes
@@ -313,7 +313,7 @@ def judge_try(
     """Judge one stranger's try at *email* on its record, counting it if wrong.
 
     The ONE judgment of a try, whichever door it came to, in ONE statement
-    (ruling plan#3110): an insert of the email's first record, judged from an
+    (ruling#3110): an insert of the email's first record, judged from an
     empty one (no count, no lock), which, where the email already has a
     record, judges that record instead (:func:`_judged`, applied to each).
     So every try sends the same statement text and writes one row, whether or
@@ -423,7 +423,7 @@ def clear(held: Held) -> bool:
     No record is the same as one with no count and no open lock, so the clear
     is a delete.  It deletes only while the record holds exactly what the
     sign-in's checks saw (:class:`Held`): a stranger's try takes no owner
-    lock (ruling plan#3110), so a wrong guess judged after the checks and
+    lock (ruling#3110), so a wrong guess judged after the checks and
     before this clear would otherwise be deleted with the run before it.
     Such a guess changed the count or the lock end, so the record is left as
     it stands: that guess and the run before it count, and the owner, signed

@@ -4,7 +4,7 @@ Integration test for the Section 5.1 loan payment pipeline.
 Verifies the end-to-end flow: recurring transfer creation via the loan
 dashboard route -> transfer generation -> the loan dashboard -> balance
 calculator.  The payment-history query between generation and the dashboard
-went with the payment list at plan task plan#3388 (ruling R-R93).
+went with the payment list at task#3388 (ruling R-R93).
 
 It also verified the transfer invariants over each transfer's two shadow
 rows until plan step ``balance:X-bi-6-4d-2`` made a transfer one row
@@ -46,7 +46,7 @@ class TestLoanPaymentPipeline:
         3. Verify the transfer template was created.
         4. Verify the template's transfers were generated, each from
            checking to the mortgage.
-        5. (Asked the payment-history query, deleted at plan task plan#3388.)
+        5. (Asked the payment-history query, deleted at task#3388.)
         6. Verify the loan dashboard renders with payment-aware projections.
         7. Verify the balance calculator produces correct balances for
            the checking account.
@@ -130,7 +130,7 @@ class TestLoanPaymentPipeline:
 
             # Step 5 asked the payment-history query
             # (``loan_payment_service.get_payment_history``) for these
-            # payments, priced; plan task plan#3388 deleted it with the
+            # payments, priced; task#3388 deleted it with the
             # payment list it fed (ruling R-R93), and step 4 reads the
             # transfers the payments are.
 

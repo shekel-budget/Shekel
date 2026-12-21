@@ -1,7 +1,7 @@
 """A loan's EVENT STREAM as the one replay reads it: the events, and what composes them.
 
 The input half of the loan replay (:mod:`._replay`), which moved here out of
-that module at plan step **recurrence:R16-f** (plan task plan#4004) when the
+that module at plan step **recurrence:R16-f** (task#4004) when the
 two together reached pylint's 1000-line ceiling.  What an event IS lives here
 -- cash arriving (:class:`LoanCashEvent`), an asserted balance
 (:class:`LoanResetEvent`), and the four lists a replay folds
@@ -240,11 +240,11 @@ def latest_recorded_on(stream: LoanEventStream) -> date | None:
     it.  Three readers ask it, and this is its one statement: the day after it
     is where projections may walk (:func:`projection_boundary`), the
     installment after it is where the contract's remaining installments begin
-    (:func:`.._contract.contract_projections`; ruling plan#3382), and no bill
+    (:func:`.._contract.contract_projections`; ruling#3382), and no bill
     due by it takes money an owner tries out
     (:func:`.._dated_money.first_bill_ahead`).  *The
     confirmed view carried it as ``last_recorded_on`` for the composer's
-    contractual forward to start from, until plan task plan#4165 deleted the
+    contractual forward to start from, until task#4165 deleted the
     field that forward's deletion, at plan step recurrence:R16-f, left unread.*
 
     Args:

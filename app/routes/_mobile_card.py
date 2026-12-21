@@ -8,7 +8,7 @@ the shared home of both halves of that answer, beside
 ``app/routes/_render_helpers.py`` and on its package-level convention:
 :class:`RenderTarget`, which surface a request asked to be answered on, and
 :func:`render_mobile_card`, the one card renderer for a plan row and a
-transfer side alike (ruling **plan#1983**, "price the parent, draw the
+transfer side alike (**ruling#1983**, "price the parent, draw the
 side").  Until that ruling the transaction routes held the first as a
 private ``_RenderTarget`` and the second as ``_render_mobile_card``, and the
 transfer routes re-spelled each (``_LegRequest`` re-read two of the three
@@ -102,7 +102,7 @@ def render_mobile_card(
     ``pay_calendar:C13-b``; the walk hydrated a whole ``budget.pay_periods``
     row to learn one integer the transaction carries.
 
-    **One renderer for both shapes** (ruling **plan#1983**): every input is
+    **One renderer for both shapes** (**ruling#1983**): every input is
     one call over the item, keyed by its ``cell_key`` and valued by its
     parent (:func:`~app.routes._render_helpers.fragment_amounts`), so a
     side's card is drawn by the code a row's is.  A side tracks no purchases
@@ -136,7 +136,7 @@ def render_mobile_card(
         item: The row or transfer side just acted on, with a row's
             ``entries`` and ``template`` accessible.  A transfer door hands
             the side :func:`~app.services.transfer_legs.leg_of` builds after
-            the act; a card reads no side's record (ruling **plan#2136**).
+            the act; a card reads no side's record (**ruling#2136**).
         card_prefix: The per-tab id namespace the requesting card used
             (``"tp"`` for This Period and the companion view; ``""`` for
             prefix-less direct renders).  Drives the wrapper id so the
@@ -180,7 +180,7 @@ def render_mobile_card(
     # banner-only wrapper that keeps the requesting card's id and says
     # why the action was refused.
     #
-    # **Both shapes take this rule** (ruling plan#1983, decided by the lane
+    # **Both shapes take this rule** (ruling#1983, decided by the lane
     # under R-BAL207 and reported in its pull request).  The transfer twin
     # drew the banner-only wrapper with NO message for a side yielding no
     # row key on any path, so a stale card of a cancelled transfer's side
@@ -213,7 +213,7 @@ def render_mobile_card(
     # gated with it rather than left to that filter because the builder asks
     # every item it is handed for its purchase controls BEFORE it filters,
     # which reads a row's id -- a side has none -- and costs a bill's card a
-    # payback query whose answer the filter then dropped (ruling plan#1983's
+    # payback query whose answer the filter then dropped (ruling#1983's
     # route fold, which made this one card for both shapes).
     #
     # The paycheck the row is FILED in, DERIVED (pay-calendar plan step

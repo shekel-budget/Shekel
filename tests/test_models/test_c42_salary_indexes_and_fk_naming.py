@@ -99,8 +99,8 @@ def _c42_schema(app, db):
 
     One more index, ``idx_tax_brackets_bracket_set``, is on a table plan step
     salary:X-at-2 dropped, so its downgrade runs first, newest first
-    (:func:`~tests._rewind_tax_tables.rewind_the_per_user_tax_tables`, ruling
-    plan#3235).
+    (:func:`~tests._rewind_tax_tables.rewind_the_per_user_tax_tables`,
+    ruling#3235).
     """
     with app.app_context():
         rewind_the_per_user_tax_tables(db.session)

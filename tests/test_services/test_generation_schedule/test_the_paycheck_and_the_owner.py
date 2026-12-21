@@ -244,8 +244,8 @@ class TestThePaycheckSeesTheWholeSchedule:
             # (``made_up_federal``, the old ``seed_tax_bracket_set`` rows) taxed
             # nothing above $47,150, so both annualised bases sat in that top
             # rung and the federal lines matched by accident of the fixture.
-            # That rung taxes 22% since a ladder's rates must climb (finding
-            # plan#3208), the realistic top bracket the review warned would
+            # That rung taxes 22% since a ladder's rates must climb
+            # (finding#3208), the realistic top bracket the review warned would
             # break a literal gap and send its reader to the wrong cause.  The
             # pre-tax total is the fact this defect is ABOUT, and it is exact
             # on any bracket table.
@@ -417,7 +417,7 @@ class TestAWindowMustBelongToTheOwner:
             # Through the card's twin since plan step balance:X-bh-2, which
             # deleted ``earliest_start_in_month`` as unreached in ``app/``
             # (ledger row N-396), and ``projection_paydays_in_month_through``
-            # since task plan#3945 retired the saved one.  Not the total
+            # since task#3945 retired the saved one.  Not the total
             # count: this asks what the recorded February holds, and the
             # rhythm's backward half would answer about a month the record
             # opens inside -- a different question from the one the premise

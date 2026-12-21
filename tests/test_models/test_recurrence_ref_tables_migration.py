@@ -161,10 +161,10 @@ class TestMigratedTableShape:
         have a conflict target at all, and ``ref_cache`` resolves each enum
         member by looking its value up by name.
 
-        **Grouped by INDEX since plan step plan#2302**, which gave
+        **Grouped by INDEX since step#2302**, which gave
         ``ref.recurrence_units`` a second unique index: the superkey
         ``uq_recurrence_units_id_has_day_of_month`` a rule's composite key
-        targets (ruling plan#2748).  A flat list of every unique column read
+        targets (ruling#2748).  A flat list of every unique column read
         ``['name', 'id', 'has_day_of_month']`` there and could no longer say
         whether ``name`` had an index of its own, so each table's whole set of
         unique indexes is pinned instead: ``name`` alone everywhere, and the

@@ -53,8 +53,8 @@ the day the event HAPPENED, and it is the day each line carries in its
   estimated occurrence, or a contract installment -- is visible from its due
   date or the day after the read, whichever is later (ruling **D1**, "a plan
   cannot have already happened"; :func:`app.utils.plan_landing.landing_day`,
-  the one statement of that rule for cash and loans alike, ruling
-  **plan#4805**).  No posting carries it, so it is a reader's day rather than
+  the one statement of that rule for cash and loans alike,
+  **ruling#4805**).  No posting carries it, so it is a reader's day rather than
   the ledger's.
 
 **This is step C2 -- the one clock that replaced the two boundary predicates the
@@ -80,8 +80,8 @@ reached by an import from the CASH posting package into the LOAN package
 (finding **N-169**).  The 2026-08-10 pay-calendar ruling replaced the chain
 with one clamp on
 :meth:`app.services.pay_calendar.PayCalendar.filing_period`, both writers
-took it through ``_posting_reconcile.filing_calendar_for`` until plan task
-plan#3133 deleted them, and all three names are deleted.
+took it through ``_posting_reconcile.filing_calendar_for`` until
+task#3133 deleted them, and all three names are deleted.
 
 **Chronology only, and now PURE.**  The two names left here each return a
 ``date``; neither yields a balance-at-T, which is why both are ruled

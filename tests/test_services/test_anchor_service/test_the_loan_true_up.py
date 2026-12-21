@@ -317,7 +317,7 @@ class TestApplyLoanAnchorTrueUpReraisesUnknownIntegrityError:
     lived in ``loan_posting_service.sync_all_scenarios_or_duplicate``, which the
     loan anchor path stopped calling at plan step X-f1c4b (the ARM rate change kept that
     translation, its EDITABLE table's unique key being a real business rule, and holds it
-    itself since plan task plan#3076).  The contract it protected is graded here directly.
+    itself since task#3076).  The contract it protected is graded here directly.
     """
 
     def test_integrity_error_from_the_commit_is_not_swallowed(
@@ -328,7 +328,7 @@ class TestApplyLoanAnchorTrueUpReraisesUnknownIntegrityError:
             account = _make_loan_account(seed_user)
             today = date.today()
 
-            # At the commit, as the checking twin is (it patched the loan re-sync until plan#3076).
+            # At the commit, as the checking twin is (it patched the loan re-sync until task#3076).
             with patch.object(
                 db.session, "commit",
                 side_effect=IntegrityError("stmt", {}, Exception("boom")),

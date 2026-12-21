@@ -5,7 +5,7 @@ folded balance beside the tiers that moved it (:class:`CashDayFacts`), for a
 reader comparing the app against an outside record (``bank_agreement``).
 
 **Split out of** :mod:`._cash_fold` **at plan step** ``pay_calendar:C9``
-(task plan#3941), when that module stood at the 1,000-line ceiling and the
+(task#3941), when that module stood at the 1,000-line ceiling and the
 estimated tier was about to join the running total.  The split is by subject:
 :mod:`._cash_fold` assembles the running total, and this module reads it back
 split by tier.  It imports the fold and the fold imports nothing of it, the

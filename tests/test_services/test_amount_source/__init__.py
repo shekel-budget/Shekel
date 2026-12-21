@@ -55,5 +55,5 @@ class 1).  Rule 5 itself -- a twin's dispatch to its parent and its refusal of
 an orphan -- was graded on a twin built UNSAVED (class 4), and three cases
 asserted the database refused a planted twin (class 2), until plan step
 balance:X-bi-6-5 deleted the rule, its relation and the column: those six
-cases went with them (ruling plan#1850), and that step's commit names each.
+cases went with them (ruling#1850), and that step's commit names each.
 """

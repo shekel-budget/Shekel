@@ -1,7 +1,7 @@
 """Every loan walk reads its loan's interest convention, through the one producer.
 
-Plan step **recurrence:R16-d**, its third piece (finding **D52**; ruling
-plan#3345).  The convention enters ONCE, where the stored id is read back as
+Plan step **recurrence:R16-d**, its third piece (finding **D52**;
+ruling#3345).  The convention enters ONCE, where the stored id is read back as
 its member (:func:`app.services.loan_resolver.accrual_convention`), and rides
 the values every walk already holds: the rate periods and the replay's
 charges.  *It rode the contract's forward projection's terms
@@ -325,7 +325,7 @@ class TestEveryWalkHandsTheProducerTheLoansConvention:
         installments, due Feb 1, Mar 1 and Apr 1, are replayed to find the
         balance the second's payment amortizes, each over its own window.
         The months were counted from the period's start, Jan 15 to Feb 15 and
-        on, until plan step recurrence:R16-f (ruling plan#3984) made the walk
+        on, until plan step recurrence:R16-f (ruling#3984) made the walk
         the loan's one replay.
         """
         resolve_periods(_params(), [
@@ -449,7 +449,7 @@ class TestTheSpiesSeeEveryCaller:
         it, however a module came to hold one: imported by name, renamed,
         relatively, or from a module that re-exports it.  Identity rather than
         names, so savings' own ``accrued_interest`` (``interest_projection``),
-        a different function until plan#3356 folds it in, is not counted.  A
+        a different function until step#3356 folds it in, is not counted.  A
         module holding ``app.utils.money`` itself could call the producer as
         an attribute unseen, so the one module holding it is its package, to
         which the import system binds it.

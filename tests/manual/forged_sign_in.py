@@ -7,17 +7,17 @@ cookie rather than posting the login form: the keys Flask-Login reads
 (:func:`~app.utils.session_helpers.login_session_stamps`), without which
 ``load_user`` refuses the session.  One of those stamps is the token of the
 sign-in's record on the server, which ``load_user`` requires of every session
-(rulings plan#3925, plan#3927), so the forge records a sign-in of the account
+(ruling#3925, ruling#3927), so the forge records a sign-in of the account
 and commits it first: a row in ``auth.sign_ins`` of the copy it measures, as
 the app's own sign-in would write.  Its caller switches strong
 session protection off first, since strong protection refuses a session whose
 identifier was not minted inside a request.
 
-**Why proven** (ruling plan#3804).  The app decides per request whether a session
+**Why proven** (ruling#3804).  The app decides per request whether a session
 gets past its sign-in rules, and a forged one can be turned away like any other.
-Since every account must have two-factor (plan#3452), an account without it is
+Since every account must have two-factor (step#3452), an account without it is
 sent to ``/mfa/setup`` from every page (``app/login_gate.py``).  Measured
-2026-11-13 (plan#3602) on a production copy whose owner had no two-factor, which
+2026-11-13 (task#3602) on a production copy whose owner had no two-factor, which
 is how dev copies were made before that card: ``verify_grid_cells.py`` exited 0
 reporting no cells and ``verify_liability_screens.py`` exited 0 reporting no
 server errors, every page each saved being that redirect, so a before-and-after
@@ -47,8 +47,8 @@ from app.services import sign_in_service
 from app.utils.session_helpers import login_session_stamps
 from tests.manual.exit_status import NOTHING_MEASURED
 
-#: The page the forge proves itself on: every role's own Security page (ruling
-#: plan#3435), behind the sign-in and behind the two-factor hold, so it
+#: The page the forge proves itself on: every role's own Security page
+#: (ruling#3435), behind the sign-in and behind the two-factor hold, so it
 #: answers 200 only to a session the app lets all the way in.
 PROOF_PAGE = "/security"
 

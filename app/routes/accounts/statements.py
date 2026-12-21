@@ -294,7 +294,7 @@ def _balance_sentence(outcome):
         # lines do not reach", the first cause, on files in the second state.
         # **"Before it was imported" and not "before it"**: the record checked
         # against may lie INSIDE the file's own days, its opening worked back
-        # from there (rulings **plan#4859** and **plan#4870**).
+        # from there (**ruling#4859** and **ruling#4870**).
         return (
             f"It states {outcome.balance.stated} as of "
             f"{outcome.balance.stated_on}, which no day it covers reconciles "

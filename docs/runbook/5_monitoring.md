@@ -43,7 +43,7 @@ deferred S3-with-Object-Lock option in the C-15 architectural decision notes.
 The stack was built to the plan in `observability.md` (2026-05-06). The configuration as it runs is
 `/opt/docker/monitoring/docker-compose.yml` and `/opt/docker/monitoring/alloy/config/config.alloy`
 on the host, which have moved on since: each public app has its own edge bridge, and cloudflared has
-`edge-tunnel` (plan#2181). This runbook section assumes Phase 0 -- 5 of that plan are complete.
+`edge-tunnel` (step#2181). This runbook section assumes Phase 0 -- 5 of that plan are complete.
 
 ### 5.1 Checking Application Logs
 

@@ -6,8 +6,8 @@
    Expected context: txn -- a Transaction object.
      own_budgets -- `{txn.id: the row's OWN amount}`, what the box states.
      carried_in  -- `{txn.id: the money carried in on top of it}`, said under
-                    the box and never part of what it states (ruling
-                    plan#3978).  Both from `forms._own_budget`.
+                    the box and never part of what it states
+                    (ruling#3978).  Both from `forms._own_budget`.
 
    Finalised rows (is_immutable: Paid / Received / Credit /
    Cancelled) lock the amount: the input is disabled (so it neither

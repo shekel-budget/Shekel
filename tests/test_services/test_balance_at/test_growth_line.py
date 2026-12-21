@@ -1,4 +1,4 @@
-"""One investment account's line: its balance ahead, and the growth inside it (task plan#4846).
+"""One investment account's line: its balance ahead, and the growth inside it (task#4846).
 
 :func:`~app.services.balance_at.growth_line`, the read /investment draws from.
 

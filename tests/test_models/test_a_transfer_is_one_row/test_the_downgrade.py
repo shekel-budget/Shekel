@@ -185,7 +185,7 @@ class TestTheDowngrade:
         from each side's record, and the rule's constants (a derived figure, no
         template, notes, payback or carry).  Only the four identity columns
         (``id``, ``created_at``, ``updated_at``, ``version_id``) are the kept
-        copy's.  The carry's link (``rolled_into_id``, plan#3985) is one of the
+        copy's.  The carry's link (``rolled_into_id``, task#3985) is one of the
         constants: a twin names no definition, so
         ``ck_transactions_carry_names_a_definition`` holds it NULL.
         """
@@ -500,7 +500,7 @@ class TestTheDowngrade:
         is missing; the downgrade reads it as empty and finishes (ruling
         **R-BAL261**: the undo always finishes), building two twins for every
         transfer.  Every database meets this revision with no copy now:
-        ``c956c1d83108`` drops it (ruling plan#1851) and its downgrade, which
+        ``c956c1d83108`` drops it (ruling#1851) and its downgrade, which
         the package's fixture runs first, does not re-create it.  The premise
         is asserted rather than built.
         """

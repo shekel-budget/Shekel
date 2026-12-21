@@ -11,7 +11,7 @@ gateway) to perform the login, then writes Playwright's
 ``tests/manual/.dev_session_state.json``.
 
 Every account signs in with its password and then a two-factor code
-(plan#3452).  The dev copy's account has the dev key as its two-factor,
+(step#3452).  The dev copy's account has the dev key as its two-factor,
 written by ``tools/dev_two_factor.py``, and this script signs in through that
 module's one sign-in, which types that key's current code at ``/mfa/verify``
 (``SHEKEL_DEV_TOTP_SECRET``, that module's docstring).

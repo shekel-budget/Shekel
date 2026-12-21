@@ -1,6 +1,6 @@
 """The landing check's half of the plan tracker's ``/ci/landing`` door, which judges rule 7 of CI's
 landing check (:mod:`tools.quill.landing`) from the tracker's own rules (the tracker's step 9.1,
-card plan#4279; the door's contract, that card's comment 1566).
+card step#4279; the door's contract, that card's comment 1566).
 
 The door's contract has one home, the docstring of the tracker's ``server/ci_door.py``: what
 a request's body holds, and what each answer means.  This module sends it git's facts of one
@@ -8,9 +8,9 @@ merge (:class:`Merge`) and reads its answer (:func:`refusals`):
 
 - **The request**: :class:`Merge`'s members as the JSON body of a ``POST`` to the door's
   route :data:`tools.ci.plan_door.LANDING`, sent as the door's client sends every request
-  (:mod:`tools.ci.plan_door`, ruling plan#4321): its secrets, each read only when the request
+  (:mod:`tools.ci.plan_door`, ruling#4321): its secrets, each read only when the request
   is sent, its own name, a bounded wait, no redirect followed, and asked again while the door
-  is down for now, about a minute (ruling plan#4287).  The tracker's landing key is the
+  is down for now, about a minute (ruling#4287).  The tracker's landing key is the
   route's, the one of its two keys its ``/ci/landing`` alone admits.
 - **The answer**: a 200 whose body is exactly ``{"refusals": [text, ...]}`` gives rule 7's
   sentences, in the door's order.  Any other answer judged nothing, and raises

@@ -1,5 +1,5 @@
-"""Which container the daily image scan reads (:func:`tools.update.scan.container`; ruling
-plan#4069): the one main's deploy script names, as quill's one fetch brings ``main`` in, not
+"""Which container the daily image scan reads (:func:`tools.update.scan.container`;
+ruling#4069): the one main's deploy script names, as quill's one fetch brings ``main`` in, not
 the one the checkout the scan runs from names, which on the timer is dev's tip.  Each case is
 a throwaway repository (:mod:`tools.ci.scratch`)."""
 from __future__ import annotations
@@ -36,7 +36,7 @@ def _script(*lines: str) -> str:
                                                      'CONTAINER_NAME:-b}"'], 2)])
 def test_production_s_container_is_the_one_main_s_deploy_script_names_once(lines, count, tmp_path):
     """The default for ``SHEKEL_CONTAINER_NAME`` in main's deploy script names the container,
-    as the release reads it, whatever the checkout's own script names (ruling plan#4069); a
+    as the release reads it, whatever the checkout's own script names (ruling#4069); a
     script naming none, or two, is refused, though the checkout's names one."""
     renamed = _script('CONTAINER_NAME="${SHEKEL_CONTAINER_NAME:-renamed}"')
     real = (REPO / scan.DEPLOY_SCRIPT).read_text(encoding="utf-8")

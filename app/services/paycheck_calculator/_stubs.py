@@ -39,7 +39,7 @@ The W-4 entries, filing status and state are TODAY's on both sides (ruling
 after the latest stub cancels out until a stub paid under it is entered
 (plan step ``S16`` dates them; finding **SAL-591**).  **The formulas charge
 Social Security and Medicare on the gross less the "Pre-tax, all payroll
-taxes" lines since plan step salary:S11-e** (ruling **plan#2639**; ledger
+taxes" lines since plan step salary:S11-e** (**ruling#2639**; ledger
 row **SAL-566**), on both sides: the paycheck's by the kind each LINE is
 priced as, the stub's by the kind the STUB records each figure under
 (R-SAL58), so a stub that records a line under the other pre-tax kind than
@@ -47,7 +47,7 @@ its paycheck line now has prices the paycheck by that difference, which
 the entry door lists as a kind that differs.
 
 **Around the wage base it errs further, and that is ledger row SAL-595**
-(owner plan#2637).  The stub's side is priced at the APP's year-to-date, so
+(owner step#2637).  The stub's side is priced at the APP's year-to-date, so
 where the app and the employer disagree about whether the stub's paycheck
 had reached the base -- the employer counting wages the app never saw --
 the stub's whole Social Security figure, or its absence, is carried into
@@ -57,7 +57,7 @@ year is entered.  The Medicare surtax threshold shares it.  It moves
 cause, an all-payroll-taxes line counted toward the base.
 
 **A worker Social Security does not cover is ledger row SAL-596** (owner
-plan#2636).  The formulas always charge 6.2%, so a stub that prints
+step#2636).  The formulas always charge 6.2%, so a stub that prints
 ``$0.00`` Social Security prices every later paycheck at 6.2% of its pay
 above the stub's (``0.00 + formulas(paycheck) - formulas(stub)``, floored),
 and every paycheck before the first stub at the full 6.2%, where the deleted

@@ -356,15 +356,15 @@ class TestThePricerIsKeyedOnTheRaiseSet:
         read raising ``AttributeError`` on exactly this row.
 
         **The raise is effective February and the paycheck priced is the
-        first one paid wholly in February** since task plan#3100.  The pay
+        first one paid wholly in February** since task#3100.  The pay
         entry is recorded on the first payday, 2026-01-02, and holds every
-        raise dated by the day its paycheck opens, 2025-12-14 (ruling
-        plan#3091), so the February raise is after it.  The case priced
+        raise dated by the day its paycheck opens, 2025-12-14
+        (ruling#3091), so the February raise is after it.  The case priced
         February's first paycheck, 02-13, until a paycheck paid each weekday
-        at its own pay (ruling plan#3089): 02-13 pays 01-25..02-07, half
+        at its own pay (ruling#3089): 02-13 pays 01-25..02-07, half
         before the raise, so it moves by $500.00.  **Its banner is read on
-        02-13** since task plan#3101: that is the first paycheck the raise
-        reaches (ruling plan#3092), and 02-27 badges nothing.
+        02-13** since task#3101: that is the first paycheck the raise
+        reaches (ruling#3092), and 02-27 badges nothing.
         """
         with app.app_context():
             profile = _create_profile(

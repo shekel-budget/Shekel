@@ -4,17 +4,17 @@ Revision ID: d913d743c78c
 Revises: e5b2c8a41f73
 Create Date: 2026-11-09 20:06:09
 
-Plan step **balance:X-ew**'s second leaf (plan#2914, task plan#3078), ruling
-**plan#3068**.
+Plan step **balance:X-ew**'s second leaf (step#2914, task#3078),
+**ruling#3068**.
 
-Review: Josh, 2026-11-09 (plan#3068: "C: empty the tables (Recommended)": a
-migration in plan#2914 DELETEs every row of the three tables, the audit log
+Review: Josh, 2026-11-09 (ruling#3068: "C: empty the tables (Recommended)": a
+migration in step#2914 DELETEs every row of the three tables, the audit log
 keeping them, and a rollback refills them from the records).
 
 **What changes.**  Every row of ``budget.account_postings``,
 ``budget.journal_entries`` and ``budget.ledger_accounts`` is deleted.  The
 tables, their reference tables, triggers and permissions stand: X-ew's last
-leaf (plan#2915) drops them.
+leaf (step#2915) drops them.
 
 **Why now, rather than with the tables.**  From this leaf no save or deploy
 writes the stored ledger and nothing reads it: every reader moved onto the
@@ -54,7 +54,7 @@ the database owner's connection, and the web server's container holds
 ``shekel_app``'s alone.  That deploy step, run on the copy, emptied the three
 tables in its one transaction, and ``system.audit_log`` gained one DELETE row
 for each row it deleted.  The owner was the superuser then and is
-``shekel_owner``, which is none, since card plan#2166: on a copy of production
+``shekel_owner``, which is none, since card step#2166: on a copy of production
 made 2026-12-16 the same step did the same as ``shekel_owner``, and the
 downgrade and a second upgrade ran as that login too.
 

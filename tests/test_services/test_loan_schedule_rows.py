@@ -1,6 +1,6 @@
 """A loan's schedule rows are its payments' own outcomes, named by the installment each pays.
 
-Plan step **recurrence:R16-f** (ruling plan#3988, plan task plan#4006).  One
+Plan step **recurrence:R16-f** (ruling#3988, task#4006).  One
 builder makes a row of a recorded payment and of what the plan pays toward an
 installment (:func:`app.services.balance_at.loan_schedule_rows`), and every
 figure on the row is the one walk's.  These cases hold the shapes where the
@@ -269,7 +269,7 @@ class TestARowIsNamedByTheInstallmentItPays:
         """Nothing paid by Mar 20: Feb 1 and Mar 1 are #1 and #2, though paid on Mar 21.
 
         The loan has no recurring payment, so its contract bills both the day
-        after the read (ruling plan#3983).  Both rows were dated Mar 21 and
+        after the read (ruling#3983).  Both rows were dated Mar 21 and
         numbered #2 until this step.
         """
         with app.app_context():

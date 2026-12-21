@@ -589,14 +589,14 @@ class TestTheUpdateDoorBoundsASecondTransferByTheLoansStart:
     def test_an_every_paycheck_second_transfer_starts_on_the_first_paycheck_after_origination(
         self, app, auth_client, seed_user, seed_periods,  # pylint: disable=unused-argument
     ):
-        """Ruling plan#4233: a loan's start bounds its recurring payments as every account's books do.
+        """ruling#4233: a loan's start bounds its recurring payments as every account's books do.
 
         An every-paycheck rule dates its rows at the START of their paycheck
         (``compute_due_date`` rule 3).  A start typed the day after the
         loan's origination (2026-04-16) passes the door's typed-date refusal
         (ruling **R-R81**), and the paycheck holding it starts 2026-04-10,
         before the loan exists.  A configured loan's books open on its
-        origination (ruling plan#3954), and the walk drops an occurrence
+        origination (ruling#3954), and the walk drops an occurrence
         whose row would land on or before the books of an account it moves
         money in (ruling **R-PC85**), so the 04-10 row is never made: the
         edit saves, its rows are the 04-24 and 05-08 paychecks', and the one
@@ -604,7 +604,7 @@ class TestTheUpdateDoorBoundsASecondTransferByTheLoansStart:
         money is what the ruling worked: Checking pays $50 on 04-24 and
         05-08 and nothing on 04-10.
 
-        Until plan#4087 the walk's floor was the loan's opening record, a
+        Until task#4087 the walk's floor was the loan's opening record, a
         day it does not maintain; the walk kept the 04-10 occurrence and
         ``transfer_service`` refused that row ("before it originates",
         ruling **R-C**), so the edit was refused whole.
@@ -674,7 +674,7 @@ class TestTheUpdateDoorTranslatesTheServicesRefusal:
         is where it was.  The rule starts after the origination so that no
         row falls on or before the loan's books and only the service
         refuses.  A source moved onto a credit card reaches its sibling
-        refusal the same way (measured while plan#4235 was built).
+        refusal the same way (measured while task#4235 was built).
 
         NEGATIVE CONTROL: replace ``regenerate_or_refuse`` in
         ``templates._regenerate_and_commit_template`` with the bare chooser

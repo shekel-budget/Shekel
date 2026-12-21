@@ -1,8 +1,8 @@
 """The daily image scan's inputs read as data (:mod:`tools.update.scan`, its paragraph
 read as data): the refusal of one not as Grype, the image's python or uv writes it
 (:class:`NotAScan`), the readers each part of the scan shares, and the one spelling of how two
-sets of packages differ (:func:`_apart`).  It imports the standard library alone (ruling
-plan#3825)."""
+sets of packages differ (:func:`_apart`).  It imports the standard library alone
+(ruling#3825)."""
 from __future__ import annotations
 
 import json

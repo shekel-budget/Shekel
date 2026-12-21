@@ -215,10 +215,10 @@ class TestTheDenseMapIsTotalAndSaysSo:
     def test_the_composition_reduction_raises_on_a_missing_column(self, app):
         """A period the map has no column for is a KeyError, not a silent $0.
 
-        Read through ``compute_net_worth_series`` since plan task plan#4147.
+        Read through ``compute_net_worth_series`` since task#4147.
         The reduction it sums through took a period id and indexed each map
         itself (``_sum_composition_at_period``); it takes the balances at a
-        point now, so the Horizon can sum through it too (ruling plan#4135),
+        point now, so the Horizon can sum through it too (ruling#4135),
         and the indexed read of the map moved up into this producer.
         Re-pointed with the developer's rule-5 confirmation (2026-11-14), the
         assertions unchanged.

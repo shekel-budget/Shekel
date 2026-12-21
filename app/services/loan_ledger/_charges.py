@@ -111,7 +111,7 @@ class AccrualCharge:
             governing this period's accrual
             (:func:`~app.services.rate_period_engine.period_billing` on
             ``on_date``: the one in effect the day before, the last day
-            this charge covers, ruling plan#4832).  Its ``annual_rate``
+            this charge covers, ruling#4832).  Its ``annual_rate``
             drives the accrual; every payment in this accrual period carries
             the whole period onto its split, so
             the displayed rate and the accrued interest come from one resolution
@@ -149,14 +149,14 @@ class LoanCalendar:
     and the escrow it impounds.
 
     **The term names the contract's END** (plan step recurrence:R16-f, the
-    root-cause check on plan#1249): with it the terms say which installment
+    root-cause check on step#1249): with it the terms say which installment
     is the last
     (:func:`~app.services.installment_calendar.final_installment_date`, the
     term-th date the one calendar rule lists), which only the contractual
     projection's own walk could name before.  The amount the note lent is not
     here: what stands on the origination day is the opening FACT's, which the
     walk replays.  *The calendar carried it too, from that step's first piece
-    until plan task plan#4950: nothing in the application ever read it.*
+    until task#4950: nothing in the application ever read it.*
 
     Attributes:
         origination_date: The loan's immutable
@@ -190,8 +190,8 @@ def installment_charge(calendar: LoanCalendar, on_date: date) -> AccrualCharge:
     The ONE statement of an installment's charge, every part resolved from
     the installment's own date (ruling D5): the rate period it bills, which
     on the day a rate changes is the old one
-    (:func:`~app.services.rate_period_engine.period_billing`, ruling
-    plan#4832); the escrow in force that day; and the window its interest is
+    (:func:`~app.services.rate_period_engine.period_billing`,
+    ruling#4832); the escrow in force that day; and the window its interest is
     for.  :func:`contract_charges` lists it for every
     installment a stream reaches, and the rate periods are derived over it a
     period at a time (:func:`.._periods.build_rate_periods`, plan step

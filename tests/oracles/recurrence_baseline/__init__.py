@@ -72,7 +72,7 @@ Days 2-14 and 16-27 differ from 15 in no branch of the walk: it clamps with
 ``MONTHLY`` sweeps all 31 days anyway, because there the day IS the whole rule.
 
 The oracle lives in this package's four modules, one subject each, moved
-verbatim from the single module this package replaced (plan#4252).  This module
+verbatim from the single module this package replaced (task#4252).  This module
 imports every name they define, so an import of a name from this package, or a
 read of one off it, finds it where it always did.
 """

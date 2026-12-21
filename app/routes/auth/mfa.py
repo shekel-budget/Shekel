@@ -5,7 +5,7 @@ The TOTP multi-factor family, deliberately co-located: login-time
 verification (``/mfa/verify``, consuming the pending state the login
 route in :mod:`~app.routes.auth.credentials` establishes), enrolment
 (``/mfa/setup`` + ``/mfa/confirm``) and backup-code regeneration.  There
-is no disablement: no account can turn two-factor off (ruling plan#3604),
+is no disablement: no account can turn two-factor off (ruling#3604),
 and ``scripts/reset_mfa.py`` is the recovery for a lost authenticator, a
 companion's also the owner's Reset on Settings > Companions.  Each route
 registers against
@@ -121,8 +121,8 @@ def _flash_backup_codes_left(mfa_config: MfaConfig) -> None:
 
     Re-confirm takes no backup code, so someone without their phone can
     replace their codes only inside the fresh-login window this sign-in just
-    opened, the one Regenerate's ``@fresh_login_required()`` reads (ruling
-    plan#3035).  The minutes are that config value, never a second spelling.
+    opened, the one Regenerate's ``@fresh_login_required()`` reads
+    (ruling#3035).  The minutes are that config value, never a second spelling.
 
     Args:
         mfa_config: The signing-in user's config, the spent code already
@@ -147,7 +147,7 @@ def mfa_verify():  # pylint: disable=too-many-return-statements
     Requires a pending MFA user_id in the session (set by the login
     route after successful password verification). Completes the login
     on valid TOTP or backup code.  An authenticator code with "Trust this
-    device" ticked also trusts this browser for the user (plan#2173); a
+    device" ticked also trusts this browser for the user (step#2173); a
     backup code never does, whatever the form posts, and instead says how
     many codes are left and how long there is to replace them.
 
@@ -160,7 +160,7 @@ def mfa_verify():  # pylint: disable=too-many-return-statements
     A wrong, replayed or empty code and a wrong backup code count toward the
     lock, and a stranger is refused here while the account is locked, even
     with the right code.  A known browser counts on its own record and passes
-    the account's lock, as at the password (plan#2772).  Not counted: a form
+    the account's lock, as at the password (step#2772).  Not counted: a form
     the schema rejects, which cannot be a right answer, and a failed
     encryption key, which is the operator's fault.
 
@@ -169,7 +169,7 @@ def mfa_verify():  # pylint: disable=too-many-return-statements
     a known browser's own, or else the account's, which every other browser
     shares.  So moving between addresses buys a stranger no more guesses, and
     a guesser who spends the account's tries still leaves the owner's browser
-    its own (ruling plan#3023).  A request that checks no code spends no try:
+    its own (ruling#3023).  A request that checks no code spends no try:
     one with no live pending sign-in, a form the schema rejects, a pending
     user gone or without two-factor, and a stranger the lock refuses.
 
@@ -232,7 +232,7 @@ def mfa_verify():  # pylint: disable=too-many-return-statements
         # sign-in racing a regenerate wrote the old codes back over the new
         # ones, and one code signed in two devices.  Under the lock, read once
         # whose attempt this is: the lock, the tries a code spends, the count
-        # and what the completion clears all turn on it (plan#2772).
+        # and what the completion clears all turn on it (step#2772).
         bind_sign_in_owner(user.id, user.data_owner_id)
         device = _known_device(user)
         mfa_config = (
@@ -255,7 +255,7 @@ def mfa_verify():  # pylint: disable=too-many-return-statements
     # Read once, under the owner's lock taken above: whether the lock refuses
     # this attempt, and what a finished sign-in clears if the record still
     # holds it, since a stranger's guess judged during the code check takes
-    # no owner lock (ruling plan#3110).
+    # no owner lock (ruling#3110).
     reading = auth_service.read_the_lock(user, device=device)
     if reading.locked:
         # This person has the password, so naming the lock tells them
@@ -272,7 +272,7 @@ def mfa_verify():  # pylint: disable=too-many-return-statements
         return redirect(url_for("auth.login"))
 
     # A code is about to be checked: spend one of this browser's tries, its
-    # own when it is known (ruling plan#3023).  Past the limit this raises,
+    # own when it is known (ruling#3023).  Past the limit this raises,
     # and the 429 handler answers before any code is checked or counted.
     _spend_a_try(user, device)
 
@@ -316,10 +316,10 @@ def mfa_verify():  # pylint: disable=too-many-return-statements
         # or compromised.  Every other session of this user ends, so an
         # attacker who has the same password+device can no longer ride
         # along (F-003), and every trust of theirs ends with them, by the
-        # one act (ruling plan#3927).  It runs BEFORE the completion, so
+        # one act (ruling#3927).  It runs BEFORE the completion, so
         # the sign-in this code finishes is recorded after it and never
         # among the ones it ends.  So it never trusts this browser, which
-        # stays known all the same (ruling plan#2997): it is about to
+        # stays known all the same (ruling#2997): it is about to
         # finish a sign-in.
         sign_in_service.sign_out_everywhere(
             user, keeping=None, now=datetime.now(timezone.utc),
@@ -356,8 +356,8 @@ def _live_pending_ciphertext(mfa_config: MfaConfig | None) -> bytes | None:
     The ONE statement of when a setup is pending, which ``/mfa/setup`` and
     ``/mfa/confirm`` both read: the row holds a pending secret and its expiry
     has not passed.  The expiry is ``MFA_SETUP_PENDING_TTL`` from the latest
-    load of setup in the sign-in that made the key (ruling plan#3523, which
-    replaced ruling plan#3470's window counted from when the key was made),
+    load of setup in the sign-in that made the key (ruling#3523, which
+    replaced ruling#3470's window counted from when the key was made),
     and the window is open through its last instant: it closes once ``now``
     is past it.
 
@@ -387,8 +387,8 @@ def _live_pending_ciphertext(mfa_config: MfaConfig | None) -> bytes | None:
 def _setup_fingerprint(ciphertext: bytes) -> str:
     """Return the fingerprint by which a session names the setup key it made.
 
-    The SHA-256 hex digest of the pending key's ciphertext (ruling
-    plan#3523).  It tells the browser that made a key from every other
+    The SHA-256 hex digest of the pending key's ciphertext
+    (ruling#3523).  It tells the browser that made a key from every other
     browser of the account without the session cookie, which is signed but
     not encrypted, holding the key or its ciphertext (audit finding F-031 /
     commit C-05): the digest is one-way, so it gives back neither.  Fernet
@@ -407,7 +407,7 @@ def _setup_fingerprint(ciphertext: bytes) -> str:
 def _readable_pending_secret(mfa_config: MfaConfig | None) -> str | None:
     """Return the pending setup's secret for the sign-in that made it, or ``None``.
 
-    The key is shown again only where it was made (ruling plan#3523): while
+    The key is shown again only where it was made (ruling#3523): while
     a setup is pending (:func:`_live_pending_ciphertext`) AND this browser's
     session holds the fingerprint ``/mfa/setup`` stored with the key
     (:func:`_setup_fingerprint`).  So a second browser of the account, which
@@ -492,19 +492,19 @@ def mfa_setup():
 
     Three ways to put one key in the authenticator app: on the phone itself,
     the "Open in my authenticator app" link opens the app with the key filled
-    in (ruling plan#3442); from a computer, the QR code; and by hand, the
+    in (ruling#3442); from a computer, the QR code; and by hand, the
     manual key.  The link and the QR code carry the one ``otpauth://`` URI.
 
     **The pending key is kept only for the browser that made it, and each
-    load there gives it 15 fresh minutes** (ruling plan#3523, which replaced
-    ruling plan#3470's window counted from when the key was made).  In that
+    load there gives it 15 fresh minutes** (ruling#3523, which replaced
+    ruling#3470's window counted from when the key was made).  In that
     browser every load while the key is pending shows the same QR code and
     manual key, and moves the expiry to ``MFA_SETUP_PENDING_TTL`` from now.
     So a wrong code at ``/mfa/confirm`` (which sends the user back here), a
     refresh, the login gate holding a user here, or the phone reloading
     the tab on the way back from the authenticator app all show the key
     already scanned, and the entry made from it keeps working, however late
-    in its window it was reached.  Until ruling plan#3470 each load made a
+    in its window it was reached.  Until ruling#3470 each load made a
     new key, and each of those reloads killed the entry just scanned.
 
     Every other load makes a new key, replacing any pending one: none is
@@ -514,7 +514,7 @@ def mfa_setup():
     account: someone who signed in with her password on a laptop and opened
     setup cannot see the key her phone's setup shows, because her phone's
     load replaced the laptop's key, and the laptop's next load replaces hers
-    rather than showing it.  Under ruling plan#3470 the phone showed the
+    rather than showing it.  Under ruling#3470 the phone showed the
     laptop's key, and the laptop's user could make her codes from then on.
     A sign-in clears the fingerprint, so the key is kept for the sign-in that
     made it: a new sign-in in the same browser, hers or anyone's, gets a new
@@ -531,7 +531,7 @@ def mfa_setup():
 
     If MFA is already enabled the user is redirected back to security
     settings.  **If the encryption key is missing the page says so in place**
-    (plan#3514): a 200 naming the operator-side prerequisite, with no key, QR
+    (task#3514): a 200 naming the operator-side prerequisite, with no key, QR
     code or form, and nothing written.  It once redirected to the Security
     page with a flash, which the login gate refuses a user it holds here, so
     they were sent straight back, round and round, the flash never shown.
@@ -575,7 +575,7 @@ def mfa_setup():
             if shown.new_ciphertext is not None:
                 mfa_config.pending_secret_encrypted = shown.new_ciphertext
             # A fresh window on every load that shows a key, the one shown
-            # again and a new one alike (ruling plan#3523).
+            # again and a new one alike (ruling#3523).
             mfa_config.pending_secret_expires_at = (
                 datetime.now(timezone.utc) + MFA_SETUP_PENDING_TTL
             )
@@ -585,7 +585,7 @@ def mfa_setup():
         return redirect(url_for("auth.security"))
     if shown is None:
         # The page says so here, in place, never by a redirect: this is the
-        # one page a user without two-factor is held at (plan#3514).
+        # one page a user without two-factor is held at (task#3514).
         return render_template("auth/mfa_setup.html", key_missing=True)
     if shown.new_ciphertext is not None:
         # After the commit, so a write that fails stores no fingerprint.
@@ -593,8 +593,8 @@ def mfa_setup():
             shown.new_ciphertext,
         )
 
-    # The one provisioning URI, built once and handed to both ways in (ruling
-    # plan#3442): the QR code a computer's page shows for a phone to scan, and
+    # The one provisioning URI, built once and handed to both ways in
+    # (ruling#3442): the QR code a computer's page shows for a phone to scan, and
     # the "Open in my authenticator app" link a phone's page follows itself.
     totp_uri = mfa_service.get_totp_uri(shown.secret, current_user.email)
     return render_template(
@@ -627,7 +627,7 @@ def mfa_confirm():
         columns so the next /mfa/setup call starts cleanly.
       * Encryption key is missing, at the decrypt or at the promotion's
         re-encrypt -- redirect to /mfa/setup, which says in place that the
-        operator must set it (plan#3514), never to a page the login gate
+        operator must set it (task#3514), never to a page the login gate
         refuses a user it holds at setup.
       * The pending ciphertext does not decrypt under any configured key
         -- clear it and redirect to /mfa/setup with a flash to start again.
@@ -664,7 +664,7 @@ def mfa_confirm():
         # TOTP_ENCRYPTION_KEY is unset.  Clear the pending state it can no
         # longer read and send the user to /mfa/setup, whose own encrypt
         # fails the same way and which then says in place that the operator
-        # must set the key (plan#3514).  No flash: setup's page is the one
+        # must set the key (task#3514).  No flash: setup's page is the one
         # place that says it, and a redirect anywhere else loops a user
         # the login gate holds at setup.
         mfa_config.pending_secret_encrypted = None
@@ -721,7 +721,7 @@ def mfa_confirm():
         # decrypt_secret() succeeded above so MultiFernet was usable a
         # moment ago.  This branch is only hit if TOTP_ENCRYPTION_KEY
         # was unset between the two calls -- defensive, not expected.  Sent
-        # to /mfa/setup, which says so in place (plan#3514), as the decrypt's
+        # to /mfa/setup, which says so in place (task#3514), as the decrypt's
         # key failure above is.  Nothing was written: the assignment above
         # raised before it took.
         return redirect(url_for("auth.mfa_setup"))
@@ -761,12 +761,12 @@ def mfa_confirm():
 def regenerate_backup_codes():
     """Generate and display new backup codes, replacing the old ones.
 
-    Takes a step-up (ruling plan#3010): new codes void the old ones, so a
+    Takes a step-up (ruling#3010): new codes void the old ones, so a
     stolen session must not be able to mint them.
 
     The codes are written onto the two-factor row the login gate read, which
     is on: the gate holds an account without two-factor at setup, so this
-    door asks nothing again (plan#3775, ruling plan#3826).  It once had a
+    door asks nothing again (task#3775, ruling#3826).  It once had a
     refusal of its own, "Two-factor authentication is not enabled.", which
     no request could reach: its query returned the row the gate had loaded,
     unrefreshed (measured 2026-11-13).

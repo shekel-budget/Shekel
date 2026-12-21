@@ -31,7 +31,7 @@ from app.utils.hidden_row import HiddenRow
 def closed_purchases_refusal(txn: Transaction) -> "str | None":
     """Return why *txn*'s purchases may not change, or ``None`` where they may.
 
-    **One rule for every act and every reader** (ruling **plan#4901**): the
+    **One rule for every act and every reader** (**ruling#4901**): the
     purchase doors refuse an add, an edit and a delete on it, the purchase list
     prints its sentence where the add form would stand
     (:class:`~app.services.entry_service._removals.PurchaseControls`), and the
@@ -46,8 +46,8 @@ def closed_purchases_refusal(txn: Transaction) -> "str | None":
       movement of its own and the row books nothing (ruling **R-BAL80**), so an
       add, a re-price or a delete moves exactly that purchase's money and the
       record follows.  So does the budget such an envelope carried forward,
-      derived from it each time it is read (plan step ``balance:X-ax``, ruling
-      **plan#3973**).  Worked: `$57.96` spent of a carried `$500.00` envelope
+      derived from it each time it is read (plan step ``balance:X-ax``,
+      **ruling#3973**).  Worked: `$57.96` spent of a carried `$500.00` envelope
       leaves the next one worth `$942.04`; corrected to `$67.96` it is worth
       `$932.04`.  A close of nothing is such a row too (ruling **R-BAL82**).
     * **As one fixed figure**: the covering movement the status seam wrote for
@@ -58,12 +58,12 @@ def closed_purchases_refusal(txn: Transaction) -> "str | None":
       same pair from the other side, a figure typed over purchases (ruling
       **R-BAL78**).
 
-    **A typed re-price was refused on every settled row until ruling
-    plan#4901** (finding **N-229**; ruling **R-GE** let only a bank statement
+    **A typed re-price was refused on every settled row until
+    ruling#4901** (finding **N-229**; ruling **R-GE** let only a bank statement
     through).  A delete and a fresh add reached the same end and neither was
     refused, so the refusal protected nothing.  Its remedy, set the row back
     and mark it paid again, lost what a carried envelope had carried: setting
-    it back undoes the carry (ruling **plan#3977**), and Mark Paid makes none.
+    it back undoes the carry (**ruling#3977**), and Mark Paid makes none.
 
     So the remedy named here is the one that keeps the money: an envelope that
     was carried is carried forward again, any other is marked paid again.

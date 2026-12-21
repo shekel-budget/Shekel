@@ -3,7 +3,7 @@
 Revision ID: 93610f087ad4
 Revises: d913d743c78c
 Create Date: 2026-12-16 23:20:12
-Review: Josh, 2026-11-04 (ruling plan#2911, its option A's part 3: "The tables,
+Review: Josh, 2026-11-04 (ruling#2911, its option A's part 3: "The tables,
 triggers and permissions go, along with the lint rule that guards them, in one
 migration with a tested downgrade.")
 Destructive: budget.account_postings, budget.journal_entries and
@@ -11,9 +11,9 @@ budget.ledger_accounts, ref.posting_kinds, ref.posting_sources,
 ref.ledger_account_kinds and ref.ledger_account_classes with their rows, and
 the function budget.assert_journal_entry_balanced() are dropped
 
-Plan step **balance:X-ew**'s last leaf (card plan#2915, task plan#4783).  The
+Plan step **balance:X-ew**'s last leaf (card step#2915, task#4783).  The
 app works its double-entry ledger out from the owner's records on every read
-(:mod:`app.services.ledger_lines`).  Since plan step plan#2914 nothing reads or
+(:mod:`app.services.ledger_lines`).  Since step#2914 nothing reads or
 writes the stored copy, and that step's ``d913d743c78c`` deleted its rows, the
 audit log keeping each one.  What is left is the empty structure, which this
 revision drops.
@@ -58,8 +58,8 @@ empty chain matches line for line over the seven tables (``pg_dump
 CHECK, index and sequence under its name, ``is_owner_bucket``'s NOT NULL still
 under the name it took as ``is_fallback``.  One thing differs: the three
 budget tables' id sequences restart at 1, where ``d913d743c78c`` left them past
-every id ``system.audit_log`` names for a deleted row (finding plan#4804, step
-plan#4803).  With it come:
+every id ``system.audit_log`` names for a deleted row (finding#4804,
+step#4803).  With it come:
 
 * **The reference rows**, under the ids production and the chain both hold,
   each sequence set to the last of them.  ``system.audit_log`` keeps the

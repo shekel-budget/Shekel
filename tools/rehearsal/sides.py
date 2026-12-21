@@ -7,13 +7,13 @@ kit reaches a side, so an operator's ``DATABASE_URL_APP``, ``VALKEY_PASSWORD`` o
 ``SHEKEL_FAKE_TODAY`` cannot.  What production's image gives the app is read from the side's
 own tree (:func:`image_environment`), so a cut that changes it is measured with it: every
 ``ENV`` of its ``Dockerfile``'s last stage but ``PATH``, the ``TZ`` the image pins among them
-(rulings plan#3807, plan#3811), which no compose file sets.  The rate-limit store is not read:
-neither probe serves a request, and the app names its store in its own code (plan#2634),
+(ruling#3807, ruling#3811), which no compose file sets.  The rate-limit store is not read:
+neither probe serves a request, and the app names its store in its own code (task#2634),
 needing only the store's password to make its app, so every side is given one no store holds
 (:data:`_UNHELD_PASSWORD`).  A harness that renders pages in this
 environment turns the limiter off first (``tests/manual/verify_render_surfaces.py``).  That the
 store serves the app is graded elsewhere: on every pull request against the real store, and at a
-release by its check after the deploy (ruling plan#2473).
+release by its check after the deploy (ruling#2473).
 
 THE CLOCK IS PINNED at ONE instant for every side: noon of the dump's civil day in base's zone,
 computed once a run (:func:`pinned_instant`), so a run that crosses midnight deploys every side
@@ -33,13 +33,13 @@ _DEPLOY_PROBE = _SIDE / "deploy.py"
 #: The side probe that boots a side's app under the pinned instant, run by path.
 _BOOT_PROBE = _SIDE / "boot.py"
 #: The store's password every side is given (``VALKEY_PASSWORD``): the app names its store in
-#: its own code and refuses to make its app without the password (plan#2634).  No store holds
+#: its own code and refuses to make its app without the password (task#2634).  No store holds
 #: it, so a deploy, which serves no request, that reached for the store would fail rather than
 #: pass on a live one: where nothing listens at the code's address the connection fails naming
 #: it, and where a store does, the store refuses the password.
 _UNHELD_PASSWORD = "rehearsal.invalid"
 #: The variable naming the process timezone, which the image pins and the app's civil day is
-#: read in where it reads the process clock (ruling plan#3807).
+#: read in where it reads the process clock (ruling#3807).
 _TZ = "TZ"
 #: ``PYTHONHASHSEED``, fixed on every side (design s.3 item 5).
 _HASH_SEED = "0"

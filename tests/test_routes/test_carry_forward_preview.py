@@ -214,8 +214,8 @@ class TestCarryForwardPreviewSuccess:
     ):
         """Nothing rolls, a row is created, and money left unspent later would roll.
 
-        `$100.00` spent of `$100.00`.  It is linked all the same (ruling
-        plan#3976), so the modal names the row the batch creates, worth its
+        `$100.00` spent of `$100.00`.  It is linked all the same
+        (ruling#3976), so the modal names the row the batch creates, worth its
         definition's `$100.00`, and what that link does later.
         """
         with app.app_context():
@@ -249,7 +249,7 @@ class TestCarryForwardPreviewSuccess:
         """Nothing in it and nothing spent: one row moves, and none is created.
 
         The current paycheck's own row is paid, so a carry there needs a row to
-        point at; the empty one is it (ruling plan#4902).  The modal promises a
+        point at; the empty one is it (ruling#4902).  The modal promises a
         move and no settling, and Confirm does that.
         """
         with app.app_context():

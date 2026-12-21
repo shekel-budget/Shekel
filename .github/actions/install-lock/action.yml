@@ -1,8 +1,8 @@
 # Shekel Budget App -- a job's Python and packages, from uv.lock
 #
 # Every workflow job that runs Python on the runner takes it from here
-# (ruling balance:R-BAL294, plan#1027) but the update alert, which installs
-# nothing so a failed install cannot stop it (plan#2481); the release's job
+# (ruling balance:R-BAL294, ruling#1027) but the update alert, which installs
+# nothing so a failed install cannot stop it (task#2481); the release's job
 # that builds the app image runs no Python on the runner.
 # tools/ci/test_ci_workflow.py's INSTALLS and RUNNER_PYTHON hold
 # which job is which.  uv installs the interpreter ``.python-version`` names
@@ -26,7 +26,7 @@
 # FROM tags, which tests/test_deploy/test_image_supply_chain/test_dockerfile.py
 # holds to ``.python-version``); the patch releases can differ.
 #
-# NO WORKFLOW RESTORES A CACHE (ruling plan#2471).  Any job on main can
+# NO WORKFLOW RESTORES A CACHE (ruling#2471).  Any job on main can
 # write main's Actions cache, whatever its token's permissions, and package
 # code runs there on every push and schedule: CI's jobs and the release's
 # tax-law check on each push to main, and the calendar sweep, the tax-law
@@ -64,13 +64,13 @@ runs:
 
     # pyproject.toml's ``require-build-hashes`` refuses a source build whose
     # build tools no hash covers (its ``build-constraint-dependencies``, which
-    # uv records in the lock; ruling plan#2494) in this sync, which reads its
+    # uv records in the lock; ruling#2494) in this sync, which reads its
     # settings.  An install set not named here fails.
     #
     # The PATH line is the one zizmor's github-env check flags: from this
     # file it cannot see what triggers the workflows that call the action,
     # and a PATH write is dangerous only under ``pull_request_target`` or
-    # ``workflow_run``.  It is ignored on that step alone (ruling plan#2376),
+    # ``workflow_run``.  It is ignored on that step alone (ruling#2376),
     # and tools/ci/test_ci_workflow.py refuses any workflow that calls this
     # action under either trigger, so the reason is checked, not only stated.
     # The directories written are the workspace's own venv and the one the

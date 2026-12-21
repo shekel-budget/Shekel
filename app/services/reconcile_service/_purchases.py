@@ -20,7 +20,7 @@ into a shape those two can share until they exist.
 **A purchase whose posting day is recorded is a cash movement of its own**
 (ruling **R-FM**, plan step X-f3b), so stamping one moves its cash onto the
 statement's day in the worked-out ledger.  The arm posted it to the stored
-ledger too, per FAMILY after the bulk ``UPDATE``, until plan task plan#3097
+ledger too, per FAMILY after the bulk ``UPDATE``, until task#3097
 deleted that with the stored ledger's transaction doors.
 
 Architecture (``CLAUDE.md``):
@@ -274,7 +274,7 @@ def _refresh_stamped_purchases(
     is not hypothetical: measured 2026-11-09 over the 28 test files that reach
     this writer, 11 of 15 stamps found every stamped purchase already loaded.
     It also POSTED each stamped family's cash leg to the stored ledger until
-    plan task plan#3097 deleted that half (ruling **R-FM**'s posting).
+    task#3097 deleted that half (ruling **R-FM**'s posting).
 
     The filter re-derives WHICH rows landed from the database rather than from
     *entry_ids*: an id the scope rejected was never stamped.

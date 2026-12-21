@@ -11,8 +11,8 @@ leaf:
 * the CHECKs' text on the model equals the migrations', name for name,
   because Alembic autogenerate does not diff a CHECK and the migration's
   docstring names this module as what keeps them equal;
-* a card holds one version of its terms per effective date (plan#2331,
-  ruling plan#2333: the terms are a dated series), and each row's owner is
+* a card holds one version of its terms per effective date (step#2331,
+  ruling#2333: the terms are a dated series), and each row's owner is
   the ACCOUNT's owner by key (``fk_credit_card_params_owner``) -- a row
   naming another owner is unstorable rather than checked by a reader;
 * the rows die with their account (CASCADE on both keys);

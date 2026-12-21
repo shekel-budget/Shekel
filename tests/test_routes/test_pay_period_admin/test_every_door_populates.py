@@ -164,7 +164,7 @@ class TestEveryDoorThatCreatesAPeriodPopulatesIt:
 
         The reset is the door whose populate moved FURTHEST at R-R38: it used
         to run between the rebuild and the two posting re-syncs, and ran after
-        both until plan task plan#3076 deleted them, so this case also graded
+        both until task#3076 deleted them, so this case also graded
         that reordering through the real door.
         """
         with app.app_context():

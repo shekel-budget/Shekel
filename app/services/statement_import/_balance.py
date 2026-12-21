@@ -506,8 +506,8 @@ class Placement:
     """One figure a file stated, placed on a day, and the days it rests on.
 
     **It rests on the unbroken stretch of days that were imported when it was
-    worked out**, from the first of them through the day it is for (ruling
-    **plan#4890**, amending **plan#4869** and **plan#4873**; Josh
+    worked out**, from the first of them through the day it is for
+    (**ruling#4890**, amending **ruling#4869** and **ruling#4873**; Josh
     2026-12-19).  Days imported later never join it, though they may join the
     same run of :func:`covered_runs`: nothing about the figure was worked out
     over them.

@@ -99,12 +99,12 @@ def _refuse_unreached_raise(
 ) -> Response | None:
     """Refuse a raise no paycheck would get, un-staging the door's write (ruling R-SAL95).
 
-    Task plan#3169: the add and edit doors refuse a raise every application
-    of which recorded pay already holds, in ruling **plan#3374**'s words,
+    task#3169: the add and edit doors refuse a raise every application
+    of which recorded pay already holds, in **ruling#3374**'s words,
     which :meth:`~app.services.payroll_basis.PayrollBasis.raise_in_pay`
     answers, the producer the Raises card labels a held raise by.  A raise a
-    paycheck still gets is saved, whatever part of it an entry holds (ruling
-    **plan#3375**); the card labels that part.
+    paycheck still gets is saved, whatever part of it an entry holds
+    (**ruling#3375**); the card labels that part.
 
     **It reads the row as the door staged it**, the row the regeneration
     would price, so the refusal and the save judge one raise.  It reads it
@@ -144,14 +144,14 @@ def add_raise(profile_id):
     """Add a raise to a salary profile.
 
     The payload is loaded ONCE through the shared loader
-    (:func:`~app.routes._form_errors.load_form_or_refuse`, task
-    plan#3125), so a refused raise is said in the schema's own words --
+    (:func:`~app.routes._form_errors.load_form_or_refuse`,
+    task#3125), so a refused raise is said in the schema's own words --
     a yearly raise from February 29, an unanswered end year, both or neither
     of a percentage and a flat amount -- rather than the generic prompt.
     On an htmx request the Raises card is redrawn with the reason and the
-    form as typed (:class:`~app.routes.salary._helpers.RaiseRefusal`, task
-    plan#3136); a plain post flashes it.  A raise no paycheck would get is
-    refused the same way (:func:`_refuse_unreached_raise`, task plan#3169).
+    form as typed (:class:`~app.routes.salary._helpers.RaiseRefusal`,
+    task#3136); a plain post flashes it.  A raise no paycheck would get is
+    refused the same way (:func:`_refuse_unreached_raise`, task#3169).
     """
     profile = get_or_404(SalaryProfile, profile_id)
     if profile is None:
@@ -316,13 +316,13 @@ def update_raise(raise_id):
     route keeps only the input-validation and stale-form pre-check guard
     clauses; the first loads the payload once through the shared loader, as
     :func:`add_raise` does, so a refusal is said in its own words.  Both
-    answer through :class:`~app.routes.salary._helpers.RaiseRefusal` (task
-    plan#3136): on an htmx request the card is redrawn with the reason and
+    answer through :class:`~app.routes.salary._helpers.RaiseRefusal`
+    (task#3136): on an htmx request the card is redrawn with the reason and
     the form reopened in edit mode as typed, its posted version included, so
     a stale form saved again is refused again rather than written over the
     other action; a plain post flashes and redirects.  An edit leaving a
     raise no paycheck would get is refused the same way
-    (:func:`_refuse_unreached_raise`, task plan#3169).
+    (:func:`_refuse_unreached_raise`, task#3169).
     """
     salary_raise = get_owned_via_parent(
         SalaryRaise, raise_id, "salary_profile",
@@ -568,7 +568,7 @@ def add_line(profile_id):
     # builds it, producers below take it): the calendar the line's rule is
     # derived from and authored against.  The regeneration afterwards is
     # handed a second, built after the write; whether it may take this one
-    # is finding plan#1589's.
+    # is finding#1589's.
     ctx = BalanceContext.build(current_user.id)
     spec = _settle_line_cadence(
         data.pop(RECURRENCE_SUBMISSION_KEY), ctx, stored=None,
@@ -834,7 +834,7 @@ def update_line(line_id):
     # once the derived facts are settled in (:func:`_settle_line_cadence`).
     # The pass is the PRE-WRITE one its refusals read (plan step R7d-f) and
     # the calendar the re-author resolves against; the regeneration below is
-    # handed a second, built after the write (finding plan#1589).  The schema
+    # handed a second, built after the write (finding#1589).  The schema
     # consumed every recurrence key into the one submission popped here, so
     # the field loop below sees none.
     ctx = BalanceContext.build(current_user.id)

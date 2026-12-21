@@ -24,20 +24,20 @@ unchanged:
 * :mod:`._periods` -- the shared foundation: how the note accrues interest
   (:func:`accrual_convention`).  It built the loan's rate periods until plan step
   recurrence:R16-f moved the builder beside the one replay
-  (:func:`app.services.loan_ledger.resolve_periods`, ruling plan#3984), and
+  (:func:`app.services.loan_ledger.resolve_periods`, ruling#3984), and
   :func:`resolve_loan` takes the periods since.  It selected the
-  loan's governing anchor too (``select_latest_anchor``) until plan task
-  plan#4165: its one reader was the contract's old forward, gone at plan step
+  loan's governing anchor too (``select_latest_anchor``) until
+  task#4165: its one reader was the contract's old forward, gone at plan step
   recurrence:R16-f.  The same step deleted its map of the periods onto the
   amortization engine's projection terms (``engine_terms``) with the
   projection.
 * :mod:`._state` -- :func:`resolve_loan` (the SSOT current-state producer:
   the payment and the rate) and :class:`LoanState`.  Its two cheap lookups, the level payment
   (``compute_monthly_payment_baseline``) and the rate
-  (``current_rate_baseline``), went at plan task plan#3498 (ruling
-  plan#3496), when the last caller of either was gone.
+  (``current_rate_baseline``), went at task#3498
+  (ruling#3496), when the last caller of either was gone.
 *A third module, ``_payoff``, composed the loan page's scenarios
-(``compute_payoff_scenarios``) until plan task plan#4006.  The plan's
+(``compute_payoff_scenarios``) until task#4006.  The plan's
 trajectories left it at plan step R7d-g-3 for the balance seam's plan fold
 (ruling **R-R88**) and the contract's at plan step recurrence:R16-f for the
 one replay (ruling **R-R53**,
@@ -86,8 +86,8 @@ stood from it, to start the contract's remaining installments: until plan
 step recurrence:R16-e by REPLAYING the payments settled by ``as_of`` from
 the anchor, one contractual step per payment record, and until plan step
 recurrence:R16-f from the balance seam's confirmed view or the latest
-anchor (ruling plan#3382).  The contract line is the one replay's since
-(ruling R-R53), and the anchor's selection went at plan task plan#4165.
+anchor (ruling#3382).  The contract line is the one replay's since
+(ruling R-R53), and the anchor's selection went at task#4165.
 Its ARM step computed the window's payment from the anchor balance, so a
 true-up inside the window bore a new constant, until the developer ruled
 the true-up corrects the balance only
@@ -98,7 +98,7 @@ the true-up corrects the balance only
 * Not a query layer.  Its one app caller hands it the rate periods of the
   read pass's contract
   (:attr:`app.services.loan_ledger.LoanContract.calendar`).  *Callers loaded the anchor facts too
-  (``loan_loaders.load_loan_anchor_facts``) until plan task plan#4165.*
+  (``loan_loaders.load_loan_anchor_facts``) until task#4165.*
 * Not a payment reader.  It took the loan's prepared payment feed
   (``loan_payment_service.prepare_payments_for_engine``) until plan step
   recurrence:R16-e; the loan's walk states what was paid.

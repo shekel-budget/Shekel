@@ -6,8 +6,8 @@ grades that every payment it holds lands in exactly one.  These three cases
 grade the other claim, that a row which is not this scenario's live payment
 reaches neither half.  They were graded through the loan's priced payment list
 (``loan_payment_service.get_payment_history``, in
-``test_loan_payment_service/test_the_payment_history.py``) until plan task
-plan#3388 deleted the list (ruling R-R93), and they ask the partition directly
+``test_loan_payment_service/test_the_payment_history.py``) until
+task#3388 deleted the list (ruling R-R93), and they ask the partition directly
 since: it is the producer every surviving reader -- the fold's event stream
 and the escrow forward-only guard -- reaches.
 """

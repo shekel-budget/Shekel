@@ -10,7 +10,7 @@ reads a stored ledger row:
 * the balance-anchors drift scorecard (:func:`loan_balance_anchor_history`, each
   opening / true-up paired with what the walk had computed just before it).
 
-**They lived in the loan POSTING package until plan task plan#3133** (its
+**They lived in the loan POSTING package until task#3133** (its
 ``_display`` module), which deleted that package's writers with the rest of
 the stored ledger's and moved these two out first: a home named for postings
 held no reader of one.  This module is named for what they read.
@@ -29,8 +29,8 @@ chips moved OFF the postings onto the fold at step C6c
 :func:`~app.services.balance_at.loan_principal_paid_in_year`), so this module
 does not answer them.
 
-**They take the READ PASS and walk nothing of their own** (plan task
-plan#3081, finding plan#2874).  Each called
+**They take the READ PASS and walk nothing of their own**
+(task#3081, finding#2874).  Each called
 :func:`app.services.loan_ledger.walk_loan_ledger` until then, so one GET of
 the loan page walked the loan three times: the pass's walk and one per
 surface.  The two walks are not the same function.  The pass's replays the
@@ -51,9 +51,9 @@ splits first.  Measured 2026-11-10 at a pass on 2026-02-20: a close of the
 ``$495.00`` in the ledger's walk.  Where they part, the pass's walk is the
 answer the rest of the page already shows, so the two tables agree with the
 balance and the chips beside them rather than with the ledger's walk;
-finding **plan#3391** owns the root cause (under X-db, plan#1041).
+**finding#3391** owns the root cause (under X-db, step#1041).
 
-**A loan with no terms reads an empty list** (ruling **plan#2917**).  It walks
+**A loan with no terms reads an empty list** (**ruling#2917**).  It walks
 to nothing, no anchor and no payment, so both surfaces read ``[]``.  Until
 that ruling each returned ``None`` through the one gate both asked
 (``_configured_loan_walk``), a branch no page reached: the dashboard sends a
@@ -188,7 +188,7 @@ def confirmed_loan_payment_history(
     :func:`~app.services.loan_ledger.load_loan_record_as_of`'s ``visible_by``,
     applied to the stream's own events since plan step recurrence:R16-f), the
     cut the balance and the confirmed schedule read off the same walk.  Until
-    plan task plan#3081 this read the ledger's walk of every settled payment
+    task#3081 this read the ledger's walk of every settled payment
     and kept each outcome whose ``visible_on`` had arrived by ``as_of``: the
     same rule stated a second time, since an outcome's ``visible_on`` is the
     :func:`~app.services.loan_ledger.payment_visible_on` that load keeps it by.
@@ -207,7 +207,7 @@ def confirmed_loan_payment_history(
     refund excluded from all three (see :class:`LoanPaymentHistoryRow`).
 
     Reads ``[]`` for a loan with no
-    :class:`~app.models.loan_params.LoanParams` (ruling **plan#2917**), and
+    :class:`~app.models.loan_params.LoanParams` (**ruling#2917**), and
     for a configured loan until a payment of its in the pass's scenario is
     confirmed: the loan's opening is a term of the loan, not of a scenario.
 
@@ -297,7 +297,7 @@ def loan_balance_anchor_history(
     facts visible by the pass's ``as_of``.  The two are one walk for a pass on
     or after every recorded fact, the page's, so there a drift row and the
     correction it describes agree; the module docstring says where a pass
-    pinned earlier parts them.  Until plan task plan#3081 this read the
+    pinned earlier parts them.  Until task#3081 this read the
     ledger's walk, and said the two could never disagree.
 
     **The bound here is what a drift ROW is**: an anchor dated after ``as_of``
@@ -314,7 +314,7 @@ def loan_balance_anchor_history(
     balance of the events BEFORE it, and the opening is the first.
 
     Reads ``[]`` for a loan with no
-    :class:`~app.models.loan_params.LoanParams` (ruling **plan#2917**): it
+    :class:`~app.models.loan_params.LoanParams` (**ruling#2917**): it
     walks to nothing.  A configured loan always has at least the synthesized
     origination opening.
 

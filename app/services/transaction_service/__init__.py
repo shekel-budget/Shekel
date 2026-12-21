@@ -42,7 +42,7 @@ the split that made `pay_period_locks` (**N-156**), `anchor_service`
 rows says the same thing: three lines of headroom is not a design, and the
 structural answer is a package with one private leaf per verb.  Plan step
 X-f2-c3 is the change that had to buy the room -- it publishes the figure a
-tick will book (:func:`settle_amounts_by_key` since plan step plan#4093), so
+tick will book (:func:`settle_amounts_by_key` since step#4093), so
 the panel and the verb cannot show and book two different numbers
 (**N-231**) -- so it makes the shape rather than shaving prose a fifth time.
 
@@ -56,8 +56,8 @@ SIX leaves, cut by what each DECIDES rather than by size:
   refusal pushed ``_settle`` past the cap and this docstring's own sentence
   about headroom decided how;
 * :mod:`._settle` -- what settling a row means: the amount and the verb.  The
-  amount and the echo rule are asked of a PARENT, a row or a transfer (ruling
-  **plan#1983**), so the transfer service's settle books and offers through
+  amount and the echo rule are asked of a PARENT, a row or a transfer
+  (**ruling#1983**), so the transfer service's settle books and offers through
   them;
 * :mod:`._envelope_close` -- the envelope primitive the verb calls when a row
   holds purchases and carry-forward calls directly, split off when plan step

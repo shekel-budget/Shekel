@@ -30,7 +30,7 @@ The public surface, and what each piece is for:
 * :func:`plan_statement` -- that door's DECISION, every refusal included,
   returned as a :class:`StatementPlan` and read without performing it: what a
   file WOULD add, for a reader deriving the reconcile's acts on a copy before
-  any of them (plan step ``balance:X-bk-2``, plan#1192).
+  any of them (plan step ``balance:X-bk-2``, step#1192).
 * :func:`record_statement` -- the one write door, performing that plan and
   returning :class:`ImportOutcome`.  A placed figure is a LEVEL row naming the import
   (plan step ``balance:X-bj-1``), and :func:`bank_levels` is the one read of
@@ -38,7 +38,7 @@ The public surface, and what each piece is for:
 * :class:`StatementImportError` and its subclasses -- every refusal the
   import door can raise, each refusing the whole file; a route catches the
   base and renders its message.  They stood in :mod:`app.exceptions` until
-  plan step plan#2232 moved them here verbatim (ruling **R-IR**), and then
+  step#2232 moved them here verbatim (ruling **R-IR**), and then
   added :class:`StatementLineIdsShareALine`, which never stood there.
 * :func:`delete_import` -- the one UNDO door, returning
   :class:`ImportRemoval`, and the only thing in this package that destroys.

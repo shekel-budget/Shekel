@@ -82,8 +82,8 @@ class _RefState:
     PK}`` lookup; ``acct_type_meta`` maps an account-type PK to its
     presentation metadata; ``recurrence_unit_months`` maps each recurrence
     unit measured in months to its span, and ``recurrence_day_of_month_units``
-    holds the units whose row says ``has_day_of_month`` (plan step plan#2302,
-    ruling plan#2748); ``enum_members`` is the INVERSE of ``enum_ids``, so a
+    holds the units whose row says ``has_day_of_month`` (step#2302,
+    ruling#2748); ``enum_members`` is the INVERSE of ``enum_ids``, so a
     reader holding a stored ``*_id`` resolves its member in one lookup rather
     than scanning the enum.  Written once at startup (re-written in tests) and
     read-only thereafter via the accessor functions below.
@@ -259,7 +259,7 @@ def _load_row_meta(
 
     Each is a dedicated query, so a reader holding a stored ``*_id`` or an
     enum member branches on a cached column without a name compare.  Split
-    out of :func:`init` at plan step plan#2302, when the third of them took
+    out of :func:`init` at step#2302, when the third of them took
     that function past pylint's branch ceiling; the three bodies are as they
     stood there.
 
@@ -288,8 +288,8 @@ def _load_row_meta(
             }
 
     # Build the recurrence-unit month-span map and day-of-month set.  The row
-    # is the ONE home of which units are measured in months (ruling
-    # plan#2748): the occurrence engine walks ``months_per_unit`` and asks
+    # is the ONE home of which units are measured in months
+    # (ruling#2748): the occurrence engine walks ``months_per_unit`` and asks
     # ``has_day_of_month``, which the database GENERATES from it, so the
     # stride and the flag a rule's CHECKs read cannot disagree.  Keyed by
     # MEMBER, the shape of the code table they replace, so the engine keeps

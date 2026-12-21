@@ -456,8 +456,8 @@ owner's password, `OWNER_ROLE_PASSWORD` in `docker-compose.dev.yml`. That URL lo
 `shekel_owner`, the database owner, at `localhost:5432`, the dev Docker database started in the next
 step. Every host run uses it (`flask db upgrade`, `flask run`, the scripts), so a host migration
 runs as the deploy does and every table it makes is the owner's: a migration run as any other login
-makes tables the next deploy cannot alter (ruling plan#3608). There is no `TEST_DATABASE_URL` to
-set: `./scripts/test.sh` exports the test DSNs at the throwaway cluster it starts for each run.
+makes tables the next deploy cannot alter (ruling#3608). There is no `TEST_DATABASE_URL` to set:
+`./scripts/test.sh` exports the test DSNs at the throwaway cluster it starts for each run.
 
 ### 4. Start the Dev Database
 

@@ -23,7 +23,7 @@ class TestConfirmedRowsGuards:
     """When a loan has no record to read rows off -- and where the walk answers.
 
     Each guard gives the loan page's schedule no confirmed rows.  *They answered
-    ``None``, a view withheld, until plan task plan#4006 deleted the view: every
+    ``None``, a view withheld, until task#4006 deleted the view: every
     reader of one read it as no rows.*
     """
 
@@ -64,11 +64,11 @@ class TestConfirmedRowsGuards:
         folds on a read before it.  The loan originates 2026-03-01 and its Apr 1
         installment is paid that day, so a read on 2026-02-20 has seen no
         payment and one on 2026-04-01 has.  *The seam withheld its confirmed
-        view before origination by a guard of its own until plan task plan#4006:
+        view before origination by a guard of its own until task#4006:
         the view carried a balance that seeded the forward projection (a zero
-        there collapsed a 360-row schedule to none, outage B-1) until plan task
-        plan#4165.  The rows need no guard: the settle door and the database
-        refuse money dated on or before a loan's first day (card plan#2436), so
+        there collapsed a 360-row schedule to none, outage B-1) until
+        task#4165.  The rows need no guard: the settle door and the database
+        refuse money dated on or before a loan's first day (card step#2436), so
         no payment is visible before it.*
         """
         with app.app_context():
@@ -141,5 +141,5 @@ class TestConfirmedRowsGuards:
 # read before origination, seeding the resolver exactly as no seed did, and
 # with it the resolver's contractual schedule.  The resolver takes no view since
 # (``loan_resolver.resolve_loan`` reads the loan's terms and rates alone), and
-# there is no view since plan task plan#4006.  The contract a loan not yet
+# there is no view since task#4006.  The contract a loan not yet
 # originated still bills is ``test_balance_at/test_loan_origination``'s.

@@ -22,11 +22,11 @@
 #
 # "Does the dump decode?" is asked by deploy/shekel-deploy.sh of the dump it
 # has just taken, before the pin moves, and by scripts/restore.sh of a
-# pre-deploy dump before it changes anything (ruling plan#3675): the same
+# pre-deploy dump before it changes anything (ruling#3675): the same
 # check of the same artifact, so one spelling of it.
 #
 # "Does the image hold this program?" is asked of the migrate service's
-# entrypoint, which an image from before card plan#2166 lacks, by
+# entrypoint, which an image from before card step#2166 lacks, by
 # deploy/shekel-deploy.sh before it moves the pin and by
 # scripts/reconcile_prod_to_canonical.sh before it prints what to run next.
 

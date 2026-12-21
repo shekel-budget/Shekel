@@ -1,14 +1,14 @@
 """The balance sheet renders for an owner holding a correction and no pay schedule.
 
-Finding plan#2875: the sheet folds each line of the worked-out ledger by its
+finding#2875: the sheet folds each line of the worked-out ledger by its
 key, day and amount and reads no paycheck, yet the read filed every opening and
 true-up in a paycheck and asked the owner's pay calendar to do it.  So an owner
 holding a correction and no pay schedule, which ``calendar_for`` refuses, got
 the pay-calendar recovery handler (``app/error_handlers.py``), which answers a
 safe-method htmx request with ``204`` and no body, where they had a sheet to
 read.  No owner is in that state today (no door produces an owner with no pay
-period, finding plan#3283; account creation also refused one until ruling
-plan#3318); this case builds it by stripping the seed owner's schedule.
+period, finding#3283; account creation also refused one until
+ruling#3318); this case builds it by stripping the seed owner's schedule.
 """
 
 import re

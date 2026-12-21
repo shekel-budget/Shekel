@@ -1,4 +1,4 @@
-"""A release due, told to the developer (:mod:`tools.update.due`, ruling plan#2829): one issue,
+"""A release due, told to the developer (:mod:`tools.update.due`, ruling#2829): one issue,
 found by its exact title each run, opened mentioning him, following the list, closed once
 nothing waits.  ``gh`` is faked, as a recorder of what it is handed or a program on PATH; what
 the real one does with a PATCH is not measured until the job runs on ``main``.  The versions
@@ -30,7 +30,7 @@ _TEXT = ("A release of `dev` would move these versions, from `main`'s to `dev`'s
          f"18.7-alpine@sha256:{'b' * 64}`\n"
          "- `uv.lock: flask 3.1.0 -> 3.1.1`\n\n"
          "This list follows `dev` each day, and this issue closes once a release carries them "
-         "(ruling plan#2829).")
+         "(ruling#2829).")
 _OPENED = f"@{DEVELOPER} {_TEXT}"
 
 
@@ -212,7 +212,7 @@ def test_gh_is_asked_for_every_page_of_open_issues(tmp_path, monkeypatch):
 def test_gh_is_handed_a_new_issue_on_its_input_and_prints_the_link(tmp_path, monkeypatch):
     """The real sender runs the ``gh`` first on PATH as one POST to the repository's issues,
     the issue's JSON on its input, and answers what it printed (moved here from the alert's
-    tests with :func:`due.sent`, plan#4324)."""
+    tests with :func:`due.sent`, task#4324)."""
     _gh_program(tmp_path, monkeypatch)
     body = {"title": due.TITLE, "body": _OPENED}
     done = due.sent(_REPOSITORY, body)

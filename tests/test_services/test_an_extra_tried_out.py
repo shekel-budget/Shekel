@@ -1,6 +1,6 @@
 """An extra an owner only tries out: when it starts, and which bill each amount joins.
 
-Plan step **recurrence:R16-f** (plan task plan#4955), ruling **plan#4952**: an
+Plan step **recurrence:R16-f** (task#4955), **ruling#4952**: an
 extra monthly payment tried out on the loan page or the Debt Payoff Strategy
 page starts with the next bill not due yet, on both, and never joins an overdue
 one.  One leaf module states it
@@ -199,7 +199,7 @@ class TestAnExtraIsAMonthsHoweverTheLoanIsPaid:
 
 
 class TestWhichBillTakesIt:
-    """Each amount joins the first bill due on or after the day it is there (ruling plan#4931)."""
+    """Each amount joins the first bill due on or after the day it is there (ruling#4931)."""
 
     def test_money_between_two_bills_waits_for_the_next(self):
         """$30.00 there Apr 2 and $5.00 there Apr 1, in either order, past and after the last."""
@@ -276,7 +276,7 @@ def _chip(html: str, label: str) -> str:
 
 
 class TestBothPagesStartItWithTheSameBill:
-    """Ruling plan#4952's example, through each page's own producer and over HTTP."""
+    """ruling#4952's example, through each page's own producer and over HTTP."""
 
     LENT = Decimal("20000.00")
     RATE = Decimal("0.06")

@@ -474,8 +474,8 @@ class TestBandChartLongestBaseline:
         the fold clears the loan past Jan 2056.  Until plan step
         recurrence:R16-f the loan had no recurring payment and its plan
         billed no missed installment (B-9); such a loan is planned as its
-        contract line now and closes on its contract's date (ruling
-        plan#3982).
+        contract line now and closes on its contract's date
+        (ruling#3982).
         """
         acct = _create_fresh_mortgage(
             seed_user, db_session, origination_date=date(2026, 1, 1),
@@ -539,7 +539,7 @@ class TestBandChartLongestBaseline:
         Feb 28 row is deleted, so the loan clears past its contract
         (``_behind_by_unplanned_installments``; it had no recurring payment
         until plan step recurrence:R16-f, and such a loan closes on its
-        contract's date now, ruling plan#3982).
+        contract's date now, ruling#3982).
         """
         acct = _create_fresh_mortgage(
             seed_user, db.session, origination_date=date(2026, 1, 31),

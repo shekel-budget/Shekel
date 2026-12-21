@@ -150,8 +150,8 @@ What lives where
   ``_occurrence``'s docstring.
 * ``_definition_recurs`` -- WHETHER a definition names any occurrence
   (:func:`definition_recurs`: active, and carrying a rule).  Moved here from
-  ``recurrence_engine._plan`` at plan step ``pay_calendar:C9`` (task
-  plan#4154) for the reason ``_row_date`` below was: the balance seam and
+  ``recurrence_engine._plan`` at plan step ``pay_calendar:C9``
+  (task#4154) for the reason ``_row_date`` below was: the balance seam and
   ``recurring_transfer_query`` cannot import the engine, and each had spelled
   the predicate again in SQL.
 * ``_row_date`` -- the DATE a generated row carries, derived from its rule

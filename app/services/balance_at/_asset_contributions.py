@@ -18,18 +18,18 @@ wrong.  The recorded feed IS read here, for the two things a cash delta cannot s
 of the calendar year's contribution limit is already consumed, and what employee
 total the employer match sizes off (ruling R-R consequence (a)).  Past the last
 saved paycheck no transfer has a row, so the same two read the cash fold's
-ESTIMATED transfers into the account (plan step ``pay_calendar:C9``, task
-plan#3943), which the fold credits as cash exactly as it does a recorded one.
+ESTIMATED transfers into the account (plan step ``pay_calendar:C9``,
+task#3943), which the fold credits as cash exactly as it does a recorded one.
 
-**One walk owns the calendar year's limit** (plan task plan#4843, finding
-plan#4840).  :func:`_walk_paydays` answers EVERY payday, one the latest balance
+**One walk owns the calendar year's limit** (task#4843,
+finding#4840).  :func:`_walk_paydays` answers EVERY payday, one the latest balance
 entry already contains included: what the employee and the employer put in on
 it, and how much of the year's limit is used through it.  Only the paydays
 after that entry are credited; the rest use the limit, because the money they
 paid counts toward it wherever the balance came from.
 
 **A typed contribution or another raise set is an input of that walk**
-(rulings plan#4842 and plan#4198, :class:`~._levers.LeversInForce`): it
+(ruling#4842 and ruling#4198, :class:`~._levers.LeversInForce`): it
 replaces what the walk reads for the paychecks it governs, and the walk caps
 it and sizes the match off it by the same rules as the plan's own.
 
@@ -105,7 +105,7 @@ class ContributionInputs:
             figure standing in for a series; a paycheck is what makes either
             fact true, so both are answered per period now.
         levers: What a page asked to assume after the read's now in place of
-            the two above (plan task plan#4843,
+            the two above (task#4843,
             :class:`~._levers.ProjectionLevers`).  The default sets none, and
             reads the stored plan.
     """
@@ -165,7 +165,7 @@ class _ContributionPlan:
             transfers into the account filed under that paycheck
             (:func:`_transferred_contributions`): the rows recorded on a
             saved paycheck, the cash fold's estimate on a projected one.
-            **Keyed by payday since task plan#3943**, because a projected
+            **Keyed by payday since task#3943**, because a projected
             paycheck has no ``pay_period_id``; it was ``recorded_by_period``,
             keyed by that id and holding the rows alone, until then.  Under a
             typed contribution it leaves out the transfers that replaces.
@@ -218,14 +218,14 @@ class PaydayContribution:
         employee: The payroll deduction (or the typed amount) after every
             yearly cap.  Never a transfer: those are :attr:`transferred`.
         before_caps: :attr:`employee` before every yearly cap, the account's
-            limit and the deduction's own alike (task plan#4916), so the two
+            limit and the deduction's own alike (task#4916), so the two
             part on exactly the paychecks a cap cut (:attr:`is_cut`).
         employer: The employer contribution, sized on :attr:`owners`.
         year_to_date: How much of the calendar year's contribution limit is
             used THROUGH this payday: every transfer in and every employee
             amount since the year's first payday on the calendar, this one's
             included.  The employer's money never uses it, and a withdrawal
-            never gives it back (ruling plan#4200).
+            never gives it back (ruling#4200).
         is_asserted: Whether the account's latest balance entry already
             contains this payday's money (ruling R-Z), so the fold credits
             none of it.
@@ -338,8 +338,8 @@ def _transferred_contributions(
     The base ruling R-R consequence (a) reads: the rows recorded on a saved
     paycheck (:func:`_recorded_contributions`) and, past the last saved
     paycheck, the cash fold's ESTIMATED transfers into the account
-    (:meth:`~._cash_estimate.EstimatedCashTier.transfers_in_by_payday`, task
-    plan#3943).  The estimate is the fold's own, the occurrences and figures
+    (:meth:`~._cash_estimate.EstimatedCashTier.transfers_in_by_payday`,
+    task#3943).  The estimate is the fold's own, the occurrences and figures
     it credits the account, so the limit and the match count the figures
     the fold credits and no second walk of a definition prices them again.
     A row lives on a saved paycheck and an estimate on a projected one, so
@@ -385,7 +385,7 @@ def _plan_for(
     ``None`` when the walk could answer nothing: no active deduction NAMES
     this account, no amount is typed for it, no employer contribution can be
     sized, AND it has no annual limit to count against.  **The limit joined
-    that test at plan task plan#4843**: a plain IRA models no payroll and its
+    that test at task#4843**: a plain IRA models no payroll and its
     transfers still use its year's limit, which the walk is the one answer to,
     so an account with a limit is walked whether or not payroll funds it.  The
     employee half was *no deduction PAYS this account on any
@@ -525,7 +525,7 @@ def contribution_tier(
     per-period seam entry reports over, so the contribution tier and the cash
     columns beside it cannot be resolved against two readings of one
     schedule, and no caller states a window at all.  :func:`._asset_fold
-    .resolve` derived it and handed it in until task plan#3943 gave this
+    .resolve` derived it and handed it in until task#3943 gave this
     tier the fold itself, for the estimated transfers it carries.
 
     **The explicit sort went with the query, and the ORDER did not become an
@@ -555,7 +555,7 @@ def contribution_tier(
             scenario the recorded contributions live in and the derivations
             pricing them), the pay calendar the axis is read from, and the
             ESTIMATED transfers into the account past the last saved paycheck
-            that the base reads (task plan#3943).
+            that the base reads (task#3943).
         inputs: The account's :class:`ContributionInputs`.
         reconciled_through: The account's coverage boundary -- the assertion
             :func:`_walk_paydays` credits a payday strictly after (ruling R-Z).
@@ -563,7 +563,7 @@ def contribution_tier(
             owner's paychecks from the FIRST payday through it, saved and
             projected past the horizon, as
             :meth:`~app.services.pay_calendar.PayCalendar.projection_axis`
-            yields them (plan step **C9**, ruling plan#3930).  They were
+            yields them (plan step **C9**, ruling#3930).  They were
             :meth:`~app.services.pay_calendar.PayCalendar.saved` until then,
             which stopped this tier at the horizon while the accrual beside it
             ran on (ledger row **P7**).  Never a slice that opens later than
@@ -641,17 +641,17 @@ def _walk_paydays(
     period, transferred plus modelled (ruling R-R consequence (a)), and is not
     itself charged against the employee limit.  A transferred contribution is
     a recorded row on a saved paycheck and the cash fold's estimate on a
-    projected one (task plan#3943), so a projected year's limit and match count every
+    projected one (task#3943), so a projected year's limit and match count every
     contribution the projection makes.  **A payday the latest assertion
-    contains uses the limit as any other does** (ruling plan#4868): its
+    contains uses the limit as any other does** (ruling#4868): its
     deduction was paid this year, so it leaves less room for the rest.  The
-    walk skipped one before counting it until plan task plan#4843, so 26
+    walk skipped one before counting it until task#4843, so 26
     paydays of ``$500.00`` against a ``$10,000.00`` limit, with a balance
     entered June 30 after ``$6,500.00`` was paid in, projected ``$6,500.00``
     more where ``$3,500.00`` was left.
 
     **A deduction's own yearly cap is the other cap, and it counts payroll
-    alone** (:meth:`_ContributionPlan.payroll_cap_in`, task plan#4916).  The
+    alone** (:meth:`_ContributionPlan.payroll_cap_in`, task#4916).  The
     paycheck engine has already applied it to every stored deduction, so it
     cuts nothing there; a typed amount never met the engine, and is held to it
     here.
@@ -686,7 +686,7 @@ def _walk_paydays(
     a projected one included, and there is no hold rule to engage.*  A
     projected period's ``period_id`` is ``None`` and no row can file under
     it, so it reads the estimated transfers into the account instead, by its
-    payday (task plan#3943); it read nothing until then, so the limit and the
+    payday (task#3943); it read nothing until then, so the limit and the
     match past the horizon ignored every recurring transfer.
 
     Args:

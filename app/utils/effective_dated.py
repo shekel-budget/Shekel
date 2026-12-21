@@ -23,8 +23,8 @@ deleted it with the contract's forward projection it served.*
 **A series that HOLDS FLAT before its first row** has its walk here too,
 :func:`in_effect_or_earliest`, built on :func:`in_effect_on` rather than beside
 it, and the span of days it gives each row, :func:`span_in_effect_or_earliest`,
-built on that: a card's dated terms read through both (plan#2331, ruling
-plan#2333), and
+built on that: a card's dated terms read through both (step#2331,
+ruling#2333), and
 ``template_amount_service._version_in_effect`` is the same shape still spelled
 in its own module, one of BAL-524's.
 

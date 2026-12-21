@@ -16,7 +16,7 @@
 #
 # The forge's secret check does not read this file: it reads its own
 # rules, forge/gitea/secret-check/gitleaks.toml, which exempt no path
-# (ruling plan#4620), so quieting this scan never loosens the forge.
+# (ruling#4620), so quieting this scan never loosens the forge.
 
 [extend]
 useDefault = true

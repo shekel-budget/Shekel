@@ -1,6 +1,6 @@
 """Read the reconcile's pages as the owner reads them, for the reconcile rehearsal.
 
-Task plan#2452 moved these here from ``reconcile_rehearsal.py`` when that file
+task#2452 moved these here from ``reconcile_rehearsal.py`` when that file
 passed pylint's 1,000-line ceiling: they are the rehearsal's readers of what a
 page SHOWS, and they parse HTML and nothing else -- no request, no database, no
 run -- so they are one seam apart from the acts that drive the doors.  Each

@@ -74,7 +74,7 @@ class FakeAnchorEvent:
     What :func:`_contract_installments` resets the contract line's record at.
     *It carried the other two terms of the chronology key too, ``created_at``
     and ``event_id``, for the resolver's governing-anchor pick
-    (``loan_resolver.select_latest_anchor``), until plan task plan#4165
+    (``loan_resolver.select_latest_anchor``), until task#4165
     deleted the pick and the resolver's anchor list with it.*
     """
 

@@ -23,7 +23,7 @@ module imports this one, never the reverse.
 **No function here reaches a transfer through its shadow row**: a leg arrives
 as a ``transfer_legs.TransferLeg`` from ``transfer_legs``' loaders, and its
 figure is asked of its transfer (:func:`~._settle_price.settle_prices`, the
-one price a row and a leg are offered at since ruling **plan#1983**; the
+one price a row and a leg are offered at since **ruling#1983**; the
 leg's own ``leg_price`` until then, and through the leg's shadow until plan
 step ``balance:X-bi-6-4d-2``).
 
@@ -63,11 +63,11 @@ def offered_legs(
     composes from and the status ride the transfer row itself,
     ``lazy="joined"``), and each side's record, which :func:`leg_candidate`
     reads for the leg's day: every leg's loaded in ONE statement
-    (``transfer_legs.preload_side_records``, ruling **plan#2136**), where the
+    (``transfer_legs.preload_side_records``, **ruling#2136**), where the
     re-price read its leg's by a query of its own until then.  What
     :func:`~._settle_price.settle_prices` reads is the settle composition's to
-    load (``transaction_service.settle_amounts_by_key_or_none``, plan step plan#4093,
-    ruling plan#4121), so no pricing option is applied here; this loader
+    load (``transaction_service.settle_amounts_by_key_or_none``, step#4093,
+    ruling#4121), so no pricing option is applied here; this loader
     applied ``amount_relationships.transfer_pricing_load_options`` until that
     step.
 

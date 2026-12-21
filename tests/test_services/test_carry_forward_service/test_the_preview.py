@@ -215,8 +215,8 @@ class TestPreviewCarryForwardEnvelopePlans:
     ):
         """Overspend: leftover == 0, and the target stands at $100 either side.
 
-        A fully spent envelope is linked like any other (ruling
-        plan#3976), so its plan names the row it is linked to: `$100.00`
+        A fully spent envelope is linked like any other
+        (ruling#3976), so its plan names the row it is linked to: `$100.00`
         before, and `100 + 0 = $100.00` after.  It read ``None`` for both
         until plan step balance:X-ax, when the carry never looked at the
         target.

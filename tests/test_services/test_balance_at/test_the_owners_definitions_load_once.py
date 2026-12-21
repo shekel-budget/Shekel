@@ -1,11 +1,11 @@
-"""The estimate loads the owner's definitions once and walks them at once (card plan#4524).
+"""The estimate loads the owner's definitions once and walks them at once (card step#4524).
 
 Past the last saved paycheck an account's balance follows the recurring
 definitions on it.  Each account loaded its own and asked of each alone which
 occurrences a saved row answers, so a page ran statements in proportion to
-the owner's definitions and accounts (finding plan#4525).  The read pass now
+the owner's definitions and accounts (finding#4525).  The read pass now
 holds one load and one walk for the owner
-(:mod:`app.services.balance_at._owner_definitions`, ruling plan#4626), and
+(:mod:`app.services.balance_at._owner_definitions`, ruling#4626), and
 these cases pin what that delivers and what it must not change:
 
 * the estimate runs the same statements for two of each kind of definition as
@@ -13,7 +13,7 @@ these cases pin what that delivers and what it must not change:
 * a second account in the pass loads no definition and asks no claim;
 * accounts that share no definition load what pricing theirs reads once
   between them, the owner's load asking the amount model for every
-  definition at once (ruling plan#4826);
+  definition at once (ruling#4826);
 * a definition that cannot be priced refuses only a read of an account it is
   on, though every read walks it;
 * another owner's definitions are never loaded, the owner filter being the
@@ -158,7 +158,7 @@ class TestTheStatementsDoNotGrowWithTheDefinitions:
 
         Read checking alone, then checking and savings: the definitions are
         read twice either way, by the owner's load and by the amount model's
-        one load of what pricing them reads (ruling plan#4826), and the
+        one load of what pricing them reads (ruling#4826), and the
         claims once.  A claim read names its occurrences through ``unnest``
         as ``definition_id``, which no other statement does.
 
@@ -190,8 +190,8 @@ class TestTheStatementsDoNotGrowWithTheDefinitions:
 
         Neither account's definitions are the other's, so pricing the first
         loads nothing the second needs.  The owner's load asks the amount
-        model to load what pricing every definition reads, at once (ruling
-        plan#4826), so each table is read twice, by that load and by the
+        model to load what pricing every definition reads, at once
+        (ruling#4826), so each table is read twice, by that load and by the
         owner's load itself, whether the pass reads the first account alone
         or both.  Were each account's pricing to load its own inputs, the
         second account would read each table once more.

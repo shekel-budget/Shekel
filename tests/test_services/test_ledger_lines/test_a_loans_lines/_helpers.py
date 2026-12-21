@@ -81,7 +81,7 @@ def _settle_payment(seed_user, loan, period, cash, actual=None, settled_on=None)
     """Settle a Checking -> loan payment transfer; return the transfer.
 
     Created and settled through ``transfer_service``.  It also drove the stored
-    ledger's two writers until plan step plan#2914 deleted them; the
+    ledger's two writers until step#2914 deleted them; the
     worked-out read follows the records, so a settle is all a case needs.
 
     ``settled_on`` (a civil date) pins the payment's settle day, so a test

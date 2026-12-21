@@ -2,7 +2,7 @@
 
 Read on production, read-only, on 2026-11-10 at revision ``897a6663d221``, the
 oracle the revision's downgrade is graded against
-(``test_the_per_user_tax_tables_go_migration.py``, ruling plan#3211: "in
+(``test_the_per_user_tax_tables_go_migration.py``, ruling#3211: "in
 production's exact shape").  Spelled here as read, never from the revision, so
 the grade cannot echo what it grades.  Its columns were re-read on production
 the same day at ``3748145b83e3`` and were unchanged.  A database built from the

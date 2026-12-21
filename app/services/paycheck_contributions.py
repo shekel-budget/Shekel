@@ -1,8 +1,8 @@
 """What an owner puts into each investment account per paycheck, and the match.
 
 The "you $X / employer $Y" figures a page states beside an account, as ONE
-producer (plan task plan#4844).  They are two facts, and each is named for
-what it is (task plan#4916, ruling plan#4915):
+producer (task#4844).  They are two facts, and each is named for
+what it is (task#4916, ruling#4915):
 
     the amount set   = the payroll deduction before every yearly cap
                        + a year of recurring transfers in / the year's paychecks
@@ -25,7 +25,7 @@ each paycheck.  It is in the projected balance, which reads the fold, and in
 what this paycheck put in.
 
 Beside them it states how much of the year's contribution limit is used so far,
-off the same paycheck's record (plan task plan#4846), so a page showing the
+off the same paycheck's record (task#4846), so a page showing the
 limit resolves that paycheck once.  There a one-time transfer does count.
 
 It sits above the balance seam because the halves come from two producers

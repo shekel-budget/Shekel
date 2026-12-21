@@ -8,9 +8,9 @@
 #   script                python scripts/audit_cleanup.py
 #                     runs one script as the owner, with no deploy.
 #
-# It holds the owner's password and no other credential (rulings plan#3412,
-# plan#3413): no superuser password, which never leaves the database
-# container, and no web secret (ruling plan#3450).  It loads that password,
+# It holds the owner's password and no other credential (ruling#3412,
+# ruling#3413): no superuser password, which never leaves the database
+# container, and no web secret (ruling#3450).  It loads that password,
 # builds DATABASE_URL from it, waits for PostgreSQL and execs its command.
 set -euo pipefail
 
@@ -30,7 +30,7 @@ fi
 # The deploy's configuration (app/config.py, DeployConfig): this container
 # decides it, once, here, so every script run here builds it, and a script
 # that needs a web secret refuses here because it belongs in the web
-# container (ruling plan#3451).
+# container (ruling#3451).
 export FLASK_ENV=deploy
 
 # The owner's password, from /run/secrets/owner_role_password when mounted,

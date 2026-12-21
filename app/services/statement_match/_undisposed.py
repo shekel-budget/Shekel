@@ -440,7 +440,7 @@ def awaiting_review_count(
             the caller already had, never to push work outward.  It is read
             from :func:`~app.services.cash_ledger.required_books_start`, the
             producer :meth:`~._scope.ReviewScope.build` reads, so the badge and
-            the page split at one day (card plan#2436, ruling **plan#3954**).
+            the page split at one day (card step#2436, **ruling#3954**).
 
     Returns:
         The count, ``0`` when the account has nothing recorded.

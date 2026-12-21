@@ -1,5 +1,5 @@
 """The folder the Monday lock refresh writes each change it prepares to, and the publish reads
-them from (rulings plan#2351, plan#2450): the one home of its layout, which both import.
+them from (ruling#2351, ruling#2450): the one home of its layout, which both import.
 
 The refresh (:mod:`tools.update.refresh`) runs package code and holds no secret; the publish
 (:mod:`tools.update.publish`) holds the update App's token and runs no package code but the

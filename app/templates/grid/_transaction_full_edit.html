@@ -96,7 +96,7 @@
     and the status to Paid / Received in one press takes it off, on a row that
     settles at its plan -- no purchases, no retained figure outranking the
     estimate (`retained`), and nothing carried in, which a $0.00 of the row's
-    own would still record (`carried_in`, ruling plan#3978) -- so that one Save is named rather than refused as
+    own would still record (`carried_in`, ruling#3978) -- so that one Save is named rather than refused as
     out of date at every try (ruling R-CC129, "Warn in both places").
     `zero_caption`: a $0.00 typed in Actual takes it off.  `tender_caption`:
     a different "Paid from" pick re-points it. -#}
@@ -282,7 +282,7 @@
         <label class="form-label mb-0 small">Estimated</label>
         {% if budget_editable %}
         {#- The row's OWN budget, and what is carried in on top of it said under
-            the box (ruling plan#3978): a figure typed here never states the
+            the box (ruling#3978): a figure typed here never states the
             carried money, which moves with the envelope it came from.  The
             cell shows the total. -#}
         {% set carried = carried_in[txn.id] %}
@@ -523,8 +523,8 @@
           {% endfor %}
         </select>
         {#- **What setting a carried envelope back takes out of the next
-            paycheck** (ruling plan#4901), said before the Save: the link is
-            cleared (ruling plan#3977) and Mark Paid makes none.  Drawn where
+            paycheck** (ruling#4901), said before the Save: the link is
+            cleared (ruling#3977) and Mark Paid makes none.  Drawn where
             the money still sits in the row it rolled into, the one case the
             Save goes through: once that row is paid the seam refuses, and
             `carried_on` names a later one. -#}

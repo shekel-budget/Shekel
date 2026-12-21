@@ -39,7 +39,7 @@ MUST move there.
 * **DOOR 3 (planted) -- the template-edit MAINTAIN pass after the loan's
   payoff has MOVED EARLIER**: a balance true-up is appended (the shape
   ``loan_anchor_service.apply_loan_anchor_true_up`` records; the stored ledger's
-  reconcile went at plan task plan#3076) WITHOUT the chokepoint's column sync, so the column still says the
+  reconcile went at task#3076) WITHOUT the chokepoint's column sync, so the column still says the
   old payoff while the loan folds to zero sooner.  ``transfer_recurrence.
   regenerate_for_template`` is the one pass that can RETIRE rows: on the
   base tree it honours the stale column and retires nothing; on the branch
@@ -348,7 +348,7 @@ with app.app_context():
     # --- DOOR 3: the maintain pass after the payoff moved EARLIER ---------
     # A true-up appended the way the production door records one, minus the
     # chokepoint's column sync (it was also re-synced into the stored ledger
-    # until plan task plan#3132, as the door did until plan task plan#3076):
+    # until task#3132, as the door did until task#3076):
     # the loan now folds to zero
     # sooner than the column says, and the maintain pass is the one that can
     # RETIRE the projected installments past the new payoff.

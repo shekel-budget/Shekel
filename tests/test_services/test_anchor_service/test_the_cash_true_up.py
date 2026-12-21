@@ -354,7 +354,7 @@ class TestApplyAnchorTrueUpReraisesUnknownIntegrityError:
         violation is made before anything is staged.  Patching the call where
         a deferred constraint would raise keeps the contract testable without
         asserting on a specific constraint.  It was engineered at the posting
-        re-sync, the door's other call into the database, until plan#3076 deleted it.
+        re-sync, the door's other call into the database, until task#3076 deleted it.
         """
         with app.app_context():
             account = db.session.get(Account, seed_user["account"].id)

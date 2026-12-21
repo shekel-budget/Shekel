@@ -166,7 +166,7 @@ def test_the_run_is_the_one_the_suite_reads_argument_for_argument(docker, runtim
     the baked image's user, password and database, the token's socket directory mounted at
     ``/sockets`` (never the entrypoint's own ``/var/run/postgresql``), PGDATA on a 2 GiB tmpfs
     of the container's own that ``sh`` fills from the baked cluster before it becomes the
-    image's entrypoint (ruling plan#4659), and every ``-c`` setting the suite relies on, the
+    image's entrypoint (ruling#4659), and every ``-c`` setting the suite relies on, the
     non-durable three among them.  Split on whitespace, so the ``sh -c`` script is checked by
     its words."""
     stub = docker()

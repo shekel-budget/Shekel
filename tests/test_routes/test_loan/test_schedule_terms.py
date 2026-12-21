@@ -89,7 +89,7 @@ class TestTheClosingBoundIsNeverWrittenByARoute:
 
         The transfer settle chokepoint (``_loan_posting._sync_loan_postings_if_loan``)
         used to re-sync ``end_date``, then reconciled the loan's stored ledger
-        only, until plan task plan#3075 deleted it: a settle writes no loan state.
+        only, until task#3075 deleted it: a settle writes no loan state.
         """
         acct = _create_mortgage(seed_user, db.session)
         tpl, rule = _create_transfer_template(seed_user, db.session, acct)

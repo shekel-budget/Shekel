@@ -50,7 +50,7 @@ _KNOWN_DEFAULT_SECRETS = frozenset({
 _MIN_SECRET_KEY_LENGTH = 32
 
 # Sentinel password embedded in the ``.env.example`` DATABASE_URL
-# template, which logs in as the database owner (ruling plan#3608), so
+# template, which logs in as the database owner (ruling#3608), so
 # a fresh checkout cannot accidentally boot under the historically-leaked
 # default ``shekel_pass``.  An operator who copies ``.env.example`` to
 # ``.env`` and forgets to substitute their own password is met with a
@@ -169,8 +169,8 @@ class BaseConfig:
     # browser.  See audit findings F-006, F-035, F-045 / commit C-10.
 
     # The oldest session cookie Flask will open: KNOWN_LIFETIME, the thirty
-    # days a session lasts after its sign-in, however active (rulings
-    # plan#3069, plan#3926).  Flask refuses a cookie signed longer ago than
+    # days a session lasts after its sign-in, however active
+    # (ruling#3069, ruling#3926).  Flask refuses a cookie signed longer ago than
     # this whether or not the session is permanent (its
     # ``SecureCookieSessionInterface.open_session`` hands it to itsdangerous
     # as ``max_age``), and the activity hook in ``app/__init__.py`` re-signs
@@ -187,13 +187,13 @@ class BaseConfig:
     # still ends with the browser and Flask-Login's ``strong`` session
     # protection (F-038 / C-07) keeps wiping the session on IP / User-Agent
     # drift, which a permanent session is exempt from.  Nothing signs a
-    # browser back in once its session cookie is gone: plan#2173 deleted
-    # "Remember me", whose cookie could not be revoked (ruling plan#2406).
+    # browser back in once its session cookie is gone: step#2173 deleted
+    # "Remember me", whose cookie could not be revoked (ruling#2406).
     PERMANENT_SESSION_LIFETIME = KNOWN_LIFETIME
 
     # Maximum gap between authenticated requests before ``load_user``
     # rejects the session: the one idle rule, since Flask's cookie age
-    # above never cuts in first (ruling plan#3926).  This is a single-owner
+    # above never cuts in first (ruling#3926).  This is a single-owner
     # budget app holding only account balances and budget items -- no bank
     # links, no account numbers, no PII beyond an email -- reached only
     # behind full authentication.  The unattended-access blast radius of a
@@ -274,13 +274,13 @@ class BaseConfig:
     #
     # Storage backend URI for rate-limit counters: the in-memory store,
     # for the configurations that run where no Valkey runs beside them
-    # (host ``flask run`` under DevConfig, ruling plan#2619, and the
+    # (host ``flask run`` under DevConfig, ruling#2619, and the
     # suite under TestConfig, which then needs no Valkey).  The
     # configurations that run in a container beside Valkey take its
     # socket file instead (``_ValkeyStore``), so counters are shared
     # across Gunicorn workers and survive ``docker compose restart app``
     # cycles -- see audit finding F-034 and remediation Commit C-06.  No
-    # environment variable names the store (ruling plan#2633): the
+    # environment variable names the store (ruling#2633): the
     # deployment fixes where it is, so nothing can leave it unset and
     # there is no fallback.
     RATELIMIT_STORAGE_URI = "memory://"
@@ -387,9 +387,9 @@ class BaseConfig:
 
 
 #: Where the rate limiter's store is for the configurations that run in a container beside it
-#: (ruling plan#2633): Valkey's socket file, which ``deploy/valkey/start.sh`` makes (its
-#: ``--unixsocket``) in the folder every compose file mounts at ``/run/valkey`` (ruling
-#: plan#2612).  The deployment fixes it, so the app names it here and takes it from nowhere
+#: (ruling#2633): Valkey's socket file, which ``deploy/valkey/start.sh`` makes (its
+#: ``--unixsocket``) in the folder every compose file mounts at ``/run/valkey``
+#: (ruling#2612).  The deployment fixes it, so the app names it here and takes it from nowhere
 #: else.  The ``valkey+unix`` scheme makes limits use the valkey client, the one the lock holds
 #: (ruling R-BAL298), over a socket file.
 _VALKEY_STORE = "valkey+unix:///run/valkey/valkey.sock"
@@ -448,7 +448,7 @@ def _runtime_database_uri(default: str | None = None) -> str | None:
 
     Production provisions two PostgreSQL logins beside the superuser,
     ``shekel_user``, whose password never leaves the database container
-    (``deploy/postgres/provision_roles.sh``; rulings plan#3412, plan#3413):
+    (``deploy/postgres/provision_roles.sh``; ruling#3412, ruling#3413):
 
     * ``shekel_owner`` (owner) -- owns every object and runs the
       migrations, the seeds and the audit cleanup, in the migrate service,
@@ -546,12 +546,12 @@ class DevConfig(BaseConfig):
 
 
 class DevContainerConfig(_ValkeyStore, DevConfig):
-    """The containerized dev app (``docker-compose.dev.yml``; ruling plan#2651): DevConfig on
+    """The containerized dev app (``docker-compose.dev.yml``; ruling#2651): DevConfig on
     the store production runs, over the socket file the dev valkey service makes, refusing to
     build without the store's password as production does.
 
     Its own configuration rather than DevConfig deciding by what it is given, so no fallback
-    exists: host ``flask run`` stays on DevConfig, always in memory (ruling plan#2619), and a
+    exists: host ``flask run`` stays on DevConfig, always in memory (ruling#2619), and a
     password in the host's environment changes nothing there.  The dev stack's migrate service
     runs the deploy, which creates the schemas and seeds the reference rows as production's
     does, so ``create_app``'s development arm, which does both for host ``flask run``, is not
@@ -659,7 +659,7 @@ class ProdConfig(_ValkeyStore, BaseConfig):
     SESSION_COOKIE_NAME = "__Host-session"
 
     # No REMEMBER_COOKIE_* flags: the app issues no remember-me cookie
-    # since plan#2173 deleted "Remember me" (ruling plan#2406), so the
+    # since step#2173 deleted "Remember me" (ruling#2406), so the
     # flags audit finding F-017 set would harden a cookie nothing sends.
 
     # Production registration posture: defaults to disabled even when
@@ -677,7 +677,7 @@ class ProdConfig(_ValkeyStore, BaseConfig):
         """Validate production-critical settings on instantiation.
 
         ``create_app`` builds the configuration, so every production
-        boot runs these (finding plan#2652: it once copied the class,
+        boot runs these (finding#2652: it once copied the class,
         and none ran).
 
         Raises:
@@ -718,7 +718,7 @@ class DeployConfig(BaseConfig):
     """The deploy's configuration: the migrations, the reference rows, the first user's seed,
     and the maintenance scripts that run as the database owner.
 
-    The container chooses it (ruling plan#3451): the deploy's start sets ``FLASK_ENV=deploy``,
+    The container chooses it (ruling#3451): the deploy's start sets ``FLASK_ENV=deploy``,
     so every script run there builds this, and a script that needs a web secret refuses there
     because it belongs in the web container.
 
@@ -727,14 +727,14 @@ class DeployConfig(BaseConfig):
     environment or by a ``.env`` line, cannot move the deploy onto the web login, and no script
     it builds needs to blank it first.
 
-    **It asks for no web secret** (rulings plan#3413, plan#3450): no ``SECRET_KEY``, no TOTP key,
+    **It asks for no web secret** (ruling#3413, ruling#3450): no ``SECRET_KEY``, no TOTP key,
     and no rate-limit store, since the deploy serves no request and the limiter is off.  So the
     deploy container holds one password, the owner's.  One read of a web secret is still on the
     deploy's path, and it is a migration's, not this configuration's: ``3748145b83e3`` names
     each sign-in count's record by a digest keyed with ``SECRET_KEY``, and needs it only on a
     database older than that migration that holds a count or a lock.  Production is past it
     (its stamp, read 2026-11-10); such a deploy stops naming the key and rolls back, and is run
-    once with the key supplied by hand (ruling plan#3450).
+    once with the key supplied by hand (ruling#3450).
     """
 
     RATELIMIT_ENABLED = False

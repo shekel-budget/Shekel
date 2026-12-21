@@ -1,4 +1,4 @@
-"""The commit hook (ruling plan#1872, ``commit_hook``): each commit on ``card/N`` stamped with
+"""The commit hook (ruling#1872, ``commit_hook``): each commit on ``card/N`` stamped with
 the task in progress, refused while none is, and a merge, a detached ``HEAD`` and any other
 branch left alone.  Its rule over plain inputs (:func:`commit_hook.judge`); its reads over the
 ``code`` fixture's real git, a claim and its starts made by ``quill`` over the in-memory
@@ -85,10 +85,10 @@ def test_judge_refuses_a_commit_while_no_task_is_in_progress():
         with pytest.raises(Refused) as refused:
             judge(BRANCH, None, values, has_text)
         assert str(refused.value) == (
-            "no task of plan#1 is in progress on card/1, so this commit is no piece's: begin "
-            "the next with `quill start plan#T` (`quill show plan#1` lists its tasks in "
-            "order), then commit.  To amend the commit that finished a piece, whose file is at "
-            "the tip: `git reset --soft HEAD~1`, then commit again")
+            "no task is in progress on card/1, so this commit is no piece's: begin the next "
+            "with `quill start task#T` (`quill show 1` lists its card's tasks in order), then "
+            "commit.  To amend the commit that finished a piece, whose file is at the tip: "
+            "`git reset --soft HEAD~1`, then commit again")
 
 
 def test_judge_refuses_a_value_that_names_no_task():
@@ -103,7 +103,8 @@ def test_judge_refuses_a_message_naming_two_tasks():
     """A commit is one piece's, so two tasks named are refused, one of them in progress."""
     with pytest.raises(Refused) as refused:
         judge(BRANCH, 2, ["plan#3", "plan#2"], True)
-    assert str(refused.value) == "its message names plan#2 and plan#3: a commit is one piece's"
+    assert str(refused.value) == ("its message holds `Task: plan#2` and `Task: plan#3`: a "
+                                  "commit is one piece's")
 
 
 def test_judge_refuses_a_message_naming_a_task_not_in_progress():
@@ -111,8 +112,8 @@ def test_judge_refuses_a_message_naming_a_task_not_in_progress():
     with pytest.raises(Refused) as refused:
         judge(BRANCH, 2, ["plan#3"], True)
     assert str(refused.value) == (
-        "its message names plan#3, which is not in progress on card/1, and plan#2 is: a commit "
-        "is the piece's it builds, begun by `quill start` and not finished")
+        "its trailer `Task: plan#3` names no task in progress on card/1, where task#2 is: a "
+        "commit is the piece's it builds, begun by `quill start` and not finished")
 
 
 # -- the hook over git ---------------------------------------------------------------
@@ -135,7 +136,7 @@ def test_the_hook_stamps_each_commit_of_a_piece_its_last_too_and_refuses_the_nex
     _commit(code, text)
     capsys.readouterr()
     assert _judged(code, tmp_path, "more\n") == (1, "more\n")
-    assert ("refused: no task of plan#1 is in progress on card/1, so this commit is no piece's"
+    assert ("refused: no task is in progress on card/1, so this commit is no piece's"
             in capsys.readouterr().err)
     assert run(tracker, code, "start", "plan#3") == 0
     assert _judged(code, tmp_path, "more\n") == (0, "more\n\nTask: plan#3\n")
@@ -147,8 +148,8 @@ def test_the_hook_refuses_a_message_naming_another_task(code, tmp_path, capsys):
     tracker = _claimed_with_tasks(code)
     assert run(tracker, code, "start", "plan#2") == 0
     assert _judged(code, tmp_path, "work\n\nTask: plan#3\n") == (1, "work\n\nTask: plan#3\n")
-    assert "refused: its message names plan#3, which is not in progress on card/1, and plan#2 " \
-           "is" in capsys.readouterr().err
+    assert ("refused: its trailer `Task: plan#3` names no task in progress on card/1, where "
+            "task#2 is" in capsys.readouterr().err)
 
 
 def test_the_hook_reads_a_message_as_git_keeps_it(code, tmp_path):
@@ -173,7 +174,7 @@ def test_the_hook_reads_a_message_as_git_keeps_it(code, tmp_path):
 
 def test_a_reverted_piece_is_in_progress_again_only_while_the_cards_file_names_it(
         code, tmp_path):
-    """Ruling plan#2009: one task is in progress at most, the one the card's file names.  A
+    """ruling#2009: one task is in progress at most, the one the card's file names.  A
     revert of a finished piece's done file makes it in progress again while the file still
     names it; once the next piece has begun, the file names that one, which the hook stamps,
     and the reverted piece is not started."""
@@ -194,7 +195,7 @@ def test_a_reverted_piece_is_in_progress_again_only_while_the_cards_file_names_i
 
 
 def test_another_cards_branch_merged_in_begins_nothing_here(code, tmp_path, capsys):
-    """Plan#1991's case: card/1 merges card 5's branch, on which task 55 is begun.  Card 1's
+    """task#1991's case: card/1 merges card 5's branch, on which task 55 is begun.  Card 1's
     hook stamps none of card 5's tasks, refusing the commit while no task of card 1 is in
     progress, and ``quill start`` begins card 1's next task, which the hook then stamps."""
     tracker = _claimed_with_tasks(code)
@@ -206,7 +207,7 @@ def test_another_cards_branch_merged_in_begins_nothing_here(code, tmp_path, caps
     assert _git.in_progress(code, "HEAD", 1) is None
     capsys.readouterr()
     assert _judged(code, tmp_path, "work\n") == (1, "work\n")
-    assert "refused: no task of plan#1 is in progress on card/1" in capsys.readouterr().err
+    assert "refused: no task is in progress on card/1" in capsys.readouterr().err
     assert run(tracker, code, "start", "plan#2") == 0
     assert _judged(code, tmp_path, "work\n") == (0, "work\n\nTask: plan#2\n")
 
@@ -236,7 +237,7 @@ def test_the_hook_stamps_a_commit_with_no_package_installed(code, tmp_path, monk
     neither ``requests`` nor ``cryptography`` can be imported), the hook stamps a commit as
     it does in the venv: it imports the standard library and quill's git reads alone, so no
     package can fail a commit, as a ``python`` lacking ``cryptography`` failed every commit
-    while the hook took its refusal from ``_command``, which loads ``_github`` (plan#1990)."""
+    while the hook took its refusal from ``_command``, which loads ``_github`` (task#1990)."""
     tracker = _claimed_with_tasks(code)
     assert run(tracker, code, "start", "plan#2") == 0
     message = tmp_path / "MESSAGE"
@@ -267,7 +268,7 @@ def _through_pre_commit(code, tmp_path, monkeypatch):
     ``pre-commit install`` writes for each message stage, in a hooks directory of the test's.
     ``code``'s own interpreter, ``.venv/bin/python``, runs this test's, as a lane's ``.venv``
     holds one, while the ``python`` first on ``PATH`` fails every run, as the
-    host's did from a shell without the venv active (plan#1990).  The working directory's
+    host's did from a shell without the venv active (task#1990).  The working directory's
     ``tools`` is put on the path the hook's ``python -m`` reads.  The command running ``git``
     with those hooks; ``git`` started through ``tools.ci.gitcmd``, bound to ``code`` alone."""
     config = yaml.safe_load((REPO / ".pre-commit-config.yaml").read_text(encoding="utf-8"))
@@ -334,7 +335,7 @@ def test_git_commit_through_pre_commit_stamps_refuses_and_keeps_an_empty_message
     ended = _run(code, "rev-parse", "HEAD")
     done = commit("--no-verify", "-m", "after")
     assert done.returncode == 1
-    assert "refused: no task of plan#1 is in progress on card/1" in done.stderr
+    assert "refused: no task is in progress on card/1" in done.stderr
     assert _run(code, "rev-parse", "HEAD") == ended
     assert commit("--amend", "-m", "piece a's end, amended").returncode == 1
     assert _run(code, "rev-parse", "HEAD") == ended

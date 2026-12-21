@@ -13,7 +13,7 @@ table, and the two reads of what gunicorn holds) and ``docker logs`` (the log
 since the deploy on stdout and on stderr, as docker passes both through, or a
 failure).
 
-The two reads of what gunicorn holds (card plan#2166) are not answered from a
+The two reads of what gunicorn holds (card step#2166) are not answered from a
 table: the stub runs the check's own program, here, on stand-ins for the
 container's two paths.  Gunicorn's ``/proc/1/environ`` is a real process's,
 started with the environment a test gives it, so the program reads the
@@ -389,7 +389,7 @@ def test_a_value_that_names_a_credential_is_not_a_name(production):
 
 
 def test_gunicorn_as_today_s_image_starts_it_fails_both_reads(production):
-    """Gunicorn holding what ``main``'s ``entrypoint.sh`` gives it before plan#2166 -- the
+    """Gunicorn holding what ``main``'s ``entrypoint.sh`` gives it before step#2166 -- the
     superuser's password loaded from its file and re-exported in a database URL and in
     ``DB_PASSWORD`` -- with that file mounted: both reads fail, naming each.  Measured
     alike on 2026-11-13 on the rootless daemon, with production's image (``main`` at

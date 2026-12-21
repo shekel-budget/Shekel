@@ -1,5 +1,5 @@
-"""The venv the wrapper runs the suite in (ruling plan#2828), and the uv that builds it (ruling
-plan#4699): where a tree holds ``uv.lock``, outside CI, the Dockerfile's uv is exported, never
+"""The venv the wrapper runs the suite in (ruling#2828), and the uv that builds it
+(ruling#4699): where a tree holds ``uv.lock``, outside CI, the Dockerfile's uv is exported, never
 the host's run, a ``.venv`` that is a link is removed and never followed, ``uv sync --locked``
 runs before each run, and the suite runs that venv's ``pytest``; an export or a sync that cannot
 run stops the wrapper, naming why.
@@ -237,8 +237,8 @@ class TestAnOlderLanesLink:
     ) -> None:
         """A session an older lane's start began holds the main checkout's venv first on
         ``PATH``, and the wrapper finds ``pytest`` on ``PATH``.  Replacing the link alone
-        would leave the suite on that venv's pytest and packages, which is the defect ruling
-        plan#2828 exists for: ``import valkey`` stopping collection.
+        would leave the suite on that venv's pytest and packages, which is the defect
+        ruling#2828 exists for: ``import valkey`` stopping collection.
 
         Args:
             tmp_path: scratch directory.
@@ -341,8 +341,8 @@ class TestTheSync:
 
 
 class TestTheUvIsTheDockerfiles:
-    """The uv that syncs the venv and that the suite's tests find on ``PATH`` (ruling
-    plan#4699): the Dockerfile's, so a host upgrade cannot change what a tree's suite runs."""
+    """The uv that syncs the venv and that the suite's tests find on ``PATH``
+    (ruling#4699): the Dockerfile's, so a host upgrade cannot change what a tree's suite runs."""
 
     def test_it_is_exported_once_for_each_dockerfile_and_is_the_suites(
         self, tmp_path: Path

@@ -231,7 +231,7 @@ def cadence_options(
     kinds and both the create and edit forms, and for the salary page's
     payroll lines.
 
-    **It takes the offer set rather than reading one** (ruling plan#2591):
+    **It takes the offer set rather than reading one** (ruling#2591):
     the template forms offer
     :func:`~app.services.recurrence.authorable_cadences`, and the salary page
     offers that set narrowed to the units a payroll line may repeat by
@@ -457,7 +457,7 @@ class WeekdayReadingOption:
     """One weekday reading the "repeating on" control offers, worded for every date.
 
     The weekday half of the control the nominal days share (plan step
-    recurrence:R8-c, rulings plan#2668 and plan#2670): ONE ``<select>``
+    recurrence:R8-c, ruling#2668 and ruling#2670): ONE ``<select>``
     offers the same day of the month, the clamped month-end days, and these,
     because a rule's first date is read exactly one of those ways and a form
     that posted two keys could state two.
@@ -682,8 +682,8 @@ def month_reading_choices(
     (:func:`~app.services.recurrence.offerable_nominal_days`), then the weekday
     readings it allows (:func:`weekday_reading_choices`).  Those two are what a
     rendered control enables its options from, and the schema refuses a choice
-    by its absence here and lists the rest of this in the sentence (ruling
-    plan#2909), so a refusal cannot name a choice the control lacks or omit one
+    by its absence here and lists the rest of this in the sentence
+    (ruling#2909), so a refusal cannot name a choice the control lacks or omit one
     it has.
 
     Every date a cadence measured in months can take has at least two entries,

@@ -1,4 +1,4 @@
-"""A permanent delete takes an account's balance records (ruling plan#2784).
+"""A permanent delete takes an account's balance records (ruling#2784).
 
 Worked out, an account's openings and true-ups book both halves on its own lines
 (pinned by ``tests/test_services/test_ledger_lines/test_the_target_rules.py``), and
@@ -228,8 +228,8 @@ class TestItDeletesALoan:
     """A loan holding only its balance records, or a hidden payment, is deleted.
 
     Its per-loan chart rows, whose RESTRICT key would refuse the delete, were
-    the stored ledger's, which the loan sync minted here until plan task
-    plan#3132; no case builds one since, as no door does.
+    the stored ledger's, which the loan sync minted here until
+    task#3132; no case builds one since, as no door does.
     """
 
     def test_a_loan_holding_its_opening_and_a_true_up_is_deleted(

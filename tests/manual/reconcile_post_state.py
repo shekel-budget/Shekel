@@ -1,15 +1,15 @@
 """What the reconcile's acts are, and the post-state they must leave: the half that only reads.
 
-Plan step **balance:X-bk-2** (plan#1192), task plan#2416, split from :mod:`reconcile_rehearsal`
+Plan step **balance:X-bk-2** (step#1192), task#2416, split from :mod:`reconcile_rehearsal`
 on its seam (the two stood at 1,085 lines together).  This half WRITES NOTHING: it reads the ACT
-SHEET (``tests/manual/reconcile_act_sheet.py``, plan#2372) into the acts it names
+SHEET (``tests/manual/reconcile_act_sheet.py``, task#2372) into the acts it names
 (:func:`acts_of`), reads a copy before act 1 into a :class:`Snapshot`, and grades a copy after
 the acts (:func:`post_state_problems`) -- each act's own arm, the untouched items against the
-snapshot, and plan#1192's DONE TEST (:func:`_done_test_problems`).  The rehearsal calls it
+snapshot, and step#1192's DONE TEST (:func:`_done_test_problems`).  The rehearsal calls it
 after its own last act, and its ``--check`` on a copy the owner performed the acts on, so the
 two modes grade one set of arms.  Pressing the app's doors is :mod:`reconcile_rehearsal`'s.
 
-**The act ruling plan#2433 held back is graded on its own** (step plan#2436): on a copy every
+**The act ruling#2433 held back is graded on its own** (step#2436): on a copy every
 other act is already performed on, its pre-state (:func:`match_markers`) and its post-state
 (:func:`held_back_problems`), which both of the rehearsal's modes call for it as they call
 :func:`moved_markers` and :func:`post_state_problems` for the rest.
@@ -45,13 +45,13 @@ from app.services.outstanding_difference import StretchKind
 from reconcile_residue import ZERO, residue_of
 
 
-#: The one act ruling **plan#2433** holds back, by its transfer: SECU's
+#: The one act **ruling#2433** holds back, by its transfer: SECU's
 #: 2026-04-22 Van Loan line, whose match to transfer 322 moves the payment
 #: onto the day Van Loan's books open, which the accept door refuses and no
-#: door can move (measured 2026-10-30).  Step plan#2436 lets a set-up loan's
-#: books open on its origination (ruling plan#3954) and performs it, on a copy
+#: door can move (measured 2026-10-30).  step#2436 lets a set-up loan's
+#: books open on its origination (ruling#3954) and performs it, on a copy
 #: every other act is already performed on (:func:`held_back_act`).
-HELD_BACK = {322: "step plan#2436 (ruling plan#2433)"}
+HELD_BACK = {322: "step#2436 (ruling#2433)"}
 
 
 #: The acts a performance of the held-back act alone leaves its snapshot and
@@ -213,7 +213,7 @@ def acts_of(sheet: dict) -> "tuple[list[MatchAct], list[dict], list[dict], list[
         SystemExit: When :data:`HELD_BACK` names a transfer the sheet does not
             match, or the sheet matches a SETTLED transfer it does not hold
             back -- both mean this file and the sheet disagree about what
-            ruling plan#2433 holds back, and neither is guessed.
+            ruling#2433 holds back, and neither is guessed.
     """
     matches = [
         MatchAct(f"Match {named(pair['line'])} to {named(pair['row'])}",
@@ -223,7 +223,7 @@ def acts_of(sheet: dict) -> "tuple[list[MatchAct], list[dict], list[dict], list[
     held = [pair for pair in sheet["transfer"] if pair["transfer_id"] in HELD_BACK]
     if {pair["transfer_id"] for pair in held} != set(HELD_BACK):
         raise SystemExit(f"the act sheet matches none of {sorted(HELD_BACK)}: is it the "
-                         "sheet ruling plan#2433 was made on?")
+                         "sheet ruling#2433 was made on?")
     for pair in sheet["transfer"]:
         if pair in held:
             continue
@@ -241,7 +241,7 @@ def acts_of(sheet: dict) -> "tuple[list[MatchAct], list[dict], list[dict], list[
 
 
 def held_back_act(acts: tuple) -> MatchAct:
-    """Return the act ruling plan#2433 held back, as the match step plan#2436 performs.
+    """Return the act ruling#2433 held back, as the match step#2436 performs.
 
     The sheet's line matched to its SETTLED transfer's own payment on the
     account, the row the sheet names (``settlement`` on the MATCH pane,
@@ -257,7 +257,7 @@ def held_back_act(acts: tuple) -> MatchAct:
     """
     if len(acts[3]) != 1:
         raise SystemExit(f"the act sheet holds back {len(acts[3])} pairs, not the one "
-                         "ruling plan#2433 named")
+                         "ruling#2433 named")
     (pair,) = acts[3]
     return MatchAct(f"Match {named(pair['line'])} to transfer {pair['transfer_id']}",
                     pair["line"], pair["row"], pair["transfer_id"])
@@ -435,7 +435,7 @@ def _movement_state(entry_id: int) -> "tuple | None":
     (:func:`app.services.transfer_legs.movement_parent`), which is the figure
     the act sheet names the movement by.  A transfer side's record stores no
     figure -- its transfer stores what moved, once (ruling **R-BAL366**) --
-    so its own ``amount``, which this read until task plan#2463, is NULL,
+    so its own ``amount``, which this read until task#2463, is NULL,
     and the arm passed the held-back transfer's figure ungraded (movement
     141 of transfer 322, the one null figure of the snapshot's 47).
     Measured 2026-10-31 on a performed copy with that figure a cent higher:
@@ -540,7 +540,7 @@ def envelope_state(txn_id: int, gone: "frozenset[int]") -> dict:
     The envelope's status, its settle day with the day's basis and clearing
     link, and each of its lines but those the sheet deletes (*gone*) by its
     figure, days, basis, link and whether it is matched: the reopen and
-    re-close of ruling plan#2439 pass through all of them.  Each line must end
+    re-close of ruling#2439 pass through all of them.  Each line must end
     exactly as it began; the envelope's own state ends as
     :func:`_row_after_the_delete` says.  It is ``None`` once it is gone
     (:func:`_live_row`).
@@ -565,9 +565,9 @@ def _row_after_the_delete(before_row: list) -> list:
     """Return what a delete must leave of an envelope's own state, in JSON form.
 
     An open envelope takes the delete alone, so it stands as it was.  A closed
-    one goes through the round trip of ruling plan#2439, and ends on its status
+    one goes through the round trip of ruling#2439, and ends on its status
     and its day with the day reading as the owner typed it and no link to a
-    balance check, the reopen having cleared the link.  **Ruling plan#2892** took
+    balance check, the reopen having cleared the link.  **ruling#2892** took
     that for an envelope a balance check closed, whose day was ASSERTED there,
     and only for that: any other envelope must end exactly as it began, so a
     day the bank showed that ends as typed fails, and is a question for the
@@ -627,7 +627,7 @@ def delete_problems(
 def left_residues(acts_sheet: dict, held: "list[dict]") -> "dict[date, Decimal]":
     """Return what each day is apart by once every act is performed: the acts left undone.
 
-    The card items (ruling plan#2343) and the act ruling plan#2433 holds back
+    The card items (ruling#2343) and the act ruling#2433 holds back
     are the only movements the sheet names that no act answers, so a day they
     sit on is apart by exactly their residue (:func:`reconcile_residue.residue_of`)
     and every other day the sheet classed agrees.  A day where they come to
@@ -652,9 +652,9 @@ def left_residues(acts_sheet: dict, held: "list[dict]") -> "dict[date, Decimal]"
 
 
 def _done_test_problems(account_id: int, acts_sheet: dict, held: "list[dict]") -> "list[str]":
-    """Return why plan#1192's done test fails on this copy, one sentence a day.
+    """Return why step#1192's done test fails on this copy, one sentence a day.
 
-    **The test, as rulings plan#2343 and plan#2433 amended it**: on the
+    **The test, as ruling#2343 and ruling#2433 amended it**: on the
     account's disagreement list
     (:func:`app.services.outstanding_difference.disagreement_list`), every
     books day still apart is apart by exactly what :func:`left_residues`
@@ -751,7 +751,7 @@ def _standing_problems(acts_sheet: dict, held: "list[dict]", snapshot: Snapshot)
 def held_back_problems(
     account_id: int, acts_sheet: dict, act: MatchAct, snapshot: Snapshot,
 ) -> "list[str]":
-    """Grade the post-state of the held-back act performed alone (step plan#2436).
+    """Grade the post-state of the held-back act performed alone (step#2436).
 
     The one set the held-back rehearsal and its ``--check`` both call, as
     :func:`post_state_problems` is for the other acts:
@@ -760,13 +760,13 @@ def held_back_problems(
       sheet's movement, now on the bank's day;
     * **every side of the transfer on the bank's day**, the loan's leg
       included: the leg the books boundary refused while a set-up loan's
-      books opened on its opening record (ruling plan#3954);
+      books opened on its opening record (ruling#3954);
     * the card items as *snapshot* holds them (:func:`_standing_problems`);
-    * **plan#2436's done test**: the line's day and the day the movement
+    * **step#2436's done test**: the line's day and the day the movement
       sat on before the act each AGREE on the account's disagreement list
       (:func:`_agreeing_problems`).
 
-    Plan#1192's whole done test is not graded here: it refuses a list whose
+    step#1192's whole done test is not graded here: it refuses a list whose
     books span has moved since the sheet was derived
     (:func:`_done_test_problems`), and a copy taken after the other acts were
     performed holds the later balances that move it.

@@ -49,7 +49,7 @@ logger = logging.getLogger(__name__)
 settings_bp = Blueprint("settings", __name__)
 
 # No "security": the Security page is every user's own and lives outside
-# Settings (``auth.security``, ruling plan#3435); ``show`` redirects the old
+# Settings (``auth.security``, ruling#3435); ``show`` redirects the old
 # section link there.
 _VALID_SECTIONS = [
     "general", "categories", "pay-periods", "tax", "account-types",
@@ -131,7 +131,7 @@ def show():
     if section == "retirement":
         return redirect(url_for("retirement.dashboard"))
     # The Security section became a page of its own for every user, out of
-    # Settings (ruling plan#3435); old bookmarks and links land there, as the
+    # Settings (ruling#3435); old bookmarks and links land there, as the
     # retired Retirement section's land on its page above.
     if section == "security":
         return redirect(url_for("auth.security"))
@@ -519,7 +519,7 @@ def _load_companions_context(raw_edit_id):
         ``companion_devices``, ``edit_companion_id``, and ``form_values``.
         ``companion_devices`` maps each active companion's id to her live
         trusted devices, built by the one builder the Security page lists a
-        user's own with (ruling plan#3439); an inactive companion has none,
+        user's own with (ruling#3439); an inactive companion has none,
         since deactivating her ended every trust.  The form_values
         dict pre-populates the edit form with the matching companion's
         email and display name when a valid ``edit`` id is supplied.
@@ -701,7 +701,7 @@ def companion_edit(companion_id):
     if new_password:
         companion.password_hash = hash_password(new_password)
         # Every session of hers ends, and every trust, by the one act
-        # (ruling plan#3927): her own Change password ends the same, keeping
+        # (ruling#3927): her own Change password ends the same, keeping
         # only the browser that pressed it, and here none is hers.
         sign_in_service.sign_out_everywhere(
             companion, keeping=None, now=datetime.now(timezone.utc),
@@ -725,7 +725,7 @@ def companion_deactivate(companion_id):
     preserved.  Flask-Login's user_loader rejects any session whose
     user has is_active=False, so all live companion sessions become
     invalid on their next request.  Every sign-in of hers ends too, and
-    every trust, by the one act (ruling plan#3927), so a reactivation
+    every trust, by the one act (ruling#3927), so a reactivation
     restores none of them: she signs in fresh, and types her code.
     """
     companion = _load_companion_or_404(companion_id)
@@ -783,7 +783,7 @@ def companion_reactivate(companion_id):
 )
 @require_owner
 def companion_forget_device(companion_id: int, device_id: int) -> Response:
-    """Forget one of a companion's trusted devices (ruling plan#3439).
+    """Forget one of a companion's trusted devices (ruling#3439).
 
     The owner's Forget beside each device Settings > Companions lists for her:
     the act a user's own Forget on their Security page runs
@@ -818,18 +818,18 @@ def companion_forget_device(companion_id: int, device_id: int) -> Response:
 @require_owner
 @fresh_login_required()
 def companion_reset_two_factor(companion_id: int) -> Response:
-    """Reset a companion's two-factor, for a lost or replaced phone (ruling plan#3441).
+    """Reset a companion's two-factor, for a lost or replaced phone (ruling#3441).
 
     The one reset act ``scripts/reset_mfa.py`` runs too
     (:func:`~app.services.mfa_service.reset_two_factor`): her secret and
     backup codes are cleared, every session of hers ends and every trusted
     device of hers is forgotten.  Every companion must have two-factor
-    (ruling plan#3434), so at her next sign-in the login gate holds her at
+    (ruling#3434), so at her next sign-in the login gate holds her at
     setup until she enrols her authenticator again.
 
     A re-confirmed password first, as the other doors that change a
     companion's account ask.  **A companion whose two-factor is not on is
-    told there is nothing to reset, and nothing is written** (plan#3515):
+    told there is nothing to reset, and nothing is written** (task#3515):
     :attr:`~app.models.user.User.has_two_factor`, the button's own
     condition, so that is a page left open across a reset or a form posted
     by hand.  It includes a companion midway through setup, which every

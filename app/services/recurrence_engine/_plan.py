@@ -16,7 +16,7 @@ an occurrence no row answers yet exactly as the row would be dated, and the
 seam cannot reach this package without importing the write state machine.
 **"Does it recur at all" left at plan step ``pay_calendar:C9``** for the same
 reason: :func:`app.services.recurrence.definition_recurs`, which the seam's
-cash estimate and ``recurring_transfer_query`` read too (task plan#4154).
+cash estimate and ``recurring_transfer_query`` read too (task#4154).
 
 **"Where does this definition fire" is asked of the COMPOSED door since plan
 step R7d-c-2** (:func:`app.services.recurring_definition.read_definition`):
@@ -202,8 +202,8 @@ def resolve_generation_plan(
     the level ``$1,008.34`` where the contract bills ``$1,008.35`` on the
     last installment, so ``$0.01`` was left owing and the payoff read one
     installment late (plan ledger row **REC-517**); the derive arm bills the
-    last installment what closes the loan on its record since (ruling
-    plan#3980).  Each of the three is pinned in
+    last installment what closes the loan on its record since
+    (ruling#3980).  Each of the three is pinned in
     ``tests/test_services/test_loan_bound_at_generation/``: the reset door
     reads ``2026-04-15`` in its hole and writes three rows; two full
     definitions into one loan close it on ``2026-03-15`` before any row

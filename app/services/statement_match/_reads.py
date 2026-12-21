@@ -131,8 +131,8 @@ class ReviewSet:  # pylint: disable=too-many-instance-attributes
         unmatched: Bank lines inside the pay calendar that no proposal
             explains, ascending by day.
         unmatched_rows: The app's OWN rows that no proposal explains: every
-            one that RECORDS money moving, whatever its day (ruling
-            **plan#4889**), and each PLAN inside the span the recorded
+            one that RECORDS money moving, whatever its day
+            (**ruling#4889**), and each PLAN inside the span the recorded
             statements cover -- ruling **R-FP**'s other side,
             and the more valuable half for a budget: a row the bank never
             showed *and would have shown separately* is a payment the records
@@ -527,7 +527,7 @@ def _rows_the_bank_never_showed(
     payment the records claim happened and the bank did not make.
 
     **A row that RECORDS money moving is in on any day; a PLAN only where the
-    statement could have shown it** (ruling **plan#4889**, Josh 2026-12-19).
+    statement could have shown it** (**ruling#4889**, Josh 2026-12-19).
     The MATCH pane offers this list and both double-count safeguards search
     it, and an owner may have written a charge down on a later day than the
     bank's.  Bounded by the span alone, a ``$50.00`` purchase dated two days
@@ -637,7 +637,7 @@ def _already_held_by_line(
     residue); ``unmatched_rows`` also drops the rows the near tier itself
     proposes and every PLAN whose window lies outside the RECORDED span
     (:func:`_rows_the_bank_never_showed`).  *It dropped a RECORD out there too
-    until ruling* **plan#4889**, *so a purchase logged on a day after the
+    until* **ruling#4889**, *so a purchase logged on a day after the
     newest recorded line was not withheld on.*
 
     Args:

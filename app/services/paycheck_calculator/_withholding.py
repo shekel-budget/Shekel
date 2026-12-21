@@ -49,7 +49,7 @@ class _WageBasis:
         gross_biweekly: The period gross.
         fica_wages: The period Social Security and Medicare wages: the gross
             less the "Pre-tax, all payroll taxes" lines, floored at zero
-            (:func:`~._breakdown.waterfall_fica_wages`; ruling **plan#2639**,
+            (:func:`~._breakdown.waterfall_fica_wages`; **ruling#2639**,
             ledger row **SAL-566**).  The two payroll taxes are charged on it;
             until S11-e they were charged on the gross.
         taxable_biweekly: The period gross less the pre-tax deductions of
@@ -145,7 +145,7 @@ def _bracket_federal(profile, gross_biweekly, pay_periods_per_year, bracket_set,
         bracket_set: The year's
             :class:`~app.services.tax_config_service.FederalTaxRules` for the
             filer's status; the formula withholds on their
-            ``withholding_rules`` (ruling plan#3213).
+            ``withholding_rules`` (ruling#3213).
         annual_pre_tax: Annualised pre-tax deduction total.
 
     Returns:

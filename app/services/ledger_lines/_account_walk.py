@@ -8,9 +8,9 @@ holds them, and produces the balanced OPENING / TRUE-UP corrections that drive
 the ledger's running total to each asserted balance at its assertion moment.
 What each correction books is the sibling rule's (:mod:`._account_anchors`),
 which the worked-out read sums; this module only computes (no query, no
-write).  It was ``account_posting_service._walk`` until plan task plan#2526
+write).  It was ``account_posting_service._walk`` until task#2526
 moved it beside that rule.  Its account door, ``walk_account_ledger``, which
-loaded the walk itself and refused a loan, was deleted at plan task plan#3155
+loaded the walk itself and refused a loan, was deleted at task#3155
 once the stored ledger's writer, its one caller, had gone: the read frames
 each account's walk from the owner's one load, and dispatches a loan to its
 loan walk first.
@@ -40,7 +40,7 @@ showed ``$2,746.58``, and it forced the rule to be stated twice by hand, as a
 date boundary here and as a sort position in the read fold.
 
 **The replay is the read fold's, reached through the seam's public door, and
-it reads the RECORDS** (plan task plan#2525, rule 14).  This walk summed its
+it reads the RECORDS** (task#2525, rule 14).  This walk summed its
 own sources from the account's STORED postings -- grouped per movement and per
 residue period off the linked ledger -- while the read fold replays the same
 assertions over :func:`app.services.cash_ledger.walk_cash_ledger`
@@ -56,8 +56,8 @@ equity first, then one correction per assertion.  Deleted with the loaders:
   linked total "even if the reverse-before-delete discipline is ever violated".
   A walk over records cannot see a posting whose row is gone, by construction,
   so a residue that does not net to zero is now a difference between the stored
-  ledger and the records -- which the parity run of plan step plan#2513 names
-  -- rather than one the corrections silently absorb (ruling **plan#2572**,
+  ledger and the records -- which the parity run of step#2513 names
+  -- rather than one the corrections silently absorb (**ruling#2572**,
   developer 2026-11-01: no guard and no re-read takes its place; the account's
   own row carries it on top of the asserted balance).  Measured on production
   2026-11-01: its four ``purchase`` residue entries (two reversal pairs) net
@@ -68,7 +68,7 @@ equity first, then one correction per assertion.  Deleted with the loaders:
   records value such a movement at nothing (it is in flight, ruling
   **R-BAL77**), so no correction can be built on the stray leg; the leg itself
   was the source sync's to reverse, whose target for a dayless movement was
-  empty, until plan task plan#3133 deleted the sync with the store's writers.
+  empty, until task#3133 deleted the sync with the store's writers.
 
 The loan analogue is :mod:`app.services.loan_ledger`; loans
 never walk here (their anchors are dated ``LoanAnchorEvent`` facts replayed
@@ -120,7 +120,7 @@ class AccountAnchorCorrection:
             :attr:`~app.services.balance_at.CashAnchorCorrection.balance_before`
             for an assertion, the opening equity plus every source this
             assertion or an earlier one cleared on top of the prior
-            assertions' resets (plan task plan#2525).  ``Decimal("0.00")`` for
+            assertions' resets (task#2525).  ``Decimal("0.00")`` for
             the opening, which by definition precedes every posting.
         opens_the_books: ``True`` for the ONE correction that books the
             account's opening equity, ``False`` for every balance assertion.
@@ -151,8 +151,8 @@ def account_corrections(walk: CashLedgerWalk) -> list[AccountAnchorCorrection]:
     R-FL).  An assertion is per-ACCOUNT and a source per-scenario, so the same
     assertions frame every scenario's own walk.  The worked-out read hands it
     each account's walk from the owner's one load
-    (:func:`app.services.cash_ledger.owner_cash_records`, ruling
-    **plan#2623**), so it walks no account a second time.  Pure: no query.
+    (:func:`app.services.cash_ledger.owner_cash_records`,
+    **ruling#2623**), so it walks no account a second time.  Pure: no query.
 
     Args:
         walk: A non-loan account's :class:`~app.services.cash_ledger.CashLedgerWalk`.

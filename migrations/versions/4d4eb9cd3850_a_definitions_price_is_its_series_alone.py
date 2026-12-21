@@ -1,7 +1,7 @@
 """A definition's price is its series alone: both default_amount columns go
 
-Plan step X-bp (plan#1045), rulings R-IY and R-BAL16; closes findings N-446
-(plan#1471) and N-450 (plan#1494).  ``budget.transaction_templates`` and
+Plan step X-bp (step#1045), rulings R-IY and R-BAL16; closes findings N-446
+(finding#1471) and N-450 (finding#1494).  ``budget.transaction_templates`` and
 ``budget.transfer_templates`` each stored ``default_amount``, a copy of the
 newest price the definition's dated series states
 (``budget.template_amount_versions``), or, for the two kinds that state no
@@ -14,7 +14,7 @@ for the two that do not.  The upgrade drops both columns and their CHECKs;
 the series keeps both floors (``ck_template_amount_versions_nonneg_amount``,
 ``ck_template_amount_versions_transfer_positive_amount``).
 
-**The downgrade is ruling plan#2695** (developer, 2026-11-02).  A production
+**The downgrade is ruling#2695** (developer, 2026-11-02).  A production
 rollback restores the dump the deploy takes first (``deploy/shekel-deploy.sh``),
 so this runs in tests and by hand.  Each column comes back nullable, is
 restored, then is made NOT NULL with its CHECK:
@@ -34,7 +34,7 @@ restored, then is made NOT NULL with its CHECK:
   was rejected (the old code skips a $0 definition in the Recurring totals and
   the emergency fund, and a transfer cannot be $0).  The refusal changes
   nothing, names each definition, and prints the command that finishes the
-  undo (ruling plan#2749): ``flask db downgrade`` again, stating each such
+  undo (ruling#2749): ``flask db downgrade`` again, stating each such
   copy as ``-x <table>.<id>=<figure>``, which this downgrade checks and
   writes after its restores and before the NOT NULL.  So the downgrade does
   the whole undo itself, as the refusals of the other downgrades that refuse
@@ -44,7 +44,7 @@ restored, then is made NOT NULL with its CHECK:
 
 Review: developer-ruled 2026-11-02 -- the step's spec (both columns go,
 rulings R-IY / R-BAL16) and its design loop, answered "Proceed with the three
-recommendations" (plan#1045's comment of that day; the downgrade is plan#2695).
+recommendations" (step#1045's comment of that day; the downgrade is ruling#2695).
 
 Self-contained dependency policy: this migration imports nothing from ``app``.
 
@@ -189,7 +189,7 @@ _TRANSFER_REASON = (
 def restore_copies(bind) -> None:
     """Put each definition's copy back on its re-added, nullable column.
 
-    Ruling plan#2695's two restores: the newest version of a definition that
+    ruling#2695's two restores: the newest version of a definition that
     states its price, and a salary profile's latest Received figure.  A
     definition neither covers keeps ``NULL``, which :func:`unrestored`
     names.
@@ -283,10 +283,10 @@ def _figure(value: str, check_sql: str, bind) -> Decimal | None:
 def _stated_copies(bind, refused) -> dict:
     """Return each copy the operator stated with ``-x <table>.<id>=<figure>``.
 
-    Ruling plan#2749: a copy no stored fact gives back comes in on the
+    ruling#2749: a copy no stored fact gives back comes in on the
     command that runs this downgrade again.  Every ``-x`` must name a
     definition :func:`unrestored` names -- a figure for one the restores
-    gave a copy would overwrite the copy ruling plan#2695 restores, so it is
+    gave a copy would overwrite the copy ruling#2695 restores, so it is
     refused rather than taken -- and state a figure :func:`_figure` admits.
 
     Args:
@@ -355,7 +355,7 @@ def _refusal(refused, stated, left) -> str:
 
 
 def downgrade():
-    """Restore both copies (rulings plan#2695, plan#2749), or refuse and change nothing.
+    """Restore both copies (ruling#2695, ruling#2749), or refuse and change nothing.
 
     Raises:
         RuntimeError: A definition no stored fact gives a copy back and no

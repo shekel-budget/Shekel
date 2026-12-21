@@ -581,7 +581,7 @@ class TestEarningLinesThroughTheDoor:
         """The kind select renders every kind in waterfall order, labelled by the vocabulary.
 
         Five since plan step salary:S11-e split the pre-tax kind in two, under
-        ruling plan#2639's own labels.
+        ruling#2639's own labels.
         """
         with app.app_context():
             profile = _create_profile(seed_user)
@@ -606,7 +606,7 @@ class TestEarningLinesThroughTheDoor:
 
         The template reads which kinds are pre-tax from the kind vocabulary
         (``pre_tax_kind_ids``, from ``PRE_TAX_KINDS``) rather than listing
-        them itself (task plan#2715), so a pre-tax kind left out of the set
+        them itself (task#2715), so a pre-tax kind left out of the set
         would show its chip neutral, and a kind put in by mistake would
         show its chip accented.
         """

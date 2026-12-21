@@ -1,11 +1,11 @@
-"""Whether the daily image scan still runs (plan#2444; rulings plan#3792, plan#4027, plan#4028):
+"""Whether the daily image scan still runs (step#2444; ruling#3792, ruling#4027, ruling#4028):
 a release is refused while the scan's newest run failed or finished more than
 :data:`STALE_AFTER` ago, so a timer that stopped quietly surfaces at the next release.  A failed
-run pushes an alert and files a card of its own (rulings plan#3969, plan#3788); a run that never
+run pushes an alert and files a card of its own (ruling#3969, ruling#3788); a run that never
 happens does neither, and a release is what notices it.
 
-**The record is systemd's** (ruling plan#4027): the scan's unit (:data:`UNIT`) runs on this
-host, from ``shekel-image-scan.timer``, and leaves nothing on GitHub (ruling plan#3785), while a
+**The record is systemd's** (ruling#4027): the scan's unit (:data:`UNIT`) runs on this
+host, from ``shekel-image-scan.timer``, and leaves nothing on GitHub (ruling#3785), while a
 clean scan files nothing in the tracker.  What records every run is the journal: PID 1 writes the
 end of each run's start job, its ``JOB_RESULT`` (``done``, or how it failed: ``failed`` for an
 exit other than 0), at the instant it ended, with the run's ``INVOCATION_ID`` (measured
@@ -25,7 +25,7 @@ whatever the scan did: this reading rests on that type, as the unit's source say
 A run whose job ended any other way, whatever systemd names the result, is failed until a later
 run is done.  The newest run by when it ended is the one judged: a run still going has no end
 yet, so the run before it is judged.  None on record refuses the release too, saying how to
-start one: the timer not installed (plan#4365 installs it), or this user unable to read the
+start one: the timer not installed (step#4365 installs it), or this user unable to read the
 system's journal, whose runs it then cannot see.  A record not as PID 1 writes it is refused whole
 (:class:`~tools.release._model.ReleaseError`), and journalctl failing judges nothing: the
 release's exit 2, never a pass.
@@ -42,12 +42,12 @@ from operator import attrgetter
 
 from tools.release._model import ReleaseError
 
-#: The scan's unit, as its source in ``/opt/docker/scripts`` names it (ruling plan#3963).
+#: The scan's unit, as its source in ``/opt/docker/scripts`` names it (ruling#3963).
 UNIT = "shekel-image-scan.service"
-#: The timer that runs it daily (ruling plan#3820).
+#: The timer that runs it daily (ruling#3820).
 TIMER = "shekel-image-scan.timer"
 #: How long ago the newest run may have ended before a release is refused: the scan's day and a
-#: day of slack (ruling plan#4028), as ruling plan#3792's 8 days were a week and a day.
+#: day of slack (ruling#4028), as ruling#3792's 8 days were a week and a day.
 STALE_AFTER = timedelta(days=2)
 #: The result of a start job that ended as asked: the unit's process exited 0.
 DONE = "done"
@@ -162,5 +162,5 @@ def read(now: datetime, read_journal: Callable[[], str] | None) -> Scan:
     """
     if read_journal is None:
         raise ReleaseError("a release reads the image scan's runs from this host's journal "
-                           "(ruling plan#4027), and no way to read it was given")
+                           "(ruling#4027), and no way to read it was given")
     return Scan(now, max(runs(read_journal()), key=attrgetter("finished"), default=None))

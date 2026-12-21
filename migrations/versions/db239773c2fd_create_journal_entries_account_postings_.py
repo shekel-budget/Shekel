@@ -67,7 +67,7 @@ Five steps in order:
 
 **Import policy -- this migration imports nothing from ``app``.**  Its trigger
 SQL is frozen below, as it stood in ``app.posting_infrastructure``, which this
-revision imported until plan task plan#4782: the tables go, and the live module
+revision imported until task#4782: the tables go, and the live module
 goes with them.  The BACKFILL is raw SQL against the catalog, since it runs
 below the ref-cache layer; string-name lookups on ``ref.posting_sources`` /
 ``ref.posting_kinds`` are the documented migration exception to the
@@ -133,9 +133,9 @@ depends_on = None
 # ── The balanced-journal trigger's SQL, frozen ───────────────────────────────
 #
 # What this revision installs, in both directions, held here rather than read
-# from ``app``.  It was ``app.posting_infrastructure``'s until plan task
-# plan#4782, which froze it byte for byte so that module could be deleted with
-# the tables it guarded (plan step plan#2915).
+# from ``app``.  It was ``app.posting_infrastructure``'s until
+# task#4782, which froze it byte for byte so that module could be deleted with
+# the tables it guarded (step#2915).
 
 # Recomputes the owning entry's leg sum and count on every fire, so it is right
 # whether invoked for the first leg or the last.  It returns NULL because an

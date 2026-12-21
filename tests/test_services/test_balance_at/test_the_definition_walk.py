@@ -1,15 +1,15 @@
-"""The seam's one definition walk (plan step C9, task plan#3939).
+"""The seam's one definition walk (plan step C9, task#3939).
 
 :func:`app.services.balance_at._definition_walk.unwritten_occurrences_each` is
 what a generate pass would write for each recurring definition and has not: each
 occurrence placed on the paycheck its row would live in, less any a row of the
 definition answers in any state, each dated as its row would be.  The loan's
 estimated tier walks every paycheck, saved or projected (ruling R-R64), and
-the cash tier walks projected paychecks only (ruling plan#3932).  The loan's
+the cash tier walks projected paychecks only (ruling#3932).  The loan's
 figures are graded by the loan suite (``test_loan_plan_sums_definitions.py``
 and its siblings), which this extraction must leave green; this file grades
 what the walk now does that it did not: a TRANSACTION template, the
-projected-only walk, and (card plan#4524) a batch of definitions walked at
+projected-only walk, and (card step#4524) a batch of definitions walked at
 once, each answered as if it were walked alone.  A case about one
 definition walks it as a batch of one.
 

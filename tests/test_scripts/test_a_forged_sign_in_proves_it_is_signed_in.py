@@ -1,10 +1,10 @@
 """Tests for ``tests/manual/forged_sign_in.py``: the scripts' one forged sign-in proves itself.
 
-Ruling plan#3804: the scripts that render a copy as its owner forge the
+ruling#3804: the scripts that render a copy as its owner forge the
 owner's session, and before handing the client back the forge opens a page
 behind the sign-in rules and stops the script, with the status for "nothing
 was measured", when the app does not let the session in.  Measured in
-plan#3602: without the proof, a copy whose owner has no two-factor had two of
+task#3602: without the proof, a copy whose owner has no two-factor had two of
 the scripts exit 0 having saved only the redirect to setup.
 
 Each of the three answers is graded here, each refusal by making the app give

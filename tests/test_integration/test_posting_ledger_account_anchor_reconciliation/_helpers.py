@@ -26,7 +26,7 @@ from app.services.row_valuation import settled_contribution
 # ---------------------------------------------------------------------------
 #
 # The ledger side of this oracle is the worked-out read (``tests/_ledger_reads.py``,
-# plan step plan#2913).  The source side below re-derives each account's effect
+# step#2913).  The source side below re-derives each account's effect
 # from ``transactions`` / the transfers' side records / ``account_anchor_history``
 # with independently-written code, and both are also pinned to hand-computed
 # literals.
@@ -318,7 +318,7 @@ def _assert_balance_at(account, balance, created_at) -> AccountAnchorHistory:
     ``created_at`` explicitly so the civil-day partition under test is exact --
     the one non-production affordance, the same the C5 unit suite uses.
     Flushes.  The row is the whole of the act: the worked-out ledger books the
-    true-up from it when read.  *Until plan task plan#3132 a caller then drove
+    true-up from it when read.  *Until task#3132 a caller then drove
     the stored ledger's reconcile
     (``sync_account_anchor_postings_all_scenarios``), here or through the
     ``_true_up_at`` helper that paired the two.*

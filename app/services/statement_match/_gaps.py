@@ -91,8 +91,8 @@ class BooksBound:
     here* row the reconcile rebuild removed.
 
     **Its day and figure are the books START's**
-    (:class:`~app.services.cash_ledger.BooksStart`, card plan#2436, ruling
-    **plan#3954**), which for a configured loan is its origination and the
+    (:class:`~app.services.cash_ledger.BooksStart`, card step#2436,
+    **ruling#3954**), which for a configured loan is its origination and the
     principal it started owing.  **Its sentences are a cash account's, and
     only a cash account's are read**: no door builds a pass for a loan (each
     loads its account through ``load_cash_account_or_404``), so the bound is
@@ -295,8 +295,8 @@ def _split_at_books_open(
     so a line posted on or before it is ALREADY INSIDE that figure and nothing
     this screen offers can be done with it.  Matching it settles a row for
     money the start already holds; recording it as spending or income does the
-    same.  **The day is the books START** (card plan#2436, ruling
-    **plan#3954**): a configured loan's origination, so its opening record
+    same.  **The day is the books START** (card step#2436,
+    **ruling#3954**): a configured loan's origination, so its opening record
     bounds nothing here.
 
     **It runs AFTER the calendar split and over what that leaves**, which is

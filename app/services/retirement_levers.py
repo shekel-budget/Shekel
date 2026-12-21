@@ -141,7 +141,7 @@ def _annuity_factor(periods, annual_return):
     period's contribution lands on its PAYDAY, the period's first day, so it
     earns that whole period and every one after it, and the last period's
     dollar earns the last period.  That is the day the balance seam's fold
-    credits a contribution (plan task plan#4844), and the factor has to agree
+    credits a contribution (task#4844), and the factor has to agree
     with it: the shortfall this divides is measured against the fold's
     projection, so a factor one period short solves for an amount that misses
     its own target.  Per-period rates come from
@@ -205,7 +205,7 @@ def _room_per_paycheck(
 ) -> Decimal | None:
     """How much more one account could take on every paycheck left in the plan.
 
-    **The tightest calendar year's** (ruling plan#4915), since the lever adds
+    **The tightest calendar year's** (ruling#4915), since the lever adds
     one amount to every paycheck and a limit is a year's::
 
         room = min over years ((limit - what the plan puts in that year)

@@ -31,8 +31,8 @@ only ``READ COMMITTED`` shows them -- under one snapshot the waiter would read
 its own pre-lock picture and act on a stale one.  The case measured was the
 posting-ledger reconciles' (read what is posted, write the difference), whose
 divergence ruling **R-EN** measured at ``$4,000.00`` asserted against
-``$1,000.00`` settled; no door has run those reconciles since plan step
-plan#2914.  A snapshot is therefore not a strictly better setting to run
+``$1,000.00`` settled; no door has run those reconciles since
+step#2914.  A snapshot is therefore not a strictly better setting to run
 everything at; it is right for reads and wrong for writes, and the line
 between them is what this module draws.
 
@@ -98,7 +98,7 @@ machinery around it was **seven** and is now **two** -- one ``SET
 TRANSACTION`` and one user load.  (Eleven rather than ten in total for the
 first GET after a POST, on both sides, because that one inherits an open
 transaction and pays the refusal probe; the saving is the same.)  Since
-plan#2171 a signed-in request pays a third, the check of whether its sign-in
+step#2171 a signed-in request pays a third, the check of whether its sign-in
 record is live (:func:`app.services.sign_in_service.is_live`): three, measured
 2026-11-14 on the same ``GET /settings``.  With the rate limiter on, a
 signed-in browser that sends its device cookie pays one more, the limits'
@@ -198,17 +198,17 @@ writes a committed user's rows before anyone is signed in, which no hook above
 can see.  The code step takes it right after finding the account and before
 reading its codes, and a known browser's password step before its check
 (ruling **R-CC121**); a stranger's password step takes it only once its check
-has committed and found the password right, on the way to signing in (ruling
-plan#3110), so no stranger's try waits on it while bcrypt runs, and the wait
+has committed and found the password right, on the way to signing in
+(ruling#3110), so no stranger's try waits on it while bcrypt runs, and the wait
 is no clue to which emails have accounts.  A CLI script, the deploy and
 Alembic hold no request, so nothing here locks for them.  The deploy needs
 none: it migrates only while no web server serves
 (:mod:`app.services.user_write_lock` states the order that keeps it so), and
 its three ledger reconciles, which took every owner's lock at their own start,
-went at plan task plan#3077.  A script that writes an existing owner's data
+went at task#3077.  A script that writes an existing owner's data
 must take that owner's lock at its own start: the two-factor reset takes every
-owner's (:func:`app.services.user_write_lock.lock_every_user_writes`, ruling
-plan#3823), and three operator scripts take none yet
+owner's (:func:`app.services.user_write_lock.lock_every_user_writes`,
+ruling#3823), and three operator scripts take none yet
 (:mod:`app.services.user_write_lock` names them).
 
 **What this module does NOT do**, said here because the boundary is worth
@@ -679,8 +679,8 @@ def _take_the_request_owner_s_lock() -> Response | None:
     Nothing to do for an anonymous request or ``/health``, where
     :func:`bind_request_actor` was never called and no owner is pending.
 
-    **Once the lock is held, the request's sign-in is asked for again** (ruling
-    plan#4070).  ``load_user`` asked before the lock, as it must, since the
+    **Once the lock is held, the request's sign-in is asked for again**
+    (ruling#4070).  ``load_user`` asked before the lock, as it must, since the
     lock's key is the signed-in user's owner; but the lock can be waited on,
     and a save queued behind a sign-out of its own sign-in (a copy of the
     browser's cookie pressing Save as the browser signs out, or "Log out all
@@ -735,7 +735,7 @@ def bind_sign_in_owner(user_id: int, owner_id: "int | None") -> None:
     browser's password step before its check (ruling **R-CC121**, "Lock, then
     check").  A stranger's password step takes it only once its check has
     committed and found the password right, and re-reads the account under it
-    (ruling plan#3110): a stranger's count is the record of the email typed
+    (ruling#3110): a stranger's count is the record of the email typed
     (``auth.guess_records``), whose own row lock serialises it, and a wait on
     this lock through the check took twice as long for two tries at a real
     email as at one no account has.
@@ -772,7 +772,7 @@ def _lock_the_open_transaction(user_id: "int | None", owner_id: "int | None") ->
     wherever the session names a user, whether its sign-in record is live,
     asked through ``load_user`` as one EXISTS
     (:func:`app.services.sign_in_service.is_live`), so no record is loaded
-    (ruling plan#4068); at ``/login``, also which users the browser's cookies
+    (ruling#4068); at ``/login``, also which users the browser's cookies
     name known records of, read as user ids alone
     (:func:`app.services.known_device_service.known_to`), so no record is
     loaded; and on a signed-in request, for the rate limits, which record the
@@ -787,7 +787,7 @@ def _lock_the_open_transaction(user_id: "int | None", owner_id: "int | None") ->
     also the test body's, whose other loaded state is not this request's to
     discard.  The role row is a reference row no request writes.  And a
     signed-in request asks for its sign-in's record again once the lock is
-    held (:func:`_take_the_request_owner_s_lock`, ruling plan#4070).  So
+    held (:func:`_take_the_request_owner_s_lock`, ruling#4070).  So
     nothing a write decides on was read before the lock.
 
     A query binds nothing, for the reason :func:`bind_request_actor` gives.

@@ -3,9 +3,9 @@ Shekel Budget App -- Cash ledger: an envelope's UNSPENT BUDGET.
 
 Carry Forward Unpaid splits one envelope's budget across two paychecks: the
 source settles at what it spent and the rest rolls into the next paycheck's row
-of the same definition (plan step ``balance:X-ax``, ruling **plan#3973**).  The
+of the same definition (plan step ``balance:X-ax``, **ruling#3973**).  The
 rollover is RECORDED as a link on the source (``Transaction.rolled_into_id``,
-plan#3985) and its amount is DERIVED from the source every time it is read,
+task#3985) and its amount is DERIVED from the source every time it is read,
 never stored, so money added to, removed from or re-costed on the source later
 moves the target's figure with nothing to keep in step (``CLAUDE.md`` rule 14).
 
@@ -16,13 +16,13 @@ back from its account (:func:`._amounts._entry_aware_amount`), what a settled
 one carries forward and what the carry-forward confirmation says one will
 carry, one quantity read at two moments.  It was
 ``_amounts._entry_checking_impact`` and two copies in ``carry_forward_service``
-(the execute path and the preview) until plan#3987; three spellings that agreed
+(the execute path and the preview) until task#3987; three spellings that agreed
 are still three spellings.  It is a module of its own because
 :mod:`._amount_source` is the rule dispatch, near its line cap, and a carry is
 not a fifth rule but a composition over them.
 
-**Where a carry's inputs come from is the row, not the pass** (ruling
-**plan#4052**).  The sources carried into a row are a relation of that row
+**Where a carry's inputs come from is the row, not the pass**
+(**ruling#4052**).  The sources carried into a row are a relation of that row
 (``Transaction.carried_from``), an input of the amount model's declared graph
 (:data:`._input_graph.PRICING`) loaded by each set door with the row's
 definition and price history, so the carried amount needs no per-request cache

@@ -35,7 +35,7 @@ def _cannot_be_made(tmp_path: Path) -> Path:
 
 
 class TestRestoreAsksForItsSafetyDumpsDirectoryFirst:
-    """Finding plan#4251: the default directory is root's on production's host.
+    """finding#4251: the default directory is root's on production's host.
 
     The restore found that out at its safety dump, after the operator had
     confirmed, and its message offered ``--skip-safety-dump``, the flag for a

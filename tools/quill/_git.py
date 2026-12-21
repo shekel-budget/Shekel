@@ -27,13 +27,13 @@ longer done.  Which change may write one is the markers' write rule, judged in t
 (``tools/quill/landing.py``).
 
 **A task is IN PROGRESS while its card's branch holds the file ``plan/doing/N`` naming it and
-not the task's own done file** (rulings plan#1872, plan#2009; :func:`doing_file`,
+not the task's own done file** (ruling#1872, ruling#2009; :func:`doing_file`,
 :func:`in_progress`): the branch's state, not its history, so a merge, a rebase or a
 cherry-pick of another card's work brings that card's file, which this one never reads, and
 two copies of one branch that began different tasks meet as a conflict on the one file.
 ``quill start`` begins a piece with a commit writing the file (:func:`start`), and the commit
 that writes the task's done file ends it, done; ``quill drop`` of a task begun ends it dropped
-instead, with a commit deleting the file (:func:`drop`, ruling plan#1900).  A commit names the
+instead, with a commit deleting the file (:func:`drop`, ruling#1900).  A commit names the
 piece it builds by the trailer ``Task: plan#T`` (:func:`task_trailer`, read by
 :func:`stamps`), which ``start`` and ``drop`` write and the commit hook stamps on each commit
 of the piece (``tools/quill/commit_hook.py``): a record CI's landing check reads, which
@@ -502,8 +502,8 @@ def stamps(root: Path, tip: str) -> list[Stamp]:
 
 
 def in_progress(root: Path, tip: str, number: int) -> int | None:
-    """The task card ``number``'s branch at ``tip`` has in progress (rulings plan#1872,
-    plan#2009): the one its file ``plan/doing/<number>`` names (:func:`doing_file`, one line
+    """The task card ``number``'s branch at ``tip`` has in progress (ruling#1872,
+    ruling#2009): the one its file ``plan/doing/<number>`` names (:func:`doing_file`, one line
     ``plan#T``, :func:`doing_named`), while ``tip`` holds no done file for it
     (:func:`task_file`); None when it holds neither, or that file names no task.  Only card
     ``number``'s own file is read, so another card's, which a merge, a rebase or a
@@ -831,8 +831,8 @@ def _mark(root: Path, number: int, paragraphs: list[str], what: str, doing: int 
 
 
 def start(root: Path, number: int, task: int, title: str) -> str:
-    """Begin task ``task`` on card ``number``'s local branch ``card/<number>`` (rulings
-    plan#1872, plan#2009): a commit on its tip, ``start plan#<task>: <title>``, carrying the
+    """Begin task ``task`` on card ``number``'s local branch ``card/<number>``
+    (ruling#1872, ruling#2009): a commit on its tip, ``start plan#<task>: <title>``, carrying the
     trailer ``Task: plan#<task>`` (:func:`task_trailer`) and writing ``plan/doing/<number>``
     to name the task, made and pushed by :func:`_mark` (no hook: the commit hook refuses a
     commit while no piece is begun, which this one begins); its sha.
@@ -846,7 +846,7 @@ def start(root: Path, number: int, task: int, title: str) -> str:
 
 def drop(root: Path, number: int, task: int, title: str, why: str) -> str:
     """Record the drop of task ``task``, begun on card ``number``'s local branch
-    ``card/<number>`` (rulings plan#1900, plan#2009): a commit on its tip, ``drop plan#<task>:
+    ``card/<number>`` (ruling#1900, ruling#2009): a commit on its tip, ``drop plan#<task>:
     <title>``, saying ``why``, carrying the trailer ``Task: plan#<task>`` (it is the commit
     that ends the piece) and deleting ``plan/doing/<number>``, made and pushed by
     :func:`_mark`; its sha.  Thereafter no task is in progress there (:func:`in_progress`)

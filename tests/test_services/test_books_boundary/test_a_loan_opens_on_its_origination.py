@@ -1,6 +1,6 @@
 """A configured loan's books open on its origination, at the database tier.
 
-Card plan#2436, task plan#3960, ruling **plan#3954**: for an account whose
+Card step#2436, task#3960, **ruling#3954**: for an account whose
 type amortizes and that carries loan terms, ``budget.account_books_opened_on``
 answers ``loan_params.origination_date``, and the movement, matched-line and
 openings arms judge the loan by that day.  Three triggers grade the writes that
@@ -8,7 +8,7 @@ decide whether an account is such a loan.
 
 Every case writes past the Python tier on purpose -- a raw statement, or a
 row the ORM adds with no door in front of it -- because what is graded here is
-the database's own refusal, and since task plan#3964 the Python tier refuses
+the database's own refusal, and since task#3964 the Python tier refuses
 the same states first (``test_the_service_judges_a_loan_by_its_start.py``).
 Each refusal is paired with the same write made legal, so no case passes
 against a trigger that refuses everything.
@@ -201,20 +201,20 @@ class TestTheArmsJudgeALoanByItsOrigination:
     def test_a_payment_on_or_before_the_origination_is_refused(
         self, app, db, seed_user, seed_periods,
     ):
-        """FIRING CONTROL for the movement arm: ruling plan#3954's refusal.
+        """FIRING CONTROL for the movement arm: ruling#3954's refusal.
 
         The loan originated 2026-01-01 and its payment settled 2026-03-13;
         re-dated onto the origination day itself, which the loan's full amount
-        already holds (ruling plan#4040), the database refuses it at COMMIT.
+        already holds (ruling#4040), the database refuses it at COMMIT.
 
         *It was a mortgage closing 2026-04-15 whose money moved 2026-03-10,
-        settled through the transfer writer, until plan task plan#3964*, while
+        settled through the transfer writer, until task#3964*, while
         the Python tier read the opening record and let the day through.  The
         service now refuses that write itself
         (``test_the_service_judges_a_loan_by_its_start.py``), and under the
         suite's clock (2026-03-20) a loan closing in April holds no payment a
         raw statement could re-date, so the case is rebuilt on a payment
-        after the start (ruling plan#4040's rule for these cases) and re-dated
+        after the start (ruling#4040's rule for these cases) and re-dated
         past the service, the shape every other case in this module takes.
         """
         with app.app_context():

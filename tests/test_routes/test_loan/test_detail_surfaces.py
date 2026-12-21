@@ -334,7 +334,7 @@ class TestPaymentBreakdown:
 
         A $250k / 6.5% / 360-month mortgage from 2026-01-01 with no recurring
         payment, so its contract bills both installments the day after the
-        read, Mar 21 (ruling plan#3983).  The bar is the first of them alone:
+        read, Mar 21 (ruling#3983).  The bar is the first of them alone:
         interest ``250000 * 0.065 / 12 = $1,354.17`` (HALF_UP) and principal
         ``$1,580.17 - $1,354.17 = $226.00``, under the name the schedule gives
         that row, the Feb 1 installment it pays (ruling R-R109).
@@ -431,9 +431,9 @@ class TestLoanDetailMeasuredSurfaces:
     ):
         """One GET of the page loads the loan's walk ONCE: the read pass's.
 
-        Finding plan#2874: the payment history and the drift scorecard each
+        finding#2874: the payment history and the drift scorecard each
         walked the loan's ledger again beside the pass's walk, so one GET
-        loaded three walks, measured at plan task plan#3081's start.  Since
+        loaded three walks, measured at task#3081's start.  Since
         that task both read the pass's walk, which the balance hero, the YTD
         chips and the schedule already fold.  The page still renders both
         tables off it: the payment table counts its one payment, and the

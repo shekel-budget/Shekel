@@ -139,8 +139,8 @@ order.
 "An extra $100 a month" joins the bills it reaches before the stream is
 replayed (:mod:`._dated_money`), so it never reprices a recorded month.  *The
 replay took it as ``extra_per_period``, added at each charge on or after the
-boundary, until plan task plan#4955: a charge cannot say whether the bill that
-pays it is due yet (ruling plan#4952).*
+boundary, until task#4955: a charge cannot say whether the bill that
+pays it is due yet (ruling#4952).*
 
 **A CLOSING payment pays what closes the loan, resolved as it walks** (plan
 step recurrence:R16-f).  The contract's last installment is not its level

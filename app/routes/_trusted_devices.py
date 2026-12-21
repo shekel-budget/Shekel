@@ -1,10 +1,10 @@
 """
 Shekel Budget App -- a user's trusted devices, as two pages show and forget them.
 
-Two doors list a user's trusted devices and forget one (plan#2173, ruling
-plan#2406): each user's own Security page (``auth.security``,
+Two doors list a user's trusted devices and forget one (step#2173,
+ruling#2406): each user's own Security page (``auth.security``,
 ``auth.forget_trusted_device``) and the owner's Settings > Companions, for
-each companion (``settings.companion_forget_device``, ruling plan#3439).  The
+each companion (``settings.companion_forget_device``, ruling#3439).  The
 row a device is shown as and the act of forgetting one are each stated once,
 here, so both doors show the same device the same way and forget it with the
 same refusal, write and record.  They lived in
@@ -51,7 +51,7 @@ class TrustedDeviceRow(TypedDict):
 def trusted_device_rows(user_id: int) -> list[TrustedDeviceRow]:
     """Return *user_id*'s live trusted devices as rows a template only displays.
 
-    The ONE builder of a trusted-device row (plan#2173, ruling plan#2406):
+    The ONE builder of a trusted-device row (step#2173, ruling#2406):
     the browser's name read from its stored User-Agent, the two instants it
     is dated by (stored UTC; the template's ``local_datetime`` filter shows
     each as a display-timezone day), and whether it is the browser this page

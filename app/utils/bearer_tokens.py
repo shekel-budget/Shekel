@@ -2,10 +2,10 @@
 Shekel Budget App -- the random tokens a browser holds and the server keeps only hashed.
 
 Two records name a browser by a token one of its cookies carries: its known
-browser's record (``auth.known_devices``, through the device cookie, ruling
-plan#2994) and its sign-in's record (``auth.sign_ins``, through the session
-cookie, ruling plan#3925).  Whoever holds the token is who the record means, so
-each token is 256 random bits (ruling plan#2406) and each table stores only its
+browser's record (``auth.known_devices``, through the device cookie,
+ruling#2994) and its sign-in's record (``auth.sign_ins``, through the session
+cookie, ruling#3925).  Whoever holds the token is who the record means, so
+each token is 256 random bits (ruling#2406) and each table stores only its
 hash, which :data:`TOKEN_HASH_CHECK` pins so a writer that stored the token
 itself is refused at the database.
 
@@ -21,7 +21,7 @@ import hashlib
 import secrets
 
 
-#: Bytes of randomness in a token: 256 bits (ruling plan#2406).
+#: Bytes of randomness in a token: 256 bits (ruling#2406).
 TOKEN_BYTES = 32
 
 #: Characters in a SHA-256 digest written as hex: the length of every

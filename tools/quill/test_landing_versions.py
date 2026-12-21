@@ -1,4 +1,4 @@
-"""CI's landing check, rule 9's narrowing (ruling plan#2351): a change that moves pinned
+"""CI's landing check, rule 9's narrowing (ruling#2351): a change that moves pinned
 versions alone lands with no card, and anything else, a major included, still needs one.
 
 Every history is a throwaway repository's, built and judged as the other landing tests build
@@ -54,7 +54,7 @@ _CARD = ("but adds, changes or deletes no ship marker, so no release would count
          "publish workflow loads, a file it or such an action names outside a comment or "
          "deploy/ (a README.md there excepted) lands from a card's claim (quill claim "
          "<card>), whose marker records it, and only a change that moves "
-         "pinned versions alone, writing no plan record, lands with none (ruling plan#2351): "
+         "pinned versions alone, writing no plan record, lands with none (ruling#2351): "
          "here")
 
 
@@ -155,7 +155,7 @@ def test_a_change_moving_more_than_versions_is_refused_saying_what_more(check, p
     """A major (an indirect package's, an image's, an action's), ``pyproject.toml`` beside
     the lock, a version line with another edit to its file, a digest moved with its image's
     name, an app edit, a plan record changed beside the versions, or an action's commit its
-    release does not tag (ruling plan#2474): each still needs a card, and the refusal says
+    release does not tag (ruling#2474): each still needs a card, and the refusal says
     what more the change does.  The door is not asked."""
     root, base = pinned
     head = commit_files(root, base, "chore(deps): versions", change)
@@ -186,7 +186,7 @@ def test_a_cards_claim_carrying_a_version_move_lands_by_its_marker(check, pinned
     """Card 212's claim moves the lock, within its major or across one, with its marker:
     rule 9 passes it by the marker, as it passes any claim's change, and a major lands this
     way, on a card.  The exemption's "writes no plan record" never refuses a claim's change
-    (the developer's ruling of 2026-10-30, at plan#2352)."""
+    (the developer's ruling of 2026-10-30, at task#2352)."""
     root, base = pinned
     _, tip = claim(root, base, 212)
     work = commit_files(root, tip, "the move", {"uv.lock": lock})

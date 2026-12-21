@@ -48,7 +48,7 @@ _LATER = load_migration_module(
     "3ef820b7dd52_the_sighting_names_the_merchant.py",
 )
 #: The revision that moves a source's id OFF the sighting into its own key
-#: (plan step plan#2232): stepped down before ``_LATER`` and up after it, for
+#: (step#2232): stepped down before ``_LATER`` and up after it, for
 #: ``_LATER``'s reason -- this revision's downgrade writes the line's
 #: ``external_id`` back from ``statement_line_sightings.external_id``, which
 #: exists only below that one.  A case states an id the way the head schema
@@ -175,7 +175,7 @@ class TestTheRoundTrip:
         import's wording, which is what ``import_id`` meant.
 
         **The later import is ANOTHER source's**, so the line's id tells the
-        two sightings apart too: since plan step plan#2232 the id is one
+        two sightings apart too: since step#2232 the id is one
         ``budget.line_source_ids`` row, and the key's downgrade writes it
         onto every sighting of ITS source -- the earlier one alone here.  Of
         one source, both sightings would carry ``FIT-1`` and the line's
@@ -344,7 +344,7 @@ class TestTheRoundTrip:
         string ``FIT-1``.  The old schema keys one id per account, so the
         downgrade names the collision up front rather than raising
         ``IntegrityError`` from its ``create_index`` half-way.  (Two SOURCES,
-        and not two imports of one: since plan step plan#2232 the head schema
+        and not two imports of one: since step#2232 the head schema
         cannot hold one source's id on two lines at all.)
         """
         account = seed_user["account"]

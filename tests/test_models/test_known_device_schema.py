@@ -1,14 +1,14 @@
 """``auth.known_devices`` refuses what no writer should be trusted to avoid.
 
-Plan#2173, ruling **plan#2406**, landed the record of a browser a user trusted
-to skip the two-factor code.  Plan#2772, ruling **plan#2994**, made it the
+step#2173, **ruling#2406**, landed the record of a browser a user trusted
+to skip the two-factor code.  step#2772, **ruling#2994**, made it the
 record of every browser that finished a sign-in (migration ``b7e4c19a2d60``),
 with a trust one fact on it.
 
 * :class:`TestTheColumnsAreWhatTheRulingSaid` -- seven columns, only the trust
   nullable, and the three absences (no expiry, no revoked flag, no lock)
   pinned like presences, because each would be a second home for a derived
-  fact (rule 14) or a lock ruling plan#2996 did not make.
+  fact (rule 14) or a lock ruling#2996 did not make.
 * :class:`TestTheKeys` -- FIRING CONTROLS.  The service never writes these
   states, so a test that only asserted a constraint EXISTS would pass against
   one admitting everything.  Each writes the state, flushes, and asserts the
@@ -121,7 +121,7 @@ class TestTheColumnsAreWhatTheRulingSaid:
         from ``trusted_at``) and no ``revoked`` flag (ending a trust is the
         user's ``trusts_ended_at``): each would be a stored copy of a
         derived fact with nothing to keep it true.  No ``locked_until``: ten
-        wrong passwords delete the row (ruling plan#2996).
+        wrong passwords delete the row (ruling#2996).
         """
         assert {
             column.name for column in KnownDevice.__table__.columns

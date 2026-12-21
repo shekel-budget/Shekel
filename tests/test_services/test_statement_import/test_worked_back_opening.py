@@ -1,6 +1,6 @@
 """A file that starts before the record is checked against a balance INSIDE it.
 
-Rulings **plan#4859** and **plan#4870** (Josh 2026-12-19): where nothing
+**ruling#4859** and **ruling#4870** (Josh 2026-12-19): where nothing
 recorded prices the day before a file's window, but the record does price one
 of the file's own days, the file's opening is that balance worked back over
 the file's own lines, and its claim is solved as any known opening's is.
@@ -98,7 +98,7 @@ class TestTheClaimIsPlacedFromABalanceInsideTheFile:
     def test_a_LONGER_export_places_its_balance_on_the_day_it_is_for(
         self, app, db, seed_user,
     ):
-        """Ruling **plan#4859**.  The record holds 965.00 at 03-10, so
+        """**ruling#4859**.  The record holds 965.00 at 03-10, so
         965.00 + 35.00 of the file's charges through that day = 1,000.00
         before 03-01; 962.00 + 38.00 through 03-12 is that 1,000.00."""
         _upload(seed_user, [_MARCH_5, _MARCH_10], "965.00", "03/10/2026")
@@ -133,7 +133,7 @@ class TestTheClaimIsPlacedFromABalanceInsideTheFile:
     def test_an_OLDER_overlapping_export_is_placed_though_the_balance_is_later(
         self, app, db, seed_user,
     ):
-        """Ruling **plan#4870**.  The record holds 955.00 at 03-20, after the
+        """**ruling#4870**.  The record holds 955.00 at 03-20, after the
         file's last day; its own lines put 955.00 + 7.00 = 962.00 at 03-12."""
         _upload(
             seed_user, [_MARCH_5, _MARCH_10, _MARCH_12, _MARCH_20],

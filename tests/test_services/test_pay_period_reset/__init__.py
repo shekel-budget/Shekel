@@ -12,16 +12,16 @@ and re-point every account inside ONE transaction with the FK deferred to
 commit (``SET CONSTRAINTS ... DEFERRED``).  Both columns are deleted.  A
 balance assertion is now untouchable by a schedule operation, so the reset
 deletes periods and rebuilds -- there is no window in which the schema is
-inconsistent and nothing to defer (and nothing to re-derive since plan task
-plan#3076: the worked-out ledger reads the rebuilt schedule as it stands).
+inconsistent and nothing to defer (and nothing to re-derive since
+task#3076: the worked-out ledger reads the rebuilt schedule as it stands).
 
 Bounded for safety: it refuses if the user has ANY settled transaction.
 
 **It does NOT repopulate the rebuilt schedule; the ROUTE does, and that is
 ruling R-R38** (plan step R7d-c-1).  The door wipes and rebuilds, then
 returns EMPTY periods; the caller opens the generate pass and fills them.
-(The door re-synced both posting families before it returned until plan task
-plan#3076, which is why the populate was ordered AFTER both re-syncs.)  A case here that
+(The door re-synced both posting families before it returned until
+task#3076, which is why the populate was ordered AFTER both re-syncs.)  A case here that
 asserts recurring ROWS runs ``_reset_and_populate``; ``POST
 /pay-periods/reset`` is graded in the
 ``tests/test_routes/test_pay_period_admin/`` package.

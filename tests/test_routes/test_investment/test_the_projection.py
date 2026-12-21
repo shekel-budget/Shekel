@@ -34,7 +34,7 @@ class TestTheProjectionAppliesEachContributionOnce:
     balance (which already contains the current period's contribution) while
     also projecting the current period, so the contribution was counted twice
     on the first row and the whole forward curve.  It is the account's own
-    balance read further on since plan task plan#4846.
+    balance read further on since task#4846.
     """
 
     def test_current_period_transfer_applied_once_in_projection(
@@ -51,9 +51,9 @@ class TestTheProjectionAppliesEachContributionOnce:
         planned and nothing is earned, so every projected point is $11,000.00
         too.  A double count would land the first at $12,000.00.
 
-        **The first point was $12,000.00 until plan task plan#4846**, for
+        **The first point was $12,000.00 until task#4846**, for
         another reason: the engine spread a ONE-TIME transfer over every
-        period to come as if it recurred.  Ruling plan#4198 took that average
+        period to come as if it recurred.  ruling#4198 took that average
         out of the projection.
         """
         from app.services.investment_dashboard_service import (  # pylint: disable=import-outside-toplevel

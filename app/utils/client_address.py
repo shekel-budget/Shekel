@@ -21,7 +21,7 @@ A proxy that appends the client's address to whatever the request arrived with
 own to invent, and one that sends only the address it verified leaves that
 entry alone, so the rightmost is the proxy's either way.
 
-**The header is gone once the address is chosen** (ruling plan#4213).
+**The header is gone once the address is chosen** (ruling#4213).
 Flask-Login's strong session protection binds a session to the address it reads
 for itself: the LEFTMOST ``X-Forwarded-For`` entry, from any caller
 (``flask_login.utils._get_remote_addr``), which is the client's to write.  So

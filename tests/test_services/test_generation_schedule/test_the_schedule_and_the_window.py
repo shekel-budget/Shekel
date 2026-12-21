@@ -285,7 +285,7 @@ class TestTheStartPeriodBoundSurvivesTheWindow:
 class TestThePredictionIsTheGenerationCall:
     """The engine's prediction once answered from a one-period schedule.
 
-    The prediction is ``rows_to_generate_in_period`` since plan#2735 deleted
+    The prediction is ``rows_to_generate_in_period`` since task#2735 deleted
     ``can_generate_in_period``, the bool this class graded until then.
     """
 

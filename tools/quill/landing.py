@@ -1,7 +1,7 @@
 """Refuse a pull request whose merge writes a ship marker, or a task's done file, it may not,
 or changes what production runs, more than its pinned versions, and writes none: CI's one
 write rule (ruling ``balance:R-BAL359``, the ship marker; step X-cx's M2; ``R-BAL386``, a
-task's done file; and ``R-BAL362``, production's files, narrowed by plan#2351), judged at
+task's done file; and ``R-BAL362``, production's files, narrowed by ruling#2351), judged at
 the one gate every change into ``dev`` or ``main`` passes, since each takes a change only
 through its merge queue (``R-BAL322``).
 
@@ -61,7 +61,7 @@ it leaves as it was (rule 8):**
    ``card/N`` must add or change ``plan/ships/N``: a branch pushed again after its merge
    records nothing (the report's 5c).  Of another card's markers a claim writes, but by rule
    6's door, only a finding's whose one owner (``R-BAL395``) is N, a step, written with the
-   fix by ``quill finding-file`` (ruling plan#1777), which only the plan says, so rule 7
+   fix by ``quill finding-file`` (ruling#1777), which only the plan says, so rule 7
    judges it: any other is refused, naming the finding's owner's branch beside its own
    claim.
 6. **The records-only door** (``R-BAL363``): a change into ``main`` whose every entry, at
@@ -79,8 +79,8 @@ it leaves as it was (rule 8):**
    ruling, a question or a task); another card's marker a claim writes that is no finding
    its card owns (rule 5's arm); a done file naming no task under the claim's card; and for
    ``card/N`` recording card N, each task under N neither done nor dropped, each commit of
-   the claim naming no task under N, each finding N or a step above N owes (rulings
-   plan#1777 and plan#1784), and each finding a step rule 6's door records owes.  Whether a
+   the claim naming no task under N, each finding N or a step above N owes
+   (ruling#1777 and ruling#1784), and each finding a step rule 6's door records owes.  Whether a
    card shipped, which decides whether a finding is owed, is git's answer once M and the
    other branch meet (the merge of the two, AFTER below), as ``quill sync`` reads it once
    they have.
@@ -129,7 +129,7 @@ it leaves as it was (rule 8):**
    (:func:`_production.changed`: the files the image holds, read from its ignore file by
    Docker's own rules, and the files outside it that build or run production,
    :data:`_production.RECIPE`, each action the publish workflow loads, each file it or such
-   an action names outside a comment (ruling plan#2573), and ``deploy/`` but its
+   an action names outside a comment (ruling#2573), and ``deploy/`` but its
    ``README.md`` files), a change writing no marker is refused
    (:func:`_unrecorded.refused`).  Which marker it writes, and from which branch, rules 1-8
    judge.  A release and a resync change production only with the markers they bring, which
@@ -146,9 +146,9 @@ it leaves as it was (rule 8):**
    the marker of a hotfix the branch merged in, keeping its code, is refused where that
    code is in the image, as ``dev`` then gains production code recording no card; resync
    first, then delete the marker on ``dev``'s own line (S3b's review, its finding 4).
-   **But a change that moves pinned versions alone lands with none** (ruling plan#2351,
+   **But a change that moves pinned versions alone lands with none** (ruling#2351,
    which narrows ``R-BAL362`` so a weekly update needs no card; the release lists what
-   moved, plan#2353): one that changes no plan record (a marker passes rule 9 anyway; an
+   moved, task#2353): one that changes no plan record (a marker passes rule 9 anyway; an
    update writes no record, so a change that does is judged as any other), and whose every
    path where production differs is a file that pins versions, changed in its versions
    alone, none across a major: ``uv.lock`` with no package added or removed (so no
@@ -176,7 +176,7 @@ which of the claim's commits are held to naming one is git's (:func:`_stamps.wor
 release tool never reads a task.
 
 **The file naming a card's task in progress, ``plan/doing/N``, is judged in the same walk**
-(rulings plan#2009 and plan#2022; :mod:`tools.quill._doing`): only ``card/N`` adds or changes
+(ruling#2009 and ruling#2022; :mod:`tools.quill._doing`): only ``card/N`` adds or changes
 it, a release or a resync carrying it as rule 4 carries a marker; a delete passes, from any
 branch; and an entry there that is no card's file, or a file naming no task, is refused.
 
@@ -290,8 +290,8 @@ _CARDS = _Kind(_git.MARKERS, _git.marker, _git.card_of, attrgetter("conflicts"),
 _TASKS = _Kind(_git.TASKS, _git.task_file, _names.task_of, attrgetter("task_conflicts"), False,
                _Said("task", "done file", "done", "mark{s} {it} done again",
                      "a task undone is done again from a fresh done file (quill task-file "
-                     "plan#{n}), which writes a new line",
-                     "write task {n}'s done file again (quill task-file plan#{n}), which writes "
+                     "task#{n}), which writes a new line",
+                     "write task {n}'s done file again (quill task-file task#{n}), which writes "
                      "a new line", "those tasks are done"))
 #: Each kind of record, cards first, the order the rule names them in.
 _KINDS = (_CARDS, _TASKS)
@@ -565,7 +565,7 @@ def _unfiled(landing: Landing, entry: _git.Entry, number: int) -> str:
     is refused."""
     return (f"{entry.path}: {landing.pull.head or 'a branch of another repository'} "
             f"{_VERBS.get(entry.status, 'writes')} it, but a task's done file is written only "
-            f"on the claim of the card the task is under (quill task-file plan#{number} writes "
+            f"on the claim of the card the task is under (quill task-file task#{number} writes "
             "it there)")
 
 

@@ -1,14 +1,14 @@
 """The carries made before the link are rebuilt from the change log, exactly or not at all.
 
-Task **plan#3995** under plan step **balance:X-ax**, ruling **plan#3981**:
+**task#3995** under plan step **balance:X-ax**, **ruling#3981**:
 migration ``5d7c1e9a3b84`` finds every carry-forward ``system.audit_log`` still
-holds from before plan#3989, links its envelope to the row it was folded into,
+holds from before task#3989, links its envelope to the row it was folded into,
 and gives that row back the amount it had before, so the amount model adds the
 carried money as it does for a carry made today.
 
 **The history is written the way the old code wrote it.**  :func:`_fold` settles
 the envelope through the app's own close and writes the next paycheck's row as
-``carry_forward_service`` did until plan#3989: its resolved amount plus what
+``carry_forward_service`` did until task#3989: its resolved amount plus what
 rolled, as its own figure, under ``is_override``, in ONE commit.  The database's
 audit trigger records it, so what the migration reads is a log no case wrote by
 hand, and each case's later edits are commits of their own.
@@ -93,7 +93,7 @@ def _bump(target, rolled) -> None:
 
 
 def _fold(db_session, source, target, rolled) -> None:
-    """Carry *source* into *target* as the code before plan#3989 did, in one commit.
+    """Carry *source* into *target* as the code before task#3989 did, in one commit.
 
     Args:
         db_session: The test session; what it holds is committed first, so the
@@ -527,7 +527,7 @@ class TestWhatIsNotACarry:
     def test_a_target_deleted_since_is_named_and_passed_over(
         self, db, carried, capsys,
     ):
-        """The money went with the row (plan#3979): the envelope stays unlinked."""
+        """The money went with the row (ruling#3979): the envelope stays unlinked."""
         source, target = carried
         _fold(db.session, source, target, "60.00")
         target_id = target.id

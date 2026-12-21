@@ -45,7 +45,7 @@ dump is never mistaken for a deploy's restore point.
    Alembic stamp, and refuses up front a target that cannot resolve it (an image older than the
    database). It reports the revisions the target adds: a **migration-bearing** release. Then it
    asks the compose files in place for the migrate service, which runs the deploy, and refuses files
-   that hold none: they are from before card plan#2166, and the release's host steps (2.6) bring its
+   that hold none: they are from before card step#2166, and the release's host steps (2.6) bring its
    own. It also asks both images for `scripts/owner_entrypoint.sh`, which that service runs: an
    image built before the card has none, so it cannot run under these compose files. A target
    without it is refused up front; where the previous image is the one without it, a failure is not
@@ -125,11 +125,11 @@ it re-reads the database's Alembic stamp. That stamp, not the release, decides w
   the restore, if the previous image cannot resolve it.
 - **The migrate container could not be stopped.** It may still be inside step 3, so no stamp read is
   final: the script refuses and leaves the pin. `docker stop shekel-prod-migrate`, then the rollback
-  by hand the refusal printed. An app container that will not stop is a warning only (ruling
-  plan#3539): it runs no migration and cannot move the stamp, so the decision goes on, and the
-  output says it may still be serving the new image.
+  by hand the refusal printed. An app container that will not stop is a warning only (ruling#3539):
+  it runs no migration and cannot move the stamp, so the decision goes on, and the output says it
+  may still be serving the new image.
 - **The previous image cannot run under the compose files in place.** An image built before card
-  plan#2166 has no `scripts/owner_entrypoint.sh`, which the migrate service runs, so re-pinning it
+  step#2166 has no `scripts/owner_entrypoint.sh`, which the migrate service runs, so re-pinning it
   would bring nothing up; the first release of that card is this case. The pre-flight asks, and
   `--dry-run` says so. On a failure the script refuses and leaves the pin at the new image, and the
   way back it names is the compose files that image ran under as well as its reference, with what
@@ -166,7 +166,7 @@ and the fault is repaired in place. If step 3 did commit, what it wrote may be t
 restoring the dump (below) is a candidate.
 
 An app whose deploy passed but whose own start fails crash-loops under `restart: unless-stopped`,
-each pass restarting gunicorn alone: since card plan#2166 the app's start runs no deploy. Docker
+each pass restarting gunicorn alone: since card step#2166 the app's start runs no deploy. Docker
 waits between passes, from a tenth of a second up to about a minute, so `docker compose ps` may show
 it `Up` for seconds at a time with `(health: starting)` during a pass or `Restarting` during a wait.
 The tell is `docker inspect shekel-prod-app --format '{{.State.Status}} {{.RestartCount}}'`: a state
@@ -181,7 +181,7 @@ docker compose up -d app     # the deploy, in the migrate service, then the app
 ```
 
 A missing audit trigger is the case the X-cv rehearsal measured: every image since C-13 counts them
-at every deploy, since card plan#2166 in the migrate service, so the release's deploy refuses and
+at every deploy, since card step#2166 in the migrate service, so the release's deploy refuses and
 the re-pinned image's deploy refuses the same database, and no app is left running. Since ruling
 `R-BAL129` the release's refusal names each audited table missing its trigger and, for a trigger
 dropped by hand, prints the statements that re-create them, each ending in `;`. Each has this form
@@ -198,14 +198,14 @@ docker exec shekel-prod-db psql -U shekel_owner -d shekel -v ON_ERROR_STOP=1 \
 ```
 
 The owner logs in over the database container's own socket, which asks no password. (Measured
-2026-11-13 on a throwaway stack from card plan#2166's branch: as the owner this form dropped and
+2026-11-13 on a throwaway stack from card step#2166's branch: as the owner this form dropped and
 re-created `audit_transactions`, and as the web login `CREATE TRIGGER` was refused,
 `permission denied for table transactions`.)
 
 If the refusal names a table newly added to `AUDITED_TABLES`, its migration did not attach the
 trigger, and the migration is the fix. An image older than `R-BAL129` prints only a count, and its
 `flask db upgrade` advice does not re-create a dropped trigger. (Measured 2026-09-23 in the X-cv
-rehearsal's second pass, before card plan#2166, when the app's own start ran the deploy, on a copy
+rehearsal's second pass, before card step#2166, when the app's own start ran the deploy, on a copy
 of production's data with one audit trigger dropped and the 6-3 release image `876fbf5c5bf7` as the
 previous image: the release's saved log named `budget.transactions` and printed one statement;
 `docker compose ps` showed the crash-looping previous container as `Up 4 seconds (health: starting)`
@@ -247,8 +247,8 @@ BACKUP_LOCAL_DIR=/home/josh/shekel-backups ~/projects/Shekel/scripts/restore.sh 
 The script checks that the dump decodes end to end before it changes anything, then takes the safety
 dump and stops the app. It restores the dump in ONE transaction that first drops the app's schemas,
 so a table the failed release's migration added goes with them (`pg_restore --clean` alone drops
-only what the dump holds, and refused on such a table: finding plan#3674), and a restore that fails
-part way changes nothing. It then hands every object to the owner login, `shekel_owner`, with the
+only what the dump holds, and refused on such a table: finding#3674), and a restore that fails part
+way changes nothing. It then hands every object to the owner login, `shekel_owner`, with the
 database container's provisioning script, as a dump from before the cutover names the superuser as
 each one's owner; and starts the app the way docker compose made it, read from the app container's
 own labels, so the previous image's deploy runs in the migrate service before its app serves. Exit 0
@@ -258,7 +258,7 @@ with `Application container is healthy` ends the rollback; exit 0 with
 next: after a transaction that rolled back, the same command again once its error is put right.
 `BACKUP_LOCAL_DIR` names where the safety dump goes; the script's own default,
 `/var/backups/shekel`, is root's, and a directory it cannot write is refused by name before it asks
-(finding plan#4251).
+(finding#4251).
 
 ### 2.4 First-Time Setup
 
@@ -308,7 +308,7 @@ docker network create shekel-frontend \
 # Edit /opt/docker/docker-compose.yml so the shared nginx service
 # attaches to shekel-frontend in addition to the networks it already
 # joins.  cloudflared does not: it reaches nginx over its own
-# edge-tunnel bridge (ruling plan#3942).  Apply with:
+# edge-tunnel bridge (ruling#3942).  Apply with:
 #   cd /opt/docker && docker compose up -d nginx
 
 # Edit /opt/docker/cloudflared/config.yml so the shekel ingress rule
@@ -448,7 +448,7 @@ the trigger. What it prints last is what to run next, and it asks the pinned ima
   comes up first and runs its provisioning script, which makes the owner's login on a database made
   before the script existed and changes nothing on one it already ran on, and only then the rest of
   the stack, whose migrate service logs in as the owner.
-- **It does not**, as an image built before card plan#2166 does not: `DO NOT RECREATE THE STACK`,
+- **It does not**, as an image built before card step#2166 does not: `DO NOT RECREATE THE STACK`,
   since under the new files that image's app would not start, with 2.6's section to go on in and the
   two paths its rollback needs. The block under "Post-script verification" is not for that run.
 - **Docker gives no answer:** neither text, and exit 1. The files are in place and no container has
@@ -497,10 +497,10 @@ the trigger. What it prints last is what to run next, and it asks the pinned ima
   The other two placeholders are read by other containers: `POSTGRES_PASSWORD` by the database image
   itself, from `POSTGRES_PASSWORD_FILE`, and `SHEKEL_VALKEY_PASSWORD` by Valkey's `start.sh` as well
   as by the app. An image without `_load_secret` reads the placeholders as the literal SECRET_KEY
-  value and fails the 32-char minimum check at every boot; one built before card plan#2166 has no
+  value and fails the 32-char minimum check at every boot; one built before card step#2166 has no
   `owner_entrypoint.sh`, and the second grep says so by name. Rebuild via CI (push to `main`) and
   deploy it with `shekel-deploy` (2.1) before the flip. (Measured 2026-11-13 on an image built from
-  card plan#2166's branch: 4, then 1.)
+  card step#2166's branch: 4, then 1.)
 
 ##### Post-script verification
 
@@ -539,9 +539,9 @@ from `~/projects/Shekel` at `main`. A step marked as coming before the merge int
 `/release` step 5 instead, and one marked as coming before the dry run at step 9. Once production
 runs a card, its subsection is history, and the next change to this section deletes it.
 
-#### The deploy moves out of the web container (plan#2166)
+#### The deploy moves out of the web container (step#2166)
 
-The release carrying plan#2166 moves the deploy (the migrations, the seeds, the web login's grants)
+The release carrying step#2166 moves the deploy (the migrations, the seeds, the web login's grants)
 out of the web container into the one-shot migrate service, run as a new login that is not a
 superuser, the database owner `shekel_owner`; the web server is left the web login's password and no
 other database credential. The host files and the image move together, in this order:
@@ -688,7 +688,7 @@ image makes any new table the superuser's, which a retry's step 2 hands to the o
 then behind `main`, as after any rolled-back release.
 
 Then the check today's image passed at its own release grades it: the copy at the commit the image
-was built from, which its label names (ruling plan#3701). It must print `VERIFY OK`:
+was built from, which its label names (ruling#3701). It must print `VERIFY OK`:
 
 ```bash
 rev=$(docker inspect shekel-prod-app --format '{{index .Config.Labels "org.opencontainers.image.revision"}}') \
@@ -729,28 +729,28 @@ the other way, `migrate` to `app`.
 
 **The dev stack** needs the provisioning script once too, as the shared dev database has no owner
 login: the session that lands this card in `dev` runs it right after the merge, on the developer's
-go (ruling plan#3513).
+go (ruling#3513).
 
 **Measured**, of the pieces, on throwaway stacks from this card's branch on the rootless daemon: the
 provisioning script on a database the superuser owned (2026-11-12), a grant to the web login kept
 through the hand-over (2026-11-13: the web login wrote a table the script had just handed to the
 owner), the owner's audit cleanup and the web login's refusal of it (2026-11-12), and
-`shekel-deploy`'s layout refusal (plan#3424). On 2026-12-16 (plan#4770), with production's image of
+`shekel-deploy`'s layout refusal (task#3424). On 2026-12-16 (task#4770), with production's image of
 that day installed by its own commit's bundled files: the dry run and the deploy of this card's
 image were each refused before the dump, the pin and every container, the stamp and migration lines
 above the refusal; that image, started under those files by hand, refused the superuser's password
 and served nothing; and under this card's files the dry run exited 0, printing the `CANNOT run`
 line. Production's own two files that day list no migrate service either.
 
-**Measured in sequence** on 2026-12-16 (plan#4204), steps 1 to 5 as written above, on a throwaway
+**Measured in sequence** on 2026-12-16 (task#4204), steps 1 to 5 as written above, on a throwaway
 stack on the rootless daemon laid out as production is that day: its two compose files and `.env`,
 its running image (release 2026-12-15-3's, `main` at `d84cc234d`), its secret files' names and modes
 with new values, its nightly dump of that morning, in which the superuser owned every object and no
 `shekel_owner` existed, and its shared Nginx's image, `nginx.conf` and Shekel vhost in front. Only
 the paths differ (a stand-in for `/opt/docker/shekel` and the shared Nginx files, and a local
 registry), and `shekel-deploy` ran with `--no-verify`, as the rehearsal's images are unsigned. The
-new image is this card's branch merged with `dev` at `fa76f9b31`. plan#3669 (2026-11-13) and
-plan#4259 (2026-11-14) ran it on production's earlier layouts with the same results.
+new image is this card's branch merged with `dev` at `fa76f9b31`. task#3669 (2026-11-13) and
+task#4259 (2026-11-14) ran it on production's earlier layouts with the same results.
 
 - **Steps 1 and 2, with today's image serving.** Step 1 exited 0, making the owner's password file
   and adding to `.env`'s settings only its placeholder and three empty `SEED_USER_*` lines, which

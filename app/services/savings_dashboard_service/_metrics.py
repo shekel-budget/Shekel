@@ -378,8 +378,8 @@ def _recent_settled_expenses_monthly(
         TransactionEntry.settled_on.isnot(None),
     ))
 
-    # Each row and each leg is worth what its PARENT recorded (ruling
-    # plan#1983): a leg's is its transfer's one stored figure.
+    # Each row and each leg is worth what its PARENT recorded
+    # (ruling#1983): a leg's is its transfer's one stored figure.
     total_expenses = sum(
         (settled_contribution(parent_of(item)) for item in [*recent_txns, *legs]),
         Decimal("0.00"),
@@ -432,9 +432,9 @@ def _committed_expense_floor(
         return Decimal("0.00")
 
     # The aggregator prices both queries' definitions on the pass's day as
-    # one set (``obligations_aggregator.todays_price``, ruling plan#2693),
-    # which loads what pricing reads itself (plan#4236), so neither query
-    # applies the pricing options it took from plan#2733.
+    # one set (``obligations_aggregator.todays_price``, ruling#2693),
+    # which loads what pricing reads itself (task#4236), so neither query
+    # applies the pricing options it took from task#2733.
     expense_type_id = ref_cache.txn_type_id(TxnTypeEnum.EXPENSE)
     active_expense_templates = (
         db.session.query(TransactionTemplate)

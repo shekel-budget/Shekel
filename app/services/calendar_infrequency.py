@@ -63,7 +63,7 @@ def badge_cadence(
     no transactions therefore cannot reach :func:`is_infrequent` at all, and
     is the only owner for whom this answers ``None``.  The type says
     "unreadable BECAUSE unread" rather than "unknown".  An ESTIMATED
-    occurrence (plan step ``pay_calendar:C9``, task plan#3945) repeats as its
+    occurrence (plan step ``pay_calendar:C9``, task#3945) repeats as its
     row would, and sits on a paycheck past the last saved one, so its owner
     has a saved period and the same guarantee.
 
@@ -158,7 +158,7 @@ def estimate_is_infrequent(
     """Check whether an estimated occurrence's definition fires less often than monthly.
 
     The badge :func:`is_infrequent` gives the row the occurrence would become
-    (plan step ``pay_calendar:C9``, task plan#3945): a transaction template's
+    (plan step ``pay_calendar:C9``, task#3945): a transaction template's
     by its rule, and a transfer template's never, as its leg never repeats.
 
     Args:

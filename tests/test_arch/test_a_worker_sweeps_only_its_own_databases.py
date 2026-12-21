@@ -1,6 +1,6 @@
 """Architecture test: a worker's start-up sweep drops only the databases named for it.
 
-Plan task **plan#3639**, ruling **plan#3660**.  ``_bootstrap_worker_database``
+**task#3639**, **ruling#3660**.  ``_bootstrap_worker_database``
 (``tests/_worker_database.py``) runs as each worker starts and drops leftovers it can
 name as its own: its database and that database's world snapshots.  Every run has a
 cluster of its own, so any other worker's database or snapshot on it is a LIVE one; and

@@ -1,6 +1,6 @@
 """The four pages that draw a paycheck's plan items run no more statements for more items.
 
-Task plan#4569 of plan step plan#4093 (rulings plan#4121 and plan#4123).  The
+task#4569 of step#4093 (ruling#4121 and ruling#4123).  The
 grid, the dashboard's bills, the calendar and the Spending report each load
 their items through the one plan-item loader
 (``cash_flow_set.load_plan_items``) with the loads their own readers need, and

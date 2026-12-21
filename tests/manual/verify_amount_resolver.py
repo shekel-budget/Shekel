@@ -182,7 +182,7 @@ its misreadings split two ways:
   its definition: 49 rows were misread, 28 of them at a different figure, and
   all 49 passed both passes.  The run still exited 1, on one row the misread
   did not reach: the 4 rows misread as SALARY moved the month ``salary_raise``
-  lands on, and plan#4214 is why that failed.
+  lands on, and step#4214 is why that failed.
   ``test_a_row_that_took_its_figure_back_owns_it_again``
   (``test_amount_source/test_which_rule_prices_a_row.py``) grades it.
 
@@ -286,7 +286,7 @@ Like its ``verify_*`` siblings it is deliberately outside pytest's collection
 (``pytest.ini`` sets ``python_files = test_*.py``): it needs a populated
 database chosen by the operator, not the seeded test template.
 
-**Its perturbations live in a sibling module** since plan#3835 split this
+**Its perturbations live in a sibling module** since task#3835 split this
 script at 1,000 lines: ``_amount_resolver_perturbations.py`` holds the seven,
 what each applies and what each expects of a row, with the constants they are
 built from.  This file builds the pass-1 records, resolves every row, scores
@@ -340,7 +340,7 @@ def _resolved_or_refusal(txn, basis):
     """Return ``(amount, refusal)`` for one row -- exactly one of them is None.
 
     The row is asked of the set door, ``cash_ledger.amounts_by_key``, alone,
-    since plan step plan#4093 (ruling plan#4123: callers price a set), so a
+    since step#4093 (ruling#4123: callers price a set), so a
     refusal is still one row's and never its group's; it asked
     ``resolve_transaction_amount`` until then, which the door answers with.
 

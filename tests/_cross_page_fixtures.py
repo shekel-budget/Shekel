@@ -449,8 +449,8 @@ def cross_page_loan_off_schedule_ctx(db, seed_user):
     the loan owes 196,000.00 -- a figure only the actual cash produces, where a
     replay of the contract's $1,498.88 would owe 199,501.12.  The fixture also
     returned that replay's balance (``replay``) for the test to diverge from
-    until plan task plan#3393 deleted the replay's suite assembly (ruling
-    plan#3383); the test asserts the literal now.  Since the
+    until task#3393 deleted the replay's suite assembly
+    (ruling#3383); the test asserts the literal now.  Since the
     Section 9 per-period read switch, the year-end and net-worth-trend MAP
     surfaces ALSO read the confirmed ledger off-schedule, so the whole
     four-surface set agrees on the real balance (see

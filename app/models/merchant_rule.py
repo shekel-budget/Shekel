@@ -111,7 +111,7 @@ class MerchantRule(AccountScopedMixin, UserScopedMixin, TimestampMixin,
     reference a ``ref`` row's id, so a ref-keyed answer could sit on a row
     whose columns contradicted it -- readable only under a sole-writer trust
     contract, which the stored ledger's ``ledger_accounts.kind_id`` accepted
-    until plan step plan#2915 dropped it.  The boolean is
+    until step#2915 dropped it.  The boolean is
     also the shape that SURVIVES plan step ``bank_import:X-f6c`` collapsing (2)
     into a template id, where a ref table would need a data migration.
 

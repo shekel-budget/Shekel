@@ -1,7 +1,7 @@
-"""The projection's levers: what a page may ask "what if" about (task plan#4843).
+"""The projection's levers: what a page may ask "what if" about (task#4843).
 
-Rulings **plan#4198** (a page's return, raise set and typed contribution are
-inputs of the one fold) and **plan#4842** (a typed contribution replaces the
+**ruling#4198** (a page's return, raise set and typed contribution are
+inputs of the one fold) and **ruling#4842** (a typed contribution replaces the
 payroll deduction and the recurring transfers in; one-time transfers and
 withdrawals stay in both lines).
 
@@ -185,7 +185,7 @@ class TestALeverStartsFromToday:
 
 
 class TestTheTypedContribution:
-    """Ruling plan#4842: the typed amount stands in for what recurs."""
+    """ruling#4842: the typed amount stands in for what recurs."""
 
     def test_it_replaces_the_deduction_and_the_recurring_transfers_in(
         self, db, seed_user, seed_periods,
@@ -434,7 +434,7 @@ class TestOneReadServesManyDates:
 
 
 class TestTypingTheAmountSetChangesNothing:
-    """Ruling plan#4842's promise with a yearly cap in force (task plan#4916)."""
+    """ruling#4842's promise with a yearly cap in force (task#4916)."""
 
     @pytest.mark.parametrize("capped_by", ["the account", "the deduction"])
     def test_a_typed_amount_meets_the_cap_the_deduction_meets(
@@ -505,7 +505,7 @@ class TestTypingTheAmountSetChangesNothing:
 
 
 class TestThePassFoldsOncePerLeverSet:
-    """A read pass keeps each account's fold and samples it again (plan#4878).
+    """A read pass keeps each account's fold and samples it again (task#4878).
 
     Every account here returns 7% and takes $500.00 of each paycheck, so its
     balance moves every day and a fold that stopped short would read as flat.

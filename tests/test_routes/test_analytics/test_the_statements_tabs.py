@@ -115,7 +115,7 @@ class TestIncomeStatementTab:
         fallback chose -- the old "this window" wording only proved that
         something empty rendered, and hid that this test never reached the
         no-periods-at-all month fallback its docstring used to claim (account
-        create refused an owner with no pay period until ruling plan#3318, so
+        create refused an owner with no pay period until ruling#3318, so
         that branch was unreachable through fixtures).
         """
         with app.app_context():

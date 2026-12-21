@@ -5,7 +5,7 @@ income statement (:func:`compute_income_statement`, pay-period AND calendar
 month/year windows) and a balance sheet (:func:`compute_balance_sheet`, as-of a
 date, with a trial-balance tie-out).  The ledger they read is the one worked
 out from the records (:func:`app.services.ledger_lines.worked_out_lines`,
-balance:X-ew's second leaf, plan task plan#2771), never the stored journal.
+balance:X-ew's second leaf, task#2771), never the stored journal.
 
 ## Package layout
 
@@ -28,7 +28,7 @@ owner's (C-3); no residue to drop, a worked-out ledger holding none;
 presentation by natural balance via ``LedgerAccountClassEnum.is_debit_normal``,
 no ``-abs`` normalization (C-4); retained earnings and accumulated change in
 value derived, never booked (C-5).  Sections by each chart key's class and
-labels from its live record (ruling plan#2518).  See :mod:`._attribution` for
+labels from its live record (ruling#2518).  See :mod:`._attribution` for
 the full rule.
 
 ## Balance-seam posture

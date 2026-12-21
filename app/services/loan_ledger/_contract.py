@@ -14,7 +14,7 @@ its own seed, its own extra clamp and its own closing rule.
 
 Each projection is one installment the record has not reached
 (:func:`~app.services.installment_calendar.installment_after` the record's
-last event, ruling plan#3382) through the contract's last
+last event, ruling#3382) through the contract's last
 (:func:`~app.services.installment_calendar.final_installment_date`):
 
 * its cash is the installment's level P&I and its escrow, read off the
@@ -27,12 +27,12 @@ last event, ruling plan#3382) through the contract's last
   (:func:`app.utils.plan_landing.landing_day`): an installment due before the
   read that nothing paid is billed the day after the read and splits as its
   installment would, as the plan treats a recurring payment's missed
-  occurrence (rulings plan#3983, plan#4029).
+  occurrence (ruling#3983, ruling#4029).
 
 The contract LINE is those projections behind the facts, replayed
 (:func:`contract_line`), and what the term's last installment bills on a
 loan's record is that line's closing payment (:func:`closing_cash`), the
-price of a derive-mode payment's last installment (ruling plan#3980).  Both
+price of a derive-mode payment's last installment (ruling#3980).  Both
 live in this leaf since that ruling: the line was composed in the balance
 seam beside the plan's timeline, where the amount model, a tier below the
 seam, could not reach it.
@@ -91,8 +91,8 @@ def contract_projections(
     (:func:`app.utils.plan_landing.landing_day`), so a missed installment --
     one due before the read, which no record reaches because every
     installment here is after the record's last event -- is billed the day
-    after the read at its own installment.  Made-up figures (ruling
-    plan#4029's): $3,000.00 at 5% over three months from Jan 15, nothing
+    after the read at its own installment.  Made-up figures
+    (ruling#4029's): $3,000.00 at 5% over three months from Jan 15, nothing
     paid, read Mar 20: $1,008.34 due Feb 15 and Mar 15, both visible Mar 21,
     and the closing payment due Apr 15.
 
@@ -158,9 +158,9 @@ def contract_line(
     walk reached.  A loan the record paid ahead can clear on an earlier
     installment, and the line ends there (finding **REC-539**).  An
     installment due before the read that nothing paid counts from the day
-    after it and splits as its installment would (ruling plan#4029).
+    after it and splits as its installment would (ruling#4029).
 
-    Made-up figures (ruling plan#4029's): $3,000.00 at 5% over three months
+    Made-up figures (ruling#4029's): $3,000.00 at 5% over three months
     from Jan 15, nothing paid, read on Mar 20.  Feb 15's $1,008.34 and Mar
     15's both count from Mar 21, paying $12.50 and $8.35 of interest; Apr 15
     closes it for $1,008.35, $25.03 of interest in all.
@@ -196,7 +196,7 @@ def contract_line(
 def closing_cash(record: LoanEventStream, standing_extra: Decimal) -> Decimal:
     """Return what the term's last installment bills: what closes the loan on its *record*.
 
-    Ruling **plan#3980** (finding **REC-517**): the last installment of a loan
+    **ruling#3980** (finding **REC-517**): the last installment of a loan
     is not its level payment, so a derive-mode payment's last installment
     bills what closes the loan on its record, assuming each installment before
     it is paid as billed.  That is the closing payment of the contract line
@@ -220,7 +220,7 @@ def closing_cash(record: LoanEventStream, standing_extra: Decimal) -> Decimal:
     payment due on the last installment itself, settled or not, is not part
     of the record that installment is billed on.
 
-    Made-up figures (the root-cause check's on plan#1249, re-derived through
+    Made-up figures (the root-cause check's on step#1249, re-derived through
     this producer): $200,000.00 at 6% over 360 months, nothing recorded but
     the opening, bills $1,200.14 on its last installment against a level
     payment of $1,199.10; $3,000.00 at 5% over three months bills $1,008.35

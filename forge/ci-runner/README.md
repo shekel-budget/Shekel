@@ -1,14 +1,14 @@
 # CI's job machines: the runbook
 
-Shekel's CI runs on this host once its code moves to Gitea (plan#4358). Each CI job runs in a
+Shekel's CI runs on this host once its code moves to Gitea (step#4358). Each CI job runs in a
 Firecracker machine of its own, made fresh from a read-only image and deleted when the job ends
-(rulings plan#4430, plan#4431). A machine reaches no internet: only a few ports on one address of
-this host, where Gitea, the local copies of CI's inputs (`forge/ci-inputs/`) and the tracker's CI
-door (plan#4459) answer (ruling plan#4457). This file says how to set the host up and how to rebuild
-it. Every step is written to name no address of this host or the LAN (ruling plan#4447). The proofs'
-output and the sizing's record are in the private `shekel-audits/ci-runner-2026-12-14/` (ruling
-plan#4448); any other figure here was read on this host on the date beside it. The folder is beside
-Gitea's and not in `deploy/`, which is what production runs (ruling plan#4693).
+(ruling#4430, ruling#4431). A machine reaches no internet: only a few ports on one address of this
+host, where Gitea, the local copies of CI's inputs (`forge/ci-inputs/`) and the tracker's CI door
+(step#4459) answer (ruling#4457). This file says how to set the host up and how to rebuild it. Every
+step is written to name no address of this host or the LAN (ruling#4447). The proofs' output and the
+sizing's record are in the private `shekel-audits/ci-runner-2026-12-14/` (ruling#4448); any other
+figure here was read on this host on the date beside it. The folder is beside Gitea's and not in
+`deploy/`, which is what production runs (ruling#4693).
 
 ## Files
 
@@ -159,7 +159,7 @@ the config it was built from.
 
 **The root disk** is Ubuntu 26.04 with Docker's own packages, git, Node 24 and Gitea's runner, and
 `init.sh` as its first process. It also carries what CI's test job takes from GitHub's runner image,
-as that image does (ruling plan#4610). Each was missing from the root disk on 2026-12-15:
+as that image does (ruling#4610). Each was missing from the root disk on 2026-12-15:
 
 - `libpq5`, which psycopg loads;
 - `gcc`, `libc6-dev` and `libpq-dev`: every job's `uv sync --locked` builds `psycopg-c`, which
@@ -175,7 +175,7 @@ lacks and a shell's process substitution opens. The runner's account is GitHub's
 1001, in `docker`. A job runs as it through `shekel-as-runner` (`as-runner.sh`), the one home of a
 job's environment, which makes the runner's runtime directory, where `scripts/test.sh`'s cluster
 puts its socket. Docker keeps images in containerd's store, its default since Docker 29, under
-`/var/lib/docker`. No image is pre-pulled (ruling plan#2471).
+`/var/lib/docker`. No image is pre-pulled (ruling#2471).
 
 ## Booting a machine by hand
 
@@ -210,11 +210,11 @@ sudo rm -r "/var/lib/shekel-ci/jail/firecracker/${id}"
 ## The sealed network
 
 A machine reaches one address on this host, `10.250.255.1` (the CI address), and on it only the
-ports in `network.sh`'s `CI_PORTS`: nothing else, on any address, over IPv4 or IPv6 (ruling
-plan#4457). Each listed port is a relay, `shekel-ci-relay@PORT.socket`. It listens on the CI
-address, accepts only CI's range, and hands each connection to the same port on `127.0.0.1`, where
-the service itself is published (ruling plan#4479). So no service is published for the machines
-through Docker, and nothing a machine sends is forwarded anywhere.
+ports in `network.sh`'s `CI_PORTS`: nothing else, on any address, over IPv4 or IPv6 (ruling#4457).
+Each listed port is a relay, `shekel-ci-relay@PORT.socket`. It listens on the CI address, accepts
+only CI's range, and hands each connection to the same port on `127.0.0.1`, where the service itself
+is published (ruling#4479). So no service is published for the machines through Docker, and nothing
+a machine sends is forwarded anywhere.
 
 The listed ports, each a constant of `network.sh`:
 
@@ -222,7 +222,7 @@ The listed ports, each a constant of `network.sh`:
 | --- | --- |
 | `GITEA_PORT` | Gitea (`forge/gitea/`). |
 | `INPUTS_PORT` | The server of CI's inputs (`forge/ci-inputs/`). |
-| `PLAN_PORT` | The plan tracker's CI door, behind an nginx of the tracker's own, which passes the door's two paths, `/ci/landing` and `/ci/alert`, and answers 404 to the rest, so the board and quill's own door are not there (ruling plan#4981). The door admits each path by a key of its own. It is the tracker's repository's, deployed with the tracker. |
+| `PLAN_PORT` | The plan tracker's CI door, behind an nginx of the tracker's own, which passes the door's two paths, `/ci/landing` and `/ci/alert`, and answers 404 to the rest, so the board and quill's own door are not there (ruling#4981). The door admits each path by a key of its own. It is the tracker's repository's, deployed with the tracker. |
 
 Each machine has a tap of its own, `shekel-ci-N` for slot N, so machines cannot reach each other.
 Its address and its default route, through the tap's host end, come from the kernel command line
@@ -241,9 +241,9 @@ What refuses a machine's packet, by where it is sent:
 | A listed port, from an address not the machine's own | Our table: it admits a listed port only from an address whose route leads back out the tap the packet came in by. |
 
 - **Our table**, `inet shekel_ci`, drops every IP packet from a tap but those to a listed port. It
-  runs at prerouting priority `raw - 50` (ruling plan#4480), ahead of every other chain on that
-  hook: Docker's raw-table drops at `raw` and its port publishing at `dstnat`. It checks a machine's
-  sender address itself, so a machine cannot send as another (ruling plan#4516): the kernel's own
+  runs at prerouting priority `raw - 50` (ruling#4480), ahead of every other chain on that hook:
+  Docker's raw-table drops at `raw` and its port publishing at `dstnat`. It checks a machine's
+  sender address itself, so a machine cannot send as another (ruling#4516): the kernel's own
   reverse-path filter is not used, since systemd sets every device's to loose
   (`/usr/lib/sysctl.d/50-default.conf`) as udev adds it, and again after an update. It records each
   dropped TCP and UDP flow, with a counter of its own, until the flow has been quiet for a day:
@@ -263,8 +263,8 @@ What refuses a machine's packet, by where it is sent:
 
 ### What one machine may take
 
-No machine can starve another, or slow this host, through the one address they share (task
-plan#4721). Each limit is a constant in `network.sh`, and was measured on 2026-12-19:
+No machine can starve another, or slow this host, through the one address they share (task#4721).
+Each limit is a constant in `network.sh`, and was measured on 2026-12-19:
 
 | Limit, each machine | Set to | Measured |
 | --- | --- | --- |
@@ -356,12 +356,12 @@ The test also checks the switches of every tap that exists, and that a relay ref
 from outside CI's range. It stops before its first probe if the table's record has no room left. It
 deletes its machines, taps and stand-ins when it ends.
 
-Its output names this host's addresses, so its record goes to `shekel-audits` (ruling plan#4448).
+Its output names this host's addresses, so its record goes to `shekel-audits` (ruling#4448).
 
 ### Adding a port
 
 A service the machines need is published on `127.0.0.1` alone. Its port goes in `CI_PORTS`, with a
-comment naming the service; then run `apply` and the test again (ruling plan#4481).
+comment naming the service; then run `apply` and the test again (ruling#4481).
 
 ### The slots' taps
 
@@ -506,7 +506,7 @@ Gitea gives the same token each time it is asked, until someone resets it (measu
 sudo systemctl enable --now shekel-ci-slot@{0..5}.service
 ```
 
-plan#4378 does both, for Shekel's repository. Until then no slot is enabled, and "A real job" below
+step#4378 does both, for Shekel's repository. Until then no slot is enabled, and "A real job" below
 needs neither.
 
 ### Removing them
@@ -532,12 +532,12 @@ What a job in a machine is given, measured on 2026-12-16 with Gitea 28.4.0 and i
   refuses the credential from then on (`unregistered runner`).
 
 The machine also tells each job where the plan tracker's CI door is, in `SHEKEL_CI_PLAN_DOOR`
-(`http://ADDRESS:PORT`), so the door's client never guesses which forge runs it (ruling plan#4982).
-The address is `network.sh`'s: `machine-config` puts it on the kernel command line, and `init.sh` in
-the jobs' environment.
+(`http://ADDRESS:PORT`), so the door's client never guesses which forge runs it (ruling#4982). The
+address is `network.sh`'s: `machine-config` puts it on the kernel command line, and `init.sh` in the
+jobs' environment.
 
 A slot stopped while its machine waits for a job leaves that machine's runner in Gitea's list, where
-nothing deletes it (plan#4683). It can take no job: its credential went with the jail.
+nothing deletes it (finding#4683). It can take no job: its credential went with the jail.
 
 ```bash
 sudo forge/ci-runner/job-test.sh
@@ -559,12 +559,12 @@ then pushes a workflow to the scratch repository as the sessions' account, on th
 - Gitea takes the machine's credential before the job and refuses it after.
 
 No proof yet covers a slot taking one job after another from Gitea: `slot-test.sh`'s machines
-register no runner, and this test runs one machine. plan#4378 proves it as it enables the slots.
+register no runner, and this test runs one machine. step#4378 proves it as it enables the slots.
 
 It needs the runner on the host, Gitea and the plan tracker running, and the sessions' token in the
 git of the account that calls `sudo` (`forge/gitea/README.md`). It deletes its drop-in, its branch
 and its checkout when it ends; the run and its log stay in the scratch repository. Both name this
-host's addresses, so the test's record goes to `shekel-audits` (ruling plan#4448).
+host's addresses, so the test's record goes to `shekel-audits` (ruling#4448).
 
 ## Rebuilding a host
 
@@ -658,17 +658,17 @@ list (the repository's Settings, Actions, Runners).
 ## Sizing
 
 CI runs six slots, 0 to 5. Each runs machines of 2 vCPUs and 2560 MiB, in the slice as "The slots"
-sets it (ruling plan#4645). The figures below were measured on 2026-12-15 (task plan#4453), and
-their record is in `shekel-audits/ci-runner-2026-12-14/`. Six machines ran in the slice at once,
-each running one sixth of the suite, while production was timed. Nothing here served CI's inputs
-yet, so they came on a disk, made and run by two scripts deleted since (`suite-inputs.sh` and
-`suite-job.sh`, at Shekel `f321c5f9e`).
+sets it (ruling#4645). The figures below were measured on 2026-12-15 (task#4453), and their record
+is in `shekel-audits/ci-runner-2026-12-14/`. Six machines ran in the slice at once, each running one
+sixth of the suite, while production was timed. Nothing here served CI's inputs yet, so they came on
+a disk, made and run by two scripts deleted since (`suite-inputs.sh` and `suite-job.sh`, at Shekel
+`f321c5f9e`).
 
 | Limit | Set to | Measured in the run |
 | --- | --- | --- |
 | Slots | 6 | One per test shard of `ci.yml`; their 12 vCPUs match the slice's 12 CPUs. |
 | vCPUs, each machine | 2 (`machine.json`) | Each guest kept 1.5-1.7 of its 2 busy for its whole job; about 0.1 more waited for a host CPU. |
-| Memory, each machine | 2560 MiB (`machine.json`) | Each guest used at most 1,859-1,944 MiB (total less available), and 1,989-2,118 since plan#4640 ("The writes" below); none ran out. |
+| Memory, each machine | 2560 MiB (`machine.json`) | Each guest used at most 1,859-1,944 MiB (total less available), and 1,989-2,118 since step#4640 ("The writes" below); none ran out. |
 | Scratch disk | 20G, sparse (`slot.sh`) | Each machine's file grew to 2.3-2.8 GB; a sparse file costs nothing until written. |
 | CPUs, all of CI | 6-11,18-23, weight 10 | 10.2 of the 12 in use on average. |
 | Memory, all of CI | 16 GiB, no swap | It reached 16 GiB, 15.0 of it the machines' own; CI stalled on memory 0.02% of the time. |
@@ -684,26 +684,26 @@ With all six running (13.5 minutes), production slowed little:
 - **Commits.** A one-row commit was timed each second on a throwaway database in the dev cluster,
   which has production's commit settings and the same Docker volume placement. It took 13.5 ms at
   the 95th percentile. It took over 100 ms 0-4 times a minute while CI ran, and up to 22 times a
-  minute while local test runs wrote and CI was idle (plan#4640).
+  minute while local test runs wrote and CI was idle (step#4640).
 - **Production's containers** waited on CPU, memory or the disk 0.02% of the time or less, against
   0.04% or less before CI started.
 
 Each shard's tests took 13-14 minutes. A whole CI run on GitHub took 12-21 minutes from 12-11 to
 12-15.
 
-**No machine has a disk limit of its own (ruling plan#4646).** The slice's disk limits are CI's one
-disk limit. One machine wrote at most 230 MB/s over 2 s, so a per-machine limit below that would
-only slow jobs. The suite here used no network, since its inputs came on a disk: each machine's
-network limits are in "What one machine may take" above.
+**No machine has a disk limit of its own (ruling#4646).** The slice's disk limits are CI's one disk
+limit. One machine wrote at most 230 MB/s over 2 s, so a per-machine limit below that would only
+slow jobs. The suite here used no network, since its inputs came on a disk: each machine's network
+limits are in "What one machine may take" above.
 
 **Slots and memory go together.** Six machines of 2560 MiB are 15 GiB of the slice's 16 GiB. A
 seventh slot, or more memory per machine, needs the slice's memory raised and the sizing measured
 again, the server of CI's inputs with it (`forge/ci-inputs/shekel-ci-inputs.service`). So does a
-change in the shard count (plan#4378), in the host, or a guest's memory nearing 2560 MiB as the
+change in the shard count (step#4378), in the host, or a guest's memory nearing 2560 MiB as the
 suite grows.
 
-**The writes (ruling plan#4644).** In that run the six machines wrote 93 GB to their scratch disks,
-11.6-20.1 GB each, and CI's move (plan#4378) waited for the suite to write less. plan#4640 moved the
+**The writes (ruling#4644).** In that run the six machines wrote 93 GB to their scratch disks,
+11.6-20.1 GB each, and CI's move (step#4378) waited for the suite to write less. step#4640 moved the
 suite's throwaway databases into memory, and six machines run again on 2026-12-16 wrote 14.7 GB,
 2.1-3.9 GB each. The databases now take the guest's memory instead: the least any guest had left was
 373 MiB, against 547 before, and none ran out. Each shard's test step took about 9 minutes, with no

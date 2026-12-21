@@ -383,7 +383,7 @@ def stop_on_closing_date(
     ``loan_recurrence_sync.loan_payment_window``, the stop generation, the
     Recurring surface and the form read through the composed door, and the
     balance seam's estimate of a loan payment's paying side past the last
-    saved paycheck (plan step ``pay_calendar:C9``, task plan#3941).  So the
+    saved paycheck (plan step ``pay_calendar:C9``, task#3941).  So the
     occurrences generation writes and the occurrences the estimate debits are
     admitted by one rule (``CLAUDE.md`` rule 14).
 

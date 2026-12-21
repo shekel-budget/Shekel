@@ -1,4 +1,4 @@
-"""A profile's raises load in one order on every read: by start date, then by id (task plan#3128).
+"""A profile's raises load in one order on every read: by start date, then by id (task#3128).
 
 Two raises may start on one day when their types differ
 (``uq_salary_raises_profile_type_date``), and the order they load in is the

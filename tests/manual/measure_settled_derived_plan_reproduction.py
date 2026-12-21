@@ -34,14 +34,14 @@ Usage::
         tests/manual/measure_settled_derived_plan_reproduction.py
 
 ``VALKEY_PASSWORD``: ``create_app("production")`` refuses to build without the
-rate-limit store's password from plan#2634 on, and a tree before it reads none; this
+rate-limit store's password from task#2634 on, and a tree before it reads none; this
 harness reaches no store, so any value serves both sides.
 
 Prints one line per (rule, type) cell plus every row that does not reproduce.
 
 Each row is asked of the set door, ``cash_ledger.amounts_by_key``, alone (a set
-of one, so one row's refusal is still that row's result) since plan step
-plan#4093 (ruling plan#4123: callers price a set); it asked
+of one, so one row's refusal is still that row's result) since
+step#4093 (ruling#4123: callers price a set); it asked
 ``resolve_transaction_amount`` until then.
 """
 

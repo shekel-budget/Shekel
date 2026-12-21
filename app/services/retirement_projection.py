@@ -17,12 +17,12 @@ displayed balance, the projected balance, the balance at each paycheck's end
 facts, and the traditional/return metadata the gap calculator and templates
 read.
 
-**The projection IS the balance every other page reads, run further** (plan
-task plan#4844, ruling plan#4198).  It ran a growth engine of its own from a
+**The projection IS the balance every other page reads, run further** (
+task#4844, ruling#4198).  It ran a growth engine of its own from a
 balance read the day before the current paycheck until then, a second
 model of one account: a planned withdrawal never reached it, and nor did
-money that settled or a balance entered during the current paycheck (finding
-plan#4203).
+money that settled or a balance entered during the current paycheck
+(finding#4203).
 
 All functions accept plain data / ORM instances and return plain data.
 No Flask imports.
@@ -146,7 +146,7 @@ class ProjectionBatch:
             believes that is not the stored one
             (:func:`~app.services.projection_inputs.price_payroll_feeds`).
             The feeds priced under the STORED raises were a field beside it
-            until plan task plan#4878: the balance seam prices those itself,
+            until task#4878: the balance seam prices those itself,
             so no page read them.
         linked_account_ids: The accounts something is linked to fund: an
             active payroll deduction names them, or a transfer pays into them
@@ -324,7 +324,7 @@ def project_accounts_with_batch(
     picture (:func:`app.services.retirement_plan.picture_at`) hands it
     :func:`resolve_projection_axis` of a horizon-shifted context, once per
     candidate retirement date and never re-querying.  The /savings Horizon was
-    a second caller, with its own sampling axis, until plan task plan#4845 read
+    a second caller, with its own sampling axis, until task#4845 read
     these accounts through the balance seam directly.  A convenience entry that
     resolved the axis itself lived here until plan step C2-f2d-2 and had no
     ``app/`` caller left once the picture became the one producer.
@@ -369,7 +369,7 @@ def _levers_of(
 
     **An assumption the plan leaves as stored is no lever here**, which is what
     lets the seam answer every date asked at one set of assumptions off one
-    fold of each account (plan task plan#4878): the stored plan's reads are the
+    fold of each account (task#4878): the stored plan's reads are the
     ones the displayed balances already made.
 
     Args:

@@ -1,6 +1,6 @@
 """The "repeating on" control's weekday reading, in a real browser (plan step R8-c).
 
-Plan step **recurrence:R8-c** (rulings plan#2668, plan#2670) made the
+Plan step **recurrence:R8-c** (ruling#2668, ruling#2670) made the
 "repeating on" control ONE ``<select>`` (``repeats_on``) that reads a monthly
 or yearly rule's first date one of four ways: the same day of the month, a
 clamped month-end day, the weekday counted from the month's start ("the third
@@ -77,7 +77,7 @@ LAST_TUESDAY = "2026-11-24"
 
 #: Thu 2026-04-30: April's last day in a 30-day month, so the 31st is open as
 #: a nominal day; its LAST Thursday; and past the 28th, so no from-start week
-#: (no fifth weekday, ruling plan#2670).
+#: (no fifth weekday, ruling#2670).
 SHORT_MONTH_END = "2026-04-30"
 
 #: Tue 2026-11-10: the SECOND Tuesday, the from-start reading re-worded.

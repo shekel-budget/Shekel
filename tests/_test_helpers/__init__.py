@@ -5,7 +5,7 @@ Underscore-prefixed module name keeps pytest from collecting it as a
 test file.  Import functions from here in test modules that need them.
 
 The helpers live in this package's modules, one subject each, moved verbatim from the
-single module this package replaced (plan#3586).  This module imports every name they
+single module this package replaced (task#3586).  This module imports every name they
 define but the four globals the database clock rebinds as it runs, so
 ``from tests._test_helpers import X`` reads each helper where it always did.
 """

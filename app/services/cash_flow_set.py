@@ -53,7 +53,7 @@ Every display reader's rows are the set's OWN (:func:`own_rows_clause`) --
 every member's plan rows, less every shadow until plan step
 ``balance:X-bi-6-4d-2`` deleted them -- beside the LEGS of every
 transfer the set touches (:func:`touched_transfers_clause`, then
-:func:`set_transfer_legs`), one list since plan step **plan#2130** and two
+:func:`set_transfer_legs`), one list since **step#2130** and two
 halves of one value (``PlanItems``) until it: the grid since leaf
 ``X-bi-6-1``, the dashboard's bills, the calendar and the Spending report
 since leaf ``X-bi-6-1b``.  **The ROW spelling of the rule --
@@ -64,7 +64,7 @@ SETTLED far-leg shadows for the balance seam's subtotal until leaf
 ``X-bi-6-4a``, when the fold's facts came to name their transfer (ruling
 **R-BAL106**) and that read went: both halves are excluded by transfer id.
 
-**A screen states its scope ONCE** (plan step **plan#2130**): it fills in a
+**A screen states its scope ONCE** (**step#2130**): it fills in a
 :class:`PlanScope` -- the set, the scenario, a :class:`Paychecks` or
 :class:`AttributionSpan` window, a :class:`StatusBand`, expenses only -- and
 :func:`load_plan_items` turns every part into a clause for both parent tables
@@ -320,7 +320,7 @@ def leg_accounts_shown(
     has no side on -- a 500 on the grid).
 
     **A recurring transfer's DEFINITION is asked the same question** (plan
-    step ``pay_calendar:C9``, task plan#3945): past the last saved paycheck
+    step ``pay_calendar:C9``, task#3945): past the last saved paycheck
     the analytics calendar draws an estimated occurrence of a transfer
     template where its written transfer's leg would be drawn, and the two
     endpoint columns are the template's.
@@ -359,7 +359,7 @@ def touched_transfers_clause(cash_flow: CashFlowSet):
     set's plan items loads before :func:`leg_accounts_shown` decides which
     side -- if any -- it draws.  :func:`load_plan_items` puts THIS on its
     transfer query beside :func:`own_rows_clause` on its row query, with the
-    screen's window and status band on both (plan step **plan#2130**; every
+    screen's window and status band on both (**step#2130**; every
     display reader appended the two clauses and its own filters itself until
     then); the grid's loader spelled it inline until leaf ``X-bi-6-1b`` gave
     it three more readers.
@@ -387,9 +387,9 @@ def set_transfer_legs(
     transfer.  The leaf's loader takes the rule as a function so that it
     states no set of its own; this is where the set supplies it, ONCE, for
     every reader (leaf ``X-bi-6-1b``), through :func:`load_plan_items` since
-    plan step **plan#2130**.  A reader that reads the legs' records asks that
+    **step#2130**.  A reader that reads the legs' records asks that
     loader to pre-load them (``side_records``: the Spending report's settled
-    items, ruling **plan#2136**); the grid, the dashboard and the calendar
+    items, **ruling#2136**); the grid, the dashboard and the calendar
     read none.
 
     Args:
@@ -542,8 +542,8 @@ class AttributionSpan:
 class PlanScope:
     """WHICH plan items a screen draws: its scope, stated once for both tables.
 
-    The one value a reader of the set's plan items fills in (plan step
-    **plan#2130**, ruling **plan#2131**): the grid, the dashboard's bills, the
+    The one value a reader of the set's plan items fills in
+    (**step#2130**, **ruling#2131**): the grid, the dashboard's bills, the
     calendar and the Spending report each state their scope here and call
     :func:`load_plan_items`, which turns every part into a clause for each
     parent table in one place.  Until that step each wrote two queries, one
@@ -579,7 +579,7 @@ def load_plan_items(
 ) -> list[PlanItem]:
     """Load the plan items *scope* selects: bill rows, then transfer sides.
 
-    **The ONE loader of a screen's plan items** (plan step **plan#2130**).
+    **The ONE loader of a screen's plan items** (**step#2130**).
     Each part of the scope becomes a clause on both parent tables here --
     the scenario, the window, live (not deleted) and the status band through
     :func:`_scoped`; the set through :func:`own_rows_clause` and
@@ -591,7 +591,7 @@ def load_plan_items(
     row's alone; no screen's :class:`PlanScope` would change.
 
     **Each table's loads are the screen's, and only for a read of its own**
-    (task plan#4569, rulings plan#4121 and plan#4123).  What pricing reads is
+    (task#4569, ruling#4121 and ruling#4123).  What pricing reads is
     the amount model's to load: each of its set doors re-selects what the
     parents it is handed miss, so a load a screen applied for pricing's
     sake would be a second home of the door's.  Until that task this loader
@@ -602,7 +602,7 @@ def load_plan_items(
 
     **The list is in one order, a function of the data**: rows by id, then
     the sides in transfer id then side order -- exactly
-    :func:`~app.services.transfer_legs.key_order` (finding **plan#2186**).
+    :func:`~app.services.transfer_legs.key_order` (**finding#2186**).
     The row query carried no ``ORDER BY`` before, so a grid cell holding two
     rows drew them in whatever order the planner returned, which two copies of
     one state showed reversed (the X-bi-6-5 kit, 2026-10-29).
@@ -622,8 +622,8 @@ def load_plan_items(
         side_records: ``True`` for a screen whose readers read a side's
             RECORD (the Spending report's timeliness): every side's record is
             pre-loaded in one statement
-            (:func:`~app.services.transfer_legs.preload_side_records`, ruling
-            **plan#2136**: called by a reader that reads records, and by no
+            (:func:`~app.services.transfer_legs.preload_side_records`,
+            **ruling#2136**: called by a reader that reads records, and by no
             other).
 
     Returns:

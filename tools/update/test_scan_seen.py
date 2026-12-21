@@ -1,11 +1,11 @@
-"""What the daily image scan saw (:mod:`tools.update.scan`; rulings plan#3788, plan#3875,
-plan#3876): the scanner's catalog, the image's own python's report, and the refusal of a scan
+"""What the daily image scan saw (:mod:`tools.update.scan`; ruling#3788, ruling#3875,
+ruling#3876): the scanner's catalog, the image's own python's report, and the refusal of a scan
 that did not see the interpreter the image runs.  The catalog read is a trimmed copy of a real
 one, ``recorded/catalog.json``: eleven of the 4,964 components Grype v0.121.2 catalogued in
 production's image 2026-11-13, each whole (the interpreter, the four Debian packages the
 recorded scan's matches name, three Python packages of the venv, the operating system and two
 of its files), with the report's own metadata and none of its vulnerabilities, so it names no
-CVE (ruling plan#3841).  The recorded scan (``recorded/scan.json``) is of dev's image the same
+CVE (ruling#3841).  The recorded scan (``recorded/scan.json``) is of dev's image the same
 day, whose packages it names are at the versions this catalog lists them."""
 from __future__ import annotations
 
@@ -84,7 +84,7 @@ def test_the_recorded_scan_saw_the_interpreter_the_image_runs():
 ], ids=["not_listed", "at_another_version", "named_otherwise", "no_package",
         "not_at_its_file"])
 def test_a_catalog_that_lists_not_the_interpreter_the_image_runs_is_refused(change, said):
-    """Ruling plan#3788's case: Grype finds the interpreter by its binary alone, so a catalog
+    """ruling#3788's case: Grype finds the interpreter by its binary alone, so a catalog
     without it, at another version, by another name, as no package, or found only at another
     file (its library alone) did not see it, and the scan is refused.  The matches the
     interpreter's CVEs made are left out where it is, so the refusal is the interpreter's."""

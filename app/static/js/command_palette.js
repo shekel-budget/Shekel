@@ -270,7 +270,7 @@
             var cell = wrap ? wrap.closest('td') : td;
             revealCell(cellId, cell);
             // A bubbled click on the td (not on .txn-open) sets the
-            // app.js cell cursor without opening the card.
+            // grid_keyboard.js cell cursor without opening the card.
             cell.dispatchEvent(new MouseEvent('click', { bubbles: true }));
         };
     }
@@ -294,8 +294,8 @@
     function makeCreditRunner(td, cellId, txnId) {
         return function () {
             revealCell(cellId, td);
-            // Shared mark-credit helper (app.js) so the route path lives in
-            // one place (JS-19).
+            // Shared mark-credit helper (grid_keyboard.js) so the route path
+            // lives in one place (JS-19).
             markTxnCredit(txnId);
         };
     }

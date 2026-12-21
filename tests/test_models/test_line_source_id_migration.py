@@ -1,4 +1,4 @@
-"""Migration ``6534c1bfeeb1`` -- a bank source's id names one line (plan step plan#2232).
+"""Migration ``6534c1bfeeb1`` -- a bank source's id names one line (step#2232).
 
 Both directions are driven through the migration's own shipped callables, and
 every assertion reads the DATABASE.  The claims graded hardest are the ones
@@ -6,7 +6,7 @@ the migration makes about itself: that the upgrade writes ONE key row per
 ``(account, source, id)`` however many sightings carried it; that the
 downgrade writes each id back onto every sighting its OWN source wrote of its
 line and onto no other source's; that it drops an id whose source no longer
-shows its line (the old rule, ruling **plan#2233**'s state); and that each
+shows its line (the old rule, **ruling#2233**'s state); and that each
 direction REFUSES the one state the other side cannot hold, changing nothing,
 and prints a query that lists every row of it.  *That the refusal runs before
 any DDL is the code's order, which these cases cannot see: the callable
@@ -128,7 +128,7 @@ class TestTheRoundTrip:
         * ``theirs`` -- only the other source sights it, under ``FIT-1`` too:
           the same string from another source is another id.
         * ``orphan`` -- SECU holds ``FIT-9`` on it, but only the other source
-          still sights it (ruling **plan#2233**'s state).  The downgrade has no
+          still sights it (**ruling#2233**'s state).  The downgrade has no
           SECU sighting to write ``FIT-9`` onto, so it is dropped: the old
           rule held an id only while its source's sighting carried it.
 

@@ -15,7 +15,7 @@ by its full name through :func:`tracking`), with the one question of ancestry
 which deleted that module (ruling ``balance:R-BAL389``).
 
 **A call may be capped** (``timeout``), for a caller that must never wait on the network
-(the session-start hook's fetch, ruling plan#4305).  A capped git runs as the leader of a
+(the session-start hook's fetch, ruling#4305).  A capped git runs as the leader of a
 process group of its own, so what it starts (``ssh``, a remote helper) is stopped with it,
 and with no controlling terminal, so neither git nor ``ssh`` can stop to ask one for a
 password.  Past the cap the group is sent ``SIGTERM`` first, on which git removes the lock

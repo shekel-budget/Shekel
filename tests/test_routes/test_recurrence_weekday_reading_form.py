@@ -1,6 +1,6 @@
 """The template form's "repeating on" control reads a date by its weekday.
 
-Plan step ``recurrence:R8-c``, rulings plan#2668 and plan#2670.  The control
+Plan step ``recurrence:R8-c``, ruling#2668 and ruling#2670.  The control
 is ONE ``<select>`` (``repeats_on``) offering the same day of the month, the
 clamped month-end days and, since this step, the weekday counted from the
 month's start ("the third Tuesday") and the month's last such weekday.  A
@@ -8,7 +8,7 @@ weekday option's words depend on the date being typed, so it carries every
 phrase it can show and what the producer answers at every place a date can
 sit in a month; ``recurrence_form.js`` looks the date up, picks the phrase and
 enables the option, which rendered HTML cannot see
-(``tests/manual/verify_recurrence_form.py``, plan#2680, grades that half).
+(``tests/manual/verify_recurrence_form.py``, task#2680, grades that half).
 
 **What these cases post is what the template emits.**  The create case posts
 the weekday token read off the rendered option, and every edit case posts the
@@ -346,7 +346,7 @@ class TestTheFormStoresAndWalksTheReading:
     def test_the_stored_reading_beside_a_moved_date_it_does_not_fit_is_a_field_error(
         self, auth_client, seed_user,
     ):
-        """The trap the plan#2676 note named, refused in words rather than a 500.
+        """The trap the task#2676 note named, refused in words rather than a 500.
 
         The date typed with no script to reset the control: Fri 2026-01-30
         is a fifth Friday, so it cannot be read from the start, and the
@@ -412,7 +412,7 @@ class TestATransferReadByItsWeekday:
 
 @pytest.mark.usefixtures("seed_periods")
 class TestTheRefusalListsWhatTheControlOffers:
-    """Ruling plan#2909: the sentence and the rendered options are one list.
+    """ruling#2909: the sentence and the rendered options are one list.
 
     Thu 2026-04-30 is April's last day and its fifth and last Thursday (2, 9,
     16, 23, 30), so it offers its day, the month's last and the last Thursday.

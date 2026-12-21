@@ -181,8 +181,8 @@ class LoginSchema(_AuthFormSchema):
     accepting it would let an attacker pay no cost while the server
     paid the bcrypt cost on a hash they can never reproduce.
 
-    There is no "Remember me" field: plan#2173 deleted the checkbox and
-    the cookie it asked for (ruling plan#2406), and ``BaseSchema``'s
+    There is no "Remember me" field: step#2173 deleted the checkbox and
+    the cookie it asked for (ruling#2406), and ``BaseSchema``'s
     ``EXCLUDE`` drops a ``remember`` a stale cached form still posts.
 
     The ``next`` parameter is intentionally NOT in this schema -- it
@@ -380,8 +380,8 @@ class MfaVerifySchema(BaseSchema):
     layer handles the "neither field present" case (renders "Invalid
     verification code.").
 
-    ``trust_device`` is the code form's "Trust this device" box (plan#2173,
-    ruling plan#2406), false when unticked.  The route honours it only on
+    ``trust_device`` is the code form's "Trust this device" box (step#2173,
+    ruling#2406), false when unticked.  The route honours it only on
     an authenticator-code success: a backup-code success never trusts a
     device, whatever the form posts.
     """
@@ -438,7 +438,7 @@ class ReauthSchema(BaseSchema):
     regeneration, salary edit) requires fresh proof of identity.  Mirrors the /login
     flow: password is required, and totp_code is always verified, since
     every account the login gate lets reach /reauth has two-factor on
-    (ruling plan#3826).  It loads as "" when absent, so a missing code is
+    (ruling#3826).  It loads as "" when absent, so a missing code is
     refused as a wrong one, counted toward the lock, rather than as a
     malformed form.  Backup codes are intentionally NOT
     accepted here -- they are single-use recovery credentials for the

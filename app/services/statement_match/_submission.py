@@ -46,7 +46,7 @@ day**: the adapter reads it out of the line's wording and posting day
 (``_secu_csv._stated_transaction_day``), and a re-import pairs a line by
 exactly those or is refused (ruling **R-FL**).  Measured on production
 2026-12-19, 0 of its 602 lines could have moved.  The check is kept for the
-source after it (ruling **plan#4858**); whether the Capital One file can move
+source after it (**ruling#4858**); whether the Capital One file can move
 a day is not yet measured.
 
 **A precondition is not a payload.**  Nothing here is written.  Every figure

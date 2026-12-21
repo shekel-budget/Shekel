@@ -86,8 +86,8 @@ class Gap:
         priced_older: On a whole-year gap only, one state :class:`Gap` for
             each listed state priced on an OLDER year than ``fallback_year``
             (the newest year lacks it).  The notice reads whether it is empty
-            to choose "older rules" over ``fallback_year``'s (ruling
-            plan#3198), and the weekly email reads it to name each part's
+            to choose "older rules" over ``fallback_year``'s
+            (ruling#3198), and the weekly email reads it to name each part's
             year (ruling salary:R-SAL91).  Empty otherwise.
     """
 

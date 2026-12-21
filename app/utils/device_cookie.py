@@ -1,7 +1,7 @@
 """
 Shekel Budget App -- the known-device cookie.
 
-The browser's half of a known device (plan#2772, ruling plan#2994): the cookie
+The browser's half of a known device (step#2772, ruling#2994): the cookie
 carrying the token a finished sign-in or re-confirm returns
 (:func:`app.services.known_device_service.record_sign_in`,
 :func:`~app.services.known_device_service.record_re_confirm`).  The record
@@ -19,7 +19,7 @@ asked before the account is found: which users is this browser known to?  It
 reads every device cookie the browser sends (:func:`device_tokens`), so the
 email typed never decides which cookies are looked up, and a made-up cookie
 named for an account costs a real email no more work than an email no account
-has (ruling plan#3130).  A name counts only as the app writes it, its id with
+has (ruling#3130).  A name counts only as the app writes it, its id with
 no sign, no leading zero and no more than an ``id`` column holds, so no two
 names read as one user's.
 

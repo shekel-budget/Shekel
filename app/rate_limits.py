@@ -3,9 +3,9 @@ Shekel Budget App -- The rate limiter, and what its limits count against.
 
 **Built here, above the services, not beside the other extensions.**  What a
 signed-in request's limits count against reads a service, the browser's
-record (ruling plan#3108), and :mod:`app.extensions` is the module every model
+record (ruling#3108), and :mod:`app.extensions` is the module every model
 imports for ``db``: a limiter built there could reach that service only
-through a loop of imports (ruling plan#3147).  Nothing below the routes and
+through a loop of imports (ruling#3147).  Nothing below the routes and
 the app factory imports this module, so no such loop can form.
 
 :func:`rate_limit_key` is what every limit counts by, and :func:`whose_attempt`
@@ -40,7 +40,7 @@ _KNOWN_BROWSER_IDS = "_known_browser_ids"
 def whose_attempt(user_id: int, device_id: int | None) -> str:
     """Return whose budget a request of *user_id*'s browser spends.
 
-    The card's one rule for whose attempt it is (ruling plan#3108): a known
+    The card's one rule for whose attempt it is (ruling#3108): a known
     browser's own, by its record's id, else the account's, which every other
     browser of the account shares.  So someone who spends the account's
     budget, with a copy of the owner's session or with guesses, cannot spend
@@ -93,8 +93,8 @@ def rate_limit_key() -> str:
     """Return what the current request's rate limits count against.
 
     A signed-in request counts against its browser's own budget when the
-    browser is known, else its account's (:func:`whose_attempt`, ruling
-    plan#3108).  So nobody else's traffic can spend that account's budget,
+    browser is known, else its account's (:func:`whose_attempt`,
+    ruling#3108).  So nobody else's traffic can spend that account's budget,
     and someone holding a copy of the owner's session but not the browser's
     cookie spends the account's and leaves the owner's browser its own.  A
     copy that took that cookie too shares the browser's budget, as at every
@@ -107,7 +107,7 @@ def rate_limit_key() -> str:
     Anyone else counts against their address, which includes a signed-out
     visitor to a gated page: the default limits run before the login gate, so
     they spend their own count for that page and are then sent to sign in
-    (ruling plan#3009).  ``/reauth``, the one gated route with a limit of its
+    (ruling#3009).  ``/reauth``, the one gated route with a limit of its
     own, spends its tries inside its view
     (:func:`app.routes.auth._helpers._spend_a_try`), after the gate, so a
     signed-out visitor spends none of them.

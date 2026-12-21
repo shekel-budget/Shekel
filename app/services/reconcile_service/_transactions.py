@@ -31,7 +31,7 @@ record_clearing`` works out from the statement's own account.
 **Its settle is a service verb, and that is the difference from the purchase
 arm.**  A purchase settles by stamping one column and moves no status, so that
 arm's writer is a bulk ``UPDATE``.  A transaction settles through the status
-seam and an amount rule (and a posting reconcile, until plan task plan#3097)
+seam and an amount rule (and a posting reconcile, until task#3097)
 -- so this writer dispatches to
 ``transaction_service.settle_transaction`` per row, which is the verb the
 grid's Mark Paid calls (ruling **R-FA**).  Two doors restating one money rule
@@ -491,8 +491,8 @@ def outstanding_transactions(
             the owner's whole pay-period set -- which is finding **N-228** one
             tier up, named by ``amount_basis``'s own docstring.  The scope's
             rows are priced against it as ONE set
-            (``transaction_service.settle_amounts_by_key``, plan step
-            plan#4093), which loads what it prices first, where each offer
+            (``transaction_service.settle_amounts_by_key``,
+            step#4093), which loads what it prices first, where each offer
             asked the one-row form and lazy-loaded its definition's inputs.
 
     Returns:
@@ -702,8 +702,8 @@ def _offer(
             loaded.
         booked: What a tick on *txn* would book: its entry in
             ``transaction_service.settle_amounts_by_key`` of the scope's rows,
-            asked ONCE per reader for the whole list (plan step plan#4093,
-            ruling plan#4123: callers price a set) against the panel's basis
+            asked ONCE per reader for the whole list (step#4093,
+            ruling#4123: callers price a set) against the panel's basis
             (plan step X-au-j), where each offer asked the one-row form.
         kind: The SECTION the scope puts it in -- :func:`_offer_kind` on
             :data:`ARM`'s scope, ``SETTLEMENT`` on :data:`SETTLEMENT_ARM`'s

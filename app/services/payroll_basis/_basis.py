@@ -1,6 +1,6 @@
 """:class:`PayrollBasis`: one owner's salary contract bound to their pay calendar.
 
-A leaf of :mod:`app.services.payroll_basis` (task plan#3576); the package's
+A leaf of :mod:`app.services.payroll_basis` (task#3576); the package's
 docstring states what the value is and why it holds what it holds.
 """
 from collections import Counter
@@ -113,7 +113,7 @@ class PayrollBasis:
     Attributes:
         profile: The ``SalaryProfile`` -- read for its pay list, the days
             its pay periods end before payday
-            (``period_end_days_before_payday``, ruling **plan#3096**), the
+            (``period_end_days_before_payday``, **ruling#3096**), the
             deductions and the W-4 inputs, and for the raises when no
             :attr:`raise_terms` are supplied.  Typed loosely because every
             consumer reads attributes rather than the ORM class, and because
@@ -274,7 +274,7 @@ class PayrollBasis:
         """Each payday's pay period, keyed by payday: each is asked ONCE per basis.
 
         :func:`~app.services.pay_calendar.days_paid_for` over the job's
-        ``period_end_days_before_payday`` (ruling **plan#3096**).  Cached as
+        ``period_end_days_before_payday`` (**ruling#3096**).  Cached as
         :attr:`_line_cadences` is: a frozen dataclass admits
         ``cached_property`` because it writes the instance dict directly.
         """
@@ -318,8 +318,8 @@ class PayrollBasis:
         """Return the entry in force on *day*: the latest opening on or before it, else the first.
 
         Ruling **R-SAL59** ("Paychecks before the first entry use it"), read by
-        the first day each entry's paycheck pays for since ruling
-        **plan#3091**.
+        the first day each entry's paycheck pays for since
+        **ruling#3091**.
         """
         chosen = self._pay_list[0]
         for entry in self._pay_list:
@@ -379,7 +379,7 @@ class PayrollBasis:
         """Walk the pay list to *day*: the one derivation of the pay in force on a day.
 
         Rulings **R-SAL59**, **R-SAL60**, **R-SAL65**, **R-SAL82** and
-        **plan#3091**, in date order from the entry in force on the day
+        **ruling#3091**, in date order from the entry in force on the day
         (:meth:`_entry_on`):
 
         * each change of rhythm after the entry opens and on or before the
@@ -391,7 +391,7 @@ class PayrollBasis:
           (:func:`~app.services.salary_raises.raise_pay`), a flat raise
           spread over the count of the rhythm in force where it lands.  A
           raise landing on or before the day the entry opens is in the
-          entry already (ruling **plan#3091**: recorded pay includes only
+          entry already (**ruling#3091**: recorded pay includes only
           raises dated by the first day its paycheck pays for);
         * on one day a change of rhythm comes first, because that day is
           paid at the new rhythm.
@@ -440,7 +440,7 @@ class PayrollBasis:
     def pay_rate_on(self, day: date) -> PayRate:
         """Return the pay in force on *day*, at the rhythm in force that day.
 
-        **The one derivation of a pay rate** (task plan#3100): the latest pay
+        **The one derivation of a pay rate** (task#3100): the latest pay
         entry whose paycheck's first day is on or before *day* (else the
         first entry), raised by every forecast application landing after that
         first day and on or before *day*, across every change of rhythm, each
@@ -479,14 +479,14 @@ class PayrollBasis:
     def raises_inside(self, payday: date) -> "tuple[tuple[date, RaiseTerms], ...]":
         """Return the forecast raises that start inside *payday*'s paycheck.
 
-        **The one statement of "a raise starts inside this paycheck"** (ruling
-        **plan#3959**): each application landing after the first day the
+        **The one statement of "a raise starts inside this paycheck"**
+        (**ruling#3959**): each application landing after the first day the
         paycheck pays for and on or before its last priced weekday
         (:func:`_priced_days`), read from that first day as pay recorded from
         *payday* would read it, never from the entry in force.  Pay recorded
         from *payday* holds only the raises landing on or before its first day
-        (:func:`~app.services.salary_raises.recorded_pay_holds`, ruling
-        **plan#3091**), so the walk raises it again by each of these, inside
+        (:func:`~app.services.salary_raises.recorded_pay_holds`,
+        **ruling#3091**), so the walk raises it again by each of these, inside
         its own paycheck: no single figure recorded from *payday* is what that
         paycheck pays.  So the Pay Stub page offers no stub's base from such a
         payday as the pay (:mod:`app.services.stub_pay_offer`).
@@ -534,7 +534,7 @@ class PayrollBasis:
         raise set reaches every reader.
 
         **A paycheck pays the weekdays of its pay period, each at the pay in
-        force that day** (ruling **plan#3089**, task plan#3100).  Its pay
+        force that day** (**ruling#3089**, task#3100).  Its pay
         period is :func:`~app.services.pay_calendar.days_paid_for`'s; its
         weekdays (Monday to Friday, a holiday included, :func:`_priced_days`)
         are grouped by the pay in force on each (:meth:`pay_rate_on`) carried
@@ -547,7 +547,7 @@ class PayrollBasis:
         rate times the paychecks a year rather than the salary typed
         (**R-SAL59**), each raise step rounds to the cent (**R-SAL60**), and
         each weekday share rounds to the cent as a stub line does
-        (**plan#3089**), so a straddling paycheck can sit a cent off its
+        (**ruling#3089**), so a straddling paycheck can sit a cent off its
         exact blend.
 
         **The rhythm is the one in force ON THE PAYDAY**, through
@@ -600,7 +600,7 @@ class PayrollBasis:
         """Return *period*'s banner: its recorded pay change, and the raises it first pays.
 
         **Every change the paycheck is the first to show, each its own
-        direction** (task plan#3168, finding plan#3118): the change a pay
+        direction** (task#3168, finding#3118): the change a pay
         entry recorded from its payday makes, when it makes one, then each
         forecast raise the paycheck is the first to pay a day of, as
         :class:`~app.services.pay_banner.PayBanner` states them.  It answered
@@ -612,9 +612,9 @@ class PayrollBasis:
         changes nothing and 03-11 pays 03-03..03-05 at $2,100.00, so it badges
         ``Merit +5%`` where it badged nothing, and no other paycheck badges
         the raise.  A banner was a display string until this task, its
-        direction read back off its words (finding plan#1585).
+        direction read back off its words (finding#1585).
 
-        Ruling **R-SAL84** ("Banner the pay change") as ruling **plan#3091**
+        Ruling **R-SAL84** ("Banner the pay change") as **ruling#3091**
         amends it: the paycheck where a recorded pay entry begins shows ``Pay
         +$X`` -- the entry against the pay in force the day before the entry
         opens, PAY WITH PAY.  It compared the paycheck's base with the
@@ -629,7 +629,7 @@ class PayrollBasis:
         nothing.  An entry changing nothing badges no change.
 
         **A forecast raise badges the first paycheck that PAYS a day of it**
-        (ruling **plan#3092**, "where the pay first changes"; task plan#3122):
+        (**ruling#3092**, "where the pay first changes"; task#3122):
         the paycheck whose priced days (:func:`_priced_days`) hold the first
         priced day on or after the raise lands, and only where that paycheck
         is priced under it.  The banner names the applications the walk to
@@ -638,11 +638,11 @@ class PayrollBasis:
         pricing's own days and its own read of the entry in force, so a
         banner cannot announce a raise the base beside it does not pay, nor
         miss one it does.  A raise dated on or before the day the paycheck's
-        entry opens is inside the entry (ruling **plan#3091**), never
+        entry opens is inside the entry (**ruling#3091**), never
         applied, and is named only as the entry's own change.  Made-up: 5%
         from Wednesday 2027-03-03 badges 03-11, paying 02-20..03-05, and
-        neither 02-25 nor 03-25; until task plan#3101 it badged every
-        paycheck dated in March, 03-11 and 03-25.  Until task plan#3122 it
+        neither 02-25 nor 03-25; until task#3101 it badged every
+        paycheck dated in March, 03-11 and 03-25.  Until task#3122 it
         named a raise landing anywhere in the pay period, so where periods
         run Sunday to Saturday a raise from a Saturday badged the paycheck
         ending that day, which pays no day of it, and not the next, which
@@ -703,7 +703,7 @@ class PayrollBasis:
         """Whether a paycheck before *payday*'s pays a day on or after *day*.
 
         **The one statement of "an earlier paycheck already pays a day of
-        it"** (ruling **plan#3092**, task plan#3122): the paycheck just before
+        it"** (**ruling#3092**, task#3122): the paycheck just before
         (:func:`~app.services.pay_calendar.previous_payday`) has a priced day
         (:func:`_priced_days`) on or after *day*; every earlier one pays only
         earlier days.  :meth:`banner_on` badges a raise the walk applied only
@@ -716,7 +716,7 @@ class PayrollBasis:
     def _recorded_change(self, entry: _Entry) -> "RecordedChange | None":
         """Return what *entry* changes: its pay against the pay before its paycheck opens.
 
-        Pay with pay (ruling **plan#3091**), per paycheck, or a year across a
+        Pay with pay (**ruling#3091**), per paycheck, or a year across a
         change of count (ruling **R-SAL89**), as :meth:`banner_on` states.
 
         Args:
@@ -737,7 +737,7 @@ class PayrollBasis:
     def raise_in_pay(self, raise_obj: RaiseTerms) -> RaiseInPay:
         """Return which of *raise_obj*'s years recorded pay holds, and whether any reaches pay.
 
-        Ruling **R-SAL95** on the day each entry opens (ruling **plan#3091**),
+        Ruling **R-SAL95** on the day each entry opens (**ruling#3091**),
         for the raise doors' refusal and the Raises card's label alike
         (:mod:`app.services.raise_in_pay` works the examples).  Each
         application is HELD by the first entry whose recorded pay holds it
@@ -752,7 +752,7 @@ class PayrollBasis:
         the banner's rule).  The walk read prices *raise_obj* ALONE
         (``raise_terms``), so the applications it reads are this raise's as
         given: the Retirement page's what-if, which no stored row holds, is
-        walked with the end year it would save (task plan#3576).  An
+        walked with the end year it would save (task#3576).  An
         application after the last entry opens always reaches pay, so the
         walk need only see whether one exists: a raise lands once in each
         year it is believed, unbroken from its start's year, so the next lands
@@ -795,7 +795,7 @@ class PayrollBasis:
 
         Ruling **R-SAL82**: the salary page names a change of rhythm no pay is
         recorded from.  **Each change of COUNT is named at most once, on the
-        side its pay is carried** (task plan#3575); a change keeping the count
+        side its pay is carried** (task#3575); a change keeping the count
         (a new phase at the same rhythm) carries nothing and is not named.  A
         change takes effect on the first day its first paycheck pays for
         (:attr:`_seams`), and the day the first entry opens decides the side:
@@ -805,7 +805,7 @@ class PayrollBasis:
           (R-SAL82);
         * **on or before it, the pay BEFORE the change** is carried, when the
           rhythm before it is paid at another count than the first entry's
-          (finding plan#1586): every paycheck before the first entry is
+          (finding#1586): every paycheck before the first entry is
           priced from it, carried to each day's count (ruling **R-SAL59**).
           :attr:`RhythmChangeWithoutPay.before_the_change` is set, with the
           pay in force on the last day before the change; each such stretch
@@ -815,14 +815,14 @@ class PayrollBasis:
         paychecks: those pay $1,000.00 x 52 / 26 = $2,000.00 from the yearly
         $52,000.00, named before 2027-01-07.  With a new phase of every two
         weeks from 2026-07-02 as well, the change named is still 2027-01-07's:
-        until task plan#3575 the stretch before the first entry was looked for
+        until task#3575 the stretch before the first entry was looked for
         at the first change alone, and a change before the first entry was
         also named "from" it, so the page named 2026-07-02, which keeps the
         count, twice.
 
         **Each is named by that paycheck's payday**, the first paycheck paid
-        at the new rhythm, saved or projected (task plan#3171, finding
-        plan#1587): it was the era's first PLANNED payday until then, which a
+        at the new rhythm, saved or projected (task#3171,
+        finding#1587): it was the era's first PLANNED payday until then, which a
         record paid a day early or late is not, while the walk prices that
         record at the new rhythm.  Made-up: biweekly records 01-02 and 01-16,
         and weekly from 02-02, recorded as paid on 02-01 or on 02-03; the

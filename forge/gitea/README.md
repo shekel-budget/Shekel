@@ -191,15 +191,16 @@ tok=$(docker exec gitea gitea admin user generate-access-token --username shekel
     --token-name filler --scopes read:repository --raw) &&
     printf 'username=shekel-ci-filler\npassword=%s\n' "$tok" |
     sudo install -m 0600 /dev/stdin /etc/shekel-ci-inputs/gitea; unset tok
-echo 'REPOSITORY=http://127.0.0.1:3000/OWNER/NAME.git' |
+echo 'REPOSITORIES=http://127.0.0.1:3000/OWNER/NAME.git http://127.0.0.1:3000/josh/scratch.git' |
     sudo install -m 0644 /dev/stdin /etc/shekel-ci-inputs/filler.env
 ```
 
-`OWNER/NAME` is the repository CI runs on, where Josh adds the account as a collaborator with
-**Read** (Settings, Collaborators). Gitea adds one with Write, so add it first, then set Read on its
-own row: the row already there is `shekel-session`'s, which stays at **Write**. The two were swapped
-from 2026-12-17 to 2026-12-19, and Gitea refused the sessions' pushes. To follow another repository,
-or after replacing the token as above, write the file again and run `install.sh apply`, which starts
+`OWNER/NAME` is the repository CI runs on, and `josh/scratch` the one the inputs' proof pushes to
+(`forge/ci-inputs/README.md`). In each, Josh adds the account as a collaborator with **Read**
+(Settings, Collaborators). Gitea adds one with Write, so add it first, then set Read on its own row:
+the row already there is `shekel-session`'s, which stays at **Write**. The two were swapped from
+2026-12-17 to 2026-12-19, and Gitea refused the sessions' pushes. To follow another repository, or
+after replacing the token as above, write the file again and run `install.sh apply`, which starts
 the filler on it.
 
 **What these accounts cannot stop.** Every session runs as `josh`, who is in the `docker` group, and

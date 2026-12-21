@@ -35,7 +35,7 @@ from stand_in import (
 )
 from stock import Stock
 from store import Store
-from test_pins import COMPILED, HUB, PYPI, SMALL
+from test_pins import COMPILED, HUB, PYPI, SMALL, commit_all
 
 
 class TestAPass:
@@ -464,6 +464,89 @@ class TestWhenAskingFails:
         assert read and set(read) <= {first, store.passed()}
 
 
+class TestTheRepositoriesFollowed:
+    """Two at once, each with a branch of the same name: Shekel's, and one the proofs push to."""
+
+    @staticmethod
+    def _other(filling: Filling, content: bytes = b"newer") -> tuple[Path, str]:
+        """Another repository beside the first, whose one branch names a wheel the first's does
+        not, holding ``content``; its folder, and the wheel's address.
+        """
+        other = filling.folder / "other"
+        if not other.exists():
+            shutil.copytree(filling.gitea, other)
+        newer = f"{PYPI}/pure-{len(content)}-py3-none-any.whl"
+        lock = filling.site.real(SMALL["uv.lock"])
+        (other / "uv.lock").write_text(
+            lock.replace(f"{PYPI}/pure-1%2Bb-py2.py3-none-any.whl", newer)
+            .replace(filling.site.digests["3"], filling.site.serve(newer, content)),
+            encoding="utf-8")
+        commit_all(other)
+        return other, newer
+
+    def test_what_a_branch_of_either_names_is_stored(self, filling: Filling) -> None:
+        """In one pass, though the two branches have one name."""
+        other, newer = self._other(filling)
+        filling.started(others=[other]).run_pass()
+        assert Store(filling.store).file_for(newer).path.read_bytes() == b"newer"
+        assert len(filling.held()) == len(INPUTS)
+
+    def test_one_that_does_not_answer_stops_nothing_of_the_others(
+        self, filling: Filling, capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """The other's new input is stored, the silent one's branch still names what it did, and
+        no pass is finished until it answers: a commit pushed to it has not been looked at.
+        """
+        other, _ = self._other(filling)
+        filler = filling.started(others=[other])
+        filler.run_pass()
+        finished = Store(filling.store).passed()
+        away = filling.gitea.rename(filling.folder / "away")
+        _, newest = self._other(filling, b"the newest")
+        only_silent = filling.site.pin_at(f"{PYPI}/pure-1%2Bb-py2.py3-none-any.whl")
+        filling.age(only_silent, 31)
+        filler = filling.started(others=[other])
+        filler.run_pass()
+        filler.run_pass()
+        store = Store(filling.store)
+        assert store.file_for(newest).path.read_bytes() == b"the newest"
+        assert only_silent in filling.held()
+        assert store.passed() == finished
+        away.rename(filling.gitea)
+        filler.run_pass()
+        assert store.passed() > finished
+        said = capsys.readouterr().out
+        name = f"{filling.folder.name}/gitea"
+        assert said.count(f"{name} does not answer: ") == said.count("does not answer") == 1
+        assert said.count(f"{name} answers again\n") == said.count("answers again") == 1
+
+    def test_one_no_longer_followed_names_nothing(self, filling: Filling) -> None:
+        """Its input goes once a month is over, as a deleted branch's does."""
+        other, newer = self._other(filling)
+        filling.started(others=[other]).run_pass()
+        pin = Pin("file", newer, f"sha256:{sha256_of(b'newer')}")
+        assert Stock(filling.store, 0).holds(pin)
+        filling.age(pin, 31)
+        filling.age(filling.site.pin_at(COMPILED), 1)  # Named again today: the store is tidied.
+        filling.started().run_pass()
+        assert not Stock(filling.store, 0).holds(pin)
+        assert len(filling.held()) == len(INPUTS)
+
+    def test_a_commit_that_cannot_be_read_is_said_with_its_repository(
+        self, filling: Filling, capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """A branch's name alone would not say whose it is, nor would one with a slash in it."""
+        other, _ = self._other(filling)
+        subprocess.run(["git", "-C", other, "switch", "--quiet", "--create", "card/1"], check=True)
+        (other / "Dockerfile").unlink()
+        commit_all(other)
+        filling.started(others=[other]).run_pass()
+        commit = subprocess.run(["git", "-C", other, "rev-parse", "HEAD"], check=True,
+                                capture_output=True, text=True).stdout.strip()
+        assert (f"nothing is fetched for card/1 ({commit}) of {filling.folder.name}/other: "
+                in capsys.readouterr().out)
+
+
 class TestWhatIsDeleted:
     """Inputs no branch names any more."""
 
@@ -577,7 +660,7 @@ class TestRoom:
     ) -> None:
         """It is not stored, and neither is anything else that does not fit."""
         state = filling.folder / "state"
-        filler = Filler(Branches(str(filling.gitea), state / "repository.git"),
+        filler = Filler(Branches([str(filling.gitea)], state / "repository.git"),
                         Stock(filling.store, 20), Wanted(state / "wanted.json"))
         filler.run_pass()
         assert "longer than the" in capsys.readouterr().out

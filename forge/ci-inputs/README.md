@@ -12,10 +12,10 @@ output names this host's addresses, so it is in the private `shekel-audits/ci-in
 Two programs share one folder, the store, and nothing else:
 
 - **The filler** (`filler.py`) reaches the internet. Every 10 seconds it looks at each branch of the
-  repository in Gitea, reads what the branch's commit pins (`pins.py`, which runs none of the
-  commit's code), and fetches what is not stored yet. It keeps a file only if its fingerprint is the
-  one pinned. Nothing pins PyPI's page of a build tool, so it takes only the tool's address from
-  that and makes the page a job is served itself (ruling#4933). Debian's packages have no pin
+  repositories it follows in Gitea, reads what the branch's commit pins (`pins.py`, which runs none
+  of the commit's code), and fetches what is not stored yet. It keeps a file only if its fingerprint
+  is the one pinned. Nothing pins PyPI's page of a build tool, so it takes only the tool's address
+  from that and makes the page a job is served itself (ruling#4933). Debian's packages have no pin
   either, so it fetches them anew each day, and `apt` checks Debian's signature (ruling#4714).
 - **The server** (`server.py`) answers the machines, as their HTTP proxy. It reads the store and can
   open no connection, so nothing a job asks makes this host fetch anything (ruling#4715). What is
@@ -62,11 +62,11 @@ On the host:
 | Path | What | Owner |
 | --- | --- | --- |
 | `/var/lib/shekel-ci/inputs/` | The store. At most 20 GB, and not in any backup. | `shekel-ci-filler` |
-| `/var/lib/shekel-ci/filler/` | The filler's copy of the repository, and when each input was last named. | `shekel-ci-filler`, 0700 |
+| `/var/lib/shekel-ci/filler/` | The filler's copy of the repositories' branches, and when each input was last named. | `shekel-ci-filler`, 0700 |
 | `/usr/local/lib/shekel-ci-inputs/` | The programs. | `root` |
 | `/usr/local/sbin/shekel-ci-inputs` | `install.sh`, installed. | `root` |
 | `/etc/shekel-ci-inputs/certificate/` | `ca.crt`, which a root disk trusts, and `server.pem`, the server's key and certificate. | `root` |
-| `/etc/shekel-ci-inputs/filler.env`, `gitea` | Which repository the filler follows, and the token it reads it with. Both are made by hand. | `root` |
+| `/etc/shekel-ci-inputs/filler.env`, `gitea` | Which repositories the filler follows, and the token it reads them with. Both are made by hand. | `root` |
 
 An input stays for 30 days after the last branch that named it is gone. While less than 5 GB of the
 store's 20 is free, the ones unnamed the longest go sooner.
@@ -98,12 +98,21 @@ must trust the authority made here.
    sudo forge/ci-inputs/job-test.sh
    ```
 
-**The repository must always hold a branch with Shekel's Dockerfile.** Debian's packages are fetched
+**The filler follows two repositories,** Shekel's and `josh/scratch`, where `job-test.sh` pushes.
+That proof cannot use Shekel's: its machine would be registered there, and one of CI's own jobs
+could take it.
+
+**One of them must always hold a branch with Shekel's Dockerfile.** Debian's packages are fetched
 for the steps the branches name, so with no such branch they are not fetched anew, and after two
 days the daily look fails each morning.
 
-**To follow another repository,** add `shekel-ci-filler` to it in Gitea with Read, write its address
-in `/etc/shekel-ci-inputs/filler.env`, and run `apply` again.
+**To follow another repository,** add `shekel-ci-filler` to it in Gitea with Read, add its address
+to `REPOSITORIES` in `/etc/shekel-ci-inputs/filler.env`, with a space before it, and run `apply`
+again.
+
+**Before a repository the filler follows is deleted or renamed in Gitea,** change `REPOSITORIES` and
+run `apply` in the same way. The filler goes on fetching for the others, but finishes no pass while
+one of them does not answer, so a job waits 10 minutes for each input that is not stored.
 
 ## The proofs
 
@@ -113,7 +122,8 @@ refuse and log what it does not hold. Then a program under the server's own unit
 this host reaches, a local socket and a write to the store, and must get none of them.
 
 **`job-test.sh`** runs one job in one machine, on slot 63, as `forge/ci-runner/job-test.sh` does. It
-pushes the checkout's commit to Gitea's scratch repository and waits for the filler. The job:
+pushes the checkout's commit to Gitea's scratch repository and waits for the filler, which must have
+read that commit. The job:
 
 - takes its checkout by an action, installs the lock, and builds the tests' database image and the
   app's image, by the repository's own actions and scripts;
@@ -139,11 +149,11 @@ journalctl -u shekel-ci-filler.service --since -1h
 
 | The filler's log says | What it means |
 | --- | --- |
-| `nothing is fetched for BRANCH (COMMIT): ...` | The commit pins something by no fingerprint, or in a form `pins.py` does not read. The line names the file. Nothing is fetched for that commit until that is put right. |
+| `nothing is fetched for BRANCH (COMMIT) of OWNER/NAME: ...` | The commit pins something by no fingerprint, or in a form `pins.py` does not read. The line names the file. Nothing is fetched for that commit until that is put right. |
 | `not stored, and tried again in 600 s: ...` | The publisher did not answer, or its file is not the one pinned. |
 | `Debian's packages not fetched anew, ...` | The last day's stay in use. Builds stop once Debian's security list expires, 7 days after its date. |
 | `Debian's packages left out those of a step apt refuses: ...` | A branch's `apt-get` step names a package Debian does not have, say. That branch's image cannot be built; the others' can. |
-| `the repository does not answer: ...` | Gitea is down, or refused the filler's token. |
+| `OWNER/NAME does not answer: ...` | Gitea is down, refused the filler's token, or holds no such repository that the filler's account may read. |
 | Nothing about the input | No file `pins.py` reads names it. A test that runs an image by its tag alone is one way to get here: take the image from a file that pins it, as `tests/test_deploy/_dockerfile.py` does. |
 
 The server's log may also say

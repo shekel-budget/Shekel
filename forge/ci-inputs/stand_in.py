@@ -13,7 +13,7 @@ import json
 import subprocess
 import tarfile
 import zipfile
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -335,10 +335,12 @@ class Filling:
         self.push({path: site.real(text) for path, text in SMALL.items()})
         self.filler = self.started()
 
-    def started(self, size_limit: int = 10 ** 8) -> Filler:
-        """A filler as its program starts one, on the same store and state."""
+    def started(self, size_limit: int = 10 ** 8, others: Sequence[Path] = ()) -> Filler:
+        """A filler as its program starts one, on the same store and state, which follows the
+        repositories at ``others`` too.
+        """
         state = self.folder / "state"
-        return Filler(Branches(str(self.gitea), state / "repository.git"),
+        return Filler(Branches([str(self.gitea), *map(str, others)], state / "repository.git"),
                       Stock(self.store, size_limit), Wanted(state / "wanted.json"))
 
     def push(self, files: dict[str, str]) -> None:

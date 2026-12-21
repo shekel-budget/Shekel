@@ -2,8 +2,9 @@
 # The proof that a job finishes in a sealed machine, and that no client takes an altered input
 # (task#4722).
 #
-# It pushes this checkout's commit to Gitea's scratch repository, waits until the filler has looked
-# at it, puts four altered copies in the store (alter.sh), and has one machine run one job
+# It pushes this checkout's commit to Gitea's scratch repository, which the filler must follow
+# (README.md, "Installing it"), waits until the filler has read it and looked for its inputs, puts
+# four altered copies in the store (alter.sh), and has one machine run one job
 # (../ci-runner/gitea-job.sh).  The job:
 #   - takes its checkout by an action, installs the lock, and builds the tests' database image and
 #     the app's, by this repository's own actions and scripts, as CI's jobs do;
@@ -126,6 +127,11 @@ while ((passed <= pushed_at)); do
     sleep 2
     passed="$(stat -c %Y "${STORE}/passed")"
 done
+# Else the job would run on what other repositories' branches named, and try nothing of the filler.
+read_commit="$(git -c safe.directory='*' -C "${STATE}/repository.git" \
+    for-each-ref --format='%(objectname)' "refs/heads/${REPOSITORY}/${branch}")"
+[[ ${read_commit} == "${commit}" ]] \
+    || die "the filler has not read ${commit}: REPOSITORIES in ${CONF}/filler.env must name ${REPOSITORY}"
 filled="$(journalctl -q -u shekel-ci-filler.service --since "@${pushing_at}" -o cat)"
 unfilled="$(grep -E "^(not stored|nothing is fetched for ${branch} |Debian's packages (not fetched|left out))" \
     <<<"${filled}" || true)"

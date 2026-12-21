@@ -45,6 +45,8 @@ from ._outcome import FiledMerchant
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from app.services.pay_calendar import DerivedPeriod
 
+    from ._submission import ReviewedLine, ReviewedRow
+
 
 @dataclass(frozen=True)
 class PurchaseDestination:
@@ -150,6 +152,27 @@ class PurchaseDestination:
         """
         return self.is_placed
 
+    def is_the_envelope(self, wanted: "NewEnvelope") -> bool:
+        """Return whether this is already the envelope *wanted* would create.
+
+        **The whole answer, never just its name**: two answers spelling one
+        word under two categories are two budget lines, and filing into the
+        other would put spending under a category the owner did not pick.  A
+        recurring definition's row is never it (:attr:`names_no_cadence`).
+        The label is not compared: it appends the pay-period span for a reader.
+
+        Args:
+            wanted: The envelope asked for.
+
+        Returns:
+            Whether filing into this row is what creating *wanted* here would
+            have been a second copy of.
+        """
+        return (
+            (self.name, self.category_id) == envelope_answer_key(wanted)
+            and self.names_no_cadence
+        )
+
     @property
     def label(self) -> str:
         """Return what to call this destination on screen.
@@ -204,12 +227,15 @@ def envelope_answer_key(new_envelope: NewEnvelope) -> "tuple[str, int]":
     """Return what identifies ONE new-envelope answer within one press.
 
     **The one spelling of "the same envelope this answer means"**, and it lives
-    here beside :class:`NewEnvelope` because the two callers are in different
+    here beside :class:`NewEnvelope` because its callers are in different
     modules: :class:`~._container.MintedEnvelopes` writes it as a press mints
-    definitions, and :func:`~._leftovers._marked_joining` reads it to say which
-    line CREATES and which JOINS.  A first version spelled the tuple twice, in
-    those two modules, which is exactly the silent drift a key stated once
-    prevents -- a mismatch converges nothing and raises nothing.
+    definitions, :func:`~._leftovers._marked_joining` reads it to say which
+    line CREATES and which JOINS, and a row or a definition already on the
+    books is compared with it (:meth:`PurchaseDestination.is_the_envelope`,
+    :meth:`~._placement.NamedDefinition.is_the_envelope`).  A first version
+    spelled the tuple twice, in the first two, which is exactly the silent
+    drift a key stated once prevents -- a mismatch converges nothing and raises
+    nothing.
 
     Both terms are load-bearing: the NAME and the CATEGORY are what the
     owner's answer states, and two answers spelling one word under two
@@ -335,10 +361,13 @@ class NewEnvelope:
 class PurchaseCreation:
     """What the owner submitted to turn one bank line into a purchase.
 
-    Ids and a name, and deliberately no figure and no day: :mod:`._create`
-    takes both days and the amount from the recorded LINE, inside the same
-    transaction, so a stale page cannot commit a number the bank did not state.
-    The same reason :class:`MatchSubmission` carries ids only.
+    **What to write is ids and a name, with no figure and no day**:
+    :mod:`._create` takes both days and the amount from the recorded LINE,
+    inside the same transaction, so a stale page cannot commit a number the
+    bank did not state.  **What the page showed travels beside it**
+    (:attr:`reviewed_line`, :attr:`separate_from`) and is only ever compared
+    (:meth:`~._adding.AddPass.reject_unreviewed`), as the reviewed rows of a
+    :class:`~._submission.MatchSubmission` are.
 
     **Exactly one destination arm is set**, and :mod:`._create` refuses every
     other shape rather than preferring one -- a door that silently picked an
@@ -364,12 +393,37 @@ class PurchaseCreation:
         template_id: A rule-less definition to PLACE a row of, in the line's
             period, or ``None`` -- the arm a TEMPLATE merchant answer comes to
             where the paycheck holds none of its rows (leaf 7b-3).
+        reviewed_line: The bank line as the card showed it, its made day
+            included, or ``None`` where no card did: a standing rule filed it,
+            or the page did not say, which the door refuses.
+        separate_from: The rows the owner was shown and answered are not this
+            line (:meth:`~._already_held.AlreadyHeld.is_answered_by`).  Empty
+            where they answered nothing.
     """
 
     line_id: int
     transaction_id: "int | None" = None
     new_envelope: "NewEnvelope | None" = None
     template_id: "int | None" = None
+    reviewed_line: "ReviewedLine | None" = None
+    separate_from: "frozenset[ReviewedRow]" = frozenset()
+
+    @property
+    def select_value(self) -> str:
+        """Return which option of the destination control says this.
+
+        :attr:`~._placement.Placement.select_value`'s answer for an ADD that
+        was submitted rather than suggested, so a card drawn again opens on
+        what its owner picked.
+
+        Returns:
+            The option's value.
+        """
+        if self.new_envelope is not None:
+            return NEW_ENVELOPE
+        if self.template_id is not None:
+            return place_token(self.template_id)
+        return str(self.transaction_id)
 
 
 @dataclass(frozen=True)
@@ -525,8 +579,8 @@ class CreatedPurchase:  # pylint: disable=too-many-instance-attributes
 class IncomeCreation:
     """What the owner submitted to record one bank line as an income row.
 
-    Ruling **bank_import:R-GW**, plan step ``bank_import:X-gf-1``.  **One id
-    and nothing else**, and the emptiness is the design rather than a stub: a
+    Ruling **bank_import:R-GW**, plan step ``bank_import:X-gf-1``.  **One id,
+    and what the owner was shown**: a
     purchase needs a container to be filed against and asks the owner which
     (:class:`PurchaseCreation`), while a deposit reserves nothing, so there is
     no arm to choose between and no name or category to state.  The figure and
@@ -542,8 +596,8 @@ class IncomeCreation:
     *Add as Interest income* and its OK wrote an UNCATEGORIZED row: two
     answers to one question, on the door that moves money.  The classification
     is derived by :func:`~._income.record_income_from_line` from the stored
-    rule now, so both consents reach ONE derivation and this value goes back to
-    being the one id it was.
+    rule now, so both consents reach ONE derivation and this value names no
+    category.
 
     **It is a value rather than a bare id, for the reason its sibling is one**:
     the batch carries two lists of acts, and a list of ints beside a list of
@@ -553,7 +607,7 @@ class IncomeCreation:
 
     **The Reconcile card renders no category picker, and that is a developer
     ruling of 2026-08-31 rather than an omission.**  The rule is the answer, so
-    the form posts one id and the door reads the rule.  A picker was considered
+    the form names no category and the door reads the rule.  A picker was considered
     and refused because a category typed at the card is a fact the app does not
     remember -- next month's deposit from the same signature would ask again,
     which is the ask-the-same-question-many-times shape ruling **R-GA** exists
@@ -561,9 +615,13 @@ class IncomeCreation:
 
     Attributes:
         line_id: The bank line to record.
+        reviewed_line: See :attr:`PurchaseCreation.reviewed_line`.
+        separate_from: See :attr:`PurchaseCreation.separate_from`.
     """
 
     line_id: int
+    reviewed_line: "ReviewedLine | None" = None
+    separate_from: "frozenset[ReviewedRow]" = frozenset()
 
 
 @dataclass(frozen=True)

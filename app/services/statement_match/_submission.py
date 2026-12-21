@@ -66,6 +66,7 @@ no Flask import, no query, no clock read.
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal, InvalidOperation
@@ -411,6 +412,42 @@ def as_reviewed(row: CandidateRow) -> ReviewedRow:
         cash_amount=row.cash_amount,
         version_id=row.version_id,
     )
+
+
+#: What separates one row's token from the next where ONE control carries
+#: several.  It cannot occur inside a token: a figure is :data:`_FIGURE`'s
+#: alphabet, which has no thousands comma, and the other fields are digit runs
+#: and a :class:`~._subjects.RowKind` value.
+_ROW_LIST_SEPARATOR: str = ","
+
+
+def rows_token(rows: "Iterable[CandidateRow]") -> str:
+    """Return *rows* as the one value a single checkbox submits for all of them.
+
+    ADD's *this is a separate purchase* is one answer about every row its pane
+    lists, so it is one box, and a browser sends an unticked box as nothing.
+
+    Args:
+        rows: The rows the pane lists.
+
+    Returns:
+        Their :attr:`ReviewedRow.token` values, which :func:`row_tokens` takes
+        apart.
+    """
+    return _ROW_LIST_SEPARATOR.join(as_reviewed(row).token for row in rows)
+
+
+def row_tokens(raw: str) -> "list[str]":
+    """Return the tokens in a value :func:`rows_token` wrote.
+
+    Args:
+        raw: What the ticked box submitted.
+
+    Returns:
+        One string per row, not yet read: :meth:`ReviewedRow.from_token` grades
+        each, so a value this app never wrote is refused there.
+    """
+    return raw.split(_ROW_LIST_SEPARATOR)
 
 
 #: How many fields a reviewed LINE's token carries, on :data:`_TOKEN_FIELDS`'

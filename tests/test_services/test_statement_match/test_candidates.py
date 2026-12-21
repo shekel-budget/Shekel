@@ -509,6 +509,54 @@ class TestAPurchaseNamesTheDEFINITIONItsEnvelopeIsARowOf:
         assert settlement.envelope_definition_id is None
 
 
+class TestEveryRowCarriesTheCategoryItsMoneyIsFiledUnder:
+    """Ruling#5150: what tells a deposit's own category from another's.
+
+    A transfer's side is graded in ``test_leg_candidates``.
+    """
+
+    def test_a_row_its_PAYMENT_and_a_PURCHASE_each_name_the_books_answer(
+        self, app, db, seed_user,
+    ):
+        """A planned bill's own, a paid one's row's, a purchase's envelope's."""
+        categories = seed_user["categories"]
+        planned = a_transaction(
+            seed_user, name="Water", category=categories["Rent"],
+        )
+        paid = a_transaction(
+            seed_user, name="Bonus", income=True,
+            category=categories["Salary"], status=StatusEnum.RECEIVED,
+            settled_on=seed_user["bootstrap_period"].start_date,
+        )
+        bought = a_purchase(seed_user, a_transaction(
+            seed_user, name="Fuel", is_envelope=True,
+            category=categories["Car Payment"],
+        ))
+        db.session.commit()
+
+        assert [
+            candidate.category_id for candidate in (
+                _candidate(seed_user, planned.id, RowKind.TRANSACTION),
+                _settled_candidate(seed_user, paid),
+                _candidate(seed_user, bought.id, RowKind.PURCHASE),
+            )
+        ] == [
+            categories[name].id for name in ("Rent", "Salary", "Car Payment")
+        ]
+
+    def test_an_UNCATEGORIZED_row_says_None(self, app, db, seed_user):
+        """Income recorded from a bank line with no rule carries none."""
+        row = a_transaction(
+            seed_user, name="Deposit", income=True, template=False,
+        )
+        row.category_id = None
+        db.session.commit()
+
+        assert _candidate(
+            seed_user, row.id, RowKind.TRANSACTION,
+        ).category_id is None
+
+
 class TestAReconciledDayIsABoundAndNotAnObservation:
     """A row TICKED on the reconcile panel spans; one settled otherwise points.
 

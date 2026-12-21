@@ -16,7 +16,8 @@ from tests._repo_root import REPO_ROOT
 # The script and the functions it sources, from the one module that reads the repository the
 # script names.
 from tests.test_deploy._repository import (
-    DEPLOY_LIB as _DEPLOY_LIB, DEPLOY_SCRIPT as _DEPLOY_SCRIPT, image_address,
+    DEPLOY_LAUNCHER as _DEPLOY_LAUNCHER, DEPLOY_LIB as _DEPLOY_LIB,
+    DEPLOY_SCRIPT as _DEPLOY_SCRIPT, image_address,
 )
 
 
@@ -78,13 +79,15 @@ _DUMP_END = "ENDOFARCHIVE"
 _FAKE_ANSWERS = "fake_answers.sh"
 
 
-#: The tree each stack runs: the deploy's three files, laid out as an installed tree lays them
-#: out (the script's header, "Where it runs"), and the settings file the stack writes beside
-#: the script.  The restore the script's refusals name is the tree's own, which the tests read
-#: and never run, so it is named and never copied.
+#: The tree each stack runs: the script and the two files it loads, laid out as an installed
+#: tree lays them out (the script's header, "Where it runs"), the launcher production starts it
+#: through, and the settings file the stack writes beside the script.  The restore the script's
+#: refusals name is the tree's own, which the tests read and never run, so it is named and never
+#: copied.
 _TREE_FILES = {
     pathlib.Path("deploy") / "shekel-deploy.sh": _DEPLOY_SCRIPT,
     pathlib.Path("deploy") / "_shekel_deploy_lib.sh": _DEPLOY_LIB,
+    pathlib.Path("deploy") / "shekel-deploy-launcher.sh": _DEPLOY_LAUNCHER,
     pathlib.Path("scripts") / "_container_lib.sh": REPO_ROOT / "scripts" / "_container_lib.sh",
 }
 
@@ -125,6 +128,21 @@ def _write_settings(script: pathlib.Path, settings: dict[str, str]) -> pathlib.P
     path.write_text("".join(f"{key}={value}\n" for key, value in settings.items()),
                     encoding="utf-8")
     return path
+
+
+def _marker_program(folder: pathlib.Path, name: str, marker: pathlib.Path) -> None:
+    """Write a program called *name* into *folder* that records its run in *marker*.
+
+    Args:
+        folder: The folder it is written into, made here if absent.
+        name: The program's name.
+        marker: The file each run of it appends a line to.
+    """
+    folder.mkdir(exist_ok=True)
+    program = folder / name
+    program.write_text(f"#!/usr/bin/bash\nprintf '%s\\n' {name} >>'{marker}'\nexit 0\n",
+                       encoding="utf-8")
+    program.chmod(0o755)
 
 
 def _write_fake_docker(bin_dir: pathlib.Path) -> None:

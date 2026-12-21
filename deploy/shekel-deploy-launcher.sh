@@ -1,0 +1,55 @@
+#!/usr/bin/bash -p
+# shekel-deploy-launcher.sh -- start production's deploy as a unit of root's
+# service manager, and show its output from root's system log.
+#
+# Usage: the deploy's own (deploy/shekel-deploy.sh's header), which every
+# argument reaches unchanged.  Production's `shekel-deploy`, the command the
+# `sudo` rule names, is a link to this file in root's installed tree.
+#
+# Why a unit (step#5223).  Started by `systemd-run`, the deploy is a child of
+# the service manager, not of whoever asked for it: the caller's environment,
+# signals, limits and terminal never reach it, and it runs as root whoever
+# the caller is.  Who may start it is whoever may start a unit of the system
+# manager: root, which the `sudo` rule makes its caller, or an account polkit
+# lets, by systemd's default only after an administrator's password.
+#
+# Its output (ruling#5376).  The deploy writes to root's system log, where
+# `journalctl -u shekel-deploy` keeps every run's, and --verbose streams it
+# from there to the caller as it is written.  So a caller that goes away
+# mid-deploy (an SSH drop, a session that dies) stops only the streaming, and
+# the deploy runs to its end; with --pipe its next line of output would have
+# stopped it, after the pin's rewrite perhaps and before the new version was
+# started or checked.  The cost: the deploy's normal and error output arrive
+# as one stream, on stdout, after systemd's line saying it started, and a
+# failed run ends with two lines of systemd's.  This file's exit status is the
+# deploy's own.  Measured 2026-12-21 on the user manager, systemd 262: 3,000
+# lines, half of them on stderr, and the exit status passed, and with the
+# reader killed the deploy still ran to its end.
+#
+# The flags, each measured the same day:
+#   --unit=shekel-deploy  one deploy at a time: a start while a run is still
+#                         going is refused, before anything runs.
+#   --collect             unloads the unit after a failed run, whose name
+#                         would otherwise refuse every later start until
+#                         `systemctl reset-failed`.
+#   --expand-environment=no
+#                         each argument arrives as typed.  By default the
+#                         manager replaces `$NAME` and `${NAME}` in them with
+#                         the unit's environment's values, so the deploy's
+#                         own parse would not be the one check of them.
+#   --quiet --output=cat  the deploy's lines as it wrote them, without the
+#                         journal's time, host and process on each, and
+#                         without systemd-run's own summary.
+#
+# What runs is the deploy beside this file, found through `readlink -f` of it:
+# the link resolves, once and at the start, to one installed commit's tree, so
+# an install during a run changes nothing the run reads.  `systemd-run` is
+# started with no environment at all, so nothing of the caller's that `sudo`
+# keeps reaches it either.
+
+set -euo pipefail
+
+_self=$(/usr/bin/readlink -f -- "${BASH_SOURCE[0]}")
+exec /usr/bin/env -i /usr/bin/systemd-run --unit=shekel-deploy --collect \
+    --expand-environment=no --wait --verbose --quiet --output=cat \
+    -- "${_self%/*}/shekel-deploy.sh" "$@"

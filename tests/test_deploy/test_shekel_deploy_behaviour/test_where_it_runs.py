@@ -13,7 +13,8 @@ import pytest
 from tests.test_deploy._compose import service
 
 from ._helpers import (
-    _DEPLOY_SCRIPT, _OLD, _NEW, _said, _NO_MIGRATIONS, _write_settings, _write_tree,
+    _DEPLOY_SCRIPT, _OLD, _NEW, _said, _NO_MIGRATIONS, _marker_program, _write_settings,
+    _write_tree,
 )
 
 
@@ -26,27 +27,12 @@ _BASH_S_OWN = {"HOME", "PATH", "PWD", "OLDPWD", "SHLVL", "_"}
 _DECOY = f"registry.example/decoy@sha256:{'d' * 64}"
 
 
-def _marker_program(folder: pathlib.Path, name: str, marker: pathlib.Path) -> None:
-    """Write a program called *name* into *folder* that records its run in *marker*.
-
-    Args:
-        folder: The folder it is written into, made here if absent.
-        name: The program's name.
-        marker: The file each run of it appends a line to.
-    """
-    folder.mkdir(exist_ok=True)
-    program = folder / name
-    program.write_text(f"#!/usr/bin/bash\nprintf '%s\\n' {name} >>'{marker}'\nexit 0\n",
-                       encoding="utf-8")
-    program.chmod(0o755)
-
-
 class TestNothingOfTheCallersReachesARun:
     """The script keeps nothing of the environment it is started in (step#5223, task#5297).
 
     Its first line's ``-p`` stops bash reading ``BASH_ENV`` and importing exported functions,
-    and its first lines unset every exported variable and fix PATH and HOME, so a caller's
-    variable cannot move what a deploy pins, where it looks, or which program answers it.
+    and its first lines start it again with PATH and HOME alone, fixed, so a caller's variable
+    cannot move what a deploy pins, where it looks, or which program answers it.
     """
 
     def test_the_caller_s_environment_changes_nothing(self, stack, tmp_path):
@@ -118,10 +104,12 @@ class TestTheTreeIsWhatRuns:
         assert stack.pin == _NEW, _said(result, calls)
 
     @pytest.mark.parametrize("missing, what", [
-        (pathlib.Path("scripts") / "_container_lib.sh", "scripts/_container_lib.sh at ../scripts/"),
+        (pathlib.Path("scripts") / "_container_lib.sh",
+         "scripts/_container_lib.sh at ../scripts/"),
         (pathlib.Path("deploy") / "_shekel_deploy_lib.sh",
          "_shekel_deploy_lib.sh beside it, in deploy/"),
-        (pathlib.Path("deploy") / "shekel-deploy.conf", "shekel-deploy.conf beside it, in deploy/"),
+        (pathlib.Path("deploy") / "shekel-deploy.conf",
+         "shekel-deploy.conf beside it, in deploy/"),
     ], ids=["running-check", "functions", "settings"])
     def test_a_tree_without_one_of_its_files_stops_before_touching_anything(
         self, stack, tmp_path, missing, what,

@@ -21,6 +21,10 @@ DEPLOY_SCRIPT = REPO_ROOT / "deploy" / "shekel-deploy.sh"
 #: The functions the script runs, which it sources from beside itself (ruling#3544).
 DEPLOY_LIB = REPO_ROOT / "deploy" / "_shekel_deploy_lib.sh"
 
+#: What production's ``shekel-deploy`` runs: it starts the script beside it as a unit of root's
+#: service manager (step#5223, ruling#5376).
+DEPLOY_LAUNCHER = REPO_ROOT / "deploy" / "shekel-deploy-launcher.sh"
+
 #: The script's line naming the repository: ``REPOSITORY="owner/name"``, alone on its line.
 NAMING_LINE = re.compile(r'^REPOSITORY="(?P<repository>[\w.-]+/[\w.-]+)"$', re.MULTILINE)
 

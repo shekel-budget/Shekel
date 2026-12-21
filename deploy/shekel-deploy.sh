@@ -41,7 +41,9 @@
 # file, deploy/shekel-deploy.conf beside it (the Settings block below).  A tree
 # without any of the three refuses to start, naming itself and the file it
 # lacks, before it touches anything.  The tree is found through `readlink -f`
-# of this file, so a link to it runs it in place.
+# of this file, so a link to it runs it in place.  Production starts it as a
+# unit of root's service manager, through deploy/shekel-deploy-launcher.sh
+# beside it, which its `shekel-deploy` links to; that file's header says why.
 #
 # Nothing of the environment it was started in reaches a run (step#5223).  The
 # first line's -p stops bash reading BASH_ENV and importing exported functions,

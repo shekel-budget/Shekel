@@ -364,13 +364,20 @@ def test_run_refreshes_the_commit_the_copy_holds_in_a_clone_of_its_own(host: Hos
 
 def test_each_run_starts_from_nothing(host: Host) -> None:
     """Whatever an earlier run left in its folder, its package code's or the refresh's, is gone
-    before the clone is made."""
+    before the clone is made: beside ``work`` too, where uv would read a ``pyproject.toml`` as the
+    workspace the clone is in.  What a link there leads to is another's, and stays."""
     host.prepared()
-    for left in ("work/checkout/planted", "work/cache/planted", "out/major/planted/title.txt"):
-        (host.folder / left).parent.mkdir(parents=True)
+    kept = host.root / "kept"
+    kept.write_text("", encoding="utf-8")
+    for left in ("work/checkout/planted", "work/cache/planted", "out/major/planted/title.txt",
+                 "planted/uv.toml", ".planted"):
+        (host.folder / left).parent.mkdir(parents=True, exist_ok=True)
         (host.folder / left).write_text("", encoding="utf-8")
+    (host.folder / "link").symlink_to(host.root)
     assert host.run("run", host.share, host.folder, cwd=host.root).returncode == 0
-    assert not list(host.folder.rglob("planted"))
+    assert kept.is_file()
+    assert sorted(path.name for path in host.folder.iterdir()) == ["out", "work"]
+    assert not list(host.folder.rglob("*planted"))
     assert [path.name for path in (host.folder / "out").iterdir()] == ["summary.md"]
 
 

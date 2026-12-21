@@ -42,6 +42,9 @@ PREFIX = "update/"
 #: A project's name as PEP 503 normalizes it: runs of letters and digits, each joined by one
 #: hyphen.
 _PACKAGE = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+#: The most bytes a file of the folder may hold.  The package code that writes it could leave one
+#: larger than the memory of what reads it; the lock, the largest, held 309 kB on 2026-12-20.
+MOST = 10_000_000
 #: The files a change of each kind may carry.
 _CARRIED = {WEEK: frozenset({LOCK}), ALONE: frozenset({LOCK, PYPROJECT})}
 
@@ -121,10 +124,13 @@ def _text(path: Path) -> str:
     """The text of the file at ``path``.
 
     Raises:
-        FolderError: when it is no file, or holds no UTF-8.
+        FolderError: when it is no file, or holds more than :data:`MOST` bytes, before it is
+            read, or no UTF-8.
     """
     if not path.is_file():
         raise FolderError(f"{path} is no file")
+    if (size := path.stat().st_size) > MOST:
+        raise FolderError(f"{path} holds {size} bytes, more than the {MOST} a file here may")
     try:
         return path.read_text(encoding="utf-8")
     except UnicodeDecodeError as error:

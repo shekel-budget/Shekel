@@ -78,15 +78,35 @@ def test_each_failure_starts_an_alert_for_that_unit(name: str) -> None:
     assert unit(name)["Unit"]["OnFailure"] == [ALERT]
 
 
-def test_the_refresh_holds_no_credential_and_reads_nothing_of_the_tokens() -> None:
-    """No credential handed to it, an account of its own, and the clone, the keyed half's folder
-    and the credentials' folder out of its sight."""
+def test_the_refresh_holds_no_credential() -> None:
+    """None is handed to it, and it runs as an account of its own."""
     service = unit(REFRESH)["Service"]
-    assert not [key for key in service if key.startswith(("LoadCredential", "SetCredential"))]
+    assert not [key for key in service if key.startswith(("LoadCredential", "SetCredential",
+                                                          "ImportCredential", "EnvironmentFile"))]
     assert service["User"] == ["shekel-update-refresh"]
-    assert {"/var/lib/shekel-update/clone", "/var/lib/shekel-update/keyed",
-            "/etc/shekel-update"} <= set(service["InaccessiblePaths"])
-    assert service["ProtectHome"] == ["yes"]
+
+
+def test_the_refresh_sees_only_what_is_listed() -> None:
+    """Its root is empty and nothing can write it, and each thing laid over it is one of these:
+    none a token, a home, the clone or another service's file.  Its own folder alone can be
+    written and kept.  A path added here is one more that package code can read and send out."""
+    service = unit(REFRESH)["Service"]
+    assert service["TemporaryFileSystem"] == ["/:ro", "/usr/local:ro", "/dev/shm"]
+    assert service["BindReadOnlyPaths"] == [
+        "/usr", "/bin", "/lib", "/lib64", "/etc/passwd", "/etc/group", "/etc/nsswitch.conf",
+        "/etc/hosts", "/etc/resolv.conf", "/etc/ssl", "/etc/ca-certificates",
+        "/usr/local/lib/shekel-update", "/var/lib/shekel-update/share"]
+    assert service["BindPaths"] == ["/var/lib/shekel-update/refresh"]
+    assert (service["PrivateTmp"], service["PrivateIPC"], service["PrivateDevices"]) == (
+        ["yes"], ["yes"], ["yes"])
+    assert not {"RootDirectory", "RootImage", "BindLogSockets", "ReadWritePaths"} & set(service)
+
+
+def test_the_refresh_has_limits() -> None:
+    """Production runs on this host too, and package code nothing has judged could run away."""
+    service = unit(REFRESH)["Service"]
+    for limit in ("MemoryMax", "MemorySwapMax", "TasksMax", "CPUQuota", "TimeoutStartSec"):
+        assert service[limit] not in ([], ["infinity"]), limit
 
 
 def test_the_refresh_opens_no_local_socket() -> None:

@@ -1,7 +1,8 @@
 # The weekly update, its second step (plan#4379; ruling plan#5013): the Monday lock refresh
 # (tools/update/refresh.py), which runs package code nothing has judged yet, so it runs as an
-# account of its own (sysusers.conf) that is handed no credential, reads no home folder, writes its
-# own folder alone and reaches none of this host's own services (update.sh, `run`). It clones the
+# account of its own (sysusers.conf) that is handed no credential, sees of this host's disk what is
+# listed below alone, keeps nothing outside its own folder and reaches none of this host's own
+# services (update.sh, `run`). It clones the
 # commit the preparation copied, and the publish reads what it leaves as data. Nothing starts it
 # but the publish's unit, which requires it.
 [Unit]
@@ -39,11 +40,21 @@ RestrictNetworkInterfaces=enp19s0
 # the system bus's, systemd's and the desktop's X server's among them, and without it none, while
 # the whole refresh ran (measured 2026-12-20, as a user unit).
 RestrictAddressFamilies=AF_INET AF_INET6
-ProtectSystem=strict
-ReadWritePaths=/var/lib/shekel-update/refresh
-InaccessiblePaths=/var/lib/shekel-update/clone /var/lib/shekel-update/keyed /etc/shekel-update
-ProtectHome=yes
+# Its disk is an empty root that nothing can write, with these laid over it, so a file of this
+# host's nobody thought of is not there to read: the system's own programs, what names, accounts
+# and certificates are looked up in, this script, what the preparation shares, and its own folder,
+# the one place here it can write that outlives the run. /usr/local is not the system's, and
+# /dev/shm is every account's, so each is emptied. A list of what to hide named four folders and
+# left every other file any account may read in its sight.
+TemporaryFileSystem=/:ro /usr/local:ro /dev/shm
+MountAPIVFS=yes
+BindReadOnlyPaths=/usr /bin /lib /lib64
+BindReadOnlyPaths=/etc/passwd /etc/group /etc/nsswitch.conf /etc/hosts /etc/resolv.conf
+BindReadOnlyPaths=/etc/ssl /etc/ca-certificates
+BindReadOnlyPaths=/usr/local/lib/shekel-update /var/lib/shekel-update/share
+BindPaths=/var/lib/shekel-update/refresh
 PrivateTmp=yes
+PrivateIPC=yes
 PrivateDevices=yes
 NoNewPrivileges=yes
 ProtectProc=invisible
@@ -64,5 +75,12 @@ SystemCallFilter=@system-service
 # host, its install of the week's lock and its psycopg-c build included (2026-12-20).
 TimeoutStartSec=5min
 Nice=10
+# What package code that runs away or means harm may take beside production. The refresh held
+# 1.6 GB and 66 tasks at most, and took 23.7 s under the CPU's limit (as a user unit, 2026-12-20).
+# How much of the disk its folder may fill is not limited: its 5 minutes are.
+MemoryMax=4G
+MemorySwapMax=0
+TasksMax=256
+CPUQuota=400%
 StandardOutput=journal
 StandardError=journal

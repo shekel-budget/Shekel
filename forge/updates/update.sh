@@ -34,11 +34,13 @@
 #   uv/      the Dockerfile's uv at that commit (scripts/dockerfile_uv.sh, the one recipe, ruling
 #            plan#4699). josh exports it, because Docker's socket gives whoever holds it root,
 #            which the refresh's account must never hold.
-# FOLDER is the refresh's account's own, which it alone writes and josh reads:
-#   work/    the clone, uv's cache and Python, temporary files and the run's home. It is made
-#            anew each run, so nothing one week's package code left behind reaches the next.
-#   out/     the folder tools/update/folder.py lays out, made anew each run. The publish reads it
-#            as data (folder.read), and refuses all of it where it holds anything else.
+# FOLDER is the refresh's account's own, which it alone writes and josh reads. Each run empties it
+# first, whatever it holds, so nothing one week's package code left there reaches the next: a file
+# beside work/ was read as settings by the next run's uv, which looks for them in each folder
+# above its own (measured 2026-12-20, uv 0.13.17). Then it holds:
+#   work/    the clone, uv's cache and Python, temporary files and the run's home
+#   out/     the folder tools/update/folder.py lays out. The publish reads it as data
+#            (folder.read), and refuses all of it where it holds anything else.
 #
 # Usage, each path absolute:
 #   update.sh prepare SHARE         as josh, in the clone: fetches dev into SHARE/dev.git, and
@@ -156,7 +158,8 @@ cmd_run() {
     local share=$1 copy=$1/dev.git work=$2/work out=$2/out
     # The publish reads out/ as josh.
     umask 0022
-    rm -rf -- "${work}" "${out}"
+    mkdir -p -- "$2"
+    find "$2" -mindepth 1 -delete
     mkdir -p -- "${work}/tmp"
     export HOME=${work} TMPDIR=${work}/tmp UV_CACHE_DIR=${work}/cache \
         UV_PYTHON_INSTALL_DIR=${work}/python UV_PYTHON_PREFERENCE=only-managed \

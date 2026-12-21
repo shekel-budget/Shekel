@@ -49,11 +49,14 @@ next releases were opened; of the publish's, a major stayed closed).
 alone, which no container on josh's rootless daemon reaches; on Gitea's network a container reaches
 Gitea by its name and the internet both (measured 2026-12-20).
 
-**The refresh's account** is handed no credential, reads no home folder, writes its own folder
-alone, and reaches no address or local socket of this host's own and none of Docker's networks: it
-may use the host's network card alone, `enp19s0`, which its unit names
-(`shekel-update-refresh.service`). It reaches PyPI, and GitHub for uv's own Python, and the LAN,
-where the resolver is.
+**The refresh's account** is handed no credential, and its unit (`shekel-update-refresh.service`)
+lists what it may see and reach. Of the disk: the system's programs, what names and certificates are
+looked up in, `update.sh`, what the preparation shares, and its own folder, all it can write that
+outlives the run. Nothing else of this host's is there, a token, a home or another service's file.
+Of the network: the host's network card alone, `enp19s0`, so it reaches PyPI, GitHub for uv's own
+Python, and the LAN, where the resolver is, and no address or local socket of this host's own and
+none of Docker's networks. Its memory, tasks and CPU are limited; how much of the disk its folder
+may fill is not.
 
 ## Where everything lives
 
@@ -66,7 +69,7 @@ where the resolver is.
 | `/var/lib/shekel-update/clone` | josh, 0700 | josh's clone, made by the first run |
 | `/var/lib/shekel-update/keyed` | josh, 0700 | uv's cache and Python for the clone's venv |
 | `/var/lib/shekel-update/share` | josh, 0755 | the copy of `dev` and its uv, which the refresh reads |
-| `/var/lib/shekel-update/refresh` | `shekel-update-refresh`, 0755 | the refresh's clone and what it found, which the publish reads |
+| `/var/lib/shekel-update/refresh` | `shekel-update-refresh`, 0755 | the refresh's clone and what it found, which the publish reads; each run empties it first |
 
 systemd hands each unit its credentials; no token is in the environment or in josh's home.
 

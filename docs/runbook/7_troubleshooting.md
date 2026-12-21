@@ -30,7 +30,7 @@ Section 7 of the runbook, whose contents and quick reference are
 | Postgres logs `private key file has group or world access` | Same as above | Same fix as above. |
 | `SHOW ssl;` returns `off` after override applied | db service did not pick up the override | `docker compose -f docker-compose.yml -f deploy/docker-compose.prod.yml up -d --force-recreate db` |
 | Cloudflare Access never prompts | Missing `originRequest.access` block | See §6.4a; check that `<TEAM_NAME>` and `<AUD_TAG>` placeholders are replaced and `cloudflared --config ... ingress validate` passes. |
-| Metrics endpoint reachable from app container | Missing `metrics: 127.0.0.1:2000` directive | See §6.4b. Restart cloudflared after editing `/etc/cloudflared/config.yml`. |
+| §6.4b's check from nginx prints `FAIL:` | cloudflared serves its metrics on an address nginx reaches: its `--metrics` flag, or the config file's `metrics:` line | See §6.4b: only Alloy may read the page |
 
 ### 7.2 Log Locations
 

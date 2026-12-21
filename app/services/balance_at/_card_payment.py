@@ -39,9 +39,10 @@ charge cannot lift a row back up to its statement.
 **An unmarked row dated by that true-up is inside it, in the fold itself**, because
 a balance read off the website already holds money sent and not yet marked
 (:func:`~._cash_plan._day_it_counts_from`), so A and B read one figure and the rule
-carries no exception for it.  A purchase in flight dated by it is on top of it, in the
-fold itself too (ruling plan#5060), so the row pays it: $250 trued up Jan 20 and $55
-bought by then ask $305.  A row this rule has priced stays outside: its figure
+carries no exception for it.  A purchase nobody has seen post, in flight or put on
+the card by Credit and not ticked, is on top of it, in the
+fold itself too (rulings plan#5060 and plan#5061), so the row pays it: $250 trued up
+Jan 20 and $55 bought by then ask $305.  A row this rule has priced stays outside: its figure
 was worked out from that true-up, and the money is still to leave, so the next row
 reads it.
 
@@ -105,6 +106,8 @@ about it.  In flight it joins the balance the day it was made, like any swipe on
 card, and comes on top of a balance typed since (ruling plan#5060); posted, it joins
 the day it posted.  So a row reads it alike in flight and posted after a true-up,
 and differently only once it has posted by one, which then holds it (ruling R-FL).
+A refund planned as money coming in and Received into the card comes on top the same
+way until it is ticked (ruling plan#5061).
 
 **A card's statements still to fall due are the rule asked of their due dates**
 (task plan#2681, rulings plan#4116, plan#4117 and plan#4118):

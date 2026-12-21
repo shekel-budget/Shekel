@@ -9,7 +9,8 @@ create door makes it (plan task plan#2933): through the door itself
 And the one way left to keep a BILL's payment on a card under a row that is
 not the card's (:func:`move_definition_to_checking`).  A card owing $0.00 with
 one charge put on it this paycheck, and its payoff row in each paycheck from
-this one on (:func:`payoffs_around_a_charge`).
+this one on (:func:`payoffs_around_a_charge`).  And the owner's tick that says a balance
+typed for a card holds what was bought on it (:func:`tick_the_purchases`).
 """
 
 from datetime import date, timedelta
@@ -24,15 +25,17 @@ from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.models.user import UserSettings
-from app.services import card_payoff, recurrence_engine
+from app.services import card_payoff, cash_ledger, recurrence_engine, reconcile_service
 from app.services.account_resolver import resolve_grid_account
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
+from app.services.pay_calendar import calendar_for
 from tests._test_helpers import (
     create_account_of_type,
     current_pay_period,
     derived_span,
     one_off_row_of,
+    outstanding_set_of,
 )
 
 
@@ -188,6 +191,36 @@ def payoffs_around_a_charge(
         key=lambda period: derived_span(period).period_index,
     )
     return card, [row_in[period.id] for period in from_now]
+
+
+def tick_the_purchases(card: Account) -> None:
+    """Tick every purchase *card*'s list offers on its latest balance, and commit.
+
+    A purchase on a card, or a row Credit put there, is inside a balance typed for the
+    card only once it is ticked (rulings ruling#5060 and ruling#5061), so a test whose
+    typed balance holds one says so by this, as the owner does.  It asserts there was one
+    to tick: a balance with none on its list says nothing by it.
+
+    Args:
+        card: The card, its latest balance typed and committed.
+    """
+    statement = reconcile_service.Statement(
+        calendar_for(card.user_id), card.id, cash_ledger.governing_anchor(card.id),
+    )
+    offered = {
+        purchase.entry_id
+        for group in outstanding_set_of(statement).groups
+        for purchase in group.purchases
+    }
+    assert offered, "precondition: the card's list offers no purchase"
+    landed = reconcile_service.record_reconciliation(
+        reconcile_service.ReconcileSubmission(
+            statement=statement, entry_ids=offered, transaction_ids=set(),
+            corrections={}, transfer_ids=set(), transfer_corrections={},
+        ),
+    )
+    assert landed == len(offered)
+    db.session.commit()
 
 
 def add_savings(seed_user, name: str = "Savings", *, observed_on=None) -> Account:

@@ -34,6 +34,7 @@ from app.services.balance_at import (
     cash_balance_at,
     cash_balance_without_movement,
 )
+from tests._cards import tick_the_purchases
 from tests.test_services.test_card_payment_follows_what_is_owed import _payoff, _true_up
 from tests.test_services.test_card_payment_price import _card, _row, _settle
 from tests.test_services.test_credit_puts_the_row_on_the_card import _groceries, _press
@@ -104,20 +105,28 @@ class TestTheLineSaysWhatTheCardKeeps:
         ]
         assert balance_at(seed_user["account"], after, _JAN_21) == Decimal("-600.00")
 
+    @pytest.mark.parametrize("ticked", [True, False])
     def test_a_true_up_after_the_payoff_holds_the_card_at_zero(
-        self, seed_user, seed_periods,
+        self, seed_user, seed_periods, ticked,
     ):
         """Paid, then the Visa trued up to owing $0.00 on Jan 18: no line.
 
         Without the payment the card holds 0 + 800 = $800.00 until Jan 18,
         and the true-up says $0.00 from then, so Jan 20 reads $0.00.  Today's
         balance plus the purchase would say 0 + 800 = $800.00 in credit
-        where the card reads $0.00 (ruling plan#3955's option C).
+        where the card reads $0.00 (ruling plan#3955's option C).  Not ticked, the
+        groceries count on top of the $0.00 (ruling ruling#5061), and leave with the
+        press: $800.00 owed before it and the same $0.00 after.
         """
         card, template, row = _on_the_visa(seed_user, seed_periods)
         _settle(_row(template, _JAN_16), _JAN_16)
         _true_up(card, "0.00", _JAN_18)
+        if ticked:
+            tick_the_purchases(card)
         ctx = _pass(seed_user)
+        assert cash_balance_at(card, ctx, _JAN_20) == (
+            _ZERO if ticked else -_EIGHT_HUNDRED
+        )
         movement_id = status_seam.covering_movement_of(row).id
 
         assert cash_balance_without_movement(card, ctx, _JAN_20, movement_id) == _ZERO

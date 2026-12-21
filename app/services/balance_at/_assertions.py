@@ -173,13 +173,20 @@ def _true_up_holding(
 ) -> "int | None":
     """Return the assertion a recorded movement is inside, or ``None``.
 
-    The clearing rule for every movement but one: **a purchase ticked on a card is
-    inside the balance it was ticked on, that one exactly** (ruling plan#5060).
-    Its tick records the day it was bought, not the day it posted (plan#2958), so
-    the date rule would put it in the first balance typed from that day, which
-    may be one that left it out.  A purchase with a posting day and no tick goes
-    by that day, and a bill that lives on the card by its own, ticked or not
-    (ruling plan#2926, "marked or not").
+    The clearing rule for every movement but two on a card, whose day is the day
+    the money was spent and not the day it posted, so the date rule would put
+    either in the first balance typed from that day, which may have left it out:
+
+    * **a ticked purchase is inside the balance it was ticked on, that one
+      exactly** (ruling plan#5060; its tick keeps the day it was bought,
+      plan#2958).  With a posting day and no tick it goes by that day;
+    * **a row Credit put on the card is inside none until its tick, and then
+      inside that one** (ruling plan#5061;
+      :attr:`~app.services.cash_ledger.CashSourceFact.on_the_owners_word`).  A
+      bank line matched to it states the posting day, and it goes by that day.
+
+    A bill that lives on the card goes by its own date, ticked or not (ruling
+    plan#2926, "marked or not").
 
     Args:
         source: The movement.
@@ -189,8 +196,11 @@ def _true_up_holding(
     Returns:
         The assertion's id, or ``None`` where no assertion holds it.
     """
-    if on_a_card and source.is_purchase and source.reconciled_by_id is not None:
-        return coverage.named_anchor_id(source)
+    if on_a_card and (source.is_purchase or source.on_the_owners_word):
+        if source.reconciled_by_id is not None:
+            return coverage.named_anchor_id(source)
+        if source.on_the_owners_word:
+            return None
     return coverage.clearing_anchor_id(source)
 
 
@@ -253,8 +263,9 @@ def on_top_by(
 ) -> Decimal:
     """Return what the books count by *day* that no balance typed by then holds.
 
-    The purchases on a card nobody has seen post by *day* (ruling plan#5060): not
-    ticked, or ticked on a later balance.  $250.00 typed Jan 20 with $55.00 bought
+    The purchases on a card nobody has seen post by *day* (ruling plan#5060), and
+    the rows Credit put on it (ruling plan#5061): not ticked, or ticked on a later
+    balance.  $250.00 typed Jan 20 with $55.00 bought
     Jan 18 and not ticked: ``-$55.00`` on Jan 20, and the card owes $305.00.
     ``$0.00`` on every other account, whose assertion holds everything dated by it.
 
@@ -373,7 +384,9 @@ def assertion_corrections(
     taken not to hold one until its tick or its posting day says so: typed $250
     with a $55 purchase bought by then, the card owes $305 from that day.  The
     purchase stays a step on its own date and no correction absorbs it.  Ticked, it
-    is a recorded movement (:func:`_true_up_holding`).
+    is a recorded movement, and so is a row Credit put on the card, which counts on
+    top the same way until its own tick (ruling plan#5061;
+    :func:`_true_up_holding`).
 
     **Every caller says whether the account is a card, and what it lays on the
     records, and nothing is the default** (task plan#4583): the read fold hands a

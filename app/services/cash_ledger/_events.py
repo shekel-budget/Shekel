@@ -124,7 +124,13 @@ from app.utils.dates import utc_instant
 from ._amounts import ReconciledThrough
 from ._cash_leg import movement_cash_leg
 from ._clearing import StatementCoverage, statement_coverage
-from ._movement_scope import _dated_arms, _in_flight, _movements_of, _on_account
+from ._movement_scope import (
+    _dated_arms,
+    _in_flight,
+    _movements_of,
+    _on_account,
+    on_the_owners_word,
+)
 
 
 @dataclass(frozen=True)
@@ -390,6 +396,10 @@ class CashSourceFact:  # pylint: disable=too-many-instance-attributes
             fold's assertion replay, where a ticked purchase on a card is inside
             the balance it was ticked on alone (ruling plan#5060;
             ``balance_at._assertions``).
+        on_the_owners_word: Whether only its owner says the money moved here, and
+            when (:func:`._movement_scope.on_the_owners_word`): a row Credit put on
+            a card.  Its one reader is that replay too, where no typed balance of
+            a card holds it until its tick (ruling plan#5061).
 
     **There is no instant on this record, and its absence is the ruling** (R-DH).
     It carried ``occurred_at`` -- ``paid_at`` normalized to UTC -- until
@@ -414,6 +424,7 @@ class CashSourceFact:  # pylint: disable=too-many-instance-attributes
     parent_due_date: "date | None"
     purchased_on: date
     is_purchase: bool
+    on_the_owners_word: bool
 
 
 def cash_anchor_facts(account_id: int) -> list[CashAnchorFact]:
@@ -711,6 +722,7 @@ def _source_fact(entry, parent, *, transfer_id: "int | None") -> CashSourceFact:
         parent_due_date=parent.due_date,
         purchased_on=entry.purchased_on,
         is_purchase=not entry.covers_settlement,
+        on_the_owners_word=on_the_owners_word(entry, parent),
     )
 
 

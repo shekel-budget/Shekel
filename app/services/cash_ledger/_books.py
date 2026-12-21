@@ -110,7 +110,9 @@ from app.opening_infrastructure import (
 from ._openings import BooksStart, BooksStartKind, required_books_start
 
 
-def reject_movement_before_books_open(account_id: int, day: date) -> None:
+def reject_movement_before_books_open(
+    account_id: int, day: date, *, remedy: str = "",
+) -> None:
     """Refuse a cash movement dated on or before the day *account_id*'s books start.
 
     The MOVEMENT side of the boundary (plan step X-f3c-2b, finding **N-378**).
@@ -165,6 +167,10 @@ def reject_movement_before_books_open(account_id: int, day: date) -> None:
         account_id: The account the movement belongs to.  Assumed already
             scoped to the acting user by the caller.
         day: The civil day the movement's cash moved.
+        remedy: What the act's own door offers beside restating the opening, a
+            sentence said last: a Credit press's, on a card
+            (``transaction_service._credit._past_the_opening``).  Empty where the
+            door has none.
 
     Raises:
         ValidationError: When *day* is on or before the day the account's
@@ -215,7 +221,8 @@ def reject_movement_before_books_open(account_id: int, day: date) -> None:
         start = required_books_start(account_id)
     if books_hold(start.opened_on, day):
         return
-    raise ValidationError(_movement_refusal(start, day))
+    refusal = _movement_refusal(start, day)
+    raise ValidationError(f"{refusal}  {remedy}" if remedy else refusal)
 
 
 def _movement_refusal(start: BooksStart, day: date) -> str:

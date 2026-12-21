@@ -59,9 +59,10 @@ class RecordsBalance:
         balance: What the account's records come to at the end of the day, the
             day's own balance not applied: what the save measures its correction
             against, cent-quantized and LEDGER-NATIVE.
-        on_top: The purchases on a card nobody had seen post by the day, which
+        on_top: The purchases on a card nobody had seen post by the day, a row
+            Credit put there among them, which
             :attr:`balance` does not hold and the card owes on top of whatever is
-            typed (ruling plan#5060; :func:`~._assertions.on_top_by`).  Negative
+            typed (rulings plan#5060 and plan#5061; :func:`~._assertions.on_top_by`).  Negative
             for purchases, positive where refunds outweigh them, ``0.00`` off a
             card.
     """

@@ -13,6 +13,8 @@ Checking opens at $1,000.00.
 
 **A purchase goes on the card by a Credit press** (:func:`_on_the_card`): the
 row stays on checking, its movement is on the card, on the day it was bought.
+**A true-up here holds it**: the balance is one the card company took after the purchase
+posted, and the owner ticks it (:func:`_true_up_holding_it`, ruling ruling#5061).
 """
 
 from datetime import date, datetime, timezone
@@ -32,6 +34,7 @@ from app.services.balance_at import (
     grid_balance_view,
 )
 from app.services.transaction_service import mark_as_credit
+from tests._cards import tick_the_purchases
 from tests._test_helpers import (
     add_txn,
     append_balance_assertion,
@@ -87,6 +90,12 @@ def _true_up(card, owed, on):
     db.session.commit()
 
 
+def _true_up_holding_it(card, owed, on):
+    """:func:`_true_up`, and tick what Credit put on the card by then as inside it."""
+    _true_up(card, owed, on)
+    tick_the_purchases(card)
+
+
 def _scheduled(seed_user, card, mode=CardPaymentModeEnum.STATEMENT_BALANCE):
     """The opt-in payment on each statement's due date."""
     return _works_out(seed_user, card, mode, on_due_dates=True)
@@ -121,7 +130,7 @@ class TestCappedAtWhatIsOwed:
         template = _scheduled(seed_user, card)
         assert _price(template, _JAN_27, date(2026, 1, 18)) == Decimal("800.00")
 
-        _true_up(card, "300.00", date(2026, 1, 20))
+        _true_up_holding_it(card, "300.00", date(2026, 1, 20))
         as_of = date(2026, 1, 21)
 
         assert _price(template, _JAN_27, as_of) == Decimal("300.00")
@@ -140,7 +149,7 @@ class TestCappedAtWhatIsOwed:
         template = _scheduled(
             seed_user, card, CardPaymentModeEnum.MINIMUM_PAYMENT,
         )
-        _true_up(card, "300.00", date(2026, 1, 19))
+        _true_up_holding_it(card, "300.00", date(2026, 1, 19))
         assert _price(template, _JAN_27, date(2026, 1, 21)) == Decimal("25.00")
 
         _true_up(card, "10.00", date(2026, 1, 20))
@@ -155,7 +164,7 @@ class TestCappedAtWhatIsOwed:
         card = _card(seed_user)
         _on_the_card(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
         template = _payoff(seed_user, card)
-        _true_up(card, "300.00", date(2026, 1, 20))
+        _true_up_holding_it(card, "300.00", date(2026, 1, 20))
         as_of = date(2026, 1, 21)
 
         assert _price(template, _JAN_16, as_of) == Decimal("300.00")
@@ -220,7 +229,7 @@ class TestCappedAtWhatIsOwed:
         card = _card(seed_user)
         _on_the_card(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
         template = _scheduled(seed_user, card)
-        _true_up(card, "0.00", _JAN_30)
+        _true_up_holding_it(card, "0.00", _JAN_30)
         as_of = date(2026, 2, 1)
         after_it_lands = date(2026, 2, 2)
 
@@ -246,7 +255,7 @@ class TestCappedAtWhatIsOwed:
         card = _card(seed_user)
         _on_the_card(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
         template = _scheduled(seed_user, card)
-        _true_up(card, "300.00", date(2026, 1, 20))
+        _true_up_holding_it(card, "300.00", date(2026, 1, 20))
         _one_off(seed_user, card, seed_periods[1], "200.00", _JAN_27)
         as_of = date(2026, 1, 21)
 
@@ -307,7 +316,7 @@ class TestCappedAtWhatIsOwed:
         _on_the_card(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
         _on_the_card(seed_user, card, seed_periods[1], "200.00", date(2026, 1, 20))
         template = _scheduled(seed_user, card)
-        _true_up(card, "300.00", date(2026, 3, 1))
+        _true_up_holding_it(card, "300.00", date(2026, 3, 1))
         as_of = date(2026, 3, 10)
 
         assert _price(template, _JAN_27, as_of) == Decimal("300.00")
@@ -343,7 +352,7 @@ class TestCappedAtWhatIsOwed:
         card = _card(seed_user)
         _on_the_card(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
         template = _scheduled(seed_user, card)
-        _true_up(card, "300.00", date(2026, 1, 20))
+        _true_up_holding_it(card, "300.00", date(2026, 1, 20))
         row = _row(template, _JAN_27)
         _cancel(row)
         as_of = date(2026, 1, 21)
@@ -358,7 +367,7 @@ class TestCappedAtWhatIsOwed:
         card = _card(seed_user)
         _on_the_card(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
         template = _scheduled(seed_user, card)
-        _true_up(card, "300.00", _JAN_30)
+        _true_up_holding_it(card, "300.00", _JAN_30)
         row = _row(template, _JAN_27)
         _cancel(row)
 
@@ -553,7 +562,7 @@ class TestALaterPurchaseIsALaterRowsToPay:
         card = _card(seed_user)
         _on_the_card(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
         template = _scheduled(seed_user, card)
-        _true_up(card, "300.00", date(2026, 1, 20))
+        _true_up_holding_it(card, "300.00", date(2026, 1, 20))
         _on_the_card(seed_user, card, seed_periods[1], "400.00", date(2026, 1, 22))
         as_of = date(2026, 1, 23)
 
@@ -569,7 +578,7 @@ class TestALaterPurchaseIsALaterRowsToPay:
         card = _card(seed_user)
         _on_the_card(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
         template = _scheduled(seed_user, card)
-        _true_up(card, "300.00", date(2026, 1, 20))
+        _true_up_holding_it(card, "300.00", date(2026, 1, 20))
         add_txn(
             db.session, seed_user, seed_periods[1], "Tires", Decimal("600.00"),
             due_date=date(2026, 1, 25), account=card,
@@ -591,7 +600,7 @@ class TestALaterPurchaseIsALaterRowsToPay:
         card = _card(seed_user)
         _on_the_card(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
         template = _payoff(seed_user, card)
-        _true_up(card, "300.00", date(2026, 1, 20))
+        _true_up_holding_it(card, "300.00", date(2026, 1, 20))
         _on_the_card(seed_user, card, seed_periods[1], "100.00", date(2026, 1, 21))
         as_of = date(2026, 1, 22)
 
@@ -642,7 +651,7 @@ class TestOneFigureMarkedOrNot:
         800 - 200 = $600.00, and not 600 - 200 = $400.00.
         """
         card, template, _extra = self._before_a_true_up(seed_user, seed_periods)
-        _true_up(card, "600.00", date(2026, 1, 20))
+        _true_up_holding_it(card, "600.00", date(2026, 1, 20))
 
         assert _price(template, _JAN_27, date(2026, 1, 21)) == Decimal("600.00")
 
@@ -650,7 +659,7 @@ class TestOneFigureMarkedOrNot:
         """The control: the same $200 marked Paid Jan 15 reads $600.00 too."""
         card, template, extra = self._before_a_true_up(seed_user, seed_periods)
         _settle(extra, date(2026, 1, 15))
-        _true_up(card, "600.00", date(2026, 1, 20))
+        _true_up_holding_it(card, "600.00", date(2026, 1, 20))
 
         assert _price(template, _JAN_27, date(2026, 1, 21)) == Decimal("600.00")
 
@@ -662,7 +671,7 @@ class TestOneFigureMarkedOrNot:
         Trued up to $600 on Jan 20, read Jan 26: 600 - 200 = $400.00.
         """
         card, template, extra = self._before_a_true_up(seed_user, seed_periods)
-        _true_up(card, "600.00", date(2026, 1, 20))
+        _true_up_holding_it(card, "600.00", date(2026, 1, 20))
         _settle(extra, date(2026, 1, 25))
 
         assert _price(template, _JAN_27, date(2026, 1, 26)) == Decimal("400.00")
@@ -678,7 +687,7 @@ class TestOneFigureMarkedOrNot:
         _on_the_card(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
         template = _scheduled(seed_user, card)
         _one_off(seed_user, card, seed_periods[1], "200.00", date(2026, 1, 20))
-        _true_up(card, "600.00", date(2026, 1, 20))
+        _true_up_holding_it(card, "600.00", date(2026, 1, 20))
 
         assert _price(template, _JAN_27, date(2026, 1, 21)) == Decimal("600.00")
 
@@ -691,7 +700,7 @@ class TestOneFigureMarkedOrNot:
             _one_off(seed_user, card, seed_periods[1], "100.00", date(2026, 1, 20)),
             date(2026, 1, 20),
         )
-        _true_up(card, "300.00", date(2026, 1, 20))
+        _true_up_holding_it(card, "300.00", date(2026, 1, 20))
 
         assert _price(template, _JAN_27, date(2026, 1, 21)) == Decimal("300.00")
 
@@ -750,7 +759,7 @@ class TestPricedRowsCount:
         card = _card(seed_user)
         _on_the_card(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
         template = _payoff(seed_user, card, CardPaymentModeEnum.STATEMENT_BALANCE)
-        _true_up(card, "300.00", date(2026, 1, 10))
+        _true_up_holding_it(card, "300.00", date(2026, 1, 10))
         as_of = date(2026, 1, 11)
 
         assert _price(template, _JAN_16, as_of) == Decimal("300.00")
@@ -875,7 +884,7 @@ class TestWhatStays:
         card = _card(seed_user)
         _on_the_card(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
         template = _payoff(seed_user, card)
-        _true_up(card, "300.00", date(2026, 1, 10))
+        _true_up_holding_it(card, "300.00", date(2026, 1, 10))
         as_of = date(2026, 1, 11)
 
         assert _price(template, _JAN_16, as_of) == Decimal("300.00")

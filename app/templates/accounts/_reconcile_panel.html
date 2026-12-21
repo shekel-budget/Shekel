@@ -31,6 +31,27 @@
    ``reconcile_service.SharedPartner``. -#}
 {{ partner.name }}{% if partner.needs_period %} {{ period_span(partner.period) }}{% endif %}
 {%- endmacro %}
+{% macro purchase_row(purchase, panel_id, label, period=none) %}
+{# ONE rendering of a purchase's tick: in its envelope's block, and for a row
+   Credit put on the card, where the line IS the heading, so it names its paycheck
+   (``period``) as ``settle_row``'s childless arm does. #}
+<li class="list-group-item d-flex align-items-center gap-2">
+  <input class="form-check-input mt-0 flex-shrink-0" type="checkbox"
+         name="entry_ids" value="{{ purchase.entry_id }}"
+         id="reconcile-{{ panel_id }}-e{{ purchase.entry_id }}">
+  <label class="form-check-label flex-grow-1 text-truncate"
+         for="reconcile-{{ panel_id }}-e{{ purchase.entry_id }}">
+    <span class="text-body-secondary fs-xs me-1">
+      {{ purchase.purchased_on.strftime('%m/%d') }}
+    </span>
+    {{ label }}
+    {% if period %}
+    {{ period_span(period) }}
+    {% endif %}
+  </label>
+  <span class="font-mono flex-shrink-0">{{ money(purchase.amount) }}</span>
+</li>
+{% endmacro %}
 {% macro settle_row(group, panel_id, label, period=none) %}
 {# ONE rendering of a settle offer, used by BOTH arms.
 
@@ -304,7 +325,13 @@
     {% endif %}
     {% endif %}
 
-    {% if group.purchases %}
+    {% if group.charge %}
+    {# A row Credit put on this card (ruling plan#5061): one line of its own, so
+       rule 1 prints it inline.  Ticked like a purchase, by its payment's id. #}
+    <ul class="list-group mb-2">
+      {{ purchase_row(group.charge, panel_id, group.name, group.period) }}
+    </ul>
+    {% elif group.purchases %}
     {# Rule 1, the WITH-children arm: a heading, then the list. #}
     <div class="mb-3">
       <div class="d-flex justify-content-between align-items-baseline gap-2 mb-1">
@@ -318,19 +345,7 @@
       </div>
       <ul class="list-group">
         {% for purchase in group.purchases %}
-        <li class="list-group-item d-flex align-items-center gap-2">
-          <input class="form-check-input mt-0 flex-shrink-0" type="checkbox"
-                 name="entry_ids" value="{{ purchase.entry_id }}"
-                 id="reconcile-{{ panel_id }}-e{{ purchase.entry_id }}">
-          <label class="form-check-label flex-grow-1 text-truncate"
-                 for="reconcile-{{ panel_id }}-e{{ purchase.entry_id }}">
-            <span class="text-body-secondary fs-xs me-1">
-              {{ purchase.purchased_on.strftime('%m/%d') }}
-            </span>
-            {{ purchase.description }}
-          </label>
-          <span class="font-mono flex-shrink-0">{{ money(purchase.amount) }}</span>
-        </li>
+        {{ purchase_row(purchase, panel_id, purchase.description) }}
         {% endfor %}
         {% if group.settle %}
         {# The parent's OWN tick, inside its block (ruling R-EW).  Its amount is

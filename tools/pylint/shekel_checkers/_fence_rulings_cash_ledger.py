@@ -380,6 +380,12 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # (ruling plan#4938): a SQL clause over ``Transaction``, for the calendar's
     # loader.  It reads and answers no figure.
     "rows_moving_money_on",
+    # ``_movement_scope`` too -- which movements only the owner says moved here
+    # (ruling plan#5061): asked of one movement for the fold's replay, and as a
+    # SQL clause over ``TransactionEntry`` for the card's tick list.  Each answers
+    # yes or no and reads no figure.
+    "on_the_owners_word",
+    "on_the_owners_word_clause",
     # ``owner_cash_records`` (plan task plan#2648, ruling plan#2623) -- the
     # dated movements ``settled_cash_facts`` loads, over every account one
     # owner holds, each returned as the movement and its parent, beside each

@@ -25,9 +25,10 @@ to another account's statement unrepresentable (migration ``d5b8e2c74a19``).
 * **NOT CLEARED** -- a statement covering its date WAS walked line by line and
   did not show it, so it is genuinely outstanding.
 
-**The third state exists for one kind of line, a purchase on a card** (ruling
-plan#5060): one nobody has seen post is NOT CLEARED by any balance typed for the
-card until it is ticked, and ticked it is cleared by the statement it names,
+**The third state exists for one kind of line, a purchase on a card**, recorded in
+an envelope or put there by Credit (rulings plan#5060 and plan#5061): one nobody has
+seen post is NOT CLEARED by any balance typed for the card until it is ticked, and
+ticked it is cleared by the statement it names,
 that one exactly (:meth:`StatementCoverage.named_anchor_id`).  Which lines those
 are is the fold's to say (``balance_at._assertions``), because this package asks
 no account's kind (ruling **R-J**).
@@ -307,7 +308,7 @@ class StatementCoverage:
         """Return the assertion *line* names, whatever day it closes.
 
         The clearing rule of a line only a tick puts inside a balance: a purchase
-        on a card (ruling plan#5060).  Bought Jan 20, $250.00 typed for that day
+        on a card (rulings plan#5060 and plan#5061).  Bought Jan 20, $250.00 typed for that day
         and $305.00 typed Jan 22 and ticked there: the Jan 22 balance holds it, and
         Jan 20 and 21 read $250.00 plus the $55.00.  The date rule would put it in
         Jan 20's, and a tick would lower two days the owner had not ticked it on.

@@ -1,7 +1,8 @@
 """
 Shekel Budget App -- a card's screens say which purchases count on top of its typed balance
 
-Plan step **credit_card:CC-6**, its task plan#5064 (ruling **plan#5060**).  The balance form,
+Plan step **credit_card:CC-6**, its task plan#5064 (ruling **plan#5060**), and task#5065 for
+a row Credit put on the card (ruling **ruling#5061**).  The balance form,
 the Outstanding difference card, the list a balance is ticked against and the purchase row in
 its envelope each say so of a purchase on a card.  Checking's words are held to what they were:
 there an unticked purchase does hold its budget back.
@@ -21,7 +22,7 @@ from werkzeug.datastructures import MultiDict
 
 from app.extensions import db
 from app.models.transaction_entry import TransactionEntry
-from tests._test_helpers import add_entry, create_account_via_service
+from tests._test_helpers import add_entry, add_txn, create_account_via_service
 from tests.test_routes._statement_forms import form_fields
 from tests.test_routes.test_card_row_with_no_date import _held_at
 from tests.test_services.test_a_card_purchase_waits_for_its_tick import _bought
@@ -265,6 +266,77 @@ class TestTheCardsList:
             )),
         ]))
         assert _CHECKING_EMPTY in _words(saved)
+
+
+class TestARowCreditPutOnTheCard:
+    """A $55.00 pharmacy bill planned on checking and put on the card, dated Jan 18."""
+
+    def _put_there(self, client, seed_user, seed_periods, card):
+        """Press Credit on it as the grid does; return its row."""
+        row = add_txn(
+            db.session, seed_user, seed_periods[1], "Pharmacy", Decimal("55.00"),
+            due_date=_JAN_18,
+        )
+        db.session.commit()
+        pressed = client.post(
+            f"/transactions/{row.id}/mark-credit", data={"card_account_id": card.id},
+        )
+        assert pressed.status_code == 200
+        return row
+
+    def test_it_is_listed_by_name_on_one_line_and_its_tick_puts_it_inside(
+        self, auth_client, seed_user, seed_periods,
+    ):
+        """$250.00 typed Jan 20: listed, $55.00 on top; ticked, nothing left out of it.
+
+        One line under Bills, the row's name and paycheck on it, not a heading over a list
+        of one.
+        """
+        card = _card(seed_user)
+        self._put_there(auth_client, seed_user, seed_periods, card)
+        _true_up(card, "250.00", _JAN_20)
+
+        response = _list(auth_client, card)
+        page, words = response.get_data(as_text=True), _words(response)
+        assert "1 purchase ($55.00) counting on top of that balance until ticked." in words
+        assert page.count("Pharmacy") == 1
+        assert "Bills 01/18 Pharmacy" in words
+        assert "Leaves out -$55.00 of purchases" in _words(
+            auth_client.get(f"/accounts/{card.id}/outstanding-difference"),
+        )
+
+        saved = _words(_tick_all(auth_client, card))
+
+        assert "No purchase made by then is waiting to be ticked." in saved
+        assert "Leaves out" not in _words(
+            auth_client.get(f"/accounts/{card.id}/outstanding-difference"),
+        )
+
+    def test_a_press_the_opening_refuses_says_when_to_press(
+        self, auth_client, seed_user, seed_periods,
+    ):
+        """Opened Jan 22, today, and the row dated Jan 18: refused, and told tomorrow.
+
+        The cell carries the refusal in its title, so the page is read with its tags.
+        """
+        card = create_account_via_service(
+            seed_user, db.session, "Credit Card", "Visa", Decimal("-250.00"), _JAN_22,
+        )
+        row = add_txn(
+            db.session, seed_user, seed_periods[1], "Pharmacy", Decimal("55.00"),
+            due_date=_JAN_18,
+        )
+        db.session.commit()
+
+        refused = auth_client.post(
+            f"/transactions/{row.id}/mark-credit", data={"card_account_id": card.id},
+        )
+
+        assert refused.status_code == 400
+        assert (
+            "If that balance left Pharmacy out, press Credit tomorrow with 2026-01-23 or "
+            'later under "Money moved on".'
+        ) in html_lib.unescape(refused.get_data(as_text=True))
 
 
 class TestTheDayTheCardsBooksOpen:

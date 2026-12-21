@@ -56,6 +56,7 @@ from tests.test_services.test_card_payment_price import (
     _price,
     _settle,
     _spend,
+    _spent,
 )
 from tests.test_services.test_outstanding_difference import _FILE_CHAIN
 from tests.test_services.test_statement_import._placement_builder import _seed_import
@@ -740,11 +741,13 @@ class TestOutstandingDifferenceLearnsThem:
     ):
         """$800 dated Jan 3, $800 stated Jan 4: books -$800.00, difference $0.00, marked or not.
 
-        Counting marked rows alone, an unmarked one would read a -$800.00 difference.
+        Counting marked rows alone, an unmarked one would read a -$800.00 difference.  A
+        bill that lives on the card, marked Paid there: one Credit put there counts on top
+        until it is ticked (``test_a_credit_row_waits_for_its_tick``).
         """
         card = _card(seed_user)
         if marked:
-            _on_the_card(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+            _spent(seed_user, card, seed_periods[0], "800.00", _JAN_3)
         else:
             _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
         _true_up(card, "800.00", _JAN_4)

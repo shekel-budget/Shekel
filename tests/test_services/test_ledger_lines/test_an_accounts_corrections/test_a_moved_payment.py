@@ -35,6 +35,7 @@ from app.models.account import AccountAnchorHistory
 from app.services import anchor_service, transaction_service
 from app.services.anchor_service import AnchorTrueUpOutcome
 from app.services.settle_day import SettleDay
+from tests._cards import tick_the_purchases
 from tests._ledger_reads import account_net
 from tests._test_helpers import (
     create_account_of_type,
@@ -105,7 +106,8 @@ class TestAMovedPaymentLeavesTheAccountItLeftOnItsAssertion:
         """A $120.00 payment taken off a card and paid from Checking: the card reads -$500.00.
 
         The card opens at -$500.00, asserted on its opening day, and a bill on
-        Checking is put on the card that day by a Credit press, so the
+        Checking is put on the card that day by a Credit press and ticked on
+        that balance (ruling ruling#5061), so the
         assertion absorbs it: the card's lines are the -500.00 opening, the
         -120.00 payment and a +120.00 true-up.  Undo CC takes the payment off
         the card, and Paid from Checking that day books it there, so the
@@ -139,6 +141,7 @@ class TestAMovedPaymentLeavesTheAccountItLeftOnItsAssertion:
                 row, card_account_id=card.id, day=_opening_day(card),
             )
             _db.session.commit()
+            tick_the_purchases(card)
             assert row.covering_movements[0].account_id == card.id
             scenario_id = row.scenario_id
             assert account_net(

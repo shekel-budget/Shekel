@@ -95,12 +95,14 @@ class TestTheSetIsGroupedByItsParent:
                     purchased_on=_BEFORE_THE_STATEMENT,
                     description="Kroger",
                     amount=Decimal("40.00"),
+                    kind=reconcile_service.OfferKind.ENVELOPE,
                 ),
                 reconcile_service.OutstandingPurchase(
                     entry_id=result.groups[0].purchases[1].entry_id,
                     purchased_on=_BEFORE_THE_STATEMENT,
                     description="Kroger",
                     amount=Decimal("60.00"),
+                    kind=reconcile_service.OfferKind.ENVELOPE,
                 ),
             )
             assert [group.name for group in result.groups] == [

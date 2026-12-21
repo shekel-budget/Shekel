@@ -1,7 +1,7 @@
 """The Capital One card OFX adapter reads what the file states and refuses the rest.
 
-Plan task plan#5050 of ``bank_import:X-hf`` (plan#1242), rulings **plan#5045**
-(the OFX) and **plan#5046** (what a store's name drops).  Pure parsing: no
+task#5050 of ``bank_import:X-hf`` (step#1242), **ruling#5045**
+(the OFX) and **ruling#5046** (what a store's name drops).  Pure parsing: no
 database, so every case is bytes in and a value or a refusal out.
 
 Every figure, name and digit here is made up; the shape is the real file's
@@ -143,7 +143,7 @@ class TestWhatTheFileStates:
 
 
 class TestAStoresNAME:
-    """``_merchant_name`` -- ruling **plan#5046**, one rule for one store."""
+    """``_merchant_name`` -- **ruling#5046**, one rule for one store."""
 
     @pytest.mark.parametrize("stated, name", [
         # An order code: one run of capitals and digits against the star.

@@ -165,7 +165,7 @@ def _load_line(
     line would name a container they never gave, which is what ruling **R-HX**
     refused.  16 of the developer's own unexplained lines are inflows, so this
     is the ordinary shape rather than a crafted request.  **On a credit card
-    such a line IS this door's** (plan task plan#5052, ruling plan#5048): it is
+    such a line IS this door's** (task#5052, ruling#5048): it is
     a refund, and the envelope it goes back to is the one the owner picked on
     the card, so nothing is guessed.  The card's cash back is the income
     door's, and a payment to the card is refused by its bar.
@@ -209,7 +209,7 @@ def _load_line(
     # exactly the lines the screen renders no create control for, and the two
     # cannot come to disagree.
     # On a CARD the owner's pick on this line is claim enough for a refund, and
-    # what is turned away here is its cash back (plan task plan#5052).
+    # what is turned away here is its cash back (task#5052).
     if answers.pipeline_of(line) is not LinePipeline.PURCHASE:
         raise ValidationError(
             "That line is money coming IN, and you have not said where this "
@@ -310,7 +310,7 @@ def _born_purchase(
             duplication :func:`_observed` exists to remove.
         scope: The pass, which is the ONE statement of whose account this is.
             **The purchase names the STATEMENT's account whatever account its
-            envelope is on** (plan task plan#5051, design
+            envelope is on** (task#5051, design
             ``docs/design/credit_card_from_scratch.md`` 3.2): the bank says
             the money moved there, so a card's swipe filed into a Checking
             envelope leaves the envelope and is owed on the card, and

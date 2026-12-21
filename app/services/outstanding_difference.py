@@ -243,7 +243,7 @@ class SpanAgreement:
         or on or before the day the books opened (finding **N-314**), which no
         day of the books span is.  *A quiet declared day before the account's
         first recorded line or after its last went uncompared too until the
-        report drew every declared day (finding* **plan#1516** *), so no span
+        report drew every declared day (finding#1516), so no span
         holding one could reconcile.*  So :attr:`unimported` names the REASON a
         day was not compared and no longer guards the verdict alone:
         ``unchecked == 0`` already forces it to zero.  The card states the
@@ -401,7 +401,7 @@ class DisagreementList:
             **balance:BAL-616** and **BAL-650**, rulings **R-BAL285** and
             **R-BAL291**) a drawn day of the span is compared exactly when an
             import's window covers it, and since the draw reaches every
-            declared day (finding **plan#1516**) the two coincide for a span
+            declared day (**finding#1516**) the two coincide for a span
             that holds a day and lies within ``bank_agreement``'s two-year
             drawing bound; an empty span, and covered days beyond the bound,
             still keep :attr:`~SpanAgreement.reconciles` false.

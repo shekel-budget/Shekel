@@ -29,5 +29,5 @@ car payment**, four already matched to ``Transfer to Van Loan`` shadows.
 ``TestTheSourcesLabelOnlyASKS`` is where that boundary is pinned.
 
 The third bar, a payment made TO a credit card on that card's own statement
-(plan task plan#5052), is ``test_money_in_on_a_card``'s subject.
+(task#5052), is ``test_money_in_on_a_card``'s subject.
 """

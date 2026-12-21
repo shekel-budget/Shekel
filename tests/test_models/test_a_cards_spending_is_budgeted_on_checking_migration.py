@@ -1,6 +1,6 @@
 """Migration ``c6e1d4f8a27b`` -- a card's spending is budgeted on Checking.
 
-Plan task plan#5051 of ``bank_import:X-hf`` (plan#1242).  What each new key
+task#5051 of ``bank_import:X-hf`` (step#1242).  What each new key
 refuses is ``test_statement_match_schema``'s; what a card's statement does with
 them is ``test_a_cards_statement``'s.  These cases drive the revision's own two
 callables over a database that HOLDS rows (the template is built empty, so the

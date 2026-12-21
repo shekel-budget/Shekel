@@ -32,7 +32,7 @@ class StatementSourceEnum(enum.Enum):
         secu_checking_csv    -- State Employees' Credit Union's own
                                 transaction export, as CSV.
         capital_one_card_ofx -- the Capital One credit card's transaction
-                                download, as OFX (ruling **plan#5045**).
+                                download, as OFX (**ruling#5045**).
 
     **A member names a FORMAT at an INSTITUTION, not an institution**, because
     one bank publishes one statement several ways and the ways do not carry the

@@ -149,11 +149,11 @@ TRANSFER_WAITS = (
     "covers."
 )
 
-#: Why TRANSFER cannot be pressed yet on a payment made TO this card (plan task
-#: plan#5052, ruling plan#5048).  :data:`TRANSFER_WAITS` is false of one: the
+#: Why TRANSFER cannot be pressed yet on a payment made TO this card
+#: (task#5052, ruling#5048).  :data:`TRANSFER_WAITS` is false of one: the
 #: app does pair such a line, with the transfer's card side.  What it cannot do
 #: is ADD the transfer, so the sentence says who does and what comes next; the
-#: button that adds it is plan#5047, which deletes this.
+#: button that adds it is step#5047, which deletes this.
 TRANSFER_WAITS_TO_BE_ADDED = (
     "That line is a payment to this card, so it is a transfer from the "
     "account that paid it.  Nothing here can add that transfer yet: if your "

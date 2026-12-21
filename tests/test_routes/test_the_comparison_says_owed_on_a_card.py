@@ -1,6 +1,6 @@
 """The two bank-comparison screens, read beside a balance that is OWED.
 
-Task plan#5053.  A card's balance is what it holds, negative while money is
+task#5053.  A card's balance is what it holds, negative while money is
 owed (ruling **R-CC57**), so the figures on the Outstanding difference card and
 the Books vs bank page keep that sign.  The sentences around them were written
 for a checking account: "more than you say the account holds" and "your bank's
@@ -92,7 +92,7 @@ class TestTheOutstandingDifferenceSaysWhichWayItRuns:
         """Books $450.00, declared $400.00: ``400.00 - 450.00 = -50.00``.
 
         Money left that nothing recorded, or income that never came.  *The
-        card named the two causes of the OPPOSITE sign until plan#5053, spend
+        card named the two causes of the OPPOSITE sign until task#5053, spend
         recorded twice or income not recorded, each of which leaves the books
         LOWER than the declaration.*
         """

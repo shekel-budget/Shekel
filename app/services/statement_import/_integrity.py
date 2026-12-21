@@ -50,8 +50,8 @@ _STATEMENT_YEARS = range(1900, 2100)
 def verify_declared_days(parsed: ParsedStatement) -> None:
     """Refuse a file whose lines fall outside the days it says it covers.
 
-    **The door's own check on what every reader hands it** (finding
-    **plan#3271**).  A file's declared window is what the import compares it
+    **The door's own check on what every reader hands it**
+    (**finding#3271**).  A file's declared window is what the import compares it
     against: only lines recorded inside it are loaded
     (``_plan._recorded_groups``), and only its days count as covered.  So a
     line outside it was compared with nothing: one the app already held was

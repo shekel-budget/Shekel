@@ -129,7 +129,7 @@ class TestTheRulingsWorkedExample:
         and ``-5.00`` on Mar 31 (with its ``5.00`` row) are what make that
         window.  Without them Feb 2-9 and Mar 8-31 would lie in no window and
         read as no statement yet, a different list.  A source DECLARING
-        Jan 1 - Mar 31 needs neither (finding **plan#1516**), which
+        Jan 1 - Mar 31 needs neither (**finding#1516**), which
         :meth:`test_a_statement_that_DECLARES_its_days_needs_no_edge_lines`
         builds.
 
@@ -203,8 +203,8 @@ class TestTheRulingsWorkedExample:
         The statement declares Jan 1 - Mar 31 and holds only its two lines,
         Feb 10 and Mar 7, so the books days before the first and after the
         last (Feb 2-9, Mar 8-31) carry no line.  Every one was imported, so
-        every one is compared and agrees.  *They read "not compared" until
-        finding* **plan#1516** *was fixed, and the span could never
+        every one is compared and agrees.  *They read "not compared" until*
+        **finding#1516** *was fixed, and the span could never
         reconcile.*  Books: ``1000.00 - 395.00 - 120.00 = 485.00``.
         """
         with app.app_context():

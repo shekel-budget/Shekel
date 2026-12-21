@@ -107,8 +107,8 @@ def _account_refusal(data, template) -> "str | None":
     # envelope moved to savings is one the rule can no longer file into,
     # so the move would switch a stated answer off with nothing said.
     #
-    # **This refusal is the only thing that says so since plan task
-    # plan#5051.**  The key held the template to the rule's own account
+    # **This refusal is the only thing that says so since
+    # task#5051.**  The key held the template to the rule's own account
     # until then, so the move raised an IntegrityError no handler renders;
     # it holds the owner now (``fk_merchant_rules_template_owner``), and
     # the database takes the move.

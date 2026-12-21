@@ -1,7 +1,7 @@
 """the credit card's statements have a source of their own
 
-Plan task **plan#5050** under plan step **bank_import:X-hf** (card plan#1242),
-ruling **plan#5045**: the card's statements come in by Capital One's OFX
+**task#5050** under plan step **bank_import:X-hf** (card step#1242),
+**ruling#5045**: the card's statements come in by Capital One's OFX
 download.  ``ref.statement_sources`` holds one row per adapter, and this adds the
 second, ``capital_one_card_ofx``.
 

@@ -1,7 +1,7 @@
 """What every reader does to a file before its own format begins.
 
-The leaf the readers share (plan task plan#5050 of ``bank_import:X-hf``,
-plan#1242): the bytes become text, a file far beyond any real statement is
+The leaf the readers share (task#5050 of ``bank_import:X-hf``,
+step#1242): the bytes become text, a file far beyond any real statement is
 refused, and a figure becomes a cents-rounded ``Decimal`` the database can hold.
 Each stood in the CSV reader while that was the only one; a second reader
 spelling them again would be two rules for one money value.

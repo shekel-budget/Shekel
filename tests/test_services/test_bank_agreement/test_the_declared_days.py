@@ -1,6 +1,6 @@
 """Every day a file DECLARES is compared, whether or not a line posted on it.
 
-Finding **plan#1516** (task plan#5053).  Capital One's file states the days it
+**finding#1516** (task#5053).  Capital One's file states the days it
 covers, and the comparison drew only the days from the first recorded line to
 the last, so a quiet declared day at either end was imported and never
 compared, and no span holding one could reconcile.  The checking file states no

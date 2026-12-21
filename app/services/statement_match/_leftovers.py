@@ -33,8 +33,8 @@ below the three carries what that class was and what deleting it took:
   merchant as paying an account the owner holds, and
   :attr:`Leftovers.add_shut` where it is still work the owner can finish -- the
   only bar is their own answer, which says nothing about what the line IS, or
-  the line is a payment to THIS card, whose transfer they match or add (ruling
-  plan#5048);
+  the line is a payment to THIS card, whose transfer they match or add
+  (ruling#5048);
 * every OTHER inflow becomes an uncategorized INCOME row
   (:class:`RecordableInflow`, ruling **bank_import:R-GW**).  On a CREDIT CARD
   that is its cash back and nothing else: money coming in that no answer claims
@@ -348,7 +348,7 @@ class _SplitLines:
             per line.
         parked: The barred lines a source files as paying an account the owner
             holds -- a HOLDING state (**R-HQ**), never inbox work.
-        add_shut: Every other barred line (**R-JH**, ruling plan#5048).  Inbox
+        add_shut: Every other barred line (**R-JH**, ruling#5048).  Inbox
             work with its ADD door shut (:attr:`Leftovers.add_shut`).
     """
 
@@ -819,14 +819,14 @@ class Leftovers:
             work and this list is a holding state.
         add_shut: The offerable unexplained lines whose create door is shut and
             that are the owner's to finish: barred only by their own *never a
-            purchase* answer (**R-JH**), or a payment to this card (ruling
-            plan#5048).  **The same value as** :attr:`parked`
+            purchase* answer (**R-JH**), or a payment to this card
+            (ruling#5048).  **The same value as** :attr:`parked`
             **in a different list, and the list IS the difference**: a source's
             OBSERVATION that the money went to another account the owner holds
             is a disposition here, and neither of these is one -- the owner's
             answer says only what the line is not, and a card's payment is
             matched to the transfer that made it.  A line here keeps MATCH.
-            *It was ``answered_never`` until plan task plan#5052.*
+            *It was ``answered_never`` until task#5052.*
         recordable_inflows: The unexplained INFLOWS, each with the period
             that would hold it (ruling **bank_import:R-GW**).
         merchants: The rule control's rows and option list.

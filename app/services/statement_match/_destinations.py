@@ -63,7 +63,7 @@ def destinations_for(
     Scope, and what each clause is:
 
     * on one of the accounts this statement's spending is BUDGETED on
-      (:attr:`~._accounts.PassAccounts.budget_ids`, plan task plan#5051), and
+      (:attr:`~._accounts.PassAccounts.budget_ids`, task#5051), and
       its pay period is one the OWNER'S CALENDAR holds.  It read *on THIS
       account, a statement is one bank's record of one account* until then,
       which is true of the MOVEMENT and not of the envelope: a card's swipe

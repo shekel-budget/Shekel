@@ -163,8 +163,8 @@ class TestTheADDVerbSaysWHICHActItPerforms:
 
         The template renders one arm each with no ``else``, so an act added
         without a pane would render NOTHING -- which is why the partition is
-        graded here rather than trusted.  *There were two until plan task
-        plan#5052 gave a credit card's cash back a pane of its own.*
+        graded here rather than trusted.  *There were two until
+        task#5052 gave a credit card's cash back a pane of its own.*
         """
         tab = AddTab(
             act=act, destinations=(), placement=None, records_a_refund=False,

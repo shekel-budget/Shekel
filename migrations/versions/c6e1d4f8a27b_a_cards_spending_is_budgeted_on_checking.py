@@ -1,7 +1,7 @@
 """a card's spending is budgeted on checking: two keys move to the owner
 
-Plan task **plan#5051** under plan step **bank_import:X-hf** (card plan#1242),
-closing finding **plan#1511**.  A credit card's statement line is money on the
+**task#5051** under plan step **bank_import:X-hf** (card step#1242),
+closing **finding#1511**.  A credit card's statement line is money on the
 card and comes out of an envelope on Checking (design
 ``docs/design/credit_card_from_scratch.md`` 3.2).  Two keys said the envelope
 and the statement are on ONE account, and refused both things a card's

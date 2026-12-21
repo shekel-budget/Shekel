@@ -1,7 +1,7 @@
 """WHOSE statement a review pass reads, and WHERE its spending is budgeted.
 
-Plan task plan#5051 of ``bank_import:X-hf`` (card plan#1242), closing finding
-plan#1511.  A pass had one account for two questions, and they are two facts:
+task#5051 of ``bank_import:X-hf`` (card step#1242), closing
+finding#1511.  A pass had one account for two questions, and they are two facts:
 
 * **the account the STATEMENT is for** -- whose lines these are, whose money
   each one moved, whose rows a line can match and whose balance the bank

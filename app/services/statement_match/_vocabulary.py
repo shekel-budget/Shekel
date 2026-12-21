@@ -1,7 +1,7 @@
 """What a SOURCE's own words say one merchant's lines are.
 
-Plan step ``bank_import:X-ga``, ruling **R-GJ**, and plan task plan#5052 of
-``bank_import:X-hf`` (card plan#1242).  A source has its own words for a line --
+Plan step ``bank_import:X-ga``, ruling **R-GJ**, and task#5052 of
+``bank_import:X-hf`` (card step#1242).  A source has its own words for a line --
 a category, or a name -- and translating them into a fact the rest of the app
 can act on is the adapter layer's knowledge (ruling **R-FP**'s seam).  Three
 facts are translated here and no other:
@@ -15,7 +15,7 @@ facts are translated here and no other:
 **The first two are the two ends of one movement and they are told apart
 because the app can act on one of them.**  A card's payment is a transfer whose
 card side is offered to the card's statement, so its line is work the owner can
-finish; checking's line is held on the Transfers tab (finding plan#1292).
+finish; checking's line is held on the Transfers tab (finding#1292).
 
 **Several modules ask it and none may import another**, which is why it is a
 leaf.  :mod:`._bars` asks it of a LINE, to decide which act could record it;

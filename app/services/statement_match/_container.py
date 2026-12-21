@@ -371,8 +371,8 @@ def _reject_before_the_envelopes_books(account_id: int, act: ActReads) -> None:
 
     An envelope this door puts down CLOSES on the day the bank posted the line
     (:func:`_close_day`), and no row may close on or before the day its
-    account's books open.  **The account is not always the statement's** (plan
-    task plan#5051): a card's envelope goes on Checking, whose books can open
+    account's books open.  **The account is not always the statement's** (
+    task#5051): a card's envelope goes on Checking, whose books can open
     after the card's.  The settle verb refuses that day too, but only after the
     envelope was written, and it says "this account" to an owner who is looking
     at the card.

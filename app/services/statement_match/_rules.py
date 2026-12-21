@@ -263,7 +263,7 @@ def pipeline_for(
     ==================  ===================  ==========================
 
     **What money coming in IS when no answer claims it depends on the ACCOUNT,
-    and the caller states it** (plan task plan#5052, ruling plan#5048).  On a
+    and the caller states it** (task#5052, ruling#5048).  On a
     bank account it is INCOME.  On a credit card it is not: money coming in on
     a card is a payment, a refund or cash back, so an unclaimed line is a
     PURCHASE candidate -- a refund the owner names the envelope for -- unless
@@ -477,7 +477,7 @@ def _named_templates(
     accepting them.  The caller already holds the owner, so the safety is
     local now and costs nothing.
 
-    **The OWNER's and not the budget accounts'** (plan task plan#5051; it was
+    **The OWNER's and not the budget accounts'** (task#5051; it was
     the statement's account until then), because these are the names of answers
     that can no longer be acted on, and one way to become that is for the
     envelope to stop being on a budget account: a card's answer naming a
@@ -620,7 +620,7 @@ class RuleView:
         """Derive the view for one pass over one account's statement.
 
         **The answers are the STATEMENT's account's and what they name is on
-        the BUDGET accounts** (plan task plan#5051): a merchant is this bank's
+        the BUDGET accounts** (task#5051): a merchant is this bank's
         word for who was paid, so its answer is kept per account, and the
         recurring envelope it names for a card's merchant sits on Checking.
 

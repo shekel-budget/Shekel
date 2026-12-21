@@ -351,7 +351,7 @@ def skip_line(line_id: int, owner_id: int, account_id: int) -> SkippedLine:
     # LINE's merchant, and a line naming none contributes nothing, which is
     # that reader's own totality rule rather than a guard restated here.  A
     # payment made TO this card is not refused: the app does pair one, with its
-    # transfer, so skipping it is the owner's to choose (plan task plan#5052).
+    # transfer, so skipping it is the owner's to choose (task#5052).
     if (
         line.merchant_id is not None
         and line.merchant_id in filed_merchants(account_id).account_payments

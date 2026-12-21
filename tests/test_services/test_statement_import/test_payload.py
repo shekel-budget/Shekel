@@ -1,6 +1,6 @@
 """The figures every reader takes from a file, graded through the CHECKING reader.
 
-Plan task plan#5050 of ``bank_import:X-hf`` (plan#1242) moved these rules out of
+task#5050 of ``bank_import:X-hf`` (step#1242) moved these rules out of
 the CSV reader into :mod:`app.services.statement_import._payload`, so that the
 card's reader has the same ones; its own cases are ``test_capital_one_ofx``'s.
 What is here is what the move CHANGED for the checking file, and the one thing

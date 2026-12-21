@@ -1,7 +1,7 @@
 """A credit card's statement: the money is the card's and the envelopes are Checking's.
 
-Plan task plan#5051 of ``bank_import:X-hf`` (card plan#1242), closing finding
-plan#1511.  A pass had ONE account for two facts -- whose statement this is, and
+task#5051 of ``bank_import:X-hf`` (card step#1242), closing
+finding#1511.  A pass had ONE account for two facts -- whose statement this is, and
 where its spending is budgeted -- so a card's lines were offered envelopes ON
 the card, where nobody plans a paycheck.  They are two now
 (:class:`~app.services.statement_match._accounts.PassAccounts`), and every case
@@ -176,7 +176,7 @@ class TestWhichAccountsAStatementBudgetsOn:
 
 
 class TestAChargeIsFiledIntoAnEnvelopeOnChecking:
-    """plan#5051's worked example, and its undo."""
+    """task#5051's worked example, and its undo."""
 
     def test_the_envelope_and_the_card_move_and_checking_does_not(
         self, app, db, seed_user, card,

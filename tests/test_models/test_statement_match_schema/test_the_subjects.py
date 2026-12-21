@@ -140,7 +140,7 @@ class TestASubjectIsReachedThroughItsScopeToo:
     subject.account_id = member.account_id``.  A reader cannot forget it and a
     new reader cannot fail to add it, because there is nothing to add.
 
-    **A created ROW is reached through its OWNER since plan task plan#5051**,
+    **A created ROW is reached through its OWNER since task#5051**,
     whose key it is: an act on a card's statement makes its envelope on
     Checking, so the account is not a fact the two share.
 

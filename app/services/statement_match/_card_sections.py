@@ -66,7 +66,7 @@ def to_explain_sections(
     one list: a standing *never a purchase* answer shuts the ADD door and
     claims nothing about what the line is, so such a line is still work and
     still has MATCH.  So does a payment to this card, which is matched to the
-    transfer that made it (ruling plan#5048).
+    transfer that made it (ruling#5048).
 
     Args:
         review: The pass.

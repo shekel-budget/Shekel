@@ -384,7 +384,7 @@ def for_parked_transfer(parked: "BarredLine") -> "tuple[Span, ...]":
 def for_card_payment(*, can_match: bool) -> "tuple[Span, ...]":
     """Return the sentence for a payment made TO this card.
 
-    Plan task plan#5052, ruling plan#5048.  **The one inbox card whose line the
+    task#5052, ruling#5048.  **The one inbox card whose line the
     app can name and has no suggestion for**: the card's own statement says it
     is a payment, so what is left is which transfer it is, or adding that
     transfer.

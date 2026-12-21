@@ -32,7 +32,7 @@ from ._helpers import _create_template, _create_other_user_with_template
 
 
 #: Whose statement the answer is given on: Checking's own, or a card's, whose
-#: spending is budgeted in Checking's envelopes (plan task plan#5051).
+#: spending is budgeted in Checking's envelopes (task#5051).
 _EITHER_STATEMENT = pytest.mark.parametrize("on_a_card", [False, True])
 
 
@@ -234,7 +234,7 @@ class TestTemplateHardDelete:
         Plan step ``bank_import:X-gd-2``, which found an unhandled 500 here:
         the key held a rule's template to the rule's own account, so the
         database refused the move with an error no handler renders.  **The
-        door is the only refusal since plan task plan#5051**, whose key
+        door is the only refusal since task#5051**, whose key
         (``fk_merchant_rules_template_owner``) holds the owner and takes the
         move: a rule files into envelopes on the accounts its statement's
         spending is budgeted on, and Second Checking is not one of Checking's.

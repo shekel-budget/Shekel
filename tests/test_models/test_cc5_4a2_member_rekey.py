@@ -69,7 +69,7 @@ from tests.test_services.test_statement_match._builders import (
 #: This step's own revision, loaded so its SHIPPED callables are what runs.
 _M = load_migration_module("2eabfa596ee0_a_match_member_is_a_line_or_a_movement.py")
 
-#: The NEWER revision this one's downgrade depends on (plan task plan#5051): it
+#: The NEWER revision this one's downgrade depends on (task#5051): it
 #: dropped ``uq_transactions_id_account``, the superkey the member's row key
 #: returns on, once nothing pointed at it.
 _M_CARD = load_migration_module(

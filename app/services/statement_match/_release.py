@@ -337,7 +337,7 @@ def _subject_of(creation: StatementMatchCreation):
     and two things follow from the change rather than one.  The scope is now
     in the JOIN, so this cannot answer with another account's purchase or
     another owner's row however it is called (a row's scope is its OWNER
-    since plan task plan#5051: a card's act makes its envelope on Checking).
+    since task#5051: a card's act makes its envelope on Checking).
     And the answer is reachable from an eager
     option on the act, so a bulk reader loads every subject with the acts
     themselves instead of WARMING the identity map and then holding the warm

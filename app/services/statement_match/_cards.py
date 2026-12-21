@@ -554,8 +554,8 @@ def _offers(
     :func:`~._skipping.skip_line` refuses.  Why the narrower per-list spelling
     cannot do it, and why a line naming no merchant is never shut, are stated
     once on :attr:`~._reads.ReviewSet.bars`, which is where the
-    fact is published.  **It stays open for a payment to THIS card** (plan task
-    plan#5052): what shuts it for the other is that the app cannot pair such a
+    fact is published.  **It stays open for a payment to THIS card**
+    (task#5052): what shuts it for the other is that the app cannot pair such a
     line, and it pairs this one with its transfer -- so a payment the owner has
     no transfer for, and wants none for, has an act.
 
@@ -700,7 +700,7 @@ def inflow_card(
     * everything else still reads :func:`choose` and opens the panel.
 
     **On a credit card the lines here are its cash back**, and any deposit a
-    rule names a category for (plan task plan#5052): a card's payments and
+    rule names a category for (task#5052): a card's payments and
     refunds are never this list's (:func:`~._bars.line_pipeline`), so the ADD
     tab says the row is a credit on the card rather than income.
 
@@ -852,7 +852,7 @@ def add_shut_card(
     """Return the INBOX card for a line no create door takes.
 
     **Two kinds of line, and the bar says which.**  A payment made TO this card
-    (plan task plan#5052, ruling plan#5048) is one the app can name: it reads
+    (task#5052, ruling#5048) is one the app can name: it reads
     :func:`~._sentence.for_card_payment`, and where this pass offers no
     transfer to match it to, the card opens on TRANSFER, whose tab says to add
     that transfer first.  Everything below is about the other kind, a line the

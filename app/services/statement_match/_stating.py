@@ -248,7 +248,7 @@ def _checked_template(
             "Something went wrong" and a logged traceback for what is
             ordinarily a stale page.  **For the owner's own template on an
             account the spending is not budgeted on, a savings envelope under a
-            card's merchant, this is the only refusal** (plan task plan#5051):
+            card's merchant, this is the only refusal** (task#5051):
             which accounts a statement budgets on is a derivation, and no key
             can state it.
     """
@@ -310,8 +310,8 @@ def _reject_spending_answer(
 ) -> None:
     """Refuse filing a merchant's money as spending when it pays an ACCOUNT.
 
-    **Another account the owner holds, or THIS one, a credit card** (plan task
-    plan#5052, ruling plan#5048).  The second is the same movement seen from
+    **Another account the owner holds, or THIS one, a credit card**
+    (task#5052, ruling#5048).  The second is the same movement seen from
     the card: each line is the transfer that paid it, so it is neither filed in
     a budget line nor income, and no answer but *never a purchase* is true of
     it.  Its refusal says to match the line, which the first cannot.

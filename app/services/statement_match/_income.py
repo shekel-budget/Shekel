@@ -71,7 +71,7 @@ Where the owner HAS said, that is not an invention -- it is their answer, and
 writing the row uncategorized would discard it.
 
 **On a CREDIT CARD this door takes cash back and nothing else by default**
-(plan task plan#5052, ruling plan#5048).  Money coming in on a card is a
+(task#5052, ruling#5048).  Money coming in on a card is a
 payment, a refund or cash back: the first is the transfer that paid the card,
 the second goes back into an envelope, and only the third is a row of its own --
 a credit ON THE CARD, lowering what it owes (design
@@ -132,7 +132,7 @@ _NOT_ARRIVING = (
 
 #: Why a merchant credit is not this door's (ruling **R-II**): the owner has
 #: said where the merchant's spending goes, or the line is on a card and its
-#: statement does not call it cash back (ruling plan#5048).
+#: statement does not call it cash back (ruling#5048).
 _IS_A_REFUND = (
     "Money coming back from this merchant is a REFUND against the budget line "
     "it was spent from rather than income.  Record it there instead.  "

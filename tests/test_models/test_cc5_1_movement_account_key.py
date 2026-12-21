@@ -56,7 +56,7 @@ from tests._test_helpers import (
 #: This step's own revision, loaded so its SHIPPED callables are what runs.
 _M_CC5_1 = load_migration_module("9900b309f0b0_a_movements_account_is_its_own.py")
 
-#: The NEWER revision this one's downgrade depends on (plan task plan#5051): it
+#: The NEWER revision this one's downgrade depends on (task#5051): it
 #: dropped ``uq_transactions_id_account``, the superkey the old key returns on,
 #: once nothing pointed at it.  Alembic runs downgrades newest-first; these
 #: cases do the same by hand, as ``test_c13a_owner_backfill`` does.

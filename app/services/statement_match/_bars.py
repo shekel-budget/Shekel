@@ -33,7 +33,7 @@ may decide, and the third is the same movement seen from its other end.**
   merchant's lines as a payment to an account the owner holds.  **No answer
   lifts it**, because there is no answer that would make such a line spending.
 * :attr:`CreationBar.PAYS_THIS_ACCOUNT` -- the card's own statement calls the
-  line a payment made TO the card (plan task plan#5052, ruling plan#5048).  It
+  line a payment made TO the card (task#5052, ruling#5048).  It
   is the transfer that paid the card, so it is not a purchase, a refund or
   income, and no answer lifts this one either.  **It is not a holding state**,
   which is what parts it from the bar above: the transfer's card side is
@@ -212,7 +212,7 @@ def _core_sentence(
         # it to the door: the line is the transfer that paid the card, so
         # naming the transfer is naming what the line is, and the screen has to
         # say it too -- a payment with no transfer in the books waits on the
-        # owner adding one (ruling plan#5048).
+        # owner adding one (ruling#5048).
         return (
             f"This statement calls {merchant} a payment to this card, so it "
             f"is the transfer that paid the card and not a purchase, a refund "
@@ -425,7 +425,7 @@ class CreationBars:
     def unclaimed_money_in(self, merchant_id: "int | None") -> LinePipeline:
         """Return what money coming in from *merchant_id* is when nobody said.
 
-        Plan task plan#5052, ruling plan#5048.  **On a bank account it is
+        task#5052, ruling#5048.  **On a bank account it is
         income and on a card it is not.**  A card owes money, so what comes in
         is a payment (barred before this is reached: :func:`line_pipeline`), a
         refund, or cash back.  A refund goes back into the envelope the owner
@@ -694,7 +694,7 @@ def line_pipeline(
 ) -> LinePipeline:
     """Return which act one line is a candidate for, from what is known of it.
 
-    Plan task plan#5052.  :func:`~._rules.pipeline_for` reads an ANSWER; this is
+    task#5052.  :func:`~._rules.pipeline_for` reads an ANSWER; this is
     the one place a line's merchant is turned into that answer and into what
     unclaimed money is, which the screen, both write doors and the holding-state
     test each spelled for themselves.
@@ -752,7 +752,7 @@ def is_a_holding_state(
     ``credit_card:CC3b``), so there is nothing the owner can do about it and
     counting it as outstanding work asks a question they cannot answer.
 
-    **A payment to THIS account is not one** (plan task plan#5052): the
+    **A payment to THIS account is not one** (task#5052): the
     transfer that made it has a side here to match, so the line is offered to
     the proposer and is work the owner can finish.
 
@@ -845,7 +845,7 @@ def reject_barred_line(
 
     The ``NEVER`` arm loses nothing by being asked: on a bank account an inflow
     under it routes to the INCOME pipeline and never arrives here, and on a
-    card (plan task plan#5052) it is a refund the owner has said is not one,
+    card (task#5052) it is a refund the owner has said is not one,
     which this refuses and rightly.  The screen makes the
     same call at :func:`~._leftovers._creatable_lines`, and it is stated in
     both places because the screen and the door are graded separately.

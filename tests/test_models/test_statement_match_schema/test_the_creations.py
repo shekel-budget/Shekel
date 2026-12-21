@@ -120,7 +120,7 @@ class TestACreatedRowIsTheActsOwners:
     budget line belonging to another -- the composite key is what makes that
     unwritable rather than merely unwritten.
 
-    **It held the row to the act's ACCOUNT until plan task plan#5051**, and the
+    **It held the row to the act's ACCOUNT until task#5051**, and the
     second case was a refusal: an act on a credit card's statement makes its
     envelope on Checking, where the spending is budgeted.  Developer
     confirmation 2026-12-20 (rule 5), asked with the migration: "Approve both".

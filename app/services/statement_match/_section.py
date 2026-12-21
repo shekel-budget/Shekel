@@ -126,7 +126,7 @@ class MerchantSummary:
             the *chooser whose submission can never succeed* shape this package
             has now closed four times.
         pays_this_account: Whether a source calls this merchant's lines
-            payments made TO this account, a credit card (plan task plan#5052).
+            payments made TO this account, a credit card (task#5052).
             It is refused the same answers, for a reason of its own: each line
             is the transfer that paid the card.
     """

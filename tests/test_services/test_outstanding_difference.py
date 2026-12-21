@@ -708,7 +708,7 @@ class TestWhetherAStatementReconcilesTheSPAN:
         open that an import covers is compared (rulings **R-BAL285**,
         **R-BAL291**), so a books day goes imported and uncompared only where
         the comparison does not DRAW it; and it draws every day a file
-        declares, line or none (finding **plan#1516**), so the bound is all
+        declares, line or none (**finding#1516**), so the bound is all
         that leaves one out.  One mis-dated line is enough to stretch a
         statement past the bound, which is why the page draws one.
         """

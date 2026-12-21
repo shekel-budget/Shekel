@@ -441,7 +441,7 @@ def template_has_standing_rule(template_id: int) -> bool:
         not: ``fk_merchant_rules_template_owner`` is composite over
         ``(template_id, user_id)``, and ``transaction_templates.id`` is a
         primary key -- so a rule naming this template is this template's
-        owner's.  **It may be another account's rule** (plan task plan#5051):
+        owner's.  **It may be another account's rule** (task#5051):
         a card's merchant files into an envelope on Checking, and deleting that
         envelope would take the card's answer with it, so a clause on the
         template's own account would miss it.

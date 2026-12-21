@@ -100,8 +100,8 @@ class AddAct(enum.Enum):
     the two would not even agree: an outflow the bank dates as MADE after it
     POSTED reaches neither list (finding **N-325**).
 
-    **CARD_CREDIT is the income door's act on a CREDIT CARD** (plan task
-    plan#5052, ruling plan#5048): the same submission and the same row, worded
+    **CARD_CREDIT is the income door's act on a CREDIT CARD**
+    (task#5052, ruling#5048): the same submission and the same row, worded
     for what it is there -- cash back that lowers what the card is owed, and
     not income.
     """

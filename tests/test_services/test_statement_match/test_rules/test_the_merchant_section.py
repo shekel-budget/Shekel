@@ -605,8 +605,8 @@ class TestNamingAStoredTemplateIsScopedToTheOwner:
     rendered on this control.  Nothing reachable leaked -- a rule's template is
     held to its owner by ``fk_merchant_rules_template_owner`` -- but that is
     safety by derivation over an open set of future callers, and the caller
-    already holds the owner.  *The scope was the statement's account until plan
-    task plan#5051*, whose card rules name envelopes on Checking.
+    already holds the owner.  *The scope was the statement's account until
+    task#5051*, whose card rules name envelopes on Checking.
     """
 
     def test_ANOTHER_owners_template_is_not_named(

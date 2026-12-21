@@ -5,7 +5,7 @@ comparison page wear for the same fact.  It reads what the services answer and s
 asks nothing, writes nothing and logs nothing, so the doors in
 :mod:`app.routes.accounts.statements` keep every act.
 
-Split out of that module as it neared pylint's 1,000-line ceiling (ruling plan#3544).
+Split out of that module as it neared pylint's 1,000-line ceiling (ruling#3544).
 """
 
 from dataclasses import dataclass
@@ -139,7 +139,7 @@ def _unplaced_sentence(outcome):
     apart = abs(balance.stated - balance.disagreement.comes_to)
     # **"Before it was imported" and not "before it"**: the record checked
     # against may lie INSIDE the file's own days, its opening worked back from
-    # there (rulings **plan#4859** and **plan#4870**).
+    # there (**ruling#4859** and **ruling#4870**).
     reason = (
         f"{stated}, which no day it covers reconciles with what was already "
         f"recorded before it was imported, so no balance was recorded from it.  "

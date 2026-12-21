@@ -1,11 +1,11 @@
 """The Capital One card OFX adapter -- one source, read into the shared shape.
 
-Ruling **R-FP**'s seam, second entry (plan task plan#5050 of
-``bank_import:X-hf``, plan#1242).  It turns the credit card's own OFX download
+Ruling **R-FP**'s seam, second entry (task#5050 of
+``bank_import:X-hf``, step#1242).  It turns the credit card's own OFX download
 into :class:`~._line.StatementLine` values and does nothing else: no database,
 no clock, no request, no matching.
 
-**Why this format and not the CSV** (ruling **plan#5045**), which is the
+**Why this format and not the CSV** (**ruling#5045**), which is the
 opposite of :mod:`._secu_csv`'s answer because the bank is different.  Measured
 2026-12-20 on two pairs downloaded together: the two formats hold the same lines
 (161 of 161, and 112 of 112), equal on both days, name and amount.  The OFX
@@ -77,8 +77,8 @@ _LONGEST_TEXT = 64
 #: The last four digits of a card number, whatever stands before them.
 _LAST_FOUR = re.compile(r"[0-9]{4}\Z")
 
-#: What Capital One adds to a store's name that is not its name (ruling
-#: **plan#5046**: order codes, store numbers and phone numbers).  Four shapes,
+#: What Capital One adds to a store's name that is not its name
+#: (**ruling#5046**: order codes, store numbers and phone numbers).  Four shapes,
 #: in the order written below (every example is made up):
 #:
 #: * An ORDER CODE is one run of capitals and digits against the star, with a

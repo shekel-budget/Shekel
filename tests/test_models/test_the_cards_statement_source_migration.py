@@ -1,6 +1,6 @@
 """Migration ``a7c3e15d9b42`` -- the credit card's statements get a source.
 
-Plan task plan#5050 of ``bank_import:X-hf`` (plan#1242).  The enum, the seed
+task#5050 of ``bank_import:X-hf`` (step#1242).  The enum, the seed
 file and the migration agreeing about the row's NAME is
 ``test_posting_ref_seed_parity``'s, and about its LABEL
 ``test_reads.TestTheOfferedSourcesAreTheUSABLEOnes``'s.  These cases drive both

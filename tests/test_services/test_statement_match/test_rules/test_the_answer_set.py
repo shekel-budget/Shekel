@@ -483,7 +483,7 @@ class TestWhichPipelineALineEnters:
     def test_on_a_CARD_only_the_unclaimed_arrivals_move(self):
         """Money in that no answer claims is a refund there, not income.
 
-        Plan task plan#5052, ruling plan#5048.  What unclaimed money is comes
+        task#5052, ruling#5048.  What unclaimed money is comes
         from the ACCOUNT, and it may move nothing the owner has answered: an
         income answer still files as income, a container answer as a purchase,
         and money leaving is a purchase whatever is said.

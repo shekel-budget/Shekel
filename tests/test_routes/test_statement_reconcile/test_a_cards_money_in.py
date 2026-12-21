@@ -1,6 +1,6 @@
 """What the page says and does with money coming in on a credit card.
 
-Plan task plan#5052 of ``bank_import:X-hf`` (card plan#1242), ruling plan#5048.
+task#5052 of ``bank_import:X-hf`` (card step#1242), ruling#5048.
 The service's half is ``test_statement_match/test_money_in_on_a_card.py``; what
 only a render and a browser's own submission can grade is here: which pane each
 kind of line gets, that nothing calls it income, and that the bytes the page

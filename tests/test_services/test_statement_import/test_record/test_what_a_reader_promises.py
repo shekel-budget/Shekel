@@ -1,11 +1,11 @@
 """The door holds every reader to its promises: the account's KIND, and the DAYS.
 
-Plan task plan#5049 of ``bank_import:X-hf`` (plan#1242).  Everything after a
+task#5049 of ``bank_import:X-hf`` (step#1242).  Everything after a
 reader trusts two things it says: which kind of account its files are for, and
 which days a file answers for.  Each was a convention until this task, and each
 broke one costs something real: a card's file recorded on Checking, a debt's
-balance recorded as money held (finding **plan#1512**), or a line compared with
-nothing and recorded twice (finding **plan#3271**).
+balance recorded as money held (**finding#1512**), or a line compared with
+nothing and recorded twice (**finding#3271**).
 
 **The accounts' kinds and the held sign are graded with the shipped readers**, the
 card's over a made-up file in Capital One's shape.  **The days are graded by a
@@ -183,7 +183,7 @@ class TestTheAccountsKind:
 
 
 class TestTheHeldSign:
-    """``ParsedStatement.stated_balance`` -- what the account HOLDS (plan#1512)."""
+    """``ParsedStatement.stated_balance`` -- what the account HOLDS (finding#1512)."""
 
     def test_a_card_owing_money_is_recorded_NEGATIVE(
         self, app, db, seed_user,
@@ -267,7 +267,7 @@ class TestACardsFileThroughTheDoor:
 
 
 class TestTheDeclaredDays:
-    """``_integrity.verify_declared_days`` -- finding **plan#3271**."""
+    """``_integrity.verify_declared_days`` -- **finding#3271**."""
 
     @pytest.mark.parametrize("outside", [_MAR_2, _MAR_5])
     def test_a_line_OUTSIDE_the_window_is_refused_and_writes_nothing(

@@ -54,7 +54,7 @@ _M_C13A = load_migration_module("d4a92f6b13c8_a_transaction_has_an_owner.py")
 #: as it was; only the bootstrap gained the rewind and its replay.
 _M_CC5_1 = load_migration_module("9900b309f0b0_a_movements_account_is_its_own.py")
 
-#: A newer dependent still: plan task plan#5051 holds a match creation's row
+#: A newer dependent still: task#5051 holds a match creation's row
 #: to its owner through the same superkey, and dropped the account one
 #: ``_M_CC5_1`` puts its old key back on.  So it goes first and returns last.
 _M_CARD = load_migration_module(

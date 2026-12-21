@@ -1,6 +1,6 @@
 """Money coming in on a credit card: a payment, a refund or cash back, never income.
 
-Plan task plan#5052 of ``bank_import:X-hf`` (card plan#1242), ruling plan#5048.
+task#5052 of ``bank_import:X-hf`` (card step#1242), ruling#5048.
 Every unclaimed line of money coming in was offered as income, on a card as on
 Checking.  On a card that is wrong three ways: a payment is the transfer that
 paid it, a refund goes back into the envelope it was spent from, and cash back

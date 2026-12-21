@@ -60,6 +60,7 @@ from ._builders import (
     an_envelope,
     an_import,
     the_merchant_id,
+    the_accounts,
 )
 
 
@@ -493,7 +494,7 @@ class TestTheTemplatePlacement:
             a_rule(seed_user, "Amazon", template_id=existing.template_id)
             db.session.commit()
             merchant_id = the_merchant_id(seed_user, "Amazon")
-            view = RuleView.build(seed_user["user"].id, seed_user["account"].id)
+            view = RuleView.build(the_accounts(seed_user))
             assert existing.template_id in view.placeable_templates
 
             placement = placements_for(
@@ -527,7 +528,7 @@ class TestTheTemplatePlacement:
             a_rule(seed_user, "Amazon", template_id=template.id)
             db.session.commit()
             merchant_id = the_merchant_id(seed_user, "Amazon")
-            view = RuleView.build(seed_user["user"].id, seed_user["account"].id)
+            view = RuleView.build(the_accounts(seed_user))
             assert template.id not in view.placeable_templates
 
             placement = placements_for(
@@ -556,7 +557,7 @@ class TestTheTemplatePlacement:
             )
             db.session.commit()
             merchant_id = the_merchant_id(seed_user, "Amazon")
-            view = RuleView.build(seed_user["user"].id, seed_user["account"].id)
+            view = RuleView.build(the_accounts(seed_user))
             assert view.placed_periods[existing.template_id] == frozenset(
                 {existing.pay_period_id},
             )
@@ -575,7 +576,7 @@ class TestTheTemplatePlacement:
             a_rule(seed_user, "Amazon", template_id=existing.template_id)
             db.session.commit()
             merchant_id = the_merchant_id(seed_user, "Amazon")
-            view = RuleView.build(seed_user["user"].id, seed_user["account"].id)
+            view = RuleView.build(the_accounts(seed_user))
 
             placement = placements_for(merchant_id, view, [], period_id=None)
 

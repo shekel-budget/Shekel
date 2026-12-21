@@ -47,7 +47,7 @@ def _record(seed_user, line, account=None):
     scope = a_scope(seed_user, account)
     return record_income_from_line(
         IncomeCreation(line_id=line.id), scope,
-        RuleView.build(scope.owner_id, scope.account_id),
+        RuleView.build(scope.accounts),
     )
 
 

@@ -112,7 +112,7 @@ class TestWhatItRefuses:
             scope = a_scope(seed_user)
             record_income_from_line(
                 IncomeCreation(line_id=theirs.id), scope,
-                RuleView.build(scope.owner_id, scope.account_id),
+                RuleView.build(scope.accounts),
             )
 
         assert _rows(seed_user) == []

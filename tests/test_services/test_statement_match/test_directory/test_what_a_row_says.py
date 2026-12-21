@@ -29,6 +29,7 @@ from tests.test_services.test_statement_match._builders import (
     an_unexplained_outflow,
     filed_by,
     the_merchant_id,
+    the_accounts,
 )
 
 from ._helpers import _directory, _named, _says
@@ -364,7 +365,7 @@ class TestWhatARowSays:
             a_rule(seed_user, "Anchor Disposal", always_ask=True)
             db.session.commit()
 
-            view = RuleView.build(seed_user["user"].id, seed_user["account"].id)
+            view = RuleView.build(the_accounts(seed_user))
             bars = CreationBars.build(
                 seed_user["user"].id, seed_user["account"].id, view.rules,
             )

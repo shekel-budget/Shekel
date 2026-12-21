@@ -111,6 +111,7 @@ from typing import TYPE_CHECKING
 from app.exceptions import ValidationError
 from app.models.statement_import import BankStatementLine
 
+from ._accounts import PassAccounts
 from ._offers import BankLine
 from ._rules import (
     LinePipeline,
@@ -551,20 +552,23 @@ class MerchantAnswers:
     bars: CreationBars
 
     @classmethod
-    def build(cls, owner_id: int, account_id: int) -> "MerchantAnswers":
+    def build(cls, accounts: PassAccounts) -> "MerchantAnswers":
         """Read both from ONE pass over this account's merchant rules.
 
         Args:
-            owner_id: The owning user.
-            account_id: The account whose merchants are answered for.
+            accounts: Whose statement this is and where its spending is
+                budgeted.  The merchants are the STATEMENT's account's; only
+                the envelopes an answer names are the budget accounts'.
 
         Returns:
             The :class:`MerchantAnswers`.
         """
-        view = RuleView.build(owner_id, account_id)
+        view = RuleView.build(accounts)
         return cls(
             view=view,
-            bars=CreationBars.build(owner_id, account_id, view.rules),
+            bars=CreationBars.build(
+                accounts.owner_id, accounts.statement_id, view.rules,
+            ),
         )
 
     def is_a_holding_state(

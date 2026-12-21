@@ -702,7 +702,7 @@ def review_set(scope: ReviewScope) -> ReviewSet:
     # one request is this project's DRY violation, and the walk and the split
     # answering from two instants could park a line under an answer this pass
     # had just replaced.
-    answers = MerchantAnswers.build(scope.owner_id, account_id)
+    answers = MerchantAnswers.build(scope.accounts)
     # **ONE statement of what the inbox IS**, which the grid's badge counts and
     # this pass is built from (:func:`~._undisposed.inbox_partition`).  It
     # applies both day bounds and takes the holding states out, so the

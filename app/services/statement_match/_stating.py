@@ -39,6 +39,7 @@ from app.utils.log_events import (
     log_event,
 )
 
+from ._accounts import PassAccounts
 from ._creations import NewEnvelope, PurchaseDestination
 from ._rules import RuleAnswer, account_merchants, offerable_templates
 from ._vocabulary import account_payment_merchants
@@ -233,26 +234,30 @@ def _checked_template(
     Args:
         statement: What the owner submitted.
         merchant: What the merchant it answers for is called, for the refusal.
-        templates: The account's offerable templates
-            (:func:`offerable_templates`).
+        templates: The templates a merchant of this account may be answered
+            with (:func:`offerable_templates`): the ones on the accounts its
+            spending is budgeted on.
 
     Returns:
         The template's name, for the receipt.
 
     Raises:
-        ValidationError: When the id names no template this account may file a
-            purchase into.  ``fk_merchant_rules_template_account``
-            refuses a foreign one anyway, but it arrives as an
-            ``IntegrityError`` -- "Something went wrong" and a logged
-            traceback for what is ordinarily a stale page.
+        ValidationError: When the id names no template this account's spending
+            can be filed into.  ``fk_merchant_rules_template_owner`` refuses
+            another OWNER's anyway, but it arrives as an ``IntegrityError`` --
+            "Something went wrong" and a logged traceback for what is
+            ordinarily a stale page.  **For the owner's own template on an
+            account the spending is not budgeted on, a savings envelope under a
+            card's merchant, this is the only refusal** (plan task plan#5051):
+            which accounts a statement budgets on is a derivation, and no key
+            can state it.
     """
     named = templates.get(statement.template_id)
     if named is None:
         raise ValidationError(
-            f"There is no recurring envelope on this account for "
-            f"{merchant} to go into -- it may have been deleted or "
-            f"turned off.  Reload the page and pick another.  Nothing was "
-            f"changed."
+            f"There is no recurring envelope for {merchant} to go into -- it "
+            f"may have been deleted or turned off.  Reload the page and pick "
+            f"another.  Nothing was changed."
         )
     return named
 
@@ -756,7 +761,9 @@ def state_rules(
     # recorded lines (ruling **R-GJ**, plan step ``bank_import:X-ga``).
     answering = _Answering(
         owner_id=owner_id, account_id=account_id, stored=stored, names=names,
-        templates=offerable_templates(account_id),
+        templates=offerable_templates(
+            PassAccounts.of(owner_id, account_id).budget_ids,
+        ),
         account_payments=account_payment_merchants(account_id),
     )
     said, refused, unchanged = [], [], 0

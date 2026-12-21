@@ -66,6 +66,7 @@ from datetime import date
 from app.extensions import db
 from app.models.statement_import import BankStatementLine
 
+from ._accounts import PassAccounts
 from ._bars import MerchantAnswers
 from ._rules import RuleAnswer, RuleView, account_merchants
 from ._section import MerchantSummary, merchant_summary, offered_answers
@@ -634,16 +635,14 @@ def merchant_directory(
     :mod:`._candidates`, :mod:`._offers` or the matcher, and a statement census
     of one render found no pay-calendar read belonging to it.
 
-    **SIX reads, not three**, and this said three until an adversarial review
-    counted them (2026-08-31): ``rules_for``, ``offerable_templates`` and
-    ``active_category_names`` inside :meth:`~._rules.RuleView.build` (eight when
-    a stored answer names something no longer offerable),
-    ``account_payment_merchants`` inside
-    :meth:`~._bars.CreationBars.build`, then :func:`merchant_activity` and
-    :func:`~._rules.account_merchants`.  The old sentence enumerated the three
-    it found interesting and read as a total.
+    **Its reads are those of the values it is built from**, and no total is
+    stated here because one has been wrong twice: which accounts the spending
+    is budgeted on (:meth:`~._accounts.PassAccounts.of`), the answers and what
+    they can name (:meth:`~._rules.RuleView.build`), the bars
+    (:meth:`~._bars.CreationBars.build`), then :func:`merchant_activity` and
+    :func:`~._rules.account_merchants`.
 
-    **One of the six is dead work on a closed render and is kept
+    **The bars are dead work on a closed render and are kept
     deliberately.**  ``CreationBars`` is read only by
     :attr:`~._section.MerchantSummary.pays_an_account`, which the page renders
     only inside the OPEN row -- so on a plain list nothing displays it.
@@ -676,7 +675,7 @@ def merchant_directory(
     # ``MerchantAnswers.build`` calls ``RuleView.build`` itself -- so the value
     # introduced to stop a consumer holding the two from different instants
     # re-created that hazard at one of the four sites it was meant to fix.
-    answers = MerchantAnswers.build(owner_id, account_id)
+    answers = MerchantAnswers.build(PassAccounts.of(owner_id, account_id))
     view, bars = answers.view, answers.bars
     activity = merchant_activity(account_id)
     entries = tuple(

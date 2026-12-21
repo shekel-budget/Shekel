@@ -308,6 +308,12 @@ def _born_purchase(
             own close needs the identical value and a second construction is the
             duplication :func:`_observed` exists to remove.
         scope: The pass, which is the ONE statement of whose account this is.
+            **The purchase names the STATEMENT's account whatever account its
+            envelope is on** (plan task plan#5051, design
+            ``docs/design/credit_card_from_scratch.md`` 3.2): the bank says
+            the money moved there, so a card's swipe filed into a Checking
+            envelope leaves the envelope and is owed on the card, and
+            Checking's cash does not move.
 
     Returns:
         The staged :class:`~app.models.transaction_entry.TransactionEntry`.
@@ -353,6 +359,7 @@ def _born_purchase(
             )[:200],
             purchased_on=made_on,
             settle_day=observed,
+            account_id=scope.account_id,
         ),
     )
 
@@ -554,6 +561,7 @@ def create_purchase_from_line(
         ActReads(
             scope=scope, minted=minted,
             placeable=answers.view.placeable_templates,
+            posted_on=line.posted_on,
         ),
     )
 

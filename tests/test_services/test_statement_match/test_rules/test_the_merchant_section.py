@@ -31,6 +31,7 @@ from tests.test_services.test_statement_match._builders import (
     a_transaction,
     the_merchant_id,
     an_import,
+    the_accounts,
 )
 
 
@@ -506,9 +507,7 @@ class TestAStoredAnswerThatStoppedBeingOfferable:
         ).update({"is_active": False})
         db.session.flush()
 
-        view = RuleView.build(
-            seed_user["user"].id, seed_user["account"].id,
-        )
+        view = RuleView.build(the_accounts(seed_user))
 
         assert view.template_names == {}
         assert view.stale_templates == {envelope.template_id: "Groceries"}
@@ -599,17 +598,18 @@ class TestAMerchantSectionOverMixedLines:
         ] == ["Amazon", "amazon"]
 
 
-class TestNamingAStoredTemplateIsScopedToTheAccount:
+class TestNamingAStoredTemplateIsScopedToTheOwner:
     """Finding **N-353**, closed here.
 
     ``_named_templates`` selected by id alone and the NAME it returns is
     rendered on this control.  Nothing reachable leaked -- a rule's template is
-    held to its account by ``fk_merchant_rules_template_account`` -- but that
-    is safety by derivation over an open set of future callers, and the caller
-    already holds the account.
+    held to its owner by ``fk_merchant_rules_template_owner`` -- but that is
+    safety by derivation over an open set of future callers, and the caller
+    already holds the owner.  *The scope was the statement's account until plan
+    task plan#5051*, whose card rules name envelopes on Checking.
     """
 
-    def test_ANOTHER_accounts_template_is_not_named(
+    def test_ANOTHER_owners_template_is_not_named(
         self, app, db, seed_user, seed_second_user,
     ):
         """The scope clause, shown withholding a name it would have returned.
@@ -625,10 +625,10 @@ class TestNamingAStoredTemplateIsScopedToTheAccount:
         db.session.flush()
 
         assert _named_templates(
-            {theirs.template_id}, seed_user["account"].id,
+            {theirs.template_id}, seed_user["user"].id,
         ) == {}
 
-    def test_THIS_accounts_template_IS_named(
+    def test_THIS_owners_template_IS_named(
         self, app, db, seed_user,
     ):
         """The firing control: the clause narrows, it does not empty.
@@ -642,7 +642,7 @@ class TestNamingAStoredTemplateIsScopedToTheAccount:
         db.session.flush()
 
         assert _named_templates(
-            {mine.template_id}, seed_user["account"].id,
+            {mine.template_id}, seed_user["user"].id,
         ) == {mine.template_id: "Groceries"}
 
 
@@ -652,8 +652,8 @@ class TestTheControlAlwaysCarriesTheAnswerItHOLDS:
     ``RuleView`` reads the offerable templates and the stale ones in two
     statements, so a template deleted between them is named by NEITHER: not
     offerable, and not in ``stale_templates``.  On every row the database can
-    hold the two agree -- ``fk_merchant_rules_template_account`` keeps a rule's
-    template on its account, and the hard-delete door cascades the rule away
+    hold the two agree -- ``fk_merchant_rules_template_owner`` keeps a rule's
+    template its owner's, and the hard-delete door cascades the rule away
     with it -- so the gap is the window between the two reads, which is why it
     is produced HERE and not through the screen.
 

@@ -65,7 +65,7 @@ def _offerable(seed_user):
     """
     return statement_match.current_destinations(
         statement_match.destinations_for(
-            seed_user["account"].id,
+            (seed_user["account"].id,),
             pay_calendar.calendar_for(seed_user["user"].id),
         ),
     )

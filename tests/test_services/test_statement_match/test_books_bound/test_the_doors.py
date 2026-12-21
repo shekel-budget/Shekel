@@ -33,6 +33,7 @@ from tests.test_services.test_statement_match._builders import (
     a_transaction,
     a_rule,
     an_import,
+    the_accounts,
 )
 
 from ._helpers import _the_calendars_first_day, _an_account_opening_inside_the_calendar
@@ -104,7 +105,7 @@ class TestTheThreeDoorsRefuseIt:
                 ),
                 scope,
                 MintedEnvelopes.none_yet(),
-                MerchantAnswers.build(seed_user["user"].id, seed_user["account"].id,),
+                MerchantAnswers.build(the_accounts(seed_user)),
                 applied_by_rule=False,
             )
 
@@ -154,7 +155,7 @@ class TestTheThreeDoorsRefuseIt:
             ),
             a_scope(seed_user, account=account),
             MintedEnvelopes.none_yet(),
-            MerchantAnswers.build(seed_user["user"].id, account.id),
+            MerchantAnswers.build(the_accounts(seed_user, account)),
             applied_by_rule=False,
         )
 
@@ -214,7 +215,7 @@ class TestTheThreeDoorsRefuseIt:
                 ),
                 a_scope(seed_user, account=account),
                 MintedEnvelopes.none_yet(),
-                MerchantAnswers.build(seed_user["user"].id, account.id),
+                MerchantAnswers.build(the_accounts(seed_user, account)),
                 applied_by_rule=False,
             )
 
@@ -250,7 +251,7 @@ class TestTheThreeDoorsRefuseIt:
             PurchaseCreation(line_id=line.id, transaction_id=envelope.id),
             a_scope(seed_user, account=account),
             MintedEnvelopes.none_yet(),
-            MerchantAnswers.build(seed_user["user"].id, account.id),
+            MerchantAnswers.build(the_accounts(seed_user, account)),
             applied_by_rule=False,
         )
 
@@ -337,7 +338,7 @@ class TestTheThreeDoorsRefuseIt:
         ):
             record_income_from_line(
                 IncomeCreation(line_id=line.id), scope,
-                RuleView.build(scope.owner_id, scope.account_id),
+                RuleView.build(scope.accounts),
             )
 
         assert db.session.query(Transaction).filter(

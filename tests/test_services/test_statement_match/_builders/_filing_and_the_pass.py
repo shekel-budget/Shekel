@@ -29,6 +29,7 @@ from app.services.statement_match import (
     RowKind,
     as_reviewed,
 )
+from app.services.statement_match._accounts import PassAccounts
 from app.services.statement_match._offers import (  # pylint: disable=protected-access
     day_made,
 )
@@ -330,6 +331,23 @@ def a_scope(seed_user, account=None):
     )
 
 
+def the_accounts(seed_user, account=None):
+    """Return whose statement a pass reads and where its spending is budgeted.
+
+    Args:
+        seed_user: The seeded user bundle.
+        account: The account the statement is for; the seeded checking one by
+            default.
+
+    Returns:
+        The :class:`~app.services.statement_match._accounts.PassAccounts` the
+        pass itself derives.
+    """
+    return PassAccounts.of(
+        seed_user["user"].id, (account or seed_user["account"]).id,
+    )
+
+
 def accepted_acts(seed_user, account=None):
     """Return the accepted acts the REGISTER lists, whole and unbounded.
 
@@ -411,9 +429,7 @@ def an_answers(seed_user, account=None):
     Returns:
         The :class:`~app.services.statement_match.MerchantAnswers`.
     """
-    return MerchantAnswers.build(
-        seed_user["user"].id, (account or seed_user["account"]).id,
-    )
+    return MerchantAnswers.build(the_accounts(seed_user, account))
 
 
 def a_purchase_in_a_minted_envelope(seed_user, amount="-25.00", statement=None):

@@ -54,6 +54,7 @@ from ._builders import (
     an_import,
     an_unexplained_outflow,
     the_merchant_id,
+    the_accounts,
 )
 
 #: What SECU files a card payment under, which ruling **R-GJ** reads.
@@ -553,9 +554,7 @@ class TestARuleNamesTheDestinationTheCardChose:
         )
         db.session.commit()
 
-        view = RuleView.build(
-            seed_user["user"].id, seed_user["account"].id,
-        )
+        view = RuleView.build(the_accounts(seed_user))
         placement = placements_for(
             merchant_id, view, list(scope.destinations),
         )

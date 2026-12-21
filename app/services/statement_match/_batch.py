@@ -667,7 +667,7 @@ def apply_reviewed(batch: ReviewedBatch, scope: ReviewScope) -> BatchOutcome:
     # builds both from one read; doing the same here means this door still
     # asks ``merchant_rules`` exactly ONCE, as the paragraph above claims,
     # while the income arm below gains the answer it needs.
-    answers = MerchantAnswers.build(scope.owner_id, scope.account_id)
+    answers = MerchantAnswers.build(scope.accounts)
     view = answers.view
 
     _apply_matches(tally, batch, scope)

@@ -34,8 +34,8 @@ class TestTheInstallActionInstallsTheLock:
         """One required input, the install set; its two steps in order, unconditional, the
         first taking uv from the one recipe for it by the ``$/`` form
         (:mod:`tools.ci.test_dockerfile_uv_action`) and the second a bash step; and the install
-        step's interpreter uv's own build, never the runner's.  No cache is restored (ruling
-        plan#2471)."""
+        step's interpreter uv's own build, never the runner's.  No cache is restored
+        (ruling#2471)."""
         action = yaml.safe_load(INSTALL_LOCK_FILE.read_text(encoding="utf-8"))
         assert action["inputs"].keys() == {"install"}
         assert action["inputs"]["install"]["required"] is True
@@ -52,8 +52,8 @@ class TestTheInstallActionInstallsTheLock:
 
     def test_only_the_install_step_writes_the_path_and_zizmor_is_ignored_there_alone(self):
         """No step writes GITHUB_ENV, only the install step writes GITHUB_PATH, and the
-        file's one zizmor ignore is the github-env one on that step's ``run`` line (ruling
-        plan#2376).  No step reads a secret or a token."""
+        file's one zizmor ignore is the github-env one on that step's ``run`` line
+        (ruling#2376).  No step reads a secret or a token."""
         for name, step in _action_steps().items():
             text = yaml.safe_dump(step)
             assert "GITHUB_ENV" not in text, name
@@ -69,7 +69,7 @@ class TestTheInstallActionInstallsTheLock:
     def test_uv_s_cache_is_a_directory_of_the_job_s_own(self, tmp_path):
         """The install step, RUN: uv's cache is ``uv-cache`` under the runner's temp directory,
         which the runner empties as each job starts and ends, for every install set and
-        whatever cache directory the job's environment names (ruling plan#2471); with no temp
+        whatever cache directory the job's environment names (ruling#2471); with no temp
         directory the step fails, running no uv and writing no PATH."""
         uv, log, path = tmp_path / "uv", tmp_path / "uv.log", tmp_path / "github_path"
         uv.write_text(f'#!/bin/sh\necho "${{UV_CACHE_DIR}}" >> "{log}"\n', encoding="utf-8")
@@ -93,7 +93,7 @@ class TestTheInstallActionInstallsTheLock:
 
     def test_each_install_set_runs_its_one_uv_command_then_puts_the_venv_first(self, tmp_path):
         """Each set runs its one uv command, every sync ``--locked`` (its build hashes are
-        pyproject.toml's ``require-build-hashes`` to require, task plan#2550), then writes the
+        pyproject.toml's ``require-build-hashes`` to require, task#2550), then writes the
         workspace's ``.venv/bin`` and uv's own directory to GITHUB_PATH.  A set the step does
         not name, and a uv that fails, run nothing more and write no PATH."""
         uv, log, path = tmp_path / "uv", tmp_path / "uv.log", tmp_path / "github_path"

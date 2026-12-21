@@ -8,8 +8,8 @@ the owner entered, changed or paid refuses the removal and is named, as does
 any entry the posted ledger booked in it, a pay stub on its payday, and money
 DATED inside it anywhere in the budget.  Ruling **R-PC114** (amending
 R-PC109's booked-entry clause): what the posted ledger booked in a removed
-paycheck was re-filed through Reset's two re-syncs, until plan task plan#3076
-deleted them; the worked-out ledger files it by its day.  Ruling **plan#2517**
+paycheck was re-filed through Reset's two re-syncs, until task#3076
+deleted them; the worked-out ledger files it by its day.  **ruling#2517**
 (amending R-PC114): the removal is no longer refused when a booked total
 moves, because worked out from the records no total can.  Ruling **R-PC110**:
 at least one paycheck of the earliest pay rhythm always stays, and that
@@ -29,9 +29,9 @@ Nine contracts, one class each:
   every worked-out total come back (the test names what it compares);
 * WHAT A PAYCHECK MAY HOLD (R-PC109's filed half), one case per kind;
 * an OPENING RE-FILED (R-PC114) -- an account's and a loan's opening filed
-  in an added paycheck go back (the store's cases beside them went at plan
-  step plan#2914);
-* NO WORKED-OUT TOTAL MOVES (plan#2517) -- openings and a loan's planned
+  in an added paycheck go back (the store's cases beside them went at
+  step#2914);
+* NO WORKED-OUT TOTAL MOVES (ruling#2517) -- openings and a loan's planned
   payments in the head, every total per chart key equal before and after;
 * MONEY DATED inside the removed span (R-PC109's dated half), one case per
   arm, and the case the span excludes;

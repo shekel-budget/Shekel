@@ -1,12 +1,12 @@
 """Setup keeps its key only for the browser that made it, 15 fresh minutes a load.
 
-Plan#2407, tasks plan#3502 and plan#3531.  Until ruling plan#3470 every load of
+step#2407, task#3502 and task#3531.  Until ruling#3470 every load of
 ``/mfa/setup`` made a new key and threw the pending one away (pinned then by
 ``test_mfa_setup_replaces_previous_pending`` in ``test_auth.py``, which this
 file replaces), so a reload between scanning the QR code and typing its code
-killed the entry just added to the authenticator app.  Ruling plan#3470 kept
+killed the entry just added to the authenticator app.  ruling#3470 kept
 the pending key for every signed-in browser of the account, for 15 minutes
-from when it was made.  Ruling plan#3523 replaced that: the key is shown again
+from when it was made.  ruling#3523 replaced that: the key is shown again
 only in the browser that made it, which its session names by a fingerprint
 that every sign-in clears, and each load there gives it 15 fresh minutes.  Any other browser gets a new
 key, which replaces it, as does a load with no key pending, an expired one, or
@@ -16,7 +16,7 @@ one that does not decrypt.
 inside one thirty-second step, so each secret a test makes is typed once.
 
 **The owner has no two-factor here**: every shared account is made with it
-(plan#3600), so the owner's tests sign in through ``no_two_factor_client``,
+(task#3600), so the owner's tests sign in through ``no_two_factor_client``,
 the seed owner after the reset act took it away.
 
 **The clock**: a test that moves it travels with ``time_machine`` and
@@ -129,7 +129,7 @@ class TestThePendingKeyIsShownAgain:
     ):
         """Five minutes on, the second load shows the same key and moves its expiry.
 
-        Ruling plan#3523.  Under ruling plan#3470 this test pinned that the
+        ruling#3523.  Under ruling#3470 this test pinned that the
         second load wrote nothing, so the expiry stayed where the first left
         it.
         """
@@ -153,9 +153,9 @@ class TestThePendingKeyIsShownAgain:
     def test_a_key_reached_at_minute_fourteen_still_confirms_at_minute_sixteen(
         self, no_two_factor_client, seed_user,
     ):
-        """The load at minute 14 gives the key until minute 29 (ruling plan#3523).
+        """The load at minute 14 gives the key until minute 29 (ruling#3523).
 
-        Under ruling plan#3470 a reload did not stretch the window (this
+        Under ruling#3470 a reload did not stretch the window (this
         file's ``test_a_reload_does_not_stretch_the_window``), so this key
         died at minute 15.  The control is
         :meth:`test_a_key_not_shown_again_no_longer_confirms_at_minute_sixteen`,
@@ -226,8 +226,8 @@ class TestThePendingKeyIsShownAgain:
 class TestAnotherBrowserNeverSeesIt:
     """Another browser of the account gets a new key, which replaces the pending one.
 
-    Ruling plan#3523's case: someone with her password opens setup on a
-    laptop, then she opens it on her phone.  Under ruling plan#3470 the phone
+    ruling#3523's case: someone with her password opens setup on a
+    laptop, then she opens it on her phone.  Under ruling#3470 the phone
     showed the laptop's key, and the laptop's user could make her codes once
     she scanned it.
     """

@@ -1,5 +1,5 @@
 """The requirements ``pyproject.toml`` holds, as the Monday refresh lifts and moves them
-(:mod:`tools.update.pyproject`, ruling plan#2450).
+(:mod:`tools.update.pyproject`, ruling#2450).
 """
 from __future__ import annotations
 
@@ -105,7 +105,7 @@ def test_a_moved_requirement_keeps_its_own_form(text, version, now):
 ])
 def test_a_moved_requirement_names_the_release_it_was_moved_to(text, version):
     """The release a held-back change proposes is read back from the requirement ``moved``
-    spelled (rulings plan#2774, plan#2776): each of its forms names its release."""
+    spelled (ruling#2774, ruling#2776): each of its forms names its release."""
     assert release(_one(moved(_one(text), version))) == version
 
 

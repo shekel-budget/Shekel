@@ -468,7 +468,7 @@ class TestTheAccountPageLinksHere:
     def test_a_LONGER_export_is_checked_against_the_balance_INSIDE_it(
         self, auth_client, db, seed_user, stated, placed_on, says,
     ):
-        """Ruling **plan#4859**, on the receipt: the record reached this file.
+        """**ruling#4859**, on the receipt: the record reached this file.
 
         The first file proves 1,575.00 at 03-03 over 03-02..03-03.  This one
         starts a day earlier and ends a day later, so nothing prices the day
@@ -789,8 +789,8 @@ class TestTheAccountPageLinksHere:
         row cannot tell them apart -- the cause is known at the resolve
         alone, and the receipt says it -- so the badge names both.  *It said
         "its one cause" until the ruling, whose arm created the second*, and
-        "before the file's first day" until rulings **plan#4859** and
-        **plan#4870** let a balance on a day INSIDE the file check it.
+        "before the file's first day" until **ruling#4859** and
+        **ruling#4870** let a balance on a day INSIDE the file check it.
         """
         _upload(auth_client, seed_user["account"].id, _payload())
         # ADJACENT to the first file's last day, so the recorded opening is

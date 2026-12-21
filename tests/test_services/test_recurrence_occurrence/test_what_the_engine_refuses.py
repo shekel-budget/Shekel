@@ -92,7 +92,7 @@ class TestRefusals:
         class, and the only way to exercise the guard between them was to
         monkeypatch them apart, which is what this case did.
 
-        They are ONE statement: since plan step plan#2302 (ruling plan#2748)
+        They are ONE statement: since step#2302 (ruling#2748)
         :func:`~app.services.recurrence.has_day_of_month_coordinate` reads the
         unit's ``ref.recurrence_units.has_day_of_month``, which the DATABASE
         generates from the same ``months_per_unit`` ``months_per_step`` reads.
@@ -103,7 +103,7 @@ class TestRefusals:
         **Each home it has had, this case followed.**  R7b-1 left
         ``_resolution._DAY_OF_MONTH_UNITS = MONTH_SPANNING_UNITS``, one code
         tuple wearing two names, whose identity this case asserted; R8-a
-        deleted the alias; plan#2302 deleted the tuple and its month-span
+        deleted the alias; step#2302 deleted the tuple and its month-span
         table for the reference row, so there is no second name left to
         compare and the property is asserted over the two READERS instead:
         for every unit, the flag says a day exactly where the stride answers.

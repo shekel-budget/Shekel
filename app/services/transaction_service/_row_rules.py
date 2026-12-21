@@ -23,8 +23,8 @@ re-asks the same question anyway.  :func:`repays_tracked_purchases` decides
 which repair a withdrawn box should name.  The fifth,
 :func:`reject_unsettleable`, is the settle doors' shared guard -- the one
 refusal here that RAISES rather than returning its sentence, because no screen
-asks it.  Those two are asked of a PARENT, a row or a transfer, since ruling
-**plan#1983**'s settle fold: what a settle books is one question about a
+asks it.  Those two are asked of a PARENT, a row or a transfer, since
+**ruling#1983**'s settle fold: what a settle books is one question about a
 parent (:func:`~._settle.settle_amounts_by_key`), so its branch predicate
 and its guard are too.
 
@@ -98,7 +98,7 @@ def settles_from_entries(parent: PlanParent) -> bool:
     reader rather than hand-rolled here).  ``tracks_purchases`` is the ONE
     accessor for a ROW's kind (rulings **R-JQ**, **R-BAL85**).
 
-    **Asked of a parent, a row or a transfer** (ruling **plan#1983**): what a
+    **Asked of a parent, a row or a transfer** (**ruling#1983**): what a
     settle books is one question about a parent
     (:func:`~._settle.settle_amounts_by_key`), and a transfer answers it as a
     row does, through its ``purchases``, which
@@ -351,8 +351,8 @@ def reject_unsettleable(parent: PlanParent) -> None:
     read is guarded the same way, so a call refused here writes none of a
     caller's staged state.
 
-    **A TRANSFER is refused by the same rule and in the same words** (ruling
-    **plan#1983**): a deleted parent takes no money, whichever table it is
+    **A TRANSFER is refused by the same rule and in the same words**
+    (**ruling#1983**): a deleted parent takes no money, whichever table it is
     in.  ``transfer_service._settle`` held a twin, ``_reject_unsettleable``,
     until that ruling's settle fold, which named the transfer by its id --
     the one thing ruling **R-CC98** says a user is never shown.  The seam's

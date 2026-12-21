@@ -1,13 +1,13 @@
 """The forge's secret check refuses a push whose new commits or tags hold a secret, in what a
-commit changes (plan#4444) or in a commit's or tag's own message (plan#4463), one whose ref
-names or push options hold one (plan#4628), and any push no account made, a CI job's above all
-(plan#4772).
+commit changes (task#4444) or in a commit's or tag's own message (task#4463), one whose ref
+names or push options hold one (task#4628), and any push no account made, a CI job's above all
+(task#4772).
 
 Each test pushes into a throwaway bare repository that holds the check as Gitea's repositories
 hold it: ``install-hook.sh``'s shim in ``hooks/pre-receive.d/``, run by a ``hooks/pre-receive``
 that is Gitea's own, word for word, so a shim Gitea would skip is skipped here too. The check
 runs from a copy of what the server's clone of Shekel holds of it, ``forge/gitea/secret-check/``
-and Shekel's ``.gitleaks.toml`` at the root, which the check must never read (ruling plan#4620),
+and Shekel's ``.gitleaks.toml`` at the root, which the check must never read (ruling#4620),
 so a test can write the list of known findings without touching this tree. What can only be
 measured on the running Gitea (its hook regeneration, a push over HTTP, a commit made through its
 API, a CI job's push) is the runbook's, in ``forge/gitea/README.md``.
@@ -214,7 +214,7 @@ def test_a_clean_push_passes(forge):
 ])
 def test_a_push_no_account_made_is_refused(forge, pusher):
     """A clean push whose pusher Gitea does not name as an account is refused, a CI job's
-    (``ActionsUserID``, -2) above all (ruling plan#4773), and so is one that only deletes a
+    (``ActionsUserID``, -2) above all (ruling#4773), and so is one that only deletes a
     branch, which brings nothing to scan. The same push by an account passes."""
     assert forge.push("main:refs/heads/doomed").returncode == 0
     before = forge.tip()
@@ -311,7 +311,7 @@ _ONCE_EXEMPT = ("deploy/.env", "tests/test_routes/test_errors.py", "docs/report.
 @pytest.mark.parametrize("path", _ONCE_EXEMPT)
 def test_a_secret_is_refused_at_a_path_once_exempt(forge, path):
     """A key is refused at each path Shekel's .gitleaks.toml or gitleaks's built-in list
-    exempted, naming the path: the check's own rules exempt none (ruling plan#4620), and the
+    exempted, naming the path: the check's own rules exempt none (ruling#4620), and the
     server clone's .gitleaks.toml beside them is never read."""
     before = forge.tip()
     _commit(forge.work, {path: f"aws_access_key_id = {_key(15)}\n"}, "a key")
@@ -347,7 +347,7 @@ def test_a_secret_gitleaks_s_own_allowlists_passed_is_refused(forge, path, text,
 
 def test_the_rules_exempt_no_path():
     """The check's rules hold no ``[extend]``, which would bring gitleaks's global allowlist
-    back, no global allowlist and no rule's allowlist naming a path (ruling plan#4620): a finding
+    back, no global allowlist and no rule's allowlist naming a path (ruling#4620): a finding
     that is no secret passes by its reviewed entry in known-findings alone. gitleaks reads keys
     without regard to case (viper), so this does too."""
     rules = tomllib.loads((CHECK / "gitleaks.toml").read_text(encoding="utf-8"))

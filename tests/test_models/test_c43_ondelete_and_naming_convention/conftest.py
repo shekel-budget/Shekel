@@ -41,8 +41,8 @@ def _c43_schema(app, db):
     Two more of the specs, ``fk_state_tax_configs_tax_type_id`` and
     ``fk_tax_bracket_sets_filing_status_id``, are on tables plan step
     salary:X-at-2 dropped, so its downgrade runs first, newest first
-    (:func:`~tests._rewind_tax_tables.rewind_the_per_user_tax_tables`, ruling
-    plan#3235).
+    (:func:`~tests._rewind_tax_tables.rewind_the_per_user_tax_tables`,
+    ruling#3235).
     """
     with app.app_context():
         rewind_the_per_user_tax_tables(db.session)

@@ -207,7 +207,7 @@ def _card_context(
     dormant, and the doors are gated the same way (plan step
     credit_card:CC-3, developer ruling **R-CC28**).  A configured card
     carries the terms and APR in force on the pass's own day (``ctx.as_of``)
-    and both dated series newest first (plan#2331, ruling **plan#2333**).
+    and both dated series newest first (step#2331, **ruling#2333**).
 
     A card with no terms is the opposite disposition to
     :func:`_interest_params`, and deliberately so (plan step credit_card:CC-2,

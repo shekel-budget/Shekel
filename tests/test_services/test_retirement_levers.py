@@ -140,8 +140,8 @@ class TestAnnuityFactor:
         """A dollar on the last payday earns that whole paycheck's growth.
 
         One 14-day period at 7% a year: AF = 1.07 ** (14/365) = 1.00259849...
-        It was 1 while the contribution landed at the period's end (plan task
-        plan#4844 moved it onto the payday).
+        It was 1 while the contribution landed at the period's end
+        (task#4844 moved it onto the payday).
         """
         factor = _annuity_factor(
             biweekly_window(date(2030, 1, 2), 1), Decimal("0.07"),

@@ -27,7 +27,7 @@ class TestATransferMovementIsReadUnderItsLeg:
     A transfer movement's period, contributing gate and owner are its
     TRANSFER's (``transfer_legs.movement_parent``) -- the ones the cash fold
     has read since the leaf's first half (ruling **R-BAL106**), and the ones
-    the store's writer read until plan step plan#2914 deleted it.  Each case
+    the store's writer read until step#2914 deleted it.  Each case
     wrote a drift around the service and asked the pair's door.
     Since plan step ``balance:X-bi-6-4d-2`` the transfer drifts are refused
     at COMMIT and asked inside the save (ruling **R-BAL167** class 2), and a

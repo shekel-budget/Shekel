@@ -360,7 +360,7 @@ class TestTheEngine:
         """QQ was priced $0.00; now the refusal names the profile, its state and the law's.
 
         The law's two states read "NC and ZZ", the one wording of a list of
-        states (ruling plan#3202; "NC, ZZ" until then).
+        states (ruling#3202; "NC, ZZ" until then).
         """
         profile = make_salary_profile(
             seed_user, db.session, name="Day Job", pay=Decimal("3000.00"),

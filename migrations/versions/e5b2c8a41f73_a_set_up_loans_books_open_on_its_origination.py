@@ -4,7 +4,7 @@ Revision ID: e5b2c8a41f73
 Revises: dc6a49d5f720
 Create Date: 2026-11-13 22:30:00.000000
 
-Card plan#2436, task plan#3960, ruling **plan#3954** (option A): a configured
+Card step#2436, task#3960, **ruling#3954** (option A): a configured
 loan's books open on the origination date on its terms.
 
 **What is wrong.**  The books boundary reads one day per account, the governing
@@ -46,17 +46,17 @@ Moving a loan's books day can only make a movement illegal where the loan
 originated AFTER its opening record, so the rows it can find are payments or
 matched lines on or before a configured loan's origination.  The ways out are
 the owner's (re-date the payment, undo the match), never a migration's.
-*Measured 2026-11-13* on a restore of production's 20:47 dump (plan#3956's
+*Measured 2026-11-13* on a restore of production's 20:47 dump (task#3956's
 census, ``c2.sql``): 0 movements and 0 matched lines on or before either
 loan's origination.
 
 **The Python tier answers the same day** (``cash_ledger.books_start`` and its
-raising twin ``required_books_start``, since task plan#3964): it reads every
+raising twin ``required_books_start``, since task#3964): it reads every
 account's books day as this revision's SQL does, a loan whose origination
 precedes its opening record included.  The two tiers land in one pull
-request, card plan#2436's.
+request, card step#2436's.
 
-Review: the developer, 2026-11-13 (ruling plan#4039) -- it drops and recreates
+Review: the developer, 2026-11-13 (ruling#4039) -- it drops and recreates
 the FIVE books boundary constraint triggers already installed
 (``ck_movement_after_books_open`` on ``budget.transactions`` and on
 ``budget.transaction_entries``, ``ck_matched_line_after_books_open``,
@@ -100,7 +100,7 @@ _ARMS_BEFORE = (MOVEMENT_ARM, MATCHED_LINE_ARM)
 revision = "e5b2c8a41f73"
 # The head of ``dev`` at ``3151df30f``, measured on this branch after its merge
 # (merge commit ``16d05feed``).  It was ``c3a7e5d91f42`` at authoring, until
-# plan#2171 landed ``764fd7dfb6d4`` and ``dc6a49d5f720`` on it first.  Another
+# step#2171 landed ``764fd7dfb6d4`` and ``dc6a49d5f720`` on it first.  Another
 # lane landing a revision first makes two heads, which git merges cleanly and
 # ``flask db upgrade`` refuses: re-point this at the measured head as the last
 # edit before the pull request.

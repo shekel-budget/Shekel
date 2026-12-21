@@ -2,7 +2,7 @@
 groups each is under: the release tool's card reader (step X-cx's
 L9a-1b, T-a a1; rulings ``balance:R-BAL287`` - ``R-BAL289``), read from the ship markers
 since step X-cx's M3 (ruling ``R-BAL359``), and from the plan through the plan server's
-``release-cards`` read since plan#4309 (ruling plan#4303).
+``release-cards`` read since step#4309 (ruling#4303).
 
 **What a release carries is git's answer, read from the ship markers**: card N shipped
 when its marker ``plan/ships/N`` is in the tree (``tools/quill/_git.py``).  A release of
@@ -21,7 +21,7 @@ which also says which changed entries are markers at all; a
 card's commits are those of ``<base>..<cut>`` that changed its marker, by quill's one walk
 (:func:`tools.quill.door.marker_changes`): its claim and the merge that landed it.
 
-**What the plan says of those cards is the plan server's answer** (ruling plan#4303): its
+**What the plan says of those cards is the plan server's answer** (ruling#4303): its
 ``release-cards`` read (the tracker's ``server/release_cards.py``), run as the installed
 client runs it (:func:`ask`), takes the cards the release names and the cards production holds
 after its cut, git's facts sent with the read, and answers by the plan's own rules
@@ -37,7 +37,7 @@ steps below it that are work; and which of those steps and named cards will neve
 answer not of the read's shape judges nothing (:func:`answered`); one of that shape is the
 plan's word, so this reader takes a card as work by its money flag and its line as given,
 and checks neither against its kind: knowing which kinds ship would be a second home of the
-server's rule (ruling plan#4347; step plan#4348 makes the answer say each fact once).
+server's rule (ruling#4347; step#4348 makes the answer say each fact once).
 
 **A group is a card labelled deploy-together**, and **after a release that touches a
 group, production holds it wholly or not at all** (R-BAL288; the coordinator's C', under
@@ -63,11 +63,11 @@ whole group out is whole too.
 **Nothing hangs below a group unread**: the plan reads every card in one statement
 (``server/plan.py``), so a group's steps read down and its cards' lines read up come from
 one moment, and a step's parent is always a step (``server/check.py``, the import's
-``server/import_rules.py``; ruling plan#4341 asks the plan's schema to hold it too), so no
+``server/import_rules.py``; ruling#4341 asks the plan's schema to hold it too), so no
 step sits below a group under a card the walk down does not read.  The plan has no filing
 state either (a card is filed in one write), so no step is left out of a group's leaves
-while it is filed (finding plan#4294).  The two checks that refused a torn read and a step
-hung under a card that is no step guarded GitHub's tracker, and went with it (plan#4309);
+while it is filed (finding#4294).  The two checks that refused a torn read and a step
+hung under a card that is no step guarded GitHub's tracker, and went with it (step#4309);
 so did the two that refused a finding with no one owner (two blockers, or one outside the
 tracker) and a card of no type, since the plan keys a finding's ``owner`` row on its card,
 its owner a card the plan holds, and holds every card's ``kind`` NOT NULL, checked against
@@ -115,11 +115,11 @@ R-BAL289):
 
 - a marker naming a card the plan does not hold, or a card of a kind no commit ships (a
   ruling, a question, a task): read as work it would pass as moving no money.  No command
-  of the plan deletes a card, or changes a step's or a finding's kind (a question becoming
-  its ruling is its one change of kind), and CI's landing check refuses either marker
-  before it lands (its rule 7, the plan server's ``server/landing.py``), so one reaching
-  here landed under the GitHub tracker, whose cards a person could delete or retype
-  (none of the cards the markers of ``dev`` and ``main`` named on 2026-12-14 was either);
+  of the plan deletes a card or changes its kind (ruling#5037), and CI's landing check
+  refuses either marker before it lands (its rule 7, the plan server's
+  ``server/landing.py``), so one reaching here landed under the GitHub tracker, whose
+  cards a person could delete or retype (none of the cards the markers of ``dev`` and
+  ``main`` named on 2026-12-14 was either);
 - an entry under ``plan/ships/`` that is no card's marker (a name that is no card number,
   a file in a directory below it, an entry that is no file), which the landing check
   refuses before it lands (its rule 1);
@@ -148,8 +148,12 @@ from functools import cache
 from pathlib import Path
 
 from tools.quill.door import (
+    FINDING,
     MARKERS,
+    STEP,
     MarkerConflict,
+    Named,
+    card_named,
     card_of,
     changes,
     marker_changes,
@@ -160,11 +164,8 @@ from tools.release._model import Carried, Group, ReleaseError, Step, first_paren
 
 #: The plan server's read of the cards a release names, as the installed client runs it: its
 #: inputs read from its standard input, a pipe :func:`ask` writes them to, so they are written
-#: to no file (as plan#4280's image scan runs ``quill alert``).
+#: to no file (as step#4280's image scan runs ``quill alert``).
 ASK = ("quill", "release-cards", "--inputs-file", "/dev/stdin")
-#: The kind of a card whose line up starts at its owner, the step it belongs to (R-BAL395),
-#: among the kinds a commit ships, as the read names it.
-FINDING = "finding"
 #: The members of the read's answer, and of each card's and each group's entry in it.
 _ANSWER = frozenset({"cards", "groups", "never_ships"})
 _CARD = frozenset({"card", "kind", "money", "line"})
@@ -323,7 +324,7 @@ def _card(value: object) -> dict[str, object]:
         raise ReleaseError(f"a card in the plan's answer is not the read's: "
                            f"{json.dumps(entry)[:200]}")
     if line is not None:
-        entry["line"] = _numbers(line, f"plan#{entry['card']}'s line")
+        entry["line"] = _numbers(line, f"{Named(entry['card'], kind)}'s line")
     return entry
 
 
@@ -339,7 +340,7 @@ def answered(text: str, named: Collection[int]) -> Cards:
             types, ``money`` and ``line`` null together, both null for a card of no kind), or
             answers for other cards than ``named``: misread, it would judge a release by facts
             the plan never stated.  What an answer of that shape says is the plan's word
-            (ruling plan#4347).
+            (ruling#4347).
     """
     try:
         document = _shaped(json.loads(text), _ANSWER, "the document")
@@ -349,8 +350,8 @@ def answered(text: str, named: Collection[int]) -> Cards:
         raise ReleaseError("the plan's answer holds its cards or its groups as no list")
     cards = [_card(entry) for entry in document["cards"]]
     if sorted(entry["card"] for entry in cards) != sorted(named):
-        raise ReleaseError(f"the plan answered for {_keys(sorted(e['card'] for e in cards))}, "
-                           f"and the release names {_keys(sorted(named))}")
+        raise ReleaseError(f"the plan answered for {_listed(sorted(e['card'] for e in cards))}, "
+                           f"and the release names {_listed(sorted(named))}")
     groups = [_shaped(entry, _GROUP, "a group") for entry in document["groups"]]
     if not all(_is_number(group["card"]) for group in groups):
         raise ReleaseError("a group in the plan's answer names no card number")
@@ -384,15 +385,43 @@ def read(root: Path, base: str, cut: str, ask_plan: Callable[[Mapping[str, objec
     return answered(ask_plan({"cards": sorted(named), "shipped": sorted(window.after)}), named)
 
 
-def _keys(numbers: Collection[int]) -> str:
-    """``numbers`` as the cards they are, for a message."""
-    return ", ".join(f"plan#{number}" for number in numbers) or "no card"
+def _listed(numbers: Collection[int]) -> str:
+    """``numbers`` as the cards they are, for a refusal of an answer that need not say their
+    kinds."""
+    if not numbers:
+        return "no card"
+    return f"{'card' if len(numbers) == 1 else 'cards'} {', '.join(map(str, numbers))}"
+
+
+def _step(number: int) -> str:
+    """The id of card ``number``, a group, a step below one or a card above another: each is a
+    step, by what the read answers (the module docstring)."""
+    return str(Named(number, STEP))
+
+
+def key(name: str, known: Cards) -> str:
+    """The id of the card ``name`` names on the command line, in any form a card is named by
+    (:func:`tools.quill.door.card_named`), where the plan's answer ``known`` holds it, so it is
+    the key its :class:`~tools.release._model.Step` has; ``name`` as given where it does not.
+
+    Raises:
+        ReleaseError: when it states a kind that is not the card's (ruling#5033): the kind or
+            the number was mistyped, and which of the two only its writer knows.
+    """
+    named = card_named(name)
+    if named is None or (kind := known.kinds.get(named.number)) is None:
+        return name
+    held = Named(named.number, kind)
+    if named.kind not in (None, kind):
+        raise ReleaseError(f"{named} is no {named.kind}: {held} is a {kind}; check the number, "
+                           "then name the card by its own kind")
+    return str(held)
 
 
 def _at(shas: Collection[str]) -> str:
-    """Where a card's marker changed in the window, for a refusal; empty when no commit of
-    it changed the marker."""
-    return f" (its marker changed at {', '.join(sha[:12] for sha in shas)})" if shas else ""
+    """Where a card's marker changed in the window, for a refusal naming the marker; empty when
+    no commit of it changed the marker."""
+    return f" (changed at {', '.join(sha[:12] for sha in shas)})" if shas else ""
 
 
 def _unreadable(window: _Window, known: Cards) -> list[str]:
@@ -406,10 +435,10 @@ def _unreadable(window: _Window, known: Cards) -> list[str]:
         kind = known.kinds[number]
         what = ("a card the plan does not hold, so whether it moves money cannot be read "
                 "(R-BAL289); no command of the plan deletes a card" if kind is None else
-                f"a {kind}, which no commit ships, so it names no work whose flag can be read; "
-                "no command of the plan makes a step or a finding another kind")
-        lines.append(f"plan#{number}{_at(shas)} is {what}, and the landing check refuses such a "
-                     "marker, so it landed under the GitHub tracker")
+                f"{Named(number, kind)}, which no commit ships, so it names no work whose flag "
+                "can be read; no command of the plan makes a step or a finding another kind")
+        lines.append(f"{MARKERS}/{number}{_at(shas)} names {what}, and the landing check refuses "
+                     "such a marker, so it landed under the GitHub tracker")
     return lines + [f"{path} is no card's marker (a marker is the file {MARKERS}/<card "
                     "number>), so what this release changes there cannot be read"
                     for path in window.strays]
@@ -449,8 +478,8 @@ def _group(group: int, known: Cards, touching: Mapping[int, tuple[int, ...]],
                     if _member(step, group, known, before, after))
 
     def keys(test: Callable[[int], bool]) -> tuple[str, ...]:
-        return tuple(f"plan#{member}" for member in members if test(member))
-    return Group(f"plan#{group}",
+        return tuple(_step(member) for member in members if test(member))
+    return Group(_step(group),
                  carried=keys(lambda member: member in touching and member in after),
                  released=keys(lambda member: member not in touching and member in after),
                  missing=keys(lambda member: member not in before and member not in after),
@@ -468,9 +497,10 @@ def _route(walk: tuple[int, ...], kinds: Mapping[int, str | None]) -> str:
     kind in ``kinds``) to its owner, the step it belongs to (R-BAL395), and each other card
     to the step it is under."""
     first, *rest = walk
-    text = f"plan#{first}"
+    text = str(Named(first, kinds[first]))
     for index, step in enumerate(rest):
-        text += f" {'owned by' if not index and kinds[first] == FINDING else 'under'} plan#{step}"
+        link = "owned by" if not index and kinds[first] == FINDING else "under"
+        text += f" {link} {_step(step)}"
     return text
 
 
@@ -498,8 +528,8 @@ def carried(root: Path, base: str, cut: str, known: Cards) -> Carried:
                               if step in known.groups) if _counts(number, known, held) else ()
                 for number in window.named}
     steps = tuple(
-        Step(f"plan#{number}", shas, known.money[number],
-             tuple(f"plan#{group}" for group in touching[number]),
+        Step(str(Named(number, known.kinds[number])), shas, known.money[number],
+             tuple(_step(group) for group in touching[number]),
              undone=number in before and number not in standing)
         for number, shas in sorted(window.named.items()) if number in known.money)
     groups = tuple(_group(group, known, touching, before, standing)

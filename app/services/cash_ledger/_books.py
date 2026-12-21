@@ -36,7 +36,7 @@ either side:
 * a LOAN may not be set up as starting on or after a day its account already
   records money moving or has matched a bank line on --
   :func:`reject_loan_start_on_or_after_records`, the sentence the loan setup
-  door gets (card plan#2436, rulings **plan#3954** and **plan#4040**).  The
+  door gets (card step#2436, **ruling#3954** and **ruling#4040**).  The
   terms move the account's books start to the loan's origination, so that
   money would be inside the loan's original amount.
 
@@ -120,9 +120,9 @@ def reject_movement_before_books_open(account_id: int, day: date) -> None:
     money twice.
 
     **The day is the books START, which for a configured loan is its
-    origination** (card plan#2436, ruling **plan#3954**;
+    origination** (card step#2436, **ruling#3954**;
     :func:`~._openings.required_books_start`).  A loan's full amount is what
-    it owed at the close of the day it started (ruling **plan#4040**), so a
+    it owed at the close of the day it started (**ruling#4040**), so a
     payment dated by then is refused, with a sentence naming the loan's start
     and amount, and a payment after it is accepted whatever the loan's
     opening RECORD says.  The record's day is one no loan door writes or
@@ -131,7 +131,7 @@ def reject_movement_before_books_open(account_id: int, day: date) -> None:
     tier judges a loan by the same day (``budget.account_books_opened_on``),
     so what passes here passes at COMMIT.  A loan not yet set up starts on
     its opening record, and its refusal sends the owner to the loan's setup
-    (task plan#4207, :func:`_movement_refusal`).
+    (task#4207, :func:`_movement_refusal`).
 
     **What the double count costs, and why the balance healing is not a
     defence.**  The fold seeds at the opening equity and
@@ -197,7 +197,7 @@ def reject_movement_before_books_open(account_id: int, day: date) -> None:
     # restatement's opening INSERT is sent by ``apply_opening_restatement``'s
     # own commit, the door's next act (the posting reconcile's first query
     # sent it, statement 10 after the INSERT's 9, measured 2026-09-29, until
-    # plan task plan#3076 deleted that re-sync), and an origination's is
+    # task#3076 deleted that re-sync), and an origination's is
     # statement 4 of ``create_account``, sent through the autoflush of
     # ``stage_anchor_true_up``'s first read,
     # ``cash_ledger.governing_anchor``, at 5 (measured 2026-09-29, statement
@@ -226,9 +226,9 @@ def _movement_refusal(start: BooksStart, day: date) -> str:
     An opening record of an account that is no loan can be restated to an
     earlier day.  A loan's start is part of its terms, so the owner is asked
     to date the money after it instead.  A loan not yet set up starts on an
-    opening record the restatement door refuses to move (task plan#4207), so
+    opening record the restatement door refuses to move (task#4207), so
     the owner is sent to the loan's setup: its terms move the books start to the
-    day the loan began (ruling **plan#3954**), and the setup door refuses an
+    day the loan began (**ruling#3954**), and the setup door refuses an
     origination on or after money already recorded
     (:func:`reject_loan_start_on_or_after_records`).  That sentence names no
     figure, because no page shows a loan's opening record: the opening card
@@ -283,7 +283,7 @@ def reject_line_before_books_open(
     purchase, into an income row, or into the evidence for settling one,
     records that money a second time.
 
-    **The day is the books START** (card plan#2436, ruling **plan#3954**;
+    **The day is the books START** (card step#2436, **ruling#3954**;
     :func:`~._openings.required_books_start`), the one
     :func:`reject_movement_before_books_open` judges a movement by, so a
     configured loan's line is judged by its origination and its opening
@@ -553,10 +553,10 @@ def reject_loan_start_on_or_after_records(account_id: int, day: date) -> None:
     """Refuse setting up *account_id*'s loan as starting on or after its records.
 
     The OPENING side of the boundary at the loan setup door
-    (``routes/loan/params.create_params``; card plan#2436, ruling
-    **plan#3954**).  Setting up a loan's terms moves its books start to the
+    (``routes/loan/params.create_params``; card step#2436,
+    **ruling#3954**).  Setting up a loan's terms moves its books start to the
     loan's origination (:func:`~._openings.books_start`), and a loan's full
-    amount is what it owed at the CLOSE of that day (ruling **plan#4040**), so
+    amount is what it owed at the CLOSE of that day (**ruling#4040**), so
     money recorded on or before it is already inside that amount.  Payments
     can be recorded into an account before its loan is set up, which is why
     the door asks this before it writes anything.

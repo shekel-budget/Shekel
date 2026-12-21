@@ -1,6 +1,6 @@
 """The pay walk's values, and the helpers that price with them.
 
-A leaf of :mod:`app.services.payroll_basis` (task plan#3576):
+A leaf of :mod:`app.services.payroll_basis` (task#3576):
 :class:`RhythmChangeWithoutPay`, the one public value, and the walk's private
 records and helpers, which :class:`~app.services.payroll_basis.PayrollBasis`
 reads.
@@ -28,7 +28,7 @@ class RhythmChangeWithoutPay:
     silently.
 
     **And a rhythm before the first entry, when no pay is recorded at it**
-    (tasks plan#3171 and plan#3575, finding plan#1586): every paycheck before
+    (task#3171 and task#3575, finding#1586): every paycheck before
     the first entry is priced from it (ruling **R-SAL59**), so when the first
     entry is dated after a change of count, the paychecks of each rhythm
     before it paid at another count are that entry's yearly pay carried BACK
@@ -84,7 +84,7 @@ class _Entry:
 
     Attributes:
         opens: The first day the entry's paycheck pays for: the entry is the
-            pay in force from then (ruling **plan#3091**).
+            pay in force from then (**ruling#3091**).
         payday: The entry's payday.
         amount: What one paycheck pays, as recorded.
     """
@@ -155,7 +155,7 @@ def _at_rhythm(rate: PayRate, rhythm: PayCadence) -> PayRate:
 def _priced_days(paid: PaidDays) -> "list[date]":
     """Return the days a paycheck's base is priced over: its pay period's weekdays.
 
-    Ruling **plan#3089**: a paycheck pays its pay period's Monday-to-Friday
+    **ruling#3089**: a paycheck pays its pay period's Monday-to-Friday
     days, a holiday or a vacation day included (the 07-16 stub paid 07-03, a
     holiday, at the new pay), each at the pay in force that day.  **A period
     holding no weekday is priced on its last day**, at the pay in force then:
@@ -163,8 +163,8 @@ def _priced_days(paid: PaidDays) -> "list[date]":
     with no weekday to share the pay over it pays its rate, as a paycheck no
     change reaches does.  The pricing (:meth:`PayrollBasis.base_pay_on`) and
     the banner (:meth:`PayrollBasis.banner_on`) both read these days, so a
-    raise is announced on the paycheck that first PAYS a day of it (task
-    plan#3122).
+    raise is announced on the paycheck that first PAYS a day of it
+    (task#3122).
 
     Args:
         paid: The paycheck's pay period.

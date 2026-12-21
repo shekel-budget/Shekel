@@ -1,7 +1,7 @@
 """Tests for the 5f2c46a35a79 "the per-user tax tables go" migration.
 
-Plan step **salary:X-at-2** (card plan#1142; rulings **plan#3210**,
-**plan#3211**).  The revision refuses while a stored row of the five per-user
+Plan step **salary:X-at-2** (card step#1142; **ruling#3210**,
+**ruling#3211**).  The revision refuses while a stored row of the five per-user
 tax tables is not a row of the law as plan step salary:X-at-1 left it, then
 drops the five and ``ref.tax_types``; the same change deletes their models,
 the ``TaxType`` model, the ref cache's ``tax_type_id`` and the five
@@ -235,7 +235,7 @@ _NC_SINGLE_TIER = _MIGRATION.NC_CHILD_TIERS["single"][0]
 #: row with only it changed, and the moved row's columns as the refusal names
 #: them, whole.  Where the law holds another value in the column, the move uses it, so
 #: a comparison that skipped the column, or matched it against any row's, lets
-#: the row through and the case fails.  Ruling plan#3285: a row is the law's
+#: the row through and the case fails.  ruling#3285: a row is the law's
 #: only when it is exactly one of the law's rows.
 _ONE_COLUMN_MOVED = (
     pytest.param(
@@ -432,7 +432,7 @@ class TestChaining:
         ``.claude/rules/database.md``: a migration that drops needs developer
         approval recorded in the module docstring.
         """
-        assert "\nReview: developer, 2026-11-10 (rulings plan#3210 and plan#3211" in (
+        assert "\nReview: developer, 2026-11-10 (ruling#3210 and ruling#3211" in (
             _MIGRATION.__doc__
         )
 
@@ -527,7 +527,7 @@ class TestTheTablesAreGoneAtHead:
 
 
 class TestTheDowngradeRecreatesThemEmpty:
-    """The downgrade brings the six back in production's shape (ruling plan#3211)."""
+    """The downgrade brings the six back in production's shape (ruling#3211)."""
 
     @pytest.mark.parametrize("table", _ALL_TABLES)
     def test_the_columns_are_production_s(self, db, table):
@@ -647,7 +647,7 @@ class TestTheLawsOwnRowsPass:
 
 
 class TestTheRefusal:
-    """Ruling plan#3210: no drop while a stored row is not a row of the law X-at-1 left.
+    """ruling#3210: no drop while a stored row is not a row of the law X-at-1 left.
 
     Each case stores the whole law for the seeded user, changes one row the
     way a Settings edit could have, and runs the real upgrade.  A refusal
@@ -672,7 +672,7 @@ class TestTheRefusal:
 
         The IRS figure, and the one X-at-7 gives the code, but the row is not a
         row of the law the app seeded, so it may be someone's and is not thrown
-        away unseen (ruling plan#3285, which settled the question's example).
+        away unseen (ruling#3285, which settled the question's example).
         """
         run_migration_callable(_MIGRATION.downgrade, db.session)
         user_id = seed_user["user"].id
@@ -749,7 +749,7 @@ class TestTheRefusal:
 
         With the named cases, every column of :data:`FIELDS` is moved alone by
         one case, so a comparison narrowed to some of the columns, or one that
-        matched a figure against any row's, fails a case here (ruling plan#3285).
+        matched a figure against any row's, fails a case here (ruling#3285).
         """
         run_migration_callable(_MIGRATION.downgrade, db.session)
         user_id = seed_user["user"].id

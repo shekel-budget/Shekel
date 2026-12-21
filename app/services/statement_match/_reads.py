@@ -131,8 +131,8 @@ class ReviewSet:  # pylint: disable=too-many-instance-attributes
         unmatched: Bank lines inside the pay calendar that no proposal
             explains, ascending by day.
         unmatched_rows: The app's OWN rows that no proposal explains: every
-            one that RECORDS money moving, whatever its day (ruling
-            **plan#4889**), and each PLAN inside the span the recorded
+            one that RECORDS money moving, whatever its day
+            (**ruling#4889**), and each PLAN inside the span the recorded
             statements cover -- ruling **R-FP**'s other side,
             and the more valuable half for a budget: a row the bank never
             showed *and would have shown separately* is a payment the records
@@ -164,8 +164,8 @@ class ReviewSet:  # pylint: disable=too-many-instance-attributes
             ``amount <> 0`` now, so a merchant credit IS a purchase the table
             can hold -- a NEGATIVE one, against the container that merchant's
             rule names -- and the inflows here are exactly the ones a container
-            answer claims, and on a credit card one no answer does (ruling
-            plan#5048).  Every other inflow is in
+            answer claims, and on a credit card one no answer does
+            (ruling#5048).  Every other inflow is in
             :attr:`recordable_inflows`.  **A line that ruling R-GJ bars is not
             here** -- it is in :attr:`parked` or :attr:`add_shut` -- so
             this list is exactly the lines a create control may be rendered
@@ -198,8 +198,8 @@ class ReviewSet:  # pylint: disable=too-many-instance-attributes
             nothing about what the line IS, since a paycheck is not a purchase
             either -- so these are rendered under *Nothing suggested* keeping
             MATCH, rather than filed as though the owner had disposed of them.
-            **And, on a credit card, the payments made TO the card** (plan
-            task plan#5052, ruling plan#5048), which wait on being matched to
+            **And, on a credit card, the payments made TO the card** (
+            task#5052, ruling#5048), which wait on being matched to
             the transfer that made them.  A SUBSET of ``unmatched`` like the
             two lists above it.
         recordable_inflows: The unmatched INFLOW lines, each with the period
@@ -244,7 +244,7 @@ class ReviewSet:  # pylint: disable=too-many-instance-attributes
             account's sources say of them, carried up from
             :attr:`~._leftovers.Leftovers.bars` verbatim (plan step
             ``bank_import:X-gj-4b``; it was one set of merchants,
-            ``account_payments``, until plan task plan#5052 gave the card's
+            ``account_payments``, until task#5052 gave the card's
             own statement words to read).  **It is the only fact here that is
             about every card rather than about one of the lists**, and that is
             why it is on the pass instead of a field on a line value: ruling
@@ -330,7 +330,7 @@ class ReviewSet:  # pylint: disable=too-many-instance-attributes
     def offers_a_transfer_in(self) -> bool:
         """Return whether this pass offers a transfer INTO the account to match.
 
-        Plan task plan#5052.  What a payment to this card can be matched to,
+        task#5052.  What a payment to this card can be matched to,
         and so the difference between *match it* and *add the transfer first*
         on its card (:func:`~._cards.add_shut_card`).
 
@@ -548,7 +548,7 @@ def _rows_the_bank_never_showed(
     payment the records claim happened and the bank did not make.
 
     **A row that RECORDS money moving is in on any day; a PLAN only where the
-    statement could have shown it** (ruling **plan#4889**, Josh 2026-12-19).
+    statement could have shown it** (**ruling#4889**, Josh 2026-12-19).
     The MATCH pane offers this list and both double-count safeguards search
     it, and an owner may have written a charge down on a later day than the
     bank's.  Bounded by the span alone, a ``$50.00`` purchase dated two days
@@ -658,7 +658,7 @@ def _already_held_by_line(
     residue); ``unmatched_rows`` also drops the rows the near tier itself
     proposes and every PLAN whose window lies outside the RECORDED span
     (:func:`_rows_the_bank_never_showed`).  *It dropped a RECORD out there too
-    until ruling* **plan#4889**, *so a purchase logged on a day after the
+    until* **ruling#4889**, *so a purchase logged on a day after the
     newest recorded line was not withheld on.*
 
     Args:

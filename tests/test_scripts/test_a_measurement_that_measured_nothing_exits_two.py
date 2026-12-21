@@ -1,4 +1,4 @@
-"""A production-dump measurement that measured nothing exits 2, never 1 (finding plan#2826).
+"""A production-dump measurement that measured nothing exits 2, never 1 (finding#2826).
 
 Exit 1 from any of these says figures part, a question for the developer; 2 says nothing was
 measured.  Python's own status for an uncaught exception is 1, so before
@@ -26,12 +26,12 @@ _REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 _MANUAL = _REPO_ROOT / "tests" / "manual"
 _PROBE = _MANUAL / "measure_worked_out_read.py"
 # ``verify_worked_out_ledger.py`` read a copy too, and
-# ``run_worked_out_ledger_on_dump.py`` ran it, until plan task plan#3077 deleted
+# ``run_worked_out_ledger_on_dump.py`` ran it, until task#3077 deleted
 # both: the harness checked the store the deploy's cash resync had just
 # brought to target, and the resync went with the deploy's hooks.
 _READING_A_COPY = (_PROBE,)
-# ``run_deploy_rewrites_on_dump.py`` was a runner too, until plan task
-# plan#3080 deleted it with the stored ledger it diffed.
+# ``run_deploy_rewrites_on_dump.py`` was a runner too, until
+# task#3080 deleted it with the stored ledger it diffed.
 _EVERY_MEASUREMENT = (
     *_READING_A_COPY,
     _MANUAL / "run_statements_on_dump.py",

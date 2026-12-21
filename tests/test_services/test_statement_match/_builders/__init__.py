@@ -15,7 +15,7 @@ undated, owning a figure with ``is_override=False``.  The engine is not the
 code under test here; the settle still is, and it stays bare.
 
 The builders live in this package's three modules, one subject each,
-moved verbatim from the single module this package replaced (plan#3568).  This
+moved verbatim from the single module this package replaced (task#3568).  This
 module imports every name they define, so an import of a builder from this
 package reads it where it always did.
 """

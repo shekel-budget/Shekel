@@ -20,7 +20,7 @@ fails whatever its outcome assertions would have read.
 Built at plan step ``credit_card:CC-5-4a-4`` inside
 ``tests/test_services/test_cc5_4a4_row_lock_races/test_door_pairs.py``, and
 moved here unchanged (the clients from that package's ``_helpers``) when
-plan#2331 raced a second pair of doors (two removes of a card's terms
+step#2331 raced a second pair of doors (two removes of a card's terms
 versions), so both race on one harness.
 """
 

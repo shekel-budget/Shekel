@@ -333,8 +333,8 @@ class TestRegenerateWhenTheWholeScheduleIsRebuildable:
     locked, and never the rebuildable boundary.  The "keep NONE of them" arm
     therefore had no test at all, on the single most destructive branch in the
     module: it deletes every pay period the owner has, cascading their
-    transactions and their transfers (and their journal entries, until plan
-    task plan#3078 emptied the stored ledger's tables).
+    transactions and their transfers (and their journal entries, until
+    task#3078 emptied the stored ledger's tables).
 
     ``bare_user`` has no bootstrap period, so a schedule built entirely on one
     side of today reaches each arm.
@@ -518,7 +518,7 @@ class TestRegenerateRefusals:
 
 
 class TestACorrectionLocksNothing:
-    """Ruling plan#2782: a paycheck holding only a correction is rebuilt, and it re-files."""
+    """ruling#2782: a paycheck holding only a correction is rebuilt, and it re-files."""
 
     def test_the_openings_re_file_onto_the_rebuilt_paycheck_covering_their_day(
         self, app, db, seed_user,
@@ -528,7 +528,7 @@ class TestACorrectionLocksNothing:
         Rebuilt weekly from 06-26: 06-26, 07-03, 07-10, 07-17.  The old 07-10
         paycheck goes (its row, so its id), and the worked-out line files by
         its day in the new one covering 07-11, with every per-key total
-        unchanged.  Before plan task plan#2777 the lock kept that paycheck, so
+        unchanged.  Before task#2777 the lock kept that paycheck, so
         the rebuilt tail began after it.
         """
         with app.app_context():

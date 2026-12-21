@@ -1,7 +1,7 @@
-# Shekel's forge: Gitea and its PostgreSQL (plan#4377; runbook: forge/gitea/README.md).
+# Shekel's forge: Gitea and its PostgreSQL (step#4377; runbook: forge/gitea/README.md).
 #
 # The host runs this file from a clone of Shekel's repository of its own, following dev
-# (ruling plan#4435), at /opt/docker/gitea/shekel; Gitea's data and secrets sit beside that
+# (ruling#4435), at /opt/docker/gitea/shekel; Gitea's data and secrets sit beside that
 # clone, outside it, under /opt/docker/gitea. Reachable from this host alone: Gitea is
 # published on 127.0.0.1, and the database has no network at all.
 #
@@ -68,7 +68,7 @@ services:
       db:
         condition: service_healthy
     # A uid of its own, not josh's 1000: Gitea's files are not the sessions' user's
-    # (plan#4360 then takes sessions out of the docker group). The image has no account for
+    # (step#4360 then takes sessions out of the docker group). The image has no account for
     # it, so Gitea reads its name from USER, which app.ini's RUN_USER must equal.
     user: "1100:1100"
     environment:

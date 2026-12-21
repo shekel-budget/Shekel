@@ -1,6 +1,6 @@
 """What the loan's pages say when no payment is left to project for it.
 
-Plan task plan#4953, the adversarial review's finding on plan#1249.  A loan still
+task#4953, the adversarial review's finding on step#1249.  A loan still
 owing after its term's last installment has no bill left: that is the contract's
 own answer, and the app invents no payment for it.  The pages explained the empty
 plan as something it was not: the schedule and the chart said the loan was paid

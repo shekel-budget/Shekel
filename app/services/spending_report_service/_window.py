@@ -103,7 +103,7 @@ def _window_transactions(
 
     **This is where the report chooses its loader's window**, and the one
     settled-spend loader takes it (:func:`spending_analysis
-    .query_settled_expenses`, plan step **plan#2130**; a loader per window
+    .query_settled_expenses`, **step#2130**; a loader per window
     until then).  A calendar window selects by the attribution rule itself
     -- COALESCE(due_date, pay period start) inside the window span, across
     ALL the owner's periods
@@ -372,8 +372,8 @@ def _spent_total(txns: list[PlanItem]) -> Decimal:
 
     Returns:
         The sum of what each item's parent RECORDED as having moved
-        (:func:`~app.services.row_valuation.settled_contribution`, ruling
-        **plan#1983**: a leg's is its transfer's) over ``txns``.
+        (:func:`~app.services.row_valuation.settled_contribution`,
+        **ruling#1983**: a leg's is its transfer's) over ``txns``.
 
     Raises:
         AmountUnresolvable: An item has not settled, which no loader here can

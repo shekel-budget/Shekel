@@ -215,7 +215,7 @@ class RegistrationSpec:
     cross-arc fork ruled to it on 2026-08-09).  Registration used to FABRICATE
     a pay period covering ``[today, today + 13]`` because
     :func:`app.services.account_service.create_account` refused an owner with
-    no pay period (until ruling plan#3318) -- and that invented payday is what
+    no pay period (until ruling#3318) -- and that invented payday is what
     then blocked the owner's
     real one: the forward-only batch guard of the day
     (``pay_period_service._reject_overlapping_batch``, replaced at plan step
@@ -422,9 +422,9 @@ def register_user(spec: RegistrationSpec):
 
     # The owner's REAL pay calendar, from the payday they stated (plan step
     # X-ad-a, ruling R-DB).  *It had to precede the default account until
-    # ruling plan#3318: ``create_account`` refused an owner with no pay periods,
+    # ruling#3318: ``create_account`` refused an owner with no pay periods,
     # for the opening's correction a reader once filed by paycheck (finding
-    # **N-192**), and finding plan#3283 measured every read answering without a
+    # **N-192**), and finding#3283 measured every read answering without a
     # calendar.*  The account's day bound asks no order either: it dates the
     # opening ``today``, which its floor admits with or without a payday.
     # ``record_paydays`` writes the ``budget.pay_schedule`` row in the same
@@ -458,9 +458,9 @@ def register_user(spec: RegistrationSpec):
     # The baseline scenario.  *It preceded the first account for a reason that
     # is gone: ``account_service.create_account`` posted the new account's
     # opening anchor correction into every scenario, and a baseline-less
-    # create had nowhere to post and was loudly skipped, until plan task
-    # plan#3076 deleted that sync.*  The create reads no scenario now (plan
-    # task plan#3332), so the order is free, and it is kept.
+    # create had nowhere to post and was loudly skipped, until
+    # task#3076 deleted that sync.*  The create reads no scenario now (
+    # task#3332), so the order is free, and it is kept.
     scenario = Scenario(user_id=user.id, name="Baseline", is_baseline=True)
     db.session.add(scenario)
 

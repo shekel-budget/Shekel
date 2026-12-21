@@ -183,13 +183,13 @@ def _plan_of(txn):
     ``estimated_amount`` column -- which reads ``None`` before AND after any
     change to the definition's price.  A row a carry-forward landed in is worth
     its own amount plus what each linked source did not spend (plan step
-    balance:X-ax, ruling plan#3973), which is stored nowhere, so this is the
+    balance:X-ax, ruling#3973), which is stored nowhere, so this is the
     only place its total can be read; :func:`_assert_rolled_into` asserts that
     and who the money came from together.  Until that step the carry wrote the
     total on the row and the cases read the column.
 
     Asked of the amounts door with the row a set of one
-    (:func:`resolved_amount`) since plan step plan#4093 (ruling plan#4123:
+    (:func:`resolved_amount`) since step#4093 (ruling#4123:
     callers price a set); it asked the one-row resolver until then.
     """
     return resolved_amount(txn)
@@ -198,7 +198,7 @@ def _plan_of(txn):
 def _assert_rolled_into(target, total, *sources, own=None):
     """Assert *target* is worth *total*, and that *sources* are why.
 
-    The state a carry leaves (plan step balance:X-ax, ruling plan#3973), whole:
+    The state a carry leaves (plan step balance:X-ax, ruling#3973), whole:
     the total the owner is shown, the figure the target holds of its OWN, and
     the link from each source.  The three are asserted together because a total
     alone cannot tell the link from the fold it replaced.

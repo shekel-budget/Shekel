@@ -1,6 +1,6 @@
 """A copy of a browser's session cookie, and the probes the sign-out tests ask of one.
 
-Plan#2171 (rulings plan#3925, plan#3927, plan#4010): a session is live exactly
+step#2171 (ruling#3925, ruling#3927, ruling#4010): a session is live exactly
 while its sign-in's record on the server is, so a copy of a session cookie,
 taken as someone who copied it would take it, works until a sign-out deletes
 that record.  The tests of every sign-out read the same few things, stated

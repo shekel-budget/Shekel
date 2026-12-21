@@ -1,6 +1,6 @@
 """A review pass over a configured loan bounds its lines at the loan's start.
 
-Card plan#2436, task plan#4085, ruling **plan#3954**: the statement-match pass
+Card step#2436, task#4085, **ruling#3954**: the statement-match pass
 asks where an account's books START (:func:`app.services.cash_ledger
 .required_books_start`), so a configured loan's lines are split and refused at
 its origination, where its movements are, and its opening RECORD bounds
@@ -126,7 +126,7 @@ class TestTheDoorsRefuseALoanLineByItsStart:
         self, app, db, seed_user,
     ):
         """FIRING CONTROL: the start day is inside the loan's full amount
-        (ruling plan#4040), and the refusal names that day and that amount."""
+        (ruling#4040), and the refusal names that day and that amount."""
         with app.app_context():
             loan, _held, _work = _a_loan_with_two_lines(db, seed_user)
             scope = a_scope(seed_user, account=loan)

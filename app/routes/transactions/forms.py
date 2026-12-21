@@ -350,11 +350,11 @@ def render_full_edit(txn, *, page_refusal):
             txn, last_row_of_definition=last_row_of_definition,
         ),
         # **What the delete takes out of a LATER paycheck** (plan step
-        # ``balance:X-ax``, ruling **plan#3979**): the unspent budget Carry
+        # ``balance:X-ax``, **ruling#3979**): the unspent budget Carry
         # Forward Unpaid rolled on from this envelope goes with it, off a row
         # the dialog would otherwise never mention.  ``None`` for a row whose
         # delete moves no other paycheck.  The Status box says it too: setting
-        # the envelope back undoes the same carry (ruling **plan#4901**).
+        # the envelope back undoes the same carry (**ruling#4901**).
         carried_on=carried_on(txn, basis),
         # **The "Paid from" picker** (plan step ``credit_card:CC-5-3``): the
         # accounts a payment under this row may have moved through, in
@@ -389,7 +389,7 @@ class _OwnBudget(NamedTuple):
     """What an edit form's amount box states, and what sits on top of it.
 
     **An amount typed on a row holding carried money is the row's OWN budget**
-    (plan step ``balance:X-ax``, ruling **plan#3978**).  The box opened on the
+    (plan step ``balance:X-ax``, **ruling#3978**).  The box opened on the
     row's TOTAL until then: on an envelope worth ``$257.60``, ``$100.00`` of it
     its own and ``$157.60`` carried in, a Save stating ``$257.60`` as the own
     figure would have counted the carried money twice (``$415.20``).  So the
@@ -412,8 +412,8 @@ class _OwnBudget(NamedTuple):
 def _own_budget(txn: Transaction, basis: AmountBasis) -> _OwnBudget:
     """Return *txn*'s own amount and the money carried into it, for an edit form.
 
-    An envelope that spent its whole budget is linked too (ruling
-    **plan#3976**) and carries nothing, so it has no line to say.
+    An envelope that spent its whole budget is linked too
+    (**ruling#3976**) and carries nothing, so it has no line to say.
 
     Args:
         txn: The row the form edits.

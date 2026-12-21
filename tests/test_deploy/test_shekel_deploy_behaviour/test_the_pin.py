@@ -1,4 +1,4 @@
-"""The pin is the image's full reference (ruling D11, plan#4352): the image production runs is
+"""The pin is the image's full reference (ruling D11, step#4352): the image production runs is
 named by the pin's own reference wherever the script names it, at an address that serves it no
 longer and is never asked for it, and a ``.env`` in the layout before is refused, naming the host
 steps that convert it.
@@ -153,11 +153,11 @@ _EVERY_RUN = pytest.mark.parametrize("args", [
 
 
 class TestTheLayoutBeforeIsRefused:
-    """A ``.env`` holding the digest alone, ``SHEKEL_IMAGE_DIGEST``, the pin before plan#4352.
+    """A ``.env`` holding the digest alone, ``SHEKEL_IMAGE_DIGEST``, the pin before step#4352.
 
     Refused before anything is touched, in every run, naming the ``SHEKEL_IMAGE`` line to add.
-    With both lines, as part way through that move (plan#4384 point 6), a dry run and a dump
-    read the pin, and a deploy is refused: the compose override before plan#4352 would start
+    With both lines, as part way through that move (ruling#4384 point 6), a dry run and a dump
+    read the pin, and a deploy is refused: the compose override before step#4352 would start
     the image the old line names, healthy, and the run would report the target deployed.
     """
 
@@ -170,7 +170,7 @@ class TestTheLayoutBeforeIsRefused:
         calls = stack.invocations
         said = _flat(result.stderr)
         assert result.returncode == 1, _said(result, calls)
-        assert "pins the image by SHEKEL_IMAGE_DIGEST, the layout before plan#4352" in said, (
+        assert "pins the image by SHEKEL_IMAGE_DIGEST, the layout before step#4352" in said, (
             _said(result, calls))
         assert (
             "add SHEKEL_IMAGE=<address>@sha256:<digest> for the image production runs, as "

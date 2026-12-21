@@ -213,8 +213,8 @@ def _account_balances_at_dates(
     The degrade is decided on the resolver's own fact, never on a kind test
     that could disagree with it.
 
-    **It TAKES the feed, and that is what lets a batch read share it** (plan
-    task plan#4146), the date-keyed twin of how
+    **It TAKES the feed, and that is what lets a batch read share it** (
+    task#4146), the date-keyed twin of how
     :func:`._inputs._account_balance_map` serves the period map.  Its two
     readers load the feed two ways and dispatch through this one body:
     :func:`balance_at_dates` loads THIS account's feed
@@ -281,7 +281,7 @@ def balance_at_dates(
     INVESTMENT account pays the params query whether or not payroll funds it,
     and once it holds a params row the payroll-feed load runs for it too
     (:func:`._inputs._contribution_inputs_for_accounts`).  Measured at
-    plan task plan#4146: a configured loan's scalar read issued the same 12
+    task#4146: a configured loan's scalar read issued the same 12
     statements on a fresh pass, and 0 on a warm one, before and after the load
     moved ahead of the dispatch.  Measured before the PLAIN branch was routed
     to the replay: on the real Checking account (804 transaction rows, 840-day

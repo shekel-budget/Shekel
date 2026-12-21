@@ -49,7 +49,7 @@ APP_CONFIG = REPO_ROOT / "app" / "config.py"
 class TestDeploySeedSentinel:
     """scripts/deploy.sh gates the seed on its sentinel and writes it only after success.
 
-    The seed's credentials are read by the deploy alone (card plan#2166): the web
+    The seed's credentials are read by the deploy alone (card step#2166): the web
     server's entrypoint names none of them (``test_entrypoints.py``), so gunicorn
     cannot inherit them in /proc/<pid>/environ, which is what audit finding F-022's
     scrub before the ``exec`` was for.  The runs of the deploy that grade the sentinel
@@ -328,7 +328,7 @@ class TestRegistrationDisabledByDefault:
         # explicit override.  We look for the class header + body and
         # then the ``REGISTRATION_ENABLED`` assignment with a
         # ``"false"`` default inside it.  The header is matched whatever
-        # its bases (from plan#2634 it also takes the store's settings
+        # its bases (from task#2634 it also takes the store's settings
         # from ``_ValkeyStore``; the developer's word, 2026-11-02).
         match = re.search(
             r"class ProdConfig\([^)]*\):(.+?)(?=\nclass |\Z)",

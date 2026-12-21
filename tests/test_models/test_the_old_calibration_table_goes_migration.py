@@ -1,6 +1,6 @@
 """Tests for the 858f569b2c17 "the old calibration table goes" migration.
 
-Plan step **salary:S11-d** (card plan#1155; rulings **R-SAL42** fork 9,
+Plan step **salary:S11-d** (card step#1155; rulings **R-SAL42** fork 9,
 **R-SAL124**, **R-SAL127**).  The revision refuses while a calibration the
 database still records has no pay stub on its date, prints each one's four
 taxes beside its stub's, and drops ``salary.calibration_overrides``; the same

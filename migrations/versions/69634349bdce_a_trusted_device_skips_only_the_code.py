@@ -1,6 +1,6 @@
 """A trusted device skips only the two-factor code: auth.trusted_devices
 
-Plan#2173, ruling **plan#2406**.  One table, one subject: a browser on which a
+step#2173, **ruling#2406**.  One table, one subject: a browser on which a
 user typed a two-factor code and asked to be trusted, so that signing in there
 again takes the password and no code.
 

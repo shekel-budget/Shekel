@@ -40,8 +40,8 @@ class FakeRaise:
                  is_recurring=False, terminal_year=None):
         self.percentage = Decimal(str(percentage)) if percentage else None
         self.flat_amount = Decimal(str(flat_amount)) if flat_amount else None
-        # The day the raise starts (plan step salary plan#3048, ruling
-        # plan#3090); a year and a month, landed on the 1st, until then.
+        # The day the raise starts (plan step salary step#3048,
+        # ruling#3090); a year and a month, landed on the 1st, until then.
         self.effective_date = effective_date
         self.is_recurring = is_recurring
         # The last year the raise is believed to happen, None for
@@ -121,7 +121,7 @@ class FakeRule:
         self.starts_on = starts_on
         self.max_per_month = max_per_month
         self.nominal_day = None
-        # The column plan step recurrence:R8-c (plan#2676) added, which
+        # The column plan step recurrence:R8-c (task#2676) added, which
         # ``recurrence_spec`` reads off every row: ``None`` reads the first
         # date by its day of the month, as every migrated line's rule does.
         self.weekday_reading = None
@@ -206,7 +206,7 @@ class FakeFederalRules:
 
         Mirrors
         :attr:`app.services.tax_config_service.FederalTaxRules.withholding_rules`,
-        which the withholding formula reads (ruling plan#3213).
+        which the withholding formula reads (ruling#3213).
         """
         return self
 
@@ -264,8 +264,8 @@ class FakeProfile:
                  other_dependents=0, *, user_id=_STAND_IN_OWNER):
         self.user_id = user_id
         self.pay_entries = [FakePayEntry(pay_from, Decimal(str(pay)))]
-        # The job's pay periods end six days before payday (ruling
-        # plan#3096), as every profile the suite builds states.
+        # The job's pay periods end six days before payday
+        # (ruling#3096), as every profile the suite builds states.
         self.period_end_days_before_payday = 6
         self.raises = raises or []
         self.lines = lines or []

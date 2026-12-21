@@ -118,13 +118,13 @@ def base_regular_net(pairs: list[PeriodPair], idx: int) -> Decimal:
     the degenerate case where no regular period at that pay exists, fall
     back to the period's own net.
 
-    **The third paycheck is keyed on its PAY RATE since task plan#3123**,
+    **The third paycheck is keyed on its PAY RATE since task#3123**,
     the pay in force on the last day it pays for at its own rhythm
     (:func:`_pay_rate`).  It was keyed on its BASE until then, which is the
     rate for every paycheck paid wholly at one pay, so those match as they
     did.  A paycheck
     whose pay period straddles a raise is paid a blend no other paycheck is
-    (ruling **plan#3089**), so as a third paycheck it found no regular one
+    (**ruling#3089**), so as a third paycheck it found no regular one
     and fell back to its own net: a delta of $0.00 and a spike on the
     regular line.  Made-up: biweekly Thursdays, a gap of six, $2,000.00 and
     5% from Wednesday 2027-07-14; 07-29, July's third payday, pays
@@ -134,7 +134,7 @@ def base_regular_net(pairs: list[PeriodPair], idx: int) -> Decimal:
     regular paycheck at the pay in force.  **A regular paycheck matches only
     where its BASE is that rate**, what it pays rather than its own rate, so
     a straddling one, whose rate can be the new pay while its base is still
-    the old (a raise landing on its period's last weekend, task plan#3122),
+    the old (a raise landing on its period's last weekend, task#3122),
     is passed over.
 
     **Per paycheck at the paycheck's rhythm, never the yearly figure alone**
@@ -169,14 +169,14 @@ def next_raise_after(pairs: list[PeriodPair], today: date) -> dict[str, object] 
     """Return the first paycheck after ``today`` that carries a banner.
 
     Reads the calculator's banner as it is: the engine badges a raise on the
-    one paycheck it first reaches (ruling **plan#3092**,
+    one paycheck it first reaches (**ruling#3092**,
     :meth:`~app.services.payroll_basis.PayrollBasis.banner_on`), so the next
     banner is the next change to the pay.  **The chip names it in its own
-    direction** (ruling **R-SAL85**, task plan#3168): a banner holding a cut
+    direction** (ruling **R-SAL85**, task#3168): a banner holding a cut
     is "Next pay cut", amber with a down arrow, and any raise beside it keeps
     its green; the chip read none of it before that task, so a recorded cut
-    showed as a green "Next raise".  Until task
-    plan#3111 this kept only the first of a run of equal labels, because the
+    showed as a green "Next raise".  Until
+    task#3111 this kept only the first of a run of equal labels, because the
     engine badged every paycheck of a raise's month; that collapse was a
     second spelling of "the first paycheck", and it hid a paycheck whose
     label matched the one before it.  With a July 1 raise and biweekly
@@ -482,8 +482,8 @@ def build_chart_series(pairs: list[PeriodPair], today: date) -> dict[str, object
     events are emitted in ``raises`` with each banner's words
     (:attr:`~app.services.pay_banner.PayBanner.text`), one for each
     windowed paycheck the calculator badged: it badges a raise on the
-    paycheck the raise first reaches and nowhere else (ruling
-    **plan#3092**), so one label per raise is the engine's answer and not
+    paycheck the raise first reaches and nowhere else
+    (**ruling#3092**), so one label per raise is the engine's answer and not
     this function's.  A mark is the words alone, a cut's carrying its minus,
     so the chart reads no direction of its own.
 

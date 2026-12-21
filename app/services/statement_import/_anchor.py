@@ -61,7 +61,7 @@ means that anchor was solved without it; deleting an import means the lines it
 was solved against are gone.  Both were reproduced as silently wrong openings
 -- `$150.00` on the delete path -- before the release existed.  A line outside
 that stretch changes nothing the anchor rests on, and releases nothing
-(:class:`LineChange`, ruling **plan#4890**).  Releasing rather than re-solving
+(:class:`LineChange`, **ruling#4890**).  Releasing rather than re-solving
 is deliberate: the next import re-establishes an anchor from evidence that is
 present, where a re-solve would be the app inferring its way around facts that
 moved underneath it.
@@ -294,7 +294,7 @@ class CoverageGap:
     lines prices the day before a window's first day or any day inside the
     window, while some run IS anchored -- a span nobody imported lies between
     them.  *It answered a window the record reached only from INSIDE the same
-    way until rulings **plan#4859** and **plan#4870***.  A value of its own
+    way until **ruling#4859** and **ruling#4870***.  A value of its own
     rather than the ``None`` a first import gets, because the two send
     :func:`resolve_anchor` to different arms: a first import has nothing to
     check against and ASSUMES a day, saying so; a window after a gap has a
@@ -510,7 +510,7 @@ def _opening_worked_back(
 ) -> "KnownOpening | None":
     """Return the file's opening worked back from a balance known INSIDE its window.
 
-    Rulings **plan#4859** and **plan#4870**: a file that starts before an
+    **ruling#4859** and **ruling#4870**: a file that starts before an
     earlier one holds the lines nobody had recorded, so a balance the record
     already prices on one of the file's days reaches the file's first day
     through the file's own lines::
@@ -581,7 +581,7 @@ def window_opening(
     **Three answers, from the ONE fold** (ruling **bank_import:R-BI35**, plan
     step ``bank_import:X-f6b-2``): the opening, priced -- on the day before
     the window, or failing that worked back from a day inside it
-    (:func:`_opening_worked_back`, rulings **plan#4859** and **plan#4870**);
+    (:func:`_opening_worked_back`, **ruling#4859** and **ruling#4870**);
     a :class:`CoverageGap`, when the record prices neither while some run of
     it is anchored; or ``None``, when no run is anchored at all and so the
     record prices no day.  The import door resolves a file's claim against
@@ -628,17 +628,17 @@ class LineChange:
     """Which recorded days one act changes lines on.
 
     **A placement rests on the days that were imported when it was worked
-    out** (:class:`~._balance.Placement`, ruling **plan#4890**), and a change
+    out** (:class:`~._balance.Placement`, **ruling#4890**), and a change
     on any other day leaves it exactly as well founded as it was: the day lies
     after it, before its stretch began, across a span nobody had imported, or
     in a file imported since.
 
     A March file added beside an August one is the case: August proves
     ``1,985.00`` on 08-21 over a stretch opening 08-03, and March's lines are
-    in no part of it.  Until ruling **plan#4869** every placement at or after
+    in no part of it.  Until **ruling#4869** every placement at or after
     the earliest changed day went, so the older file withdrew August's proven
-    balance and left August priced by nothing (finding **plan#4871**).  Until
-    **plan#4890** the stretch was read as it stood at the act, so importing
+    balance and left August priced by nothing (**finding#4871**).  Until
+    **ruling#4890** the stretch was read as it stood at the act, so importing
     03-01..03-12 beside a 03-05..03-10 file and deleting it again withdrew the
     ``965.00`` the shorter file had proved alone.
 
@@ -676,7 +676,7 @@ def resting_on(
     **THE predicate, stated once** (plan step ``bank_import:X-gr``, finding
     **BI-490**, rule 14).  A placement is a conclusion drawn from the lines in
     the stretch of days that were imported when it was worked out
-    (:meth:`LineChange.undercuts_from`, ruling **plan#4890**).
+    (:meth:`LineChange.undercuts_from`, **ruling#4890**).
     :func:`release_anchors_from` acts on this list;
     the delete confirmation counts it BEFORE the rows go
     (:func:`~._reads.import_history`), and the receipt counts it after -- and

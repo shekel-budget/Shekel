@@ -16,7 +16,7 @@ Centralising it keeps those surfaces from drifting on what counts as an
 account's recurring funding transfer.  **Since plan step**
 ``pay_calendar:C9`` **the balance seam's cash fold reads recurring transfers
 to estimate them past the last saved paycheck**, every one the owner has at
-once since card plan#4524 (:func:`owners_active_recurring_transfer_templates`);
+once since card step#4524 (:func:`owners_active_recurring_transfer_templates`);
 both loaders read the one load of an owner's recurring transfers
 (:func:`_recurring_transfers`).
 
@@ -33,7 +33,7 @@ definition and ITS extra, bundled) and ``loan_standing_extra`` (that extra
 alone): each answered a loan-level question by picking ONE definition, the
 tie-break ruling **R-R35** wants deleted rather than answered, and the two
 readers that priced money off them (the balance seam's resolver and the loan
-page's payoff composer, deleted at plan task plan#4006) take no
+page's payoff composer, deleted at task#4006) take no
 extra at all now (ruling **R-R88**, which re-ruled R-R83's seam clause at R7d-g-3): a generated row
 carries its own definition's extra through amount rule 4, and what no row
 covers is priced from every definition's own occurrences by the forward plan.
@@ -138,7 +138,7 @@ def _recurring_transfers(
 
     **It loads the owner's templates in that scope and keeps those
     :func:`~app.services.recurrence.definition_recurs` admits** (plan step
-    ``pay_calendar:C9``, task plan#4154).  Until then this was a query
+    ``pay_calendar:C9``, task#4154).  Until then this was a query
     spelling the predicate in SQL, ``is_active IS TRUE`` and an ``EXISTS``
     over the rule, which ruling **R-IZ** names as a second body of one rule;
     the readers load and ask.  The rule is ``lazy="joined"`` on the template,
@@ -147,13 +147,13 @@ def _recurring_transfers(
 
     The 1:1 ``settings`` row is eager-loaded on every row: the loan page's
     mode and tracking controls read it (:func:`loan_payment_config`,
-    :func:`tracking_definition`).  The price SERIES is not since plan#4236:
+    :func:`tracking_definition`).  The price SERIES is not since task#4236:
     pricing is its only reader.  The balance seam's owner-wide load asks the
     amount model to load it for every definition the owner has, once a pass
-    (``cash_ledger.load_definition_inputs``, ruling plan#4826), and the loan
+    (``cash_ledger.load_definition_inputs``, ruling#4826), and the loan
     page's strips price these definitions through
     ``cash_ledger.definition_cash_by_row``, which loads what it prices for
-    the whole set itself (ruling plan#4162).
+    the whole set itself (ruling#4162).
 
     **ORDERED, because the first row of an unordered query is whichever
     row the planner hands back** -- and from plan step R7d-a to R16-b-2
@@ -224,9 +224,9 @@ def owners_active_recurring_transfer_templates(
 
     The definitions a generate pass writes the owner's transfer rows from:
     the balance seam estimates each one's occurrences past the last saved
-    paycheck (plan step ``pay_calendar:C9``, ruling plan#3930), and loads them
-    once for every account a read pass reads (card plan#4524, finding
-    plan#4525; until then each account loaded the ones on either side of it).
+    paycheck (plan step ``pay_calendar:C9``, ruling#3930), and loads them
+    once for every account a read pass reads (card step#4524,
+    finding#4525; until then each account loaded the ones on either side of it).
 
     Args:
         user_id: The owning user (scopes the query -- ownership is established

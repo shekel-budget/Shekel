@@ -291,7 +291,7 @@ class TestEnvExampleUriTemplatesSanitized:
     def test_database_url_logs_in_as_the_owner(
         self, env_example_text: str,
     ) -> None:
-        """A host run logs in as ``shekel_owner``, the deploy's login (ruling plan#3608).
+        """A host run logs in as ``shekel_owner``, the deploy's login (ruling#3608).
 
         ``flask db upgrade`` and the host scripts connect by this URL.  A
         migration run as any other login makes tables that login owns, and

@@ -67,8 +67,8 @@ class PricedLine:
     slip an id into it by position (the :attr:`PeriodInfo.cadence` shape).
 
     ``over_cap`` is what the line's own yearly cap kept off this paycheck, so
-    ``amount + over_cap`` is the line before that cap (task plan#4916, ruling
-    plan#4915).  ``$0.00`` for a line with no cap, or one its cap has not
+    ``amount + over_cap`` is the line before that cap (task#4916,
+    ruling#4915).  ``$0.00`` for a line with no cap, or one its cap has not
     reached.
     """
     name: str
@@ -102,7 +102,7 @@ def waterfall_fica_wages(gross: Decimal, pre_fica: Decimal) -> Decimal:
     """Return the SOCIAL SECURITY AND MEDICARE wages: the gross less the all-payroll-taxes lines.
 
     The base the two payroll taxes are charged on and the year-to-date wage
-    total sums, since plan step **salary:S11-e** (ruling **plan#2639**;
+    total sums, since plan step **salary:S11-e** (**ruling#2639**;
     ledger row **SAL-566**): a "Pre-tax, all payroll taxes" deduction (a
     Section 125 premium, a flexible spending account) leaves it, and a
     "Pre-tax, income tax only" one does not.  Until then the formulas
@@ -132,7 +132,7 @@ def waterfall_taxable(gross: Decimal, pre_tax: Decimal) -> Decimal:
     price since plan step **salary:S11-c-2c**: the engine's own
     (:func:`~._pricing.calculate_paycheck`) and a pay stub's, on the side of
     the difference the stub supplies (:mod:`._stubs`); and, since plan step
-    **salary:S11-e** (finding plan#2660), the Taxes tab's W-2 preview, whose
+    **salary:S11-e** (finding#2660), the Taxes tab's W-2 preview, whose
     box 1 and box 16 are the year's figure
     (:mod:`app.services.tax_report_service`), which spelled it by hand
     without the floor.
@@ -278,10 +278,10 @@ class TaxLines:
     is the paycheck's OWN tax year's because every production caller hands
     the engine a by-year mapping (``income_service.ProfilePaychecks``); the
     engine's one-set mode, which only unit tests use, would price and label
-    a paycheck on whatever single set it is handed, and plan#3476 deletes
+    a paycheck on whatever single set it is handed, and step#3476 deletes
     it so nothing but the caller's discipline holds this.  The stub's
     side is priced on the stub's own year's law (ruling **R-SAL77**), whose
-    basis no paycheck carries yet (plan#3423).  **REQUIRED and
+    basis no paycheck carries yet (step#3423).  **REQUIRED and
     keyword-only** (the :attr:`PricedLine.paycheck_line_kind_id` shape): a
     default would let a constructor forget it, and a paycheck priced on
     another year's rules would render as a plain figure again, the defect
@@ -307,8 +307,8 @@ class DeductionBreakdown:
 
     ``pre_tax`` holds BOTH pre-tax kinds, in waterfall order -- the
     all-payroll-taxes lines, then the income-tax-only ones -- each line
-    carrying the kind it was priced as (plan step **salary:S11-e**, ruling
-    **plan#2639**).  One list rather than two because every reader of it
+    carrying the kind it was priced as (plan step **salary:S11-e**,
+    **ruling#2639**).  One list rather than two because every reader of it
     wants both: the income-tax base subtracts both (:attr:`total_pre_tax`),
     the contribution feed reads the account either funds, and
     :func:`every_priced_line` lists both; a second list would be a reader
@@ -356,12 +356,12 @@ class Earnings:
             (:attr:`~app.services.pay_rate.BasePay.annual`; ruling
             **R-SAL59**, plan step salary:X-av-3a -- the post-raise annual
             salary the rate was divided from until then).  It was
-            :attr:`base_biweekly` times the count until task plan#3100, when
+            :attr:`base_biweekly` times the count until task#3100, when
             a paycheck a raise starts inside began paying part of it.
         base_biweekly: What the SALARY pays for one paycheck -- each weekday
             of its pay period at the pay in force that day
             (:meth:`~app.services.payroll_basis.PayrollBasis.base_pay_on`,
-            ruling **plan#3089**), and the base every PERCENTAGE line is a
+            **ruling#3089**), and the base every PERCENTAGE line is a
             percentage of
             (R-SAL38: never of gross, so a percentage earning is not circular
             and no existing line moves when an earning joins).
@@ -438,7 +438,7 @@ class PeriodInfo:
             :meth:`~app.services.payroll_basis.PayrollBasis.banner_on`
             composes it: the change a pay entry recorded from its payday
             makes and the forecast raises it is the first to pay, each with
-            its direction (ruling **R-SAL84**, task plan#3168).  A display
+            its direction (ruling **R-SAL84**, task#3168).  A display
             string until that task, which every surface read its direction
             back off.
         cadence: The rhythm this paycheck was PRICED at -- the era in force

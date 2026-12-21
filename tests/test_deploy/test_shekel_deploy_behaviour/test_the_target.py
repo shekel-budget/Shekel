@@ -21,7 +21,7 @@ class TestTheLatestTagResolvesToTheAddressesDigest:
     could die writing the rest, and ``set -e`` then ended the run with no
     message of the script's own; a failed inspect, or an answer holding no
     digest, ended it the same way, so the refusal written for the second
-    case never ran.  Since plan#4384 point 5 the digest taken is the one listed
+    case never ran.  Since ruling#4384 point 5 the digest taken is the one listed
     for the address the target is pulled from, not the first listed: an image
     held at two addresses lists both, the old one among them after a move.
     """
@@ -116,7 +116,7 @@ class TestTheLatestTagResolvesToTheAddressesDigest:
 
 
 class TestOnlyMainsBuildInTheNamedRepositoryVerifies:
-    """The one signing identity ``cosign verify`` is handed (card L5; ruling D12, plan#4384
+    """The one signing identity ``cosign verify`` is handed (card L5; ruling D12, ruling#4384
     point 1).
 
     Every other test here passes ``--no-verify`` or stops before the verify, so these alone
@@ -127,8 +127,8 @@ class TestOnlyMainsBuildInTheNamedRepositoryVerifies:
     Real cosign, through the script and through copies of it whose identity was changed on its
     one line, refused the image production ran, signed by the repository's earlier home, for
     another repository, for that home at another ref or at a ref its own begins with, and for
-    that home in another case, and accepted it for the identity it carries (plan#4393,
-    2026-12-14, its record on plan#4352); here a stub cosign records what it is handed.
+    that home in another case, and accepted it for the identity it carries (task#4393,
+    2026-12-14, its record on step#4352); here a stub cosign records what it is handed.
     """
 
     def test_cosign_is_handed_main_s_build_of_the_named_repository_exactly(self, stack):
@@ -186,7 +186,7 @@ class TestOnlyMainsBuildInTheNamedRepositoryVerifies:
         """cosign's refusal ends the run before the pre-flight, the dump, the pin and any
         container, and the refusal repeats what cosign said, which names the identity the
         signature does carry: after a move, the release's dry run is that identity's first
-        read (plan#4384 point 6).  The reason's wording here is the test's own."""
+        read (ruling#4384 point 6).  The reason's wording here is the test's own."""
         reason = (
             "Error: no matching signatures: none of the expected identities matched "
             "what was in the certificate, got subjects [https://github.com/someone-else/"

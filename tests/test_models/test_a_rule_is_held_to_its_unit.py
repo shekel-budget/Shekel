@@ -1,7 +1,7 @@
 """
 Shekel Budget App -- a rule's ceiling, nominal day and weekday reading are held to its unit
 
-Plan step plan#2302, and ruling plan#2704 for the weekday reading.
+step#2302, and ruling#2704 for the weekday reading.
 
 Migration ``9b3e6d1f4a27`` carries the unit's ``has_day_of_month`` onto
 ``budget.recurrence_rules`` and holds the row to it::
@@ -485,8 +485,8 @@ class TestTheMigration:
             assert _rule_table_state(db) == (before_columns, before_constraints)
             db.session.rollback()
         out = capsys.readouterr().out
-        assert "plan#2302: cleared 0 max_per_month value(s)." in out
-        assert "plan#2302: cleared 0 nominal_day value(s)." in out
+        assert "step#2302: cleared 0 max_per_month value(s)." in out
+        assert "step#2302: cleared 0 nominal_day value(s)." in out
 
     def test_the_backfill_gives_each_rule_its_units_flag(self, app, db, seed_user):
         """Rules on all four units, flagless before, each take their own unit's."""
@@ -566,12 +566,12 @@ class TestTheMigration:
             db.session.rollback()
         out = capsys.readouterr().out
         assert (
-            f"plan#2302: cleared 2 max_per_month value(s). "
+            f"step#2302: cleared 2 max_per_month value(s). "
             f"rule {month_ceiling} (month, max_per_month 2); "
             f"rule {year_ceiling} (year, max_per_month 1);"
         ) in out
         assert (
-            f"plan#2302: cleared 2 nominal_day value(s). "
+            f"step#2302: cleared 2 nominal_day value(s). "
             f"rule {period_day} (period, nominal_day 31); "
             f"rule {week_day} (week, nominal_day 31);"
         ) in out

@@ -19,9 +19,9 @@ from ._helpers import (
 
 
 class TestRestoreStartsTheAppTheWayComposeMadeIt:
-    """Ruling plan#3534: the start is a ``docker compose up``, which deploys first.
+    """ruling#3534: the start is a ``docker compose up``, which deploys first.
 
-    A ``docker start`` runs no deploy since plan#3421, so the app would serve
+    A ``docker start`` runs no deploy since task#3421, so the app would serve
     a restored database its code is ahead of, holding no grant on it.  The
     compose command is read from the app container's own labels, so it
     names the stack the restore stopped and never a compose file of the
@@ -112,8 +112,8 @@ class TestRestoreStartsTheAppTheWayComposeMadeIt:
         self, tmp_path,
     ):
         """Nothing to start: no label is read, compose is never run, and the
-        advice names the owner login a host migration must run as (ruling
-        plan#3608)."""
+        advice names the owner login a host migration must run as
+        (ruling#3608)."""
         result, calls = _restore_functions(
             tmp_path, "read_app_stack; start_app", app=_AppContainer(exists=False),
         )
@@ -122,7 +122,7 @@ class TestRestoreStartsTheAppTheWayComposeMadeIt:
         assert "Application container 'probe-app' not found" in result.stdout
         assert (
             "Run 'flask db upgrade' from the checkout, with .env's DATABASE_URL"
-            " naming the owner login, shekel_owner (ruling plan#3608)"
+            " naming the owner login, shekel_owner (ruling#3608)"
         ) in result.stdout
 
     def test_a_failed_start_stops_the_script(self, tmp_path):
@@ -145,7 +145,7 @@ class TestRestoreHandsTheDatabaseToTheOwner:
     """
 
     def test_a_db_container_without_the_script_is_refused_first(self, tmp_path):
-        """A stack from before plan#2166: refused, and nothing else is asked."""
+        """A stack from before step#2166: refused, and nothing else is asked."""
         result, calls = _restore_functions(
             tmp_path, "check_prerequisites",
             failing=frozenset({"hook-check"}),

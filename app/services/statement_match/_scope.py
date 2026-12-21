@@ -19,7 +19,7 @@ rule for what this holds:
 * every budget line a bank line could become a purchase against;
 * WHICH accounts those are: the statement's own for its lines and its rows, and
   the owner's budget accounts for the envelopes
-  (:class:`~._accounts.PassAccounts`, plan task plan#5051) -- nothing here opens,
+  (:class:`~._accounts.PassAccounts`, task#5051) -- nothing here opens,
   archives or re-types an account.
 
 **What is deliberately NOT here is what the pass DOES change**: which subjects
@@ -257,8 +257,8 @@ class ReviewScope:
         books_start: Where the account's books start
             (:class:`~app.services.cash_ledger.BooksStart`) -- the day, and
             the figure that day holds (plan step **balance:X-f3c-2b-2b**).
-            **The START and not the opening record** since card plan#2436
-            (ruling **plan#3954**): a configured loan's books start on its
+            **The START and not the opening record** since card step#2436
+            (**ruling#3954**): a configured loan's books start on its
             origination, so the pass bounds its lines where its movements
             are bounded, and the loan's opening record is read by nothing
             here.  No door builds a pass for a loan today (each loads its
@@ -466,7 +466,7 @@ class ReviewScope:
         #
         # A foreign-scenario row is REPORTED rather than raised in this
         # package: ``_settle_price.settle_prices`` answers ``None`` for it
-        # (the settle composition's per-item form, ruling plan#4557) and the
+        # (the settle composition's per-item form, ruling#4557) and the
         # row leaves the candidate set into ``unpriceable``, which the screen
         # counts.  Unreachable today, and NOT the same answer the
         # reconcile panel gives -- said here because a first draft of this
@@ -478,7 +478,7 @@ class ReviewScope:
             calendar=calendar,
             basis=basis,
             # ONE read of where the books start for the whole pass (plan step
-            # **balance:X-f3c-2b-2b**; the start since ruling plan#3954).  The
+            # **balance:X-f3c-2b-2b**; the start since ruling#3954).  The
             # screen splits its lines on it and every door refuses on it, so
             # the two cannot disagree about which lines the books hold.
             books_start=required_books_start(account_id),

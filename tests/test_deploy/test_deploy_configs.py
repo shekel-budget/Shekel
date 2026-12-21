@@ -318,11 +318,11 @@ class TestDeployComposeParses:
 class TestWudWatchesTheProductionContainers:
     """WUD, the homelab's update watcher, watches only a container labelled ``wud.watch=true``
     (opt-in since 2026-07-04), so these labels are what make it report an update to the
-    database, Valkey or the app (ruling plan#3725): by tag and by digest, as Postgres's
+    database, Valkey or the app (ruling#3725): by tag and by digest, as Postgres's
     ``18-alpine`` and Valkey's exact tags are rebuilt in place, and the app's ``latest`` moves
     with every build."""
 
-    #: The services ruling plan#3725 has WUD watch.
+    #: The services ruling#3725 has WUD watch.
     WATCHED = ("db", "valkey", "app")
 
     def test_each_is_watched_by_tag_and_by_digest(self) -> None:
@@ -342,10 +342,10 @@ class TestWudWatchesTheProductionContainers:
 
 
 class TestTheHostScanSkipsTheAppImage:
-    """Shekel's own daily image scan scans the image production's app container runs (rulings
-    plan#3817, plan#3820), so the host's general scan (``/opt/docker/scripts/scan-images.sh``,
+    """Shekel's own daily image scan scans the image production's app container runs
+    (ruling#3817, ruling#3820), so the host's general scan (``/opt/docker/scripts/scan-images.sh``,
     outside this repository) skips a running container carrying :attr:`LABEL` and scans every
-    other (ruling plan#4275).  Production's app is the one service of any compose file to carry
+    other (ruling#4275).  Production's app is the one service of any compose file to carry
     it: Shekel's scan reads that image alone, so the database's, Valkey's and nginx's images,
     and those of the containers the dev compose file starts, stay the host scan's.  The scan
     compose file's containers run on the developer's rootless daemon, which the host scan,

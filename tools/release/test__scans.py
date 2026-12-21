@@ -1,5 +1,5 @@
-"""The daily image scan as a release reads it (:mod:`tools.release._scans`; rulings plan#3792,
-plan#4027, plan#4028): the newest run of its unit to end, as PID 1 recorded its start job's end
+"""The daily image scan as a release reads it (:mod:`tools.release._scans`; ruling#3792,
+ruling#4027, ruling#4028): the newest run of its unit to end, as PID 1 recorded its start job's end
 in the journal, refusing the release when it failed, ended more than two days before, or is not
 there; and the journal's answer read as data, a record not as PID 1 writes it refused whole."""
 from __future__ import annotations
@@ -68,7 +68,7 @@ def test_a_run_ending_any_way_but_done_is_failed(result):
 
 
 def test_a_run_done_exactly_two_days_ago_is_not_more_than_two_days_old():
-    """The refusal is for a run that ended MORE than two days before (ruling plan#4028)."""
+    """The refusal is for a run that ended MORE than two days before (ruling#4028)."""
     assert not read(NOW, answering(scan_ended(NOW - STALE_AFTER))).refusals
 
 

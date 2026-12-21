@@ -90,7 +90,7 @@ def transaction_type_is_income(transaction_type_id):
     to enforce that ``is_envelope`` (envelope rollover semantics) is
     only set on expense templates, and the ONE body of the comparison
     ``Transaction.is_income`` and ``TransactionTemplate.is_income`` ask of a
-    row and of a definition (task plan#4154).
+    row and of a definition (task#4154).
 
     Args:
         transaction_type_id: Integer primary key of a
@@ -207,7 +207,7 @@ def recurrence_unit_months(member: RecurrenceUnitEnum) -> int | None:
     """Return how many months one *member* unit spans, or ``None``.
 
     The ONE statement of which recurrence units are measured in months, and
-    how many (plan step plan#2302, ruling plan#2748): the unit's
+    how many (step#2302, ruling#2748): the unit's
     ``ref.recurrence_units.months_per_unit``.  The occurrence engine's month
     stride reads it (``recurrence._months.months_per_step``).
 

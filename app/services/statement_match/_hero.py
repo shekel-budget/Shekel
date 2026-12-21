@@ -7,7 +7,7 @@ beside the bank's, day by day.  Everything else
 which are waiting, which an act explains, which the owner skipped, and what
 the last import recorded; it reads the agreement only to check that it names
 the scope's account and to build this.  That is the seam this module was cut
-on, out of :mod:`._reconcile` at its 1,000-line ceiling (plan#2365,
+on, out of :mod:`._reconcile` at its 1,000-line ceiling (task#2365,
 2026-10-30), before finding **BAL-651**'s fix adds the day the records run
 through to the hero.  The page carries the hero as
 :attr:`~._reconcile.ReconcilePage.hero`, which
@@ -63,13 +63,13 @@ class Hero:
             :attr:`~._reconcile.ReconcilePage.is_done` refuses done over it
             and the page says *priced through <day>*.  Named by adversarial
             review 2026-08-29.  *The days after every statement were not
-            drawn until finding* **BAL-651** *was fixed (ruling plan#2346), so
+            drawn until finding* **BAL-651** *was fixed (ruling#2346), so
             statements stopping three weeks before the records read zero here
             and the page read Done.*
         records_through: The books' last record -- a settled row or a true-up
-            (ruling plan#2400), on or before NOW -- where it falls AFTER
+            (ruling#2400), on or before NOW -- where it falls AFTER
             :attr:`day`, else ``None``.  What the page names beside *priced
-            through <day>* (ruling plan#2346): the records a statement has
+            through <day>* (ruling#2346): the records a statement has
             yet to price run that far.  ``None`` with :attr:`day`, and where
             the records end on or before it, since then no record waits on a
             statement.

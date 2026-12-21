@@ -1,7 +1,7 @@
 """What the reconcile act sheet classes: the two exports, and the days left apart.
 
 The INPUT half of :mod:`reconcile_act_sheet` (plan step **balance:X-bk-2**,
-plan#1192, task plan#2372), split from it on its seam because the two stood at
+step#1192, task#2372), split from it on its seam because the two stood at
 1,132 lines together: this asks the import what SECU's export would add --
 the import's own decision, read without performing it -- reads Capital One's
 export by its header, and gathers every books day the import leaves apart with

@@ -1,5 +1,5 @@
 """The versions a change moves in the files production runs (:mod:`tools.quill._versions`,
-ruling plan#2351): what a change that moves pinned versions alone is, and what a major is.
+ruling#2351): what a change that moves pinned versions alone is, and what a major is.
 
 Each file's two sides are blobs written to a throwaway repository (:mod:`tools.ci.scratch`),
 judged as CI's landing check judges a path where production differs
@@ -154,7 +154,7 @@ def test_a_moved_version_changing_what_it_needs_is_refused(repo, new):
     """qrcode 8.3 needs zeta too, which the lock holds for another install set; or no longer
     needs pillow; or needs it under a marker, with an extra, or through an extra of its own:
     each could move a package into or out of what production installs with no package added
-    or removed (ruling plan#2490), so each is more than a version moved."""
+    or removed (ruling#2490), so each is more than a version moved."""
     assert _refusal(repo, LOCK, _lock(), new) == (
         "uv.lock moves qrcode from 8.2 to 8.3, a new version that changes what it needs")
 
@@ -394,7 +394,7 @@ def test_a_compose_image_line_moves_its_tag_and_digest(repo):
 
 
 #: A compose file pinning Grype as the daily scan's does, its tag spelling the version after
-#: a ``v`` (ruling plan#3704).
+#: a ``v`` (ruling#3704).
 _SCAN = (f"services:\n  scan:\n    image: anchore/grype:v0.121.2-nonroot@sha256:{_OLD}\n"
          "    read_only: true\n")
 
@@ -461,8 +461,8 @@ def test_a_uses_line_moving_its_commit_and_release_moves_versions(repo, tags, ne
 
 def test_a_commit_moved_under_its_release_is_refused_unread(repo, tags):
     """A commit that moves while its release stays is a tag moved after the fact, the shape
-    of a release repointed at another commit: refused before GitHub is asked (ruling
-    plan#2474)."""
+    of a release repointed at another commit: refused before GitHub is asked
+    (ruling#2474)."""
     new = _PUBLISH.replace(f"login-action@{_SHA}", f"login-action@{_LATER}")
     assert (_refusal(repo, PUBLISH, _PUBLISH, new), tags.reads) == (
         f"{PUBLISH} pins docker/login-action on line 6 at another commit under its release "

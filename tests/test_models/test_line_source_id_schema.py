@@ -1,9 +1,9 @@
-"""The bank-line id key's schema: ``budget.line_source_ids`` (plan step plan#2232).
+"""The bank-line id key's schema: ``budget.line_source_ids`` (step#2232).
 
 What the DATABASE refuses and keeps, independently of the record door: a
 source names ONE line per id (``uq_line_source_ids_account_source_external``),
 the id's account is its line's (``fk_line_source_ids_line_account``), the id
-goes when its line goes and at no other time (ruling **plan#2233**), a source
+goes when its line goes and at no other time (**ruling#2233**), a source
 that has named a line cannot leave the catalogue, the table is audit-logged,
 and the model matches what the migration built.  Every case arranges through
 the ORM and reads the database back.
@@ -109,7 +109,7 @@ class TestASourceNamesOneLinePerId:
 
 
 class TestTheIdFollowsItsLine:
-    """``fk_line_source_ids_line_account`` -- ruling **plan#2233**'s lifetime."""
+    """``fk_line_source_ids_line_account`` -- **ruling#2233**'s lifetime."""
 
     def test_the_id_OUTLIVES_its_imports_while_another_import_shows_the_line(
         self, app, db, seed_user,

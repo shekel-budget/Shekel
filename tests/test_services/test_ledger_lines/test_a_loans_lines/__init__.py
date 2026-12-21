@@ -14,7 +14,7 @@ suite's dated window (``tests._ledger_reads.posted_loan_balance_at`` /
 ``posted_loan_balance_map``).
 
 These were the store's writer's unit tests (``loan_posting_service``) until
-plan step plan#2914 deleted the writer: each case whose figures were also read
+step#2914 deleted the writer: each case whose figures were also read
 off the worked-out ledger kept them, and lost the writer's call and the stored
 entries it read; each whose subject was the writer itself (an entry's count, a
 repeat sync, a resync, the writer's reversal of what it had posted, a chart

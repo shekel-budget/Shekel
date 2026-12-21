@@ -48,7 +48,7 @@ _FIRST_INSTALLMENT = date(2026, 5, 1)
 #: itself -- a typed date on or before origination would also lose its
 #: earliest occurrences to the loan's books floor (the walk drops each one on
 #: or before the books, and a configured loan's books open on its
-#: origination: rulings R-PC85, plan#3954), which would hide a missing
+#: origination: rulings R-PC85, ruling#3954), which would hide a missing
 #: derivation behind a different mechanism.
 _TYPED_START = date(2026, 5, 15)
 

@@ -1,8 +1,8 @@
 """The two statements before a change and after, on a production dump.
 
-Built for plan task plan#2773 (plan step plan#2515, "The proof"): that leaf moved the income
-statement and the balance sheet off the stored journal onto the worked-out ledger (plan task
-plan#2771), and its proof was ``verify_statement_baseline.py`` byte-identical on a same-day
+Built for task#2773 (step#2515, "The proof"): that leaf moved the income
+statement and the balance sheet off the stored journal onto the worked-out ledger
+(task#2771), and its proof was ``verify_statement_baseline.py`` byte-identical on a same-day
 production dump, before the leaf against after, with ``verify_render_surfaces.py`` for the
 pages that render a statement or a lock.  On the release kit's bench (``tools/rehearsal``):
 one dump restored once and cloned per copy, base's copy (the commit the card was claimed from)
@@ -15,8 +15,8 @@ pair is compared byte for byte:
   month and year the ledger attributes into and every as-of date it names;
 * ``verify_render_surfaces.py``: every page's status and size, the statements' partials and
   the pay-periods section's lock chips among them;
-* ``verify_balance_baseline.py``: every figure the balance seam answers, since plan task
-  plan#2770 changed the loan loader that seam runs.
+* ``verify_balance_baseline.py``: every figure the balance seam answers, since
+  task#2770 changed the loan loader that seam runs.
 
 **One instrument, two apps.**  Each side runs HEAD's copy of each instrument, written over
 its own in its bench worktree (a detached throwaway) before it runs, so a pair that parts is
@@ -32,16 +32,16 @@ else moves: each side's statements must move.  A side whose statements held read
 records, and the run measured nothing.  So a pair that reads alike is two apps agreeing over the
 records, never an instrument that cannot see them.
 
-Until plan task plan#3080 the run planted **a cent on the store** too, on its largest posting,
-where base's statements had to move and head's to hold: at plan#2773's pairing base's
+Until task#3080 the run planted **a cent on the store** too, on its largest posting,
+where base's statements had to move and head's to hold: at task#2773's pairing base's
 statements read the store and head's the records, so the two controls showed each read its
 own, and the records control was graded the other way on base.  No side's statements have read
-the store since plan#2771, and a head past plan task plan#3078, whose migration emptied the
+the store since task#2771, and a head past task#3078, whose migration emptied the
 store's tables, holds no posting to plant on.
 
 **What a parting pair is.**  The run names every parting line (``<instrument>.diff``);
-explaining each is its report's job, never this file's.  At plan#2773's pairing one cause was
-known before the run: ruling plan#2518 labels a line from its key's LIVE record, where base
+explaining each is its report's job, never this file's.  At task#2773's pairing one cause was
+known before the run: ruling#2518 labels a line from its key's LIVE record, where base
 labelled a counter or loan line from the chart row's snapshot name, and the statement baseline
 keys lines by label, so a renamed account's counter or loan line parted as one line gone and one
 added, and a deleted category's lines likewise.
@@ -53,7 +53,7 @@ Usage, with production's locale pinned as ``scripts/test.sh`` pins it::
         --base <the commit the card was claimed from> [--head <commit, default HEAD>]
 
 A commit with no ``uv.lock`` is refused, exit 2: the bench builds a side's venv from its lock
-(ruling plan#2404).
+(ruling#2404).
 
 It writes into ``--out``: ``run.txt`` (each deploy's verdict, each pair's and each control's),
 and per instrument and side ``<instrument>_<side>.json`` with its ``_log.txt``, a pair that

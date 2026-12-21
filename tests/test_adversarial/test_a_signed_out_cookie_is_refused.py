@@ -1,6 +1,6 @@
 """Shekel Budget App -- Adversarial Tests: a signed-out cookie is refused by the server.
 
-Plan#2171, ruling **plan#3925**: each finished sign-in has a record on the
+step#2171, **ruling#3925**: each finished sign-in has a record on the
 server, the session cookie carries its token, and signing out deletes the
 record.  These tests drive the real app, with a second test client holding a
 copy of a browser's session cookie, as someone who copied it would:
@@ -14,7 +14,7 @@ copy of a browser's session cookie, as someone who copied it would:
 
 The copy shares the browser's address and User-Agent (``tests._session_copies``),
 so what refuses it here is the server's record alone.  (Faking the address is
-nginx's half of the finding, plan#2169.)
+nginx's half of the finding, step#2169.)
 """
 
 from datetime import datetime, timedelta, timezone
@@ -30,7 +30,7 @@ from tests._session_copies import (
     copy_of, is_signed_in, sign_ins_of, token_of, trusted_device_ids,
 )
 
-#: Ruling plan#3069's thirty days, spelled here as an oracle the model's
+#: ruling#3069's thirty days, spelled here as an oracle the model's
 #: constant cannot move silently.
 _THIRTY_DAYS = timedelta(days=30)
 
@@ -63,7 +63,7 @@ class TestACopyDiesWithTheSignOut:
     def test_the_users_other_browser_stays_signed_in_and_every_trust_stays(
         self, app, seed_user,
     ):
-        """Signing out ends this browser's sign-in alone (ruling plan#3925)."""
+        """Signing out ends this browser's sign-in alone (ruling#3925)."""
         user_id = seed_user["user"].id
         browser = log_in_seed_user(app.test_client())
         other = log_in_seed_user(app.test_client())

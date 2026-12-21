@@ -46,8 +46,8 @@ bills after the record's last event, at its level P&I and escrow, the term's
 last closing the loan (:func:`~app.services.loan_ledger.contract_projections`),
 in place of the plan's payments (:func:`~app.services.loan_ledger
 .contract_line`).  It was composed here, beside the plan's timeline, until
-plan task plan#4002 moved it into the leaf: a derive-mode payment's last
-installment bills that line's closing payment (ruling plan#3980,
+task#4002 moved it into the leaf: a derive-mode payment's last
+installment bills that line's closing payment (ruling#3980,
 :func:`~app.services.loan_ledger.closing_cash`), and the amount model that
 prices it sits below this seam.  The contract from ORIGINATION is the same
 line over the opening alone, read on the origination day
@@ -229,7 +229,7 @@ def new_loan_contract_line(
     date off that source (:func:`app.services.loan_ledger.dated_deltas`); its
     readers take its projected splits.
 
-    Made-up figures (ruling plan#4029's loan, as a new note): $3,000.00 at 5%
+    Made-up figures (ruling#4029's loan, as a new note): $3,000.00 at 5%
     over three months, originated Jan 15, due the 15th.  The period's level
     P&I is $1,008.34; Feb 15 pays $12.50 of interest, Mar 15 $8.35, and Apr
     15 closes the loan for $1,008.35, $4.18 of it interest.
@@ -356,7 +356,7 @@ def replayed_with(
     (:func:`~app.services.balance_at.loan_contract_required_extra`) are each
     searched by replaying their own stream with a candidate extra.  The extra
     starts with the next bill not due yet and is there once a month from then
-    on (:func:`~app.services.loan_ledger.monthly_money`, ruling **plan#4952**),
+    on (:func:`~app.services.loan_ledger.monthly_money`, **ruling#4952**),
     and each amount joins the first bill due on or after its day
     (:func:`~app.services.loan_ledger.money_per_bill`), as the debt strategy
     page's does.  The stream's own charges are the loan's installment days,

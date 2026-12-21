@@ -156,10 +156,10 @@ A revert un-dates the mirror here, and the worked-out ledger reads an
 un-dated movement as posting nothing (it loads the dated ones alone,
 ``cash_ledger._movement_scope._dated_arms``).  A transaction's verb
 reconciled the stored ledger after the seam returned, reversing the
-movement's legs, until plan task plan#3097 deleted that with the stored
+movement's legs, until task#3097 deleted that with the stored
 ledger's transaction doors, and a transfer's update reconciled it through the
-pair's own door (``posting_service.sync_transfer_postings``) until plan task
-plan#3075 deleted the transfer doors'.  Money is
+pair's own door (``posting_service.sync_transfer_postings``) until
+task#3075 deleted the transfer doors'.  Money is
 ``Decimal`` throughout, read off the
 :class:`~app.services.status_seam._record.Settlement` the seam was handed.
 """
@@ -339,8 +339,8 @@ def covered_cash_leg(row: PlanItem, account_id: int) -> Decimal:
     of a movement, its whole figure (for a transfer side's record, its
     transfer's) in its PARENT's direction (plan step
     ``X-bi-3b``, ruling **R-BAL35**), which is what the fact producer and the
-    worked-out ledger book for it (and the ledger writer did, until plan task
-    plan#3133).  This read ``-movement.amount`` for itself
+    worked-out ledger book for it (and the ledger writer did, until
+    task#3133).  This read ``-movement.amount`` for itself
     until that step, a second spelling stated rather than hidden because a
     spelling that agrees today is still two spellings (rule 14); one producer
     is what deleted it.
@@ -754,7 +754,7 @@ def _cover(
     # Appended to the relationship rather than only added to the session, so
     # the row's loaded family holds the movement for every later reader in
     # the request; the verbs' ledger reconcile walked ``txn.entries`` after
-    # the seam returned until plan task plan#3097.
+    # the seam returned until task#3097.
     row.entries.append(movement)
     db.session.add(movement)
     _record_moved(row)
@@ -821,7 +821,7 @@ def _follow_assertion(row: Transaction) -> None:
     (``cash_ledger._movement_scope._dated_arms`` loads the dated ones), so
     the worked-out ledger drops it on the revert by itself; the family
     reconcile every revert door ran after the seam reversed its stored legs
-    until plan task plan#3097.  The revert
+    until task#3097.  The revert
     arm deleted the row and reversed its legs itself through ``X-bi-3e-1``,
     because ``journal_entries.transaction_entry_id`` was SET NULL on delete
     and legs left behind a deleted row could never be reversed; a kept row
@@ -939,7 +939,7 @@ def sync_covering_movement(
     ask (``_side.sync_side_records``,
     ``transfer_service._status.apply_status_to_all_three``); this arm
     returned on the same test spelled over a ``was_settled`` its caller
-    computed until plan#2139.
+    computed until task#2139.
     The seam refuses a record beside a non-settled status before it gets here
     (``reject_settlement_without_settled_status``), so *settlement* is
     ``None`` whenever *now_settled* is ``False``.  The status the row was

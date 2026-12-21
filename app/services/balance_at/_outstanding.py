@@ -240,7 +240,7 @@ def cash_outstanding_difference(
     :func:`_books_balance_at` seeds at the assembly's stored opening equity and
     samples the leaf's :func:`~app.services.cash_ledger.dated_deltas` through
     the shared :func:`~._fold.sample_cumulative` -- the same re-key the posting
-    writer consumed until plan task plan#3133 and the same sampling core every
+    writer consumed until task#3133 and the same sampling core every
     other balance in this package is read off.  Summing ``walk.source_facts``
     here instead would be a third statement of "which day does this event count
     from, and for how much", which is precisely how two balances drift apart.

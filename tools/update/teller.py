@@ -1,10 +1,10 @@
-"""What Shekel's tellers send the plan tracker's ``alert`` command (card plan#4280; the contract,
+"""What Shekel's tellers send the plan tracker's ``alert`` command (card step#4280; the contract,
 its comment 1572; the command's rules, the one home of them, the tracker's ``server/alerts.py``):
 a thing a session must take up, filed as a card once, or put on the card open for where it was
 told, the plan deciding which.
 
 - **The weekly update's workflows** send through the tracker's ``/ci/alert`` (:func:`told`), by
-  the door's client (:mod:`tools.ci.plan_door`, ruling plan#4321): the daily queue
+  the door's client (:mod:`tools.ci.plan_door`, ruling#4321): the daily queue
   (:mod:`tools.update.queue`) and the alert of a failed run (:mod:`tools.update.alert`), each
   under its teller's name, the writer the plan records (:data:`UPDATE`, :data:`IMAGE_BUILD`).
 - **Each teller's words** are Markdown the plan shows as they are, its own lines after them, so
@@ -13,7 +13,7 @@ told, the plan deciding which.
   the plan takes (:func:`capped`).
 
 Standard library alone, and :mod:`tools.ci`'s, so the alert, which runs with no installed
-package (``python3 -S``, plan#2481), imports it.
+package (``python3 -S``, task#2481), imports it.
 """
 from __future__ import annotations
 
@@ -35,7 +35,7 @@ IMAGE_BUILD = "image-build"
 TITLE_CAP = 100
 #: What marks a title cut short.
 _CUT = "..."
-#: The one mark of every failure a teller tells (ruling plan#4319), so a failure while the card
+#: The one mark of every failure a teller tells (ruling#4319), so a failure while the card
 #: an earlier one filed is open files nothing: the update's and the image build's
 #: (:mod:`tools.update.alert`) and the image scan's (:mod:`tools.update.scan_alerts`).
 FAILED_MARK = "failed"

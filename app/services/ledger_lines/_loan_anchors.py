@@ -4,7 +4,7 @@ The genesis balance corrections -- the once-per-loan OPENING and every user
 balance TRUE-UP -- a loan books into the double-entry ledger, so its
 confirmed balance is fully reconstructable as ``-(sum of its linked lines)``
 with no external anchor read.  It was ``loan_posting_service._anchors`` until
-plan task plan#2526 moved it beside the worked-out read, which sums it.
+task#2526 moved it beside the worked-out read, which sums it.
 
 Every anchor a loan carries books one balanced correction
 (:mod:`app.services.loan_ledger` computes its ``owed_before``)::
@@ -27,13 +27,13 @@ walk as it stands.
 origination anchor is SYNTHESIZED from ``LoanParams``, so it has no row to
 carry one), and a reader windowing by paycheck files each by its day on
 whichever paycheck stands when it asks
-(:meth:`app.services.ledger_lines.LedgerLine.filed_period_id`, finding
-plan#2875, ruling plan#2519).  The account twin's lines are filed by the same
+(:meth:`app.services.ledger_lines.LedgerLine.filed_period_id`,
+finding#2875, ruling#2519).  The account twin's lines are filed by the same
 rule (:mod:`._account_anchors`, ruling R-EA), and so there is no filing to go
 stale when the calendar grows a paycheck around an anchor that had none
 (finding N-161).
 
-**Each anchor books lines of its own** (ruling plan#4779, :mod:`._line`), two
+**Each anchor books lines of its own** (ruling#4779, :mod:`._line`), two
 true-ups of one day included, which the table permits: ruling R-EQ deleted its
 unique index over the row's values (:mod:`app.models.loan_anchor_event`).
 """

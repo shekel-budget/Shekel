@@ -22,8 +22,8 @@ def _clears_within(seed, plan, extra, target, as_of):
     The sweep's independent oracle: it re-folds the plan here rather than asking
     the producer, and keys on the payment's EFFECTIVE date -- when its cash
     actually moves -- which is the property "clear by the target" actually means.
-    The extra joins each payment due after *as_of* and no overdue one (ruling
-    plan#4952).
+    The extra joins each payment due after *as_of* and no overdue one
+    (ruling#4952).
 
     **It folds through the RETIRED ONE-PAYMENT-PER-MONTH composition
     deliberately** (plan step R16-a; ``tests.oracles.loan_monthly_composition``
@@ -236,7 +236,7 @@ class TestPlanRequiredExtraEdges:
             # read -- which is how finding H1 reached a review.
             clamp_to = add_months(date(2026, 1, 1), 6) if trial % 3 == 0 else None
             # The read is the day before the clamp, so an extra joins none of
-            # the overdue records (ruling plan#4952).
+            # the overdue records (ruling#4952).
             as_of = (
                 date(2025, 12, 31) if clamp_to is None
                 else clamp_to - timedelta(days=1)

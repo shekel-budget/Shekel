@@ -190,8 +190,8 @@ def _get_cumulative_wages(basis, payday):
     paycheck reads, so an earlier payday under an earlier rhythm is summed
     at the pay it was paid at rather than at the latest rhythm's divisor.
 
-    **Less its all-payroll-taxes lines, since plan step salary:S11-e** (ruling
-    **plan#2639**; ledger row **SAL-566**): the wage base and the surtax
+    **Less its all-payroll-taxes lines, since plan step salary:S11-e**
+    (**ruling#2639**; ledger row **SAL-566**): the wage base and the surtax
     threshold count Social Security and Medicare wages, which a Section 125
     premium leaves, so each earlier payday adds
     :func:`~._breakdown.waterfall_fica_wages` of its gross and the
@@ -199,7 +199,7 @@ def _get_cumulative_wages(basis, payday):
     :func:`~._lines.priced_kind` prices -- the rule, the total and the pass
     the paycheck's own tax reads.  Until then the total summed the gross,
     counting those lines toward the base, so it was reached early (one cause
-    of ledger row **SAL-595**, whose rest plan#2637 owns).
+    of ledger row **SAL-595**, whose rest step#2637 owns).
 
     Args:
         basis: The :class:`~app.services.payroll_basis.PayrollBasis` -- its

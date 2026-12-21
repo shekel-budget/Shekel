@@ -446,8 +446,8 @@ class TestSettingsDashboard:
     def test_settings_dashboard_security_section(self, app, auth_client, seed_user):
         """GET /settings?section=security lands on the Security page.
 
-        Security is a page of its own for every user, out of Settings (ruling
-        plan#3435), and the old section link redirects there: it rendered the
+        Security is a page of its own for every user, out of Settings
+        (ruling#3435), and the old section link redirects there: it rendered the
         section in place until that ruling.
         """
         with app.app_context():

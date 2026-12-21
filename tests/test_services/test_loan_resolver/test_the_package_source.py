@@ -92,7 +92,7 @@ def test_no_generate_schedule_in_resolver():
     Phase 6 of the amortization-engine split moves the resolver's
     schedule generation off the legacy ``generate_schedule`` entry
     point, onto the composer (``compute_payoff_scenarios``) the resolver
-    held until plan task plan#4006.  The resolver
+    held until task#4006.  The resolver
     is the single chokepoint other surfaces (year-end debt
     aggregation, savings dashboard debt card, debt-strategy, the
     refinance calculator) read through, so locking it pure-of-engine

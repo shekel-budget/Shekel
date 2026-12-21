@@ -2,7 +2,7 @@
 Shekel Budget App -- Guess Record Model (auth schema)
 
 A stranger's wrong guesses at one email, whether or not an account has that
-email (plan#2772, ruling plan#3110).  "A stranger" is any browser that is not
+email (step#2772, ruling#3110).  "A stranger" is any browser that is not
 known to the account (``app.models.known_device``): a known browser's guesses
 count on its own record, and this one never moves for them.
 
@@ -21,7 +21,7 @@ stored the address itself is refused at the database.  Unlike a device token,
 an email is guessable, so the digest is keyed: without the key, a copy of this
 table cannot be searched for the emails strangers typed.
 
-The table is audited (ruling plan#3113): every stranger's try writes its
+The table is audited (ruling#3113): every stranger's try writes its
 record, so the audit trail holds one row per try (two for a sign-in whose
 password changed during its check, judged again as wrong), with the digest and never
 the address.

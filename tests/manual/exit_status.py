@@ -3,16 +3,16 @@
 Two production-copy measurements read one exit status, each arming this module: the runner
 ``run_statements_on_dump.py`` and the probe ``measure_worked_out_read.py``.  Two more runners
 and the harness one ran went with the stored ledger they measured:
-``run_worked_out_ledger_on_dump.py`` and ``verify_worked_out_ledger.py`` at plan task plan#3077,
-and ``run_deploy_rewrites_on_dump.py``, which ran the probe on each copy it deployed, at plan
-task plan#3080.  It is 0 clean, 1 figures part (a difference it measured, a question for the
+``run_worked_out_ledger_on_dump.py`` and ``verify_worked_out_ledger.py`` at task#3077,
+and ``run_deploy_rewrites_on_dump.py``, which ran the probe on each copy it deployed, at
+task#3080.  It is 0 clean, 1 figures part (a difference it measured, a question for the
 developer), 2 nothing measured.  The figure baselines and the render probe the runner runs do
 not read it: any non-zero of theirs is nothing measured to the runner
 (``_dump_runs.run_pinned_on``).  Python ends any uncaught exception with status 1, so however
 carefully each measurement chose its own statuses, each read every crash as figures that moved:
 on a dump older than head's migrations ``measure_worked_out_read.py`` raised in
 ``ref_cache.init`` before it read a row, and exited as if a count had moved (measured
-2026-11-04, ``PRE_FICA_DEDUCTION``, finding plan#2826).
+2026-11-04, ``PRE_FICA_DEDUCTION``, finding#2826).
 
 :func:`arm` takes that one status out of the interpreter's hands, before the script's other
 imports, so it holds for an import that fails, an app that will not start, a report that cannot
@@ -23,7 +23,7 @@ its own.
 
 Its other end, ``measurement_status``, which turned a measurement's exit status into what a
 runner taking the highest of its statuses may read (a signal's negative status as nothing
-measured, never as clean), went at plan task plan#3080 with its one caller,
+measured, never as clean), went at task#3080 with its one caller,
 ``run_deploy_rewrites_on_dump.py``.
 """
 

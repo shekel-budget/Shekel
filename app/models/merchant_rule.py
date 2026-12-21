@@ -111,7 +111,7 @@ class MerchantRule(AccountScopedMixin, UserScopedMixin, TimestampMixin,
     reference a ``ref`` row's id, so a ref-keyed answer could sit on a row
     whose columns contradicted it -- readable only under a sole-writer trust
     contract, which the stored ledger's ``ledger_accounts.kind_id`` accepted
-    until plan step plan#2915 dropped it.  The boolean is
+    until step#2915 dropped it.  The boolean is
     also the shape that SURVIVES plan step ``bank_import:X-f6c`` collapsing (2)
     into a template id, where a ref table would need a data migration.
 
@@ -141,10 +141,10 @@ class MerchantRule(AccountScopedMixin, UserScopedMixin, TimestampMixin,
             bank's word for who was paid, held to this account below, and the
             same shop is spelled another way on another bank's statement.
             *This said a destination is per account, a Checking template being
-            meaningless on a card statement, until plan task plan#5051*: a
+            meaningless on a card statement, until task#5051*: a
             card's groceries come out of the Groceries envelope on Checking,
-            so what a card's rule names is a Checking template (finding
-            plan#1511).
+            so what a card's rule names is a Checking template
+            (finding#1511).
         user_id -- its owner (:class:`~app.models.mixins.UserScopedMixin`),
             held equal to the account's by ``fk_merchant_rules_owner``
             so it is a co-located key rather than a copy.  The same
@@ -287,8 +287,8 @@ class MerchantRule(AccountScopedMixin, UserScopedMixin, TimestampMixin,
             ondelete="CASCADE",
         ),
         # ...and the TEMPLATE it names is this owner's, structurally.
-        # **The OWNER's and not this ACCOUNT's since plan task plan#5051**
-        # (finding plan#1511): it held the template to the statement's own
+        # **The OWNER's and not this ACCOUNT's since task#5051**
+        # (finding#1511): it held the template to the statement's own
         # account while every statement was a checking account's, and a card's
         # spending comes out of envelopes on Checking, so that key refused the
         # one answer a card's merchant has.  Composite rather than a bare

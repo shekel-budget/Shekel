@@ -7,8 +7,8 @@ balance drops by exactly the principal portion of that payment.  Escrow
 and interest portions never reduce principal (E-01 split invariant).
 Projected transfers never reduce principal.
 
-**The balance graded is the ``balance_at`` seam's since plan task
-plan#3393** (ruling plan#3383), the producer every loan screen reads.  It
+**The balance graded is the ``balance_at`` seam's since
+task#3393** (ruling#3383), the producer every loan screen reads.  It
 was the loan resolver's ``current_balance`` when this was written, and
 the old anchor replay that field stood on after plan step D2a deleted
 it; that replay goes with walk 3.  The hand-computed figures are
@@ -22,8 +22,8 @@ the transfer moves to a settled status and its loan side's payment record
 is dated (the income shadow carried both until plan step
 ``balance:X-bi-6-4d-2``), ``loan_payment_service.get_payment_history``
 lists it as a confirmed ``PaymentRecord``, ``load_loan_context`` prepares
-it for the engine (the payment list those two names were, until plan task
-plan#3388 deleted it), and :func:`loan_resolver.resolve_loan` reduces
+it for the engine (the payment list those two names were, until
+task#3388 deleted it), and :func:`loan_resolver.resolve_loan` reduces
 ``current_balance`` by the principal portion only.
 
 Test IDs map to the Commit 14 plan in
@@ -180,7 +180,7 @@ def _create_mortgage(
     :class:`LoanParams` and the origination :class:`RateHistory` / anchor the
     resolver requires, written as ``app/routes/loan/params.py`` writes them on
     every production loan write).  *The factory also opened the loan's genesis
-    postings in the stored ledger until plan task plan#3132; the hand-rolled
+    postings in the stored ledger until task#3132; the hand-rolled
     block it replaced did not, so its loans ran on a no-ledger fallback.*
 
     Args:
@@ -269,8 +269,8 @@ def _seam_balance(account_id: int, as_of: date) -> Decimal:
     The producer every loan screen reads (the seam's fold over the loan's
     recorded events), read through ``positions`` exactly as
     :func:`test_the_seam_counts_a_payment_from_the_day_the_money_moved` reads
-    it.  These tests read the old anchor replay's balance instead until plan
-    task plan#3393 (ruling plan#3383): the field they were written for,
+    it.  These tests read the old anchor replay's balance instead until
+    task#3393 (ruling#3383): the field they were written for,
     ``LoanState.current_balance``, was deleted at plan step D2a, and the
     replay behind it goes with walk 3.  The hand-computed figures are
     unchanged; only the producer graded against them moved.
@@ -348,7 +348,7 @@ class TestLoanPrincipalSettles:
         both shadows were asserted until ruling R-BAL167 class 1, plan step
         balance:X-bi-6-4d-2), and the loan's record holds it as a settled
         payment (the loan-payment feed picked it up as a confirmed
-        ``PaymentRecord`` until plan task plan#3388 deleted the feed).
+        ``PaymentRecord`` until task#3388 deleted the feed).
 
         Hand-computed expectation:
 
@@ -695,8 +695,8 @@ def test_the_seam_counts_a_payment_from_the_day_the_money_moved(
     producer every screen actually reads -- counts the principal from that day,
     never from the pay period months earlier.  It was named
     ``test_the_replay_and_the_balance_seam_agree_on_what_has_happened`` and also
-    graded the old anchor replay against the seam until plan task plan#3393
-    deleted that replay's suite assembly (ruling plan#3383); the seam's own
+    graded the old anchor replay against the seam until task#3393
+    deleted that replay's suite assembly (ruling#3383); the seam's own
     hand-computed figures stay.
 
     Parametrised across the seam itself: the day BEFORE the money moved (no

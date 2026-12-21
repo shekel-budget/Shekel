@@ -506,7 +506,7 @@ def _priced_rows(
 ) -> "list[tuple[Transaction, TransactionEntry | None, Decimal | None]]":
     """Return each row of :func:`_transaction_candidates` with its held payment and price.
 
-    The arm's two halves, each priced as ONE set (ruling plan#4557), a
+    The arm's two halves, each priced as ONE set (ruling#4557), a
     refused item ``None`` alone: a row offered as itself at what its settle
     books (:func:`~._settle_price.settle_prices`), and a row whose payment
     is recorded on another account as that payment, priced as the
@@ -619,7 +619,7 @@ def _settlement_candidates(
         )
         .all()
     )
-    # The arm's movements priced as ONE set (ruling plan#4557).
+    # The arm's movements priced as ONE set (ruling#4557).
     prices = settlement_prices(rows, basis)
     candidates = []
     unpriceable = []
@@ -696,7 +696,7 @@ def _leg_candidates(
     candidates = []
     unpriceable = []
     legs = offered_legs(account_id, calendar.user_id, period_ids)
-    # The arm's legs priced as ONE set (ruling plan#4557).
+    # The arm's legs priced as ONE set (ruling#4557).
     prices = settle_prices(legs, basis)
     for leg in legs:
         amount = prices[leg.cell_key]

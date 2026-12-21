@@ -286,10 +286,10 @@ def touches_settled_band(row: Transaction | Transfer, new_status_id: int) -> boo
     none.  The transfer seam's arm returns before its first read on such a
     move (``status_seam._side.sync_side_records``), the transfer's status
     writer loads the two sides' records only for a move this answers True
-    for (``transfer_service._status.apply_status_to_all_three``, ruling
-    **plan#2136**: a record is fetched only where something reads it), and
+    for (``transfer_service._status.apply_status_to_all_three``,
+    **ruling#2136**: a record is fetched only where something reads it), and
     a row's seam calls its covering arm only for such a move
-    (``status_seam._seam.apply_status_change``, plan#2139), so the three
+    (``status_seam._seam.apply_status_change``, task#2139), so the three
     ask this one predicate rather than each spelling it.
     Polymorphic over both status-bearing models for the reason
     :func:`enters_settled_band` states.
@@ -494,7 +494,7 @@ def is_balance_contributing(txn: Transaction | Transfer) -> bool:
 
     **It takes a ``Transaction`` OR a ``Transfer``**, as :func:`is_projected`
     does: ``row_valuation.fixed_contribution`` asks it of a plan item's
-    PARENT (ruling **plan#1983**), which is a transfer for a transfer leg,
+    PARENT (**ruling#1983**), which is a transfer for a transfer leg,
     and both tables carry ``is_deleted`` and a ``status`` into
     ``ref.statuses``.
 
@@ -543,7 +543,7 @@ def is_projected(row: Transaction | Transfer) -> bool:
     Projected" is one question with one answer. It was annotated
     Transaction-only until plan step X-au-b needed it for a transfer (in
     ``cash_ledger.resolve_transfer_amount`` then, private to the amount model
-    since plan step plan#4093), where the only alternative was a second
+    since step#4093), where the only alternative was a second
     spelling of this comparison -- the drift this module exists to prevent.
 
     Args:

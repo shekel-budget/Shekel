@@ -265,7 +265,7 @@ class TestTruncateHappyPath:
 # the anchor FK.  All three graded a lock and an FK that are gone -- neither an
 # account nor a balance assertion references a pay period, so no period delete
 # can strand one.  ``LEDGER_POSTINGS``, the lock on a period's POSTED state, went
-# at plan task plan#2777 (ruling plan#2782), its cases inverted in this class.
+# at task#2777 (ruling#2782), its cases inverted in this class.
 
 
 class TestTruncateRefusesAnIdItCannotResolve:
@@ -383,7 +383,7 @@ class TestTruncateHardLocks:
     ):
         """An account's and a loan's openings in a to-delete paycheck: no lock.
 
-        Ruling plan#2782.  The worked-out ledger files each opening by its
+        ruling#2782.  The worked-out ledger files each opening by its
         day, so in the paycheck covering it before the truncate and in the
         last kept one after, clamped, with every per-key total unchanged.
 

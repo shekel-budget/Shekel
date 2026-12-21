@@ -31,10 +31,10 @@ _HELPER = "scripts/_container_lib.sh"
 
 def _refused(head, paths, why=None):
     """Rule 9's sentence for a change from ``head`` to production's ``paths``, as named, and
-    where it changes a file that pins versions, ``why`` it moves more than versions (ruling
-    plan#2351)."""
+    where it changes a file that pins versions, ``why`` it moves more than versions
+    (ruling#2351)."""
     pinned = (", and only a change that moves pinned versions alone, writing no plan record, "
-              f"lands with none (ruling plan#2351): here {why}" if why else "")
+              f"lands with none (ruling#2351): here {why}" if why else "")
     return (f"REFUSED -- {head} changes what production runs ({paths}), but adds, changes or "
             "deletes no ship marker, so no release would count it: a change to a file the "
             "production image holds, Dockerfile, docker-compose.yml, "
@@ -100,7 +100,7 @@ def test_a_change_to_what_production_runs_writing_no_marker_is_refused(check, im
     workflow (read whole, a comment included, R-BAL401) although the image excludes them, or
     the ignore file taking a file into the image.  It is refused, naming at most five paths,
     and where it edits a file that pins versions, why the edit moves more than versions
-    (ruling plan#2351; the developer confirmed the longer sentence 2026-10-30); the door is
+    (ruling#2351; the developer confirmed the longer sentence 2026-10-30); the door is
     not asked."""
     root, base = image
     head = commit_files(root, base, "fix", change)

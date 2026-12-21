@@ -274,8 +274,8 @@ transaction_table_args = (
     # is its parent row's (``fk_transaction_entries_owner_transaction``, plan
     # step ``credit_card:CC-5-1``, ruling **R-BAL76**), and the statement
     # matcher's creations table to prove a row an act minted is the act's
-    # owner's (``fk_statement_match_creations_transaction_owner``, plan task
-    # plan#5051).  It constrains nothing -- ``id`` is already the primary key,
+    # owner's (``fk_statement_match_creations_transaction_owner``,
+    # task#5051).  It constrains nothing -- ``id`` is already the primary key,
     # so this key can reject no row -- and exists only because PostgreSQL
     # requires a UNIQUE over exactly the referenced columns before a composite
     # foreign key may target them: the construction ``uq_accounts_id_user`` and
@@ -285,7 +285,7 @@ transaction_table_args = (
     # key.**  Three held another table's account equal to this row's, and each
     # was dropped when an envelope and its money came to sit on two accounts: a
     # movement's (``credit_card:CC-5-1``), a match member's
-    # (``credit_card:CC-5-4a-2``) and a creation's (plan task plan#5051).
+    # (``credit_card:CC-5-4a-2``) and a creation's (task#5051).
     db.UniqueConstraint("id", "user_id", name="uq_transactions_id_user"),
     # WHICH STATEMENT showed this line, as a COMPOSITE key over the account
     # (ruling **R-FL**, plan step X-f3a-1).  A single-column
@@ -355,7 +355,7 @@ transaction_table_args = (
         name="ck_transactions_cleared_needs_settle_day",
     ),
     # **A CARRY LANDS IN A ROW OF THE SAME OWNER, DEFINITION AND SCENARIO**
-    # (plan#3985 under plan step ``balance:X-ax``, ruling plan#3973).  The
+    # (task#3985 under plan step ``balance:X-ax``, ruling#3973).  The
     # superkey constrains nothing (``id`` is the primary key) and exists
     # because PostgreSQL requires a UNIQUE over exactly the referenced columns,
     # ``uq_transactions_id_user``'s construction.  The owner is named in the
@@ -389,7 +389,7 @@ transaction_table_args = (
     # and rolls the rest forward -- so the link has the settle assertion's
     # lifetime, the twin of ``ck_transactions_cleared_needs_settle_day``: the
     # revert that releases the day releases the link in the same write
-    # (``status_seam.apply_status_change``, ruling plan#3977).
+    # (``status_seam.apply_status_change``, ruling#3977).
     db.CheckConstraint(
         "rolled_into_id IS NULL OR settled_on IS NOT NULL",
         name="ck_transactions_carry_needs_settle_day",

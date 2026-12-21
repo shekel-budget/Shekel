@@ -15,18 +15,18 @@ written (``balance_at._definition_walk``).  Three pieces:
   - :func:`occurrences_to_write_each`, the generate DECISION over many
     definitions, and :func:`occurrences_to_write`, its batch of one.
 
-**Why a module of its own** (plan step ``balance`` plan#4524): these lived in
+**Why a module of its own** (plan step ``balance`` step#4524): these lived in
 ``_recurrence_common``, which stood at pylint's 1,000-line ceiling when this
 step added the batch form, and they are the one part of it every reader shares
 -- the regenerate pass's own decision (``classify_maintain_work``) stays there
 and reads its claims from here.  Moved, not changed: the rule, and the query's
 meaning for one definition, are what they were.
 
-**Why the batch form** (plan#4524, rulings plan#4626 and plan#4623).  Past the
+**Why the batch form** (step#4524, ruling#4626 and ruling#4623).  Past the
 owner's last saved paycheck a balance read estimates every recurring definition
 the owner has, and asking each definition's claims in a statement of its own
 made a page's cost grow with the owner's budget: measured 2026-12-15 on a
-production copy (plan#4271), 39 of the 58 statements the savings Horizon added
+production copy (task#4271), 39 of the 58 statements the savings Horizon added
 were this query, one per definition.  The batch asks them all in one statement
 per table, and every definition's answer is read through the same
 :class:`OccurrenceClaims` the one-definition form reads, so a prediction and a
@@ -166,7 +166,7 @@ def rows_claiming_each(asks: "list[ClaimAsk]") -> "list[list]":
     """Read what already answers each ask's occurrences, in ONE query per table.
 
     **The generate path's whole read, for every definition a caller asks about
-    at once** (plan#4524, ruling plan#4623).  It replaced the generate path's
+    at once** (step#4524, ruling#4623).  It replaced the generate path's
     two period-scoped fetches at plan step **R17**'s second leaf, and the change
     was not a reshaping of the same fetch: those selected on the PLAN's pay
     periods, and the row that answers an occurrence is not necessarily in the
@@ -188,7 +188,7 @@ def rows_claiming_each(asks: "list[ClaimAsk]") -> "list[list]":
     only ANOTHER definition names.
 
     **It names the asked definitions alone as well** (``template = ANY(<their
-    ids>)``, task plan#4802), because neither arm's row comparison states the
+    ids>)``, task#4802), because neither arm's row comparison states the
     template column by itself, and the planner reaches a table's template
     index only through a condition that does.  Without it the read took every
     row of the owner's scenario (EXPLAIN, 2026-12-18: ``Index Cond`` on
@@ -199,10 +199,10 @@ def rows_claiming_each(asks: "list[ClaimAsk]") -> "list[list]":
     forward, and a read growing with the owner's whole schedule would pay that
     at every one of those calls.  The transfer table holds no index on its
     template column alone, so a transfer's read scans the scenario's
-    transfers, as its one-definition read always did (card plan#4821).
+    transfers, as its one-definition read always did (card step#4821).
 
-    **The pairs travel as two ARRAY parameters, zipped by ``unnest``** (ruling
-    plan#4623).  A list of pairs binds two parameters a pair, and PostgreSQL
+    **The pairs travel as two ARRAY parameters, zipped by ``unnest``**
+    (ruling#4623).  A list of pairs binds two parameters a pair, and PostgreSQL
     takes at most 65,535 in one statement: a read pass estimating every
     definition the owner has out to the Horizon's last year names tens of
     thousands of occurrences, so that list fails at about 32,767 of them.  Two
@@ -309,7 +309,7 @@ def _rows_claiming_one_table(model, fk_key, scenario_id, group) -> "dict[tuple, 
             model.scenario_id == scenario_id,
             # The asked definitions named alone, so the planner can read
             # their rows through the table's template index: neither arm's
-            # row comparison states the column by itself (task plan#4802).
+            # row comparison states the column by itself (task#4802).
             fk_col == any_(literal(
                 sorted({template_id for template_id, _ in dated}),
                 ARRAY(Integer),
@@ -384,7 +384,7 @@ def occurrences_to_write_each(asks: "list[ClaimAsk]") -> "list[list]":
 
     **The generate path's whole decision, for both engines, for the read-only
     predictor and for the balance seam's estimate**, over every definition a
-    caller asks about at once (plan#4524).  What is left at each call site is
+    caller asks about at once (step#4524).  What is left at each call site is
     the part that is genuinely about one table: constructing a ``Transaction``
     versus routing a ``Transfer`` through ``transfer_service`` for shadow
     atomicity.

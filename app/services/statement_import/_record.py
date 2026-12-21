@@ -21,7 +21,7 @@ forced -- a merchant is a row now, and a row cannot be resolved for a file that
 is about to be refused -- and the older claim is what it restores.
 
 **The DECISION is another module's** (:mod:`._plan`, plan step
-``balance:X-bk-2``, plan#1192): every refusal, the pairing of each line
+``balance:X-bk-2``, step#1192): every refusal, the pairing of each line
 against what its source already sighted, and the balance's resolution,
 returned as a :class:`~._plan.StatementPlan` before anything is staged -- the
 order the opening paragraph states, made a module boundary.  This one
@@ -219,7 +219,7 @@ def _source_id_of(
     """Return the row that records *line*'s id as this source's name for a line.
 
     THE one place a stated id becomes a
-    :class:`~app.models.line_source_id.LineSourceId` (plan step plan#2232),
+    :class:`~app.models.line_source_id.LineSourceId` (step#2232),
     for a fresh line and a held one alike, so the two halves of a pass
     cannot record an id differently.  The caller has decided the id is NEW
     to this source (:attr:`~._plan._Reconciled.ids_held`); one it already
@@ -254,7 +254,7 @@ def _stage_lines(
     pass rather than one per line.  The line takes what every source agrees
     on and nothing else; the merchant the file names goes onto the sighting
     (ruling **R-BI16**), and the source's own id for the line onto the key
-    (plan step plan#2232).  **Every id a fresh line carries is new to its
+    (step#2232).  **Every id a fresh line carries is new to its
     source**: step 1 of ``_plan._pair_group`` pairs every id the source
     holds to the line it is held on, so no held id reaches this half.
 
@@ -304,8 +304,8 @@ def _write_records(
     **Every line the file states gains this import's sighting** (ruling
     **R-BI10**): the held half records what this source said about a line
     the app already holds, the fresh half records the line and what was said.
-    **And every id the source does not yet hold gains its key row** (plan
-    step plan#2232): a held line paired by wording or by count records the
+    **And every id the source does not yet hold gains its key row** (
+    step#2232): a held line paired by wording or by count records the
     id the file states for it, and one paired by its id records nothing new.
 
     **It runs after the last refusal**, which is what the module's opening

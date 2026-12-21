@@ -1,7 +1,7 @@
 """The update App as the workflow's keyed jobs hand it to the queue (:mod:`tools.update.queue`)
-and the publish (:mod:`tools.update.publish`), ruling plan#2448: the variables holding its
+and the publish (:mod:`tools.update.publish`), ruling#2448: the variables holding its
 token, naming it by its slug and naming the repository it acts on, and the branch every update
-merges into; the developer the release-due job's issue mentions (ruling plan#2829); the bot the
+merges into; the developer the release-due job's issue mentions (ruling#2829); the bot the
 workflow's own token acts as, by the login GitHub's GraphQL names it, and which bot wrote a node
 (:func:`bot_of`); and the mark the queue gives each thing it tells the plan tracker
 (:func:`mark`).
@@ -23,8 +23,8 @@ TOKEN_VARIABLE = "UPDATE_TOKEN"
 #: App's installation names its ``app_slug`` ``shekel-update`` (REST: ``app/shekel-update``).
 #: The mint of the token outputs it (``actions/create-github-app-token``'s ``app-slug``, the
 #: installation's ``app_slug``), so it names the App whose key minted the token, whatever the
-#: App is called, and no copy of the App's name is kept to fall out of step with it (ruling
-#: plan#4394).
+#: App is called, and no copy of the App's name is kept to fall out of step with it
+#: (ruling#4394).
 SLUG_VARIABLE = "UPDATE_APP_SLUG"
 #: The variable naming the repository, ``<owner>/<name>``, as GitHub Actions sets it.
 REPOSITORY_VARIABLE = "GITHUB_REPOSITORY"
@@ -34,7 +34,7 @@ INTO = DEV.partition("/")[2]
 #: him (measured 2026-10-27, on the tracker).
 DEVELOPER = "SaltyReformed"
 #: The login GraphQL names the bot of the workflow's own token by, which opens the release-due
-#: job's issue, and opened the alert's until plan#4324 (measured 2026-11-13 on #676; REST names
+#: job's issue, and opened the alert's until task#4324 (measured 2026-11-13 on #676; REST names
 #: it ``github-actions[bot]``).
 ACTIONS = "github-actions"
 

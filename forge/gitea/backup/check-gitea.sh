@@ -1,17 +1,17 @@
 #!/bin/bash
-# Checks a running Gitea (plan#4445, plan#4446; runbook: forge/gitea/README.md).
+# Checks a running Gitea (task#4445, task#4446; runbook: forge/gitea/README.md).
 #
 #   GITEA_TOKEN=TOKEN check-gitea.sh CONTAINER USER REPOSITORY...
 #
 # CONTAINER is a running Gitea with Shekel's settings and secret check: the live one after an
 # upgrade or after a copy is put back (`gitea`, in the scratch repository), or the weekly restore
-# test's throwaway (check-copy.sh, in every repository). USER is shekel-session in both (ruling
-# plan#4605), pushing with GITEA_TOKEN; each REPOSITORY is OWNER/NAME.git. It requires, in order:
+# test's throwaway (check-copy.sh, in every repository). USER is shekel-session in both
+# (ruling#4605), pushing with GITEA_TOKEN; each REPOSITORY is OWNER/NAME.git. It requires, in order:
 #   - Gitea answers its health check;
 #   - `gitea doctor check` runs its four read-only checks and each passes; Gitea 28.4 marks no
 #     check default, so a bare `gitea doctor check` runs none and passes (measured 2026-12-14);
 #   - in each REPOSITORY, a commit pushes; a tag on it is refused by the repository's tag rule
-#     (ruling plan#4468), through Gitea's tag API and through a push, each by the rule's own words;
+#     (ruling#4468), through Gitea's tag API and through a push, each by the rule's own words;
 #     and a commit holding a made-up key is refused by the secret check, so the repository's check
 #     is in place and runs. git skips a hook that lost its executable bit without a word, and the
 #     doctor's hook check passed one (measured 2026-12-14): only the refused push finds it. A push

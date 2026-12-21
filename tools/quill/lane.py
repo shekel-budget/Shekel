@@ -1,25 +1,27 @@
 """Start a lane: a worktree of its own made from ``origin/dev``, and a session in it whose
-first act claims its step (step plan#1824, ruling plan#1835).
+first act claims its step (step#1824, ruling#1835).
 
 The developer runs it in a new terminal, from the root of any checkout of the code
 repository, naming the lane and, to choose a step other than the one ``quill next`` hands
 out, that step::
 
-    .venv/bin/python -m tools.quill.lane NAME [plan#N]
+    .venv/bin/python -m tools.quill.lane NAME [step#N]
 
 The checkout's own venv runs it, so no environment need be active in that terminal (the
 system ``python`` lacks quill's packages).  It makes the worktree ``shekel-NAME`` beside the
 main checkout (``~/projects/shekel-NAME``), DETACHED at the ``origin/dev`` its one fetch has
 just brought, so it makes no branch and writes no upstream into the configuration every
 worktree shares (``git worktree add -b`` from a remote-tracking branch writes one); builds
-the worktree's own ``.venv`` from the lock its tree holds (ruling plan#2828: ``uv sync
+the worktree's own ``.venv`` from the lock its tree holds (ruling#2828: ``uv sync
 --locked``, which ``scripts/test.sh`` runs again before each suite, so a lane's packages follow
 its merges; the session's hooks stay on the main checkout's venv, ``scripts/hooks/_hooklib.sh``);
 and starts ``claude`` there in place of this process, with that venv active (:func:`start`), so
 the session's ``python`` and its commits' pre-commit hooks run the packages its tree names, and
 with a first prompt that claims the step named, or the one ``quill next`` hands out.  ``quill
-claim`` then makes the card's branch and checks it out in the lane's worktree.  A path that
-is already there is refused before anything is fetched or made.
+claim`` then makes the card's branch and checks it out in the lane's worktree.  This command asks
+the plan nothing, so it hands the claim the name as given, and the claim refuses one stating a
+kind that is not its card's, naming the right id (ruling#5033).  A path that is already there is
+refused before anything is fetched or made.
 
 Exit status: 0 the session started (only a test's own launch returns); 1 refused, with
 nothing made; 2 git failed, or the venv could not be built or ``claude`` could not start
@@ -38,8 +40,7 @@ from pathlib import Path
 
 from tools.ci.arcs import REPO
 from tools.ci.gitcmd import DEV, GitError, git, tracking
-from tools.quill import _git
-from tools.quill._command import card_number
+from tools.quill import _git, _names
 from tools.quill._exits import Refused, exit_status
 
 #: What every lane's worktree directory is named with, before the lane's name.
@@ -63,6 +64,13 @@ def lane_name(text: str) -> str:
     return text
 
 
+def card(text: str) -> _names.Named:
+    """The card ``text`` names (:func:`_names.card_named`)."""
+    if (named := _names.card_named(text)) is None:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a card: write step#<number>")
+    return named
+
+
 def main_checkout(root: Path) -> Path:
     """The main checkout of the repository ``root`` is a checkout of: the first worktree
     git lists, whichever of its worktrees ``root`` is."""
@@ -72,11 +80,11 @@ def main_checkout(root: Path) -> Path:
     raise GitError(f"git worktree list in {root} names no worktree")
 
 
-def first_prompt(card: int | None) -> str:
-    """What the lane's session is asked first: to claim ``card``, or with none, the step
-    ``quill next`` hands out; then to run ``/charter`` for it."""
-    claim = (f"Claim plan#{card}: `{_QUILL} claim plan#{card}`." if card is not None else
-             f"Run `{_QUILL} next` and claim the step it names: `{_QUILL} claim plan#N`.")
+def first_prompt(step: _names.Named | None) -> str:
+    """What the lane's session is asked first: to claim ``step``, by the name it was given, or
+    with none, the step ``quill next`` hands out; then to run ``/charter`` for it."""
+    claim = (f"Claim the step named: `{_QUILL} claim {step}`." if step is not None else
+             f"Run `{_QUILL} next` and claim the step it names: `{_QUILL} claim step#N`.")
     return (f"This is a new lane, in a worktree of its own at origin/dev. {claim} "
             "Then run /charter for that step.")
 
@@ -144,15 +152,15 @@ def parser() -> argparse.ArgumentParser:
         "Start a lane: a worktree beside the main checkout at origin/dev, and a session in "
         "it whose first act claims its step."))
     line.add_argument("name", type=lane_name, help="the lane's name: its worktree is shekel-NAME")
-    line.add_argument("card", nargs="?", type=card_number,
-                      help="the step it claims (plan#N); with none, the one `quill next` names")
+    line.add_argument("step", nargs="?", type=card,
+                      help="the step it claims (step#N); with none, the one `quill next` names")
     return line
 
 
-def _open(root: Path, name: str, card: int | None,
+def _open(root: Path, name: str, step: _names.Named | None,
           launch: Callable[[Path, list[str]], None]) -> int:
     """Make lane ``name``'s worktree (:func:`make`) and ``launch`` its session, its first
-    prompt claiming ``card``; 0 should ``launch`` return, 2 when it fails, said.
+    prompt claiming ``step``; 0 should ``launch`` return, 2 when it fails, said.
 
     Raises:
         Refused: As :func:`make` does.
@@ -161,7 +169,7 @@ def _open(root: Path, name: str, card: int | None,
     """
     worktree = make(root, name)
     try:
-        launch(worktree, ["claude", first_prompt(card)])
+        launch(worktree, ["claude", first_prompt(step)])
     except OSError as error:
         print(f"failed: claude did not start ({error}); the worktree stands: start its "
               f"session with `cd {worktree} && claude`", file=sys.stderr)
@@ -173,7 +181,7 @@ def main(argv: list[str] | None = None, root: Path | None = None,
          launch: Callable[[Path, list[str]], None] = start) -> int:
     """Start one lane; its exit status, should ``launch`` return (:func:`_exits.exit_status`)."""
     args = parser().parse_args(argv)
-    return exit_status(lambda: _open(root or REPO, args.name, args.card, launch),
+    return exit_status(lambda: _open(root or REPO, args.name, args.step, launch),
                        (GitError, OSError))
 
 

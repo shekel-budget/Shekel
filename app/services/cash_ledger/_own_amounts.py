@@ -2,7 +2,7 @@
 Shekel Budget App -- Cash ledger: a row's OWN amount, and the money carried into it.
 
 A row's amount is its own amount plus the unspent budget of every envelope a
-carry-forward rolled into it (plan step ``balance:X-ax``, ruling **plan#3973**,
+carry-forward rolled into it (plan step ``balance:X-ax``, **ruling#3973**,
 :func:`._amount_source._resolve_transaction_amount`).  Almost every reader wants
 that TOTAL and asks :func:`._amount_source.amounts_by_key` for it.  **What lives
 here is the two parts**: the figure the row itself states or its definition
@@ -10,8 +10,8 @@ prices (:func:`own_amounts_by_key`), and what each envelope carries into it
 (:func:`carries_by_key`).
 
 **Who asks for the own figure** is a reader that offers or writes it: the amount
-box of the grid's edit forms and the recurrence chooser's "Keep $X" (ruling
-**plan#3978**: an amount the owner types on a row holding carried money is its
+box of the grid's edit forms and the recurrence chooser's "Keep $X"
+(**ruling#3978**: an amount the owner types on a row holding carried money is its
 own budget, the carry staying on top), and a writer that turns a derived figure
 into a stated one, which would count the carried money twice if it stated the
 total.  The carries are for those same edit forms, which say beside the box what
@@ -19,7 +19,7 @@ sits on top of it.  :func:`carried_on` looks the other way along the links, for
 the edit card's delete dialog: what a settled envelope still adds to a later
 paycheck, which is what deleting it takes out.
 
-Each is a set door like its siblings (ruling **plan#4123**: a caller prices a
+Each is a set door like its siblings (**ruling#4123**: a caller prices a
 set, one row being a set of one).  The own figure reads the rules' own inputs
 (:data:`._input_graph.OWN_PRICING`), so asking it never loads a carry.  They are
 a module of their own because :mod:`._amount_source` is near its line cap.
@@ -106,7 +106,7 @@ def own_amounts_by_key_or_none(
 ) -> "dict[int | tuple[int, int], Decimal | None]":
     """Return :func:`own_amounts_by_key`'s map, ``None`` for an item it cannot price.
 
-    Its per-item form (ruling plan#4557), as
+    Its per-item form (ruling#4557), as
     :func:`._amount_source.amounts_by_key_or_none` is its sibling's: for the
     salary archive, which states each derived paycheck's own figure and leaves
     one it cannot price declared.
@@ -191,8 +191,8 @@ class CarriedOn(NamedTuple):
 def carried_on(source: Transaction, basis: AmountBasis) -> CarriedOn | None:
     """Return what *source* still adds to a later row's plan, and which row.
 
-    What deleting *source* takes out of the projection besides itself (ruling
-    **plan#3979**).  The row is usually the one it rolled into.  Where that one
+    What deleting *source* takes out of the projection besides itself
+    (**ruling#3979**).  The row is usually the one it rolled into.  Where that one
     has settled too, its own record stands whatever its budget was, and what
     changes is what IT carried on, so the links are followed to the first row
     still planned.

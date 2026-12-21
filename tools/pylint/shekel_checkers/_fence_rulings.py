@@ -101,7 +101,7 @@ _SEAM_PRIVATE_CONTEXT_MODULES = frozenset({
 _LOAN_LEDGER_DEFINING_MODULES = frozenset({
     "app.services.loan_ledger",
     # The loan detail page's two surfaces, read off the walk: they were the
-    # posting package's ``_display`` until plan task plan#3133 moved them
+    # posting package's ``_display`` until task#3133 moved them
     # here, and the scope moved with them, so a balance-at-T reader born
     # beside them errors at its definition as it did there.  The posting
     # package itself (``app.services.loan_posting_service``), its writers,
@@ -109,7 +109,7 @@ _LOAN_LEDGER_DEFINING_MODULES = frozenset({
     "app.services.loan_walk_reads",
 })
 # The PURE loan-resolver package (plan step D3, closing finding B-12): the
-# schedule composer (gone at plan task plan#4006), the rate-period machinery,
+# schedule composer (gone at task#4006), the rate-period machinery,
 # and the anchor replay -- the "wholly unfenced producer tier below the fence"
 # the findings ledger named.
 # Until D2a its ``resolve_loan`` returned a bundle carrying a balance-at-T with
@@ -129,8 +129,8 @@ _LOAN_RESOLVER_ENGINE_MODULES = frozenset({
 # close.  Measured: a new
 # public ``running_balance_map`` folded from ``resolve_anchor`` +
 # ``period_subtotals`` + ``round_money`` (that reduction has since been deleted
-# at plan step X-c2b3, and its successor ``sum_projected`` at plan step
-# plan#4541, whose per-item rule ``planned_deltas`` keeps) -- not one
+# at plan step X-c2b3, and its successor ``sum_projected`` at
+# task#4541, whose per-item rule ``planned_deltas`` keeps) -- not one
 # fenced name among them --
 # rated 10.00/10, AND so did a route consuming it.  A real balance-at-T on a
 # screen outside the seam with every gate silent, which is the third instance of
@@ -225,7 +225,7 @@ _ROW_VALUATION_MODULES = frozenset({
 _RECURRING_DEFINITION_MODULES = frozenset({
     "app.services.recurring_transfer_query",
 })
-# The worked-out ledger (balance:X-ew, plan#2513).  Plan task plan#2526 moved
+# The worked-out ledger (balance:X-ew, step#2513).  task#2526 moved
 # every ledger target rule into it -- among them two loan rules this registry
 # had ruled under ``loan_posting_service`` -- and puts beside them the read
 # that sums the whole ledger, which X-ew's second leaf moves every statement
@@ -287,7 +287,7 @@ _FENCED_MODULE_RULINGS = {
         # reduction an envelope's record defers to (it takes entries, not even a
         # row), and ``settled_amounts_by_key`` is ``settled_figure`` mapped over
         # a render's rows and legs, each valued by its parent and keyed by
-        # ``cell_key`` (ruling plan#1983), which is a LOOP over a non-producer
+        # ``cell_key`` (ruling#1983), which is a LOOP over a non-producer
         # and not a fold toward a balance: it dates nothing and sums nothing.
         # The batch
         # is the one to look at twice, and it is ``display_amounts_by_id``'s
@@ -302,8 +302,8 @@ _FENCED_MODULE_RULINGS = {
         # record is the sum of its entries and a row with none is the $0.00
         # record (rulings R-BAL80, R-BAL82); the edit doors read the counting
         # pair now.  Dropped here for the reason the paragraph above gives.
-        # Four LEG twins were ruled here on the same ground until ruling
-        # plan#1983 ("price the parent, draw the side") deleted them:
+        # Four LEG twins were ruled here on the same ground until
+        # ruling#1983 ("price the parent, draw the side") deleted them:
         # ``leg_settled_figure``, ``leg_fixed_contribution``,
         # ``leg_settled_contribution`` and ``leg_settled_amounts_by_key``, each
         # the row form arm for arm over a leg's parent transfer.  The row forms
@@ -327,14 +327,14 @@ _FENCED_MODULE_RULINGS = {
     # names a chart line or answers one record's legs, and none sums a
     # balance at a time T.
     "app.services.ledger_lines": (frozenset(), frozenset({
-        # The chart (ruling plan#2518): constructors of the key a line is
+        # The chart (ruling#2518): constructors of the key a line is
         # booked on, the class and label rules, and ruling R-FO's counter
         # dispatch.  Names and classes, never money.
         "account_counter_key",
         "anchor_correction_counter_kind",
         "category_key",
         "chart_label",
-        # Which record a key names, its label's source (plan task plan#2771):
+        # Which record a key names, its label's source (task#2771):
         # a model class, never money.
         "chart_record_type",
         "ledger_class_of",
@@ -348,8 +348,8 @@ _FENCED_MODULE_RULINGS = {
         # record, not a balance.
         "is_transfer_leg",
         "purchase_target",
-        # One booking's legs as lines, in one paycheck on one day (plan task
-        # plan#4780): what each rule below hands back, and no sum.
+        # One booking's legs as lines, in one paycheck on one day
+        # (task#4780): what each rule below hands back, and no sum.
         "booking_lines",
         # The correction rules: the lines each opening, true-up or payment
         # split BOOKS, leg by leg -- the jump a correction makes, never the
@@ -358,8 +358,8 @@ _FENCED_MODULE_RULINGS = {
         "anchor_correction_lines",
         "loan_correction_lines",
         "payment_split_lines",
-        # The account walk's framing, over a walk the caller holds (plan task
-        # plan#2648, ruling plan#2623), so the worked-out read frames each
+        # The account walk's framing, over a walk the caller holds
+        # (task#2648, ruling#2623), so the worked-out read frames each
         # account's walk from the owner's one load.  It FRAMES the seam's own
         # published assertion replay (``balance_at.assertion_corrections``,
         # ruled at the seam's door): each correction's ``ledger_before`` is
@@ -368,11 +368,11 @@ _FENCED_MODULE_RULINGS = {
         # give, and answers no balance at an arbitrary T.  It is kind-blind,
         # and the read's own dispatch walks a loan elsewhere.  Its account
         # door ``walk_account_ledger`` (the same framing with its own load and
-        # a loan refusal) was ruled here on these grounds until plan task
-        # plan#3155 deleted it, once its one caller, the stored ledger's
-        # writer, had gone at plan task plan#3133.
+        # a loan refusal) was ruled here on these grounds until
+        # task#3155 deleted it, once its one caller, the stored ledger's
+        # writer, had gone at task#3133.
         "account_corrections",
-        # The worked-out read (plan task plan#2526): every LINE of one
+        # The worked-out read (task#2526): every LINE of one
         # owner's ledger -- each amount on a chart account, the paycheck its
         # record names and its day, built by the rules above -- and never a
         # sum of them.  The
@@ -380,14 +380,14 @@ _FENCED_MODULE_RULINGS = {
         # ``loan_ledger.walk_loan_ledger`` are ruled on: a loader of facts,
         # where folding them to a balance at T is a reader's step, and a
         # reader that folds them to an account's balance belongs in
-        # ``balance_at`` (X-ew's second leaf, plan#2515, moves the statements
+        # ``balance_at`` (X-ew's second leaf, step#2515, moves the statements
         # onto these lines).
         "worked_out_lines",
         # Whether an account holds one of those lines, the re-type refusal's
-        # question (ruling plan#2785): a yes or no, never money.
+        # question (ruling#2785): a yes or no, never money.
         "accounts_hold_lines",
         # The paycheck ONE line files in, for a reader windowing by paycheck
-        # (finding plan#2875): a paycheck id, never money.
+        # (finding#2875): a paycheck id, never money.
         "filed_period_id",
     })),
     # The account-KIND classifier -- why it is scoped is recorded once, at
@@ -428,19 +428,19 @@ _FENCED_MODULE_RULINGS = {
             # sides take it: the worked-out ledger books corrections off it, the
             # seam's read pass folds it.
             "walk_loan_ledger",
-            # The same walk for many loans (plan task plan#2649, ruling
-            # plan#2623): ``walk_loan_ledger``'s answer per loan, every loan's
+            # The same walk for many loans (task#2649,
+            # ruling#2623): ``walk_loan_ledger``'s answer per loan, every loan's
             # records loaded once, so the worked-out read walks an owner's
             # loans in a fixed number of statements.  Ruled on
             # ``walk_loan_ledger``'s ground, which it adds nothing to -- the
             # precedent ``owner_cash_records`` set beside ``walk_cash_ledger``
-            # (plan task plan#2648): facts per loan, never a balance at T.
+            # (task#2648): facts per loan, never a balance at T.
             "walk_loan_ledgers",
             # A loan's CONTRACT TERMS (plan step recurrence:R25, ruling
             # R-R105): ``build_loan_calendar`` returns the loan's
             # ``LoanCalendar`` -- its origination, due day, term, amount lent,
             # rate periods and escrow lines, built from the rows its caller
-            # loaded since plan task plan#2649.  ``LoanContract`` (plan step
+            # loaded since task#2649.  ``LoanContract`` (plan step
             # recurrence:R16-f, finding REC-559) is what a read pass holds of
             # one loan: its ``params`` row, its ``rate_history`` rows, its
             # ``escrow_lines``, its ``anchor_facts`` (the stated balances the
@@ -462,7 +462,7 @@ _FENCED_MODULE_RULINGS = {
             "anchor_facts",
             "calendar",
             # ``LoanCalendars.recorded_stream_of`` (plan step recurrence:R16-f,
-            # ruling plan#3980) is the pass's one load of a loan's RECORD --
+            # ruling#3980) is the pass's one load of a loan's RECORD --
             # its opening, later assertions and settled payments mapped onto
             # the stream before any replay -- which the pass's walk bounds
             # (``load_loan_record_as_of``) and a derive-mode payment's last
@@ -496,8 +496,8 @@ _FENCED_MODULE_RULINGS = {
             # One installment's charge, the value ``contract_charges`` lists
             # (plan step recurrence:R16-f): its ruling, for one date.
             "installment_charge",
-            # A loan's RATE PERIODS (plan step recurrence:R16-f, ruling
-            # plan#3984): its rates and the level payment each bills --
+            # A loan's RATE PERIODS (plan step recurrence:R16-f,
+            # ruling#3984): its rates and the level payment each bills --
             # contract terms, not a balance.  A recast the lender did not
             # state amortizes a balance the replay reaches INSIDE the builder
             # (``_owed_after``, module-private); what comes back is the
@@ -570,15 +570,15 @@ _FENCED_MODULE_RULINGS = {
             "loan_event_stream",
             "replay_loan_events",
             #   * ``load_loan_record_as_of`` (plan step recurrence:R16-c-1,
-            #     ``load_loan_stream`` until plan task plan#4005) is the
+            #     ``load_loan_stream`` until task#4005) is the
             #     seam's per-pass load: a loan's rows mapped onto its stream,
             #     before any replay -- ``loan_event_stream``'s ruling with the
             #     loads attached; its ``visible_by`` bound parts the record
-            #     (``recorded_stream_of``'s, above, since plan task plan#4002)
+            #     (``recorded_stream_of``'s, above, since task#4002)
             #     into the facts that enter and the settled payments still
             #     ahead of the day, each a dated cash EVENT.
             #     It was ``walk_loan_ledger``'s load half too, unbounded, until
-            #     plan task plan#2649.
+            #     task#2649.
             "load_loan_record_as_of",
             #   * ``replay_loan_stream`` (plan step recurrence:R16-c-1) is that
             #     same replay handed a stream and returning the walk --
@@ -588,7 +588,7 @@ _FENCED_MODULE_RULINGS = {
             #     and what comes back is still keyed by contract time.
             #   * ``projection_boundary`` returns a ``date`` -- the day after the
             #     loan's latest recorded fact -- and cannot yield a figure.
-            #   * ``latest_recorded_on`` (recurrence:R16-e, ruling plan#3382)
+            #   * ``latest_recorded_on`` (recurrence:R16-e, ruling#3382)
             #     returns that fact's own ``date``, the one statement
             #     ``projection_boundary`` steps a day past; it cannot yield a
             #     figure either.
@@ -599,19 +599,19 @@ _FENCED_MODULE_RULINGS = {
             #     EVENTS -- each installment the contract still bills, at its
             #     level P&I and escrow, the last closing -- before any replay:
             #     what the loan WILL be paid, never what it owes on a date.
-            #   * ``contract_line`` (recurrence:R16-f; the seam's until plan
-            #     task plan#4002 moved it here for the pricer) is those
+            #   * ``contract_line`` (recurrence:R16-f; the seam's until
+            #     task#4002 moved it here for the pricer) is those
             #     projections behind a stream's facts, charged and replayed:
             #     ``contract_projections``, ``with_contract_charges`` and
             #     ``replay_loan_stream`` composed, all public, so it carries
             #     ``replay_loan_stream``'s ruling and adds nothing to it --
             #     its outcomes are keyed by contract time, and the fold that
             #     turns them into what is owed on a date stays seam-private.
-            #   * ``closing_cash`` (the same task, ruling plan#3980) returns
+            #   * ``closing_cash`` (the same task, ruling#3980) returns
             #     ONE payment's cash: what the term's last installment bills,
             #     the closing payment of that line over a record.  A price,
             #     the cash one installment moves, never a balance on a date.
-            #   * ``_dated_money``'s four (plan task plan#4955) run before any
+            #   * ``_dated_money``'s four (task#4955) run before any
             #     replay and read no balance: a bill's due date, an amount a
             #     month as dated cash, what of it each bill takes, and the
             #     stream whose bills pay that much more.
@@ -630,8 +630,8 @@ _FENCED_MODULE_RULINGS = {
             # ``PaymentOutcome``'s ten read-through properties.  Not one of
             # them derives anything: ``settled_splits`` / ``projected_splits``
             # filter the walk's own outcome list by its ``is_projected`` flag
-            # (its emptiness test, ruled here from plan task plan#2615, went
-            # with its one caller at finding plan#2875), and each
+            # (its emptiness test, ruled here from task#2615, went
+            # with its one caller at finding#2875), and each
             # property returns a field of the outcome's ``event`` or ``split``
             # under the flat name every reader spells (``outcome.principal`` for
             # ``outcome.split.principal``).  ``balance_after`` is the replay's
@@ -644,12 +644,12 @@ _FENCED_MODULE_RULINGS = {
             # resolved: the cash one payment moved, never a balance.
             # ``LoanCashEvent.closes`` (the same step) is a ``bool``, whether
             # an event's cash is that closing figure, and cannot yield one.
-            # ``PaymentOutcome.is_projected_payoff`` (the same step, plan task
-            # plan#4004) is another, whether a projection left the loan owing
+            # ``PaymentOutcome.is_projected_payoff`` (the same step,
+            # task#4004) is another, whether a projection left the loan owing
             # nothing, and ``LoanLedgerWalk.payoff`` hands back that one
             # outcome of the walk's own list: no figure either did not hold.
-            # ``LoanLedgerWalk.last_settled_charge_date`` (the same step, plan
-            # task plan#4007) is the latest ``charge_date`` of that list's
+            # ``LoanLedgerWalk.last_settled_charge_date`` (the same step,
+            # task#4007) is the latest ``charge_date`` of that list's
             # recorded half: a date.
             "balance_after",
             "cash",
@@ -680,7 +680,7 @@ _FENCED_MODULE_RULINGS = {
             #     balance") that the two survivors do not need.
             # ``projection_visible_on`` (plan step recurrence:R16-f) was a
             # third, ruling D1's clamp for a payment that has not happened,
-            # until ruling plan#4805 moved the one clamp for cash and loans
+            # until ruling#4805 moved the one clamp for cash and loans
             # below both packages (``app.utils.plan_landing.landing_day``).
             "anchor_visible_on",
             "payment_visible_on",
@@ -689,19 +689,19 @@ _FENCED_MODULE_RULINGS = {
             # FACTS a consumer can already read off the public splits and
             # corrections.  Read by the seam's fold, so the one clock has one
             # statement (the posting writer's checked-projection assert shared
-            # it until plan task plan#3093 deleted the assert); the prefix-sum
+            # it until task#3093 deleted the assert); the prefix-sum
             # that turns the list into a balance-at-T stays seam-private
             # (``balance_at._fold``).
             "dated_deltas",
             # ``confirmed_shadows_through``, a date-bounded loader of settled
-            # payments' legs, was ruled here until plan task plan#4002 deleted
+            # payments' legs, was ruled here until task#4002 deleted
             # it: the pass's bound is applied to the loan's mapped record
             # (``load_loan_record_as_of`` over ``recorded_stream_of``).  Its entry
             # goes in the same edit, for the reason the ``row_valuation``
             # entry gives.
             # ``payment_installments``, the payment feed's DATE half (plan step
             # balance:X-bl-2a), was ruled here on that loader's ground until
-            # plan task plan#3389 deleted it (plan step recurrence:R16-e).  Its
+            # task#3389 deleted it (plan step recurrence:R16-e).  Its
             # entry goes in the same edit, for the reason the
             # ``row_valuation`` entry gives: a ruling for a name the module no
             # longer defines would un-fence whatever later takes the name.
@@ -709,10 +709,10 @@ _FENCED_MODULE_RULINGS = {
     ),
     # (The genesis loan-ledger package ``app.services.loan_posting_service``
     # was ruled here, its producer set EMPTY since plan step E1e and its
-    # non-producers the stored ledger's loan writers, until plan task
-    # plan#3133 deleted it; its two page reads are ruled below.)
-    # The loan detail page's two surfaces, read off the loan's walk (plan task
-    # plan#3133 moved them from the posting package's ``_display``).
+    # non-producers the stored ledger's loan writers, until
+    # task#3133 deleted it; its two page reads are ruled below.)
+    # The loan detail page's two surfaces, read off the loan's walk
+    # (task#3133 moved them from the posting package's ``_display``).
     "app.services.loan_walk_reads": (
         frozenset(), frozenset({
             # Rich row detail: the payment-history table's per-payment cash /
@@ -830,7 +830,7 @@ _FENCED_MODULE_RULINGS = {
         # bound, one more DATE and a flag, no money anywhere in the value.
         "resolved_for",
         # ``resolved_for``'s books read, over many definitions before any is
-        # resolved (card plan#4524, ruling plan#4626).  It returns NOTHING:
+        # resolved (card step#4524, ruling#4626).  It returns NOTHING:
         # it fills the pass's memo of the DAY each account's books start, the
         # one ``resolved_for`` reads, through ``cash_ledger.books_starts``.
         "read_books_of",
@@ -855,7 +855,7 @@ _FENCED_MODULE_RULINGS = {
         "active_recurring_transfer_templates",
         "active_recurring_transfer_template",
         # The same rows for the OWNER, every account's at once (plan step
-        # pay_calendar:C9, card plan#4524): the definitions the cash fold's
+        # pay_calendar:C9, card step#4524): the definitions the cash fold's
         # estimated tier walks past the last saved paycheck.  Rows, not
         # figures; the seam prices them.
         "owners_active_recurring_transfer_templates",
@@ -896,15 +896,15 @@ _FENCED_MODULE_RULINGS = {
         # step recurrence:R16-f.
         "resolve_loan",
         # ``compute_payoff_scenarios``, the loan page's composer, was ruled here
-        # until plan task plan#4006 deleted it; its entry went in the same edit,
+        # until task#4006 deleted it; its entry went in the same edit,
         # for the reason the ``row_valuation`` entry gives.
         # Rate-period machinery was ruled here: the period set
         # (``resolve_periods``), until plan step recurrence:R16-f moved its
         # builder to ``app.services.loan_ledger``, whose entry rules it now;
         # the level P&I and the annual rate of the period
         # containing a date (``compute_monthly_payment_baseline``,
-        # ``current_rate_baseline``), until plan task
-        # plan#3498 deleted them (ruling plan#3496); and the amortization
+        # ``current_rate_baseline``), until
+        # task#3498 deleted them (ruling#3496); and the amortization
         # engine's projection terms off the period set (``engine_terms``)
         # until plan step recurrence:R16-f deleted them with the projection;
         # each entry went in the same edit, for the reason the
@@ -914,7 +914,7 @@ _FENCED_MODULE_RULINGS = {
         # furthest thing from a balance.
         "accrual_convention",
         # ``select_latest_anchor`` -- the latest anchor FACT, ``resolve_anchor``'s
-        # ruling on the cash side -- was ruled here until plan task plan#4165
+        # ruling on the cash side -- was ruled here until task#4165
         # deleted it (the contract's old forward, its last reader, went at plan
         # step recurrence:R16-f); dropped rather than left, for the reason the
         # ``row_valuation`` entry gives.

@@ -238,11 +238,11 @@ def _priced_transfer_template(
 
     The transfer twin of :func:`_priced_template`.  It builds its destination,
     a savings account at ``$5,000.00``, because no case varies it: each built
-    that same account by hand and passed it in until plan#4145, and a case
+    that same account by hand and passed it in until task#4145, and a case
     that names it reads the template's ``to_account_id``.  The account is
     *name* and the definition ``"<name> Contribution"``, both unique per
-    owner, so the one case holding several definitions names each (plan
-    step plan#4093's count of statements over two definitions).  The price
+    owner, so the one case holding several definitions names each (
+    step#4093's count of statements over two definitions).  The price
     is stated through ``template_amount_service.set_amount``, the one write
     door, at the two dates the module's constants name.  Every-paycheck by
     default; the one case whose subject is the transfer's OWN date against

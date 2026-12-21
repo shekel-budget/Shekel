@@ -17,8 +17,8 @@ engine's :func:`transfers_holding_records`, and every door's
 :func:`held_transfer_entries`) -- beside :func:`movement_parent`, the join's
 Python twin over one loaded movement, and :func:`parent_entries`, the list
 that movement's parent loaded it into.  A leg's record is READ off its
-transfer's list for its side (:attr:`~TransferLeg.record`, ruling
-**plan#1984**), which these loaders fill; one side's lazy read goes through
+transfer's list for its side (:attr:`~TransferLeg.record`,
+**ruling#1984**), which these loaders fill; one side's lazy read goes through
 the list's relationship, whose join is the same side link.  Plan step ``balance:X-bi-6-4d-2``
 moved the join off the shadows HERE, once, for every reader built on it.
 The plan half's :func:`planned_transfer_legs` and the reconcile panel's
@@ -78,9 +78,9 @@ def planned_transfer_legs(
 
     **The caller states the loads that cost a round trip** (the rule plan step
     ``balance:X-bl-2a`` gave the shadow loaders), for its OWN reads of the
-    parents: pricing loads what it reads itself since plan#4093, so the cash
+    parents: pricing loads what it reads itself since step#4093, so the cash
     fold's plan, priced through its door (``cash_ledger.planned_deltas``),
-    passes ``()`` (plan step plan#4541), and the loan partition
+    passes ``()`` (task#4541), and the loan partition
     (``loan_loaders.projected_income_legs``) adds the period it sorts on.
     Required rather than defaulted, so a new caller
     decides instead of inheriting a guess.
@@ -131,8 +131,8 @@ def offerable_transfer_legs(
     side is.  Since plan
     step ``balance:X-bi-6-4d-2`` the leg is priced and ticked off the parent
     and the side's record alone (priced at its transfer's
-    ``transaction_service.settle_amounts_by_key`` answer since ruling
-    **plan#1983**, cleared through ``transfer_service.record_leg_clearing``),
+    ``transaction_service.settle_amounts_by_key`` answer since
+    **ruling#1983**, cleared through ``transfer_service.record_leg_clearing``),
     so no shadow's status or soft-delete reaches the offer.
     ``tests/test_services/test_reconcile_transfer_legs.py`` pins the
     parent-side direction here.
@@ -365,7 +365,7 @@ def recorded_transfer_legs(*filters) -> list[TransferLeg]:
 
     Each side's list is marked loaded with the movement the row carries
     (:func:`_hold_side_record`), so a reader of :attr:`~TransferLeg.record`
-    costs no query (ruling **plan#1984**).
+    costs no query (**ruling#1984**).
 
     Returns:
         The legs in movement-id order; ``[]`` when none match.
@@ -414,8 +414,8 @@ def _hold_side_record(
 def preload_side_records(transfers: Iterable[Transfer]) -> None:
     """Load both sides' lists of every one of *transfers* in ONE statement.
 
-    What a reader of many legs' records calls before it reads them (ruling
-    **plan#1984**: loaders that read records pre-load them, as row loaders
+    What a reader of many legs' records calls before it reads them
+    (**ruling#1984**: loaders that read records pre-load them, as row loaders
     pre-load ``entries``): one statement over :func:`_side_records` narrowed
     to the transfers named, each record dated or kept un-dated, and every
     list found unloaded filled with what it holds (``set_committed_value``,
@@ -434,8 +434,8 @@ def preload_side_records(transfers: Iterable[Transfer]) -> None:
     id): record}`` map built beside the transfer's own lists, statement for
     statement.
 
-    **Called by a reader that READS records, and by no other** (ruling
-    **plan#2136**): the plan-item loader for a screen that asks
+    **Called by a reader that READS records, and by no other**
+    (**ruling#2136**): the plan-item loader for a screen that asks
     (``cash_flow_set.load_plan_items``' ``side_records``, which the Spending
     report's settled items in ``spending_analysis`` ask for), the loan's
     settled payments
@@ -551,15 +551,15 @@ def movement_parent(movement: TransactionEntry) -> PlanItem:
     movement the LEG, whose period, owner, scenario, contributing gate and
     side are its TRANSFER's (:class:`TransferLeg`), never the shadow row's.
     The stored ledger's writer typed each movement's legs off it, at every
-    door that booked one, until plan task plan#3133 deleted it; the match
+    door that booked one, until task#3133 deleted it; the match
     withdrawal, the entry refusals and the statement matcher ask it now.
 
     **Read off the movement's side links** (plan step ``balance:X-bi-6-4d-2``,
     :func:`_side_of`), the Python twin of :func:`_leg_transfer_id` and
     :func:`_leg_is_income`: a side record is its leg's record, always (the
     schema's two rules :func:`_side_records` names), so its leg reads it --
-    its side's list marked loaded with it (:func:`_hold_side_record`, ruling
-    **plan#1984**), so a walk over many movements reads no list by a query;
+    its side's list marked loaded with it (:func:`_hold_side_record`,
+    **ruling#1984**), so a walk over many movements reads no list by a query;
     any other movement is filed under its plan row.
     ``tests/test_services/test_transfer_legs/test_the_settled_half.py`` pins the twin against
     :func:`transfer_movement_rows`.
@@ -587,7 +587,7 @@ def movement_parent_loads() -> tuple:
     statement register folds every act on an account (leaf
     ``X-bi-6-4c-1``; the loan posting probe, ``loan_posting_service._sync``,
     named the transfer of every stale movement it found from leaf
-    ``X-bi-6-4d-1`` until plan task plan#3093 deleted it) -- and must not
+    ``X-bi-6-4d-1`` until task#3093 deleted it) -- and must not
     lazy-load one transfer per member:
     the movement's plan row, or its side's transfer, whose endpoints and
     status ride it (``lazy="joined"``).  Published HERE rather than spelled
@@ -615,7 +615,7 @@ def parent_entries(movement: TransactionEntry) -> list[TransactionEntry]:
     **Asked here since leaf ``X-bi-6-4c-4``** because a transfer's payment
     has no row: since plan step ``balance:X-bi-6-4d-2`` its list is its
     side's collection on the TRANSFER (:func:`~._leg.side_movements`, the
-    list :attr:`~TransferLeg.record` reads since ruling **plan#1984**, so the
+    list :attr:`~TransferLeg.record` reads since **ruling#1984**, so the
     act takes the movement out of the very list its leg reads), and a plan
     row's movement's is the row's ``entries``.  The act's contract is THAT collection, never a
     copy and never a union built over two of them: a list the parent did not
@@ -653,7 +653,7 @@ def transfer_sides(transfer: Transfer) -> "tuple[TransferLeg, TransferLeg]":
     """Return *transfer*'s ``(expense, income)`` legs, both sides' records loaded in ONE statement.
 
     The transfer writer's view of the pair for an act that reads both sides'
-    records (ruling **plan#2136**): the status applier's seam pass on a move
+    records (**ruling#2136**): the status applier's seam pass on a move
     that touches the settled band (``transfer_service._status``, behind Mark
     Paid, a settle, a revert and statement match's accept; a cancel reads no
     record and builds :func:`~._leg.side_legs`) and the endpoint move
@@ -688,8 +688,8 @@ def grid_transfer_legs(
     from the balance line's side (ruling **R-CC23**) -- taken as a function
     so this loader states no set of its own.
 
-    **It loads no record, because the grid reads none** (ruling
-    **plan#2136**): the grid, the dashboard's bills and pulse, the calendar
+    **It loads no record, because the grid reads none**
+    (**ruling#2136**): the grid, the dashboard's bills and pulse, the calendar
     and a leg's fragments draw a leg off its transfer, and the only records
     they meet are the cash fold's, which fills its own
     (:func:`recorded_transfer_legs`).  It pre-loaded every side's list until

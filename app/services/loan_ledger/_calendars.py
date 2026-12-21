@@ -5,7 +5,7 @@ rows (:func:`build_loan_calendar`), the ONE holder of those rows in a read
 pass (:class:`LoanContract`), and the per-pass memo that hands every reader the
 same instance (:class:`LoanCalendars`).  The ledger's walks build their
 calendars from the owner's one load of every loan's rows
-(:func:`._walk.walk_loan_ledgers`, plan task plan#2649), through the same
+(:func:`._walk.walk_loan_ledgers`, task#2649), through the same
 builder.
 
 **Every reader of a pass takes the contract from here** (plan step
@@ -21,7 +21,7 @@ page the params and the escrow lines, so one loan page built its loan's rate
 periods twice and read its rate history and its escrow lines three times each.
 
 **The memo holds each loan's RECORD too since plan step recurrence:R16-f**
-(ruling plan#3980, finding **REC-517**): every recorded fact, its assertions
+(ruling#3980, finding **REC-517**): every recorded fact, its assertions
 and its settled payments, as one stream (:meth:`LoanCalendars
 .recorded_stream_of`).  A derive-mode payment's LAST installment bills what
 closes the loan on that record, so the pricer reads it, and the pass's walk
@@ -81,7 +81,7 @@ def build_loan_calendar(
     read the payments it prices (``test_a_loans_price_reads_its_terms
     .TestALoansPriceDoesNotReadItsOwnPayments``).
 
-    **Pure since plan task plan#2649**: it loaded the rate history and the
+    **Pure since task#2649**: it loaded the rate history and the
     escrow lines itself, one loan at a time, so a read of every loan an owner
     holds could not build their calendars from one load.  The caller hands
     the rows in -- :class:`LoanContract` from the one-loan doors, the

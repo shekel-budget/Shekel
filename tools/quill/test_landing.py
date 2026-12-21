@@ -20,7 +20,7 @@ import pytest
 import requests
 
 from tools.ci.environment import NotSet
-from tools.ci.plan_door import ACCESS_ID, ACCESS_SECRET, LANDING, DoorError
+from tools.ci.plan_door import ACCESS_ID, ACCESS_SECRET, CLOUDFLARE, DOOR, LANDING, DoorError
 from tools.ci.scratch import commit_files, point_dev, point_main, run
 from tools.quill import _ci_door, landing
 from tools.quill._git import marker
@@ -42,8 +42,9 @@ from tools.quill._recorded import recording
 from tools.quill.landing import CannotJudge, PullRequest, main, named, pull_from_environment
 from tools.quill.landing import pull_request
 
-#: The landing route's place and the secret holding its key, as the client's words name them.
-URL, KEY = LANDING.url, LANDING.key
+#: The landing route's place through Cloudflare and the secret holding its key, as the client's
+#: words name them.
+URL, KEY = CLOUDFLARE.url(LANDING), LANDING.key
 
 
 @pytest.fixture(name="code")
@@ -280,7 +281,7 @@ def test_a_card_branch_may_undo_another_card_and_the_door_judges_the_other_it_re
                                                                                       code):
     """card/7 also deletes card 5's marker (an undo passes from any branch, unasked) and adds
     card 8's fresh one, which only the plan can say card/7 may write, as a finding card 7 owns
-    (ruling plan#1777): the door is asked about both cards in the one request, and its refusal
+    (ruling#1777): the door is asked about both cards in the one request, and its refusal
     is printed as the check's own, exit 1."""
     root, base = code
     point_dev(root, dev := _landed(root, base, 5))
@@ -333,7 +334,7 @@ def test_a_branch_of_another_repository_is_no_claim(check, code):
                                   "plan/ships", "plan/ships/9223372036854775808"])
 def test_an_entry_that_is_no_cards_marker_is_refused_and_its_delete_lands(check, code, path):
     """A name that is no card number, a leading zero, a directory below, the directory itself
-    a file, and a number past the plan's largest (ruling plan#4288) are no card's marker: no
+    a file, and a number past the plan's largest (ruling#4288) are no card's marker: no
     change may add one, card/7 included (which then records nothing either); a change deleting
     one lands."""
     root, base = code
@@ -489,7 +490,7 @@ def test_a_door_that_judged_nothing_refuses_to_judge(check, code, fails):
 
 
 def test_a_door_answer_over_several_lines_is_one_line(check, code):
-    """plan#1809: nginx's page, which the client quotes, is held on one line."""
+    """step#1809: nginx's page, which the client quotes, is held on one line."""
     root, base = code
     fails = DoorError(f"POST {URL} -> 502 after asking 5 times, waiting 60 s in all: "
                       f"{_NGINX_502}")
@@ -509,6 +510,7 @@ def test_without_the_doors_secrets_a_change_recording_a_card_is_not_judged(capsy
     as it is about to send, so nothing is sent: with any one unset or empty, a change
     recording a card exits 2 saying which, and one recording none is judged without them."""
     root, base = code
+    monkeypatch.delenv(DOOR, raising=False)
     for name in (ACCESS_ID, ACCESS_SECRET, KEY):
         monkeypatch.setenv(name, f"the-{name}")
     tip = _claim(root, base, 7)[1]
@@ -579,7 +581,7 @@ def test_a_pull_request_that_cannot_be_read_refuses_to_judge(capsys, fails):
 
 
 def test_a_pull_request_read_cut_off_is_one_line(capsys):
-    """plan#1809: the pull request's read prints its failure as one line too."""
+    """step#1809: the pull request's read prints its failure as one line too."""
     def _fails(number):
         raise GitHubError(504, f"GET https://api.github.com/repos/o/r/pulls/{number} -> 504 "
                                "after 3 re-sends: <html>\n</html>")

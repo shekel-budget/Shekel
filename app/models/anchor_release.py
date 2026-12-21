@@ -17,7 +17,7 @@ were reproduced as silently wrong openings (``$150.00`` on the delete path)
 before the release existed
 (``statement_import._anchor.release_anchors_from``).  A line outside the
 stretch withdraws nothing, and neither does one on a day imported later, though
-no gap is left between the two (rulings **plan#4869** and **plan#4890**).
+no gap is left between the two (**ruling#4869** and **ruling#4890**).
 
 **Why it is its own relation and not a row in the level relation.**  The level
 relation is append-only at the database tier (rulings **R-HY**, **R-IC**), so

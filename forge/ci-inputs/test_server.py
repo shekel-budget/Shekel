@@ -155,7 +155,7 @@ class TestAddresses:
     def test_an_address_not_stored_is_refused_and_logged(
         self, inputs: Inputs, capsys: pytest.CaptureFixture[str],
     ) -> None:
-        """404, and a line naming the address: what plan#4458's proof reads for "no miss"."""
+        """404, and a line naming the address: what step#4458's proof reads for "no miss"."""
         status, _, body = inputs.get("pypi.org", "/simple/unknown/")
         assert (status, body) == (404, b"not stored: https://pypi.org/simple/unknown/\n")
         logged = capsys.readouterr().out

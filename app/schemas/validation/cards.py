@@ -4,7 +4,7 @@
 renders every control every time, so a submit IS a whole version of the terms
 (developer ruling **R-CC24**, 2026-09-18: one door, one schema), stated FOR the
 date its ``effective_date`` names -- the door creates that version or corrects
-the one already on that date (plan#2331, ruling **plan#2333**: the terms are a
+the one already on that date (step#2331, **ruling#2333**: the terms are a
 dated series).  There is no
 create / update pair here on purpose -- the loan has two because its CREATE
 also seeds a rate row, and the interest door's

@@ -667,7 +667,7 @@ def grid_below_record(
         eras: The owner's eras, validated.
         opening: The record's first payday, or a grid payday below it, as
             :func:`~._paid_days.previous_payday` hands it one the engine
-            priced below the record (task plan#3100).
+            priced below the record (task#3100).
 
     Returns:
         The earliest era and the step below the one *opening* stands for:

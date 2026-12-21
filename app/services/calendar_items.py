@@ -4,7 +4,7 @@ The analytics calendar builds a month card, or twelve of them for the year
 overview, from one span's items: the saved paychecks the span touches, the
 plan rows and transfer legs filed under them, what each is worth, and, past
 the owner's last saved paycheck, the occurrences the cash fold estimates
-there (plan step ``pay_calendar:C9``, task plan#3945, closing ledger row
+there (plan step ``pay_calendar:C9``, task#3945, closing ledger row
 **N-394**).  :func:`span_items` loads them once and :class:`SpanItems`
 carries them, so every month summary reads one answer.
 
@@ -115,7 +115,7 @@ def _contributions(items: list[PlanItem], balance_ctx: BalanceContext) -> dict:
 
     ONE :func:`~app.services.cash_ledger.contributions_by_key` call over
     every item, keyed by :func:`~app.services.transfer_legs.cell_key` and
-    valued by each item's parent (ruling **plan#1983**) -- an ``int`` and a
+    valued by each item's parent (**ruling#1983**) -- an ``int`` and a
     tuple cannot collide, so one dict serves both shapes and the day fold
     indexes it with one expression.  It merged a row map with its leg twin's
     (leaf ``balance:X-bi-6-1b``) until that ruling.  It reads the pass's ONE
@@ -178,7 +178,7 @@ def query_transactions_for_range(
     date falls in, so a period straddling two months splits its rows across
     them without double-counting.
 
-    **The calendar's scope, stated once** (plan step **plan#2130**): the set,
+    **The calendar's scope, stated once** (**step#2130**): the set,
     the scenario, these paychecks, balance-contributing, every type -- which
     :func:`~app.services.cash_flow_set.load_plan_items` turns into the rows'
     query and the transfers' alike, the rows in id order then the sides.  The
@@ -190,7 +190,7 @@ def query_transactions_for_range(
     Eager-loads category, status, template -> recurrence_rule, and
     pay_period on the rows to prevent N+1 queries downstream.  A leg reads its
     transfer's own columns and ``lazy="joined"`` relationships alone, so the
-    transfers take no load (task plan#4569; they took the loader's pricing
+    transfers take no load (task#4569; they took the loader's pricing
     chain until then, which the amount model's door loads).
 
     Per F-3 / HIGH-02 / W-065, the item set is constrained by
@@ -225,7 +225,7 @@ def query_transactions_for_range(
         The plan items: the matching
         :class:`~app.models.transaction.Transaction` rows by id, then the
         legs of the matching transfers, their records not pre-loaded
-        (ruling **plan#2136**).
+        (**ruling#2136**).
     """
     return load_plan_items(
         PlanScope(
@@ -256,7 +256,7 @@ def _estimated_flows(
     """Return the set's estimated occurrences in the span, each from the side it shows.
 
     **The rows' twin past the last saved paycheck** (plan step
-    ``pay_calendar:C9``, task plan#3945, closing ledger row **N-394**).  No
+    ``pay_calendar:C9``, task#3945, closing ledger row **N-394**).  No
     row exists there for :func:`query_transactions_for_range` to load, and
     the balance line under the cells folds each member's ESTIMATED tier, so
     the cells read that same list

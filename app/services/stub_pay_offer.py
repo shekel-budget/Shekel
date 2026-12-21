@@ -7,7 +7,7 @@ Ruling **R-SAL61**: "When a stub's base differs from your pay, the stub
 screen offers 'Use this as my pay from this payday', which adds an entry", as
 the three rulings asked at this step settle it:
 
-* **plan#3959** -- no button on a paycheck a forecast raise starts inside
+* **ruling#3959** -- no button on a paycheck a forecast raise starts inside
   (:meth:`~app.services.payroll_basis.PayrollBasis.raises_inside`): its
   stub's base mixes the pay before and after the raise, and pay recorded from
   its payday would take the raise a second time.  The page says so and points
@@ -17,9 +17,9 @@ the three rulings asked at this step settle it:
   2,100.00 x 8/10 = $2,080.00; recorded from 03-27 it would price every
   paycheck from 04-10 at 2,080.00 x 1.05 = $2,184.00, where the new pay is
   $2,100.00;
-* **plan#3962** -- on a payday a pay amount already starts on, the button
+* **ruling#3962** -- on a payday a pay amount already starts on, the button
   FIXES that amount, since a Record there is refused;
-* **plan#3965** -- no check of the stub's own figures beyond the confirm,
+* **ruling#3965** -- no check of the stub's own figures beyond the confirm,
   which names the old figure, the new one and the paychecks that move.
 
 Otherwise the button is a Record, offered only where the Record door would
@@ -66,7 +66,7 @@ class PayOffer:
         stub_base: The stub's base pay, the figure the button writes.
         reach: The paychecks the write moves.
         entry: The amount the payday already holds, which the button fixes
-            (ruling **plan#3962**); ``None`` for a Record.
+            (**ruling#3962**); ``None`` for a Record.
     """
 
     payday: date
@@ -93,7 +93,7 @@ class PayOffer:
         """Return the button's words.
 
         "Use $X as my pay from P" for a Record; "Fix your pay from P: $old
-        to $new" for a Fix (ruling **plan#3962**).
+        to $new" for a Fix (**ruling#3962**).
         """
         payday = self.payday.isoformat()
         if self.entry is None:
@@ -105,10 +105,10 @@ class PayOffer:
 
     @property
     def confirm(self) -> str:
-        """Return the question the button asks before it writes (ruling **plan#3965**).
+        """Return the question the button asks before it writes (**ruling#3965**).
 
         It names the old figure, the new one and the paychecks that move
-        (:func:`_moves`), the check ruling plan#3965 chose over holding the
+        (:func:`_moves`), the check ruling#3965 chose over holding the
         button back.  Made-up: "$2,000.00 to $2,100.00, every paycheck from
         2026-01-02 on, and every one before 2026-01-02" is what the owner
         reads before a stub typed with a $100.00 allowance folded into its
@@ -133,7 +133,7 @@ class NoPayOffer:
         reason: The sentence the page shows.
         link_payday: The payday whose stub the page links to: the first later
             payday paid entirely at the new pay, when a raise starts inside
-            this paycheck (ruling **plan#3959**) and the stub flow takes that
+            this paycheck (**ruling#3959**) and the stub flow takes that
             payday today; else ``None``, and the reason names it as one to use
             once it is paid (:func:`_raise_inside`).
     """
@@ -156,10 +156,10 @@ def offer(
     1. ``None`` -- the app holds no paycheck on *payday* (the page already
        says there is nothing to compare), or it pays *stub_base* there.
     2. :class:`NoPayOffer` -- a forecast raise starts inside the paycheck
-       (ruling **plan#3959**), whether or not the payday holds an amount: a
+       (**ruling#3959**), whether or not the payday holds an amount: a
        Fix to a blended base is as wrong as a Record of one.
-    3. :class:`PayOffer` fixing the amount the payday holds (ruling
-       **plan#3962**).
+    3. :class:`PayOffer` fixing the amount the payday holds
+       (**ruling#3962**).
     4. :class:`NoPayOffer` with the Record door's own refusal, when it would
        refuse the payday (one later than the next payday, say, after the pay
        schedule moved).
@@ -305,7 +305,7 @@ def _first_whole_payday(
 
     That paycheck's pay period lies wholly after every raise starting inside
     *payday*'s, so it is paid entirely at the new pay, and its stub's base is
-    a pay to record (ruling **plan#3959**).
+    a pay to record (**ruling#3959**).
 
     **At most one more payday than there are raises is asked**: each raise
     starts at most once a year, so of the next *n + 1* paychecks one is free

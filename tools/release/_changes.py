@@ -20,7 +20,7 @@ request's own change touches is named apart (:attr:`Changes.unowned`): a merge's
 that kept or dropped a side, or an ignore-file edit meeting a file the other branch brought;
 the sum of the pull requests' own changes would miss it.
 
-**And each version it moves** (:attr:`Changes.versions`, ruling plan#2351): a change moving
+**And each version it moves** (:attr:`Changes.versions`, ruling#2351): a change moving
 pinned versions alone lands with no card, so no card the approval question names carries it.
 Each file that pins versions the release changes is read on each side for what it pins
 (:func:`tools.quill.door.versions_moved`), by the lock reader and the line patterns the landing
@@ -28,8 +28,8 @@ check reads a move with (``tools/quill/_versions.py``), and never asked whether 
 version-only: a release carries cards' own edits to the Dockerfile and the lock beside what an
 update moved.
 
-**And apart, each version it moves outside production** (:attr:`Changes.outside`, ruling
-plan#2876): ``main`` runs its own copy of every workflow from the merge, so a pin only they hold
+**And apart, each version it moves outside production** (:attr:`Changes.outside`,
+ruling#2876): ``main`` runs its own copy of every workflow from the merge, so a pin only they hold
 waits for a release too, the release-due issue names it, and the approval question is the
 developer's one gate.  By the same walk over the rest of each side's tree
 (:func:`tools.quill.door.changed_outside`).  A file that crosses production's line in the release

@@ -262,8 +262,8 @@ July paycheck rather than the 31 July one.  D20 closed on the measurement and
 that capability carries its own ledger row.
 
 No Flask, no ORM, no clock, and no database read: what a unit's reference row
-states comes from the reference cache, loaded once per process (ruling
-plan#2748).
+states comes from the reference cache, loaded once per process
+(ruling#2748).
 """
 from collections.abc import Iterator
 from datetime import date
@@ -479,7 +479,7 @@ def _unbounded(
     # answers non-``None`` only for ``_frequency.has_day_of_month_coordinate``,
     # which reads the unit's ``ref.recurrence_units.has_day_of_month`` -- a
     # column the database GENERATES from the same ``months_per_unit`` that
-    # function reads (ruling plan#2748; until plan step plan#2302 both read one
+    # function reads (ruling#2748; until step#2302 both read one
     # code tuple, ``_months.MONTH_SPANNING_UNITS``).  A guard whose only
     # reachability condition is "two hand-written sets disagree" is the fence
     # this project removes rather than tests, and an adversarial review of plan

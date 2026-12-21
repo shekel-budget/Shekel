@@ -1,4 +1,4 @@
-"""A set door keeps each refusal with its item (plan#4093, ruling plan#4557).
+"""A set door keeps each refusal with its item (step#4093, ruling#4557).
 
 Each set door -- what an item's amount IS, what it is WORTH, what a settle
 would BOOK -- walks its whole set through one body and reads it two ways:

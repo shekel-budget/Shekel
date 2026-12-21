@@ -327,7 +327,7 @@ class TestASettledPurchaseTakesTheBanksFigure:
     2 of the developer's own 10 near misses are exactly this --
     `Groceries: Walmart`, `$121.12` against the bank's `$121.16`.
 
-    Until ruling **plan#4901** the statement was the ONLY door that could: a
+    Until **ruling#4901** the statement was the ONLY door that could: a
     typed figure was refused, and the figure's stated SOURCE was what told the
     two apart (plan step X-bi-3e-1, ruling **R-BAL69**).  A person may correct
     it too now, and the source still says which of them did.
@@ -389,7 +389,7 @@ class TestASettledPurchaseTakesTheBanksFigure:
         The last case is the one that matters: a person's figure beside the
         BANK's day is still a person's, so the figure's source is read off the
         figure and never off the day (ruling **R-BAL69**).  Each was refused
-        until ruling **plan#4901**.
+        until **ruling#4901**.
         """
         day = seed_user["bootstrap_period"].start_date
         envelope, purchase = self._settled_envelope_with_a_purchase(

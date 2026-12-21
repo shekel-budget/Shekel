@@ -154,7 +154,7 @@ def create_account(spec: AccountSpec, **extra_columns) -> Account:
     review traced the cycles: none existed against N-193's named antagonists
     (a pay-period truncate / reset / regenerate CASCADEs to ``transfers``,
     ``transactions`` and ``recurrence_rules``, and did to the stored ledger's
-    ``journal_entries`` until plan step plan#2915 dropped it, never to
+    ``journal_entries`` until step#2915 dropped it, never to
     ``accounts``), and the one it did reproduce
     -- create versus a same-name rename -- was pre-existing and made LESS
     likely by plan step X-f1e2.  Recorded as finding **N-202**.
@@ -172,7 +172,7 @@ def create_account(spec: AccountSpec, **extra_columns) -> Account:
     load-bearing while this function's tail posted the opening's anchor
     correction into the stored ledger, keyed on the assertion's
     ``observed_on``: a re-stamp afterwards left a correction under the old key
-    until some later sync ran.  Plan task plan#3076 deleted that sync, and the
+    until some later sync ran.  task#3076 deleted that sync, and the
     worked-out ledger reads the day as it stands.*
 
     Args:
@@ -194,7 +194,7 @@ def create_account(spec: AccountSpec, **extra_columns) -> Account:
             rule every assertion writer shares); its message names the day and
             the bound it broke, and ``routes/accounts/crud.create_account``
             renders it on the form.  *A second source stood beside it until
-            ruling plan#3318: this module's refusal of an owner with no pay
+            ruling#3318: this module's refusal of an owner with no pay
             periods, which the route told apart by re-asking the database.*
         TypeError: When ``anchor_balance`` is not a ``Decimal``.  The
             project rejects ``float`` in monetary code; passing
@@ -227,9 +227,9 @@ def create_account(spec: AccountSpec, **extra_columns) -> Account:
             f"anchor_balance must be Decimal, got {type(anchor_balance).__name__}"
         )
 
-    # No pay-period schedule is asked for (ruling plan#3318).  This function
+    # No pay-period schedule is asked for (ruling#3318).  This function
     # refused an owner with no pay periods until then, for the opening
-    # correction a reader once filed by paycheck; finding plan#3283 measured
+    # correction a reader once filed by paycheck; finding#3283 measured
     # every read of an account answering without a calendar, and no door
     # produces such an owner (registration records a payday before it calls
     # here, and every door that retires paydays keeps or records one).  With an
@@ -268,7 +268,7 @@ def create_account(spec: AccountSpec, **extra_columns) -> Account:
     # It is written BEFORE the assertion: ``cash_ledger.account_opening_fact``
     # raises without it, and every reader of the account's books walks it.
     # (The anchor sync that once followed the assertion walked it too, to book
-    # the ``account_opening`` journal entry, until plan task plan#3076.)
+    # the ``account_opening`` journal entry, until task#3076.)
     #
     # **Through ``opening_service``'s door rather than by constructing the row
     # here** (plan step X-f3c-2b-2a), and that is ruling **R-ES** applied one
@@ -322,8 +322,8 @@ def create_account(spec: AccountSpec, **extra_columns) -> Account:
 
     # No chart-of-accounts row is paired here.  This tail paired the account
     # with its stored ``budget.ledger_accounts`` row (Build-Order Step 2), so
-    # the stored ledger's writers had a line to post on, until plan task
-    # plan#3133, which deletes those writers, deleted the pairing first: the
+    # the stored ledger's writers had a line to post on, until
+    # task#3133, which deletes those writers, deleted the pairing first: the
     # worked-out ledger names an account's line from the account itself
     # (:func:`app.services.ledger_lines.linked_key`).  The pairing's flush went
     # too, and nothing here needed it: the account was flushed above for its

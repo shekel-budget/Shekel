@@ -92,7 +92,7 @@ def _plan_of(txn):
     column is that figure; the cases that grade a re-price read it there.
 
     Asked of the amounts door with the row a set of one
-    (:func:`resolved_amount`) since plan step plan#4093 (ruling plan#4123:
+    (:func:`resolved_amount`) since step#4093 (ruling#4123:
     callers price a set); it asked the one-row resolver until then.
     """
     return resolved_amount(txn)

@@ -34,13 +34,13 @@ def first_parent_line(root: Path, base: str, cut: str) -> list[tuple[str, str]]:
 
 @dataclass(frozen=True)
 class Step:
-    """One piece of work a release carries: its key, the commits in the range that changed
-    its ship marker (newest first), whether it moves money, the deploy-together groups it
-    touches, nearest first (each it is under, its own card's group included, unless it will
-    never ship and production holds it on neither side; a card re-planned since its marker
-    landed, or a finding, is under a group without being a leaf of it), and whether the
-    release takes it out of production: held there at the base and not at the cut (its
-    ship marker deleted, ruling ``balance:R-BAL288``)."""
+    """One piece of work a release carries, a step or a finding: its key, the card's id
+    (``step#7``); the commits in the range that changed its ship marker (newest first); whether
+    it moves money; the deploy-together groups it touches, nearest first (each it is under, its
+    own card's group included, unless it will never ship and production holds it on neither
+    side; a card re-planned since its marker landed, or a finding, is under a group without
+    being a leaf of it); and whether the release takes it out of production: held there at the
+    base and not at the cut (its ship marker deleted, ruling ``balance:R-BAL288``)."""
 
     key: str
     claims: tuple[str, ...]

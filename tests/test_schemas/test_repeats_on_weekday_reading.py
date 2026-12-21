@@ -1,8 +1,8 @@
-"""The "repeating on" field at the schema door (plan step recurrence:R8-c, ruling plan#2909).
+"""The "repeating on" field at the schema door (plan step recurrence:R8-c, ruling#2909).
 
 ``repeats_on`` replaced ``nominal_day`` when the control began offering the
-weekday readings beside the clamped month-end days (rulings plan#2668 and
-plan#2670): ONE ``<select>`` posts ONE token, and
+weekday readings beside the clamped month-end days (ruling#2668 and
+ruling#2670): ONE ``<select>`` posts ONE token, and
 :class:`~app.schemas.validation._recurrence.RepeatsOnField` turns it into the
 :class:`~app.services.recurrence.MonthReading` it names.  Whether the date
 ALLOWS the reading is a rule over the pair, refused by
@@ -158,7 +158,7 @@ class TestAWeekdayReadingTheDateRefuses:
 
     @_SCHEMAS
     def test_a_fifth_monday_cannot_be_read_from_the_start(self, app, schema_cls):
-        """No fifth (plan#2670): the 30th offers its day, the month's last or the last Monday."""
+        """No fifth (ruling#2670): the 30th offers its day, the month's last or the last Monday."""
         with app.app_context():
             messages = _refusal(
                 schema_cls, _submission(_LAST_MONDAY, "from_start"),
@@ -189,7 +189,7 @@ class TestAWeekdayReadingTheDateRefuses:
 
 
 class TestANominalDayTheDateRefuses:
-    """The same list behind the day it could not mean (ruling plan#2909)."""
+    """The same list behind the day it could not mean (ruling#2909)."""
 
     @_SCHEMAS
     @pytest.mark.parametrize("starts_on,repeats_on,message", [

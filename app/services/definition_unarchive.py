@@ -483,13 +483,13 @@ def _could_be_held(model, user_id: int, memo: dict):
     paycheck it keeps, which starts no later.
 
     **Each account's start is the database's own statement of it**,
-    ``budget.account_books_opened_on`` (plan task plan#3960): a configured
+    ``budget.account_books_opened_on`` (task#3960): a configured
     loan's origination, every other account's governing opening record --
     what :func:`~app.services.cash_ledger.books_start` answers in Python,
     which :func:`own_day_held` reads, over the same two halves of "a
     configured loan".  A criterion asks the SQL tier's statement as
     ``cash_ledger.earliest_matched_line_day`` asks the constraint's row set,
-    rather than spelling the day again.  Until plan task plan#4087 this took
+    rather than spelling the day again.  Until task#4087 this took
     ``MAX(account_openings.opened_on)``, which a loan originating after
     every opening record outran: a still-Projected row on such a loan, due
     on or before its origination, was never loaded, so the unarchive

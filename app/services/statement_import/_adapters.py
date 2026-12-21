@@ -9,10 +9,10 @@ importer.
 
 **Two adapters, one per institution the developer banks with**: SECU's checking
 CSV (:mod:`._secu_csv`) and Capital One's card OFX (:mod:`._capital_one_ofx`,
-ruling **plan#5045**).  The two read different formats because the two banks put
+**ruling#5045**).  The two read different formats because the two banks put
 different facts in them, and each module says what was measured.  The SimpleFIN
-feed that was once to be the second was dropped after a trial (ruling
-**plan#4833**).
+feed that was once to be the second was dropped after a trial
+(**ruling#4833**).
 """
 
 from __future__ import annotations

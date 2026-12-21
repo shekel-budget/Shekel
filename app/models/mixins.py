@@ -126,7 +126,7 @@ class BrowserTokenMixin:
     Used by :class:`~app.models.known_device.KnownDevice` (the device
     cookie's record) and :class:`~app.models.sign_in.SignIn` (the session
     cookie's), the two rows a browser names by a token.  It exists because
-    adding ``auth.sign_ins`` (ruling plan#3925) made the two tables'
+    adding ``auth.sign_ins`` (ruling#3925) made the two tables'
     identical declarations of these columns a pylint ``duplicate-code``
     finding, the same cleanup :class:`SettleDatedMixin` is.
 
@@ -254,7 +254,7 @@ class SalaryProfileScopedMixin:
     is a record, so a profile holding one cannot be deleted; plan step
     salary:S11-a), and ``salary_pay_entry``, whose migration named its FK
     ``fk_pay_entries_salary_profile_id`` where this one takes PostgreSQL's
-    default name; production holds the migration's (plan#1858).
+    default name; production holds the migration's (finding#1858).
 
     Same mid-table reorder + order-independence argument as
     :class:`UserScopedMixin`.
@@ -276,8 +276,8 @@ class SortOrderMixin:
                         rank used to order rows in dropdowns and lists;
                         lower sorts first, each reader breaking ties its
                         own way: salary profiles by name, a profile's
-                        lines by id, the order they were added (task
-                        plan#3148).
+                        lines by id, the order they were added
+                        (task#3148).
 
     Applied to every table whose ``sort_order`` is exactly this shape
     (accounts, categories, salary profiles, both template tables and

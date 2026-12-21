@@ -121,9 +121,9 @@ def apply_requested_status(
     a FOURTH transaction settle door cannot be opened by reaching for the obvious
     primitive, which is how the third one was.
 
-    **It reconciled the stored ledger too, until plan task plan#3097** deleted
-    that reconcile with the stored ledger's transaction doors (ruling
-    plan#2516, option A).  The worked-out ledger reads the records the seam
+    **It reconciled the stored ledger too, until task#3097** deleted
+    that reconcile with the stored ledger's transaction doors
+    (ruling#2911, option A).  The worked-out ledger reads the records the seam
     writes, so nothing a door does after this call, nor the order it does it
     in, has a ledger to keep in step.
 

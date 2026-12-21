@@ -180,7 +180,7 @@ def _rows_holding_owner_records(existing) -> set[int]:
     ``$499.82`` on one live row.
 
     **An envelope carried INTO a row is the owner's too** (plan step
-    ``balance:X-ax``, ruling **plan#3979**): Carry Forward Unpaid rolled
+    ``balance:X-ax``, **ruling#3979**): Carry Forward Unpaid rolled
     another paycheck's unspent budget onto it, which no definition derives, and
     retiring the row would take that money out of the plan without a word.
     The link is on the ENVELOPE (``Transaction.rolled_into_id``), so it is read
@@ -315,7 +315,7 @@ def _apply_maintain_work(work, derived, template, scenario_id, projected_id):
 
     The only writer in the maintain path.  It ends in a flush, which was the
     ledger reconcile's precondition (each updated row reconciled against what
-    the flush stored) until plan task plan#3097 deleted the reconcile; the
+    the flush stored) until task#3097 deleted the reconcile; the
     flush is kept, as the point where a constraint the pass's writes break is
     raised inside the pass rather than at the caller's commit, and moving that
     point would be a change of its own.
@@ -411,8 +411,8 @@ def _apply_maintain_work(work, derived, template, scenario_id, projected_id):
     # leg to reverse: a row's legs are its movements' since plan step
     # ``balance:X-bi-4a``, and a row still holding one could not be deleted
     # here, its key being NO ACTION (ruling **R-CC64**).  It reversed the
-    # row's family first, a no-op for a row holding nothing, until plan task
-    # plan#2557 deleted that door (ruling **plan#2564**: a movement's postings
+    # row's family first, a no-op for a row holding nothing, until
+    # task#2557 deleted that door (**ruling#2564**: a movement's postings
     # are reversed by the one removal act that deletes it).
     for row in work.retire:
         db.session.delete(row)
@@ -455,8 +455,8 @@ def propagate_to_unruled_definition(template, rows) -> "list[int]":
     the definition's account, name, category, type and TEMPLATE ownership,
     with the row's own due date -- through the same ``setattr`` splat
     :func:`_apply_maintain_work` uses, and ends in a flush as that writer
-    does (its postings were reconciled after the flush until plan task
-    plan#3097).  Ownership is written as a declaration and
+    does (its postings were reconciled after the flush until
+    task#3097).  Ownership is written as a declaration and
     never a figure (plan step X-au-e).  The caller selects rows that are not
     overridden, so a figure the owner typed at the grid (OWN with the flag
     beside it) is never reached here; an OWN figure written WITHOUT the flag

@@ -13,12 +13,12 @@ _VALID_SECRET_KEY = "0123456789abcdef" * 4  # 64 chars
 
 
 # A rate-limit store password for the tests that expect a configuration
-# beside Valkey (ProdConfig, DevContainerConfig) to build: from ruling
-# plan#2633 such a configuration refuses to build without one.
+# beside Valkey (ProdConfig, DevContainerConfig) to build: from
+# ruling#2633 such a configuration refuses to build without one.
 _STORE_PASSWORD = "a-store-password"
 
 
-# Where those configurations name their store (ruling plan#2633), written
+# Where those configurations name their store (ruling#2633), written
 # out here so a moved address fails a test rather than passing on its own
 # constant.
 _STORE_SOCKET = "valkey+unix:///run/valkey/valkey.sock"

@@ -1,11 +1,11 @@
 """The owner can reset a companion's two-factor, one act with the reset script.
 
-Plan#2407, task plan#3447, ruling **plan#3441**: each active companion with
+step#2407, task#3447, **ruling#3441**: each active companion with
 two-factor on has a "Reset two-factor" on Settings > Companions, for a lost or
 replaced phone.  It runs the one reset act ``scripts/reset_mfa.py`` runs
 (``mfa_service.reset_two_factor``): her secret and backup codes go, her
 sessions end and her trusted devices are forgotten, and at her next sign-in
-the login gate holds her at setup (ruling plan#3434).  It asks a re-confirmed
+the login gate holds her at setup (ruling#3434).  It asks a re-confirmed
 password first, as the other doors that change a companion's account do.
 
 Another owner's companion and a user who is not a companion are one 404, each
@@ -191,7 +191,7 @@ class TestTheReset:
 
         Every companion the login gate holds has a pending key after her
         first page, which the reset act counts as material; the door reads
-        whether her two-factor is on instead (plan#3515).
+        whether her two-factor is on instead (task#3515).
         """
         companion_id = seed_companion["user"].id
         browser = sign_in_seed_companion_by_password(app)

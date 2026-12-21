@@ -27,8 +27,8 @@ unit facts, the interval floor and the error class -- and that module imports
 nothing of this one, which is what keeps the split a boundary.
 
 No Flask, no ORM, no clock, and no database read: what a unit's reference row
-states comes from the reference cache, loaded once per process (ruling
-plan#2748).
+states comes from the reference cache, loaded once per process
+(ruling#2748).
 """
 from dataclasses import dataclass
 

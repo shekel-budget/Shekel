@@ -828,7 +828,7 @@ class TestTheStatementsPageLinksHere:
 
 
 class TestRecordsPastTheLastStatementAreListed:
-    """Finding **BAL-651**, ruling plan#2399, through a real render."""
+    """Finding **BAL-651**, ruling#2399, through a real render."""
 
     def test_the_days_are_listed_and_the_level_reads_the_banks_last_day(
         self, auth_client, db, seed_user, seed_periods,

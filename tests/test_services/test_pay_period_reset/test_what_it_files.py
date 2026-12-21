@@ -71,7 +71,7 @@ class TestAResetFilesTheLoanGenesis:
     (``LoanParams``, the ``user_trueup`` ``LoanAnchorEvent``), which the period
     wipe does not touch, so after the reset they file in the rebuilt schedule
     and the loan nets what it did (review M2 / R7).  *The reset re-synced the
-    stored ledger's copy of them until plan task plan#3076; this class was
+    stored ledger's copy of them until task#3076; this class was
     ``TestResetResyncsLoanGenesis``, and its case beside this one,
     ``test_the_repopulation_cannot_invalidate_either_resync``, graded that the
     repopulation left both re-syncs at their fixpoint, and went with them.*
@@ -133,7 +133,7 @@ class TestAResetFilesTheAccountOpenings:
     The wipe used to take the account's ``AccountAnchorHistory`` rows with it
     -- they carried a ``pay_period_id`` on a CASCADE FK -- and a
     ``_reanchor_accounts`` pass staged one fabricated origination row per
-    account for the reset's account re-sync (deleted at plan task plan#3076)
+    account for the reset's account re-sync (deleted at task#3076)
     to read.  The assertion carries no period now, so
     the wipe cannot reach it and the opening is worked out from the
     observations that were always there.  ``_reanchor_accounts`` is deleted;

@@ -3,7 +3,7 @@
 holds, and the files outside the image that build or run it.  CI's write rule refuses a
 change to any of them that records no card (``tools/quill/landing.py``), so a release counts
 every change production gets from the cards it brings, unless the change moves pinned
-versions alone (ruling plan#2351, :mod:`tools.quill._versions`), which the release lists.
+versions alone (ruling#2351, :mod:`tools.quill._versions`), which the release lists.
 
 **The image holds what the ``Dockerfile``'s ``COPY . .`` copies of a clean checkout**
 (``.github/workflows/docker-publish.yml`` builds it with the repository's root as its
@@ -39,14 +39,14 @@ under ``deploy/`` but a ``README.md``: the deploy script production runs from th
 checkout, the compose override and the nginx settings it keeps copies of, the release's
 post-deploy check, and the bundled nginx file the production override disables (measured
 2026-10-24 by X-cx L8, read only on the host); ``scripts/_container_lib.sh``, the running
-check and the dump's readback (plan#3675) the deploy script sources from that same checkout
+check and the dump's readback (ruling#3675) the deploy script sources from that same checkout
 (``R-BAL254``: "the production deploy script becomes two files from the same checkout
 instead of one"), the only file the image excludes that production's deploy loads (S3b's
 review, its finding 1); and
 (``R-BAL401``) the workflow that builds the image on ``main`` and signs it, read whole, its
 comments included, as the others are, with each action of this repository's it loads by a
-step's ``uses:`` and each that one loads in turn (plan#2482), and each file of the tree that
-the workflow or such an action names outside a comment (ruling plan#2573), all read by
+step's ``uses:`` and each that one loads in turn (task#2482), and each file of the tree that
+the workflow or such an action names outside a comment (ruling#2573), all read by
 :func:`reached`: its tax-law gate, which decides whether the image is built, runs
 ``.github/actions/install-lock``, which loads ``.github/actions/dockerfile-uv``, and runs
 ``scripts/check_tax_law.py``, which the image excludes.  Which files those are is read from
@@ -64,7 +64,7 @@ only they load or a file that only they name.
 **What production does not hold** (:func:`outside`, :func:`changed_outside`) is the rest of
 each commit's tree, each side read at its own commit, so a file that crosses the line between
 two commits is production's on one side and outside on the other.  The release tool lists the
-versions moved there apart (``tools/release/_changes.py``, ruling plan#2876).
+versions moved there apart (``tools/release/_changes.py``, ruling#2876).
 """
 from __future__ import annotations
 
@@ -93,7 +93,7 @@ README = "README.md"
 #: The ignore file Docker reads, each in the order it looks: the Dockerfile's own first.
 IGNORE_FILES = (f"{DOCKERFILE}.dockerignore", ".dockerignore")
 #: A step's ``uses:`` naming an action this repository holds, by its directory from the root:
-#: the ``$/`` form GitHub loads from the workflow's own commit (ruling plan#2375) or the
+#: the ``$/`` form GitHub loads from the workflow's own commit (ruling#2375) or the
 #: ``./`` form it reads from the checkout, quoted or not, a comment after it.
 _LOCAL_USES = re.compile(r"""\s*(?:-\s+)?uses:\s*(["']?)[$.]/(?P<directory>[^\s"'#]+)\1"""
                          r"\s*(?:#.*)?")
@@ -289,7 +289,7 @@ def runs_it(path: str) -> bool:
 
 
 def _named(line: str) -> set[str]:
-    """Each path ``line`` names outside a comment (ruling plan#2573): none on a line whose
+    """Each path ``line`` names outside a comment (ruling#2573): none on a line whose
     first character but whitespace is ``#``; on another, each :data:`_PATH_WORD` before
     :data:`_COMMENT_AFTER`, each :data:`_VARIABLE` read as a space, its trailing dots dropped
     and written as ``posixpath.normpath`` writes it (``./a``, ``a//b`` and ``a/./b`` each read
@@ -306,7 +306,7 @@ def reached(root: Path, held: Mapping[str, str], path: str) -> set[str]:
     """Each file of ``held`` (a tree's files, :func:`tree`) that the file ``path`` of it
     reaches: each action of this repository's it loads by a step's ``uses:``, by the file of
     :data:`ACTION_FILES` ``held`` holds it in, and each that one loads in turn; and each file
-    ``path`` or such an action names outside a comment (:func:`_named`; ruling plan#2573),
+    ``path`` or such an action names outside a comment (:func:`_named`; ruling#2573),
     which is not read in turn.  None when ``held`` holds no ``path``.
 
     Raises:

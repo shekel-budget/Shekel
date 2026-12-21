@@ -4,7 +4,7 @@ Plan step **E1d-b** (``docs/audits/balance_architecture/README.md``).
 :func:`app.services.balance_at.loan_confirmed_rows` is the schedule rows of a
 loan's recorded payments, each read off its outcome in the walk the loan's
 recorded events fold to.  It was the seam's ``confirmed_view``, whose view held
-the rows, until plan task plan#4006, and the view seeded the resolver's
+the rows, until task#4006, and the view seeded the resolver's
 contractual forward too, until plan step recurrence:R16-f moved the contract
 onto the one replay.
 It replaced ``loan_payment_service.confirmed_loan_view``, which read the same
@@ -12,7 +12,7 @@ view out of the POSTED ledger, and this file replaced that reader's tests.
 
 **The balance each case pins is the fold over the rows' own walk**
 (:func:`._helpers._balance`).  The view carried it as its ``balance`` until
-plan task plan#4165 deleted that second home of the fold's balance at the
+task#4165 deleted that second home of the fold's balance at the
 read; every figure is the one the view's balance was pinned at, over the same
 walk.
 

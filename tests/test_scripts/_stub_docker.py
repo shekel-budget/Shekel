@@ -3,7 +3,7 @@ the image builder's.
 
 The module under test runs it first on ``PATH``, so its cases need no daemon, no image and no
 database, and can ask for a daemon that fails in a way a real one cannot be asked to.  Split
-out of ``test_private_cluster.py`` by plan#4640, when the builder's cases came to need it.
+out of ``test_private_cluster.py`` by step#4640, when the builder's cases came to need it.
 """
 from __future__ import annotations
 

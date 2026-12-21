@@ -1,4 +1,4 @@
-"""Nothing is projected on a loan that owes nothing (finding REC-539, plan task plan#4004).
+"""Nothing is projected on a loan that owes nothing (finding REC-539, task#4004).
 
 A plan names its payments without knowing where they clear the loan: a
 recurring payment's occurrences run years past its contract, and the

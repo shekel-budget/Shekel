@@ -8,8 +8,8 @@ side of a settled transfer books its own account against the owner's
 Transfers-in-transit account, so transit nets to zero over the pair (rulings
 **R-BAL45**, **R-BAL80**, **R-BAL101**).
 
-These were the store's writer's unit tests (``posting_service``) until plan
-step plan#2914 deleted the writer: each case whose figures were also read off
+These were the store's writer's unit tests (``posting_service``) until
+step#2914 deleted the writer: each case whose figures were also read off
 the worked-out ledger kept them, and lost the writer's call and the stored
 entries it read; each whose subject was the writer itself (an entry's shape or
 count, a repeat sync, a chart row's minting, a balanced-write refusal) went

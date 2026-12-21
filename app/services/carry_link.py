@@ -2,9 +2,9 @@
 Shekel Budget App -- Letting go of a carry before its row leaves the table
 
 Carry Forward Unpaid links a settled envelope to the next paycheck's row
-(``Transaction.rolled_into``, plan step ``balance:X-ax``, ruling
-**plan#3973**).  A row that leaves the TABLE lets go of every envelope linked
-into it first (ruling **plan#3979**: deleting an envelope holding carried money
+(``Transaction.rolled_into``, plan step ``balance:X-ax``,
+**ruling#3973**).  A row that leaves the TABLE lets go of every envelope linked
+into it first (**ruling#3979**: deleting an envelope holding carried money
 is allowed, and the money goes with it), so the key that refuses to strand a
 link (``fk_transactions_rolled_into``, ``ON DELETE RESTRICT``) is never what
 answers the owner.  The envelope stays paid at what it spent.

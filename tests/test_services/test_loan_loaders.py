@@ -5,7 +5,7 @@ through.  These tests pin its C11 centerpiece --
 :func:`~app.services.loan_loaders.load_loan_anchor_facts` -- the ONE anchor
 loader the loan walk (``loan_ledger``, whose genesis corrections the worked-out
 ledger books) and the seam's whole-loan read share (the resolver's inputs
-carried its list too until plan task plan#4165): the
+carried its list too until task#4165): the
 origination anchor is SYNTHESIZED from the immutable :class:`LoanParams` and is
 ALWAYS the opening (step C1; the origination :class:`LoanAnchorEvent` write is
 retired), while stored ``tracking_start`` and ``user_trueup`` events load as
@@ -181,7 +181,7 @@ class TestLoadLoanAnchorFacts:
         $185,000/2025-05-01 assertion: it is the greatest by
         :func:`app.utils.dates.anchor_chronology_key`, the order the walk
         resets in (``loan_resolver.select_latest_anchor`` took that ``max()``
-        until plan task plan#4165).
+        until task#4165).
 
         *This docstring claimed the shape was "the exact model the real Van
         Loan carries (two 2026-04-11 tracking-starts)" until plan step
@@ -225,7 +225,7 @@ class TestLoadLoanAnchorFacts:
         :func:`app.utils.dates.anchor_chronology_key`, the order the walk
         resets in (the resolver's replay anchor until plan step
         recurrence:R16-e, read by ``loan_resolver.select_latest_anchor`` until
-        plan task plan#4165).  The synthesized opening carries the earliest
+        task#4165).  The synthesized opening carries the earliest
         possible instant,
         so a true-up asserted on the very origination date still wins the
         tie -- exactly as the stored origination row (created at setup,
@@ -261,7 +261,7 @@ class TestTheOneAnchorChronology:
 
     These pin the contract, and the walk against the key's ``max()``: the
     resolver's own ``max()`` (``loan_resolver.select_latest_anchor``) went at
-    plan task plan#4165 with its last reader.
+    task#4165 with its last reader.
     """
 
     def test_facts_come_back_in_the_canonical_chronology(
@@ -312,7 +312,7 @@ class TestTheOneAnchorChronology:
         the identity -- it resets the running balance at each anchor in the
         loader's order, so the one it reaches LAST must be the greatest by the
         key.  *The resolver took that ``max()`` itself
-        (``loan_resolver.select_latest_anchor``) until plan task plan#4165.*
+        (``loan_resolver.select_latest_anchor``) until task#4165.*
 
         The two assertions are written in REVERSE chronological order (the later
         business date committed first), so the query's own row order disagrees
@@ -367,7 +367,7 @@ class TestTheOneAnchorChronology:
         while the walk reset on the LAST, over a list loaded with no
         ``ORDER BY`` -- so the loan's rendered balance and its posted ledger
         could land ``$10,000.00`` apart, non-deterministically, from unchanged
-        data.  The resolver's ``max()`` went at plan task plan#4165; the key's
+        data.  The resolver's ``max()`` went at task#4165; the key's
         is what it read.
         """
         with app.app_context():
@@ -513,8 +513,8 @@ class TestTheChronologyKeyItself:
     """The key as a pure function, over every permutation -- no database.
 
     :func:`app.utils.dates.anchor_chronology_key` is the ONE definition the
-    loader sorts by and the walk resets in (the resolver read it too until plan
-    task plan#4165), so the property that matters is a property of the KEY: it totally orders a loan's assertions, and every one of its three
+    loader sorts by and the walk resets in (the resolver read it too until
+    task#4165), so the property that matters is a property of the KEY: it totally orders a loan's assertions, and every one of its three
     terms is load-bearing.  Testing that through the database can only reach the
     orderings PostgreSQL happens to return; testing it here reaches all of them.
     """
@@ -609,7 +609,7 @@ class TestLoadLoanAccountIdsForUser:
     """``load_loan_account_ids_for_user``: ONE owner's loans, ascending.
 
     It moved here from the stored ledger's writer's tests, whose per-user
-    resync it served, when plan step plan#2914 deleted the writer; its reader
+    resync it served, when step#2914 deleted the writer; its reader
     since is the loan-destination route (``routes/_loan_destination.py``).
     """
 

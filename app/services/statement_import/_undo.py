@@ -433,7 +433,7 @@ def delete_import(
     # **Every anchor this delete undercuts is withdrawn BEFORE the rows go,
     # naming this import as the cause**, because an anchor is a conclusion
     # drawn from the lines on the days that were imported when it was worked
-    # out (ruling **plan#4890**), and lines on some of them are about to go.
+    # out (**ruling#4890**), and lines on some of them are about to go.
     # Before the release existed, a later overlapping import kept its
     # span and its anchor while the evidence beneath it vanished, so the
     # coverage test reported "covered" over a `$150.00` hole -- reproduced

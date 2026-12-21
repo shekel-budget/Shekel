@@ -9,7 +9,7 @@ split the single job, the developer confirming the change under rule 5,
 2026-09-22.)  The merge queue's ``merge_group`` event triggers the workflow.
 Since M2 the ``landing`` job judges the ship markers the merge it checked out
 writes, for the one pull request its event names, which it reads through the
-job's own token (ruling balance:R-BAL359).  Since step 9.1 (card plan#4279) it
+job's own token (ruling balance:R-BAL359).  Since step 9.1 (card step#4279) it
 asks the plan tracker's ``/ci/landing`` door for rule 7 with three secrets of
 its own, in place of the GitHub tracker's token L9d minted (ruling
 balance:R-BAL311).
@@ -60,15 +60,15 @@ TOOLS_STEP = "Lint and test every tools package"
 GITHUB_DEFAULT_TIMEOUT_MINUTES = 360
 
 #: The install action every job that runs Python calls, by the ``$/`` form GitHub loads from
-#: the workflow's own commit (ruling plan#2375).
+#: the workflow's own commit (ruling#2375).
 INSTALL_LOCK = "$/.github/actions/install-lock"
 #: The step that calls it, named alike in every job.
 INSTALL_STEP = "Install the lock"
 
 #: What each job installs from the lock: every job but the release's build of the app image,
 #: which runs no Python on the runner, and the update alerts (:data:`RUNNER_PYTHON`), which
-#: install nothing so a failed install cannot stop them (plan#2481).  None restores a cache, as
-#: no workflow does (ruling plan#2471).
+#: install nothing so a failed install cannot stop them (task#2481).  None restores a cache, as
+#: no workflow does (ruling#2471).
 INSTALLS = {
     ("ci.yml", "landing"): {"install": "landing"},
     ("ci.yml", "tools"): {"install": "all"},
@@ -89,13 +89,13 @@ INSTALLS = {
 
 #: The triggers under which a step's PATH write lets a pull request's code run with the
 #: base's authority (zizmor's github-env audit): no workflow calling the install action may
-#: run on one (ruling plan#2376).
+#: run on one (ruling#2376).
 DANGEROUS_TRIGGERS = frozenset({"pull_request_target", "workflow_run"})
 
 #: The jobs that run Python with no install, so the runner's own: the update alerts, the
-#: dependency update's and the weekly rebuild's (ruling plan#3724), each of which installs
+#: dependency update's and the weekly rebuild's (ruling#3724), each of which installs
 #: nothing so a failed install cannot stop it, and runs on the standard library alone
-#: (plan#2481);
+#: (task#2481);
 #: :class:`tools.ci.test_updates_workflow.TestTheUpdateWorkflowKeepsItsKeyFromPackageCode` and
 #: :class:`tools.ci.test_release_image_workflow.TestTheWeeklyRebuild` hold their ``run`` lines.
 RUNNER_PYTHON = frozenset({("updates.yml", "alert"), ("docker-publish.yml", "alert")})
@@ -243,8 +243,8 @@ class TestTheWorkflowIsWiredToTheAnswer:
             assert "needs" not in job, name
 
     def test_every_job_carries_a_time_limit(self):
-        """Every job carries a whole ``timeout-minutes`` under GitHub's default (ruling
-        plan#2328; its size, twice the job's longest recorded run, is plan#2330's, which
+        """Every job carries a whole ``timeout-minutes`` under GitHub's default
+        (ruling#2328; its size, twice the job's longest recorded run, is ruling#2330's, which
         this test does not grade).
 
         Every job here holds a merge: the six graders through the aggregate, and the
@@ -305,14 +305,14 @@ class TestTheWorkflowIsWiredToTheAnswer:
         assert 'pytest tools/rehearsal -c /dev/null -q -m "not cluster"' in run
 
     def test_the_update_tool_is_linted_and_tested(self):
-        """``tools/update`` (the Monday lock refresh, ruling plan#2351) holds the same floor
+        """``tools/update`` (the Monday lock refresh, ruling#2351) holds the same floor
         in the same step."""
         run = _steps("tools")[TOOLS_STEP]["run"]
         assert "pylint tools/update/ --fail-under=10 --fail-on=E,F" in run
         assert "pytest tools/update -c /dev/null -q" in run
 
     def test_the_server_of_ci_s_inputs_is_linted_and_tested(self):
-        """``forge/ci-inputs`` (plan#4458), the one Python the forge runs on its host, holds the
+        """``forge/ci-inputs`` (step#4458), the one Python the forge runs on its host, holds the
         same floor in the same step."""
         run = _steps("tools")[TOOLS_STEP]["run"]
         assert "pylint forge/ci-inputs/*.py --fail-under=10 --fail-on=E,F" in run
@@ -387,7 +387,7 @@ class TestTheWorkflowIsWiredToTheAnswer:
         permissions (its install runs third-party code, and the build job can
         sign and push), the build NEEDS it, and nothing lets it skip or fail
         green.  The one job that does not wait for it is the alert, which runs
-        only after a failure and can publish nothing (ruling plan#3724): it holds
+        only after a failure and can publish nothing (ruling#3724): it holds
         neither ``packages`` nor ``id-token``.
         """
         text = (arcs.REPO / ".github/workflows/docker-publish.yml").read_text(
@@ -404,8 +404,8 @@ class TestTheWorkflowIsWiredToTheAnswer:
         # EVERY other job but the alert waits for the check: a second publishing
         # job added beside the build would otherwise escape it.  The alert runs
         # after the check fails, so it must be unable to publish: its token
-        # reads the code, and nothing else (it tells the plan tracker, ruling
-        # plan#4318; test_release_image_workflow holds the secrets it names).
+        # reads the code, and nothing else (it tells the plan tracker,
+        # ruling#4318; test_release_image_workflow holds the secrets it names).
         for name, job in jobs.items():
             if name == "alert":
                 assert job["permissions"] == {"contents": "read"}
@@ -546,7 +546,7 @@ class TestTheLandingCheckAsksTheDoorWithSecretsOfItsOwn:
     """The ``landing`` job: the plan tracker's ``/ci/landing`` door asked with three secrets
     handed to the check alone.
 
-    Step 9.1 (card plan#4279): rule 7 is the tracker's to judge, and the check asks its door
+    Step 9.1 (card step#4279): rule 7 is the tracker's to judge, and the check asks its door
     with Cloudflare Access's service token and the tracker's landing key, each a repository secret
     handed to the check step's env under the name the door's client reads it by
     (:data:`tools.quill.landing.DOOR_VARIABLES`).  They replaced step X-cx's L9d token, minted
@@ -592,7 +592,7 @@ class TestTheLandingCheckAsksTheDoorWithSecretsOfItsOwn:
     def test_the_job_and_every_step_hold_exactly_their_keys(self):
         """Nothing beyond these keys on the job or any step, and every action pinned by sha
         but this repository's own install action, which GitHub loads from the workflow's own
-        commit (``$/``, ruling plan#2375).
+        commit (``$/``, ruling#2375).
 
         A job-level ``env`` would hand every step what it holds, a job-level ``defaults`` (a
         ``shell:`` for every step) could make the check exit 0 unrun, and a wider
@@ -677,11 +677,11 @@ class TestEveryJobInstallsTheLock:
     """Every job that runs Python installs it through ``.github/actions/install-lock``, but
     the update alerts (:data:`RUNNER_PYTHON`).
 
-    Ruling balance:R-BAL294 (plan#1027) as X-em's plan#2327 builds it: the job's Python is
+    Ruling balance:R-BAL294 (ruling#1027) as X-em's task#2327 builds it: the job's Python is
     ``.python-version``'s and its packages ``uv.lock``'s, installed by one recipe, so no
-    job states a version of its own.  The action is called by the ``$/`` form (ruling
-    plan#2375), and its PATH write is safe only while no caller runs on a trigger that
-    hands a pull request's code the base's authority (ruling plan#2376).
+    job states a version of its own.  The action is called by the ``$/`` form
+    (ruling#2375), and its PATH write is safe only while no caller runs on a trigger that
+    hands a pull request's code the base's authority (ruling#2376).
     """
 
     def test_each_job_that_runs_python_installs_its_set_right_after_its_checkout(self):
@@ -704,7 +704,7 @@ class TestEveryJobInstallsTheLock:
 
     def test_the_action_is_called_by_the_self_repository_form(self):
         """``$/``, which GitHub loads from the workflow's own commit, never ``./``, which
-        reads whatever the checkout holds when the step runs (ruling plan#2375)."""
+        reads whatever the checkout holds when the step runs (ruling#2375)."""
         uses = [step["uses"] for workflow in _workflows().values()
                 for job in workflow["jobs"].values() for step in job["steps"]
                 if "install-lock" in step.get("uses", "")]
@@ -787,8 +787,8 @@ class TestEveryJobInstallsTheLock:
             assert not INSTALLER_COMMAND.search(_shell({"run": run})), run
 
     def test_no_caller_runs_on_a_trigger_that_makes_the_path_write_dangerous(self):
-        """The reason zizmor's github-env flag is ignored on the action's PATH line (ruling
-        plan#2376), checked: no workflow calling the action runs on ``pull_request_target``
+        """The reason zizmor's github-env flag is ignored on the action's PATH line
+        (ruling#2376), checked: no workflow calling the action runs on ``pull_request_target``
         or ``workflow_run``.  The check is shown to refuse each spelling of such a trigger,
         and to pass one that calls no install."""
         assert not _dangerous_callers(_workflows())

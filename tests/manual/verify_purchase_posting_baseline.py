@@ -15,8 +15,8 @@ So this samples EVERY DAY of a span, per cash account, plus every reported pay
 period column, and prints the exact days that move and by how much.  It also
 counted the stored ledger's entries by source kind and its trial balance,
 because a balance that did not move was only half X-f3b's claim: the postings
-had to exist and the trial balance still close.  That half went at plan task
-plan#3080, the stored ledger's writers having gone (plan task plan#3133), and
+had to exist and the trial balance still close.  That half went at
+task#3080, the stored ledger's writers having gone (task#3133), and
 an older snapshot's two ledger keys are no longer read by ``--diff``.
 
 **Run it on BOTH sides, and the two sides differ by CHECKOUT, not by database.**

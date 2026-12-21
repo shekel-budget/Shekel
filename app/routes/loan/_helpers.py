@@ -109,7 +109,7 @@ def render_loan_setup(
     **A refused POST the form itself can remedy comes back exactly as typed**
     (review 7c of plan step recurrence:R16-c-2): the schema's refusal, the
     term cap's, the pre-origination one, the loan's start one (card
-    plan#2436) and the tracking-start one each pass the POST's own form as
+    step#2436) and the tracking-start one each pass the POST's own form as
     *submitted*, and every field the template draws reads its posted string
     from it.  Until then a refusal re-rendered the
     defaults below over a blank form, so an owner who followed a refusal by
@@ -300,7 +300,7 @@ def nothing_projected_context(ctx: _RouteLoanContext) -> dict[str, object]:
     the loan's plan, its schedule or its chart empty: the loan is paid off; or
     it is past its last scheduled payment and still owes, for which the app
     invents no payment; or it owes and nothing is planned for it (a recurring
-    payment that has ended).  Until plan task plan#4953 the schedule and the
+    payment that has ended).  Until task#4953 the schedule and the
     chart said "paid off" of all three, and the target-date answer blamed the
     date.
 
@@ -501,7 +501,7 @@ def _forward_boundary(
     The latest installment a recorded payment's split read its escrow on,
     which the pass's walk of the loan's facts recorded as it charged it
     (:attr:`~app.services.loan_ledger.LoanLedgerWalk.last_settled_charge_date`,
-    ruling **plan#3990**), so a new or edited escrow version strictly after it
+    **ruling#3990**), so a new or edited escrow version strictly after it
     cannot move any recorded payment's split.  It was the latest settled
     payment's DUE date until plan step recurrence:R16-f, which also refused
     the versions dated between a payment due off the loan's day and the

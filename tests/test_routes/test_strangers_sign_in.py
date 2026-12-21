@@ -1,10 +1,10 @@
 """A stranger's sign-in password: the same steps for every try, and no lock across its check.
 
-Plan#2772, ruling **plan#3110**.  At ``/login`` a wrong password for a real
+step#2772, **ruling#3110**.  At ``/login`` a wrong password for a real
 account used to write and commit its count while an email no account has wrote
 nothing, and the account's owner lock was held through the password check: a
 real email's reply was slower by the write, and two tries at once at it took
-twice as long (measured on the real app; the figures are on plan#3117).  Every
+twice as long (measured on the real app; the figures are on task#3117).  Every
 stranger's try now runs the same steps -- the password check against the
 account's hash or the dummy one, the guess record's one statement, a commit --
 and takes the owner's lock only on the way to signing in, after the check,
@@ -13,7 +13,7 @@ confirming under it that the hash checked is still the account's.
 * :class:`TestEveryRefusalSendsTheSameStatements` -- an email no account has,
   a wrong password, and a locked account's wrong and right passwords send one
   sequence of statements, the same text in the same order, with or without
-  made-up device cookies named for the accounts (ruling plan#3130); and a
+  made-up device cookies named for the accounts (ruling#3130); and a
   browser known to one account is a stranger at another's email.
 * :class:`TestNoRefusalTakesTheKey` -- with the owner's key held elsewhere,
   every refusal still answers, a made-up cookie for the account included; a
@@ -30,7 +30,7 @@ confirming under it that the hash checked is still the account's.
 What a reply COSTS is measured on the real app and never here: this suite's
 cluster runs with fsync off, so a commit costs it nothing.
 
-The seed owner is made with two-factor (plan#3600), so a stranger's right
+The seed owner is made with two-factor (task#3600), so a stranger's right
 password leads to the code form.  A case that grades a stranger's sign-in
 finished at ``/login`` itself first takes the owner's two-factor away through
 the one reset act (:func:`tests._two_factor_sign_in.reset_two_factor_of`), as
@@ -163,7 +163,7 @@ class TestEveryRefusalSendsTheSameStatements:
         clean-up's read and delete, and one commit: the same text in the same
         order, whichever it was.  With made-up cookies named for both
         accounts, each first asks once which users the browser is known to,
-        whatever email was typed (ruling plan#3130); before, only a real
+        whatever email was typed (ruling#3130); before, only a real
         email's try asked, of its own cookie.  A cookie named for an id no
         ``id`` column holds is no device cookie, so it asks nothing and
         raises nothing.  The counts show each was judged: 1 on each email

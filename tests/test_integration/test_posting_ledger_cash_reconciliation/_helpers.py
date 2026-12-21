@@ -20,8 +20,8 @@ from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
 from app.services.ledger_lines import category_key, transit_key
-# The two families' kind tables are the chart's own, package-private since plan
-# task plan#3155 deleted their public sets (the stored chart's writer filed the
+# The two families' kind tables are the chart's own, package-private since
+# task#3155 deleted their public sets (the stored chart's writer filed the
 # two under different columns); a family filter reads them by name so the fact
 # keeps one spelling.
 from app.services.ledger_lines._chart import _ACCOUNT_COUNTER_KINDS
@@ -35,7 +35,7 @@ from tests._ledger_reads import account_net, scenario_lines, trial_balance
 # ---------------------------------------------------------------------------
 #
 # The ledger side of this oracle is the worked-out read (``tests/_ledger_reads.py``,
-# plan step plan#2913).  The source side below re-derives each account's effect
+# step#2913).  The source side below re-derives each account's effect
 # from ``transactions``, ``transfers`` and ``transaction_entries`` with
 # independently-written SQL/Python, and both are also pinned to hand-computed
 # literals.  (The source side necessarily restates the one correct definition of a

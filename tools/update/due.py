@@ -1,11 +1,11 @@
-"""A release due, told to the developer (ruling plan#2829, which delivers ``balance:R-BAL296``'s
-weekly release, ``plan#1029``): while ``dev`` and ``main`` pin different versions, one open issue
+"""A release due, told to the developer (ruling#2829, which delivers ``balance:R-BAL296``'s
+weekly release, ``ruling#1029``): while ``dev`` and ``main`` pin different versions, one open issue
 mentions him and lists what a release of ``dev`` would move, and it closes once a release
 carries them.  He still approves each release and logs out as usual.
 
 **One question.**  What a release of ``dev`` would move is
 :func:`tools.quill.door.versions_waiting`, the one the session-start hook asks too, over every
-file that pins versions (ruling plan#2876): ``main`` runs its own copy of every workflow, so an
+file that pins versions (ruling#2876): ``main`` runs its own copy of every workflow, so an
 action only the update's own jobs use waits for a release too.  In a week that moved only such a
 pin, the release this asks for changes nothing the app runs; each line names its file, and the
 issue can wait open for the next release, mentioning no one again.
@@ -84,7 +84,7 @@ def _text(versions: Sequence[Moved]) -> str:
     return (f"A release of `dev` would move these versions, from `main`'s to `dev`'s:\n\n"
             f"{lines}\n\n"
             "This list follows `dev` each day, and this issue closes once a release carries "
-            "them (ruling plan#2829).")
+            "them (ruling#2829).")
 
 
 def _mentioning(text: str) -> str:
@@ -160,8 +160,8 @@ def main(argv: Sequence[str] | None = None, root: Path = REPO) -> int:
     """Run over the checkout at ``root`` and the repository the environment names, ``gh``
     reading the token from it."""
     argparse.ArgumentParser(prog="python -m tools.update.due",
-                            description="A release due, told to the developer (ruling "
-                                        "plan#2829).").parse_args(argv)
+                            description="A release due, told to the developer "
+                                        "(ruling#2829).").parse_args(argv)
     if missing := unset(ISSUE_TOKEN_VARIABLE, REPOSITORY_VARIABLE):
         print(f"update due: {', '.join(missing)} unset, so nothing was read", file=sys.stderr)
         return 1

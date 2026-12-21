@@ -292,8 +292,8 @@ _NON_ROW_ID_INTEGERS = frozenset({
     # short month clamped.  ``deductions_per_year`` left at plan step
     # salary:R15-b with its column: a deduction's cadence is a recurrence rule.
     # ``effective_month`` and ``effective_year`` LEFT this set at plan step
-    # salary plan#3048 with the raise schema's fields: a raise states the date
-    # it starts (ruling plan#3090), a ``fields.Date``.
+    # salary step#3048 with the raise schema's fields: a raise states the date
+    # it starts (ruling#3090), a ``fields.Date``.
     "first_day_of_month",
     "grid_default_periods",
     "inflation_effective_month",

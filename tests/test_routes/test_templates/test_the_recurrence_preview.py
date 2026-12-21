@@ -305,7 +305,7 @@ class TestPreviewRecurrence:
         not two: two weeks is one paycheck on this schedule, so ``(2, WEEK)``
         previews the same list "every paycheck" does and a unit misread as
         paychecks would pass.  Not one week either: ``(1, WEEK)`` lists each
-        paycheck once per occurrence, twice here, which plan#2604 records as
+        paycheck once per occurrence, twice here, which step#2604 records as
         a defect, and this case does not pin it.
         """
         assert seed_periods[0].start_date == date(2026, 1, 2), (

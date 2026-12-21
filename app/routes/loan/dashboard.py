@@ -393,7 +393,7 @@ def _payment_strips(definitions, total_payment, balance_ctx):
     loan payment in either mode, rule 3 for a definition with no settings
     row -- which is exactly what the row for that occurrence carries or would
     carry (ruling **R-R67**).  Every strip's next payment is priced in ONE
-    ask of that set door (ruling plan#4162), which loads what it reads first,
+    ask of that set door (ruling#4162), which loads what it reads first,
     so the strips cost the same statements however many definitions pay the
     loan.  Today's contractual total and the stored
     ``default_amount`` were the first cut's two spellings of this figure, and
@@ -474,8 +474,8 @@ def _next_payments(readings, balance_ctx):
     (:func:`~app.services.recurring_view.next_placement`, off the reading the
     strip's cadence words come from), dated as its row would be, and every
     one of them priced in ONE ask of
-    :func:`~app.services.cash_ledger.definition_cash_by_row` (ruling
-    plan#4162), which loads what it reads first.  A definition placing
+    :func:`~app.services.cash_ledger.definition_cash_by_row`
+    (ruling#4162), which loads what it reads first.  A definition placing
     nothing on or after the as-of -- a stop already passed -- has no next
     payment and no entry.
 
@@ -613,8 +613,8 @@ def _build_measured_context(account, balance_ctx: BalanceContext, current_year):
     :func:`~app.services.balance_at.loan_principal_paid_in_year`); the payment
     history and the anchor scorecard
     (:mod:`app.services.loan_walk_reads`) read the same walk's splits and
-    corrections, where until plan task plan#3081 each walked the loan's ledger
-    again (finding plan#2874).  Both chips are TOTAL (a configured loan always
+    corrections, where until task#3081 each walked the loan's ledger
+    again (finding#2874).  Both chips are TOTAL (a configured loan always
     folds a real ``Decimal``, ``0.00`` when it has paid nothing this year),
     where the posting readers they replaced returned ``None`` for a cold
     posting cache and hid the chip; the loan-detail page renders only for a

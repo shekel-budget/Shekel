@@ -86,7 +86,7 @@ class TestTheSubtotalsCountEveryAttributedRow:
         # The retired subtotal WAS the Projected-only reduction over the
         # account's rows, so composing it reproduces its answer exactly --
         # $75.00 -- and the column exceeds it by the settled $200.00.  Since
-        # plan step plan#4541 the reduction's per-item rule is the plan door
+        # task#4541 the reduction's per-item rule is the plan door
         # (``planned_deltas``), so the composition is the door's expense
         # figures summed and negated: -(-75.00) = 75.00.  Plan step X-g4b
         # re-pointed this off ``load_balance_transactions`` (deleted with its

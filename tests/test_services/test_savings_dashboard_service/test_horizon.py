@@ -24,8 +24,8 @@ class TestNetWorthHorizon:
     ``build_horizon`` builds an annual net-worth composition +
     net-trajectory series to the horizon domain (last loan payoff + 1 year, or
     a fixed decade for a loan-free user), reading every account through the
-    balance seam's forward view (plan tasks plan#4147 and plan#4845, rulings
-    plan#4134 and plan#4198).  The cases that plant a planned move or a
+    balance seam's forward view (task#4147 and task#4845,
+    ruling#4134 and ruling#4198).  The cases that plant a planned move or a
     modelled tier are in ``test_horizon_seam.py``; the
     Property case there replaces ``test_the_asset_band_compounds_to_the_EXACT_
     sample_date``, which pinned the growth model that task deleted.
@@ -183,7 +183,7 @@ class TestNetWorthHorizon:
         $240,000 mortgage: the horizon starts at the same net worth, total
         assets, and total liabilities the cockpit hero shows.  The 401(k)
         pins that the retirement band starts at the account_data balance the
-        hero sums (plan#1112's adversarial review, finding L3).  It read the
+        hero sums (step#1112's adversarial review, finding L3).  It read the
         /retirement engine's own today balance until then, equal to the hero's
         by reading alone.
         """
@@ -224,7 +224,7 @@ class TestNetWorthHorizon:
         map keyed on that id, so over a ten-year domain the whole projected
         tail collapsed onto one entry and every sample after the schedule ran
         out read the same figure.  The map went with the engine half of the
-        Horizon (plan task plan#4845); the property is the band's, so it stays
+        Horizon (task#4845); the property is the band's, so it stays
         pinned.
 
         A seeded calendar covers months, so essentially every sample here is
@@ -261,7 +261,7 @@ class TestNetWorthHorizon:
         """A year end no pay period holds is valued on its own date.
 
         Every later sample is valued at the end of the pay period holding its
-        year end (ruling plan#4139; the case that pins it is in
+        year end (ruling#4139; the case that pins it is in
         ``test_horizon_seam.py``).  A new owner whose first paycheck is still
         ahead can have a Dec 31 under no pay period, and the seam answers that
         Dec 31 itself.  The pass is pinned to the day before the Dec 31 that
@@ -423,7 +423,7 @@ class TestNetWorthHorizon:
         ``load_projection_batch`` + ``project_accounts_with_batch`` over the
         context's own axis) at the horizon end and summing the projected
         balances must equal the horizon retirement band's final sample.  The
-        Horizon ran those three itself until plan task plan#4845; the two pages
+        Horizon ran those three itself until task#4845; the two pages
         are two readers of one balance fold now, so this compares two pages
         rather than one producer with itself.  The three are spelled out
         because the
@@ -470,7 +470,7 @@ class TestNetWorthHorizon:
         """An Investment-category account reads /retirement's projection as well.
 
         The twin of the retirement case above, for the other category that
-        page projects (plan#1112's adversarial review, finding M1: no case
+        page projects (step#1112's adversarial review, finding M1: no case
         planted an Investment-category account that GROWS).  A brokerage with
         a 7% assumed return does, so a band that held it flat, or grew it by
         another rule, parts from that page's projection at the domain end.

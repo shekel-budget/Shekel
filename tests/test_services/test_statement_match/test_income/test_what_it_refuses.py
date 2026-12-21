@@ -390,7 +390,7 @@ class TestTheSafeguardAgainstRecordingWhatTheBooksHold:
     def test_a_deposit_marked_RECEIVED_after_the_newest_line_warns(
         self, app, db, seed_user,
     ):
-        """Ruling **plan#4889**, on the side of money arriving.
+        """**ruling#4889**, on the side of money arriving.
 
         The salary is marked received two days after the only recorded line,
         in the same paycheck.  Its window is the day it settled, which the

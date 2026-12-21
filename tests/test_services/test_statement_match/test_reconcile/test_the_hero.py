@@ -219,7 +219,7 @@ class TestTheHeroReportsADayBOTHRecordsCanSpeakFor:
     def test_records_past_the_last_statement_REFUSE_done_and_are_named(
         self, app, db, seed_user,
     ):
-        """Finding **BAL-651**, ruling plan#2346: not Done until a statement prices them.
+        """Finding **BAL-651**, ruling#2346: not Done until a statement prices them.
 
         The statement prices Aug 19, where the books agree to the cent, and the
         books' last record is Aug 21, so the comparison draws Aug 20 and Aug 21

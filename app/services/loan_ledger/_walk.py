@@ -25,7 +25,7 @@ corrections it books on the general ledger; the seam's read pass folds it into
 a balance at a date.  The walk is the leaf both depend on, which is what makes
 the ledger's loan lines a re-derivable projection of the loan's facts rather
 than a second opinion about them.  The stored ledger's posting writer
-(``loan_posting_service``) projected it too, until plan task plan#3133 deleted
+(``loan_posting_service``) projected it too, until task#3133 deleted
 it.
 
 **Takes no as-of, and reads no clock**: it walks the loan's FACTS and records
@@ -188,7 +188,7 @@ class LoanLedgerWalk:
         """The latest installment a RECORDED payment faced the charge of, or ``None``.
 
         The day the loan's escrow history is settled through (plan step
-        recurrence:R16-f, ruling **plan#3990**, finding **REC-544**).  Each
+        recurrence:R16-f, **ruling#3990**, finding **REC-544**).  Each
         installment's escrow is the one in effect on its own date
         (:func:`._charges.installment_charge`), and a recorded payment clears
         only installments charged on or before the one it faced
@@ -301,15 +301,15 @@ def load_loan_record_as_of(
     returned beside the facts now, for the plan to fold.
 
     It was
-    :func:`walk_loan_ledger`'s load half too, with no bound, until plan task
-    plan#2649 moved the ledger's walk onto the one load of every loan's
+    :func:`walk_loan_ledger`'s load half too, with no bound, until
+    task#2649 moved the ledger's walk onto the one load of every loan's
     records (:func:`_ledger_walks`), which takes every fact.  Nothing here
     reads the clock.
 
     **It parts the pass's one load of the loan's record** (plan step
     recurrence:R16-f): the record whole
     (:meth:`._calendars.LoanCalendars.recorded_stream_of`) is what a
-    derive-mode payment's last installment is priced on (ruling plan#3980),
+    derive-mode payment's last installment is priced on (ruling#3980),
     so the pass loads it once and both readers take it, this one parted.
     The bound is applied to the stream's own events, which carry the very
     days the load filtered by before: a payment's ``visible_on`` is the
@@ -353,7 +353,7 @@ def load_loan_record_as_of(
     plan step recurrence:R16-c-2's ruling R-R117): this function's one caller
     is the seam's per-pass record (``BalanceContext.loan_record``, parted at
     the pass's ``as_of``; :func:`walk_loan_ledger` was the other, with no
-    bound, until plan task plan#2649), and every production pass is built at
+    bound, until task#2649), and every production pass is built at
     today.  The census rests on what no code
     enforces: ``BalanceContext.build`` accepts any ``as_of``; the tax report's
     display-timezone today equals the server's only while production pins its
@@ -465,13 +465,13 @@ def walk_loan_ledger(
     accrual period's rate and escrow are read from the period's own date -- its
     contractual installment (effective-dated, NO inflation, ruling D5's contract
     time): the escrow in effect that day, and the rate period that installment
-    bills, the old one on the day a rate changes (ruling plan#4832) -- so a
+    bills, the old one on the day a rate changes (ruling#4832) -- so a
     later escrow or rate change never re-splits a past payment.  Reads only (no
     writes, no commit).
 
     A door over :func:`_ledger_walks`, the one assembly
-    :func:`walk_loan_ledgers` runs over every loan an owner holds (plan task
-    plan#2649): its params loaded here, its records in that one load.
+    :func:`walk_loan_ledgers` runs over every loan an owner holds
+    (task#2649): its params loaded here, its records in that one load.
 
     Args:
         loan_account_id: The loan account whose ledger to walk.
@@ -495,8 +495,8 @@ def walk_loan_ledgers(
 ) -> dict[int, LoanLedgerWalk]:
     """Return each loan's ledger walk, every loan's terms and records loaded once.
 
-    :func:`walk_loan_ledger` for many loans (plan task plan#2649, ruling
-    **plan#2623**): the loans' terms are loaded in one statement
+    :func:`walk_loan_ledger` for many loans (task#2649,
+    **ruling#2623**): the loans' terms are loaded in one statement
     (:func:`app.services.loan_loaders.load_loans_params`) and every kind of
     record the walks fold once for all of them
     (:func:`app.services.loan_loaders.load_loan_records`), so the statements
@@ -504,7 +504,7 @@ def walk_loan_ledgers(
     :func:`walk_loan_ledger` answers for its loan, by the same assembly.
 
     **The terms are read by the loans' ids, never off ``Account.loan_params``**
-    (finding plan#2691): a relationship already loaded on an account is not
+    (finding#2691): a relationship already loaded on an account is not
     re-read by a later query, so terms written by their ``account_id`` after
     that load (``routes/loan/params``' setup does) were missed and the loan
     walked to nothing.  Reading them as the one-loan door reads them leaves
@@ -626,7 +626,7 @@ def dated_deltas(walk: LoanLedgerWalk) -> list[tuple[date, Decimal]]:
     leaf at plan step E1a because the posting writer's checked-projection
     assert read the same deltas, and two statements of "which day does this
     event count from, and for how much" is how the fold and the posted ledger
-    would drift apart; plan task plan#3093 deleted the assert ahead of the
+    would drift apart; task#3093 deleted the assert ahead of the
     store it graded, so the fold is its one consumer in ``app/``, and it stays
     here as the walk's statement of its own clock.
 

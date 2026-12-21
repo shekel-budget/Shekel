@@ -37,8 +37,8 @@ class TestTheProjectedValuation:
     branch rather than a valuation rule.
 
     The valuation is asked of its set door, ``contributions_by_key``, with the
-    row a set of one (:func:`~tests._test_helpers.priced_alone`) since plan step
-    plan#4093 (ruling plan#4123: callers price a set); it asked
+    row a set of one (:func:`~tests._test_helpers.priced_alone`) since
+    step#4093 (ruling#4123: callers price a set); it asked
     :func:`contribution_of` until then.  An unsaved row has no identity, so the
     door's loader leaves it alone and the valuation reads what the case set.
     """
@@ -126,7 +126,7 @@ class TestTheProjectedValuation:
 
         **It is graded by a SPY rather than by a missing attribute** (plan step
         X-au-c3).  The proof used to be that the stand-in (``_FakeRow``, a
-        real unsaved row since plan#4093) omitted ``status_id``, so a swapped
+        real unsaved row since step#4093) omitted ``status_id``, so a swapped
         order raised ``AttributeError``.  That stopped being a legal input:
         every valuation now asks the status whether a row is worth what it
         RECORDED or what it PLANS, so a row without the column is one no

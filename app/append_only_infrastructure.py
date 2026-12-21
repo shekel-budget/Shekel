@@ -33,7 +33,7 @@ blind to a raw statement, a psql session and a migration.
 
 **Why a trigger and not a REVOKE.**  The stored ledger's two tables were held
 append-only for the runtime by a ``REVOKE UPDATE, DELETE ... FROM shekel_app``
-until plan step plan#2915 dropped them.  That posture refuses every
+until step#2915 dropped them.  That posture refuses every
 spelling the APP can produce and is **invisible to the test suite**, which
 connects as the owner role: a door written to edit an assertion would pass
 locally and fail in production.  A trigger refuses the app, the suite, psql and

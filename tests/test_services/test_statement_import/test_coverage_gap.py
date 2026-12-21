@@ -8,8 +8,8 @@ the file's window (a span nobody imported lies between them), the
 claim is recorded UNSOLVED and places no level.  Until the ruling the assumed
 arm fired for both, so a CSV imported after a gap placed its header as a level
 on a guessed day with nothing to expose a wrong figure.  A record that
-reaches a day INSIDE the window is not a gap (rulings **plan#4859** and
-**plan#4870**): ``test_worked_back_opening`` holds that half.
+reaches a day INSIDE the window is not a gap (**ruling#4859** and
+**ruling#4870**): ``test_worked_back_opening`` holds that half.
 
 The cases run the arm three ways: pure (:func:`resolve_anchor` over a stated
 opening), through the one opening read that tells the three states apart
@@ -256,10 +256,10 @@ class TestThroughTheUploadDoor:
         out of the first-import arm, or no statement could place a level
         again.  The first file's level (03-03) is released by a second file
         that freshly records a line on 03-02, inside the days it rests on
-        (a line on 03-01 alone withdraws nothing since ruling
-        **plan#4869**).  That second file's
-        opening is worked back from the first's record (ruling
-        **plan#4870**): 1,575.00 - 1,500.00 + 25.00 = 100.00 at 03-01, less
+        (a line on 03-01 alone withdraws nothing since
+        **ruling#4869**).  That second file's
+        opening is worked back from the first's record
+        (**ruling#4870**): 1,575.00 - 1,500.00 + 25.00 = 100.00 at 03-01, less
         its own 10.00 that day = 90.00, which its 85.00 reconciles with on no
         day (85.00, 75.00, 106.00), so it places nothing.  The account now
         holds no standing level, and a third file after a gap is resolved as
@@ -279,7 +279,7 @@ class TestThroughTheUploadDoor:
 
         assert earlier.anchors_released == 1
         assert not earlier.balance.is_anchored
-        # Ruling plan#4870 (Josh 2026-12-19): the record reaches a day inside
+        # ruling#4870 (Josh 2026-12-19): the record reaches a day inside
         # the file, so there WAS a balance to check the claim against -- and
         # the file's own line then withdrew it.
         assert earlier.balance.disagreement.recorded.file_name == "march.csv"

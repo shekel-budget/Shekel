@@ -255,7 +255,7 @@ class TestTheSpanStopsAtTheReadersNow:
 
 
 class TestTheDrawnDaysRunToTheBooksLastRecord:
-    """Finding **BAL-651**, rulings plan#2346, plan#2399 and plan#2400.
+    """Finding **BAL-651**, ruling#2346, ruling#2399 and ruling#2400.
 
     The drawn days stopped at the last statement line, so a record made after
     every statement was never drawn and the Reconcile page read Done over it.
@@ -342,7 +342,7 @@ class TestTheDrawnDaysRunToTheBooksLastRecord:
     def test_a_TRUE_UP_after_every_statement_is_a_record(
         self, app, seed_user, seed_periods, db, declared, moved,
     ):
-        """Ruling plan#2400: a true-up speaks for the books on a day no statement priced.
+        """ruling#2400: a true-up speaks for the books on a day no statement priced.
 
         No row is recorded after Feb 2, only a true-up on Feb 20 declaring
         *declared*, and the drawn days run to it: Feb 3 through Feb 20 is 18
@@ -422,7 +422,7 @@ class TestTheDrawnDaysRunToTheBooksLastRecord:
     def test_the_LEVEL_summary_still_reads_through_the_banks_last_day(
         self, app, seed_user, seed_periods, db,
     ):
-        """Ruling plan#2399: the summary numbers stay as they were.
+        """ruling#2399: the summary numbers stay as they were.
 
         A row settled after the statement draws an unpriced day past it.  Read
         on the last DRAWN day, the standing gap would be ``None`` there and the
@@ -469,7 +469,7 @@ class TestTheDrawnDaysRunToTheBooksLastRecord:
     def test_a_record_past_the_last_line_moves_NO_compared_day(
         self, app, seed_user, seed_periods, db,
     ):
-        """Ruling plan#2399, past two years: the window counts back from the bank's end.
+        """ruling#2399, past two years: the window counts back from the bank's end.
 
         The lines run 2024-01-10 to 2026-03-20, longer than the two-year
         bound, and a row settles 2026-04-19, after both.  The window starts

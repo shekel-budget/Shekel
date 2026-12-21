@@ -1,5 +1,5 @@
 """
-Shekel Budget App -- rewinding a rule's carried unit flag (plan#2302)
+Shekel Budget App -- rewinding a rule's carried unit flag (step#2302)
 
 Migration ``9b3e6d1f4a27`` made ``budget.recurrence_rules.unit_has_day_of_month``
 ``NOT NULL`` and keyed it onto a column of ``ref.recurrence_units``, and its two
@@ -13,12 +13,12 @@ the newest first, so a caller rewinding further runs this before its older
 rewinds.
 
 **``897a6663d221`` sits above the flag and names it**
-(``ck_recurrence_rules_weekday_reading_unit``, ruling plan#2704), so it goes first
+(``ck_recurrence_rules_weekday_reading_unit``, ruling#2704), so it goes first
 and comes back last.  Dropping the flag alone would take that CHECK with the
 column and nothing would put it back.
 
 It lives beside its callers because ``tests/_test_helpers.py`` was over the
-1,000-line limit (plan#2000) and took no new lines.
+1,000-line limit (step#2000) and took no new lines.
 """
 from tests._test_helpers import load_migration_module, run_migration_callable
 

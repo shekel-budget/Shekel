@@ -51,7 +51,7 @@ _M_R18B = load_migration_module("6c15d2a97b78_a_paycheck_has_earning_lines.py")
 #: this revision's downgrade narrows too.
 _M_S11E = load_migration_module("47beea2b628a_pre_tax_splits_in_two.py")
 
-#: The kinds head carries (rulings R-SAL38 and plan#2639), in the enum's
+#: The kinds head carries (rulings R-SAL38 and ruling#2639), in the enum's
 #: waterfall order.
 _HEAD_KINDS = {
     "taxable_earning", "pre_fica_deduction", "pre_tax_deduction", "post_tax_deduction",

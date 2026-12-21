@@ -49,8 +49,8 @@ class TestPostedLoanBalanceSums:
     production sum-of-postings readers -- nothing in ``app/`` called them once the
     balance seam folded a loan from source events -- so the sum is read through
     the test suite's own window (:func:`tests._ledger_reads.posted_loan_balance_at`).
-    Every expected value here is unchanged by that move, and by plan step
-    plan#2914's deleting the stored ledger: it was always the ledger's number.
+    Every expected value here is unchanged by that move, and by
+    step#2914's deleting the stored ledger: it was always the ledger's number.
     """
 
     @pytest.fixture(autouse=True)
@@ -145,8 +145,8 @@ class TestPostedLoanBalanceSums:
         and no anchor edit is needed.  *It was the arc's headline against the
         resolver's contractual replay, which advanced one scheduled step per
         payment and discarded the cash, so that an extra payment needed a
-        true-up, until plan step recurrence:R16-e deleted the replay (task
-        plan#3385).*
+        true-up, until plan step recurrence:R16-e deleted the replay
+        (task#3385).*
         """
         with app.app_context():
             scenario_id = seed_user["scenario"].id
@@ -309,7 +309,7 @@ class TestPostedLoanBalanceSums:
         baseline reads 99500.00, and a what-if with no payment reads the
         loan's anchor, 100000.00 -- neither a misleading $0 nor the baseline's
         balance.  It was ``test_window_is_scenario_scoped_and_none_off_scenario``,
-        the store holding no opening in the what-if, until plan step plan#2914
+        the store holding no opening in the what-if, until step#2914
         deleted the store.
         """
         with app.app_context():

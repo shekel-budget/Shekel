@@ -2,7 +2,7 @@
 Shekel Budget App -- Which table holds a recurring definition's rows.
 
 **The one table from a definition's KIND to the rows it generates** (plan step
-``pay_calendar:C9``, task plan#3939): a transaction template's rows are
+``pay_calendar:C9``, task#3939): a transaction template's rows are
 ``budget.transactions`` keyed by ``template_id``, and a transfer template's are
 ``budget.transfers`` keyed by ``transfer_template_id``.  Every reader that asks
 which occurrences a definition's rows already answer -- both recurrence engines'

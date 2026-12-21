@@ -241,7 +241,7 @@ def test_arm_trueup_does_not_change_payment():
     displayed payment wander every time the user corrected the balance,
     and it is gone.  The monthly P&I is the current rate period's
     contractual level payment, independent of the anchor balance: since
-    plan task plan#4165 the resolver takes no assertion at all
+    task#4165 the resolver takes no assertion at all
     (it takes the loan's rate periods alone), so no true-up can
     reach it, and what the true-up moves is the contract line it starts.
 
@@ -324,7 +324,7 @@ def test_arm_second_period_uses_recorded_recast_held_constant():
 
     # DH-#25: the contract agrees with the card.  Every installment due
     # after the adjustment, through the one due on the next boundary
-    # (ruling plan#4832: an installment due on the day a rate changes bills
+    # (ruling#4832: an installment due on the day a rate changes bills
     # the old period), bills the recorded $2,500.00 at 7% -- this was the
     # uncovered assertion that let the card ($2,500.00) and the schedule
     # ($2,582.13, re-amortized) silently diverge (DH-#1); proven to fail
@@ -414,7 +414,7 @@ def test_future_recorded_recast_notice_honored_in_schedule():
             f"recorded 2500.00"
         )
     # The installments through the recast day keep the current contractual:
-    # the one due that day covers the month before it (ruling plan#4832).
+    # the one due that day covers the month before it (ruling#4832).
     pre_recast = [
         outcome for outcome in contract
         if outcome.due_date <= date(2031, 1, 1)
@@ -475,7 +475,7 @@ def test_stale_anchor_derived_recast_schedule_matches_card():
             f"card shows {state.monthly_payment}"
         )
     # The installments through the recast day bill the origination period's
-    # P&I (ruling plan#4832).
+    # P&I (ruling#4832).
     pre_recast = [
         outcome for outcome in contract
         if outcome.due_date <= date(2031, 1, 1)
@@ -486,7 +486,7 @@ def test_stale_anchor_derived_recast_schedule_matches_card():
     )
 
 
-# -- The derived payment reads the contract's own walk (plan task plan#4003) --
+# -- The derived payment reads the contract's own walk (task#4003) --
 
 
 @pytest.mark.parametrize(("payment_day", "steps", "installments", "last_bill"), [
@@ -510,8 +510,8 @@ def test_a_derived_recast_amortizes_exactly_the_installments_it_bills(
     rounded to the cent each month, worked by plain arithmetic outside the
     app (M = P * i / (1 - (1 + i)^-n), i = rate / 12):
 
-    Due the 1st, each change on a due day, which bills the old rate (ruling
-    plan#4832):
+    Due the 1st, each change on a due day, which bills the old rate
+    (ruling#4832):
       60 installments at M(400,000.00, 6%, 360)     = 2,398.20 -> 372,217.58
       60 installments at M(372,217.58, 7%, 300)     = 2,630.76 -> 339,321.24
       239 installments at M(339,321.24, 8%, 240)    = 2,838.22, and the last

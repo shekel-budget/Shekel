@@ -291,7 +291,7 @@ class TestActcDrivesFederalRefund:
 class TestThe2025WithholdingDocumentsLeaveARefund:
     """2025 paychecks withhold on Pub 15-T's and the W-4's figures, the return on the law's.
 
-    Ruling plan#3213 (plan step salary:X-at-7): P.L. 119-21 raised 2025's
+    ruling#3213 (plan step salary:X-at-7): P.L. 119-21 raised 2025's
     standard deduction to 31,500 jointly (Rev. Proc. 2025-32 sec. 3.01) and
     its child credit to 2,200, and the IRS left that year's withholding
     tables on 30,000 (Pub 15-T (2025): line 1g 12,900 + the zero-rate row

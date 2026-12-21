@@ -471,7 +471,7 @@ class _NotJson(_Response):
 
 @pytest.mark.parametrize("status", [502, 503, 504])
 def test_a_read_github_cut_off_is_re_sent_three_times_waiting_longer_each_time(status):
-    """Ruling plan#1816: "a cut-off READ is re-sent up to 3 times, waiting longer each
+    """ruling#1816: "a cut-off READ is re-sent up to 3 times, waiting longer each
     time" -- the same request each time, then the answer read as if it came first."""
     session = _Session(*[_Response(status, {"message": "cut off"}) for _ in range(3)],
                        _Response(200, {"ok": 1}))
@@ -516,7 +516,7 @@ def test_a_read_cut_off_a_fourth_time_stops_quill_naming_its_re_sends():
 def test_a_write_github_cut_off_is_sent_once_and_says_to_read_it_back(method, path, body,
                                                                       status):
     """GitHub may have done a write before it cut the answer off, and a filing sent twice
-    makes two cards (plan#1816): a write's 5xx is raised at once, and says so, for each
+    makes two cards (ruling#1816): a write's 5xx is raised at once, and says so, for each
     answer a READ is re-sent after.  A GraphQL body whose text is not known to be a query is
     a write too: never re-sent."""
     session = _Session(_Response(status, {"message": "cut off"}), _Response(200, {"ok": 1}))
@@ -586,7 +586,7 @@ def test_a_body_that_is_not_json_is_an_error_naming_the_request(call):
                          ids=["empty", "null", "absent", "a-list", "data-a-list"])
 @pytest.mark.parametrize("lookup", [False, True], ids=["graphql", "lookup"])
 def test_a_graphql_answer_with_no_data_object_is_an_error_not_a_traceback(answer, lookup):
-    """plan#1812: two runs ended in ``AttributeError: 'NoneType' object has no attribute
+    """finding#1812: two runs ended in ``AttributeError: 'NoneType' object has no attribute
     'get'`` while GitHub answered 5xx.  An answer holding no ``data`` object is refused where
     it is read, so every caller's read takes quill's clean failed path."""
     github = GitHub("t", _Session(_Response(200, answer)))
@@ -602,7 +602,7 @@ def test_a_graphql_answer_with_no_data_object_is_an_error_not_a_traceback(answer
 ], ids=["mutation-no-data", "patch-not-json", "post-empty"])
 def test_an_answer_quill_cannot_read_to_a_write_says_github_answered_it(call, answer):
     """GitHub answered the write, so it may stand: the error says so and to read the tracker
-    back, as a write's 5xx does, and the write is sent once (plan#1812's class)."""
+    back, as a write's 5xx does, and the write is sent once (finding#1812's class)."""
     session = _Session(answer, _Response(200, {"ok": 1}))
     with pytest.raises(GitHubError, match="; GitHub answered the write, which quill never "
                                           "re-sends: read the tracker back before running "
@@ -624,7 +624,7 @@ def test_an_answer_quill_cannot_read_to_a_read_says_nothing_of_a_write(call):
 
 def test_only_a_delete_may_be_answered_with_an_empty_body():
     """GitHub answers 204 No Content to a DELETE; every other REST request quill sends is
-    answered a JSON body its caller reads, so an empty one is refused (plan#1812).  GraphQL's
+    answered a JSON body its caller reads, so an empty one is refused (finding#1812).  GraphQL's
     is refused for holding no data object (the test above)."""
     assert GitHub("t", _Session(_Response(204))).rest("DELETE", "/repos/o/r/x") is None
     for method in ("GET", "POST", "PATCH"):

@@ -41,8 +41,8 @@ class TransactionTemplate(
         # The SUPERKEY ``fk_merchant_rules_template_owner`` targets, so a
         # merchant rule's template is provably the rule's own OWNER's.  It held
         # the template to the rule's ACCOUNT from plan step
-        # ``bank_import:X-f6a-3d`` until plan task plan#5051 (finding
-        # plan#1511): a card's rule names an envelope on Checking.  It constrains
+        # ``bank_import:X-f6a-3d`` until task#5051
+        # (finding#1511): a card's rule names an envelope on Checking.  It constrains
         # nothing -- ``id`` is already the primary key -- and exists only
         # because PostgreSQL requires a UNIQUE over exactly the referenced
         # columns before a composite foreign key may target them.  The same
@@ -203,7 +203,7 @@ class TransactionTemplate(
         Its readers ask it of a definition whose row does not exist yet: the
         balance seam's estimate, for the side of the account an occurrence
         moves money on, and the salary pricer's income gate
-        (``cash_ledger.transaction_definition_cash_by_row``), task plan#4154.
+        (``cash_ledger.transaction_definition_cash_by_row``), task#4154.
         Each spelled the comparison by hand until then.
         """
         return ref_cache.transaction_type_is_income(self.transaction_type_id)

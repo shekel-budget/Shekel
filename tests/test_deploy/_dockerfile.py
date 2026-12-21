@@ -21,7 +21,7 @@ PYTHON_BASE_PATTERN = re.compile(
 def python_base_image() -> str:
     """The app's Python base image, by tag and digest, for a test that runs a container of
     Python's: the app's own pin, so an update moves both and no test names an image by its tag
-    alone (plan#4711).
+    alone (finding#4711).
 
     Raises:
         ValueError: The Dockerfile has no such line.

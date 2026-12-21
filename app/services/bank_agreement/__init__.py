@@ -71,7 +71,7 @@ counts and totals took a figure the bank never stated, and the reconcile
 verdict came out right only through a separate count of imported days.
 
 **The drawn days are the days the files DECLARE, first through last**
-(finding **plan#1516**), read off the same runs that say which days the bank
+(**finding#1516**), read off the same runs that say which days the bank
 covers.  A file covers a quiet day it declares as fully as one with a line on
 it: nothing moved there, and a row the books hold on such a day disagrees.
 *They ran from the first recorded LINE to the last until then*, so a quiet
@@ -79,8 +79,8 @@ declared day before the first line or after the last was imported and never
 compared, and no span holding one could reconcile.
 
 **They run on to the books' last record where that is LATER** (plan step
-``balance:X-bk-2``, plan#1192; finding **BAL-651**, rulings plan#2346,
-plan#2399 and plan#2400): the last declared day, or the books' last RECORD --
+``balance:X-bk-2``, step#1192; finding **BAL-651**, ruling#2346,
+ruling#2399 and ruling#2400): the last declared day, or the books' last RECORD --
 a settled row or a true-up
 (:func:`~app.services.balance_at.cash_last_record_on`) -- and never past the
 reader's NOW.  *They stopped at the bank's own record until then*, so a
@@ -90,11 +90,11 @@ statement had priced.  The days past the bank's record are shown with the
 bank's side unknown and are counted in :attr:`BankAgreement.unpriced_days`;
 the LEVEL summary (:attr:`BankAgreement.standing_gap`,
 :attr:`BankAgreement.constant_offset`) still reads through the bank's last
-drawn day (:attr:`ComparedSpan.bank_through`), as it did before (ruling
-plan#2399).
+drawn day (:attr:`ComparedSpan.bank_through`), as it did before
+(ruling#2399).
 
 **Two halves, and this module is the first** (plan step ``balance:X-bk-2``,
-plan#1192, which split the 988-line module before adding to it): the
+step#1192, which split the 988-line module before adding to it): the
 agreement FOLD here prices every drawn day, and the one-day DRILL-DOWN behind
 the agreement page's day view -- every line and every row on one day, each
 with its match state -- is :mod:`._day_detail`, re-exported so a caller reads
@@ -133,7 +133,7 @@ _ONE_DAY = timedelta(days=1)
 #: The most days this report will COMPARE, counted back from the bank's last
 #: drawn day (:attr:`ComparedSpan.bank_through`); the days the books' records
 #: run past it are drawn too, and bounded by the same count apart, so the tail
-#: never pushes compared days off the start (ruling plan#2399).
+#: never pushes compared days off the start (ruling#2399).
 #:
 #: **A bound rather than a preference, because the span is user-supplied
 #: and little else bounds it.** The import door holds a file's days to the
@@ -303,7 +303,7 @@ class ComparedSpan:
         last record, so the minimum of the two stored ends recovers it.  It was
         :attr:`last_day` itself until the drawn days ran on past the bank's
         record to the books' last one (finding **BAL-651**); the LEVEL
-        summary reads through this day (ruling plan#2399), and the two-year
+        summary reads through this day (ruling#2399), and the two-year
         bound counts back from it, so the books' records running past the
         last file move no compared day.  It precedes :attr:`first_day` where
         :attr:`last_day` does.
@@ -352,7 +352,7 @@ class BankAgreement:
             ``None`` where they hold none.  The drawn days run to it when it
             is later than the bank's record (finding **BAL-651**), and the
             Reconcile page's hero says how far the records run from it
-            (ruling plan#2346).
+            (ruling#2346).
         runs: The account's imported spans merged into contiguous runs, each
             with what prices it: a
             :class:`~app.services.statement_import.RecordedRun` carrying the
@@ -578,7 +578,7 @@ class BankAgreement:
         until the drawn days ran past the bank's record to the books' last
         one (finding **BAL-651**): the bank prices none of those later days,
         so this would read ``None`` wherever the records run past the
-        statements, and ruling plan#2399 kept the summary as it stood.
+        statements, and ruling#2399 kept the summary as it stood.
 
         Returns:
             That day's :attr:`~AgreementDay.gap`, or ``None`` when it was not
@@ -608,7 +608,7 @@ class BankAgreement:
         day and every later drawn day (ruling **R-BAL286**) through the bank's
         last drawn day (:attr:`ComparedSpan.bank_through`), which is where the
         drawn days ended until they ran on to the books' last record (finding
-        **BAL-651**, ruling plan#2399 keeping this summary as it stood) -- and
+        **BAL-651**, ruling#2399 keeping this summary as it stood) -- and
         **a day among them the bank cannot price makes the answer** ``None``:
         the offset was not seen to hold there, so it is not called constant.
         A day before the books open is not among them, since the books state
@@ -631,7 +631,7 @@ class BankAgreement:
         the population N-342 describes, an owner who imports a statement the
         same week they start recording.  Reproduced by adversarial review
         2026-08-24.  *Two days were required instead until the drawn days
-        became the declared ones (finding* **plan#1516** *), and that was
+        became the declared ones (finding* **finding#1516** *), and that was
         enough: the days ended on a line, so any second day held one.  A file
         declaring quiet days at its end can now leave every later day quiet.*
         """
@@ -677,8 +677,8 @@ def bank_agreement(
     Raises:
         BaselineMissingError: When *ctx* carries no scenario.
 
-    **The span is the days the account's files declare** (finding
-    **plan#1516**), first through last, **on to the books' last record where
+    **The span is the days the account's files declare**
+    (**finding#1516**), first through last, **on to the books' last record where
     that is later (at most two years past the files), and never past the
     reader's NOW**.  The NOW bound is load-bearing rather than defensive: a
     still-Projected row lands at ``as_of + 1`` (ruling R-G), so a range
@@ -687,8 +687,8 @@ def bank_agreement(
     where the app has merely predicted what the bank did -- or a disagreement
     about money nobody has spent.  When it truncates,
     :attr:`ComparedSpan.recorded_through` says so.
-    **The books' last record moves the end** (finding **BAL-651**, rulings
-    plan#2346 and plan#2399): a day the books describe after every statement
+    **The books' last record moves the end** (finding **BAL-651**,
+    ruling#2346 and ruling#2399): a day the books describe after every statement
     is drawn, unpriced, rather than hidden -- which is the Reconcile page's
     reason not to read Done over it.
     """
@@ -703,7 +703,7 @@ def bank_agreement(
     bank_end = min(recorded_through, ctx.as_of)
     # The two-year draw counts back from the BANK's end, as it did before the
     # tail existed, so the days the books run past the last file never push
-    # compared days off the start (ruling plan#2399: the summary stays).  The
+    # compared days off the start (ruling#2399: the summary stays).  The
     # tail is bounded apart by the same constant, for the bound's own reason:
     # one line dated 1900 beside records through today would otherwise draw
     # every day between them.

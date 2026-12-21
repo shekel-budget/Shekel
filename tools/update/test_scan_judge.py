@@ -1,9 +1,9 @@
-"""The daily image scan's judge (:mod:`tools.update.scan`; rulings plan#3720, plan#3819): the
+"""The daily image scan's judge (:mod:`tools.update.scan`; ruling#3720, ruling#3819): the
 scanner's JSON judged as data, each CVE with a fix rated HIGH or CRITICAL by any source counted,
 and each Grype marks known exploited, at any rating, with a fix or without.  The scan judged is
 a trimmed copy of a real one, ``recorded/scan.json``: seven of the 422 matches Grype v0.121.2
 made on dev's image 2026-11-13, each whole, with the scan's own source, distro and descriptor,
-its CVE ids, descriptions and links invented (ruling plan#3841).  None is marked known
+its CVE ids, descriptions and links invented (ruling#3841).  None is marked known
 exploited.  A case the real scan does not hold is that copy with one value changed.  The scan of
 production's image itself is ``test_scan.py``'s."""
 from __future__ import annotations
@@ -60,7 +60,7 @@ def _given_a_fix(match: dict, *versions: str) -> dict:
 def _marked(record: dict) -> dict:
     """``record``, a vulnerability's, as Grype writes it once CISA's list of CVEs known to be
     exploited names its CVE: one entry of that list, in Grype's shape, its values invented but
-    the CVE's (ruling plan#3841)."""
+    the CVE's (ruling#3841)."""
     record["knownExploited"] = [{
         "cve": record["id"], "vendorProject": "Example", "product": "Example",
         "dateAdded": "2026-11-02", "requiredAction": "Apply the vendor's fix.",
@@ -99,7 +99,7 @@ def test_a_match_with_no_fix_or_rated_below_high_by_every_source_is_not_listed(
 ], ids=["negligible_to_debian_critical_to_nvd", "high_to_both"])
 def test_a_fix_turns_a_match_red_by_the_highest_rating_any_source_gives(
         vulnerability, package, rating):
-    """Ruling plan#3720's case from the real scan: the C library's CVE, negligible to Debian and
+    """ruling#3720's case from the real scan: the C library's CVE, negligible to Debian and
     CRITICAL to NVD, once Debian ships a fix, is listed as CRITICAL; Perl's, HIGH to both."""
     match = _given_a_fix(_match(vulnerability, package), "1.0-1")
     found, = scan.judged(_scan(match))
@@ -176,7 +176,7 @@ def test_a_match_counted_for_its_fix_naming_no_version_is_refused():
 
 
 def test_a_cve_known_exploited_counts_at_medium_with_a_fix():
-    """Ruling plan#3819: the interpreter's Medium CVE with a fix does not count until Grype
+    """ruling#3819: the interpreter's Medium CVE with a fix does not count until Grype
     marks it known exploited; then it is listed at Medium, with its fix."""
     match = _match("CVE-2026-9999902", "python")
     assert not scan.judged(_scan(match))
@@ -189,7 +189,7 @@ def test_a_cve_known_exploited_counts_at_medium_with_a_fix():
 
 @pytest.mark.parametrize("state", ["not-fixed", "wont-fix", "unknown", ""])
 def test_a_cve_known_exploited_counts_at_low_with_no_fix(state):
-    """Ruling plan#3819: the interpreter's Low CVE, as Grype writes it with no fix (each state
+    """ruling#3819: the interpreter's Low CVE, as Grype writes it with no fix (each state
     but ``fixed``, no version), counted once Grype marks it known exploited, listed as fixed in
     no version."""
     match = _match("CVE-2026-1999901", "python")
@@ -334,7 +334,7 @@ def test_a_counted_match_missing_what_it_names_is_refused(dropped):
 def test_each_match_is_listed_once_for_each_package_and_version_installed():
     """A match repeated is counted once; the same CVE in a second copy of the package, at
     another version, is counted again, and in another package: each a line of its own, which
-    the scan's alert lists under the one CVE (ruling plan#4167)."""
+    the scan's alert lists under the one CVE (ruling#4167)."""
     first = _match("CVE-2026-1999903", "python")
     second = copy.deepcopy(first)
     second["artifact"]["version"] = "3.14.9"
@@ -365,7 +365,7 @@ def test_an_answer_that_is_no_utf_8_json_is_refused():
 
 def test_the_module_imports_with_no_package_installed():
     """Imported by an interpreter given no installed package (``-S``; ``-E`` so no variable of
-    this run's puts one back), the module and what it imports load (ruling plan#3825)."""
+    this run's puts one back), the module and what it imports load (ruling#3825)."""
     done = subprocess.run([sys.executable, "-E", "-S", "-c", f"import {scan.__name__}"],
                           cwd=REPO, capture_output=True, text=True, check=False)
     assert (done.returncode, done.stdout, done.stderr) == (0, "", "")

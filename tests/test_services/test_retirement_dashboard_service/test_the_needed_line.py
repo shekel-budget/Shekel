@@ -1,6 +1,6 @@
-"""/retirement's needed line is your path plus the shortfall, discounted back (plan#4917).
+"""/retirement's needed line is your path plus the shortfall, discounted back (task#4917).
 
-Ruling **plan#4915**: both lines are one plan, so they differ only by what is
+**ruling#4915**: both lines are one plan, so they differ only by what is
 missing at its end.  Every case draws the page's own chart for a target a stated
 amount from where the plan ends, so *missing* ``0`` is a plan that lands on it.
 

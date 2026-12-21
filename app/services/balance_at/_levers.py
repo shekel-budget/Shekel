@@ -1,6 +1,6 @@
 """Balance-at-T seam -- the projection's LEVERS: what a page may ask "what if" about.
 
-Plan step plan#4143, task plan#4843 (rulings plan#4198 and plan#4842).  A real
+step#4143, task#4843 (ruling#4198 and ruling#4842).  A real
 retirement or investment account projects forward through the modelled fold
 (:mod:`._asset_fold`) on the plan the owner has stored.  Three things about that
 plan can be asked about without being saved, and they are the inputs this
@@ -50,7 +50,7 @@ class ProjectionLevers:
     set to every account it lists, and a retirement account with no parameters
     has no assumed return to replace.
 
-    **Two sets are one when their fields are** (plan task plan#4878): the read
+    **Two sets are one when their fields are** (task#4878): the read
     pass keeps an account's fold per lever set (:func:`._asset_fold
     .modelled_fold`).  A payroll feed is compared by its resolvers, so a page
     reading one raise set many times hands the one feed it priced.
@@ -63,8 +63,8 @@ class ProjectionLevers:
             :func:`~app.services.projection_inputs.price_payroll_feeds` builds
             it, over the pricers of the read pass it is handed to.
         contribution: What the owner puts in on each paycheck, in place of the
-            payroll deduction and the recurring transfers in (ruling
-            plan#4842; :meth:`LeversInForce.replaces` says which transfers).
+            payroll deduction and the recurring transfers in
+            (ruling#4842; :meth:`LeversInForce.replaces` says which transfers).
             Zero is an amount: it asks what stopping would do.
     """
 
@@ -129,8 +129,8 @@ class LeversInForce:
     def replaces(self, transfer: Transfer, payday: date) -> bool:
         """Return whether the typed contribution stands in for *transfer*.
 
-        **The payroll deduction's twin is the RECURRING transfer** (ruling
-        plan#4842): one whose template has a recurrence rule
+        **The payroll deduction's twin is the RECURRING transfer**
+        (ruling#4842): one whose template has a recurrence rule
         (:attr:`~app.models.transfer.Transfer.recurs`).  A one-time transfer in
         and every withdrawal stay, so they are in both lines.  The estimated
         tier holds a recurring template's transfers alone, so it is asked

@@ -1,6 +1,6 @@
-"""The session-start hook's word on a release (ruling plan#4305): ``RELEASE DUE`` while ``dev``
+"""The session-start hook's word on a release (ruling#4305): ``RELEASE DUE`` while ``dev``
 and ``main`` pin different versions, read after a fetch of the two capped at :data:`CAP`
-seconds.  The line's words are :func:`_versions.due_line`'s (ruling plan#2829, option D), the
+seconds.  The line's words are :func:`_versions.due_line`'s (ruling#2829, option D), the
 one home they have; this module only fetches, and tells it what the fetch did.  ``quill
 next`` printed the line until the plan moved to the plan tracker, whose ``next`` prints none
 (the tracker's ruling Q21 A), so the hook is its home.
@@ -35,8 +35,8 @@ from tools.quill import _git
 from tools.quill._exits import described
 from tools.quill._versions import due_line
 
-#: How many seconds the fetch of ``dev`` and ``main`` may take before it is stopped (ruling
-#: plan#4305: "a few seconds").
+#: How many seconds the fetch of ``dev`` and ``main`` may take before it is stopped
+#: (ruling#4305: "a few seconds").
 CAP = 5.0
 
 

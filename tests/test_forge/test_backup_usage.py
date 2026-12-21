@@ -1,5 +1,5 @@
 """The forge's upgrade tools refuse a call they do not understand before they touch Gitea
-(``forge/gitea/backup/backup.sh`` and ``check-gitea.sh``, plan#4446).
+(``forge/gitea/backup/backup.sh`` and ``check-gitea.sh``, task#4446).
 
 ``backup.sh --leave-stopped`` makes the copy an upgrade starts from and leaves Gitea stopped, so
 nothing is written between the copy and the upgrade. A misspelt flag taken for the nightly copy

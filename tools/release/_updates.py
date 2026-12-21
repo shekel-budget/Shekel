@@ -1,4 +1,4 @@
-"""Whether the Monday update still runs (ruling plan#2351): a release is refused once the
+"""Whether the Monday update still runs (ruling#2351): a release is refused once the
 update workflow has published no lock refreshed in the last :data:`STALE_AFTER`, so a script
 that silently stopped surfaces at the next release.
 
@@ -60,7 +60,7 @@ JOB = "publish"
 REFRESH = "refresh"
 #: The branch GitHub runs the workflow from.
 BRANCH = MAIN.partition("/")[2]
-#: How old the last update may be before a release is refused (ruling plan#2351).
+#: How old the last update may be before a release is refused (ruling#2351).
 STALE_AFTER = timedelta(days=8)
 #: What starts an update run by hand, from ``main``.
 START = f"gh workflow run {NAME} --ref {BRANCH}"

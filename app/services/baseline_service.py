@@ -5,7 +5,7 @@ Creating a user's missing baseline scenario: the recovery path behind
 ``routes.grid.create_baseline``.  The worked-out ledger reads whichever scenario
 it is asked for, from the records, so the new scenario needs nothing posted.
 
-*History, until plan task plan#3076.*  Creating the scenario was not a one-row
+*History, until task#3076.*  Creating the scenario was not a one-row
 insert while the app wrote a posting ledger, because that ledger is
 SCENARIO-scoped (``journal_entries.scenario_id``): everything that wanted to
 post while the user had no baseline had nowhere to put it and was skipped, so
@@ -29,8 +29,8 @@ from app.services.scenario_resolver import get_baseline_scenario
 def create_baseline_scenario(user_id: int) -> Scenario | None:
     """Create a user's missing baseline scenario, and commit.
 
-    The recovery path behind ``routes.grid.create_baseline``.  *Until plan task
-    plan#3076 it also re-synced both posting ledgers in the same transaction,
+    The recovery path behind ``routes.grid.create_baseline``.  *Until
+    task#3076 it also re-synced both posting ledgers in the same transaction,
     re-deriving the corrections the baseline-less gap had skipped; the
     worked-out ledger needs none of it.*
 

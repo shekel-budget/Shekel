@@ -36,8 +36,8 @@ class TestUnclearingDebtHasNoDebtFreeDate:
         fold never reaches zero.  The payment is the loan door's recurring one
         in MANUAL mode, STATING that level figure: a loan with none is planned
         as its contract line, whose last installment closes it with the
-        balloon (ruling plan#3982), and a DERIVE-mode one bills that balloon
-        on the term's last installment (ruling plan#3980).  This fixture had
+        balloon (ruling#3982), and a DERIVE-mode one bills that balloon
+        on the term's last installment (ruling#3980).  This fixture had
         no payment until plan step recurrence:R16-f, and a derive-mode one
         within it.
         """
@@ -191,8 +191,8 @@ class TestARetiredLoanHasNoDebtLine:
     # The clearing loan's DERIVED payoff.  Its 24 installments run 2026-02-01
     # .. 2028-01-01, and at the frozen 2026-03-20 as-of TWO (2026-02-01 and
     # 2026-03-01) are already due and unpaid.  It has no recurring payment, so
-    # its plan is its contract line (ruling plan#3982): the two count from
-    # 2026-03-21 and split as if paid on time (rulings plan#3983, plan#4029),
+    # its plan is its contract line (ruling#3982): the two count from
+    # 2026-03-21 and split as if paid on time (ruling#3983, ruling#4029),
     # and the term's last installment closes it on the contractual date.
     # Until plan step recurrence:R16-f the plan billed no missed installment,
     # so its zero crossing landed past the contract: 2028-03-01, then

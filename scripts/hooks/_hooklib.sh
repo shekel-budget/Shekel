@@ -95,13 +95,13 @@ _hooklib_dir="${BASH_SOURCE[0]%/*}"
 #
 # **The gates' toolchain is the main checkout's, whatever a worktree holds.** A
 # worktree may hold a venv of its own (`tools.quill.lane` builds each new lane's,
-# and scripts/test.sh replaces an older lane's link; ruling plan#2828), a link to
+# and scripts/test.sh replaces an older lane's link; ruling#2828), a link to
 # the main checkout's, or nothing, as .gitignore ignores .venv and a worktree
 # never acquires one by checkout. So the one venv every session is sure to find
 # is the main checkout's, which each release syncs (`/release` step 8).
 #
-# **So the answer is git's, never the launch directory's** (ruling plan#1848,
-# finding plan#1849). Until 2026-10-27 this answered CLAUDE_PROJECT_DIR, on
+# **So the answer is git's, never the launch directory's** (ruling#1848,
+# finding#1849). Until 2026-10-27 this answered CLAUDE_PROJECT_DIR, on
 # the belief that it is always the primary checkout. It is the directory a
 # session was launched in (above), so a session launched in a worktree with
 # no .venv link got no PATH prefix below, and from a terminal without the venv

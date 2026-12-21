@@ -1,12 +1,12 @@
 """What the daily image scan saw (:mod:`tools.update.scan`, its paragraph on what it saw;
-rulings plan#3788, plan#3875, plan#3876, plan#4063, plan#4163, plan#4180): the scanner's catalog
-of every package it read (:func:`catalogued`), the image's own python's report of itself and of
-the Debian it runs on (:func:`reported`), dpkg's status file read as dpkg writes it, each
+ruling#3788, ruling#3875, ruling#3876, ruling#4063, ruling#4163, ruling#4180): the scanner's
+catalog of every package it read (:func:`catalogued`), the image's own python's report of itself
+and of the Debian it runs on (:func:`reported`), dpkg's status file read as dpkg writes it, each
 package it holds installed with the source package it was built from, at that source's version
 (:func:`installed`), and the refusal of a scan whose matches are not of that catalog or that did
 not see the interpreter (:func:`seen`), or that did not read the Debian release and packages the
 image runs, each as built from its source (:func:`seen_debian`).  It imports the standard
-library alone (ruling plan#3825)."""
+library alone (ruling#3825)."""
 from __future__ import annotations
 
 import re
@@ -15,7 +15,7 @@ from dataclasses import dataclass
 
 from tools.update._scan_data import NotAScan, _apart, _listable, _value, parsed
 
-#: What the catalog says it is: Grype's catalog is a CycloneDX report (ruling plan#3875).
+#: What the catalog says it is: Grype's catalog is a CycloneDX report (ruling#3875).
 CATALOG_FORMAT = "CycloneDX"
 #: The property of a catalog's component naming its package's type, as Grype's type names it
 #: (``deb``, ``python``, ``binary``); a component naming none is a file or the operating
@@ -42,8 +42,8 @@ _BUILT_FROM_VERSION = "syft:metadata:sourceVersion"
 #: Debian packages (measured 2026-11-14 on the base image the Dockerfile pins: its 87 stanzas,
 #: each installed, are Grype's 87 :data:`DEB` packages, by name and version).
 STATUS = "/var/lib/dpkg/status"
-#: What the image's own python runs (the probe of ``docker-compose.scan.yml``, rulings
-#: plan#3876, plan#4063): one line of JSON, its version, the real path of the file it runs
+#: What the image's own python runs (the probe of ``docker-compose.scan.yml``,
+#: ruling#3876, ruling#4063): one line of JSON, its version, the real path of the file it runs
 #: from, its venv (``sys.prefix``), and what the lock's conditions test of its platform: its
 #: implementation, operating system and machine, with its C library, which names the platform
 #: uv is told; then the release os-release names, its ``ID`` and ``VERSION_ID``, and the text
@@ -130,7 +130,7 @@ class Release:
     def sources(self) -> dict[str, str]:
         """Each package :attr:`installed` lists, by its name, to the name of the source package
         it was built from: the one producer of a Debian package's source, read from its one
-        home, the image's dpkg record (ruling plan#4166), which the scan's result carries
+        home, the image's dpkg record (ruling#4166), which the scan's result carries
         (:class:`tools.update.scan.Scanned`)."""
         return {name: source for name, _, source, _ in self.installed}
 
@@ -158,8 +158,8 @@ def _once(properties: list[dict], name: str, what: str, where: str) -> str | Non
 
 
 def catalogued(written: bytes) -> tuple[Catalogued, ...]:
-    """Each package the catalog the scanner ``written`` lists (its CycloneDX report, ruling
-    plan#3875), in its order: each component naming its package's type (:data:`_KIND`), with
+    """Each package the catalog the scanner ``written`` lists (its CycloneDX report,
+    ruling#3875), in its order: each component naming its package's type (:data:`_KIND`), with
     each file it was found at and the source it was read as built from, at its version, where
     the catalog names them (:data:`_BUILT_FROM`, :data:`_BUILT_FROM_VERSION`).  A version Grype
     leaves out (CycloneDX's is omitted when empty) is read as an empty one, as Grype writes a
@@ -208,7 +208,7 @@ def _searched(package: str, version: str, source: str | None,
     and its own version, standing in for each it does not name (Debian Policy 5.6.1), as
     Grype searches at a source's version where it is named and at the package's own where it
     is not (:data:`_BUILT_FROM_VERSION`).  The one spelling of that rule, for dpkg's record
-    (:func:`_source`) and Grype's (:func:`_built`) alike (ruling plan#4180)."""
+    (:func:`_source`) and Grype's (:func:`_built`) alike (ruling#4180)."""
     return (package if source is None else source, version if at is None else at)
 
 
@@ -234,7 +234,7 @@ def _source(spelled: str | None, package: str, version: str, where: str) -> tupl
 def installed(status: str) -> frozenset[tuple[str, str, str, str]]:
     """Each package ``status``, the text of dpkg's status file (:data:`STATUS`), lists as
     installed, by its name, its version, and the source package it was built from, by that
-    source's name and version (:func:`_source`, rulings plan#4166, plan#4180): each stanza
+    source's name and version (:func:`_source`, ruling#4166, ruling#4180): each stanza
     whose state is :data:`INSTALLED`, whatever is wanted of the package.  Grype's catalog lists
     a package in every state but ``config-files`` (measured 2026-11-14: one half configured,
     unpacked, its triggers pending, and one not installed at all, each listed), so a catalog
@@ -284,8 +284,8 @@ def installed(status: str) -> frozenset[tuple[str, str, str, str]]:
 
 
 def reported(answer: bytes) -> Reported:
-    """What the image's own python reports, its probe's ``answer`` (:data:`REPORT`, rulings
-    plan#3876, plan#4063): the interpreter it is, and the Debian release it runs and the
+    """What the image's own python reports, its probe's ``answer`` (:data:`REPORT`,
+    ruling#3876, ruling#4063): the interpreter it is, and the Debian release it runs and the
     packages dpkg lists as installed there (:func:`installed`).  Its C library is read as it
     stands, an empty one too, which :func:`tools.update.scan.told` refuses.
 
@@ -358,9 +358,9 @@ def _built(item: Catalogued) -> tuple[str, str, str, str]:
 
 
 def seen_debian(scan: object, catalog: Sequence[Catalogued], release: Release) -> None:
-    """Refuse ``scan``, Grype's JSON, unless it read the Debian the image runs (rulings
-    plan#4063, plan#4163, plan#4180): its ``distro`` names ``release``'s, os-release's ``ID`` at
-    its ``VERSION_ID``, and the Debian packages ``catalog`` lists (:data:`DEB`) are
+    """Refuse ``scan``, Grype's JSON, unless it read the Debian the image runs
+    (ruling#4063, ruling#4163, ruling#4180): its ``distro`` names ``release``'s, os-release's
+    ``ID`` at its ``VERSION_ID``, and the Debian packages ``catalog`` lists (:data:`DEB`) are
     ``release``'s installed ones exactly, each by its name and its version: none missing, none
     at another version, and none dpkg does not list as installed; and each is read as built
     from the source dpkg records, by that source's name and version, the package's own

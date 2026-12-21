@@ -1,5 +1,5 @@
 #!/bin/bash
-# Puts the secret check in Gitea repositories (plan#4444; runbook: forge/gitea/README.md).
+# Puts the secret check in Gitea repositories (task#4444; runbook: forge/gitea/README.md).
 #
 # Usage, on the host, for each repository Gitea holds:
 #   docker exec gitea /srv/shekel/forge/gitea/secret-check/install-hook.sh \

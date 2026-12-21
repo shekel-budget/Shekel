@@ -292,7 +292,7 @@ def cash_estimated_flows(
     """Return the account's estimated occurrences attributed to a day in the range.
 
     The ESTIMATED tier's occurrences one at a time, past the last saved
-    paycheck (plan step ``pay_calendar:C9``, task plan#3945): the analytics
+    paycheck (plan step ``pay_calendar:C9``, task#3945): the analytics
     month card lists them where it lists a row, so its day entries and the
     balance line under them read the one list this pass's cash fold folds
     (:meth:`~._cash_estimate.EstimatedCashTier.flows_through`).  Each is placed
@@ -407,13 +407,13 @@ def cash_last_record_on(
     (a movement is never ``$0.00``, ``ck_transaction_entries_positive_amount``,
     and a transfer closed at ``$0.00`` records no side); a true-up may move
     none, and one agreeing with the records to the cent is still a record,
-    because it states a balance for its day.  Ruling plan#2400 put the
+    because it states a balance for its day.  ruling#2400 put the
     true-up in: it speaks for the books on a day a statement must price
-    before the Reconcile page may read Done (ruling plan#2346, finding
+    before the Reconcile page may read Done (ruling#2346, finding
     **BAL-651**).  :func:`app.services.bank_agreement.bank_agreement`
     draws its comparison through this day, so the days after the last
     statement line that the books describe are shown and counted unpriced
-    rather than never drawn (ruling plan#2399).
+    rather than never drawn (ruling#2399).
 
     **A reading of the pass's one assembled fold**, as
     :func:`records_balance_at` is: the walk already holds both kinds of fact,

@@ -285,7 +285,7 @@ class TestClassifyPeriodLock:
     ):
         """The seeded first paycheck holds Checking's $1000.00 opening: no lock.
 
-        ``LEDGER_POSTINGS``, deleted at plan task plan#2777 (ruling plan#2782),
+        ``LEDGER_POSTINGS``, deleted at task#2777 (ruling#2782),
         locked it.  ``as_of`` is set before the bootstrap period ends so the
         historical check does not pre-empt the answer.
         """

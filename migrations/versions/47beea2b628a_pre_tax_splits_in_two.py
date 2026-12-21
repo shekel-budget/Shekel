@@ -4,7 +4,7 @@ Revision ID: 47beea2b628a
 Revises: 0703995c8536
 Create Date: 2026-11-02
 
-Plan step **salary:S11-e**, card plan#1156 (ruling **plan#2639**, "A new line
+Plan step **salary:S11-e**, card step#1156 (**ruling#2639**, "A new line
 kind"; ledger row **SAL-566**)::
 
     ref.paycheck_line_kinds  +=  'pre_fica_deduction'

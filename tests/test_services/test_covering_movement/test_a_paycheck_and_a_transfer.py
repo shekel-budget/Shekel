@@ -536,7 +536,7 @@ class TestALoanPaymentReStatedAtZeroMovesTheLoansPosition:
     with it: re-stating the payment as a close of nothing (a write around
     the doors, kept from when a ``$0.00`` ``figure`` through
     ``transfer_service.update_transfer``, which records the close too, also
-    reversed what the records posted, until plan task plan#3075) now reads it
+    reversed what the records posted, until task#3075) now reads it
     as nothing moved, and moves the loan's position with it, and the
     worked-out ledger follows the records to the position.
     Since plan step ``balance:X-bi-6-4d-2``'s 4d-4 half the figure

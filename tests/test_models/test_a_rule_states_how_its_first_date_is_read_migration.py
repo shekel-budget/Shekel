@@ -1,10 +1,10 @@
 """Migration ``897a6663d221``: a rule states how its first date is read.
 
-Plan step recurrence:R8-c, rulings plan#2668 (amending R-R25) and plan#2670.
+Plan step recurrence:R8-c, ruling#2668 (amending R-R25) and ruling#2670.
 The revision drops ``budget.recurrence_weekday_anchors`` -- refusing to while
 it holds a row -- and adds ``budget.recurrence_rules.weekday_reading`` under
 ``ck_recurrence_rules_weekday_reading``,
-``ck_recurrence_rules_weekday_reading_unit`` (ruling plan#2704) and
+``ck_recurrence_rules_weekday_reading_unit`` (ruling#2704) and
 ``ck_recurrence_rules_one_month_reading``.  Its downgrade refuses while any rule
 is read by its weekday, then restores the empty table with its audit trigger.
 
@@ -100,7 +100,7 @@ class TestTheRefusals:
         message = str(refused.value)
         assert "id=2 recurrence_rule_id=40 nth_week=3 weekday=1" in message
         assert "id=5 recurrence_rule_id=41 nth_week=-1 weekday=4" in message
-        assert "plan#2668" in message
+        assert "ruling#2668" in message
 
     def test_no_weekday_reading_passes(self):
         """Every rule read by its day: the downgrade loses nothing."""

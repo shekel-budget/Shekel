@@ -42,7 +42,7 @@ measured on the developer's own statement, 6 of 16 payroll deposits sit
 seen from the outside.  *The direction was written the wrong way round until
 plan step balance:X-aw re-measured it -- the BANK pays more -- and the finding
 was **N-239** until that step split the horizon half off from this one.  That
-direction held until the first raise: plan#2866 measured the app ABOVE the
+direction held until the first raise: step#2866 measured the app ABOVE the
 bank past it (:class:`~app.services.statement_match._landing
 .DifferenceLanding`).  This sentence also gave the gap as the reason the owner
 hand-types the net; the plan figures those rows hold today sit ABOVE the bank
@@ -422,7 +422,7 @@ class StatementMatchCreation(db.Model):
             ``fk_statement_match_creations_owner`` so it is a co-located key
             rather than a copy, and to a created ROW's by
             ``fk_statement_match_creations_transaction_owner``.  **It is what a
-            created row is held by** (plan task plan#5051): a card's act makes
+            created row is held by** (task#5051): a card's act makes
             its envelope on Checking, where the spending is budgeted, so that
             row's account is not the statement's and its owner is.
         transaction_id -- the budget row, when the subject is one.
@@ -506,7 +506,7 @@ class StatementMatchCreation(db.Model):
             ondelete="CASCADE",
         ),
         # ...and IS the created ROW's owner.  **The owner and not the account
-        # since plan task plan#5051** (finding plan#1511): a card's act makes
+        # since task#5051** (finding#1511): a card's act makes
         # its envelope on Checking, which the account key refused.  ``MATCH
         # SIMPLE`` (PostgreSQL's default) is what lets the two subject keys sit
         # beside one another: a creation whose ``transaction_id`` is NULL

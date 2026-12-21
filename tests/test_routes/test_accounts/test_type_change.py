@@ -63,7 +63,7 @@ def _trued_up_account(seed_user, type_name, name, amounts):
 def _mistaken_card(seed_user):
     """Return a card set up as a HYSA: -$500.00 recorded, then -$530.00, $70.00 spent.
 
-    Ruling plan#2785's example on a type that earns interest (ruling plan#2880), so
+    ruling#2785's example on a type that earns interest (ruling#2880), so
     its history is an opening, a true-up and a settled purchase: it reads
     ``-530.00 - 70.00 = -600.00``.
     """
@@ -102,7 +102,7 @@ def _assert_it_moved_to_liabilities(seed_user, equity_before):
 
     Assets rise from ``400.00`` to the seeded Checking's ``1,000.00``, and Liabilities
     from nothing to ``600.00``, so ``1,000.00 = 600.00 + 400.00`` still holds with the
-    same equity.  Re-read under a type that earns no interest (ruling plan#2880), the
+    same equity.  Re-read under a type that earns no interest (ruling#2880), the
     true-up leaves the income statement for the opening,
     ``-500.00 - 30.00 = -530.00``, and Retained Earnings holds the purchase alone.
     """
@@ -147,7 +147,7 @@ def _type_edit_form(account_type, **changed):
 
 
 class TestTypeChangeBoundaryGuard:
-    """What an account's history refuses of a type change (ruling plan#2785).
+    """What an account's history refuses of a type change (ruling#2785).
 
     Across a loan type and a non-loan type, re-typing an account or editing a
     custom type in place is refused while the account holds a line of the
@@ -158,7 +158,7 @@ class TestTypeChangeBoundaryGuard:
     on an account holding no line passes.
 
     Any allowed change of an account's kind re-reads its past true-ups under the
-    new type, past income included (ruling plan#2880): a re-type means "it was
+    new type, past income included (ruling#2880): a re-type means "it was
     always this type".
     """
 
@@ -168,8 +168,8 @@ class TestTypeChangeBoundaryGuard:
         """Re-typing the mistaken HYSA to Credit Card moves it, equity unchanged.
 
         It read ``-600.00`` under Assets and reads ``600.00`` owed under Liabilities
-        on every past balance sheet (ruling plan#2785), its true-up moves from
-        interest to its opening on every past statement (ruling plan#2880).
+        on every past balance sheet (ruling#2785), its true-up moves from
+        interest to its opening on every past statement (ruling#2880).
         """
         with app.app_context():
             account = _mistaken_card(seed_user)
@@ -236,7 +236,7 @@ class TestTypeChangeBoundaryGuard:
     @pytest.mark.parametrize(
         "case",
         [
-            # Ruling plan#2880's example: ``1,040.00 - 1,000.00 = 40.00`` of interest
+            # ruling#2880's example: ``1,040.00 - 1,000.00 = 40.00`` of interest
             # becomes opening, ``1,000.00 + 40.00 = 1,040.00``.
             pytest.param(
                 ("HYSA", ("1000.00", "1040.00"), "Credit Card",
@@ -288,10 +288,10 @@ class TestTypeChangeBoundaryGuard:
         """Unticking "Interest" on a custom type moves a past true-up at once.
 
         The worked-out ledger reads the account's kind as it stands, so the edit
-        re-reads its past true-up with nothing re-synced.  *Until plan task
-        plan#3076 the edit re-synced the stored ledger only across a loan or an
+        re-reads its past true-up with nothing re-synced.  *Until
+        task#3076 the edit re-synced the stored ledger only across a loan or an
         asset-and-liability crossing, so the store held the old reading here
-        until the account's next balance (finding plan#2883); no door writes the
+        until the account's next balance (finding#2883); no door writes the
         store now.*
         """
         with app.app_context():
@@ -358,7 +358,7 @@ class TestTypeChangeBoundaryGuard:
 
         The two true-ups book ``+500.00`` and ``-500.00``, so the account reads
         ``$0.00``, and the re-type to Mortgage would drop their lines.  Made on
-        one day they count as they do made on two (ruling plan#4779): each books
+        one day they count as they do made on two (ruling#4779): each books
         its own lines, where one day's were merged to none.
         """
         with app.app_context():

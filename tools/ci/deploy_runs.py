@@ -1,6 +1,6 @@
 """CI's three deploys of the image it just built: from scratch, an upgrade, and a restore.
 
-Run by ``ci.yml``'s ``image`` job on the runner's daemon (ruling plan#3755), each ending in a
+Run by ``ci.yml``'s ``image`` job on the runner's daemon (ruling#3755), each ending in a
 healthy app and a sign-in as the seeded owner:
 
 1. **From scratch.**  The checkout's README Quick Start, steps 2 to 4, on an empty volume.
@@ -85,7 +85,7 @@ SELECT (SELECT count(*) FROM pg_namespace
 _PUBLIC = ("SELECT pg_get_userbyid(nspowner), nspacl FROM pg_namespace "
            "WHERE nspname = 'public'")
 
-#: The two passwords the web server must not hold (rulings plan#3412, plan#3413), by the setting
+#: The two passwords the web server must not hold (ruling#3412, ruling#3413), by the setting
 #: each install gives it in, and the one it must: its own login's, whose finding shows the search
 #: below read gunicorn.
 _KEPT_FROM_THE_WEB_SERVER = ("POSTGRES_PASSWORD", "OWNER_ROLE_PASSWORD")

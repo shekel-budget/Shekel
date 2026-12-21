@@ -103,7 +103,7 @@ class MaintainActs(NamedTuple):
     pair -- so a FIFTH act appearing here is the signal that something
     model-shaped has been pushed into the shared body.  WHICH table a
     definition's rows live in was a fifth until plan step ``pay_calendar:C9``
-    (task plan#3939): each engine passed its own ``_selector``, and the balance
+    (task#3939): each engine passed its own ``_selector``, and the balance
     seam's definition walk needed the same pairing for both kinds, so it is one
     table now (:func:`~app.services._template_rows.row_selector_for`) that the
     pass reads for itself.

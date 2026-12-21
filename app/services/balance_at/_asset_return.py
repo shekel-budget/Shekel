@@ -7,7 +7,7 @@ return runs over (:class:`AccrualWindow`), and the one question "does this
 account model a return, and at what rate?" (:func:`modelled_return`).
 
 **Split out of** :mod:`._asset_fold` **at plan step** ``pay_calendar:C9``
-(task plan#3941), when that module stood at the 1,000-line ceiling and the cash
+(task#3941), when that module stood at the 1,000-line ceiling and the cash
 fold's estimated tier had to reach its replay.  The split is by subject: this
 module says what a day's return IS, and the fold says how the return is
 resolved onto the running balance (``_asset_fold._resolve``) and read.  The
@@ -280,8 +280,8 @@ def modelled_return(
             :class:`~app.models.investment_params.InvestmentParams`, or ``None``
             -- supplied by the caller's batch-loaded bundle rather than
             re-queried here, exactly as the kernel's dispatcher receives it.
-        levers: The account's :class:`~._levers.LeversInForce` (plan task
-            plan#4843).  A return lever is the annual return an INVESTMENT
+        levers: The account's :class:`~._levers.LeversInForce`
+            (task#4843).  A return lever is the annual return an INVESTMENT
             compounds at after the read's now, in place of its params'
             ``assumed_annual_return``.  It replaces a rate and never supplies
             one: an account whose params are absent models nothing under it

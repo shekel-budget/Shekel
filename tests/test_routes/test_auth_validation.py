@@ -18,7 +18,7 @@ that file is ``tests/test_schemas/test_auth_validation.py``) and
 asserts the externally visible response shape that an attacker would
 see, plus -- where relevant -- that bcrypt was NOT called.
 
-The seed owner is made with two-factor (plan#3600), so a sign-in that must
+The seed owner is made with two-factor (task#3600), so a sign-in that must
 finish at ``/login`` is on a browser the owner trusts
 (``tests._trusted_devices.trust_browser``), a backup-code case gives the
 owner's row known codes (``tests._test_helpers.store_backup_codes``), and the
@@ -90,7 +90,7 @@ class TestLoginSchemaWiring:
     ):
         """A stale form's ``remember=on`` signs in and issues no remember cookie.
 
-        "Remember me" is gone (plan#2173, ruling plan#2406), but a browser
+        "Remember me" is gone (step#2173, ruling#2406), but a browser
         holding the old login page still posts the box.  The sign-in must
         succeed and must not set Flask-Login's ``remember_token``: the cookie
         could not be revoked, which is why it went.  The browser is one the

@@ -52,9 +52,9 @@ SHARED_FRONTEND_CIDR = "172.32.0.0/24"
 
 
 # cloudflared's pinned address on ``edge-tunnel``, the bridge it shares
-# with the shared Nginx and Alloy and nothing else (ruling plan#3942).
+# with the shared Nginx and Alloy and nothing else (ruling#3942).
 # A bare address, not a range: the one peer the shared Nginx believes
-# ``CF-Connecting-IP`` from (ruling plan#4066).
+# ``CF-Connecting-IP`` from (ruling#4066).
 CLOUDFLARED_TUNNEL_ADDRESS = "172.34.6.20"
 
 
@@ -147,8 +147,8 @@ def nginx_directive_args(conf_text: str, name: str) -> list[list[str]]:
 
 
 # The four security headers whose one home is the app's after-request
-# hook (``_register_security_headers`` in ``app/__init__.py``, ruling
-# plan#4210).  No nginx file may set any of them: nginx's ``add_header``
+# hook (``_register_security_headers`` in ``app/__init__.py``,
+# ruling#4210).  No nginx file may set any of them: nginx's ``add_header``
 # sends its copy beside the app's, so each would arrive twice.
 SECURITY_HEADERS = (
     "X-Content-Type-Options",

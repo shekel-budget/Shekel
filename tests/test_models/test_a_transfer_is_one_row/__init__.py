@@ -22,7 +22,7 @@ Driven against the test database, which is built at head, through the shipped
 ``upgrade`` / ``downgrade``.  Each case first steps down through
 ``c956c1d83108`` (``below_the_transfer_column_drop``), which drops the
 transfer column this revision deletes twins from and restores them into, and
-drops the copy (ruling plan#1851).  No twin exists there and no copy, so the
+drops the copy (ruling#1851).  No twin exists there and no copy, so the
 first downgrade in each case BUILDS two per transfer -- the pre-step shape the
 upgrade meets.  The schema differs between the two revisions only by the CHECK
 and the copy, so the app's doors run at either.  Every case ends at this

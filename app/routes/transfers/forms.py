@@ -153,7 +153,7 @@ def render_full_edit(xfer, leg_account_id, *, page_refusal):
     # The sides' records, loaded ONCE for both of their readers below -- the
     # two day boxes and the withdrawal caption (ledger row **BAL-530**: the
     # figures and the caption each loaded them) -- into the transfer's own
-    # lists, which each side's record is read off (ruling **plan#1984**).
+    # lists, which each side's record is read off (**ruling#1984**).
     # The figures read none since plan step ``balance:X-bi-6-4d-2``: both are
     # the transfer's.
     transfer_legs.preload_side_records((xfer,))

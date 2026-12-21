@@ -11,7 +11,7 @@
   It carries the REPAIR, which is why the handler renders a page at all:
   ``POST /grid/create-baseline`` mints the scenario and commits
   (``baseline_service``).  The worked-out ledger reads it from the records, so
-  nothing else is written; until plan task plan#3076 the repair also resynced
+  nothing else is written; until task#3076 the repair also resynced
   both posting ledgers in the same transaction.
 #}
 {% extends "base.html" %}

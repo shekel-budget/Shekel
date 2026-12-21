@@ -121,7 +121,7 @@ def _add_assertion(account, balance, created_at):
     civil-day partition under test is exact.  The row names no paycheck: the
     one its correction files in is derived from its day (ruling R-EO deleted
     the row's own ``pay_period_id``, and this helper's argument for it went
-    unread from then until plan task plan#3079 deleted it).  Flushes.
+    unread from then until task#3079 deleted it).  Flushes.
     """
     row = AccountAnchorHistory(
         account_id=account.id,

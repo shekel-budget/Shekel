@@ -352,7 +352,7 @@ class TestAnatomyFragment:
 
         A MERIT raise from 2026-03-01 first reaches seed_periods[5]
         (2026-03-13, paying 02-22..03-07), so the engine badges it there
-        (ruling plan#3092) and its anatomy fragment shows the "Raise: Merit
+        (ruling#3092) and its anatomy fragment shows the "Raise: Merit
         +2.5%" banner.
         """
         with app.app_context():
@@ -383,7 +383,7 @@ class TestAnatomyFragment:
         2026-03-01 raise that [5] (2026-03-13) first reaches, so the engine
         badges nothing there and its anatomy fragment omits the banner while
         the composition card still renders.  It was the cockpit's run-start
-        filter that hid it until task plan#3111, when the engine badged both
+        filter that hid it until task#3111, when the engine badged both
         March paychecks (P-SA1).
         """
         with app.app_context():
@@ -415,8 +415,8 @@ class TestAnatomyFragment:
 
         03-15 falls in seed_periods[6]'s 03-08..03-21, so the engine badges
         [6] with the second raise as it badges [5] with the first, two
-        banners with one label.  The run-start filter this replaced (task
-        plan#3111) read [6] as the first raise's run going on and hid it.
+        banners with one label.  The run-start filter this replaced
+        (task#3111) read [6] as the first raise's run going on and hid it.
         """
         with app.app_context():
             profile = _create_profile(seed_user)

@@ -5,7 +5,7 @@ The pure arithmetic behind every modelled return and contribution: the one
 compound-growth formula, the cap at a calendar year's contribution limit and
 the employer's share of a paycheck.
 
-**It projects nothing** (rulings plan#4198, plan#4842 and plan#4915): what an
+**It projects nothing** (ruling#4198, ruling#4842 and ruling#4915): what an
 account will hold is the balance seam's fold (``balance_at._asset_fold``),
 which reads the formulas here, and the line of what an owner would need to hold
 is drawn from that (``retirement_readiness._build_needed_path``).
@@ -91,9 +91,9 @@ def calculate_employer_contribution(
 
     Raises:
         ValueError: A contribution is configured and *gross* is ``None``.  It
-            was read as ``$0.00`` of pay until plan task plan#4847, so a caller
-            that forgot it lost the employer's money in silence (finding
-            plan#1787).  An account whose funding job is not recorded models no
+            was read as ``$0.00`` of pay until task#4847, so a caller
+            that forgot it lost the employer's money in silence
+            (finding#1787).  An account whose funding job is not recorded models no
             employer money (developer, 2026-09-04), and it is the caller, which
             knows that, that says so.
     """

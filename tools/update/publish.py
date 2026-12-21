@@ -1,4 +1,4 @@
-"""The Monday update's publish (rulings plan#2351, plan#2448, plan#2450): each change the
+"""The Monday update's publish (ruling#2351, ruling#2448, ruling#2450): each change the
 refresh prepared made one commit on the ``dev`` commit the refresh read, on its branch, its pull
 request into ``dev`` opened or refreshed, and each branch whose change is gone deleted.
 
@@ -7,8 +7,8 @@ request into ``dev`` opened or refreshed, and each branch whose change is gone d
 ``cryptography`` and the packages they need, installed from main's lock, each file checked
 against its hash.  What it publishes is the folder the ``refresh`` job wrote, which ran
 package code and held no secret (:mod:`tools.update.folder`), read as data and refused whole
-where it holds anything else; and no workflow restores a cache that code could write (ruling
-plan#2471).  The most a change can then do is open a pull request, which the landing check
+where it holds anything else; and no workflow restores a cache that code could write
+(ruling#2471).  The most a change can then do is open a pull request, which the landing check
 and the daily queue (:mod:`tools.update.queue`) judge like any other.
 
 **Each change's one commit has the ``dev`` commit the refresh read as its one parent**, never
@@ -23,7 +23,7 @@ on that parent is left as it is, so publishing again starts no CI run and drops 
 request from the merge queue.  A branch of the folder's layout (:func:`folder.ours`) that the
 folder no longer names is deleted, which closes its pull request.
 
-**No release the developer closed comes back** (rulings plan#2774, plan#2776: a close means
+**No release the developer closed comes back** (ruling#2774, ruling#2776: a close means
 "not this release", for a new major and for any other move that needs a card).  For a
 package prepared alone with no pull request open from its branch, the pull requests closed
 from it are read: where the developer closed one unmerged while its head proposed the
@@ -313,8 +313,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     """Publish the folder the command line names, prepared from the ``dev`` commit it names,
     with the token and to the repository the environment names."""
     parser = argparse.ArgumentParser(prog="python -m tools.update.publish",
-                                     description="The Monday update's publish (ruling "
-                                                 "plan#2351).")
+                                     description="The Monday update's publish "
+                                                 "(ruling#2351).")
     parser.add_argument("out", type=Path, help="the folder the refresh wrote")
     parser.add_argument("base", help="the dev commit the refresh read")
     args = parser.parse_args(argv)

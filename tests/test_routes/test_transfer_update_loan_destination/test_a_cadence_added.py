@@ -183,7 +183,7 @@ class TestACadenceAddedToAOneTimeTransferIntoALoan:
         same fact asked of a written row, which generation never reaches for
         a configured loan (the walk drops each occurrence on or before the
         loan's books, which open on its origination: rulings R-PC85,
-        plan#3954).  Both the boundary day and one before it, because the
+        ruling#3954).  Both the boundary day and one before it, because the
         service's boundary is ``<=`` and this must match it.
         """
         loan = _mortgage(seed_user)

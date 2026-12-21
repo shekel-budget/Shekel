@@ -20,7 +20,7 @@ Alembic config at it (:mod:`app.migration_runner`, ruling **R-BAL114**) -- so
 the stamp and a DDL change are really pending when the deploy runs.
 
 **A real session write.**  The deploy's session steps are the reference seed
-and ``ref_cache``'s load since plan task plan#3077 deleted the three ledger
+and ``ref_cache``'s load since task#3077 deleted the three ledger
 hooks, whose loan correction these tests watched until then.  The
 ``unseeded_ref_row`` fixture deletes, committed, one ref row the per-test
 database does not reference, so the real seed must INSERT it again: "every
@@ -214,7 +214,7 @@ class TestARefusalCommitsNothing:
         commit that also carries the migration's stamp and the seed's row, so
         PostgreSQL rolls all three back with the refused write.  It was the
         balanced-journal trigger refusing a ledger hook's one-legged entry
-        until plan task plan#3077 deleted the hooks.
+        until task#3077 deleted the hooks.
         """
         with refused_by_database_rule(r"xcv probe: refused at commit"):
             _INIT_DB.initialise_database()
@@ -461,7 +461,7 @@ class TestNothingInsideTheSequenceCanCommit:
     transaction of the session's own).  Before X-cv's leaf 1b a stray COMMIT
     here committed the migrations on the spot, and a rollback followed by a
     commit committed the later steps' writes WITHOUT the migrations.  The
-    stray calls sat around the ledger hooks until plan task plan#3077 deleted
+    stray calls sat around the ledger hooks until task#3077 deleted
     them; the seed and ``ref_cache``'s load are the session's steps since.
     """
 
@@ -529,8 +529,8 @@ class TestNothingInsideTheSequenceCanCommit:
     ):
         """The last session step rolls back after its work: the deploy's commit refuses.
 
-        That step is ``ref_cache``'s load since plan task plan#3077 deleted the
-        three ledger hooks (ruling plan#2516, option A), the third of which it
+        That step is ``ref_cache``'s load since task#3077 deleted the
+        three ledger hooks (ruling#2911, option A), the third of which it
         was until then; between ruling R-BAL122 and plan step salary:X-at-1 it
         was the tax seed.  Each move re-expressed the case on the new last
         step, the claim unchanged.
@@ -624,8 +624,8 @@ class TestEveryStatementRunsOnTheDeploysConnection:
         connection of their own, outside the transaction the migration ran in.
         The backend of every statement is recorded, and the record must hold
         the probe migration's DDL and the seed's write, so it cannot pass by
-        having seen neither.  The write watched was a ledger hook's until plan
-        task plan#3077 deleted the hooks.
+        having seen neither.  The write watched was a ledger hook's until
+        task#3077 deleted the hooks.
         """
         statements = []
 
@@ -800,7 +800,7 @@ class TestTheDeployKeepsTheAppsLogging:
         ``fileConfig`` disables every logger that exists when it runs, so before
         X-cv every ``app.*`` logger in the deploy host went silent once the
         migrations had run -- the cash resync's skipped-transfer warning among
-        them, until plan task plan#3077 deleted that resync.  The root logger's
+        them, until task#3077 deleted that resync.  The root logger's
         handlers are asserted too: ``fileConfig``
         replaces them with alembic.ini's WARNING console.
         """

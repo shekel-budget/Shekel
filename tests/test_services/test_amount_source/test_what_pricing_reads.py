@@ -70,8 +70,8 @@ class TestTheRulesDoNotReadTheColumnTheyReplace:
         a derived row beside a rival figure, and that it is the only way left
         is what X-au-k bought.
 
-        Both asks are of the amounts door, the row a set of one (plan#4093,
-        ruling plan#4123).  The first loads the row's inputs before the nudge
+        Both asks are of the amounts door, the row a set of one (step#4093,
+        ruling#4123).  The first loads the row's inputs before the nudge
         is planted, so the second re-selects nothing and the planted state
         reaches the rule, as in :meth:`test_a_legs_answer_ignores_its_parents_column`.
         """
@@ -122,7 +122,7 @@ class TestTheRulesDoNotReadTheColumnTheyReplace:
         expense_leg, _income_leg = _legs_of(xfer)
         basis = _basis_for(seed_user)
         # Priced once BEFORE the rival is planted, as a screen prices it
-        # before anything moves (plan#4093).  The set door loads what it
+        # before anything moves (step#4093).  The set door loads what it
         # prices, re-selecting a transfer missing an input, and a re-select
         # rebuilds the ownership composite from the two columns -- which
         # refuses the figure-beside-a-declaration this case plants, a state
@@ -241,7 +241,7 @@ class TestTheBasisIsOneDerivationPerReadPass:
         # row, TEMPLATE-priced (rule 3) -- so pricing it reads the row's OWN
         # relations: its definition, that definition's price series, and the
         # one salary-profile row rule 2's refinement asks about, which the set
-        # door loads before it prices (plan#4093).  This asserted
+        # door loads before it prices (step#4093).  This asserted
         # ``statements == []`` while the row OWNED its figure and rule 1
         # answered from the row alone; what the control has always been about
         # is the two DERIVATIONS of the basis, and neither may have resolved.
@@ -267,7 +267,7 @@ class TestTheBasisIsOneDerivationPerReadPass:
             f"derivation; got {touched}"
         )
         # The row's own reads were BOUNDED here (``<= 3``: finding BAL-511's
-        # three per definition) until ruling plan#4124 deleted the bound: the
+        # three per definition) until ruling#4124 deleted the bound: the
         # set door loads them, a fixed handful whatever the set's size, which
         # ``test_the_door_loads_what_it_prices`` grades as one row against
         # forty rather than as a cap on a cost the design permits.
@@ -282,7 +282,7 @@ class TestTheBasisIsOneDerivationPerReadPass:
         The second ask must issue no statement at all -- not merely fewer.
 
         **Both rows are loaded through the amount model's own door first**
-        (ruling plan#4124, which kept this control when the query caps went):
+        (ruling#4124, which kept this control when the query caps went):
         with every input the rules read already in the session, a statement
         on either ask can only be a derivation running, so the first ask's
         statements are the projection's and the second's must be none.
@@ -353,7 +353,7 @@ class TestTheBasisIsOneDerivationPerReadPass:
         the second ask re-read them.  The legs are built after the commit and
         before either capture, which reads the transfer's columns back where
         ``_touch`` read each row's.  **The transfer is loaded through the
-        amount model's own door first** (ruling plan#4124), so the first ask's
+        amount model's own door first** (ruling#4124), so the first ask's
         statements are the loan resolve's and the second's must be none.
         """
         xfer = _loan_payment(seed_user, derive=True)
@@ -398,7 +398,7 @@ class TestTheBasisIsOneDerivationPerReadPass:
         two packages rather than two callers of one method: what the screen
         publishes (``amounts_by_key``) and what a tick would book
         (``transaction_service``'s settle composition, the one
-        composition since ruling plan#1983's settle fold deleted
+        composition since ruling#1983's settle fold deleted
         ``transfer_service.leg_settle_amount``) must be the same figure.
         Both are asked of the checking-side LEG since plan step
         ``balance:X-bi-6-4d-2``, which prices a leg off its transfer and its
@@ -407,7 +407,7 @@ class TestTheBasisIsOneDerivationPerReadPass:
         ``settle_amount``), and the figure is unchanged (ruling R-BAL167
         class 1, plan step balance:X-bi-6-4d-2).  The tick's figure is asked
         of the settle's set door, ``transaction_service.settle_amounts_by_key``,
-        with the leg a set of one since plan step plan#4093 (ruling plan#4123:
+        with the leg a set of one since step#4093 (ruling#4123:
         callers price a set), where ``settle_amount`` was asked of the leg's
         transfer; that door values a leg as its transfer too.
         """

@@ -39,7 +39,7 @@ two questions the doors above ask, and each row type's one status door
 refuses a revert it answers (``status_seam.apply_status_change``,
 ``transfer_service.apply_status_to_all_three``).  **A stopgap by design**:
 step#5221 builds ruling#5205's model, under which no unpaid copy is
-stored, so a revert only deletes a record and there is nothing to refuse.
+stored, so a revert only removes the settlement and there is nothing to refuse.
 
 **An ARCHIVED definition's hidden rows count** (ruling **R-PC93**, developer
 2026-09-23; the round-2 review's H-B: a books move made while it was
@@ -804,7 +804,7 @@ def reject_revert_below_the_books(row, new_status_id: int) -> None:
     rows are named in the lane's records, not here: ruling **R-BAL132**).
     **A stopgap by design**: step#5221
     builds ruling#5205's model, in which no unpaid copy is stored,
-    under which a revert deletes a record and this refuses nothing.
+    under which a revert removes the settlement and this refuses nothing.
 
     **A schedule the recurrence package cannot walk refuses the revert**:
     with no walk there is no telling whether the books drop the row, and the

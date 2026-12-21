@@ -55,14 +55,20 @@ built. Cite the archive for how a decision came to be, never for what is true no
 
 ## 3. Target model
 
-**This is the END state. Which step creates each piece is marked; see R2.**
+**This was the arc's END state, and section 4 supersedes two parts of it** (ruled 2026-12-21, not
+built). A row of `budget.transactions` or `budget.transfers` stops being stored for every occurrence
+a schedule names: only an occurrence the owner acted on keeps one, and its unique key moves off
+`occurs_on` onto the occurrence's place in the cadence (step#5216). And a definition's schedule
+stops being one `recurrence_rules` row overwritten in place: its terms are dated (ruling#5374,
+step#5218). Which step creates each piece is marked; see R2.
 
 ```sql
 ref.recurrence_units        -- PERIOD, WEEK, MONTH, YEAR                    [R2a, DONE]
 ref.period_placements       -- CONTAINING_DATE, PERIOD_STARTING_ON_OR_AFTER [R2a, DONE]
 ref.business_day_shifts     -- NONE, PRIOR, NEXT                            [R2a, DONE]
 
-budget.recurrence_rules
+budget.recurrence_rules            -- one per definition, overwritten in place;
+                                   -- SUPERSEDED by section 4: dated terms
   id               PK
   user_id          FK auth.users CASCADE          NOT NULL
   interval_n       INT   NOT NULL  CHECK (interval_n > 0)
@@ -119,6 +125,9 @@ budget.transactions / budget.transfers          [R5-b, rulings R-R12, R-R94]
   due_on           DATE  NULL        -- a date someone STATED that the
                                      -- occurrence does not give (R-R94).
   UNIQUE (template_id, scenario_id, occurs_on) WHERE ...   -- re-keyed off the paycheck
+                                     -- SUPERSEDED by section 4: a row only
+                                     -- for an occurrence the owner acted on,
+                                     -- keyed by its place in the cadence
 ```
 
 **`end_date >= starts_on` lands at R7c, with the column it names.** `end_date` is user-authored and

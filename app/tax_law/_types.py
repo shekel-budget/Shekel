@@ -345,7 +345,8 @@ class StateYearLaw:
     an untaxed state carrying deductions would be a second spelling of the
     same ``$0.00``.  A ``BRACKET`` state is refused: no formula in the app
     prices a state's bracket ladder
-    (:func:`app.services.tax_calculator.calculate_state_tax`), so it would
+    (:func:`app.services.tax_calculator.calculate_annual_state_liability`,
+    :func:`~app.services.tax_calculator.calculate_state_withholding`), so it would
     price ``$0.00`` without a word -- finding **SAL-575**'s defect by another
     door.
 

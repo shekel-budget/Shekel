@@ -169,9 +169,11 @@ class StateTaxRules:
     The law states a state's rate once per year and its deductions per filing
     status (:class:`app.tax_law.StateYearLaw`); a profile files under one
     status, so this is that status's slice with the rate beside it -- the
-    attributes :func:`app.services.tax_calculator.calculate_state_tax` reads,
-    plus the child-deduction tiers the annual liability resolves.  Those are
-    the tax RETURN's; what an employer withholds on is ``withholding``.
+    attributes :func:`app.services.tax_calculator.calculate_annual_state_liability`
+    reads, plus the child-deduction tiers the annual liability resolves.
+    Those are the tax RETURN's; what an employer withholds on is
+    ``withholding``, which
+    :func:`~app.services.tax_calculator.calculate_state_withholding` reads.
 
     ``tax_type`` is the law's own :class:`~app.enums.TaxTypeEnum` member, which
     the calculator compares (ruling#3211).  Until plan step salary:X-at-2

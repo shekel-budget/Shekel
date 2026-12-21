@@ -21,6 +21,7 @@ from flask_login import current_user
 from app.routes.accounts._bp import accounts_bp
 from app.routes.accounts._cash_page import load_cash_account_or_404
 from app.routes.accounts._reconcile_query import read_creation
+from app.services.balance_at import BalanceContext
 from app.services.statement_match import AddTab, ReviewScope, review_set
 from app.utils.auth_helpers import require_owner
 from app.utils.error_fragments import designed_error
@@ -58,7 +59,12 @@ def statement_reconcile_held(account_id, line_id):
         gets the same answer as one that has since been explained.
     """
     account = load_cash_account_or_404(account_id)
-    review = review_set(ReviewScope.build(current_user.id, account.id))
+    # Only a route builds a read pass, and the scope takes it (task#2859): its
+    # calendar and basis are the pass's, so the rows priced here are priced as
+    # the page that drew the card priced them.
+    review = review_set(ReviewScope.build(
+        BalanceContext.build(current_user.id), account.id,
+    ))
     item = review.creatable_line(line_id)
     if item is None:
         abort(404)

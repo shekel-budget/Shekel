@@ -18,7 +18,6 @@ from app.models.pay_stub import PayStub
 from app.models.ref import WithholdingKind
 
 from ._helpers import (
-    _MIGRATION,
     _STUB_TABLES,
     _MODELS,
     _PAYDAY,
@@ -33,6 +32,7 @@ from ._helpers import (
     _whole_stub,
     _refused,
     _scalar,
+    _stated_checks,
 )
 
 
@@ -180,20 +180,29 @@ class TestTheDomainIsTheDatabases:
             assert check_name in _refused(excinfo)
 
     def test_every_child_column_is_required(self, app):
-        """No column of the three child tables admits NULL; on the stub, only ``notes``.
+        """Only the year-to-date figures and the stub's ``notes`` admit NULL.
 
         The ruling's own words for why (round 4): "Every column is required, so
-        a row that is two things at once or a duplicate can't exist."  Read from
-        the live catalogue, so a nullable column added later fails here.
+        a row that is two things at once or a duplicate can't exist."  The one
+        exception in a child table is a tax's year-to-date figure, and on the
+        stub its year-to-date gross: nullable for the stubs saved before the
+        two existed and for those alone (step#2637, ruling#5249, which
+        requires them on every save).  Read from the live catalogue, so a
+        nullable column added later fails here.
         """
         with app.app_context():
             nullable = db.session.execute(sqlalchemy.text(
                 "SELECT table_name, column_name FROM information_schema.columns "
                 "WHERE table_schema = 'salary' AND is_nullable = 'YES' "
                 "AND table_name IN ('pay_stubs', 'pay_stub_line_amounts', "
-                "'pay_stub_withholdings', 'pay_stub_one_offs')"
+                "'pay_stub_withholdings', 'pay_stub_one_offs') "
+                "ORDER BY table_name, column_name"
             )).all()
-            assert [tuple(row) for row in nullable] == [("pay_stubs", "notes")]
+            assert [tuple(row) for row in nullable] == [
+                ("pay_stub_withholdings", "ytd_amount"),
+                ("pay_stubs", "notes"),
+                ("pay_stubs", "ytd_gross"),
+            ]
 
     def test_the_switch_defaults_on_at_both_tiers(self, app, seed_user):
         """``use_for_pricing`` is on for the ORM constructor AND a raw INSERT.
@@ -250,10 +259,12 @@ class TestTheDomainIsTheDatabases:
             assert compare_metadata(ctx, db.metadata) == []
 
     def test_the_models_and_the_migration_state_the_same_checks(self, app):
-        """Every CHECK's SQL on each model equals the migration's, by name.
+        """Every CHECK's SQL on each model equals the migrations', by name.
 
         Compared as a MAPPING per table, so a CHECK added on one side and not
-        the other is a failure too.
+        the other is a failure too.  Two revisions state them: the one that
+        made the tables, and the year-to-date column's (step#2637), which adds
+        one CHECK to ``pay_stubs`` and one to ``pay_stub_withholdings``.
         """
         with app.app_context():
             for table, model in _MODELS.items():
@@ -262,6 +273,4 @@ class TestTheDomainIsTheDatabases:
                     for c in model.__table__.constraints
                     if isinstance(c, sqlalchemy.CheckConstraint)
                 }
-                # Pylint: ``protected-access`` -- ``_CHECKS`` is the migration's
-                # own statement of its CHECKs, read here to compare against.
-                assert model_checks == _MIGRATION._CHECKS[table], table  # pylint: disable=protected-access
+                assert model_checks == _stated_checks(table), table

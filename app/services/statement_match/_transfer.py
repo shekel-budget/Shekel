@@ -26,7 +26,10 @@ nobody named.
 leaving this account went TO the other one; money arriving came FROM it
 (:func:`~._rules.is_inflow`, the package's one statement of the bank's sign).
 The transfer is due on the bank's day, and placed in the paycheck holding
-it (the paying account's paycheck rule is task#5269's).
+it.  **That is the paying account's paycheck when the press is on the
+paying account's line** (ruling#5260).  A press on the other account's line
+can only use that line's day, and matching the paying account's line later
+moves the transfer there, unless the owner moved it (:mod:`._paying_day`).
 
 **This side's day is OBSERVED and the other side borrows it** (ruling
 **R-BAL142**): the bank showed THIS account's statement, and nobody has read

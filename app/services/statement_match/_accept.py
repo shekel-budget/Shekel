@@ -163,6 +163,7 @@ from app.utils.log_events import (
 from ._candidates import matched_subjects
 from ._creations import CreatedSubject
 from ._moving import move_members
+from ._paying_day import paying_days
 from ._offers import (
     CandidateRow,
     MatchDays,
@@ -628,8 +629,11 @@ def record_match(
     days is checked against the day the account's books open
     (:meth:`~._scope.ReviewScope.reject_line_before_books_open`, plan step
     **balance:X-f3c-2b-2b**), which is the one refusal a settle door cannot
-    make for it; and only then does any settle door run.  The order the
-    MEMBERS move in is :func:`~._moving.move_members`'.
+    make for it; then the paychecks this act places by, each of which can
+    refuse: a minted residual's, and that of a transfer the Transfer button
+    made, which matching its paying account's line moves (ruling#5260,
+    :mod:`._paying_day`); and only then does any settle door run.  The order
+    the MEMBERS move in is :func:`~._moving.move_members`'.
 
     **A GROUP's difference is a MEMBER this function mints**, not an exception
     to the balance it checks (plan step ``bank_import:X-f6d-4``, ruling
@@ -757,8 +761,13 @@ def record_match(
         if landing.mints_a_row and sides.difference
         else None
     )
+    # **Where a transfer the Transfer button made MOVES, resolved here for the
+    # residual's reason** (ruling#5260): matching the paying account's line
+    # moves such a transfer to the paycheck holding that line's day, and that
+    # lookup can refuse too.
+    paying = paying_days(scope, rows, days)
 
-    moved = move_members(scope, rows, landing, days)
+    moved = move_members(scope, rows, landing, days, paying)
     # **AFTER the member rows have moved, and that ordering is deliberate.**
     # A settle verb can still refuse -- a future day, a posting day before its
     # purchase -- and a row minted before one did would be a record of money

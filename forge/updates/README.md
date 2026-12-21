@@ -50,8 +50,10 @@ alone, which no container on josh's rootless daemon reaches; on Gitea's network 
 Gitea by its name and the internet both (measured 2026-12-20).
 
 **The refresh's account** is handed no credential, reads no home folder, writes its own folder
-alone, and reaches no address or local socket of this host's own and none of Docker's networks
-(`shekel-update-refresh.service`). It reaches PyPI, and GitHub for uv's own Python.
+alone, and reaches no address or local socket of this host's own and none of Docker's networks: it
+may use the host's network card alone, `enp19s0`, which its unit names
+(`shekel-update-refresh.service`). It reaches PyPI, and GitHub for uv's own Python, and the LAN,
+where the resolver is.
 
 ## Where everything lives
 
@@ -109,7 +111,8 @@ with the live one's settings.
   plan#4383).
 
 **On the host:** linger for josh (`loginctl enable-linger josh`), so his rootless daemon runs with
-no session; and `gcc` and `pg_config` (`postgresql-libs`), which the refresh builds psycopg-c with.
+no session; `gcc` and `pg_config` (`postgresql-libs`), which the refresh builds psycopg-c with; and
+the network card the refresh's unit names, which `ip -4 route show default` prints.
 `install.sh apply` refuses where a tool is missing or a file above is not as it says.
 
 ## Install it

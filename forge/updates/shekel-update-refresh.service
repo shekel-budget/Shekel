@@ -28,14 +28,16 @@ UMask=0022
 # git, gcc and pg_config: psycopg-c builds from source when the refresh installs the week's lock.
 Environment=PATH=/usr/bin
 ExecStart=/usr/local/lib/shekel-update/update.sh run /var/lib/shekel-update/share /var/lib/shekel-update/refresh
-# It reaches PyPI, and GitHub for uv's own Python, never this host: no address of the host's own
-# (the loopback interface carries each), none of Docker's networks, where Gitea and production's
-# database answer, and no local socket, so no AF_UNIX: with it a program under this sandbox opened
-# 28 of this host's, the system bus's, systemd's and the desktop's X server's among them, and
-# without it none, while the whole refresh ran (measured 2026-12-20, as a user unit). The resolver
-# is on the LAN (/etc/resolv.conf, 2026-12-20).
-RestrictNetworkInterfaces=~lo
-IPAddressDeny=172.16.0.0/12
+# It reaches PyPI, and GitHub for uv's own Python, through this host's network card alone, the
+# default route's (`ip -4 route show default`). So it reaches nothing of this host's: each address
+# of the host's own is on the loopback interface, and each of Docker's networks, where Gitea and
+# production answer, and the CI machines' is an interface of its own, one made later included. Were
+# the card renamed, the refresh would reach nothing and fail, which is told. The LAN stays in
+# reach: the resolver is there (/etc/resolv.conf, 2026-12-20).
+RestrictNetworkInterfaces=enp19s0
+# No local socket, so no AF_UNIX: with it a program under this sandbox opened 28 of this host's,
+# the system bus's, systemd's and the desktop's X server's among them, and without it none, while
+# the whole refresh ran (measured 2026-12-20, as a user unit).
 RestrictAddressFamilies=AF_INET AF_INET6
 ProtectSystem=strict
 ReadWritePaths=/var/lib/shekel-update/refresh

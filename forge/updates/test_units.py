@@ -93,3 +93,9 @@ def test_the_refresh_opens_no_local_socket() -> None:
     """The system bus and systemd answer any account on one, and the package code it runs is
     judged by nothing yet."""
     assert unit(REFRESH)["Service"]["RestrictAddressFamilies"] == ["AF_INET", "AF_INET6"]
+
+
+def test_the_refresh_uses_the_network_card_alone() -> None:
+    """The interfaces it may use are listed, so one nobody thought of is refused.  A list of the
+    addresses to refuse left 13 of Docker's 17 networks out, Gitea's among them (2026-12-20)."""
+    assert unit(REFRESH)["Service"]["RestrictNetworkInterfaces"] == ["enp19s0"]

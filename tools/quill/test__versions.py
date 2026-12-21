@@ -715,13 +715,14 @@ _ACTION = (f"runs:\n  using: composite\n  steps:\n"
     (".github/actions/install-lock/action.yml", True), ("pyproject.toml", False),
     ("app/__init__.py", False), (".github/dependabot.yml", False),
     ("deploy/docker-compose.yml", False), (".github/workflows/old/ci.yml", False),
+    ("forge/updates/docker-compose.yml", True), ("forge/gitea/docker-compose.yml", False),
     (".github/actions/a/b/action.yml", False), ("plan/ships/1183", False),
 ])
 def test_the_files_that_pin_versions_are_the_lock_and_each_line_rules_file(path, pinning):
     """The lock and every file Dependabot moves a version in: the Dockerfile, each compose
-    file at the root, each workflow and each of this repository's actions.  A pattern's
-    ``*`` crosses no directory, so a compose file elsewhere, or a workflow in a directory
-    below, pins none this module reads."""
+    file at the root, each workflow and each of this repository's actions; and the compose
+    file that runs Renovate (step#4379).  A pattern's ``*`` crosses no directory, so any other
+    compose file elsewhere, or a workflow in a directory below, pins none this module reads."""
     assert pins_versions(path) is pinning
 
 

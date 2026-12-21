@@ -29,7 +29,8 @@ from tools.ci.scratch import ISOLATED, commit, commit_files, elsewhere, reposito
 from tools.ci.scratch import with_origin
 from tools.quill.door import LOCK, GitHub
 from tools.update import queue
-from tools.update.queue import DEPENDABOT, REREAD_SECONDS, REREADS
+from tools.update.judge import REREAD_SECONDS, REREADS
+from tools.update.queue import DEPENDABOT
 
 #: A slug the tests' update App goes by, as GraphQL names its bot and as the queue is handed it
 #: from the mint of its token (:data:`tools.update.app.SLUG_VARIABLE`, ruling#4394).

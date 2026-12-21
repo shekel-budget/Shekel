@@ -30,13 +30,14 @@ Each name, and who reads it:
 - ``versions_moved`` and ``Moved``: ``tools/release._changes``, for the versions a release moves
   in the files that pin versions, each side read by the lock reader and the line patterns the
   landing check reads a move with (``_versions``; ruling#2351).  ``NotVersions``:
-  ``tools/release.release``, which reports a pinned file it cannot read (a lock that is no
-  TOML, a link) as a listing made of nothing, and its tests; ``tools/update.due`` too, as a
-  read it failed.  ``versions_waiting`` and ``Moved``, and ``fetch``, which it reads the two
-  tips with first: ``tools/update.due``, for the versions a release of ``dev`` would move, which
-  it lists to the developer (ruling#2829).  ``changed_outside``:
-  ``tools/release._changes`` again, for the files ``versions_moved`` reads for the versions a
-  release moves outside production (``_production``; ruling#2876).
+  ``tools/release.release``, which reports a pinned file it cannot read (a lock that is no TOML,
+  a link) as a listing made of nothing, and its tests; ``tools/update.due`` and
+  ``tools/update.release_told`` too, as a read each failed.  ``versions_waiting`` and ``Moved``,
+  and ``fetch``, which each reads the two tips with first: ``tools/update.due`` and
+  ``tools/update.release_told``, for the versions a release of ``dev`` would move, which each
+  tells the developer (ruling#2829).  ``changed_outside``: ``tools/release._changes`` again,
+  for the files ``versions_moved`` reads for the versions a release moves outside production
+  (``_production``; ruling#2876).
 - ``lock_change``, ``LockChange``, ``lock_unversioned``, ``ceiling``, ``Move`` and ``LOCK``:
   ``tools/update.refresh``, the Monday lock refresh, which holds back each package whose
   move needs a card (a move across a major, below its next major; a move changing what the
@@ -47,27 +48,26 @@ Each name, and who reads it:
   it prepares as a change of its own moves, from a lock made with ``pyproject.toml`` edited,
   which ``lock_change`` refuses (ruling#2450), and for the package each requirement of
   ``pyproject.toml`` names, by PEP 503's one reading of a project's name.  ``lock_pins``:
-  ``tools/update.publish``, for the release of a package a held-back change proposes in
+  ``tools/update.publishing``, for the release of a package a held-back change proposes in
   the lock it carries, the change's own and a closed pull request's head's, by the reading
   ``pinned`` makes of a lock (ruling#2774, ruling#2776); ``tools/update.install`` too, for
   the name of every package a lock holds, to ask uv to install one alone (step#4406).
-- ``unversioned_between`` and ``Reason``: ``tools/update.queue``, the daily update queue,
-  which puts a bot's pull request in the merge queue only when the landing check's own walk
-  finds its trial merge moves pinned versions alone, none across a major, over every file it
-  changes, and mentions the developer once for each thing one waits for a card on, as each
-  reason names it (``_versions``; ruling#2449, ruling#2450).  ``GitHub``, ``paged`` and
-  ``reading``: the queue
-  again, for its reads and writes of the repository's pull requests under the update App's
-  token, through quill's one HTTP path to GitHub, its one walk of a GraphQL connection and
-  its naming of the read a failure cut short.  ``GitHub`` and ``reading``:
-  ``tools/release._updates`` too, for its read of the update workflow's runs with no
+- ``unversioned_between`` and ``Reason``: ``tools/update.judge``, the daily update queue's rules,
+  which puts a bot's pull request in the merge queue only when the landing check's own walk finds
+  its trial merge moves pinned versions alone, none across a major, over every file it changes,
+  and tells the plan tracker each thing one waits for a card on, as each reason names it
+  (``_versions``; ruling#2449, ruling#2450).  ``GitHub``, ``paged`` and ``reading``:
+  ``tools/update.queue``, the queue on GitHub, for its reads and writes of the repository's pull
+  requests under the update App's token, through quill's one HTTP path to GitHub, its one walk of
+  a GraphQL connection and its naming of the read a failure cut short.  ``GitHub`` and
+  ``reading``: ``tools/release._updates`` too, for its read of the update workflow's runs with no
   credential (ruling#2351).
 - ``GitHubError``: ``tools/release.release``, which reports a failed read of the update
   workflow's runs (``_updates``) as a release judged on nothing; ``described``, by which it
-  prints any failure that judges nothing, as every printer of one does: one line, naming the
-  read it cut short (step#1809).  ``GitHubError`` and ``described``: ``tools/update.queue``
-  too, for a read or a write GitHub refused; ``described``: ``tools/update.due`` too, for a
-  read it failed.
+  prints any failure that judges nothing, as every printer of one does: one line, naming the read
+  it cut short (step#1809).  ``GitHubError`` and ``described``: ``tools/update.queue`` too, for a
+  read or a write GitHub refused; ``described``: ``tools/update.judge``, ``tools/update.due`` and
+  ``tools/update.release_told`` too, for a read or a write that failed.
 - ``fetch``, ``markers_in``, ``instant`` and ``described``: ``tools/update.scan_alerts``, the
   daily image scan's command, for its one fetch of ``dev`` and ``main`` (ruling#3970), the
   cards whose ship marker the tree of the image's commit holds (its alerts' ``in_image``), the

@@ -5,9 +5,10 @@ The refresh (:mod:`tools.update.refresh`) runs package code and holds no secret;
 (:mod:`tools.update.publish`) holds the update App's token and runs no package code but the
 ``landing`` group's, installed from main's lock by hash.  So the folder crosses from a job
 that ran package code to one holding a key, as the workflow's artifact
-(``.github/workflows/updates.yml``), and is read as data: :func:`read` refuses it whole
-(:class:`FolderError`) where it holds anything outside this layout, before anything is
-published.
+(``.github/workflows/updates.yml``), or on this computer as a folder the refresh's own account
+writes and josh's reads (``forge/updates/update.sh``), and is read as data: :func:`read`
+refuses it whole (:class:`FolderError`) where it holds anything outside this layout, before
+anything is published.
 
 - ``summary.md``: the refresh's report, which its command writes once it has finished,
   whether or not anything moved (:func:`write_summary`), so a folder holding none is a
@@ -41,6 +42,9 @@ PREFIX = "update/"
 #: A project's name as PEP 503 normalizes it: runs of letters and digits, each joined by one
 #: hyphen.
 _PACKAGE = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+#: The most bytes a file of the folder may hold.  The package code that writes it could leave one
+#: larger than the memory of what reads it; the lock, the largest, held 309 kB on 2026-12-20.
+MOST = 10_000_000
 #: The files a change of each kind may carry.
 _CARRIED = {WEEK: frozenset({LOCK}), ALONE: frozenset({LOCK, PYPROJECT})}
 
@@ -120,10 +124,13 @@ def _text(path: Path) -> str:
     """The text of the file at ``path``.
 
     Raises:
-        FolderError: when it is no file, or holds no UTF-8.
+        FolderError: when it is no file, or holds more than :data:`MOST` bytes, before it is
+            read, or no UTF-8.
     """
     if not path.is_file():
         raise FolderError(f"{path} is no file")
+    if (size := path.stat().st_size) > MOST:
+        raise FolderError(f"{path} holds {size} bytes, more than the {MOST} a file here may")
     try:
         return path.read_text(encoding="utf-8")
     except UnicodeDecodeError as error:

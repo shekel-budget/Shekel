@@ -186,12 +186,16 @@ Then, line by line:
 - A refusal naming a card the tracker does not hold, a card that is no work, or an entry under
   `plan/ships/` that is no card's marker (R-BAL287, R-BAL289) is no judgment for this run to make:
   STOP and report it to Josh.
-- Once production's tree holds the weekly update's workflow (`.github/workflows/updates.yml`),
+- While production's tree holds the weekly update's workflow (`.github/workflows/updates.yml`),
   `plan` reads its runs on GitHub, with no credential, and prints `monday update: lock refreshed
   <date> UTC, published by <run>`; a week with nothing to move still counts. None in the 8 days
   before the run refuses the release whatever the cut (ruling#2351), so no earlier cut
-  answers it. Before `main` holds the workflow there is no such line and no such refusal: GitHub
-  runs it only from `main`.
+  answers it. Once the tree lacks the workflow (the switch-over to Gitea deletes it, step#4383),
+  `plan` reads this host's journal of the update's three steps instead (their units,
+  `shekel-update-prepare`, `-refresh` and `-publish`, step#4379) and prints `publish of the Monday
+  update: newest run ended <date> UTC, done`. A newest run of any of them that failed, one more
+  than 8 days old, or none on record refuses the release whatever the cut, named for the first such
+  step; a journal that cannot be read judges nothing (exit 2).
 - `plan` reads this host's journal of the daily image scan's runs at every release (its unit
   `shekel-image-scan.service`, ruling#4027) and prints `image scan: newest run ended <date>
   UTC, done`. A newest run that failed, one that ended longer before the run than
@@ -205,11 +209,13 @@ Re-run with every flag at once until nothing more changes; the last run is `plan
 
 The answer moves the cut, so this comes before any rehearsal.
 
-- **The Monday update stopped** (`REFUSED -- no Monday update published ...`): STOP before
-  anything else, whatever else `plan` printed. Tell Josh in plain words that the weekly package
-  update has not finished a run in 8 days, with the page the line names. The release resumes at
-  step 2 once a run has published: fixing what stopped it is a card's work, and then
-  `gh workflow run updates.yml --ref main` starts a run.
+- **The Monday update stopped** (`REFUSED -- no Monday update published ...`, or, once it runs
+  on this host, `REFUSED -- the newest Monday update ...` or `REFUSED -- no run of the Monday
+  update ...`): STOP before anything else, whatever else `plan` printed. Tell Josh in plain words
+  that the weekly package update has not finished a run in 8 days, or that its newest run failed,
+  with the page or the command the line names to read why. The release resumes at step 2 once a
+  run has published: fixing what stopped it is a card's work, and then the command the line
+  names starts a run (on GitHub, `gh workflow run updates.yml --ref main`).
 - **The image scan failed or stopped** (`REFUSED -- the newest image scan ...` or `REFUSED -- no
   run of the image scan ...`): STOP before anything else, whatever else `plan` printed. Tell Josh in
   plain words that the daily scan of production's image for CVEs failed, or has not run for as

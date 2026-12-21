@@ -73,15 +73,17 @@ _VERB_PREFIX = "verb-"
 #: and one token cannot be desynchronised from itself.
 _ROWS_PREFIX = "rows-"
 
-#: What a card's MATCH tab carries its BANK LINE in, AS THE SCREEN SHOWED IT:
-#: one token per line carrying its id and the day the bank said it was made
+#: What a card carries its BANK LINE in, AS THE SCREEN SHOWED IT, which its
+#: MATCH tab submits: one token per line carrying its id and the day the bank
+#: said it was made
 #: (:class:`~app.schemas.validation.statements.ReviewedLineField`), since
 #: plan step ``bank_import:X-f6b-2`` (ruling **bank_import:R-BI14**).  The
-#: KEY beside it locates the card's controls; the token is the line's
-#: identity and reviewed state as one value, on ``rows-``' terms.  A page
-#: drawn before this step posts no such field, and the item then names no
-#: line: fail-closed, refused by the door as an empty side rather than read
-#: off the key as a line nobody reviewed.
+#: card's HEADER emits it, beside the day it prints, and no re-price renders
+#: another (task#5055).  The KEY beside it locates the card's controls; the
+#: token is the line's identity and reviewed state as one value, on
+#: ``rows-``' terms.  A page drawn before this step posts no such field, and
+#: the item then names no line: fail-closed, refused by the door as an empty
+#: side rather than read off the key as a line nobody reviewed.
 #:
 #: **Read as a LIST, and that is a declared widening of what the wire
 #: admits.**  Until this step the item's line WAS the key -- one line per

@@ -104,15 +104,6 @@
        hx-target="this"
        hx-swap="outerHTML"
        hx-disabled-elt="unset">
-    {# THE LINE AS THE SCREEN SHOWED IT (plan step bank_import:X-f6b-2, ruling
-       R-BI14), carried here until the pane arrives and renders its own: the
-       pane replaces this element whole, so exactly one `line-<line>` is in
-       the form at every moment, as with `rows-<line>` below.  Outside the
-       proposal test on purpose: a card no tier paired still names its line
-       when OK'd on MATCH, and the door answers that body with the empty-side
-       refusal it always gave rather than reading the line off the key. #}
-    <input type="hidden" name="line-{{ card.line.line_id }}"
-           value="{{ card.line | reviewed_line_token }}">
     {% if card.panel.proposal %}
     {# WHAT A TIER PROPOSED, CARRIED UNTIL THE PANE ARRIVES AND RENDERS IT.
        Its rows arrive TICKED (R-HS) -- a suggestion the app can justify is
@@ -366,6 +357,24 @@
         {% if card.line.transaction_on %}
         <span class="rec-day font-mono">made {{ card.line.transaction_on }}</span>
         {% endif %}
+        {# THE LINE AS THIS CARD SHOWS IT (ruling bank_import:R-BI14): its id
+           and the day the bank says it was made, as one token the server
+           spelled, which the accept door re-derives under its lock and REFUSES
+           on difference -- a later import can restate that day while the card
+           is open, and it is the day a match writes onto a purchase.
+
+           IT STANDS BESIDE THE DAY IT STATES, ONCE, and that is what keeps the
+           two together (task#5055, finding#4893): only a fresh page redraws
+           this header, so only a fresh page may change the token.  The MATCH
+           pane carried a copy until then, stamped anew at every re-price: the
+           refusal showed once, the owner's next tick posted the new day back,
+           and the press moved a purchase to a day this header was not showing.
+
+           Every re-price sends it (`hx-include="closest .rec-card"`), and so
+           does Apply.  A card with no proposal carries it too: OK'd on MATCH,
+           it still names its line and gets the door's empty-side refusal. #}
+        <input type="hidden" name="line-{{ card.line.line_id }}"
+               value="{{ card.line | reviewed_line_token }}">
       </div>
       {# THE BANK'S OWN WORDS, both of them, on ONE line ellipsised by CSS.
          The locked direction's card: "under it, in mono muted small, the

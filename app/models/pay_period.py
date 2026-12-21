@@ -35,7 +35,7 @@ class PayPeriod(UserScopedMixin, CreatedAtMixin, db.Model):
         # a UNIQUE over exactly the referenced columns before a composite
         # foreign key may target them.  The same construction, for the same
         # reason, as ``uq_accounts_id_user`` one table over and
-        # ``uq_transactions_id_account`` on the table that names this one.
+        # ``uq_transactions_id_user`` on the table that names this one.
         db.UniqueConstraint("id", "user_id", name="uq_pay_periods_id_user"),
         # An owner holding a payday HAS a recorded cadence, guaranteed rather
         # than remembered (plan step C4-b-2, closing findings **P8** and

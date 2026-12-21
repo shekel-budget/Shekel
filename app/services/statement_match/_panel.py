@@ -97,10 +97,16 @@ class AddAct(enum.Enum):
     spelling of :func:`~._leftovers._recordable_inflows`' own partition, and
     the two would not even agree: a refund is money arriving and is filed as a
     purchase (ruling **R-II**).
+
+    **CARD_CREDIT is the income door's act on a CREDIT CARD**
+    (task#5052, ruling#5048): the same submission and the same row, worded
+    for what it is there -- cash back that lowers what the card is owed, and
+    not income.
     """
 
     PURCHASE = "purchase"
     INCOME = "income"
+    CARD_CREDIT = "card_credit"
 
 
 @dataclass(frozen=True)
@@ -113,8 +119,8 @@ class AddTab:
             in the line's own pay period.  **Empty is a real answer** -- a
             period whose every envelope has closed at a fixed figure offers
             none, and a NEW envelope is then the only arm -- and it is always
-            empty for :attr:`AddAct.INCOME`, which is filed against no
-            container.
+            empty for the two acts of the income door, whose row is filed
+            against no container.
         placement: What a standing rule comes to for this line
             (:class:`~._placement.Placement`), or ``None`` where the owner has
             stated none.  Ruling **R-HS**: a destination a rule NAMES is a
@@ -138,8 +144,8 @@ class AddTab:
     #: **A FIELD the builder states, for the reason :class:`AddAct` is one.**
     #: The card builder already knows the line's direction; a template asking
     #: ``card.line.amount > 0`` would be a SECOND spelling of the partition
-    #: :func:`~._rules.pipeline_for` owns, which the paragraph above forbids.
-    #: Always ``False`` for :attr:`AddAct.INCOME`, which files no purchase.
+    #: :func:`~._bars.line_pipeline` owns, which the paragraph above forbids.
+    #: Always ``False`` for the income door's two acts, which file no purchase.
     # **No DEFAULT** (plan step ``bank_import:X-gj-2b-3``).  It carried
     # ``= False``, and a defaulted direction flag silently means CHARGE --
     # which is the sentence this field was added to stop printing over a
@@ -147,6 +153,14 @@ class AddTab:
     # reason, and ``create_purchase_from_line``'s own arguments record the
     # rule: a default would silently mean something.
     records_a_refund: bool
+    #: What the row the income door writes would be filed under: the category a
+    #: standing rule names for this merchant, which is what
+    #: :func:`~._income.record_income_from_line` files it under, or ``None``
+    #: where none reaches it and the row carries no category until the owner
+    #: gives it one.  Always ``None`` for a purchase, whose category is its
+    #: envelope's.  Required, because the pane says *no category* for ``None``:
+    #: it said so over a rule that named one until task#5115.
+    income_category: "str | None"
 
     @property
     def records_a_purchase(self) -> bool:
@@ -155,10 +169,10 @@ class AddTab:
         Returns:
             Whether :attr:`act` is :attr:`AddAct.PURCHASE`.  **A predicate
             rather than a value for the template to compare**, so the screen
-            never spells an enum's own string: the two predicates here and
-            :attr:`records_income` partition :class:`AddAct`, and a template
-            renders one arm each with no ``else`` -- so a third act added
-            later renders nothing rather than the wrong control.
+            never spells an enum's own string: this, :attr:`records_income`
+            and :attr:`credits_this_card` partition :class:`AddAct`, and a
+            template renders one arm each with no ``else`` -- so another act
+            added later renders nothing rather than the wrong control.
         """
         return self.act is AddAct.PURCHASE
 
@@ -186,6 +200,16 @@ class AddTab:
             :attr:`records_a_purchase` for why this is a predicate.
         """
         return self.act is AddAct.INCOME
+
+    @property
+    def credits_this_card(self) -> bool:
+        """Return whether ADD would record a credit on the card itself.
+
+        Returns:
+            Whether :attr:`act` is :attr:`AddAct.CARD_CREDIT`.  See
+            :attr:`records_a_purchase` for why this is a predicate.
+        """
+        return self.act is AddAct.CARD_CREDIT
 
 
 @dataclass(frozen=True)

@@ -675,9 +675,9 @@ class StatementSource(db.Model):
     ADAPTER: a format at an institution, because one bank publishes one
     statement several ways and the ways carry different facts.
 
-    One value today, ``secu_checking_csv``.  Later adapters -- SECU's OFX, the
-    Capital One card -- INSERT a row here, because a new source is data and
-    never schema.
+    Two values today, ``secu_checking_csv`` and ``capital_one_card_ofx``.  A
+    later adapter INSERTs a row here, because a new source is data and never
+    schema.
 
     Why the member names a format rather than an institution, and why an
     adapter without an external transaction id loses nothing, are both measured
@@ -782,50 +782,6 @@ class MovementFigureSource(db.Model):
 
     def __repr__(self):
         return f"<MovementFigureSource {self.name}>"
-
-
-class StatementBalanceEvidence(db.Model):
-    """How strongly an imported statement's balance is EVIDENCED (**X-f6e-1**).
-
-    The catalogue behind ``budget.account_anchor_history.evidence_id``, the
-    level relation's rank (plan step ``balance:X-bj-1``; it was
-    ``budget.statement_imports.balance_evidence_id`` from X-f6e-1 until then).
-    Every level carries one, and this says how much it can be trusted --
-    ``file_chain`` (the file states a balance beside every line, so it proves
-    itself), ``corroborated`` (the figure agrees with a balance the app already
-    holds which is itself evidenced) or ``uncorroborated`` (nothing confirms
-    it, which is what a first import is and what an owner-typed figure always
-    is).  An import that placed no figure on a day owns no level and so
-    carries none.
-
-    :class:`app.enums.StatementBalanceEvidenceEnum` carries why it is the
-    WEAKEST LINK in the chain rather than a description of how the day was
-    worked out: a solved day is only as good as the opening it was solved
-    against, so an anchor solved against an uncorroborated one is
-    uncorroborated too -- which is what stops a re-upload of the same file from
-    checking an assumption against itself and calling the result confirmed.
-
-    **Its row ORDER carries no meaning and no reader may assume it does.**  The
-    ladder is stated once, on the enum
-    (:attr:`~app.enums.StatementBalanceEvidenceEnum.strength`); an early draft
-    ordered a query by this table's id and was measured to return the weakest
-    anchor rather than the strongest.
-
-    Application code resolves these via
-    ``ref_cache.statement_balance_evidence_id`` and its inverse
-    ``ref_cache.statement_balance_evidence_member``, and compares against the
-    integer ID -- never the string ``name`` -- matching the project-wide
-    ``ref-table: IDs for logic, strings for display only`` invariant.
-    """
-
-    __tablename__ = "statement_balance_evidence"
-    __table_args__ = {"schema": "ref"}
-
-    id = db.Column(db.Integer, primary_key=True)
-    name = db.Column(db.String(20), unique=True, nullable=False)
-
-    def __repr__(self):
-        return f"<StatementBalanceEvidence {self.name}>"
 
 
 class WithholdingKind(db.Model):

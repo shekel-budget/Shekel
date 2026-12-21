@@ -154,7 +154,7 @@ def _a_card_payment(seed_user, posted_on):
         # is the read over its sightings.
         merchant_id=merchant.id,
         # **The SOURCE's own filing**, which is what ruling R-GJ reads --
-        # ``_vocabulary.ACCOUNT_PAYMENT_CATEGORIES`` maps this exact string
+        # ``_vocabulary.SOURCE_WORDS`` maps this exact string
         # for this source.  A merchant name alone parks nothing.
         source_category="Financial Services/Credit Card Payment",
     ))

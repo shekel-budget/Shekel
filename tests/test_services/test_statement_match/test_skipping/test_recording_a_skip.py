@@ -194,7 +194,7 @@ class TestALinePayingAnAccountTheyHoldIsNotExplainedByNothing:
     """
 
     #: What SECU files a card payment under, verbatim, which is the one string
-    #: :data:`~app.services.statement_match._vocabulary.ACCOUNT_PAYMENT_CATEGORIES`
+    #: :data:`~app.services.statement_match._vocabulary.SOURCE_WORDS`
     #: holds for that adapter.
     CARD_PAYMENT = "Financial Services/Credit Card Payment"
 

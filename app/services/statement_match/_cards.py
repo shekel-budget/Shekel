@@ -44,14 +44,18 @@ import enum
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from ._bars import CreationBar
 from ._panel import AddAct, AddTab, VerbPanel
 from ._rules import is_inflow
 from ._sentence import NAMED_ROW_LIMIT, Span, choose
-from ._sentence import for_income_placement
+from ._sentence import for_card_payment, for_income_placement
 from ._sentence import for_parked_transfer, for_placement, for_proposal
 from ._verbs import (
     ADD_SHUT_BY_A_PROPOSAL,
     SKIP_SHUT_PAYS_AN_ACCOUNT,
+    TRANSFER_WAITS,
+    TRANSFER_WAITS_ON_A_CARD,
+    TRANSFER_WAITS_TO_BE_ADDED,
     Verb,
     VerbOffer,
     offers_for,
@@ -266,7 +270,7 @@ class LineCard:
         2026-08-29.  *That measurement also covered the lines a standing
         *never a purchase* answer barred, which the same sentence named
         separately until plan step ``bank_import:X-gj-4c``*: those carry no
-        suggestion at all now (:func:`answered_never_card`), so this predicate
+        suggestion at all now (:func:`add_shut_card`), so this predicate
         is not what withholds their OK and claiming it were would be a guard
         taking credit for a state it cannot reach.
 
@@ -527,6 +531,28 @@ class CardSection:
         return len(self.cards)
 
 
+def _transfer_waits(review: "ReviewSet", line: "BankLine") -> str:
+    """Return why TRANSFER may not be pressed for one line.
+
+    Args:
+        review: The pass, for whose statement this is and what it calls the
+            line's merchant.
+        line: The bank line.
+
+    Returns:
+        One of the three sentences of :mod:`._verbs`: a payment to this card, any
+        other line of a card's statement, or a bank account's line.
+    """
+    barred_by = review.bars.bar_for(
+        amount=line.amount, merchant_id=line.merchant_id,
+    )
+    if barred_by is CreationBar.PAYS_THIS_ACCOUNT:
+        return TRANSFER_WAITS_TO_BE_ADDED
+    return (
+        TRANSFER_WAITS_ON_A_CARD if review.bars.on_a_card else TRANSFER_WAITS
+    )
+
+
 def _offers(
     review: "ReviewSet", line: "BankLine", add_waits: "str | None",
     proposal: "MatchProposal | None",
@@ -544,8 +570,11 @@ def _offers(
     **bank_import:R-JI**): the screen shuts the verb on exactly the set
     :func:`~._skipping.skip_line` refuses.  Why the narrower per-list spelling
     cannot do it, and why a line naming no merchant is never shut, are stated
-    once on :attr:`~._reads.ReviewSet.account_payments`, which is where the
-    fact is published.
+    once on :attr:`~._reads.ReviewSet.bars`, which is where the
+    fact is published.  **It stays open for a payment to THIS card**
+    (task#5052): what shuts it for the other is that the app proposes no match
+    for such a line (finding#1292), and it proposes one for this -- so a payment
+    the owner has no transfer for, and wants none for, has an act.
 
     Args:
         review: The pass, which owns the pool of unexplained app rows and the
@@ -562,9 +591,10 @@ def _offers(
         has_rows_to_match=(
             proposal is not None or review.held_rows.offers_any_to(line)
         ),
+        transfer_waits=_transfer_waits(review, line),
         skip_waits=(
             SKIP_SHUT_PAYS_AN_ACCOUNT
-            if line.merchant_id in review.account_payments else None
+            if review.bars.pays_an_account(line.merchant_id) else None
         ),
     )
 
@@ -658,6 +688,7 @@ def creatable_card(
                 # :func:`~._rules.is_inflow`, which is the ONE statement of the
                 # bank's sign convention this package has.
                 records_a_refund=is_inflow(creatable.line.amount),
+                income_category=None,
             ),
             proposal=None,
         ),
@@ -682,10 +713,12 @@ def inflow_card(
     * a rule that names an income category is a destination the owner stated,
       so the card states it and offers OK (:func:`~._sentence
       .for_income_placement`);
-    * everything else still reads :func:`choose` and opens the panel -- a
-      merchant credit included, which is a REFUND whose act
-      ``bank_import:X-gj-2b`` builds, and calling it income remains the wrong
-      act this arc's audit measured.
+    * everything else still reads :func:`choose` and opens the panel.
+
+    **On a credit card the lines here are its cash back**, and any deposit a
+    rule names a category for (task#5052): a card's payments and
+    refunds are never this list's (:func:`~._bars.line_pipeline`), so the ADD
+    tab says the row is a credit on the card rather than income.
 
     **The reason a rule withheld is a NOTE and never a suppressed sentence.**
     An unresolved placement carries one -- an archived category, or a spending
@@ -735,8 +768,12 @@ def inflow_card(
             # against no container, so it is not a refund -- and a default
             # would have meant that silently for every future builder too.
             add=AddTab(
-                act=AddAct.INCOME, destinations=(), placement=None,
-                records_a_refund=False,
+                act=(
+                    AddAct.CARD_CREDIT if review.bars.on_a_card
+                    else AddAct.INCOME
+                ),
+                destinations=(), placement=None, records_a_refund=False,
+                income_category=placement.category if files_here else None,
             ),
             proposal=None,
         ),
@@ -747,12 +784,10 @@ def _barred_panel(review: "ReviewSet", barred: "BarredLine") -> VerbPanel:
     """Return the opened panel a barred line's card carries, on either list.
 
     **ONE panel for both** (:func:`parked_card` and
-    :func:`answered_never_card`), because what a bar does to the four verbs
+    :func:`add_shut_card`), because what a bar does to the four verbs
     does not depend on which list the line is in: ADD is shut by the bar,
-    TRANSFER has no door in this build, SKIP is shut where a source files the
-    merchant as paying an account the owner holds and open otherwise
-    (:func:`_offers`), and MATCH is open exactly when the pass offers this line
-    a row.  What the two cards differ in is the SENTENCE
+    :func:`_offers` answers for TRANSFER and SKIP, and MATCH is open exactly
+    when the pass offers this line a row.  What the two cards differ in is the SENTENCE
     and the SECTION, which is a statement about where the line stands rather
     than about what may be pressed.
 
@@ -801,7 +836,7 @@ def parked_card(
     :attr:`~._bars.BarredLine.also_pays_an_account` for its verb and its
     sentence.  Ruling **bank_import:R-JH** ended that: such a line is not
     disposed of, it is unexplained work with one door shut, so it is a
-    different card on a different tab (:func:`answered_never_card`) and the
+    different card on a different tab (:func:`add_shut_card`) and the
     branch is gone rather than being made to answer harder.  Which of the two
     a line is is the PASS's partition now
     (:attr:`~._reads.ReviewSet.parked`), so this function has no arm that
@@ -829,10 +864,18 @@ def parked_card(
     )
 
 
-def answered_never_card(
+def add_shut_card(
     review: "ReviewSet", barred: "BarredLine",
 ) -> LineCard:
-    """Return the INBOX card for a line the owner answered *never a purchase*.
+    """Return the INBOX card for a line no create door takes.
+
+    **Two kinds of line, and the bar says which.**  A payment made TO this card
+    (task#5052, ruling#5048) is one the app can name: it reads
+    :func:`~._sentence.for_card_payment`, and where this pass offers no
+    transfer to match it to, the card opens on TRANSFER, whose tab says to add
+    that transfer first.  Everything below is about the other kind, a line the
+    owner answered *never a purchase*; a payment to this card that was returned
+    gets the same card, because the pass has nothing to suggest for it either.
 
     Ruling **bank_import:R-JH**, plan step ``bank_import:X-gj-4c``.  **That
     answer bars the create door and stops there.**  *Not a purchase* is not
@@ -871,9 +914,9 @@ def answered_never_card(
 
     Args:
         review: The pass.
-        barred: The :class:`~._bars.BarredLine`, which must be one barred
-            ONLY by the owner's own answer -- the membership rule of
-            :attr:`~._reads.ReviewSet.answered_never`.
+        barred: The :class:`~._bars.BarredLine`, which must be one no
+            holding state claims -- the membership rule of
+            :attr:`~._reads.ReviewSet.add_shut`.
 
     Returns:
         The :class:`LineCard`.  :attr:`LineCard.offers_ok` is False because
@@ -881,6 +924,8 @@ def answered_never_card(
         wherever MATCH is open, which is what puts the consent checkbox in the
         document for the act this card does have.
     """
+    pays_this_card = barred.barred_by is CreationBar.PAYS_THIS_ACCOUNT
+    can_match = review.offers_a_transfer_in(barred.line)
     return LineCard(
         line=barred.line,
         section=Section.NOTHING,
@@ -888,9 +933,16 @@ def answered_never_card(
         # **R-HS**): the pass has not worked out what this line is, and the
         # owner's answer said only what it is not.  A card suggesting SKIP
         # here would be the app deciding a disposition on the strength of an
-        # answer that claims nothing about the line.
-        suggested=None,
-        sentence=choose(),
+        # answer that claims nothing about the line.  A payment to this card
+        # with no transfer to match names TRANSFER, whose door is shut: it is
+        # what the line IS, and it opens the tab that says what to add.
+        suggested=(
+            Verb.TRANSFER if pays_this_card and not can_match else None
+        ),
+        sentence=(
+            for_card_payment(can_match=can_match) if pays_this_card
+            else choose()
+        ),
         already_held=None,
         risk_class=None,
         panel=_barred_panel(review, barred),

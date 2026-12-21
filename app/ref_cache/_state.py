@@ -4,10 +4,8 @@ Split out of the flat ``app/ref_cache.py`` at plan step
 **bank_import:X-f6e-1**, when a twenty-sixth reference table took the module
 past pylint's 1,000-line ceiling (996 lines before it, 1,013 after).
 
-**The MOVE is pure and the step's own addition rides with it**: every name
-below stands exactly as it stood in the flat module, and the one thing that is
-new is ``StatementBalanceEvidenceEnum``'s spec -- the table whose arrival forced
-the split.  :mod:`app.ref_cache` re-exports every name this package DEFINES, so
+**The move is pure**: every name below stands exactly as it stood in the flat
+module.  :mod:`app.ref_cache` re-exports every name this package DEFINES, so
 the 98 modules that ``from app import ref_cache`` are untouched.  What it no
 longer re-exports is the flat module's incidental import leakage: 26 enum
 classes and 6 stdlib bindings that were module-level names only because they
@@ -38,7 +36,6 @@ from app.enums import (
     AmountSourceEnum,
     SettledDayBasisEnum,
     MovementFigureSourceEnum,
-    StatementBalanceEvidenceEnum,
     BusinessDayShiftEnum,
     CalcMethodEnum,
     CompoundingFrequencyEnum,
@@ -246,7 +243,6 @@ def _build_ref_specs(ref_models) -> list[_RefSpec]:
         _RefSpec(StatementSourceEnum, ref_models.StatementSource),
         _RefSpec(SettledDayBasisEnum, ref_models.SettledDayBasis),
         _RefSpec(MovementFigureSourceEnum, ref_models.MovementFigureSource),
-        _RefSpec(StatementBalanceEvidenceEnum, ref_models.StatementBalanceEvidence),
         _RefSpec(WithholdingKindEnum, ref_models.WithholdingKind),
         _RefSpec(FilingStatusEnum, ref_models.FilingStatus),
     ]

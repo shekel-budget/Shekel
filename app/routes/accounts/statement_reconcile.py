@@ -607,7 +607,7 @@ def _rule_door_accepts(scope: ReviewScope) -> RuleDoorAccepts:
     Returns:
         The :class:`~app.services.statement_match.RuleDoorAccepts`.
     """
-    view = RuleView.build(scope.owner_id, scope.account_id)
+    view = RuleView.build(scope.accounts)
     return RuleDoorAccepts(
         template_ids=frozenset(view.template_names),
         category_ids=frozenset(view.active_categories),

@@ -526,21 +526,21 @@ def _apply_creations(tally, batch: ReviewedBatch, scope: ReviewScope, minted, an
         ))
 
 
-def _apply_incomes(tally, batch: ReviewedBatch, scope: ReviewScope, view) -> None:
+def _apply_incomes(tally, batch: ReviewedBatch, scope: ReviewScope, answers) -> None:
     """Record every ticked deposit, in the order it was submitted.
 
     Args:
         tally: The running receipt.
         batch: What the owner ticked.
         scope: The pass's derived offer set.
-        view: The rule view the creation arm already read.
+        answers: What the creation arm was given, read once.
     """
     for income in batch.incomes:
         line_ids = (income.line_id,)
         deposited = _run(
             tally, line_ids,
             lambda i=income: record_income_from_line(
-                i, scope, view,
+                i, scope, answers,
                 # **The PASS's consent, not the item's** (ruling **R-GT**),
                 # which is the same threading the creation arm above does: the
                 # act records whether a RULE performed it, and only the batch
@@ -667,12 +667,11 @@ def apply_reviewed(batch: ReviewedBatch, scope: ReviewScope) -> BatchOutcome:
     # builds both from one read; doing the same here means this door still
     # asks ``merchant_rules`` exactly ONCE, as the paragraph above claims,
     # while the income arm below gains the answer it needs.
-    answers = MerchantAnswers.build(scope.owner_id, scope.account_id)
-    view = answers.view
+    answers = MerchantAnswers.build(scope.accounts)
 
     _apply_matches(tally, batch, scope)
     _apply_creations(tally, batch, scope, minted, answers)
-    _apply_incomes(tally, batch, scope, view)
+    _apply_incomes(tally, batch, scope, answers)
     # **LAST, and the module header says why**: a line a match in this
     # same pass has just answered must lose the skip rather than the
     # match, which is the 2026-08-19 precedence ruling one verb over.

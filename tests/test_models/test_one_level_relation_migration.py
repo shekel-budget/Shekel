@@ -20,7 +20,7 @@ import pytest
 from sqlalchemy import text
 
 from app import ref_cache
-from app.enums import StatementBalanceEvidenceEnum, StatementSourceEnum
+from app.enums import StatementSourceEnum
 from app.extensions import db
 from app.models.account import AccountAnchorHistory
 from app.models.anchor_release import AnchorRelease
@@ -66,11 +66,24 @@ _R23 = load_migration_module(
 #: reason: ``_LATER``'s downgrade reads ``statement_line_sightings
 #: .external_id``, which exists only below this revision.
 _ID_KEY = load_migration_module("6534c1bfeeb1_a_bank_id_names_one_line.py")
+#: The revision that drops this one's ``evidence_id`` and the ladder's table
+#: (**ruling#5086**).  Stepped down FIRST and up LAST: this revision's downgrade
+#: reads the column.
+_NOT_STORED = load_migration_module(
+    "e7b4a91d05c2_how_firmly_a_balance_is_held_is_not_stored.py",
+)
 
 
 def _sql(statement, **params):
     """Run one statement and return every row."""
     return db.session.execute(text(statement), params).all()
+
+
+def _rung(name):
+    """The id of one rung of the ladder, which has no model at head."""
+    return _sql(
+        "SELECT id FROM ref.statement_balance_evidence WHERE name = :n", n=name,
+    )[0][0]
 
 
 def _columns(table):
@@ -122,15 +135,14 @@ def _seed_placed_import(account, *, file_name, stated, day, period):
     db.session.add(StatementLineSighting(
         account_id=account.id, line_id=line.id, import_id=statement.id,
         description=file_name,
+        # What makes the placement ``file_chain`` once the column is back.
+        running_balance=Decimal(stated),
     ))
     db.session.flush()
     level = AccountAnchorHistory(
         account_id=account.id,
         anchor_balance=Decimal(stated),
         observed_on=day,
-        evidence_id=ref_cache.statement_balance_evidence_id(
-            StatementBalanceEvidenceEnum.FILE_CHAIN,
-        ),
         statement_import_id=statement.id,
     )
     db.session.add(level)
@@ -177,14 +189,13 @@ class TestTheRoundTrip:
             "budget.account_anchor_history "
             "WHERE statement_import_id IS NULL ORDER BY id"
         )
-        file_chain = ref_cache.statement_balance_evidence_id(
-            StatementBalanceEvidenceEnum.FILE_CHAIN,
-        )
+
+        _run(_NOT_STORED.downgrade, db.session)
+        file_chain = _rung("file_chain")
         audit_updates_before = _sql(
             "SELECT count(*) FROM system.audit_log WHERE table_name = "
             "'account_anchor_history' AND operation = 'UPDATE'"
         )[0][0]
-
         _run(_ID_KEY.downgrade, db.session)
         _run(_R23.downgrade, db.session)
         _run(_LATEST.downgrade, db.session)
@@ -268,9 +279,7 @@ class TestTheRoundTrip:
 
         # The owner's rows took the bottom rung by a FAST DEFAULT: the
         # value is there, no default remains, and no UPDATE was audited.
-        uncorroborated = ref_cache.statement_balance_evidence_id(
-            StatementBalanceEvidenceEnum.UNCORROBORATED,
-        )
+        uncorroborated = _rung("uncorroborated")
         assert _sql(
             "SELECT DISTINCT evidence_id FROM budget.account_anchor_history "
             "WHERE statement_import_id IS NULL"
@@ -288,6 +297,7 @@ class TestTheRoundTrip:
 
         _run(_R23.upgrade, db.session)
         _run(_ID_KEY.upgrade, db.session)
+        _run(_NOT_STORED.upgrade, db.session)
 
     def test_the_upgrade_refuses_a_database_without_the_evidence_ladder(
         self, db,
@@ -298,6 +308,7 @@ class TestTheRoundTrip:
         ``uncorroborated`` row has no id to default the owner's rows to, and
         the revision says so instead of writing a wrong literal.
         """
+        _run(_NOT_STORED.downgrade, db.session)
         _run(_ID_KEY.downgrade, db.session)
         _run(_R23.downgrade, db.session)
         _run(_LATEST.downgrade, db.session)

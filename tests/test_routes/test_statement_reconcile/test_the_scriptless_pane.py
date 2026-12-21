@@ -724,7 +724,8 @@ class TestARefusedApplyKeepsTheOwnersTicks:
             _match_url(seed_user["account"].id, line.id),
             data=MultiDict(
                 [("csrf_token", "x"), (f"q-{line.id}", "Data"),
-                 (f"line-{line.id}", _line_token(first, line.id))]
+                 (f"line-{line.id}",
+                  _line_token(_page(auth_client, seed_user), line.id))]
                 + [(f"rows-{line.id}", token) for token in tokens]
                 + [(f"consent-{line.id}", chosen)]
             ),

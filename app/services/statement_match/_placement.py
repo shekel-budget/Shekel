@@ -693,7 +693,7 @@ def inflow_placement_for(
     removal is plan step ``bank_import:X-gj-2b-2``.  It used to return an
     UNRESOLVED placement whose sentence said the refund act was not built.  It
     now IS built: such a line is a REFUND -- a negative purchase back into the
-    container that answer names -- so :func:`~._rules.pipeline_for` routes it
+    container that answer names -- so :func:`~._bars.line_pipeline` routes it
     to :func:`placements_for` and the purchase door, and this function is
     reached only by the lines the income door owns.
 

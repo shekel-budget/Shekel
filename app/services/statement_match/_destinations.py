@@ -42,7 +42,7 @@ if TYPE_CHECKING:  # pragma: no cover -- annotations only
 
 
 def destinations_for(
-    account_id: int, calendar: "PayCalendar",
+    account_ids: "Sequence[int]", calendar: "PayCalendar",
 ) -> "list[PurchaseDestination]":
     """Return every budget line a bank line could become a purchase against.
 
@@ -62,9 +62,14 @@ def destinations_for(
 
     Scope, and what each clause is:
 
-    * on THIS account, and its pay period is one the OWNER'S CALENDAR holds --
-      a statement is one bank's record of one account.  Ownership through the
-      paycheck; ``C13-b`` REFUSED ``Transaction.user_id``.  **The ids come
+    * on one of the accounts this statement's spending is BUDGETED on
+      (:attr:`~._accounts.PassAccounts.budget_ids`, task#5051), and
+      its pay period is one the OWNER'S CALENDAR holds.  It read *on THIS
+      account, a statement is one bank's record of one account* until then,
+      which is true of the MOVEMENT and not of the envelope: a card's swipe
+      moves money on the card and comes out of an envelope on Checking, and
+      ``create_entry`` admits it there (ruling **R-CC37**).  Ownership through
+      the paycheck; ``C13-b`` REFUSED ``Transaction.user_id``.  **The ids come
       from the calendar
       rather than from a correlated subquery on ``pay_periods.user_id``, and
       that is what makes the span lookup below total** (pay-calendar plan step
@@ -146,7 +151,7 @@ def destinations_for(
     the money clause above refuses.
 
     Args:
-        account_id: The cash account the statement is for.
+        account_ids: The accounts the statement's spending is budgeted on.
         calendar: The owner's
             :class:`~app.services.pay_calendar.PayCalendar`, built by the read
             pass.  **It IS the ownership scope**, which is why no ``owner_id``
@@ -190,7 +195,7 @@ def destinations_for(
             selectinload(Transaction.entries),
         )
         .filter(
-            Transaction.account_id == account_id,
+            Transaction.account_id.in_(account_ids),
             balance_contributing_clause(),
             Transaction.pay_period_id.in_(spans.keys()),
         )

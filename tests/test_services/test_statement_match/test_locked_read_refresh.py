@@ -91,7 +91,7 @@ _TABLE = "budget.bank_statement_lines"
 _SIGHTINGS = "budget.statement_line_sightings"
 
 #: What SECU files a card payment under, verbatim -- the one string
-#: :data:`~app.services.statement_match._vocabulary.ACCOUNT_PAYMENT_CATEGORIES`
+#: :data:`~app.services.statement_match._vocabulary.SOURCE_WORDS`
 #: holds for that adapter, and what puts a merchant in the set the skip door
 #: refuses (ruling **bank_import:R-JI**).
 _CARD_PAYMENT = "Financial Services/Credit Card Payment"

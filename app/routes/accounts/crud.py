@@ -687,8 +687,10 @@ def hard_delete_account(account_id):
           soft-deleted ghosts it still names (on this account or another)
           are deleted rather than unlinked -- none holding a movement, which
           the database refuses of a hidden row.  Their series rows cascade
-          with them; the merchant rules that could name one cascade with the
-          ACCOUNT already (``fk_merchant_rules_owner``).
+          with them, and so does every merchant rule naming one
+          (``fk_merchant_rules_template_owner``): this account's rules would go
+          with the ACCOUNT anyway (``fk_merchant_rules_owner``), and a card's
+          may name an envelope here.
       CASCADE-FK dependents (LoanParams, InterestParams,
       InvestmentParams, AccountAnchorHistory, AnchorRelease, SavingsGoal,
       LoanFeatures) are auto-deleted by PostgreSQL when the account row is

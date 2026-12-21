@@ -18,7 +18,12 @@ from app.services.statement_match._already_held import (  # pylint: disable=prot
     HeldRows,
 )
 
-from tests.test_services.test_statement_match._builders import a_purchase, a_rule, an_import
+from tests.test_services.test_statement_match._builders import (
+    a_purchase,
+    a_rule,
+    an_import,
+    no_bars,
+)
 
 from ._helpers import MERCHANT, _groceries, _swipe, _file, _purchases_in
 
@@ -155,12 +160,12 @@ class TestEveryBoundThePassPublishesWITHHOLDS:
         """Return a ReviewSet publishing *bounds* and nothing else."""
         return ReviewSet(
             # **No default on the dataclass, so every construction states it**
-            # (plan step ``bank_import:X-gj-4b``): an empty set means *nothing is
+            # (plan step ``bank_import:X-gj-4b``): empty bars mean *nothing is
             # barred*, and that is the value that reads as safe.  This helper
             # exercises no SKIP and no card-payment merchant, so empty is honest.
-            account_payments=frozenset(),
+            bars=no_bars(),
             proposals=(), unmatched=(), held_rows=HeldRows(rows=()),
-            creatable=(), parked=(), answered_never=(),
+            creatable=(), parked=(), add_shut=(),
             recordable_inflows=(),
             merchants=MerchantSection(merchants=(), templates=()),
             bounds=ReviewBounds(

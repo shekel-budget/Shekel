@@ -48,6 +48,7 @@ from app.services.statement_match._placement import (  # pylint: disable=protect
 from app.services.statement_match._verdict import (  # pylint: disable=protected-access
     ruled,
 )
+from tests.test_services.test_statement_match._builders import no_bars
 
 DAY = date(2026, 8, 17)
 ENVELOPE_ID = 4821
@@ -449,12 +450,12 @@ def _review(creatable):
     """
     return ReviewSet(
         # **No default on the dataclass, so every construction states it**
-        # (plan step ``bank_import:X-gj-4b``): an empty set means *nothing is
+        # (plan step ``bank_import:X-gj-4b``): empty bars mean *nothing is
         # barred*, and that is the value that reads as safe.  This helper
         # exercises no SKIP and no card-payment merchant, so empty is honest.
-        account_payments=frozenset(),
+        bars=no_bars(),
         proposals=(), unmatched=(), held_rows=HeldRows(rows=()),
-        creatable=creatable, parked=(), answered_never=(),
+        creatable=creatable, parked=(), add_shut=(),
         recordable_inflows=(),
         merchants=MerchantSection(merchants=(), templates=()),
         bounds=_bounds(),

@@ -22,6 +22,7 @@ from tests.test_services.test_statement_match._builders import (
     a_scope,
     a_transaction,
     an_import,
+    the_accounts,
 )
 
 from ._helpers import _MERCHANT, _view, _destination
@@ -647,8 +648,6 @@ class TestAlwaysAskPlacesNothing:
         merchant = a_merchant(seed_user, "Amazon")
         a_rule(seed_user, "Amazon", always_ask=True)
         db.session.flush()
-        view = RuleView.build(
-            seed_user["user"].id, seed_user["account"].id,
-        )
+        view = RuleView.build(the_accounts(seed_user))
 
         assert placements_for(merchant.id, view, []) is None

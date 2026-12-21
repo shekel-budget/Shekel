@@ -62,6 +62,16 @@
 {%- endif %}{% endfor %}
 {%- endmacro %}
 
+{% macro filed_under(add) -%}
+{#- What category the row ADD writes for money coming in is filed under, said
+    once for the income pane and the cash-back one: one door writes both. -#}
+{%- if add.income_category is none -%}
+with <strong>no category</strong> until you give it one.
+{%- else -%}
+under <strong>{{ add.income_category }}</strong>.
+{%- endif %}
+{%- endmacro %}
+
 {% macro verb_pane(account, card, categories, offer, tab, opened) %}
 {#- What ONE of the four verb tabs renders for this line.
 
@@ -104,15 +114,6 @@
        hx-target="this"
        hx-swap="outerHTML"
        hx-disabled-elt="unset">
-    {# THE LINE AS THE SCREEN SHOWED IT (plan step bank_import:X-f6b-2, ruling
-       R-BI14), carried here until the pane arrives and renders its own: the
-       pane replaces this element whole, so exactly one `line-<line>` is in
-       the form at every moment, as with `rows-<line>` below.  Outside the
-       proposal test on purpose: a card no tier paired still names its line
-       when OK'd on MATCH, and the door answers that body with the empty-side
-       refusal it always gave rather than reading the line off the key. #}
-    <input type="hidden" name="line-{{ card.line.line_id }}"
-           value="{{ card.line | reviewed_line_token }}">
     {% if card.panel.proposal %}
     {# WHAT A TIER PROPOSED, CARRIED UNTIL THE PANE ARRIVES AND RENDERS IT.
        Its rows arrive TICKED (R-HS) -- a suggestion the app can justify is
@@ -280,13 +281,24 @@
   {% elif offer.is_add and card.panel.add.records_income %}
   <p class="small mb-2">
     Add records this as income your budget did not have, dated
-    <span class="font-mono">{{ card.line.posted_on }}</span>, with
-    <strong>no category</strong> until you give it one.
+    <span class="font-mono">{{ card.line.posted_on }}</span>,
+    {{ filed_under(card.panel.add) }}
   </p>
   {# ONE FIELD NAMING ONE ARM.  An income row is filed against no container
      (R-GW), so there is nothing to choose between -- but the arm is STATED
      rather than left to be inferred from a missing destination, which is the
      defect plan step X-f6a-3c-2 corrected on the purchase side. #}
+  <input type="hidden" name="destination-{{ card.line.line_id }}" value="income">
+  {% if card.already_held %}{{ held_alert(card.already_held) }}{% endif %}
+
+  {% elif offer.is_add and card.panel.add.credits_this_card %}
+  {# THE SAME ARM ON A CREDIT CARD, worded for what the row is there
+     (ruling#5048): cash back lowers what the card is owed and is not income. #}
+  <p class="small mb-2">
+    Add records this as a credit on this card, lowering what you owe on it,
+    dated <span class="font-mono">{{ card.line.posted_on }}</span>,
+    {{ filed_under(card.panel.add) }}
+  </p>
   <input type="hidden" name="destination-{{ card.line.line_id }}" value="income">
   {% if card.already_held %}{{ held_alert(card.already_held) }}{% endif %}
 
@@ -356,6 +368,24 @@
         {% if card.line.transaction_on %}
         <span class="rec-day font-mono">made {{ card.line.transaction_on }}</span>
         {% endif %}
+        {# THE LINE AS THIS CARD SHOWS IT (ruling bank_import:R-BI14): its id
+           and the day the bank says it was made, as one token the server
+           spelled, which the accept door re-derives under its lock and REFUSES
+           on difference -- a later import can restate that day while the card
+           is open, and it is the day a match writes onto a purchase.
+
+           IT STANDS BESIDE THE DAY IT STATES, ONCE, and that is what keeps the
+           two together (task#5055, finding#4893): only a fresh page redraws
+           this header, so only a fresh page may change the token.  The MATCH
+           pane carried a copy until then, stamped anew at every re-price: the
+           refusal showed once, the owner's next tick posted the new day back,
+           and the press moved a purchase to a day this header was not showing.
+
+           Every re-price sends it (`hx-include="closest .rec-card"`), and so
+           does Apply.  A card with no proposal carries it too: OK'd on MATCH,
+           it still names its line and gets the door's empty-side refusal. #}
+        <input type="hidden" name="line-{{ card.line.line_id }}"
+               value="{{ card.line | reviewed_line_token }}">
       </div>
       {# THE BANK'S OWN WORDS, both of them, on ONE line ellipsised by CSS.
          The locked direction's card: "under it, in mono muted small, the
@@ -372,11 +402,10 @@
          string.
 
          ABSENT renders as nothing at all rather than an empty element.  How
-         often that happens is a fact about the SOURCE: the one adapter
-         registered today (SECU) states a category on every line it parses --
-         378 of 378 recorded lines on the developer's own account, measured
-         2026-08-30 -- so the empty arm is for an adapter this app does not
-         have yet. #}
+         often that happens is a fact about the SOURCE: SECU's CSV states a
+         category on every line it parses -- 378 of 378 recorded lines on the
+         developer's own account, measured 2026-08-30 -- and the card's OFX
+         states one on none. #}
       <div class="rec-raw font-mono">{{ card.line.description }}{% if card.line.source_category %} {{ card.line.source_category }}{% endif %}</div>
     </div>
     <div class="rec-amount font-mono{% if card.line.amount < 0 %} rec-out{% endif %}">

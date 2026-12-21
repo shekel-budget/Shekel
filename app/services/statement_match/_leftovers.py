@@ -31,11 +31,15 @@ below the three carries what that class was and what deleting it took:
   lists** since plan step ``bank_import:X-gj-4c`` (ruling
   **bank_import:R-JH**): :attr:`Leftovers.parked` where a source files the
   merchant as paying an account the owner holds, and
-  :attr:`Leftovers.answered_never` where the only bar is the owner's own
-  answer -- because that answer shuts the ADD door and says nothing about what
-  the line IS, so the line is still unexplained work;
+  :attr:`Leftovers.add_shut` where it is still work the owner can finish -- the
+  only bar is their own answer, which says nothing about what the line IS, or
+  the line is a payment to THIS card, whose transfer they match or add
+  (ruling#5048), or one that was returned;
 * every OTHER inflow becomes an uncategorized INCOME row
-  (:class:`RecordableInflow`, ruling **bank_import:R-GW**).
+  (:class:`RecordableInflow`, ruling **bank_import:R-GW**).  On a CREDIT CARD
+  that is its cash back, and what a merchant answered with an income category
+  sends: money coming in that no answer claims is a refund the owner names an
+  envelope for (:meth:`~._bars.CreationBars.unclaimed_money_in`).
 
 **THERE IS NO FOURTH CLASS SINCE PLAN STEP ``bank_import:X-gm``, and deleting
 it is that step's own root cause.**  A line the bank dates MADE after it POSTED
@@ -64,7 +68,7 @@ while the two refusals that should have caught it pointed at each other.
 ``bank_import:X-gj-2b-2`` corrects.  Those two sign tests decided what a line
 BECAME before the owner's rule was consulted -- exact only while a purchase had
 to be positive.  A merchant credit is money arriving that must become a
-purchase, so :func:`~._rules.pipeline_for` is the partition now and the sign is
+purchase, so :func:`~._bars.line_pipeline` is the partition now and the sign is
 one of its inputs.  The three card refunds in the paragraph above are the
 lines that were on the wrong side of it.  A
 module whose whole subject is *what may this line become* is where a missing
@@ -99,7 +103,7 @@ from ._placement import (
     inflow_placement_for,
     placements_for,
 )
-from ._rules import LinePipeline, RuleView, pipeline_for
+from ._rules import LinePipeline, RuleView
 from ._scope import ReviewScope, impossible_days_refusal, no_period_refusal
 from ._section import MerchantSection, merchant_section
 
@@ -307,7 +311,7 @@ def _barred_line(
         The :class:`~._bars.BarredLine`, or ``None`` when this line's merchant
         bars nothing -- in which case the caller resolves a destination for it.
     """
-    barred_by = bars.bar_for(line.merchant_id)
+    barred_by = bars.bar_for(amount=line.amount, merchant_id=line.merchant_id)
     if barred_by is None:
         return None
     return BarredLine(
@@ -322,7 +326,7 @@ class _SplitLines:
     """What :func:`_creatable_lines` made of the lines routed to PURCHASE.
 
     **A value and not a three-tuple**, which the second and third positions are
-    what forces: ``parked`` and ``answered_never`` are both
+    what forces: ``parked`` and ``add_shut`` are both
     ``tuple[BarredLine, ...]``, so a caller that transposed them would type-check,
     run, and put the owner's own answered lines under a chip that renders a
     money MAGNITUDE -- the exact harm ruling **bank_import:R-JH** names.  Two
@@ -344,15 +348,13 @@ class _SplitLines:
             per line.
         parked: The barred lines a source files as paying an account the owner
             holds -- a HOLDING state (**R-HQ**), never inbox work.
-        answered_never: The barred lines whose ONLY bar is the owner's own
-            *never a purchase* answer (**R-JH**).  Inbox work with its ADD
-            door shut, because that answer claims nothing about what the line
-            is.
+        add_shut: Every other barred line (**R-JH**, ruling#5048).  Inbox
+            work with its ADD door shut (:attr:`Leftovers.add_shut`).
     """
 
     creatable: "tuple[CreatableLine, ...]"
     parked: "tuple[BarredLine, ...]"
-    answered_never: "tuple[BarredLine, ...]"
+    add_shut: "tuple[BarredLine, ...]"
 
 
 def _creatable_lines(
@@ -365,8 +367,8 @@ def _creatable_lines(
     *It said OUTFLOWS until plan step ``bank_import:X-gj-2b-3``*, which its own
     ``Returns`` section 45 lines below already contradicted (*"All three counts
     reach the INFLOW direction"*): since ruling **bank_import:R-II** the caller
-    hands it every line ``pipeline_for`` routes to PURCHASE, and that includes
-    a container-answered credit.
+    hands it every line routed to PURCHASE, and that includes a
+    container-answered credit, and a card's unclaimed one.
 
     **A line the bank dates MADE after it POSTED IS one of them, and that is
     plan step ``bank_import:X-gm``'s correction** (finding **N-325**, developer
@@ -449,7 +451,7 @@ def _creatable_lines(
     # exactly one list -- and that totality is what lets the inbox be counted
     # rather than summed (:func:`~._reconcile.reconcile_page`).
     if not unmatched:
-        return _SplitLines(creatable=(), parked=(), answered_never=())
+        return _SplitLines(creatable=(), parked=(), add_shut=())
     # ONE pass over the destinations, and ONE placement per line.  Both were
     # asked twice: the grouping rescanned every destination once per period,
     # and each line placed itself once for its id and again for its lookup --
@@ -462,7 +464,7 @@ def _creatable_lines(
         ).append(destination)
     creatable: "list[CreatableLine]" = []
     parked: "list[BarredLine]" = []
-    answered_never: "list[BarredLine]" = []
+    add_shut: "list[BarredLine]" = []
     for line in unmatched:
         barred = _barred_line(line, answers.bars)
         if barred is not None:
@@ -470,9 +472,8 @@ def _creatable_lines(
             # (ruling **bank_import:R-JH**).  A line a source files as paying
             # an account the owner holds is a HOLDING state whatever else they
             # said about it, because the money did move between two accounts
-            # they hold; a line carrying ONLY their own *never a purchase*
-            # answer is unexplained work whose ADD door that answer shuts, and
-            # it goes back to the inbox.  That is the same predicate
+            # they hold; every other barred line is work whose ADD door is
+            # shut, and it stays in the inbox.  That is the same predicate
             # ``_reconcile._parked_tab`` used to ask of one list, moved to the
             # pass so the answer decides MEMBERSHIP rather than only a tab --
             # see this function's ``Returns`` for why the weaker remedy prints
@@ -491,7 +492,7 @@ def _creatable_lines(
             ):
                 parked.append(barred)
             else:
-                answered_never.append(barred)
+                add_shut.append(barred)
             continue
         creatable.append(_one_creatable(
             line, _period_id_for(calendar, line.happened_on), by_period,
@@ -500,7 +501,7 @@ def _creatable_lines(
     return _SplitLines(
         creatable=_marked_joining(creatable),
         parked=tuple(parked),
-        answered_never=tuple(answered_never),
+        add_shut=tuple(add_shut),
     )
 
 
@@ -510,21 +511,21 @@ def _recordable_inflows(
     """Return the unmatched lines of money COMING IN, each placed by its day.
 
     Ruling **bank_import:R-GW**, plan step ``bank_import:X-gf-1``.  It takes the
-    lines :func:`~._rules.pipeline_for` routes to
+    lines :func:`~._bars.line_pipeline` routes to
     :attr:`~._rules.LinePipeline.INCOME`, which is what closed a whole
     DIRECTION of movement having no act.  **The partition was the SIGN until
     plan step ``bank_import:X-gj-2b-2``** -- this took ``amount > 0`` and
     :func:`_creatable_lines` took ``amount < 0`` -- and the correction is that
     an inflow a container answer claims is a REFUND the other half owns.
 
-    **Every line reaches a list**: :func:`~._rules.pipeline_for` names one
-    pipeline for every (direction, answer) the schema allows, and neither half
-    drops a line it is given (:func:`_creatable_lines`).
+    **Every line reaches a list**: the routing names one pipeline for every
+    line the schema allows, and neither half drops a line it is given
+    (:func:`_creatable_lines`).
 
-    **No bar is asked** (ruling **R-GJ**).  A bar says this merchant's money
-    was SPENT somewhere the budget already holds, which is a claim about an
-    outflow; a deposit is not spending, and neither of the two bars has an arm
-    that could be true of one.
+    **No bar is asked** (ruling **R-GJ**).  Two of the bars say this merchant's
+    money was SPENT, which a deposit is not; a payment to this card is true of
+    money arriving and its line is never routed here; and one returned is money
+    going out.
 
     **A RULE is asked, since plan step ``bank_import:X-gj-2a``** (ruling
     **R-HT(a)**), and the two are not in tension: a bar refuses an act, and
@@ -539,8 +540,8 @@ def _recordable_inflows(
             line.  Taken rather than loaded, so one request holds ONE calendar.
         unmatched: The bank lines inside the calendar no proposal explains.
         view: What the owner has said and what it can resolve against.  **The
-            SAME view the outflow half is given**, read once by
-            :func:`leftovers` -- so one request asks ``merchant_rules`` once
+            SAME view the outflow half is given** -- so one request asks
+            ``merchant_rules`` once
             and the two directions cannot resolve against answers read at two
             different instants.
 
@@ -594,7 +595,7 @@ def _one_inflow(
     return RecordableInflow(
         # **The POSTING day**, which is the day this row would settle on and
         # the day its period is resolved from -- one derivation, so the screen
-        # cannot offer a control the door then refuses.
+        # and the door cannot name two periods.
         line=line, pay_period_id=pay_period_id, withheld=withheld,
         placement=placement,
     )
@@ -746,7 +747,7 @@ def _add_refusal(line: BankLine, period_id: "int | None") -> "str | None":
         period_id: The pay period covering the day it was MADE, or ``None``.
             **The MADE day**, which is the day this purchase would be placed
             by and the day this was resolved from -- one derivation, so the
-            screen cannot offer a control the door refuses.
+            screen and the door cannot name two periods.
 
     Returns:
         The refusal sentence, or ``None`` when the door would take the line.
@@ -784,12 +785,11 @@ class Leftovers:
     adversarial review caught the off-by-one being carried forward rather than
     corrected* -- a count in a docstring is a claim about the value below it,
     so it moves with the field and is re-counted rather than incremented.  It
-    was SIX until plan step ``bank_import:X-gj-4b`` added
-    :attr:`account_payments`, and that number was re-counted off the field
-    block rather than incremented, which is the same discipline one step
-    later.  It was SEVEN until plan step ``bank_import:X-gm`` deleted
-    ``impossible_day_count``, whose lines are :attr:`creatable` now;
-    re-counted off the block a third time.
+    was SIX until plan step ``bank_import:X-gj-4b`` added :attr:`bars`, and
+    that number was re-counted off the field block rather than incremented,
+    which is the same discipline one step later.  It was SEVEN until plan step
+    ``bank_import:X-gm`` deleted ``impossible_day_count``, whose lines are
+    :attr:`creatable` now; re-counted off the block a third time.
 
     It leaves this module for :func:`~._reads.review_set`, which is what
     assembles it into a :class:`~._reads.ReviewSet`.
@@ -798,8 +798,9 @@ class Leftovers:
         creatable: The offerable unexplained lines a create control may be
             rendered for, each with its placement.  **Outflows and the inflows
             a container answer claims as REFUNDS** (ruling
-            **bank_import:R-II**), which is :func:`~._rules.pipeline_for`'s
-            partition rather than the sign's.
+            **bank_import:R-II**), or that arrived on a card with nobody
+            saying what they are: :func:`~._bars.line_pipeline`'s partition
+            rather than the sign's.
         parked: The offerable unexplained lines a source files as paying an
             account the owner holds, each with the reason
             (:class:`~._bars.BarredLine`).  Both directions: that arm is a
@@ -807,27 +808,27 @@ class Leftovers:
             barred exactly as its debits are.  **It held EVERY barred line
             until plan step ``bank_import:X-gj-4c``**; ruling
             **bank_import:R-JH** moved the ones barred only by the owner's own
-            answer to :attr:`answered_never`, because those are unexplained
+            answer to :attr:`add_shut`, because those are unexplained
             work and this list is a holding state.
-        answered_never: The offerable unexplained lines whose only bar is the
-            owner's own *never a purchase* answer (**R-JH**, plan step
-            ``bank_import:X-gj-4c``).  **The same value as** :attr:`parked`
-            **in a different list, and the list IS the difference**: what the
-            two hold is one fact -- the create door is shut for this line --
-            and what they are is two, because a source's OBSERVATION that the
-            money went to another account the owner holds is a disposition and
-            the owner's DECISION that a merchant is not spending is not one.
-            A line here keeps MATCH and reads *Nothing suggested*.
+        add_shut: The offerable unexplained lines whose create door is shut and
+            that are the owner's to finish: barred only by their own *never a
+            purchase* answer (**R-JH**), or a payment to this card or one
+            returned (ruling#5048).  **The same value as** :attr:`parked`
+            **in a different list, and the list IS the difference**: a source's
+            OBSERVATION that the money went to another account the owner holds
+            is a disposition here, and neither of these is one -- the owner's
+            answer says only what the line is not, and a card's payment is
+            matched to the transfer that made it.  A line here keeps MATCH.
+            *It was ``answered_never`` until task#5052.*
         recordable_inflows: The unexplained INFLOWS, each with the period
             that would hold it (ruling **bank_import:R-GW**).
         merchants: The rule control's rows and option list.
-        account_payments: The merchant row ids this account's sources file as a
-            payment to an account the owner holds
-            (:attr:`~._bars.CreationBars.account_payments`).
+        bars: Which merchants may not become purchases, and what this
+            account's sources say of them (:class:`~._bars.CreationBars`).
             **Published rather than kept private, because a consumer outside
             these lists needs it and cannot reach it any other way** (plan step
             ``bank_import:X-gj-4b``); the argument is stated once on
-            :attr:`~._reads.ReviewSet.account_payments`, which is what this is
+            :attr:`~._reads.ReviewSet.bars`, which is what this is
             assembled into.
             **Carried rather than re-read**, which is :func:`leftovers`' own
             rule for the answers themselves: the bars have already read it at
@@ -845,7 +846,7 @@ class Leftovers:
     # **The FENCE below is narrower than either
     # number and deliberately so**: it covers five annotation lines and no
     # logic, of which four carry the same value, because
-    # :attr:`account_payments` is separated from the run in BOTH classes
+    # :attr:`bars` is separated from the run in BOTH classes
     # (by the blank line here and by ``bounds`` there) and so
     # extends no similarity run.  *An earlier correction re-counted the
     # published names and left the fence's own figures describing them,
@@ -855,23 +856,23 @@ class Leftovers:
     # the same name, and the two are separate types deliberately -- this is
     # one producer's output and that is the whole pass.  It read four lines
     # and stayed under the gate until plan step ``bank_import:X-gj-4c`` added
-    # ``answered_never`` to both.  A shared base would couple a private
+    # ``add_shut`` to both.  A shared base would couple a private
     # transport value to the package's published shape, which is the coupling
     # ``app/models/transfer.py`` refuses in the same words (coding-standards
     # rule 13).  One-sided disable: the ``ReviewSet`` block stays un-disabled.
     # pylint: disable=duplicate-code
     creatable: "tuple[CreatableLine, ...]"
     parked: "tuple[BarredLine, ...]"
-    answered_never: "tuple[BarredLine, ...]"
+    add_shut: "tuple[BarredLine, ...]"
     recordable_inflows: "tuple[RecordableInflow, ...]"
     merchants: MerchantSection
     # pylint: enable=duplicate-code
 
-    account_payments: "frozenset[int]"
+    bars: CreationBars
 
 
 def _by_pipeline(
-    unmatched: "list[BankLine]", view: RuleView,
+    unmatched: "list[BankLine]", answers: MerchantAnswers,
 ) -> "dict[LinePipeline, list[BankLine]]":
     """Split the unexplained lines by which ACT each is a candidate for.
 
@@ -886,9 +887,9 @@ def _by_pipeline(
 
     Args:
         unmatched: The bank lines inside the calendar no proposal explains.
-        view: What the owner has said, read ONCE by :func:`leftovers` and
-            shared, so the two halves cannot resolve against answers read at
-            two different instants.
+        answers: What the owner has said and what the sources say, read ONCE
+            and shared, so the two halves cannot resolve against answers read
+            at two different instants.
 
     Returns:
         ``{LinePipeline: [BankLine]}`` covering every member, each list in the
@@ -898,11 +899,7 @@ def _by_pipeline(
         pipeline: [] for pipeline in LinePipeline
     }
     for line in unmatched:
-        rule = view.rules.get(line.merchant_id)
-        buckets[pipeline_for(
-            amount=line.amount,
-            answer=rule.answer if rule is not None else None,
-        )].append(line)
+        buckets[answers.pipeline_of(line)].append(line)
     return buckets
 
 
@@ -945,9 +942,9 @@ def leftovers(
     # until this step -- ``amount < 0`` here and ``amount > 0`` there -- which
     # decided what a line became before the owner's rule was consulted.  A
     # merchant credit is money ARRIVING that must become a PURCHASE, so the
-    # sign cannot decide it; :func:`~._rules.pipeline_for` is the discriminant
+    # sign cannot decide it; :func:`~._bars.line_pipeline` is the discriminant
     # and the direction is one of its inputs.
-    by_pipeline = _by_pipeline(unmatched, view)
+    by_pipeline = _by_pipeline(unmatched, answers)
     split = _creatable_lines(
         scope.calendar, by_pipeline[LinePipeline.PURCHASE], destinations,
         answers,
@@ -955,14 +952,14 @@ def leftovers(
     return Leftovers(
         creatable=split.creatable,
         parked=split.parked,
-        answered_never=split.answered_never,
+        add_shut=split.add_shut,
         # **The bars' own set, at the instant the bars were read.**  The
         # screen shuts SKIP on exactly the lines :func:`~._skipping.skip_line`
         # refuses (ruling **bank_import:R-JI**), and both read
-        # :func:`~._vocabulary.account_payment_merchants` -- this one once per
+        # :func:`~._vocabulary.filed_merchants` -- this one once per
         # pass, the door once per act, which is the read-for-yourself-across-a-
         # write-boundary rule the module header states for the rules.
-        account_payments=bars.account_payments,
+        bars=bars,
         recordable_inflows=_recordable_inflows(
             scope.calendar, by_pipeline[LinePipeline.INCOME], view,
         ),
@@ -971,20 +968,12 @@ def leftovers(
         # only the creatable half would refuse the act and hide the door that
         # permits it.
         #
-        # **``answered_never`` is NOT a third term, and it is not needed as
-        # one.**  A first draft of plan step ``bank_import:X-gj-4c`` added it
-        # on the reasoning that those lines had been inside ``parked`` and so
-        # were already counted -- which adversarial review measured FALSE: they
-        # were passed in before and produced no row THEN either.  Membership of
-        # that list requires :attr:`~._bars.CreationBar.NEVER_A_PURCHASE`,
-        # which :meth:`~._bars.CreationBars.build` reads out of ``view.rules``,
-        # and :func:`~._section.merchant_section` emits only merchants
-        # ``not in view.rules`` -- so the term could not have produced a row on
-        # any input a database can hold.  That is ruling **R-GX** holding
-        # structurally: an ANSWERED merchant is on the merchants list, and
-        # *never a purchase* is an answer.  Stated rather than kept, because a term no
-        # input can reach is a fence, and one nothing grades is a fence that
-        # reads as coverage.
+        # **``add_shut`` is NOT a third term.**  A line in it is barred by the
+        # owner's own answer, and :func:`~._section.merchant_section` emits
+        # only merchants with none (ruling **R-GX**: an ANSWERED merchant is on
+        # the merchants list) -- or it is a payment to this card, and *where
+        # does this merchant's spending go* is not a question about one: the
+        # line is matched to its transfer whatever is answered.
         merchants=merchant_section(
             [item.line for item in split.creatable]
             + [item.line for item in split.parked],

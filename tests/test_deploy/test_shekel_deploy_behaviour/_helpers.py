@@ -10,15 +10,16 @@ import pathlib
 import shlex
 import shutil
 import subprocess
-import textwrap
 
 from tests._repo_root import REPO_ROOT
 # The script and the functions it sources, from the one module that reads the repository the
 # script names.
 from tests.test_deploy._repository import (
     DEPLOY_LAUNCHER as _DEPLOY_LAUNCHER, DEPLOY_LIB as _DEPLOY_LIB,
-    DEPLOY_SCRIPT as _DEPLOY_SCRIPT, image_address,
+    DEPLOY_REFUSALS as _DEPLOY_REFUSALS, DEPLOY_SCRIPT as _DEPLOY_SCRIPT, image_address,
 )
+
+from ._stub_programs import _FAKE_ANSWERS, _write_fake_docker
 
 
 #: The digest of the image the stack runs before a deploy.
@@ -64,22 +65,7 @@ def _image_id(reference: str) -> str:
     return "sha256:" + hashlib.sha256(reference.encode("ascii")).hexdigest()
 
 
-#: What a readable ``pg_dump -Fc`` archive starts with.  The stub writes it and
-#: the stub's ``pg_restore -l`` requires it, so "the dump is validated before
-#: it is renamed into place" becomes an observable fact rather than a claim.
-_DUMP_MAGIC = "PGDMP-FAKE"
-
-
-#: The terminator only a COMPLETE archive carries.
-_DUMP_END = "ENDOFARCHIVE"
-
-
-#: The file beside the stub ``docker`` that holds its scripted answers, one ``export FAKE_*=``
-#: line each, written by :meth:`_Stack.run` before each run.
-_FAKE_ANSWERS = "fake_answers.sh"
-
-
-#: The tree each stack runs: the script and the two files it loads, laid out as an installed
+#: The tree each stack runs: the script and the three files it loads, laid out as an installed
 #: tree lays them out (the script's header, "Where it runs"), the launcher production starts it
 #: through, the emergency command's entry (:data:`_TREE_LINKS`), and the settings file the stack
 #: writes beside the script.  The restore the script's refusals name is the tree's own, which the
@@ -87,6 +73,7 @@ _FAKE_ANSWERS = "fake_answers.sh"
 _TREE_FILES = {
     pathlib.Path("deploy") / "shekel-deploy.sh": _DEPLOY_SCRIPT,
     pathlib.Path("deploy") / "_shekel_deploy_lib.sh": _DEPLOY_LIB,
+    pathlib.Path("deploy") / "_shekel_deploy_refusals.sh": _DEPLOY_REFUSALS,
     pathlib.Path("deploy") / "shekel-deploy-launcher.sh": _DEPLOY_LAUNCHER,
     pathlib.Path("scripts") / "_container_lib.sh": REPO_ROOT / "scripts" / "_container_lib.sh",
 }
@@ -154,297 +141,6 @@ def _marker_program(folder: pathlib.Path, name: str, marker: pathlib.Path) -> No
     program.write_text(f"#!/usr/bin/bash\nprintf '%s\\n' {name} >>'{marker}'\nexit 0\n",
                        encoding="utf-8")
     program.chmod(0o755)
-
-
-def _write_fake_docker(bin_dir: pathlib.Path) -> None:
-    """Install a scripted ``docker`` stub onto a PATH directory.
-
-    Args:
-        bin_dir: Directory placed first on ``PATH`` for the run.
-    """
-    stub = bin_dir / "docker"
-    stub.write_text(textwrap.dedent(f"""\
-        #!/usr/bin/env bash
-        # Scripted stand-in for the docker CLI.  Every invocation is logged so
-        # the test can assert ORDER; behaviour is driven by FAKE_* variables,
-        # read from the file beside it, since the deploy hands the programs it
-        # runs none of its caller's environment.  The environment it was handed
-        # is logged first, two lines a call, its variables' names and then
-        # PATH's and HOME's values, before that file adds to it.
-        {{
-            env -0 | tr '\\0' '\\n' | grep -o '^[^=]*=' | tr -d '=' | LC_ALL=C sort | tr '\\n' ' '
-            printf '\\nPATH=%s HOME=%s\\n' "${{PATH-}}" "${{HOME-}}"
-        }} >>"${{BASH_SOURCE[0]%/*}}/../docker-env.log"
-        . "${{BASH_SOURCE[0]%/*}}/{_FAKE_ANSWERS}"
-        # `compose config` reads the compose files and starts nothing, so it is
-        # logged apart: a line that begins `compose` can start a container.
-        if [ "$1 ${{2-}}" = "compose config" ]; then
-            printf 'files-read: %s\\n' "$*" >>"$FAKE_LOG"
-            [ "$FAKE_CONFIG_RC" != "0" ] && {{
-                printf 'fake compose: %s\\n' "$FAKE_CONFIG_ERR" >&2
-                exit "$FAKE_CONFIG_RC"
-            }}
-            printf 'files-read-in: %s\\n' "$PWD" >>"$FAKE_LOG"
-            printf '%s' "$FAKE_SERVICES"
-            exit 0
-        fi
-        printf '%s\\n' "$*" >>"$FAKE_LOG"
-
-        # An image is named by its full reference, and the daemon tells the
-        # images it HOLDS (FAKE_HELD_FILE, one reference a line) from those a
-        # registry SERVES (FAKE_SERVED_FILE).  The pin's image is held and, at
-        # an address that serves it no longer, not served.
-        named() {{
-            # The reference a call names: its one argument holding a digest.
-            local arg
-            for arg in "$@"; do
-                case "$arg" in *@sha256:*) printf '%s\\n' "$arg"; return 0 ;; esac
-            done
-            return 1
-        }}
-        held() {{ grep -qxF -- "$1" "$FAKE_HELD_FILE"; }}
-        served() {{ grep -qxF -- "$1" "$FAKE_SERVED_FILE"; }}
-        # An image's ID, as _image_id derives it: unlike its reference.
-        image_id() {{
-            printf 'sha256:%s\\n' "$(printf '%s' "$1" | sha256sum | cut -d' ' -f1)"
-        }}
-        # The image a container runs: what the last `up` after the deploy's
-        # own started, once one has, written beside this stub; before then
-        # what the deploy's own `up` left, FAKE_CONTAINER_IMAGE_ID for the app
-        # and FAKE_MIGRATE_IMAGE_ID for the migrate container.
-        running() {{
-            local role=app answer="$FAKE_CONTAINER_IMAGE_ID"
-            if [ "$1" = "$FAKE_MIGRATE_CONTAINER" ]; then
-                role=migrate
-                answer="$FAKE_MIGRATE_IMAGE_ID"
-            fi
-            if [ -f "${{BASH_SOURCE[0]%/*}}/../running-$role" ]; then
-                cat "${{BASH_SOURCE[0]%/*}}/../running-$role"
-            else
-                printf '%s\\n' "$answer"
-            fi
-        }}
-
-        case "$1" in
-        info) exit 0 ;;
-        pull)
-            # `docker pull -q <ref>`: only a reference a registry serves
-            # pulls, and pulling it puts it among the images held.
-            ref="${{!#}}"
-            if ! served "$ref"; then
-                printf 'Error response from daemon: %s: denied\\n' "$ref" >&2
-                exit 1
-            fi
-            printf '%s\\n' "$ref" >>"$FAKE_HELD_FILE"
-            exit 0
-            ;;
-        image)
-            # `docker image inspect --format {{{{.Id}}}} <ref>`: a held
-            # image's ID, the target's FAKE_TARGET_IMAGE_ID (an empty one
-            # models one that cannot be read), refused in docker's words for
-            # one the daemon does not hold, or resolving :latest to its
-            # digests.
-            for arg in "$@"; do
-                if [ "$arg" = '{{{{.Id}}}}' ]; then
-                    ref=$(named "$@") || exit 1
-                    if ! held "$ref"; then
-                        printf 'Error response from daemon: No such image: %s\\n' "$ref" >&2
-                        exit 1
-                    fi
-                    if [ "$ref" != "$FAKE_NEW_REF" ]; then
-                        image_id "$ref"
-                        exit 0
-                    fi
-                    [ -z "$FAKE_TARGET_IMAGE_ID" ] && exit 1
-                    printf '%s\\n' "$FAKE_TARGET_IMAGE_ID"
-                    exit 0
-                fi
-            done
-            # :latest's RepoDigests, from a FILE like the listings: the
-            # regression's list outgrows an environment string.
-            # FAKE_IMAGE_INSPECT_RC models an inspect that fails.
-            [ "$FAKE_IMAGE_INSPECT_RC" != "0" ] && exit "$FAKE_IMAGE_INSPECT_RC"
-            cat "$FAKE_REPO_DIGESTS_FILE"
-            exit 0
-            ;;
-        run)
-            # The pre-flight's two questions of the image the WHOLE
-            # reference names: whether it holds the migrate service's
-            # entrypoint, and its migrations, one line per file, read from a
-            # FILE, since the regression's listing is larger than one
-            # environment string may be (128 KiB, MAX_ARG_STRLEN).  docker
-            # runs the copy it holds, pulls one a registry serves, and finds
-            # nothing else.
-            ref=$(named "$@") || exit 125
-            if ! held "$ref"; then
-                if ! served "$ref"; then
-                    printf "Unable to find image '%s' locally: denied\\n" "$ref" >&2
-                    exit 125
-                fi
-                printf '%s\\n' "$ref" >>"$FAKE_HELD_FILE"
-            fi
-            # Whether the image holds the migrate service's entrypoint
-            # (FAKE_OLD_LAYOUT_RC, FAKE_NEW_LAYOUT_RC: 0 it does, 1 it does
-            # not, else docker failing).
-            case "$*" in
-            *owner_entrypoint*)
-                case "$ref" in
-                "$FAKE_OLD_REF") exit "$FAKE_OLD_LAYOUT_RC" ;;
-                "$FAKE_NEW_REF") exit "$FAKE_NEW_LAYOUT_RC" ;;
-                esac
-                printf 'stub: no layout for %s\\n' "$ref" >&2
-                exit 125
-                ;;
-            esac
-            case "$ref" in
-            "$FAKE_OLD_REF") cat "$FAKE_OLD_MIGRATIONS_FILE" ;;
-            "$FAKE_NEW_REF") cat "$FAKE_NEW_MIGRATIONS_FILE" ;;
-            *)
-                printf 'stub: no listing for %s\\n' "$ref" >&2
-                exit 1
-                ;;
-            esac
-            exit 0
-            ;;
-        inspect)
-            # The db running-check, the health poll, and the image ID a
-            # container runs (`running`; an empty one models no container).
-            for arg in "$@"; do
-                case "$arg" in
-                *State.Running*)
-                    # The migrate container's running-check: whether a
-                    # deploy is still running there.
-                    if [ "${{@: -1}}" = "$FAKE_MIGRATE_CONTAINER" ]; then
-                        printf '%s\\n' "$FAKE_MIGRATE_RUNNING"
-                        exit 0
-                    fi
-                    # FAKE_DB_INSPECT_RC models a container docker cannot find.
-                    [ "$FAKE_DB_INSPECT_RC" != "0" ] && exit "$FAKE_DB_INSPECT_RC"
-                    printf '%s\\n' "$FAKE_DB_RUNNING"
-                    exit 0
-                    ;;
-                *State.Health*)  printf '%s\\n' "$FAKE_HEALTH";     exit 0 ;;
-                '{{{{.Image}}}}')
-                    image=$(running "${{@: -1}}")
-                    [ -z "$image" ] && exit 1
-                    printf '%s\\n' "$image"
-                    exit 0
-                    ;;
-                esac
-            done
-            exit 0
-            ;;
-        stop)
-            # Stopping the failed container before the stamp is re-read
-            # (plan step balance:X-cv).  FAKE_STOP_RC models a daemon that
-            # refuses, and FAKE_MIGRATE_STOP_RC one that refuses the migrate
-            # container.
-            [ "$2" = "$FAKE_MIGRATE_CONTAINER" ] && exit "$FAKE_MIGRATE_STOP_RC"
-            exit "$FAKE_STOP_RC"
-            ;;
-        exec)
-            for arg in "$@"; do
-                case "$arg" in
-                psql)
-                    # public.alembic_version.  The stamp ADVANCES once the
-                    # deploy has run, which is what a migration at the
-                    # deploy's step 3 does and what makes the post-failure
-                    # re-read mean something.  FAKE_STAMP_REREAD_RC models a
-                    # re-read that fails (finding BAL-535).
-                    if grep -q '^compose' "$FAKE_LOG"; then
-                        [ "$FAKE_STAMP_REREAD_RC" != "0" ] && exit "$FAKE_STAMP_REREAD_RC"
-                        printf '%s\\n' "$FAKE_STAMPED_AFTER"
-                    else
-                        printf '%s\\n' "$FAKE_STAMPED"
-                    fi
-                    exit 0
-                    ;;
-                pg_dump)
-                    [ "$FAKE_PGDUMP_RC" != "0" ] && {{
-                        printf 'fake pg_dump: %s\\n' "$FAKE_PGDUMP_ERR" >&2
-                        exit "$FAKE_PGDUMP_RC"
-                    }}
-                    # What the backup directory holds while the archive is
-                    # written: only a .part file, or a Ctrl-C here would
-                    # leave a truncated dump wearing a valid name.
-                    saw=$(ls -A "$FAKE_BACKUP_DIR")
-                    printf 'pg_dump-saw %s\\n' "${{saw//$'\\n'/ }}" >>"$FAKE_LOG"
-                    # A truncated archive keeps the header (so a TOC-only
-                    # read still succeeds) and loses the terminator.
-                    if [ "$FAKE_DUMP_TRUNCATED" = "1" ]; then
-                        printf '{_DUMP_MAGIC}|payl'
-                    else
-                        printf '{_DUMP_MAGIC}|payload|{_DUMP_END}'
-                    fi
-                    exit 0
-                    ;;
-                pg_restore)
-                    # -l reads only the table of contents; -f decodes every
-                    # data block.  Modelled separately ON PURPOSE: measured on
-                    # a real archive, -l accepts a 99%-truncated dump, so a
-                    # script that validated with -l would rename a corrupt
-                    # artifact into place and the test must be able to see it.
-                    body=$(cat)
-                    for a in "$@"; do
-                        if [ "$a" = "-l" ]; then
-                            case "$body" in
-                            {_DUMP_MAGIC}*) exit 0 ;;
-                            *) exit 1 ;;
-                            esac
-                        fi
-                    done
-                    case "$body" in
-                    *{_DUMP_END}) exit 0 ;;
-                    *) exit 1 ;;
-                    esac
-                    ;;
-                esac
-            done
-            exit 0
-            ;;
-        logs)
-            # The failed containers' logs, which the script saves beside the
-            # dump before a re-pin recreates them (plan step balance:X-cv).
-            # FAKE_LOGS_RC and FAKE_MIGRATE_LOGS_RC model a container with
-            # none.
-            if [ "$2" = "$FAKE_MIGRATE_CONTAINER" ]; then
-                [ "$FAKE_MIGRATE_LOGS_RC" != "0" ] && exit "$FAKE_MIGRATE_LOGS_RC"
-                printf '%s\\n' "$FAKE_MIGRATE_LOG"
-                exit 0
-            fi
-            [ "$FAKE_LOGS_RC" != "0" ] && exit "$FAKE_LOGS_RC"
-            printf '%s\\n' "$FAKE_CONTAINER_LOG"
-            exit 0
-            ;;
-        compose)
-            # Record whether a dump already existed when the deploy ran.
-            if compgen -G "$FAKE_BACKUP_DIR/*.dump" >/dev/null; then
-                printf 'compose-saw-dump\\n' >>"$FAKE_LOG"
-            else
-                printf 'compose-saw-NO-dump\\n' >>"$FAKE_LOG"
-            fi
-            # The deploy's own `up` exits FAKE_COMPOSE_RC and leaves what
-            # `running` answers first.  A later one, the re-pin's, exits
-            # FAKE_REPIN_COMPOSE_RC and, when it succeeds, starts the image
-            # .env pins, or FAKE_REPIN_IMAGE_ID's when that is set, in both
-            # containers.
-            if [ "$(grep -c '^compose up' "$FAKE_LOG")" -le 1 ]; then
-                exit "$FAKE_COMPOSE_RC"
-            fi
-            [ "$FAKE_REPIN_COMPOSE_RC" != "0" ] && exit "$FAKE_REPIN_COMPOSE_RC"
-            image="$FAKE_REPIN_IMAGE_ID"
-            if [ -z "$image" ]; then
-                image=$(image_id "$(sed -n 's/^SHEKEL_IMAGE=//p' "$FAKE_ENV_FILE")")
-            fi
-            for role in app migrate; do
-                printf '%s\\n' "$image" >"${{BASH_SOURCE[0]%/*}}/../running-$role"
-            done
-            exit 0
-            ;;
-        esac
-        exit 0
-        """), encoding="utf-8")
-    stub.chmod(0o755)
 
 
 class _Stack:

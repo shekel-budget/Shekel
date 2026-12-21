@@ -398,7 +398,7 @@ def _the_script_s_stamp_read() -> str:
 class TestTheStampReadWaitsForAStep3StillEnding:
     """Plan step balance:X-cv, ruling R-BAL115: the re-read's SQL, on real PostgreSQL.
 
-    The stub (``_helpers.py``'s ``_write_fake_docker``) can pin only how the
+    The stub (``_stub_programs.py``'s ``_write_fake_docker``) can pin only how the
     stamp question is SPELLED.  This runs
     the script's own statement against the test database while another
     connection holds an uncommitted stamp UPDATE -- the state a stopped

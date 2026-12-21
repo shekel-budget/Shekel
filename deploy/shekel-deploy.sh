@@ -53,11 +53,12 @@
 # ── Where it runs, and what it reads ───────────────────────────────
 # Production runs the copy root installed, in a tree only root writes: this
 # file, deploy/_shekel_deploy_lib.sh beside it, which holds the run's helpers
-# but three (where it is loaded says which; ruling#3544),
-# scripts/_container_lib.sh at ../scripts/ (ruling R-BAL254), and its settings
-# file, deploy/shekel-deploy.conf beside it (the Settings block below).  A tree
-# without any of the three refuses to start, naming itself and the file it
-# lacks, before it touches anything.  The tree is found through `readlink -f`
+# but three (where it is loaded says which; ruling#3544), and
+# deploy/_shekel_deploy_refusals.sh, which holds the refusals a failed deploy
+# ends with; scripts/_container_lib.sh at ../scripts/ (ruling R-BAL254); and
+# its settings file, deploy/shekel-deploy.conf beside it (the Settings block
+# below).  A tree without any of the four refuses to start, naming itself and
+# the file it lacks, before it touches anything.  The tree is found through `readlink -f`
 # of this file, so a link to it runs it in place.  Production starts it as a
 # unit of root's service manager, through deploy/shekel-deploy-launcher.sh
 # beside it, which its `shekel-deploy` links to; that file's header says why.
@@ -316,7 +317,7 @@ trusted_tree() {
     done
 }
 
-# The path this file was started by, which `_self` resolves; then the three
+# The path this file was started by, which `_self` resolves; then the four
 # files it loads, each before it is loaded, so a tree without one refuses
 # before it touches anything (ruling R-BAL254's words).
 trusted "$_invoked"
@@ -343,6 +344,14 @@ trusted "$_deploy_lib"
 source "$_deploy_lib" \
     || _cannot_load "$_deploy_lib" "the helpers its run calls" \
         "_shekel_deploy_lib.sh beside it, in deploy/"
+# And the refusals a failed deploy ends with, beside it, moved out of it whole
+# for the same rule.
+_deploy_refusals="${_self%/*}/_shekel_deploy_refusals.sh"
+trusted "$_deploy_refusals"
+# shellcheck source=_shekel_deploy_refusals.sh
+source "$_deploy_refusals" \
+    || _cannot_load "$_deploy_refusals" "the refusals a failed deploy ends with" \
+        "_shekel_deploy_refusals.sh beside it, in deploy/"
 
 # The settings, read here and applied in the Settings block below.
 _settings="${_self%/*}/shekel-deploy.conf"
@@ -656,73 +665,10 @@ if $dumponly; then
 fi
 
 # ── Resolve the target ─────────────────────────────────────────────
-# A rollback's target is its argument, held here; any other target's full
-# reference is at IMAGE_REPO, the one place a reference is built from it.
-if $rollback; then
-    new_ref="$rollback_ref"
-    log "rollback target: $new_ref, the copy this machine holds"
-    # In the record, or refused here, before the daemon is asked anything.
-    # shellcheck disable=SC2310 ## a predicate whose one call it makes, grep,
-    # stops the run itself on an answer that is neither.
-    if ! may_return_to "$new_ref"; then
-        die "${new_ref} is not in the record of versions that passed the
-   signature check here and then ran healthy (${CHECKED_VERSIONS}), and
-   --rollback returns only to one of those (ruling#5291).  The emergency
-   command returns to it unchecked:
-     ${_self%/*}/${EMERGENCY_ENTRY} --rollback ${new_ref}"
-    fi
-    # Held, or refused here: the pre-flight's `docker run` and compose would
-    # each try to pull an image the daemon does not hold.
-    # shellcheck disable=SC2310 ## docker() is one call of DOCKER, whose status
-    # is the program's own: errexit being off inside it masks nothing.
-    if ! docker image inspect --format '{{.Id}}' "$new_ref" >/dev/null; then
-        die "this machine's docker holds no image ${new_ref}.  --rollback runs
-   the copy held here and pulls nothing: give the previous pin's full
-   reference, as a refusal printed it or a deploy printed its 'current pin:'."
-    fi
-elif [ -n "$explicit_digest" ]; then
-    new_ref="${IMAGE_REPO}@${explicit_digest}"
-    log "explicit target: $new_ref"
-    # shellcheck disable=SC2310 ## docker() is one call of DOCKER, whose status
-    # is the program's own: errexit being off inside it masks nothing.
-    if ! docker pull -q "$new_ref" >/dev/null; then
-        die "docker pull ${new_ref} failed."
-    fi
-else
-    log "pulling ${IMAGE_REPO}:${MOVING_TAG} ..."
-    # shellcheck disable=SC2310 ## docker() is one call of DOCKER, whose status
-    # is the program's own: errexit being off inside it masks nothing.
-    if ! docker pull -q "${IMAGE_REPO}:${MOVING_TAG}" >/dev/null; then
-        die "docker pull ${IMAGE_REPO}:${MOVING_TAG} failed."
-    fi
-    # Resolve the just-pulled tag to its index/manifest digest: the
-    # RepoDigests line listed for IMAGE_REPO.  Not the first line, since the
-    # image may also be held at another address, the old one among them after
-    # a move, and a reference at that address is not the target.  Captured,
-    # then matched in bash, with no pipe (plan step balance:X-dm).
-    # `| grep -oE ... | head -1` under pipefail could kill grep once head had
-    # its line, and set -e then ended the run with no message of its own -- as
-    # it did for a failed inspect, and for an answer holding no digest, whose
-    # refusal below never ran.
-    # shellcheck disable=SC2310,SC2311 ## docker() is one call of DOCKER, whose
-    # status is the program's own: errexit being off inside it masks nothing.
-    if ! repo_digests=$(docker image inspect "${IMAGE_REPO}:${MOVING_TAG}" \
-        --format '{{range .RepoDigests}}{{println .}}{{end}}'); then
-        die "docker image inspect ${IMAGE_REPO}:${MOVING_TAG} failed."
-    fi
-    new_ref=""
-    while IFS= read -r listed; do
-        if [[ "$listed" == "${IMAGE_REPO}@"* ]]; then
-            new_ref="$listed"
-            break
-        fi
-    done <<<"$repo_digests"
-    [ -n "$new_ref" ] \
-        || die "could not resolve digest for ${IMAGE_REPO}:${MOVING_TAG}."
-fi
-[[ "$new_ref" =~ $REFERENCE_SHAPE ]] \
-    || die "the target is not <address>@sha256:<64 hex digits>, its address in
-   lowercase (got '$new_ref')."
+# new_ref, the target's full reference: a rollback's argument, or pulled
+# from IMAGE_REPO (`resolve_target`).
+new_ref=""
+resolve_target
 
 # Captured once, as ``old_short`` is above.
 # shellcheck disable=SC2311 ## as old_short above.

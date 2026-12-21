@@ -503,7 +503,10 @@ class TestBuildComposition:
         assert comp["pct_net"] == Decimal("70.0")
 
     def test_a_taxable_earning_is_inside_gross_and_the_split_is_stated(self):
-        """gross 2000 = base 1900 + a $100 taxable line; the spine is unchanged, the footer knows."""
+        """gross 2000 = base 1900 + a $100 taxable line.
+
+        The spine is unchanged, and the footer states the split.
+        """
         breakdown = _pair(
             1, date(2026, 6, 1), date(2026, 6, 14), "52000", "2000", "1400",
             taxable="1800", state="150", ss="124", medicare="26",
@@ -515,12 +518,15 @@ class TestBuildComposition:
         assert comp["base"] == Decimal("1900")
         assert comp["taxable_earnings_total"] == Decimal("100")
         assert comp["kept_from_gross"] == comp["net"] == Decimal("1400")
-        assert (comp["pct_net"], comp["pct_pre_tax"], comp["pct_taxes"], comp["pct_post_tax"]) == (
-            Decimal("70.0"), Decimal("10.0"), Decimal("15.0"), Decimal("5.0"),
-        )
+        assert (
+            comp["pct_net"], comp["pct_pre_tax"], comp["pct_taxes"], comp["pct_post_tax"],
+        ) == (Decimal("70.0"), Decimal("10.0"), Decimal("15.0"), Decimal("5.0"))
 
     def test_an_after_tax_earning_sits_outside_gross_and_the_segments_still_sum(self):
-        """net 1500 = 1400 kept of a 2000 gross + a $100 after-tax line: the net segment is 70.0, not 75.0."""
+        """net 1500 = 1400 kept of a 2000 gross + a $100 after-tax line.
+
+        The net segment is 70.0 (1400 / 2000), not 75.0 (1500 / 2000).
+        """
         breakdown = _pair(
             1, date(2026, 6, 1), date(2026, 6, 14), "52000", "2000", "1500",
             taxable="1800", state="150", ss="124", medicare="26",
@@ -538,7 +544,7 @@ class TestBuildComposition:
 
 
 class TestBuildLineRows:
-    """build_line_rows: proportional bars scaled to the largest line, kind groups in waterfall order.
+    """build_line_rows: bars scaled to the largest line, the kinds' groups in waterfall order.
 
     Each row's ``group_label`` is the heading over its kind's group (plan step
     salary:S11-e, which split the pre-tax kind and gave the headings a map of

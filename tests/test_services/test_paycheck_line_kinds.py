@@ -31,7 +31,11 @@ class TestEveryKindIsWorded:
             assert paycheck_line_kinds.GROUP_LABELS[member] == words
 
     def test_the_select_offers_the_five_kinds_in_waterfall_order(self):
-        """The all-payroll-taxes kind sits between the taxable earnings and the other pre-tax one."""
+        """The select lists the kinds in waterfall order.
+
+        The all-payroll-taxes kind sits between the taxable earnings and the
+        other pre-tax kind.
+        """
         assert [label for _id, label in paycheck_line_kinds.kind_options()] == [
             "Taxable earning", "Pre-tax, all payroll taxes", "Pre-tax, income tax only",
             "Post-tax deduction", "After-tax earning",
@@ -50,7 +54,8 @@ class TestTheSideOfEachKind:
     ])
     def test_the_three_deduction_kinds_are_deductions(self, member, deduction):
         """Both pre-tax kinds and the post-tax kind leave the paycheck; earnings do not."""
-        assert paycheck_line_kinds.is_deduction(ref_cache.paycheck_line_kind_id(member)) is deduction
+        kind_id = ref_cache.paycheck_line_kind_id(member)
+        assert paycheck_line_kinds.is_deduction(kind_id) is deduction
 
 
 class TestTheTwoPreTaxKinds:

@@ -248,7 +248,7 @@ class TestResolvePairDays:
 
 
 class TestACardKeepsThePaymentsOwnDate:
-    """Ruling plan#4906: a card's side with no day of its own keeps the payment's date."""
+    """ruling#4906: a card's side with no day of its own keeps the payment's date."""
 
     @pytest.mark.parametrize("basis", [OBSERVED, ASSERTED])
     def test_it_does_not_take_the_other_sides_day(self, basis):
@@ -267,7 +267,7 @@ class TestACardKeepsThePaymentsOwnDate:
         ) == PairDays(expense=_day(TODAY, BORROWED), income=_day(EARLY, BORROWED))
 
     def test_a_typed_day_moves_it(self):
-        """The owner types LATE for Checking: the card follows (ruling plan#2889)."""
+        """The owner types LATE for Checking: the card follows (ruling#2889)."""
         assert borrowed_day(
             _day(LATE, ENTERED), TODAY, CardDate(own=EARLY, after=None),
         ) == _day(LATE, BORROWED)

@@ -305,7 +305,7 @@ class TestUnlockEditLock:
 
         The Credit status is an old Credit row's, planted
         (``tests._legacy_credit``): the press puts a row on the card as Paid
-        since plan task plan#2929, so it no longer reaches that status.
+        since task#2929, so it no longer reaches that status.
         """
         with app.app_context():
             row = _placed(seed_user, seed_periods_today[0])

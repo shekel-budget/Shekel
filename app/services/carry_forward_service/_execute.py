@@ -111,12 +111,12 @@ def carry_forward_unpaid(source_period_id, target_period_id, scenario_id,
             definition's row carried into a paycheck that already holds a
             row of it, or whose carry would be placed on a day a row of it
             answers.  Both envelope guards apply to a fully spent envelope too
-            (ruling **plan#3976**).  (e) A placed row or transfer whose move
+            (**ruling#3976**).  (e) A placed row or transfer whose move
             would date it on a day another row of its definition answers
             (:func:`._context._discrete_dates`, and for a transfer
             ``update_transfer``'s own refusal).  (f) A card's payoff row
-            carried to an EARLIER paycheck than its own (ruling
-            **plan#4910**, ``update_transfer``'s refusal too).
+            carried to an EARLIER paycheck than its own
+            (**ruling#4910**, ``update_transfer``'s refusal too).
             (b) Since plan step C9b, a carried TRANSFER that is a loan payment
             whose destination period would place its installment at or before
             the loan's origination (``transfer_service.update_transfer``
@@ -240,7 +240,7 @@ def _carry_forward(source_period_id, target_period_id, scenario_id,
             moved = _partition_discrete(ctx)
 
             # One UPDATE per day: a repeating row on a card may take a new date,
-            # and never a new occurrence (ruling plan#2991); the key ``None``
+            # and never a new occurrence (ruling#2991); the key ``None``
             # holds every row whose date stays.
             for due, row_ids in moved.recurring.items():
                 count += (
@@ -262,7 +262,7 @@ def _carry_forward(source_period_id, target_period_id, scenario_id,
                 )
 
             # One UPDATE per day: a batch's rows off a card take the target's
-            # start, and its rows on a card may take today (ruling plan#2976).
+            # start, and its rows on a card may take today (ruling#2976).
             for due, row_ids in moved.re_placed.items():
                 count += (
                     db.session.query(Transaction)
@@ -328,7 +328,7 @@ def _carry_forward(source_period_id, target_period_id, scenario_id,
     # pass will ever write over it.
     #
     # **A card's payoff row takes neither the period nor the flag**: the door
-    # cancels it where it is (ruling **plan#4909**), with each unpaid one
+    # cancels it where it is (**ruling#4909**), with each unpaid one
     # before the target, and the target's own asks for what the card owes.
     for transfer in ctx.transfers:
         # The service moves the transfer to the target period, and both of
@@ -358,8 +358,8 @@ class _DiscretePartition:
 
     Attributes:
         recurring: Rows of a RECURRING definition -- moved with ``is_override``
-            flipped -- by the date a move gives them on a card (ruling
-            **plan#2991**), and under ``None`` where their date stays.
+            flipped -- by the date a move gives them on a card
+            (**ruling#2991**), and under ``None`` where their date stays.
         re_placed: PLACED rows whose due date the move changes, by the day they
             take -- moved with ``due_date`` and ``occurs_on`` re-placed on it.
         unruled_ids: Every other row -- moved, and nothing else written.
@@ -374,7 +374,7 @@ def _partition_discrete(ctx: _CarryForwardContext) -> _DiscretePartition:
     """Sort the discrete rows into the three UPDATEs the move writes.
 
     **A PLACED row -- a rule-less definition's -- is RE-PLACED by the
-    move** (rulings **R-BAL33**, **plan#2976**; plan step
+    move** (rulings **R-BAL33**, **ruling#2976**; plan step
     balance:X-bi-7b): :func:`._context._discrete_dates` is what it is
     left with, and here the rows whose date moved are collected by the
     day and written in one UPDATE each, ``occurs_on`` beside
@@ -445,7 +445,7 @@ def _settle_and_link_envelopes(ctx, press) -> int:
 
     The envelope branch of Option F (see
     ``docs/carry-forward-aftermath-design.md``), as plan step ``balance:X-ax``
-    rebuilt it (ruling **plan#3973**).  For each source row:
+    rebuilt it (**ruling#3973**).  For each source row:
 
       1. Find the one row of its definition in the target paycheck that takes
          what it did not spend (:func:`_resolve_or_create_target_row`):
@@ -456,7 +456,7 @@ def _settle_and_link_envelopes(ctx, press) -> int:
          seam writes as the source's link beside its settle day.
 
     **An EMPTY row is not closed where the target holds no row to take its
-    link: it moves there** (ruling **plan#4902**, :func:`_move_empty_row`).
+    link: it moves there** (**ruling#4902**, :func:`_move_empty_row`).
     A spent envelope is linked to a row so that a purchase removed later rolls
     forward (below), and where the paycheck holds none that row is created at
     `$0.00`.  Closing it on the next carry made another, so one spent yearly
@@ -477,7 +477,7 @@ def _settle_and_link_envelopes(ctx, press) -> int:
     folded amount, and a target that still takes its definition's price has
     nothing to protect.
 
-    **A FULLY SPENT envelope is linked too** (ruling **plan#3976**), so a
+    **A FULLY SPENT envelope is linked too** (**ruling#3976**), so a
     purchase removed from it later rolls forward.  So it needs a row to point
     at: one is created where the target holds none, and the ``AMBIGUOUS`` and
     ``CLOSED`` refusals apply to it, where until that step it settled without
@@ -487,8 +487,8 @@ def _settle_and_link_envelopes(ctx, press) -> int:
     one definition carried out of one paycheck lands in one row of the next.
     Asked per source, the second ask met a paycheck the first had already
     changed: the flag the first carry set made two legitimate rows read as
-    ambiguous and refused a batch the preview had allowed (finding
-    **plan#4553**), and a fresh row not yet flushed was invisible to it, so a
+    ambiguous and refused a batch the preview had allowed
+    (**finding#4553**), and a fresh row not yet flushed was invisible to it, so a
     second was created beside it.
 
     Mutations land on the rows in place; the caller owns the session and its
@@ -554,7 +554,7 @@ def _settle_and_link_envelopes(ctx, press) -> int:
 def _move_empty_row(row: Transaction, ctx) -> None:
     """Move *row*, an empty envelope row, to the target paycheck.
 
-    Ruling **plan#4902**.  It is written as the row this carry would otherwise
+    **ruling#4902**.  It is written as the row this carry would otherwise
     create there is (:func:`_resolve_or_create_target_row`), keeping what it
     already is: its id, so every envelope linked into it still is, and its
     `$0.00`.

@@ -422,7 +422,7 @@ class TestEveryRefusalFires:
         txn = _template_row(seed_periods[0], template)
         basis = _basis_for(seed_user)
         # Priced once BEFORE the definition goes, as a screen prices it
-        # before anything moves (plan#4093).  The set door loads what it
+        # before anything moves (step#4093).  The set door loads what it
         # prices, re-selecting a row missing an input under the session's
         # autoflush, which would write the dropped link this case plants and
         # meet ck_transactions_one_pricing_link.  Loaded first, the planted

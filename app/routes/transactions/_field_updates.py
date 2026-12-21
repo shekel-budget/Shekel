@@ -5,7 +5,7 @@ re-key of the override flip pushed that module to ``max-module-lines``; the
 cut is the one X-au-j made for :mod:`._gates`, one step later in the same
 handler: the gates run BEFORE this step, and what follows it
 (``apply_requested_status`` and the commit) stays with the handler, as the
-posting reconcile between them did until plan task plan#3097.
+posting reconcile between them did until task#3097.
 
 **Since plan step ``balance:X-bi-7b`` (leaf 7b-2) this step forks on the
 row's SHAPE.**  A one-off is a rule-less definition plus its placed row
@@ -16,12 +16,12 @@ and land there through the one act the template edit form calls
 corrects the definition's price IN PLACE and never detaches the row
 (**R-BAL29**, **R-BAL37**); a period move RE-PLACES the row on the target
 paycheck's start unless the owner had stated a day (**R-BAL33**), and on a card
-by whether the bill was bought (ruling **plan#2976**); and a moved due date
+by whether the bill was bought (**ruling#2976**); and a moved due date
 carries ``occurs_on`` with it (**R-BAL25**).  A RECURRING
 definition's row keeps every act it had: a typed figure or a period move
 detaches it (OWN, ``is_override``), because that is a statement about one
 occurrence among many; and on a card a move re-dates it by the one-time rule
-(ruling **plan#2991**, ``repeating_row_move``), its occurrence staying.  A
+(**ruling#2991**, ``repeating_row_move``), its occurrence staying.  A
 link-less row -- a CC payback, the one shape this
 door still reaches with no definition since the family's cutover -- keeps
 its own branch, frozen.
@@ -141,7 +141,7 @@ def _place_the_date(
 
     The date is the owner's typed one, else the row's; a period move then
     RE-PLACES it through ``one_off.due_date_after_move`` (rulings
-    **R-BAL33**, **plan#2976**), and a changed date is written through
+    **R-BAL33**, **ruling#2976**), and a changed date is written through
     ``one_off.state_due_date`` (**R-BAL25**), the one writer that carries
     ``occurs_on`` with it.  The two refusals are the ones act 2 of
     :func:`_apply_field_updates` names, asked in the order the row would
@@ -191,7 +191,7 @@ def _re_date_a_repeating_row(
 ) -> None:
     """Put the date a move leaves on a repeating row on a card into *data*.
 
-    Ruling **plan#2991**.  Into the payload for act 1 to write, because only a placed
+    **ruling#2991**.  Into the payload for act 1 to write, because only a placed
     row's date carries ``occurs_on``.  Read at act 0, for the source paycheck.
 
     Args:
@@ -228,10 +228,10 @@ def _apply_field_updates(
        ``render_transaction_cell`` reads for the due caption, so the
        response's own load serves it from the identity map), and whether a
        card counts this row from its date, by the flag the save leaves it
-       with (ruling **plan#2976**).  NEW: for a
+       with (**ruling#2976**).  NEW: for a
        placed row the ITEM fields (:data:`_ITEM_FIELDS`) are taken out of
        ``data`` here, so the row loop never writes a definition's field
-       onto the row (nor, until plan task plan#3097, did the handler's
+       onto the row (nor, until task#3097, did the handler's
        posting pre-filter see a ``category_id`` the propagation had already
        reconciled).
     1. the ``setattr`` loop over the ROW's fields.  ``status_id`` and
@@ -249,8 +249,8 @@ def _apply_field_updates(
        owner's typed one, else the row's; a period move then RE-PLACES it
        (``one_off.due_date_after_move``, **R-BAL33**): the target
        paycheck's start unless the date was not the source paycheck's start,
-       an owner-stated day read by position, and on a card by ruling
-       **plan#2976**.  **Two refusals guard it**
+       an owner-stated day read by position, and on a card by
+       **ruling#2976**.  **Two refusals guard it**
        (leaf 7b-3, found by adversarial review at this door): a period move
        into a paycheck that already holds a row of the definition
        (``one_off.holds_a_row_in``, R-BAL24's one row per paycheck), and a
@@ -277,8 +277,8 @@ def _apply_field_updates(
        are applied to ``txn.template`` -- a changed name reaches every row of
        the definition through the bulk rename -- and the rows it holds are
        brought into line, the row's own category and TEMPLATE ownership
-       included (their postings were reconciled with them until plan task
-       plan#3097).  The flags need no
+       included (their postings were reconciled with them until
+       task#3097).  The flags need no
        propagation: the row reads them off its definition.  A row the
        interim detached (``is_override``) and NOT re-priced in this request
        is skipped by that propagation, as any overridden row is (its category
@@ -297,8 +297,8 @@ def _apply_field_updates(
        left as crafted-only; the suite's own posting-lifecycle cases posted
        the pair once their rows became placed, and the handler now applies a
        lock-lifting transition before this step (*unlock, edit, lock*,
-       ruling **R-BAL58**; it reconciled the ledger after it too until plan
-       task plan#3097), so the propagation finds the row projected.
+       ruling **R-BAL58**; it reconciled the ledger after it too until
+       task#3097), so the propagation finds the row projected.
     5. **NEW -- the figure's OTHER half.**  A placed row whose definition
        holds ANOTHER row (a bank-born envelope's, one per paycheck) takes
        the figure as its OWN with the flag beside it, one occurrence among

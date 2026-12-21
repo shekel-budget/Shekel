@@ -2,7 +2,7 @@
 once while its kept payment is offered where the row is not.
 
 A Checking bill goes on the card by a Credit press (:func:`._helpers._on_the_card`):
-since ruling plan#3227 "Paid from" names a cash account, never a card.
+since ruling#3227 "Paid from" names a cash account, never a card.
 """
 
 from __future__ import annotations
@@ -53,7 +53,7 @@ from ._helpers import (
 )
 
 #: Why the tests that reopen a bill paid elsewhere moved off the card.
-_RE_EXPRESSED = """Re-expressed by ruling plan#3104 (developer 2026-11-09, CLAUDE.md rule 5),
+_RE_EXPRESSED = """Re-expressed by ruling#3104 (developer 2026-11-09, CLAUDE.md rule 5),
 whose option text moves these tests "to a second checking or savings account,
 where it still works": a revert of a row put on the card now takes its payment
 home, so the bill reopened with its payment elsewhere is planned on Savings and

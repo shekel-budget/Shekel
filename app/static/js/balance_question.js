@@ -1,7 +1,7 @@
 /**
  * Ask whether a typed balance already includes a payment, once another amount is typed.
  *
- * Ruling plan#5127: an amount typed over a card's payoff could have been sent before or
+ * ruling#5127: an amount typed over a card's payoff could have been sent before or
  * after the balance typed for the card, so the page asks.  The server draws the question
  * (templates/_balance_question.html) hidden and disabled, naming the amount box it is
  * about in ``data-asks-of-amount`` and, on the reconcile list, the row's tick in

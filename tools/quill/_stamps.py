@@ -1,4 +1,4 @@
-"""CI's backstop to the commit hook (ruling plan#1872; plan#1861's spec, item 5): a card's pull
+"""CI's backstop to the commit hook (ruling#1872; step#1861's spec, item 5): a card's pull
 request is refused while a commit it brings names no task under the card.
 
 **Each commit made on ``card/N`` names the task under N it builds**, by the trailer ``Task:

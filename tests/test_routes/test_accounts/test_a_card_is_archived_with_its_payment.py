@@ -1,6 +1,6 @@
-"""A card's one payment is archived and unarchived with the card (task plan#3697).
+"""A card's one payment is archived and unarchived with the card (task#3697).
 
-Every card has one payment, made with the card (task plan#2933), so the
+Every card has one payment, made with the card (task#2933), so the
 account archive's refusal of an account an active recurring transfer names
 held every card.  The card's own payment is archived with it now, through the
 transfers' own archive act, and comes back with it through their unarchive
@@ -124,7 +124,7 @@ class TestArchivingACardArchivesItsPayment:
     ):
         """With its payment archived by hand first, only the card archives.
 
-        The Recurring page refuses that archive since task plan#3757; data
+        The Recurring page refuses that archive since task#3757; data
         from before it can hold the state (:func:`_archive_by_hand`).
         """
         with app.app_context():
@@ -147,7 +147,7 @@ class TestUnarchivingACardBringsItsPaymentBack:
     ):
         """Archived and unarchived the same day: the same rows come back, live.
 
-        Every card has one payment (task plan#2933), so an active card has
+        Every card has one payment (task#2933), so an active card has
         an active one.
         """
         with app.app_context():
@@ -201,7 +201,7 @@ class TestUnarchivingACardBringsItsPaymentBack:
     ):
         """A stale tab's Unarchive on an active card leaves its archived payment archived.
 
-        The payment is archived by hand, as data from before task plan#3757
+        The payment is archived by hand, as data from before task#3757
         can hold (:func:`_archive_by_hand`).
         """
         with app.app_context():

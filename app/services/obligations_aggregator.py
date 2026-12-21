@@ -37,7 +37,7 @@ The shared filter applied here, in one place, by every consumer:
      on the dev database today.
   3. Skip if what one occurrence commits is ``0`` -- nothing to contribute.
      That is the definition's price on the read pass's day, by the rule that
-     prices its rows (:func:`todays_price`, ruling plan#2693, plan step
+     prices its rows (:func:`todays_price`, ruling#2693, plan step
      **X-bp**): a salary profile's definition, its priced paycheck's net
      (ruling **R-SAL71**, plan step salary:X-av-2); a loan payment, amount
      rule 4 in either mode, its standing extra included; any other
@@ -49,7 +49,7 @@ The shared filter applied here, in one place, by every consumer:
      Track.  **There is no ``None`` arm any more**: a definition states a
      price or the rule refuses it, exactly as its rows would be refused.
      **A card's worked-out payment is skipped here too, whatever it asks**
-     (plan task plan#3700): each of its rows is what the card owes then, so no
+     (task#3700): each of its rows is what the card owes then, so no
      one figure repeats to convert, and one $800 purchase read as $800 x 26 /
      12 = $1,733.33 a month.  What it carries is the card's bills, each counted
      as itself.
@@ -109,7 +109,7 @@ handed in disagreeing -- which is the same reason every producer beside this
 one takes it.  Only a route builds one (developer ruling 2026-08-16); this
 module TAKES it.
 
-**The pricing entries take a SET since plan#4236** (ruling plan#4162):
+**The pricing entries take a SET since task#4236** (ruling#4162):
 :func:`todays_price`, :func:`template_monthly_or_none`, :func:`committed_monthly`
 and :func:`committed_monthly_by_key` each ask the amount model's definition
 doors ONCE for every definition they are handed, so the doors load what they
@@ -120,10 +120,10 @@ A caller holding one definition hands a set of one.
 
 Every function here is a read: ORM template instances and the pass in,
 Decimal results out.  No Flask imports.  **A template handed in must be an ORM
-instance** (ruling plan#4162), saved or not: the amount model's definition
+instance** (ruling#4162), saved or not: the amount model's definition
 doors load what they price by reading SQLAlchemy's own state off it, and the
 set entries key their answers by it.  The ``types.SimpleNamespace`` stand-ins
-the tests built until plan#4093 and plan#4236 are real unsaved templates now.
+the tests built until step#4093 and task#4236 are real unsaved templates now.
 """
 
 from dataclasses import dataclass
@@ -176,7 +176,7 @@ def template_rule(template: RecurringTemplate):
     both ORM kinds since plan step R2e-3 (which read as
     ``recurrence_rule_id IS NULL`` until plan step R-F6 moved the owning FK
     onto the rule).  It read the attribute through ``getattr`` with a
-    default until plan#4236, for the ``types.SimpleNamespace`` stand-ins the
+    default until task#4236, for the ``types.SimpleNamespace`` stand-ins the
     tests built; the last of them is a real unsaved template now, since the
     set entries key their answers by the template (the module docstring).
 
@@ -197,7 +197,7 @@ def template_rule(template: RecurringTemplate):
 class TodaysPrice:
     """What one occurrence of a definition commits on the read pass's day.
 
-    The value :func:`todays_price` answers (ruling plan#2693, plan step
+    The value :func:`todays_price` answers (ruling#2693, plan step
     **X-bp**).  The Recurring page's Amount column and the Archived drawer
     read :attr:`amount`; a monthly equivalent converts it at
     :meth:`pay_cadence`.  A value rather than a bare ``Decimal`` because the
@@ -216,7 +216,7 @@ class TodaysPrice:
         next_row_on: For a card's worked-out payment, the day of the payment
             *amount* is (:func:`~app.services.balance_at.next_card_payment`),
             which the Recurring page's Next column shows so the two name one
-            payment (plan task plan#3894); ``None`` when it has no row left, and
+            payment (task#3894); ``None`` when it has no row left, and
             for every other definition, whose figure is a price as of the day
             and whose Next date is its repeat's.
     """
@@ -258,11 +258,11 @@ def todays_price(
     """Return what one occurrence of each of *templates* commits on the read pass's day.
 
     **The ONE producer of a definition's figure on the Recurring and savings
-    pages** (ruling plan#2693, plan step **X-bp**): the Recurring page's
+    pages** (ruling#2693, plan step **X-bp**): the Recurring page's
     Amount and monthly columns, the Archived drawer's Amount, the
     emergency-fund floor and each goal's monthly contribution all read it.
 
-    **It prices a SET** (plan#4236, ruling plan#4162): the definitions no
+    **It prices a SET** (task#4236, ruling#4162): the definitions no
     paycheck prices are handed to the amount model's definition doors in one
     ask per door (:func:`_definition_prices`), and each door loads what it
     prices for the whole set before it prices, so a page's definitions cost
@@ -284,7 +284,7 @@ def todays_price(
       first day one of its rows still planned is dated on or after the pass's
       day, worked out or typed over, and that day carried for the Recurring
       page's Next column (:func:`~app.services.balance_at.next_card_payment`,
-      plan tasks plan#3700 and plan#3894), because the rule prices a row off
+      task#3700 and task#3894), because the rule prices a row off
       the card's balance and a row imagined on the day would read ``$0.00``
       from each due date until the next close.  It is a figure and never a
       monthly one (:func:`monthly_or_none`);
@@ -292,8 +292,8 @@ def todays_price(
 
     **Which of the last three prices a definition is the one reading** the
     row's classifier and the estimate's pricer ask too
-    (:func:`~app.services.cash_ledger.transfer_definition_rule`, ruling
-    plan#4548), dispatched through :data:`_TODAYS_PRICE_BY_RULE`, so the
+    (:func:`~app.services.cash_ledger.transfer_definition_rule`,
+    ruling#4548), dispatched through :data:`_TODAYS_PRICE_BY_RULE`, so the
     figure here and the definition's rows cannot be priced by two rules.  A
     transaction template carries neither settings row and reads rule 3: the
     paycheck is asked first.
@@ -371,8 +371,8 @@ def _definition_prices(
     """The card's rule, rule 4 or rule 3 on the pass's day, for the definitions no paycheck prices.
 
     Each definition is sorted by the one reading of which rule prices it
-    (:func:`~app.services.cash_ledger.transfer_definition_rule`, ruling
-    plan#4548), and each rule's arm (:data:`_TODAYS_PRICE_BY_RULE`) prices
+    (:func:`~app.services.cash_ledger.transfer_definition_rule`,
+    ruling#4548), and each rule's arm (:data:`_TODAYS_PRICE_BY_RULE`) prices
     every definition that rule takes at once.  The reading asks a transfer
     definition's two settings rows, so the transfer definitions' pricing
     inputs are loaded for the whole set first
@@ -388,7 +388,7 @@ def _definition_prices(
     definition is still priced for such an owner.
 
     **Each door is asked ONCE, for every definition its rule prices**
-    (plan#4236), so each loads the inputs of the whole set in one batched
+    (task#4236), so each loads the inputs of the whole set in one batched
     statement per input.  A door handed no definition issues no statement.
     Each ask reads two columns of its definition beside the door's own load
     (``id`` for the refusal's subject, and a transfer's ``to_account_id``),
@@ -429,8 +429,8 @@ def _card_payments_today(
 
     The first of its rows still planned on or after the pass's day, worked
     out or typed over, and that row's day for the Recurring page's Next
-    column (:func:`~app.services.balance_at.next_card_payment`, plan tasks
-    plan#3700 and plan#3894).  The card's balance prices it, folded over the
+    column (:func:`~app.services.balance_at.next_card_payment`,
+    task#3700 and task#3894).  The card's balance prices it, folded over the
     pass's baseline scenario's rows, so this arm needs that scenario as rule
     4's does.  Each payment is its own card's fold, so they are asked one at
     a time.
@@ -538,8 +538,8 @@ def _price_subject(template: RecurringTemplate, ctx: BalanceContext) -> str:
 
 # ``todays_price``'s dispatch: one arm per rule a transfer DEFINITION can take,
 # keyed by the one reading's answer
-# (:func:`~app.services.cash_ledger.transfer_definition_rule`, ruling
-# plan#4548), as ``cash_ledger.definition_cash_by_row`` dispatches on it.  A
+# (:func:`~app.services.cash_ledger.transfer_definition_rule`,
+# ruling#4548), as ``cash_ledger.definition_cash_by_row`` dispatches on it.  A
 # mapping so a rule added without an arm here raises at the lookup rather than
 # taking rule 3's.  Each arm prices every definition its rule takes at once,
 # in this order (:func:`_definition_prices`).
@@ -639,7 +639,7 @@ def _todays_paycheck(
 def _repeats_one_figure(template: RecurringTemplate) -> bool:
     """Return whether one figure of *template*'s repeats, so it has a monthly one.
 
-    Filter step 3's second half (plan task plan#3700): every definition but a
+    Filter step 3's second half (task#3700): every definition but a
     card's worked-out payment, whose rows are each what the card owes then.  Its
     figure is its next row's (:func:`todays_price`) and says nothing of the row
     after: one $800 purchase on the card read $800 x 26 / 12 = $1,733.33 a month.
@@ -754,14 +754,14 @@ def template_monthly_or_none(
 
     :func:`monthly_or_none` for a caller that holds the templates and the
     pass but has neither read nor priced the definitions: this prices them
-    (:func:`todays_price`, ONCE for the set, plan#4236), reads each one that
+    (:func:`todays_price`, ONCE for the set, task#4236), reads each one that
     commits something through the composed door
     (:func:`app.services.recurring_definition.read_definition`) and hands
     both down.  The ``/savings`` emergency-fund floor and the per-goal
     contribution floors take this entry through :func:`committed_monthly`
     and :func:`committed_monthly_by_key`; the Recurring surface, which has
     already read and priced every definition once, takes the one below it.
-    It took one template until plan#4236, so a total priced its definitions
+    It took one template until task#4236, so a total priced its definitions
     one at a time.
 
     The skips that need no walk are asked FIRST, so a definition that cannot
@@ -840,8 +840,8 @@ def committed_monthly(
     **It sums over *templates* as handed, so a definition handed twice counts
     twice**, as each group of :func:`committed_monthly_by_key` counts it and as
     the Recurring surface's subtotal counts a row: the set is priced once, and
-    the total reads each occurrence's figure off it.  From task plan#4236
-    until task plan#4592 it summed the priced map's values, and that map
+    the total reads each occurrence's figure off it.  From task#4236
+    until task#4592 it summed the priced map's values, and that map
     holds one entry per definition, so a repeat counted once here and twice
     everywhere else.
 
@@ -853,7 +853,7 @@ def committed_monthly(
     which holds each row's figure for its share).  Per E-24 / HIGH-05, every
     consumer must call one of the two or that per-row filter rather than
     inline its own.  **Each counts a bill on a card and not a payment into a
-    card** (ruling plan#3527; plan tasks plan#3530 and plan#3700): the
+    card** (ruling#3527; task#3530 and task#3700): the
     Recurring surface lists a payment into a card and leaves it out of its
     totals, and the emergency-fund floor hands this the bills on each card
     checking pays and none of checking's payments into a card.  This sums
@@ -902,7 +902,7 @@ def committed_monthly_by_key(
 ) -> dict[_GroupKey, Decimal]:
     """Return :func:`committed_monthly` of each group in *groups*, priced as one set.
 
-    **The grouped form** (plan#4236, ruling plan#4162), for a page that
+    **The grouped form** (task#4236, ruling#4162), for a page that
     publishes one total per group: the ``/savings`` goal cards each show the
     committed monthly contribution into the goal's account.  Every group's
     definitions are priced and filtered in ONE ask of

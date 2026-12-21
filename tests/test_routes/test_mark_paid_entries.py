@@ -295,7 +295,7 @@ class TestCreditStatusGuard:
         """PATCH with status_id=CREDIT on tracked transaction returns 400.
 
         The Credit status conflicts with entry-level credit handling, and
-        the refusal says so (since plan task plan#3057 in the status door's
+        the refusal says so (since task#3057 in the status door's
         words, ``transaction_service.verify_requested_status``: no row enters
         Credit, and this one puts each purchase on the card by its CC tick).
         """
@@ -321,12 +321,12 @@ class TestCreditStatusGuard:
     ):
         """PATCH with status_id=CREDIT on non-tracked transaction is refused too.
 
-        It succeeded until plan task plan#3057 -- finding plan#2133: the Save
+        It succeeded until task#3057 -- finding#2133: the Save
         set the bare Credit status, with no payback and no movement, so the
         row's money left checking's projection -- and this test, named
         ``test_update_allows_credit_status_non_tracked``, pinned that.  No row
-        enters Credit now: the Credit button puts a row on the card (rulings
-        plan#2887, plan#2888), the refusal points there, and the row is
+        enters Credit now: the Credit button puts a row on the card
+        (ruling#2887, ruling#2888), the refusal points there, and the row is
         untouched.
         """
         with app.app_context():
@@ -351,7 +351,7 @@ class TestCreditStatusGuard:
 
 
 class TestPostPaidEntryMutation:
-    """A Paid row closed from its purchases takes any change to them (plan#4901).
+    """A Paid row closed from its purchases takes any change to them (ruling#4901).
 
     What the row recorded IS the sum of its purchases, so an add, a correction
     and a removal each move it by exactly what the purchase moved.  A row
@@ -359,10 +359,10 @@ class TestPostPaidEntryMutation:
     follow and the purchase's own movement would be counted beside the covering
     movement that already carries the whole close (ruling **R-BAL80**).
 
-    A correction was refused from plan step X-au-c3 until ruling
-    **plan#4901**, while a carry kept a stored leftover in the next
-    paycheck's row; that leftover is worked out from this record now (ruling
-    **plan#3973**).
+    A correction was refused from plan step X-au-c3 until
+    **ruling#4901**, while a carry kept a stored leftover in the next
+    paycheck's row; that leftover is worked out from this record now
+    (**ruling#3973**).
 
     The service-level controls live in
     ``test_entry_service.test_a_settled_rows_purchases

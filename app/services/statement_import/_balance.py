@@ -17,7 +17,7 @@ strongest standing bank level the run reaches, then the latest day.  Every
 other standing bank level the run reaches is read as a checkpoint,
 ``walked - observed``, which is the bank's record checked against itself: two
 of its own figures with every line between them recorded either agree to the
-cent or one of them was placed on a day it is not the balance for.  Until this
+cent or one of them is wrong, or on a day it is not the balance for.  Until this
 step ONE level was chosen for the whole account, so a ``file_chain`` level in
 an old run left every day of a later, disconnected run unpriced -- including
 that run's own placed day, whose crossing is empty.  A run holding lines and
@@ -36,19 +36,12 @@ the cash series on the real Checking account (``balance_at._cash_flow``), and
 a statement account will hold a few hundred recorded days, so there is nothing
 to buy by writing the second walk.
 
-**Two readers, and they mean different things by EVIDENCE.**
-:func:`~._anchor.window_opening` asks this for the balance before a
-file's first line, and what it learns is that TWO STATEMENTS AGREE -- so it
-caps what it returns (:func:`~._anchor._held_at_end_of`) at
-:attr:`~app.enums.StatementBalanceEvidenceEnum.CORROBORATED` and applies its own
-weakest-link rule on top, against the anchor of the run that priced the day
-(:meth:`BankBalances.anchor_for`).  A REPORT asks this to display a figure and
-learns nothing new, so it carries each anchor's own strength unchanged.  The
-cap therefore lives at the reader that earns it, never here.  A checkpoint
-that DISAGREES changes neither reader's answer (**R-BAL66**): the comparison
-is an instrument and never a gate (**R-GF**), and by rank the checkpoint is the
-weaker of the two figures, so letting it weaken the anchor would invert the
-evidence ladder.
+**How firmly each standing level is held is part of this read, and stored
+nowhere** (**ruling#5086**, :mod:`._evidence`): it turns on which other levels of
+the run stand and on the lines between them, which is exactly what this module
+holds.  A checkpoint that AGREES can confirm the anchor and be confirmed by it
+(**ruling#5087**); one that DISAGREES changes nothing (**R-BAL66**), because the
+comparison is an instrument and never a gate (**R-GF**).
 
 **A day is answered only when the recorded lines REACH it** from its run's
 anchor.  The walk is exact only if every line between the two days is
@@ -58,11 +51,14 @@ fold's result rather than present with a guess, and
 :func:`~._anchor.window_opening` says which kind of absence it met: a gap, or
 an account the record prices nowhere.
 
-**The windows it reads are trustworthy only because deletion releases
-anchors** (:func:`~._anchor.release_anchors_from`): an import's window claims
+**A worked-out balance is trustworthy here only because deletion releases
+it** (:func:`~._anchor.release_anchors_from`): an import's window claims
 days its lines covered, and ``delete_import`` takes the lines only it sighted
 while a later overlapping import keeps its own window.  Before that release
-existed this reported "covered" over a `$150.00` hole.
+existed this reported "covered" over a `$150.00` hole.  A balance on the day its
+own file states (:mod:`._stated_day`) is the bank's for that day whatever lines
+go, so it stays, and a line missing between two of them shows as the difference
+of a checkpoint.
 
 Services-boundary discipline: no Flask import, no clock read.  It queries, which
 is this package's shape (:mod:`._identity`, :mod:`._anchor`) and for the same
@@ -81,7 +77,14 @@ from app.enums import StatementBalanceEvidenceEnum
 from app.extensions import db
 from app.models.account import AccountAnchorHistory
 from app.models.anchor_release import AnchorRelease
-from app.models.statement_import import BankStatementLine, StatementImport
+from app.models.statement_import import (
+    BankStatementLine,
+    StatementImport,
+    StatementLineSighting,
+)
+
+from ._adapters import exact_balance_day_source_ids
+from ._evidence import StandingFigure, evidence_among
 
 _ZERO_MONEY = Decimal("0.00")
 _ONE_DAY = timedelta(days=1)
@@ -92,28 +95,32 @@ class BankAnchor:
     """The recorded fact a run's derived bank balances are walked from.
 
     **A value rather than the :class:`~app.models.account.AccountAnchorHistory`
-    row it came from**, because what a derivation needs is the three facts
-    below and nothing else -- and handing a reader the ORM row invites it to
+    row it came from**, because what a derivation needs is the day, the figure
+    and how firmly it is held, and handing a reader the ORM row invites it to
     reach through to the import's ``declared_start`` and grow a dependency on
-    which import happened to win.  The fourth field derives nothing: it is
-    the statement's NAME, carried so the agreement page can say which file
-    a run walks from (ruling **R-BAL63**), because a re-import legitimately
-    places a second figure on the same day and the day alone cannot tell the
-    two apart.
+    which import happened to win.  The other two derive nothing.  The
+    statement's NAME lets the agreement page say which file a run walks from
+    (ruling **R-BAL63**), because a re-import legitimately places a second
+    figure on the same day and the day alone cannot tell the two apart; its
+    import's id is which statement that is, two files being free to share a
+    name.
 
     Attributes:
-        day: The day the figure is the balance FOR -- the level's solved
-            ``observed_on``, never the day the file's header names.
+        day: The day the figure is the balance FOR -- the level's
+            ``observed_on``.  The day the file's header names only where its
+            source states the balance's own day (:mod:`._stated_day`).
         balance: What the bank said the account held at the end of that day.
-        evidence: How strongly that figure is held, as the WEAKEST LINK in the
-            chain behind it (ruling **R-GF**).
+        evidence: How firmly that figure is held, as the record stands
+            (:mod:`._evidence`).
         file_name: The uploaded name of the statement that stated it.
+        import_id: The import that placed it.
     """
 
     day: date
     balance: Decimal
     evidence: StatementBalanceEvidenceEnum
     file_name: str
+    import_id: int
 
     @property
     def unconfirmed(self) -> bool:
@@ -138,9 +145,9 @@ class Checkpoint:
     walks from its anchor, and every OTHER standing bank level the run
     reaches states a figure for a day the walk can price.  With every line
     between the two days recorded, the two figures either agree to the cent
-    or one of them is placed on a day it is not the balance for -- most often
-    a level whose day the import door had to ASSUME (ruling **R-GN**) rather
-    than solve.  It is REPORTED and it moves nothing (**R-BAL66**).
+    or one of them is wrong, or is placed on a day it is not the balance for,
+    which only a source whose day the import door has to work out can be
+    (:mod:`._anchor`).  It is REPORTED and it moves nothing (**R-BAL66**).
 
     Attributes:
         day: The level's own day.
@@ -148,8 +155,9 @@ class Checkpoint:
         walked: What the run's walk says it held -- the anchor's figure plus
             the lines between, read off the same prefix sum every priced day
             is.
-        evidence: How strongly the observed figure is held.
+        evidence: How firmly the observed figure is held.
         file_name: The uploaded name of the statement that stated it.
+        import_id: The import that placed it.
     """
 
     day: date
@@ -157,6 +165,7 @@ class Checkpoint:
     walked: Decimal
     evidence: StatementBalanceEvidenceEnum
     file_name: str
+    import_id: int
 
     @property
     def difference(self) -> Decimal:
@@ -210,7 +219,7 @@ class RecordedRun:
 class BankBalances:
     """A fold of the bank's own record, already sampled.
 
-    **TOTAL** (ruling **R-BAL65**): an account with no recorded line has no
+    **TOTAL** (ruling **R-BAL65**): an account no import covers has no
     run, one whose runs reach no standing bank level has runs that anchor on
     nothing, and neither is a ``None`` a reader must branch on -- "the bank's
     record prices no day" is ``balances`` being empty.
@@ -240,10 +249,7 @@ class BankBalances:
         :func:`~._anchor.window_opening`): an anchored run prices at least its
         anchor's own day, and an account with none has nothing an import
         could be checked against.  Read off the runs this fold already holds,
-        so the question costs no second read of the levels -- and it is the
-        RUNS' answer rather than "a standing level exists": a standing level
-        that no run reaches anchors nothing (:func:`_recorded_runs`), so it
-        prices no day and must not count as one.
+        so the question costs no second read of the levels.
         """
         return any(run.anchor is not None for run in self.runs)
 
@@ -252,9 +258,9 @@ class BankBalances:
 
         Non-``None`` exactly when ``balances`` holds *day* (for a day that was
         requested), because both read :meth:`RecordedRun.prices`.  What
-        :func:`~._anchor._held_at_end_of` caps an opening's evidence against
-        (ruling **R-BAL66**): the strength of the figure the day was actually
-        walked from, not of the strongest level the account holds anywhere.
+        :func:`~._anchor._held_at_end_of` names as the balance an opening was
+        worked from (ruling **R-BAL66**): the figure the day was actually
+        walked from, not the strongest level the account holds anywhere.
         """
         run = _run_pricing(self.runs, day)
         return None if run is None else run.anchor
@@ -266,9 +272,9 @@ def bank_levels(
     """Return every BANK level of *account_id* with its release, if any.
 
     ONE fetch that :func:`standing_bank_levels` narrows and
-    :func:`~._reads.import_history` reads per import, split so a reader that
-    needs the answer for twenty imports at once pays one query rather than
-    twenty while still reaching the one predicate the release door acts on.
+    :attr:`BankRecord.levels` carries, so a reader that needs the answer for
+    twenty imports at once pays one query rather than twenty while still
+    reaching the one predicate the release door acts on.
 
     Args:
         account_id: The account whose levels to read.
@@ -340,29 +346,32 @@ def file_names_of(import_ids) -> "dict[int, str]":
     )
 
 
-def anchor_evidence(level: AccountAnchorHistory) -> StatementBalanceEvidenceEnum:
-    """Return one level's own evidence.
+def _proved_imports(import_ids: "Iterable[int]") -> "set[int]":
+    """Return which of *import_ids* are of a file that proves its own balance.
 
     Args:
-        level: The level row; every row carries an ``evidence_id``.
+        import_ids: Imports that placed a balance.
 
     Returns:
-        Its :class:`~app.enums.StatementBalanceEvidenceEnum` member.
-
-    **Resolved from the ID and never from the ref row's ``name``**, which is
-    the project-wide IDs-for-logic rule at the one place it is easiest to
-    break: ``StatementBalanceEvidenceEnum(<ref row>.name)`` reads naturally
-    and turns a display string into a dispatch, where
-    ``shekel-refname-compare`` cannot see it because it is a constructor rather
-    than a comparison.  Found by adversarial review 2026-08-23.
+        Those whose file stated a running balance beside its lines.  One line
+        answers for the file: the import door refuses a file stating it beside
+        some lines and not others (:func:`~._integrity.carries_running_balance`),
+        and one whose own running balance does not reach its stated figure
+        (:func:`~._anchor.resolve_anchor`).  No query for an empty list.
     """
-    # Imported inside the call because ``ref_cache`` imports the models this
-    # module imports, so a module-scope import would close a cycle at start.
-    # Pylint: ``import-outside-toplevel`` (1/0) -- a real import cycle, not a
-    # cost dodge; ``app/models/transaction.py`` takes the same shape.
-    from app import ref_cache  # pylint: disable=import-outside-toplevel
-
-    return ref_cache.statement_balance_evidence_member(level.evidence_id)
+    wanted = list(import_ids)
+    if not wanted:
+        return set()
+    return {
+        import_id for (import_id,) in (
+            db.session.query(StatementLineSighting.import_id)
+            .filter(
+                StatementLineSighting.import_id.in_(wanted),
+                StatementLineSighting.running_balance.isnot(None),
+            )
+            .distinct()
+        )
+    }
 
 
 def walk_rank(
@@ -390,11 +399,13 @@ def walk_rank(
 
 def _strongest_then_latest(
     levels: "list[AccountAnchorHistory]",
+    evidence: "dict[int, StatementBalanceEvidenceEnum]",
 ) -> AccountAnchorHistory:
     """Return which of *levels* a run walks from.
 
     Args:
         levels: The standing bank levels one run reaches.  Must be non-empty.
+        evidence: How firmly each is held, by the import that placed it.
 
     Returns:
         The strongest by evidence; among equals the latest day; among those
@@ -403,21 +414,11 @@ def _strongest_then_latest(
     **Chosen by EVIDENCE first, with recency only as a tie-break.**  That is
     the correction of a comment claiming any anchor would serve because they
     are "mutually consistent by construction", which was false twice over: a
-    ``file_chain`` anchor is solved against the file's own chain and an
-    uncorroborated one against nothing, so neither consults a prior anchor and
-    two can disagree freely; and ``created_at`` is the IMPORT ACT's time, not
-    the statement's, so an unrelated later import would otherwise displace a
+    ``file_chain`` anchor is solved against the file's own chain and a first
+    import's against nothing, so neither consults a prior anchor and two can
+    disagree freely; and ``created_at`` is the IMPORT ACT's time, not the
+    statement's, so an unrelated later import would otherwise displace a
     nearer, stronger anchor.  Refuted by adversarial review 2026-08-23.
-
-    **The strength ORDER is read from the enum, never from the ref row's id.**
-    Sorting by ``evidence_id`` would work only while the seed happens to
-    INSERT the ladder in order -- a second statement of the ladder, in a
-    migration, that nothing reconciles against
-    :attr:`~app.enums.StatementBalanceEvidenceEnum.strength`.  It was written
-    that way first and was measured BACKWARDS: the seed writes
-    ``file_chain, corroborated, uncorroborated``, so ``id DESC`` returned the
-    WEAKEST anchor.  A run holds a handful of levels, so the ordering that
-    matters is done here over the enum and the tie-break is a sort.
 
     **Applied per RUN since plan step ``balance:X-bj-1b``** (ruling
     **R-BAL63**); applied once per account before it, which is finding
@@ -426,7 +427,8 @@ def _strongest_then_latest(
     return max(
         levels,
         key=lambda level: (
-            *walk_rank(anchor_evidence(level), level.observed_on), level.id,
+            *walk_rank(evidence[level.statement_import_id], level.observed_on),
+            level.id,
         ),
     )
 
@@ -503,11 +505,11 @@ def _merged_runs(
 
 @dataclass(frozen=True)
 class Placement:
-    """One figure a file stated, placed on a day, and the days it rests on.
+    """One figure whose day was worked out, and the days it rests on.
 
     **It rests on the unbroken stretch of days that were imported when it was
-    worked out**, from the first of them through the day it is for (ruling
-    **plan#4890**, amending **plan#4869** and **plan#4873**; Josh
+    worked out**, from the first of them through the day it is for
+    (**ruling#4890**, amending **ruling#4869** and **ruling#4873**; Josh
     2026-12-19).  Days imported later never join it, though they may join the
     same run of :func:`covered_runs`: nothing about the figure was worked out
     over them.
@@ -538,7 +540,13 @@ class Placement:
 def placements_of(
     account_id: int, levels: "list[AccountAnchorHistory]",
 ) -> "list[Placement]":
-    """Return each of *levels* with the stretch of days it was worked out over.
+    """Return each WORKED-OUT one of *levels* with the days it was worked out over.
+
+    **A level whose file states its balance's own day is absent**
+    (:mod:`._stated_day`, **ruling#5117**): it was worked out from no line, so it
+    rests on none and no change of lines can undercut it.  It was withdrawn like
+    the rest until then, and deleting one of two statements that agreed took the
+    other's balance with it.
 
     The stretch is read off the windows of the imports up to and including
     the one that placed the level, in the order they ran
@@ -557,27 +565,31 @@ def placements_of(
             placed it.
 
     Returns:
-        One :class:`Placement` per level, in *levels*' order.  One query
-        however many are asked about, and none for an empty list.
+        One :class:`Placement` per worked-out level, in *levels*' order.  One
+        query however many are asked about, and none for an empty list.
     """
     if not levels:
         return []
     acts = (
         db.session.query(
-            StatementImport.id,
+            StatementImport.id, StatementImport.source_id,
             StatementImport.declared_start, StatementImport.declared_end,
         )
         .filter(StatementImport.account_id == account_id)
         .order_by(*StatementImport.act_order())
         .all()
     )
-    windows = [(start, end) for _import_id, start, end in acts]
+    windows = [(start, end) for _import_id, _source_id, start, end in acts]
+    exact = exact_balance_day_source_ids()
     through = {
         import_id: count
-        for count, (import_id, _start, _end) in enumerate(acts, start=1)
+        for count, (import_id, source_id, _start, _end) in enumerate(acts, start=1)
+        if source_id not in exact
     }
     placements = []
     for level in levels:
+        if level.statement_import_id not in through:
+            continue
         # Exactly one run holds it: ``budget.level_lies_within_file`` keeps a
         # level on its own file's window or the day before, and two runs are
         # never closer than a whole day nobody imported.
@@ -630,43 +642,6 @@ def reaches_end_of(
     return first <= first_needed and last >= high
 
 
-def bank_daily_movements(
-    account_id: int,
-) -> "list[tuple[date, Decimal]]":
-    """Return what the bank's recorded lines moved on each day, ascending.
-
-    Args:
-        account_id: The account whose lines to read.
-
-    Returns:
-        ``[(day, signed total), ...]`` -- one entry per DISTINCT day the
-        account has recorded lines for, ascending.  Empty for an account with
-        no recorded line.
-
-    Keyed by DAY rather than by line, because a balance is a fact about a day's
-    end: a boundary that split a day between two of its lines would name a
-    moment no bank reports.
-
-    **ONE aggregate over ``bank_statement_lines``, and two readers.**
-    :func:`_recorded_day_totals` prefix-sums it into the fold's running total,
-    and the books-vs-bank report reads the movements themselves -- which it
-    needs WITHOUT an anchor, because comparing what moved requires no level.
-    Each spelling its own ``SUM(amount) GROUP BY posted_on`` is the duplicate
-    an adversarial review measured on 2026-08-24, in a module whose own
-    docstring preaches one derivation sampled.
-    """
-    return (
-        db.session.query(
-            BankStatementLine.posted_on,
-            db.func.sum(BankStatementLine.amount),
-        )
-        .filter(BankStatementLine.account_id == account_id)
-        .group_by(BankStatementLine.posted_on)
-        .order_by(BankStatementLine.posted_on)
-        .all()
-    )
-
-
 def _recorded_day_totals(
     account_id: int,
 ) -> "tuple[list[date], list[Decimal]]":
@@ -680,13 +655,28 @@ def _recorded_day_totals(
         lines for, ascending, and the sum of every line posted on or before
         each.  Both empty for an account with no recorded line.
 
-    The prefix-sum half of :func:`bank_daily_movements`: a reader asking for
-    one day and a reader asking for two hundred consult the same running total.
+    Keyed by DAY rather than by line, because a balance is a fact about a day's
+    end: a boundary that split a day between two of its lines would name a
+    moment no bank reports.
+
+    **THE sum over ``bank_statement_lines``, and every figure is read off it**:
+    a balance walks it and a day's own movement is
+    :meth:`BankRecord.moved_on`.  *The books-vs-bank report read the movements
+    in a second statement until task#5115*, so an import committed between the
+    two could price a day by lines the walk beside it never held.
     """
     days: "list[date]" = []
     cumulative: "list[Decimal]" = []
     running = _ZERO_MONEY
-    for day, amount in bank_daily_movements(account_id):
+    for day, amount in (
+        db.session.query(
+            BankStatementLine.posted_on,
+            db.func.sum(BankStatementLine.amount),
+        )
+        .filter(BankStatementLine.account_id == account_id)
+        .group_by(BankStatementLine.posted_on)
+        .order_by(BankStatementLine.posted_on)
+    ):
         running += amount
         days.append(day)
         cumulative.append(running)
@@ -738,30 +728,62 @@ def _walked(
     )
 
 
-def _recorded_runs(
-    account_id: int, days: "list[date]", cumulative: "list[Decimal]",
-) -> "list[RecordedRun]":
-    """Return every recorded run with its anchor, if any, and its checkpoints.
+def _evidence_in_run(
+    reached: "list[AccountAnchorHistory]", proved: "set[int]",
+    days: "list[date]", cumulative: "list[Decimal]",
+) -> "dict[int, StatementBalanceEvidenceEnum]":
+    """Return how firmly each level one run reaches is held, by its import.
 
     Args:
-        account_id: The account whose runs and levels to read.
+        reached: The standing bank levels the run reaches.
+        proved: The imports whose file proves its own balance.
         days: The ascending distinct recorded days.
         cumulative: The running total through each of them.
 
     Returns:
-        One :class:`RecordedRun` per :func:`covered_runs` entry, ascending.
-
-    **A standing bank level belongs to the run that reaches it**
-    (:func:`reaches_end_of` to the run's last day), and to at most one, since
-    runs are disjoint and never adjacent.  A level whose lines were later
-    deleted from under it without a release -- possible only for a level on
-    the day BEFORE its file's first line, which rests on no line the delete
-    took -- may be reached by no run; it then anchors nothing, checks nothing
-    and is listed nowhere, and the next import re-establishes a level.
+        :func:`~._evidence.evidence_among`'s answer over them.
     """
-    standing = standing_bank_levels(account_id)
+    return evidence_among(
+        StandingFigure(
+            import_id=level.statement_import_id,
+            proves_itself=level.statement_import_id in proved,
+            starts_from=(
+                Decimal(str(level.anchor_balance))
+                - _through(days, cumulative, level.observed_on)
+            ),
+            line_days=bisect_right(days, level.observed_on),
+        )
+        for level in reached
+    )
+
+
+def _recorded_runs(
+    account_id: int, standing: "list[AccountAnchorHistory]",
+    days: "list[date]", cumulative: "list[Decimal]",
+) -> "tuple[list[RecordedRun], dict[int, StatementBalanceEvidenceEnum]]":
+    """Return every recorded run, and how firmly each standing level is held.
+
+    Args:
+        account_id: The account whose runs to read.
+        standing: Its standing bank levels.
+        days: The ascending distinct recorded days.
+        cumulative: The running total through each of them.
+
+    Returns:
+        One :class:`RecordedRun` per :func:`covered_runs` entry, ascending, with
+        its anchor, if any, and its checkpoints; and ``{import_id: evidence}``
+        over *standing*, whole.
+
+    **A standing bank level belongs to exactly one run**
+    (:func:`reaches_end_of` to the run's last day).  It stands no longer than its
+    own import, whose window is in some run, and ``budget.level_lies_within_file``
+    keeps it in that window or on the day before; and runs are disjoint and never
+    adjacent, so no second one reaches it.
+    """
     names = file_names_of(level.statement_import_id for level in standing)
+    proved = _proved_imports(names)
     runs: "list[RecordedRun]" = []
+    evidence: "dict[int, StatementBalanceEvidenceEnum]" = {}
     for first_day, last_day in covered_runs(account_id):
         reached = sorted(
             (
@@ -775,12 +797,14 @@ def _recorded_runs(
         if not reached:
             runs.append(RecordedRun(first_day, last_day, None, ()))
             continue
-        chosen = _strongest_then_latest(reached)
+        evidence |= _evidence_in_run(reached, proved, days, cumulative)
+        chosen = _strongest_then_latest(reached, evidence)
         anchor = BankAnchor(
             day=chosen.observed_on,
             balance=Decimal(str(chosen.anchor_balance)),
-            evidence=anchor_evidence(chosen),
+            evidence=evidence[chosen.statement_import_id],
             file_name=names[chosen.statement_import_id],
+            import_id=chosen.statement_import_id,
         )
         runs.append(RecordedRun(
             first_day,
@@ -793,14 +817,15 @@ def _recorded_runs(
                     walked=_walked(
                         anchor, days, cumulative, level.observed_on,
                     ),
-                    evidence=anchor_evidence(level),
+                    evidence=evidence[level.statement_import_id],
                     file_name=names[level.statement_import_id],
+                    import_id=level.statement_import_id,
                 )
                 for level in reached
                 if level is not chosen
             ),
         ))
-    return runs
+    return runs, evidence
 
 
 def _run_pricing(
@@ -815,6 +840,89 @@ def _run_pricing(
     return next((run for run in runs if run.prices(day)), None)
 
 
+@dataclass(frozen=True)
+class BankRecord:
+    """Everything the bank's own record says of one account, read ONCE.
+
+    **Held apart from its samples** (**finding#1516**), because one
+    reader has to see which days the files declare before it can say which
+    days to price: :func:`~app.services.bank_agreement.bank_agreement` draws
+    its days from :attr:`runs`.  Asking the windows first and folding after
+    would read them twice, and an import committed between the two reads would
+    price days the first read never drew.
+
+    Attributes:
+        runs: Every recorded run, as :class:`BankBalances` carries them.
+        days: The ascending distinct days carrying a recorded line.
+        cumulative: The running total through each of them.
+        levels: :func:`bank_levels`' answer, the withdrawn ones included.
+        evidence: How firmly each STANDING level is held, by the import that
+            placed it (:mod:`._evidence`), one entry for every one of them.
+    """
+
+    runs: "list[RecordedRun]"
+    days: "list[date]"
+    cumulative: "list[Decimal]"
+    levels: "list[tuple[AccountAnchorHistory, AnchorRelease | None]]"
+    evidence: "dict[int, StatementBalanceEvidenceEnum]"
+
+    def sampled_at(self, days: "Iterable[date]") -> BankBalances:
+        """Return what the record says the account held on each of *days*.
+
+        Args:
+            days: The days to sample, in any order; duplicates are harmless.
+
+        Returns:
+            The :class:`BankBalances`; see :func:`fold_bank_balances`.
+        """
+        balances: "dict[date, Decimal]" = {}
+        for day in days:
+            run = _run_pricing(self.runs, day)
+            if run is not None:
+                balances[day] = _walked(
+                    run.anchor, self.days, self.cumulative, day,
+                )
+        return BankBalances(runs=self.runs, balances=balances)
+
+    def moved_on(self, day: date) -> Decimal:
+        """Return the signed total of the lines recorded on *day*.
+
+        Args:
+            day: The civil day.
+
+        Returns:
+            The movement, ``0.00`` where no line is recorded.  Whether a day
+            without one is quiet or merely not imported is :attr:`runs`' to say.
+        """
+        return (
+            _through(self.days, self.cumulative, day)
+            - _through(self.days, self.cumulative, day - _ONE_DAY)
+        )
+
+
+def bank_record(account_id: int) -> BankRecord:
+    """Return the bank's own record of *account_id*, before any day is sampled.
+
+    Args:
+        account_id: The account to read.
+
+    Returns:
+        The :class:`BankRecord`.  An account no import covers has no run and
+        no day.
+    """
+    days, cumulative = _recorded_day_totals(account_id)
+    levels = bank_levels(account_id)
+    runs, evidence = _recorded_runs(
+        account_id,
+        [level for level, release in levels if release is None],
+        days, cumulative,
+    )
+    return BankRecord(
+        runs=runs, days=days, cumulative=cumulative,
+        levels=levels, evidence=evidence,
+    )
+
+
 def fold_bank_balances(account_id: int, days: "list[date]") -> BankBalances:
     """Return what the bank's own record says the account held on each day.
 
@@ -826,8 +934,8 @@ def fold_bank_balances(account_id: int, days: "list[date]") -> BankBalances:
         The :class:`BankBalances` -- every recorded run, and a figure for each
         requested day some run's anchor REACHES.  A day no run prices is
         absent from :attr:`BankBalances.balances`; an account whose runs hold
-        no standing bank level prices none, and one with no recorded line has
-        no run.  Never ``None`` (ruling **R-BAL65**).
+        no standing bank level prices none, and one no import covers has no
+        run.  Never ``None`` (ruling **R-BAL65**).
 
     **An anchor's own day is always answered**, which is the fold's fixed
     point and worth stating because it is what makes the walk checkable: at
@@ -836,14 +944,7 @@ def fold_bank_balances(account_id: int, days: "list[date]") -> BankBalances:
     way -- and there the answer is the walk's, which is exactly what the
     checkpoint compares the statement's figure to.
     """
-    recorded, cumulative = _recorded_day_totals(account_id)
-    runs = _recorded_runs(account_id, recorded, cumulative)
-    balances: "dict[date, Decimal]" = {}
-    for day in days:
-        run = _run_pricing(runs, day)
-        if run is not None:
-            balances[day] = _walked(run.anchor, recorded, cumulative, day)
-    return BankBalances(runs=runs, balances=balances)
+    return bank_record(account_id).sampled_at(days)
 
 
 def bank_balance_on(account_id: int, day: date) -> "Decimal | None":

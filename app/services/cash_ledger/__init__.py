@@ -51,11 +51,11 @@ over those VALUES; :mod:`._amount_source` delegates a written row to them,
 and the balance seam's ESTIMATED loan tier prices an occurrence no row answers
 yet through the same two, so a row and its estimate cannot part.  Which arm
 prices a definition is the one reading the row's classifier asks too
-(:func:`._amount_rule.transfer_definition_rule`, ruling plan#4548); the card's
-rule is not a function of those columns (ruling plan#4547), so that leaf
+(:func:`._amount_rule.transfer_definition_rule`, ruling#4548); the card's
+rule is not a function of those columns (ruling#4547), so that leaf
 refuses a card's worked-out payment by name.
 A transaction template's occurrence is priced there too (plan step
-``pay_calendar:C9``, task plan#3940): rule 2 on the saved or projected
+``pay_calendar:C9``, task#3940): rule 2 on the saved or projected
 paycheck its row would live in, rule 3 on its due date, by the arms a written
 transaction takes.
 
@@ -76,7 +76,7 @@ names the loan TERM primitives (``loan_loaders``, ``loan_resolver``,
 and the loan READING tier may import this package, which plan step X-au-g-2c-1
 SPENT: ``loan_payment_service.get_payment_history`` priced its feed through
 :func:`contributions_by_key` rather than through
-``row_valuation.settled_contribution``, until plan task plan#3388 deleted that
+``row_valuation.settled_contribution``, until task#3388 deleted that
 feed.  ``balance_at._plan._planned_from_shadows``
 -- the SECOND unrouted reader, which a census at that step found where the
 finding had named one -- went through in the same commit, so no reader of an
@@ -165,7 +165,7 @@ since plan step X-f3c-1: that is a policy an account's KIND decides (ruling
 ``balance_at._assertions`` beside the total it is a policy about.  The seam's
 read fold TAKES these facts, and since plan step X-c2b2 every cash figure on
 every screen is that fold sampled at a date.  The worked-out ledger is the
-second consumer, as the stored ledger's writer was from plan task plan#2525:
+second consumer, as the stored ledger's writer was from task#2525:
 :func:`app.services.ledger_lines._account_walk.account_corrections` frames
 the fold's own assertion replay over this walk, where that writer had first
 replayed the assertions over its own STORED postings.
@@ -234,8 +234,8 @@ from ._definition_cash import (
     stated_prices,
     transaction_definition_cash_by_row,
 )
-# Pricing ONE row is private to the amount model (plan step plan#4093,
-# ruling plan#4123): a caller prices a set, one row being a set of one,
+# Pricing ONE row is private to the amount model (step#4093,
+# ruling#4123): a caller prices a set, one row being a set of one,
 # through the doors below, each loading what it prices first.  The one-row
 # forms (``_amount_source._resolve_amount`` and its two table arms,
 # ``_amounts._contribution_of``) were re-exported here until that step.

@@ -10,13 +10,13 @@ row is only its paycheck's, and asks for whatever the card owes by then
 
 So "is this a payoff row" decides three things, and this is its one home:
 
-* **what a move does to it** (rulings **plan#4909** and **plan#4910**): it is
+* **what a move does to it** (**ruling#4909** and **ruling#4910**): it is
   cancelled where it is, because its figure belongs to its paycheck and the
   later paycheck has a payoff row of its own
   (``transfer_service._payoff_move``), where every other row is re-dated
   (:mod:`app.services.card_today`);
 * **which day its card keeps it on** when it is marked after a true-up
-  (``transfer_service._card_dates``, ruling **plan#4906**);
+  (``transfer_service._card_dates``, **ruling#4906**);
 * **which money it counts and which statement it pays**, off its definition
   alone (``balance_at._card_payment_rule``).
 

@@ -77,7 +77,7 @@ _UPDATABLE_FIELDS = frozenset({
     "on_card", "card_account_id",
 })
 
-# The CC tick and its "Which card" pick (plan task plan#3142): what they ask
+# The CC tick and its "Which card" pick (task#3142): what they ask
 # is ``_details.tick_edit``'s, and the door writes it as a MOVE of the
 # purchase's account (``movement_account.re_point_movement``) or, on an old
 # flagged line, as its flag coming off -- never as columns of these names.
@@ -137,7 +137,7 @@ def create_entry(
             CC tick, and the posting day -- with the basis that says how it is
             known -- where the caller already has one).
 
-    **It takes no press since plan task plan#2930**: an add freed a line only
+    **It takes no press since task#2930**: an add freed a line only
     by deleting a CC Payback (a card refund bringing the card total to zero,
     finding **CC-381**'s add half), and a purchase this door writes carries no
     CC flag, so it cannot move the card total and the payback sync has
@@ -244,12 +244,12 @@ def create_entry(
     )
 
     # A settled row that records one fixed figure takes no purchase; a paid
-    # envelope whose purchases are its figure does (ruling **plan#4901**).
+    # envelope whose purchases are its figure does (**ruling#4901**).
     _reject_closed_purchases(txn)
 
     # WHICH ACCOUNT the money moved through, gated against the ROW's owner
-    # (plan step ``credit_card:CC-5-2``; the CC tick's card since plan task
-    # plan#2930; the rule and its refusals are :func:`~._details.purchase_account_id`'s).
+    # (plan step ``credit_card:CC-5-2``; the CC tick's card since
+    # task#2930; the rule and its refusals are :func:`~._details.purchase_account_id`'s).
     # After the row guards, so the row's own refusals keep their order, and
     # before the content guards, because a foreign account is a bad REFERENCE
     # and answers 404 where the content rules answer with a message.
@@ -292,7 +292,7 @@ def create_entry(
         description=details.description,
         purchased_on=details.purchased_on,
         # No ``is_credit``: the column's default, ``False``, because this door
-        # writes no CC flag since plan task plan#2930 (``EntryDetails``).
+        # writes no CC flag since task#2930 (``EntryDetails``).
         # WHO WROTE the figure, stated by the caller with the figure itself
         # (plan step **X-bi-3e-1**, ruling **R-BAL61**): the form says a
         # person did, the born-purchase builder says the bank did.  It was
@@ -342,7 +342,7 @@ def create_entry(
         ),
     )
 
-    # **No payback sync** (plan task plan#2930, ruling plan#2888): a
+    # **No payback sync** (task#2930, ruling#2888): a
     # purchase on the card is owed ON the card, which checking pays through
     # the card's payoff row, and this door writes no CC flag, so the
     # envelope's card total (the flagged lines alone) cannot move.
@@ -352,7 +352,7 @@ def create_entry(
     # appended to the collection, so a collection this request already loaded
     # (the ownership read, a caller's earlier walk) does not hold it, and
     # every later reader of ``txn.purchases`` in the request would miss it.
-    # Measured at plan task plan#2930 with the sync call gone and no expiry:
+    # Measured at task#2930 with the sync call gone and no expiry:
     # 11 tests across ``test_covering_movement``, ``test_statement_match`` and
     # ``test_mark_paid_entries`` read the row without its new purchase (an
     # envelope closed empty, then given one, still summed $0.00), the count
@@ -396,8 +396,8 @@ def update_entry(
     Allowed fields: figure, description, purchased_on, settle_day, on_card,
     card_account_id.  Re-validates ownership on the entry's own owner column.
 
-    **``on_card`` is the CC tick and ``card_account_id`` its pick** (plan task
-    plan#3142, ruling plan#2888): changing the tick MOVES the purchase -- onto
+    **``on_card`` is the CC tick and ``card_account_id`` its pick**
+    (task#3142, ruling#2888): changing the tick MOVES the purchase -- onto
     the owner's card, back to its row's account, or to another card -- through
     the one write of a movement's account
     (``movement_account.re_point_movement``): the day it ends with graded on
@@ -442,7 +442,7 @@ def update_entry(
             ``credit_card:CC-5-4a-5``, ruling **R-CC80**), or a companion's
             ``OwnerOnly`` (ruling **R-CC132**), for the two places this door
             can free a line: the tick's move (the purchase's own matches,
-            plan task plan#3142) and the payback sync (an old flagged line's
+            task#3142) and the payback sync (an old flagged line's
             un-tick, the payback's).
         **kwargs: Fields to update (must be a subset of allowed fields).
 
@@ -497,20 +497,20 @@ def update_entry(
     # row's purchases are closed -- and that refusal reads the parent ROW,
     # which a transfer's payment record will not have.
     _reject_settlement_record(entry)
-    # The rule the other two doors ask (ruling **plan#4901**), after ownership
+    # The rule the other two doors ask (**ruling#4901**), after ownership
     # so a non-owner still gets the 404 rather than a message confirming the
     # row exists.  Only a PURCHASE reaches it, and the one door that writes a
     # purchase (:func:`create_entry`) writes it under a row, never a shadow.
     _reject_closed_purchases(entry.transaction)
-    # **What the CC tick asks of this purchase** (plan task plan#3142, ruling
-    # plan#2888; :func:`~._details.tick_edit`): a MOVE onto the card, back to
+    # **What the CC tick asks of this purchase** (task#3142,
+    # ruling#2888; :func:`~._details.tick_edit`): a MOVE onto the card, back to
     # the row's account or to another card, an old flagged line's flag coming
     # off, or nothing.  After the closed-purchases refusal, which closes the
     # tick on a row settled at a fixed figure, as every purchase edit there
-    # (ruling plan#4901), and before the content guards, because a card that
+    # (ruling#4901), and before the content guards, because a card that
     # is not the row owner's is a bad REFERENCE (404), as at the add door.
-    # The flag is never written ON: no door has written it since plan task
-    # plan#2930, and the refusal of a flag beside another account that stood
+    # The flag is never written ON: no door has written it since
+    # task#2930, and the refusal of a flag beside another account that stood
     # here guarded the one act that created that pair.
     tick = tick_edit(
         entry, valid_updates.get("on_card"), valid_updates.get("card_account_id"),
@@ -557,7 +557,7 @@ def update_entry(
     moves_credit_total = credit_total_moves(
         entry, valid_updates, flag_after=tick.flag,
     )
-    # **The tick's MOVE, before the loop** (plan task plan#3142): through the
+    # **The tick's MOVE, before the loop** (task#3142): through the
     # one write of a movement's account, which grades the day the purchase
     # ends with on the new account's books, withdraws every match naming it
     # under the save's press (the edit form named those lines first, ruling
@@ -650,8 +650,8 @@ def update_entry(
     # fix** (found by X-f3b's trace, 2026-08-15): the flag flipped on beside a
     # standing link, which ``ck_transaction_entries_card_purchase_clears_nowhere``
     # refuses, raised an unhandled ``IntegrityError`` (reproduced on a
-    # production clone against entry 87).  No door flips the flag on since plan
-    # task plan#3142, and the tick's move releases the link in the one write
+    # production clone against entry 87).  No door flips the flag on since
+    # task#3142, and the tick's move releases the link in the one write
     # of the account (``movement_account.re_point_movement``), for the same
     # reason: a statement of the old account never showed money on the new one.
     if releases_the_link:
@@ -669,7 +669,7 @@ def update_entry(
         # so dashboards can group by it without ordering noise.
         fields_changed=sorted(valid_updates.keys()),
         # WHICH account the purchase is on after the edit, as the add door
-        # logs it: a CC tick can move it (plan task plan#3142), and a receipt
+        # logs it: a CC tick can move it (task#3142), and a receipt
         # naming only the fields could not tell a move from a re-tick.
         account_id=entry.account_id,
     )
@@ -744,7 +744,7 @@ def delete_entry(
     # is withdrawn and the line is unexplained again (developer ruling
     # 2026-08-25, plan step ``bank_import:X-gb``) -- then deleted out of its
     # envelope's ``entries``.  The act reversed its stored cash leg first and
-    # re-checked the anchor corrections after until plan task plan#3097.  Its
+    # re-checked the anchor corrections after until task#3097.  Its
     # PARENT is untouched:
     # removing one purchase leaves the envelope and every other purchase in it
     # asserting exactly what they did.  The X names the line first since plan

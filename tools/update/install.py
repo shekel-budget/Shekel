@@ -1,11 +1,11 @@
-"""Whether uv installs a lock, and which of the packages it moved uv refuses (plan#4406): asked
+"""Whether uv installs a lock, and which of the packages it moved uv refuses (step#4406): asked
 by the Monday refresh (:mod:`tools.update.refresh`) of the week's lock before it is written.
 
 **The lock does not say.**  What a package needs to be built is in its own source, which uv
 reads when it builds it, and ``uv lock`` builds no package whose source states its metadata.
 psycopg-c is one, held only as source, and each of its 3.3 releases names one exact setuptools
 (3.3.8: 83.0.0; 3.3.9 and 3.3.10: 84.1.0).  ``pyproject.toml`` trusts the build tools it
-names alone, by hash (ruling plan#2494), so a release naming another is refused, by the
+names alone, by hash (ruling#2494), so a release naming another is refused, by the
 install and by nothing before it: ``uv lock`` wrote psycopg-c 3.3.9 with exit 0, and every CI
 job that installed the driver from that lock failed (2026-12-14).  So uv is asked to install
 it, and nothing here reads a source or uv's wording.

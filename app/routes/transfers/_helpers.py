@@ -59,7 +59,7 @@ _xfer_update_schema = TransferUpdateSchema()
 #: out, so it pays the card it was set up for, and the database holds its
 #: settings to that card (``fk_card_payment_settings_payment``).  Formatted
 #: with the payment's name.  It named the payment's archive as the way to stop
-#: paying the card until task plan#3757, which refuses that archive: the
+#: paying the card until task#3757, which refuses that archive: the
 #: payment is archived and deleted only with its card.
 CARD_PAYMENT_CANNOT_CHANGE_DESTINATION = (
     "'{payment}' works out what to pay from its card's balance, so it pays "
@@ -68,9 +68,9 @@ CARD_PAYMENT_CANNOT_CHANGE_DESTINATION = (
 )
 
 #: Where a worked-out card payment's repeat is set (plan step credit_card:CC-6,
-#: task plan#4046): its card's page, whose one door switches the payment
+#: task#4046): its card's page, whose one door switches the payment
 #: between payoff rows and a payment scheduled with the card company and
-#: writes its repeat (task plan#2679), so no part of the repeat is stated on
+#: writes its repeat (task#2679), so no part of the repeat is stated on
 #: the transfer form.  The edit form shows it beside the repeat in place of the
 #: controls, and the update door refuses a submission stating any part of it
 #: (:func:`card_payment_repeat_refusal`).  Formatted with the payment's name
@@ -323,8 +323,8 @@ def card_payment_repeat_refusal(
     """Return the flash when an edit states any part of a card payment's repeat.
 
     A card's worked-out payment repeats each payday or on each statement's due
-    date, as its card's page sets it (task plan#2679), so its edit form shows
-    the repeat and renders none of the recurrence controls (task plan#4046):
+    date, as its card's page sets it (task#2679), so its edit form shows
+    the repeat and renders none of the recurrence controls (task#4046):
     its submission mentions neither the cadence nor a bound.  One that does is
     a crafted submission or a page rendered before the controls went, and it is
     refused as the destination's move is
@@ -362,7 +362,7 @@ class CardPaymentLock:
     """What the edit form of a card's worked-out payment shows in its controls' place.
 
     The form's half of the two refusals the update door makes for such a
-    payment (task plan#4046): its destination may not move, and no part of
+    payment (task#4046): its destination may not move, and no part of
     its repeat is stated here.  The destination control renders disabled with
     the move's refusal as its help, as a loan's pinned payment does
     (``_loan_destination.LoanDestinationLocks.pinned_reason``), and the
@@ -447,7 +447,7 @@ class _LegRequest:
     alike (``render=mobile_card``, ``card_prefix``, ``can_edit``).
 
     **It HOLDS the transaction routes' render target rather than re-reading
-    its fields** (ruling **plan#1983**): until then this class re-read
+    its fields** (**ruling#1983**): until then this class re-read
     ``render`` and ``card_prefix`` off the form itself and the leg card
     hard-coded ``can_edit``, a second reading of one form beside
     :meth:`~app.routes._mobile_card.RenderTarget.from_form`.  What a leg
@@ -513,9 +513,9 @@ def _render_leg_surface(xfer, leg: _LegRequest, **extra):
     The leg is built here (:func:`~app.services.transfer_legs.leg_of`)
     rather than kept from before the act, because the act may have just
     moved it (a settle does).  Its record is not loaded: neither renderer
-    reads one (ruling **plan#2136**; it was pre-loaded until then, a
+    reads one (**ruling#2136**; it was pre-loaded until then, a
     statement per fragment that nothing read).  It is drawn by the renderers a row's door draws
-    a row with (ruling **plan#1983**):
+    a row with (**ruling#1983**):
     :func:`~app.routes._mobile_card.render_mobile_card` for the card, which
     takes only the refusal of *extra*, as a row's card does, and
     :func:`~app.routes._render_helpers.render_transaction_cell` for the

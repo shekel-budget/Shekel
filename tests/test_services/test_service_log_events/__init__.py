@@ -18,8 +18,8 @@ service stopped logging" -- a far more useful signal than a generic
 "the registry is incomplete".
 
 ``_LogCapture`` is re-exported here so a test outside this package imports
-the package rather than its private ``_helpers`` module (the remedy plan task
-plan#3949 names for a W9910 into a ``tests/`` helper package).
+the package rather than its private ``_helpers`` module (the remedy
+task#3949 names for a W9910 into a ``tests/`` helper package).
 """
 
 from tests.test_services.test_service_log_events._helpers import _LogCapture

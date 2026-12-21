@@ -641,10 +641,10 @@ def _resolve_end_year_saves(
     a cross-user probe must leave.
 
     **An end year the rule accepts is refused when it leaves the raise
-    reaching no paycheck** (task plan#3500, ruling **plan#3492**): every year
+    reaching no paycheck** (task#3500, **ruling#3492**): every year
     it is then believed is already in recorded pay.  One rule for every door
     that writes a raise -- the salary form's add and edit refuse the same
-    state (task plan#3169) -- asked of the one producer they and the Raises
+    state (task#3169) -- asked of the one producer they and the Raises
     card read, :meth:`~app.services.payroll_basis.PayrollBasis.raise_in_pay`,
     over the ROW'S terms with the posted end year, so nothing is staged
     before the refusal, and said in the words fitted to this page
@@ -888,7 +888,7 @@ def update_settings():
     :func:`_resolve_end_year_saves` grades it against the ROW -- 404 for an
     id the rail does not list, a designed 422 with the message on that row's
     control for an answer the ONE end-year rule refuses, or for an end year
-    that leaves the raise reaching no paycheck (ruling **plan#3492**).  The
+    that leaves the raise reaching no paycheck (**ruling#3492**).  The
     write is the column on ``salary.salary_raises`` (audit triggers, the
     row's optimistic lock), and it is followed by what EVERY raise write is
     followed by:

@@ -4,32 +4,32 @@ Shekel Budget App -- Transfer Service: THE DATE A CARD KEEPS A PAYMENT ON
 A payment into a card marked from the account that pays it -- ticked on that
 account's reconcile panel, matched to its bank line, or pressed Paid -- says
 when the money left THAT account, and nothing of when the card took it.  The
-card already counts the payment from the payment's own date (rulings plan#2963
-and plan#4823), so a card's side with no day of its own keeps that date
-(ruling **plan#4906**, developer 2026-12-19), and only a day a person types
+card already counts the payment from the payment's own date (ruling#2963
+and ruling#4823), so a card's side with no day of its own keeps that date
+(**ruling#4906**, developer 2026-12-19), and only a day a person types
 moves it.
 
-**What it cost while the card's side copied the other side's day** (task
-plan#4811; measured): $800 on the card Jan 3, $200 sent to it Jan 5, the card
+**What it cost while the card's side copied the other side's day**
+(task#4811; measured): $800 on the card Jan 3, $200 sent to it Jan 5, the card
 trued up to $600 on Jan 6, the website already holding the $200.  Pressed Paid
 on Jan 8, matched to checking's Jan 7 bank line, or ticked on checking's Jan 20
 statement, the $200 was recorded after the true-up that held it, so the card
 read $400 owed and its Jan 27 payment asked $400.
 
-**Which balance a payment came after is stored, and read from then on** (task
-plan#5093; :attr:`~app.models.transfer.Transfer.after_balance_id`).  Two days
+**Which balance a payment came after is stored, and read from then on**
+(task#5093; :attr:`~app.models.transfer.Transfer.after_balance_id`).  Two days
 cannot say it: a balance closes its own day, so $800 owed and typed Jan 17, and the
 Jan 16 payoff marked paid that same day, read as already in the $800, and Jan 30
 asked for the $800 a second time.  The plan knows the answer until the payment is
 marked, so :func:`balance_it_came_after` writes it down in that act: the card's last
 balance by the day the money left, where the plan had the payment outside it and its
 dates alone would put it inside.  That is a payoff sent at the figure the card worked
-out from the balance (ruling plan#4906's exception: "A payoff row you didn't type
+out from the balance (ruling#4906's exception: "A payoff row you didn't type
 over, when you trued up after its date: it still comes off the card on the day you
 mark it"), and any payment dated after the balance and sent early, on its day.  A
-payment dated by the balance is money it held (ruling plan#2963).  An amount somebody
+payment dated by the balance is money it held (ruling#2963).  An amount somebody
 typed over a payoff could be either, so the person typing it is asked and the key keeps
-the answer (ruling plan#5127, :mod:`._balance_question`); nobody asked, the dates hold
+the answer (ruling#5127, :mod:`._balance_question`); nobody asked, the dates hold
 it.  *Until then the exception was decided again at every save, from who had written the
 figure*, so correcting the amount put the payment back in.
 
@@ -183,7 +183,7 @@ def balance_it_came_after(payment: DatedPayment) -> CashAnchorFact | None:
 
     ``None``, whatever the transfer says, for a close at ``$0.00``, which moved no
     money, and for a tick on the card's own list, whose balance showed the payment
-    (ruling plan#3046).
+    (ruling#3046).
 
     Args:
         payment: The act.

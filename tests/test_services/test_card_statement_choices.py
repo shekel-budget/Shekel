@@ -1,7 +1,7 @@
 """
 Shekel Budget App -- what a card's statement offers to pay: what pays it in full
 
-Plan step **credit_card:CC-6**, its task plan#4185 (ruling **plan#4195**): each
+Plan step **credit_card:CC-6**, its task#4185 (**ruling#4195**): each
 amount a statement short by its due date offers is what a one-time payment
 dated the due date must be for that amount to be paid in full by then,
 counting what the card's own payment then drops by.  The card's own worked-out
@@ -110,7 +110,7 @@ def _payoff_shrunk_by(seed_user, seed_periods, amount):
 
 
 class TestTheRulingsExample:
-    """Ruling plan#4195's example: a scheduled $25 minimum and an $800 statement."""
+    """ruling#4195's example: a scheduled $25 minimum and an $800 statement."""
 
     def test_the_statement_balance_is_offered_at_800(self, seed_user, seed_periods):
         """$775.00 is left as the plan stands; the statement balance is offered at $800.00.
@@ -282,7 +282,7 @@ class TestAPressMovesTheFigures:
 
 
 class TestADueDateWhoseBalanceIsStated:
-    """A payment dated by the card's last true-up is inside it (ruling plan#2963)."""
+    """A payment dated by the card's last true-up is inside it (ruling#2963)."""
 
     def test_a_true_up_on_the_due_date_offers_nothing(self, seed_user, seed_periods):
         """$800 owed stated Jan 27 and read that day: below the minimum, nothing offered.
@@ -363,7 +363,7 @@ class TestADueDateWhoseBalanceIsStated:
 class TestAFigureThatRises:
     """What is left can rise as the payment grows; the least amount is still found.
 
-    The review of task plan#4185's case: the minimum scheduled on each due
+    The review of task#4185's case: the minimum scheduled on each due
     date, $800 bought Jan 3 and $1,000 Jan 20, $770 sent dated Jan 30 and not
     marked, read Feb 27, the due date of the Feb 5 statement.  Jan 27's
     minimum row is overdue and unmarked, so it lands Feb 28 (ruling R-G), as

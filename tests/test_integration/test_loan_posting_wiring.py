@@ -11,7 +11,7 @@ the HTTP route) and assert the ledger ends in the right state.  Each figure is
 the worked-out read (:mod:`app.services.ledger_lines`), which books a payment's
 split from the records as they stand, so what these tests grade is the ledger
 each chokepoint's records work out to.  Commit 5 wired a split-posting sync into
-each of them; plan tasks plan#3075 and plan#3076 deleted those syncs (plan#2914).
+each of them; task#3075 and task#3076 deleted those syncs (step#2914).
 
 The load-bearing invariant (plan Section 5 / 8.5): a Step-4 correction links
 NO row -- it is a date-keyed correction since plan step ``balance:X-bi-6-3``
@@ -569,8 +569,8 @@ class TestRouteChokepoints:
         12% effective 2026-02-02 governs P2's installment and not P1's, due
         the day before it: interest round(99500 * 0.12 / 12) = 995.00.  So
         the interest ledger holds 500.00 + 995.00 = 1495.00 after the POST.
-        The change was effective 2026-03-01, P2's own day, until ruling
-        plan#4832: a payment due that day bills the old rate.  P2
+        The change was effective 2026-03-01, P2's own day, until
+        ruling#4832: a payment due that day bills the old rate.  P2
         and not a later installment since plan step recurrence:R16-c-2: every
         contractual installment is charged now, so a payment skipping March
         would clear March's interest too (the fixture is restated so nothing

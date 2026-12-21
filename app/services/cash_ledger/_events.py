@@ -56,7 +56,7 @@ run, which is a corruption generator rather than a cache (plan step A3,
 carries :attr:`CashSourceFact.settled_on` and an assertion carries
 :attr:`CashAnchorFact.observed_on`; both are resolved ONCE at construction, and
 every consumer -- the partition, the fold's sampling, the period bucketing (and
-the posting writer's entry dating, until plan task plan#3133) -- reads that one
+the posting writer's entry dating, until task#3133) -- reads that one
 field.  Two independently-derived
 keys for one question is finding N-34's shape (the loan split keyed its rate on
 the pay period while its ordering keyed on the due date, and the two disagreed by
@@ -149,7 +149,7 @@ class CashAnchorFact:
     :func:`app.services.balance_at.assertion_corrections` measures each
     assertion against the one before -- the read fold's replay, and the
     ledger's too (:func:`app.services.ledger_lines._account_walk.account_corrections`
-    frames it, as the stored ledger's writer did from plan task plan#2525),
+    frames it, as the stored ledger's writer did from task#2525),
     where there were two replays.  So a fact list not
     non-decreasing in :attr:`observed_on` mis-states a ``ledger_before`` the
     worked-out ledger BOOKS as well as a balance the fold shows.  The read side used to
@@ -253,7 +253,7 @@ class CashAnchorFact:
         side's, ruling R-FL).  Both cash replays asked their sources through
         this until plan step X-f3a-1 moved them onto
         :class:`~._clearing.StatementCoverage`, and the posting walk's replay
-        is gone since plan task plan#2525: it reads the read fold's.
+        is gone since task#2525: it reads the read fold's.
 
         Returns:
             The :class:`~app.services.cash_ledger.ReconciledThrough` for this
@@ -384,7 +384,7 @@ class CashSourceFact:  # pylint: disable=too-many-instance-attributes
             into the card by the earlier of the two, so a payment made late
             still counts from the day it was due, never its paycheck's clamp
             of that day (``balance_at._card_credits._recorded_credit_date``,
-            task plan#4588).
+            task#4588).
         purchased_on: The day the movement was MADE, never after
             :attr:`settled_on` (``ck_transaction_entries_settled_not_before_purchase``).
             Its one reader is the card rule too, where a refund counts from the
@@ -394,14 +394,14 @@ class CashSourceFact:  # pylint: disable=too-many-instance-attributes
             envelope rather than its parent's own payment, a bill's, a paycheck's
             or a transfer side's (``covers_settlement``).  Its one reader is the
             fold's assertion replay, where a purchase on a card whose posting day
-            the owner typed goes by that day with no tick (ruling plan#5060;
+            the owner typed goes by that day with no tick (ruling#5060;
             ``balance_at._assertions``).
         on_the_owners_word: Whether only its owner says the money moved here, and
             when (:func:`._movement_scope.on_the_owners_word`): a purchase, or a
             row Credit put on a card, that no bank line has dated.  Its one reader
             is that replay too, where such a movement ticked on a card is inside
-            the balance it was ticked on alone (rulings plan#5060 and
-            plan#5061).
+            the balance it was ticked on alone (ruling#5060 and
+            ruling#5061).
         after_balance_id: The last balance typed for this account that the movement
             is known not to be in, for a payment into a card marked paid after it
             (:attr:`app.services.transfer_legs.TransferLeg.after_balance_id`);
@@ -491,7 +491,7 @@ def _anchor_facts_by_account(
     """Return each of *account_ids*' balance assertions, in assertion order.
 
     The ONE load of the assertion table, over one account's ids or every
-    account one owner holds (ruling **plan#2623**, as
+    account one owner holds (**ruling#2623**, as
     :func:`~._openings._governing_openings` is for the openings): one statement whatever
     the number of accounts, its order :func:`cash_anchor_facts`' and its
     reasons.  The rows are grouped by account in the order they arrive, so
@@ -625,7 +625,7 @@ def settled_cash_facts(
     which states each): a plan row's movements and a transfer leg's, dated,
     not on a card, under a parent that contributes -- taken over this one
     account (``_on_account``), the scope the worked-out ledger takes over an
-    owner (:func:`._movement_scope._of_owner`, plan task plan#2526).
+    owner (:func:`._movement_scope._of_owner`, task#2526).
 
     **It loads its own rows and takes no period window, deliberately.**  An
     argument a caller can get wrong is a defect, not a contract (plan Section
@@ -666,7 +666,7 @@ def _settled_facts_by_account(
 
     The facts of the movements :func:`._movement_scope._dated_arms` loaded,
     over one account (:func:`settled_cash_facts`) or every account one owner
-    holds (:func:`~._walk.owner_cash_records`, ruling **plan#2623**), so the
+    holds (:func:`~._walk.owner_cash_records`, **ruling#2623**), so the
     owner's read builds each account's facts from the movements it already
     loaded for their lines rather than loading them a second time.  Each
     movement is filed under the account its money moved through (ruling
@@ -758,7 +758,7 @@ class InFlightMovement:
     Attributes:
         parent: The envelope the purchase was recorded against, whose paycheck,
             direction and category are the purchase's.  It carried three of the
-            parent's columns as copies until plan task plan#4582, when the
+            parent's columns as copies until task#4582, when the
             seam's card books (``balance_at.card_books``) came to hand each
             item's parent to a reader that files it.
         entry_id: The ``budget.transaction_entries`` row.

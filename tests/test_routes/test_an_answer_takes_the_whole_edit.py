@@ -1,8 +1,8 @@
 """
 Shekel Budget App -- an answered row takes the whole edit, not its price alone
 
-Plan step **credit_card:CC-6**, its task plan#4809, part 2 (finding plan#2849; rulings
-plan#4598 and **plan#4961**).
+Plan step **credit_card:CC-6**, its task#4809, part 2 (finding#2849;
+ruling#4598 and **ruling#4961**).
 
 **The failing control.**  A save that changes a recurring item's price stops to ask about
 each row its owner changed by hand or deleted.  The answers were applied AFTER the save's
@@ -212,7 +212,7 @@ class TestTheDatesMoved:
     def test_a_typed_over_row_followed_leaves_one_payment(
         self, auth_client, seed_user, kind,
     ):
-        """Finding plan#2849: Mar 3 typed to $300.00, followed, is replaced by Mar 10."""
+        """finding#2849: Mar 3 typed to $300.00, followed, is replaced by Mar 10."""
         template = _paying(seed_user, kind)
         row = _row_of(template, _MAR_3)
         _type_over(auth_client, row, "300.00")
@@ -242,7 +242,7 @@ class TestTheDatesMoved:
     def test_a_noted_row_followed_stays_at_the_new_price_and_the_page_says_so(
         self, auth_client, seed_user, kind,
     ):
-        """Ruling plan#4961: the note is the owner's, so Mar 3 stays, at $250.00.
+        """ruling#4961: the note is the owner's, so Mar 3 stays, at $250.00.
 
         Beside Mar 10 at $250.00, so March sends $500.00 and checking ends it at
         1,000 - 250 - 250 - 250 = $250.00.  The page said the row "kept the value it already
@@ -402,7 +402,7 @@ class TestARowItsOwnerPutSomewhere:
         """Jan 30's bill, moved unpaid into Feb 13's paycheck, its own over.
 
         The bill goes to savings, on the 10th, at $120.00.  No pass deletes a row left over
-        from an ended paycheck (ruling plan#4960), so this one stays at $100.00, its price
+        from an ended paycheck (ruling#4960), so this one stays at $100.00, its price
         on Jan 30, and on checking where its owner kept it, through a later rename too.
         """
         template = _bill(seed_user, seed_user["account"], _JAN_30)

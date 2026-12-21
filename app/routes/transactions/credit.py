@@ -2,9 +2,9 @@
 Shekel Budget App -- Transaction route package: the two Credit doors.
 
 Credit puts a row on the credit card (``transaction_service.mark_as_credit``,
-plan task plan#2929) and Undo CC takes it off again
-(``transaction_service.undo_credit``, plan task plan#3055).  **Moved out of
-:mod:`.mutations` at plan task plan#3056**, a pure move, because the press's
+task#2929) and Undo CC takes it off again
+(``transaction_service.undo_credit``, task#3055).  **Moved out of
+:mod:`.mutations` at task#3056**, a pure move, because the press's
 own day and card would take that module (997 lines) past this project's
 1,000-line bound (ruling **balance:R-IR**: the session that breaks a module
 splits it).  The two doors
@@ -46,8 +46,8 @@ logger = logging.getLogger(__name__)
 def mark_credit(txn_id):
     """Put a row on the credit card: settle it with its money moved on the card.
 
-    The HTTP shape of ``transaction_service.mark_as_credit`` (plan task
-    plan#2929, rulings plan#2887 / plan#2888), which writes no CC Payback row,
+    The HTTP shape of ``transaction_service.mark_as_credit``
+    (task#2929, ruling#2887 / ruling#2888), which writes no CC Payback row,
     so the payback's unique-index backstop (commit C-19) has nothing left to
     catch here.  Putting a reverted row's kept payment on the card takes it
     out of a match naming it, and a press naming no line frees none (ruling
@@ -55,7 +55,7 @@ def mark_credit(txn_id):
     is the owner's, so a companion's press is a 404.
     Optimistic locking (commit C-18 / F-010): ``StaleDataError`` -> 409.
 
-    **The popover's press posts its day and its card** (plan task plan#3056):
+    **The popover's press posts its day and its card** (task#3056):
     the day under its "Money moved on" box, as shown or as typed, and the
     card picked when the owner has two or more; the C key and the palette
     post neither, and the verb then reads the row's own day and its one card.
@@ -93,7 +93,7 @@ def mark_credit(txn_id):
 @transactions_bp.route("/transactions/<int:txn_id>/unmark-credit", methods=["DELETE"])
 @require_owner
 def unmark_credit(txn_id):
-    """Undo CC: off the card (plan#3055), or an old Credit row's payback deleted.
+    """Undo CC: off the card (task#3055), or an old Credit row's payback deleted.
 
     ``transaction_service.undo_credit``.  Optimistic locking: see
     :func:`mark_credit`.  The button posts the bank lines its caption named

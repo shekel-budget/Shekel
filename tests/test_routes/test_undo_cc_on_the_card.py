@@ -1,11 +1,11 @@
 """
-Shekel Budget App -- Undo CC on a row on the card, through the doors (plan task plan#3055)
+Shekel Budget App -- Undo CC on a row on the card, through the doors (task#3055)
 
 The popover's Undo CC (``DELETE /transactions/<id>/unmark-credit``) and its
 Save with Status set to Projected take a row put on the card back off it: the
 row is Projected and its payment waits on checking, so a later Paid leaves
-checking (ruling plan#2887).  The popover says so beside Undo CC on every such
-row (ruling plan#3104: "the popover says so before you press"), and where a
+checking (ruling#2887).  The popover says so beside Undo CC on every such
+row (ruling#3104: "the popover says so before you press"), and where a
 match names the payment on the card it names those bank lines too, which the
 move withdraws, and posts them back with the press (rulings R-CC80, R-CC127).
 
@@ -13,8 +13,8 @@ move withdraws, and posts them back with the press (rulings R-CC80, R-CC127).
 today, dated today, put on the Visa by the Credit press; the Visa's bank line
 for it is matched on the card's statement screen.
 
-**Where the Visa's payoff already sent the money, the card keeps it** (plan task
-plan#3095, ruling plan#3955), and the caption says by how much: the Visa added
+**Where the Visa's payoff already sent the money, the card keeps it**
+(task#3095, ruling#3955), and the caption says by how much: the Visa added
 by its door, the $800.00 Groceries in the last paycheck put on it, and this
 paycheck's payoff, which works out the $800.00 owed, marked Paid on its payday.
 """
@@ -214,7 +214,7 @@ class TestThePopoverSaysWhatUndoCcDoes:
 
 
 class TestTheCaptionPromisesCreditOnlyWhereItIsOffered:
-    """"Credit puts it back on the card" where Credit would (plan task plan#5095)."""
+    """"Credit puts it back on the card" where Credit would (task#5095)."""
 
     _PAID_ALONE = "After that, Paid takes it from Checking."
 
@@ -242,7 +242,7 @@ class TestTheCaptionPromisesCreditOnlyWhereItIsOffered:
 
 
 class TestARowOnTheCardCannotRecordNothing:
-    """$0.00 typed in Actual, with the popover's own Save (plan task plan#5095)."""
+    """$0.00 typed in Actual, with the popover's own Save (task#5095)."""
 
     def _saved_at(self, auth_client, row_id, figure):
         """The popover's Save with *figure* typed in its Actual box."""

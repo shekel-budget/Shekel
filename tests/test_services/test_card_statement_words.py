@@ -1,13 +1,13 @@
 """
 Shekel Budget App -- what a card's statement says of itself beside its warning
 
-Plan step **credit_card:CC-6**, its task plan#4189: the figures the card's page
+Plan step **credit_card:CC-6**, its task#4189: the figures the card's page
 words a statement paid short with, each the seam's.  The payments by its due
 date apart from a refund (L4); the first payment after its due date, which pays
-it late (L3, plan#4119's spec: "the payment that pays it falls after the due
+it late (L3, task#4119's spec: "the payment that pays it falls after the due
 date"); what meets its minimum where a true-up or a refund left the card owing
 less of it than is left of the minimum (M1); and how much a choice's figure is above what
-is left, the card's own payment then paying less (plan#4185's review, L2).
+is left, the card's own payment then paying less (task#4185's review, L2).
 Each figure is computed by hand in the test that asserts it.
 
 **The calendar** is ``seed_periods``': paychecks from Fri Jan 2 2026, so Jan
@@ -69,7 +69,7 @@ _CARD = CardPaymentModeEnum.CARD_BALANCE
 def _unpaid(seed_user, seed_periods):
     """Payoff rows each payday, $800 bought Jan 3, Jan 16's row cancelled: card, payment.
 
-    Nothing pays the Jan 5 statement by Jan 27, as plan#4116's example has it.
+    Nothing pays the Jan 5 statement by Jan 27, as ruling#4116's example has it.
     """
     card, template = _paid_off_by_payoff_rows(seed_user, seed_periods)
     _cancel(_row(template, _JAN_16))
@@ -92,7 +92,7 @@ class TestTheMoneyInByTheDueDate:
 
         The refund lowers what is owed, ``800.00 - 10.00 = 790.00`` of the
         statement left, but is no payment, so the whole ``25.00`` minimum is
-        still to pay (ruling plan#4258).
+        still to pay (ruling#4258).
         """
         card, _template = _unpaid(seed_user, seed_periods)
         add_txn(
@@ -126,7 +126,7 @@ class TestTheMoneyInByTheDueDate:
 
 
 class TestARefundIsNoPaymentTowardTheMinimum:
-    """Ruling plan#4258: a refund lowers what is owed but is no payment.
+    """ruling#4258: a refund lowers what is owed but is no payment.
 
     A scheduled minimum on each due date, $800 bought Jan 3, so the Jan 27
     row is the Jan 5 statement's minimum, ``25.00``, less the payments dated
@@ -188,7 +188,7 @@ class TestTheNextPaymentAfterTheDueDate:
     """L3: the first payment into the card dated after the due date, which is late."""
 
     def test_the_payoff_row_after_it(self, seed_user, seed_periods):
-        """plan#4116's example: Jan 30's payoff row, the $800.00 owed at the end of Jan 29."""
+        """ruling#4116's example: Jan 30's payoff row, the $800.00 owed at the end of Jan 29."""
         card, _template = _unpaid(seed_user, seed_periods)
 
         _ctx, statement = _jan_27(card)
@@ -220,7 +220,7 @@ class TestTheNextPaymentAfterTheDueDate:
         """$800 sent dated Feb 2: Jan 30's row reads $0.00, so Feb 2's $800.00 is next.
 
         Feb 2 is in Jan 30's paycheck, so Jan 30's row counts it: ``800.00 -
-        800.00 = 0.00``, which pays nothing (ruling plan#3854).
+        800.00 = 0.00``, which pays nothing (ruling#3854).
         """
         card, template = _unpaid(seed_user, seed_periods)
         _one_off(seed_user, card, seed_periods[2], "800.00", date(2026, 2, 2))
@@ -288,9 +288,9 @@ class TestTheNextPaymentAfterTheDueDate:
         """Every payoff row cancelled: the first projected payday, May 22, pays $800.00.
 
         Nothing saved pays the card after Jan 27, to the last saved paycheck's
-        end, May 21, so the estimate is read (rulings plan#4546 and
-        plan#4556): May 22's payoff is the card at the end of May 21, the
-        $800.00 bought Jan 3 with nothing paid.  ``None`` until task plan#4551,
+        end, May 21, so the estimate is read (ruling#4546 and
+        ruling#4556): May 22's payoff is the card at the end of May 21, the
+        $800.00 bought Jan 3 with nothing paid.  ``None`` until task#4551,
         which read saved payments alone.
         """
         card, template = _unpaid(seed_user, seed_periods)
@@ -313,7 +313,7 @@ class TestWhatMeetsTheMinimum:
     def test_a_true_up_to_10(self, seed_user, seed_periods):
         """Trued up to $10 on Jan 8: the minimum stands at $25.00; $10.00 meets it.
 
-        Ruling plan#4159: the minimum is the statement's, ``25.00``, and nothing
+        ruling#4159: the minimum is the statement's, ``25.00``, and nothing
         is paid by Jan 27; but the ceiling, what is left now, is the ``10.00``
         stated, so ``min(25.00 - 0.00, 10.00) = 10.00`` is still to pay of it,
         and no worked-out row counts a payment planned Jan 27, so ``10.00`` is
@@ -336,7 +336,7 @@ class TestWhatMeetsTheMinimum:
     def test_a_refund_after_the_close(self, seed_user, seed_periods):
         """A $790 refund Jan 10: the minimum stands at $25.00; $10.00 meets it.
 
-        Ruling plan#4258: the refund lowers what is owed but is no payment, so
+        ruling#4258: the refund lowers what is owed but is no payment, so
         ``25.00 - 0.00 = 25.00`` of the minimum is left by the payments, and
         ``800.00 - 790.00 = 10.00`` of the statement is still owed, the lower;
         no worked-out row counts a payment planned Jan 27, so ``10.00`` is
@@ -422,10 +422,10 @@ class TestWhatMeetsTheMinimum:
 
 
 class TestAnOfferAboveWhatIsLeft:
-    """Plan#4185's review (L2): how much a choice's figure is above what is left."""
+    """task#4185's review (L2): how much a choice's figure is above what is left."""
 
     def test_a_scheduled_minimum(self, seed_user, seed_periods):
-        """Ruling plan#4195's example: $800.00 offered, $775.00 left: $25.00 above.
+        """ruling#4195's example: $800.00 offered, $775.00 left: $25.00 above.
 
         Planned, the Jan 27 row is ``max(0, 25.00 - 800.00) = 0.00``.
         """
@@ -466,7 +466,7 @@ class TestAnOfferAboveWhatIsLeft:
 
     @staticmethod
     def _rising(seed_user, seed_periods):
-        """Plan#4185's review case, its card and payment: the minimum on each due date.
+        """task#4185's review case, its card and payment: the minimum on each due date.
 
         $800 bought Jan 3 and $1,000 Jan 20, $770 sent dated Jan 30 unmarked
         (``test_card_statement_choices.TestAFigureThatRises``).

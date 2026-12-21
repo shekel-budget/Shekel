@@ -369,7 +369,7 @@ def compute_pension_summary(
             at, since plan step salary:X-av-3a projects the salary path
             through the engine's walk (ruling **R-SAL59**), its pay rate
             (:meth:`~app.services.payroll_basis.PayrollBasis.pay_rate_on`)
-            since task plan#3100.
+            since task#3100.
         month_offset: Whole months added to EACH qualifying pension's
             planned retirement date before projecting (the P2b retire-later
             probes: a later retirement extends the salary path, the years
@@ -773,7 +773,7 @@ def compute_gap_net_biweekly(
     effective_take_home_rate = take_home_rate_pct / _PCT_SCALE
     # The final year's pay RATE off the ONE walk the paychecks and the
     # pension's salary path read (plan step salary:X-av-3a; a rate rather
-    # than a paycheck's base since task plan#3100, ruling plan#3089), on the
+    # than a paycheck's base since task#3100, ruling#3089), on the
     # December 1 the pension evaluates each year at.  It was the pension
     # path's final yearly salary divided back into a paycheck (plan step
     # balance:X-aw's ``gross_per_paycheck``): a division of a product the

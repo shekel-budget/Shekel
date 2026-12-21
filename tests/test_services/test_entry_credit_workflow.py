@@ -506,7 +506,7 @@ class TestPaybackCorrectness:
         """Entry-level payback has every field the old row-level press set.
 
         Compares each of the 10 fields the row-level Credit press set until
-        plan task plan#2929 (``credit_workflow.create_cc_payback_transaction``'s
+        task#2929 (``credit_workflow.create_cc_payback_transaction``'s
         shape) against the payback created by sync_entry_payback.
         """
         with app.app_context():
@@ -1049,8 +1049,8 @@ class TestLegacyCreditGuard:
         """4.10: The Credit press still works on non-tracked transactions.
 
         Regression: the guard must not affect transactions whose template
-        does not have is_envelope enabled.  Works means on the card since plan
-        task plan#2929 (rulings plan#2887 / plan#2888): the $100.00 moves on
+        does not have is_envelope enabled.  Works means on the card since
+        task#2929 (ruling#2887 / ruling#2888): the $100.00 moves on
         the card and no payback is written, where this graded the payback.
         """
         with app.app_context():
@@ -1120,8 +1120,8 @@ class TestEntryServiceHooks:
     These tests verify that entry_service.update_entry and delete_entry
     automatically trigger sync_entry_payback, producing the correct payback
     state without explicit sync calls, and that create_entry no longer does:
-    since plan task plan#2930 a ticked add goes ON the owner's card and makes
-    no payback (ruling plan#2888), and the payback arms serve the old flagged
+    since task#2930 a ticked add goes ON the owner's card and makes
+    no payback (ruling#2888), and the payback arms serve the old flagged
     lines, planted here as the door wrote them (``plant_old_flagged_purchase``).
     """
 
@@ -1130,7 +1130,7 @@ class TestEntryServiceHooks:
     ):
         """create_entry with the CC tick files the purchase ON the card, with no payback.
 
-        Plan task plan#2930, ruling plan#2888: the card owes the $100.00 from
+        task#2930, ruling#2888: the card owes the $100.00 from
         the day it was bought, and checking pays it through the card's payoff
         row, so a CC Payback would pay it twice.  The flag stays unwritten.
         """
@@ -1190,7 +1190,7 @@ class TestEntryServiceHooks:
     ):
         """update_entry ticking CC moves the purchase onto the card and creates NO payback.
 
-        Plan task plan#3142, ruling plan#2888: the tick moves the purchase
+        task#3142, ruling#2888: the tick moves the purchase
         (``entry_service._details.tick_edit``), so the envelope's card total
         -- its flagged lines alone -- does not move and the sync makes no
         payback.  It flipped the flag and created a $100.00 payback until
@@ -1366,7 +1366,7 @@ class TestEntryServiceHooks:
     ):
         """A companion's CC tick files the purchase on the OWNER's card, with no payback.
 
-        Plan task plan#2930 (6 of the 26 old ticks were a companion's, the
+        task#2930 (6 of the 26 old ticks were a companion's, the
         trace's review count): the card is the row OWNER's one card
         (``movement_account.the_card`` reads ``txn.user_id``, ruling
         **R-CC11**), and the companion, who owns no account, is the
@@ -1406,8 +1406,8 @@ class TestEntryServiceHooks:
 
         The companion's user_id is resolved to the owner's user_id, so
         the CC Payback category is created for the owner, not the companion.
-        The line is planted as the add door wrote it until plan task
-        plan#2930 (6 of the 26 old flagged lines are a companion's).
+        The line is planted as the add door wrote it until
+        task#2930 (6 of the 26 old flagged lines are a companion's).
         """
         with app.app_context():
             txn = seed_entry_template["transaction"]
@@ -1447,7 +1447,7 @@ class TestSessionState:
         Verifies that the SQLAlchemy session state is correct between
         the entry flush in create_entry and the entries read in
         sync_entry_payback, on an old flagged line planted as the door wrote
-        it until plan task plan#2930 (the add door syncs no payback since).
+        it until task#2930 (the add door syncs no payback since).
         """
         with app.app_context():
             txn = seed_entry_template["transaction"]
@@ -1589,8 +1589,8 @@ class TestASettledPaybackCannotBeReDerived:
         an unrelated reason -- a description edit, a debit entry added beside the
         credit one -- none of which changes what the payback owes.
 
-        **Its act is a description edit of the card purchase since plan task
-        plan#2930**: it was a debit purchase ADDED, and the add door syncs no
+        **Its act is a description edit of the card purchase since
+        task#2930**: it was a debit purchase ADDED, and the add door syncs no
         payback since, so the guard was no longer reached (the task's review,
         L3, measured the case passing with the guard mutated).  The edit door
         still syncs, over a write that leaves the credit total as it was.

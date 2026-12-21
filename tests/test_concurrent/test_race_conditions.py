@@ -63,7 +63,7 @@ def _make_auth_client(app, email, password):
     each client maintains its own session cookie.  It signs in through the
     shared sign-in (``tests._two_factor_sign_in``), on a browser the account
     trusts: the account has two-factor, as every account past setup does
-    (plan#3452), so the password signs it in with no code.
+    (step#3452), so the password signs it in with no code.
 
     Args:
         app:      The Flask application (session-scoped fixture).
@@ -134,7 +134,7 @@ def _create_user_with_data(db_session):
     """Create a user with a checking account, scenario, category, and periods.
 
     The user is made with two-factor (``enable_mfa``), as every account past
-    setup has it: the login gate holds one without it at setup (plan#3452).
+    setup has it: the login gate holds one without it at setup (step#3452).
 
     Returns a dict with all the objects needed by the concurrent tests.
     """
@@ -439,7 +439,7 @@ class TestConcurrentAnchorUpdate:
     compares against the governing assertion under the owner's write lock, so
     the waiter sees the winner's row, writes nothing and reports success.
 
-    **A fourth invariant graded the STORED ledger until plan#2914**: the
+    **A fourth invariant graded the STORED ledger until step#2914**: the
     account's stored linked ledger summed to the resolved assertion.  A
     true-up also reconciles the account's stored corrections, a
     read-modify-write that two interleaved requests could leave apart from the

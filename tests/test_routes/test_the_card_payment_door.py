@@ -1,8 +1,8 @@
 """
 Shekel Budget App -- the card's page switches its one payment
 
-Plan step **credit_card:CC-6**, its task plan#2679 (rulings **plan#2888**,
-**plan#2889**, **plan#2669**): every card is made with payoff rows, everything
+Plan step **credit_card:CC-6**, its task#2679 (**ruling#2888**,
+**ruling#2889**, **ruling#2669**): every card is made with payoff rows, everything
 on the card each payday, and its page switches that one payment to a payment
 scheduled with the card company, the statement balance, the minimum or
 everything on the card on each statement's due date, and back.  Pinned
@@ -148,11 +148,11 @@ class TestTheSwitch:
         """Payday rows give way to one row per due date, priced at its statement.
 
         The repeat covers from Jan 2, the first day of the paycheck holding
-        today (plan#2669), so every unpaid payday row from it on retires,
+        today (ruling#2669), so every unpaid payday row from it on retires,
         Jan 2's included.  Jan 27 pays the statement closing Jan 5, valued at
         the end of Jan 4: the $800 bought Jan 3, so $800.00.  Feb 27 pays the
         statement closing Feb 5, which holds that $800 payment, assumed on
-        time (plan#2889): $800.00 - $800.00 = $0.00.
+        time (ruling#2889): $800.00 - $800.00 = $0.00.
         """
         with app.app_context():
             card = _card(seed_user)
@@ -178,7 +178,7 @@ class TestTheSwitch:
         """Switched back, each payday has its row again, Jan 2's placed now.
 
         The repeat starts on today, which it moves onto the payday of the
-        paycheck holding it, Jan 2 (plan#2669).  Jan 2 pays what the card
+        paycheck holding it, Jan 2 (ruling#2669).  Jan 2 pays what the card
         owed at the end of Jan 1, $0.00; Jan 16 what it owed at the end of
         Jan 15, the $800 bought Jan 3: $800.00.
         """
@@ -243,7 +243,7 @@ class TestTheSwitch:
 
 
 class TestItStartsInTodaysPaycheck:
-    """A date already passed in today's paycheck is placed now (ruling plan#2669)."""
+    """A date already passed in today's paycheck is placed now (ruling#2669)."""
 
     @pytest.fixture(name="today")
     def _jan_28(self):

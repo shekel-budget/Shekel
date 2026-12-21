@@ -14,9 +14,9 @@ Transaction workflow
   credit -> projected (unmark credit)
   cancelled -> projected (reactivate cancelled item)
 
-**Nothing enters Credit** (plan task plan#3057, finding plan#2133): a Credit
-press puts a row on the card as Paid with its movement there (rulings
-plan#2887, plan#2888, ``transaction_service.mark_as_credit``), so the stored
+**Nothing enters Credit** (task#3057, finding#2133): a Credit
+press puts a row on the card as Paid with its movement there
+(ruling#2887, ruling#2888, ``transaction_service.mark_as_credit``), so the stored
 status is the old rows' alone, and they keep their edge back to Projected.  The
 edge into it outlived the press, and the Status dropdown offered it: a Save
 picking Credit set the bare status, no payback and no movement, and the row's
@@ -66,8 +66,8 @@ dropdown).  The conjunction is the defect, and each half alone is not:
   locked ruling 5 (2026-07-19, *do not reopen*) makes ``Credit`` exactly that at
   step ``CC3b``: ``projected`` loses its edge to ``credit`` in the same commit
   that makes ``credit: {credit}`` terminal, so the surviving rows are frozen
-  history and no door can create another.  The first half came first, at plan
-  task plan#3057 (above), and alone it is the safe one: ``credit`` keeps its
+  history and no door can create another.  The first half came first, at
+  task#3057 (above), and alone it is the safe one: ``credit`` keeps its
   edge to ``projected``, so it is unreachable without being absorbing.
 
 So the law this module holds is the CONJUNCTION, and
@@ -154,7 +154,7 @@ paying for:
   ``app/routes/transactions/_gates.py``), which deliberately duplicates the
   seam's own verification so an illegal transition reports its own message
   before any other guard speaks, worded in the status the row is drawn as
-  (plan task plan#3057).
+  (task#3057).
 * ``app/routes/transfers/forms.py`` / ``app/routes/transactions/forms.py``
   -- the two status dropdowns' pre-hint.
 
@@ -265,7 +265,7 @@ def _build_transitions():
             # Projected can move to any active workflow state and absorbs
             # idempotent re-submission via the projected -> projected entry.
             # Not to Credit: a Credit press settles the row as Paid on the
-            # card, so no row enters the stored status (plan task plan#3057).
+            # card, so no row enters the stored status (task#3057).
             projected: {projected, done, received, cancelled},
             # Paid expenses can be reverted or re-marked.  The third edge
             # here was ``settled`` -- the archive -- deleted with the status
@@ -305,8 +305,8 @@ def allowed_transitions(row):
     set excludes, so the user is pre-hinted instead of discovering an
     illegal transition through a 400.  The transaction popover reads it
     through ``transaction_service.offerable_status_ids``, which offers a row
-    put on the card its identity move as Credit rather than Paid (plan task
-    plan#3054).  :func:`verify_transition` remains
+    put on the card its identity move as Credit rather than Paid
+    (task#3054).  :func:`verify_transition` remains
     the enforcement seam -- this helper is display guidance only, and a
     crafted request that ignores it is still rejected there.
 

@@ -5,8 +5,8 @@
 # deploy/shekel-deploy.sh loads it from beside itself, through `readlink -f` of
 # itself, as it loads scripts/_container_lib.sh (ruling R-BAL254), and refuses
 # to start without it.  It holds the helpers the script's run calls, moved
-# whole from the script so neither file passes the 1,000-line rule (ruling
-# plan#3544); the script keeps its header, its configuration, its arguments
+# whole from the script so neither file passes the 1,000-line rule
+# (ruling#3544); the script keeps its header, its configuration, its arguments
 # with `usage`, the run's order, and two functions beside what each serves:
 # `_cannot_load`, the refusal it needs before this file is loaded, and
 # `sweep_part_file`, with the `trap ... EXIT` that runs it.  The functions read
@@ -137,7 +137,7 @@ image_listing_or_die() {
 image_runs_this_layout() {
     # 0 when the image holds the migrate service's entrypoint, so it can run
     # under the compose files in place; 1 when it does not.  The migrate
-    # service runs MIGRATE_ENTRYPOINT from the app's image (card plan#2166),
+    # service runs MIGRATE_ENTRYPOINT from the app's image (card step#2166),
     # and an image built before that card has none: its migrate container
     # cannot start, so its `up` fails and its app is never started.
     #
@@ -264,7 +264,7 @@ preflight_layout() {
     local old="$1" new="$2" services
 
     # The image and the compose files reach this host separately (card
-    # plan#2166): the files of a release by its host steps, the image by this
+    # step#2166): the files of a release by its host steps, the image by this
     # script.  Files from before the migrate service have nothing that runs the
     # target's deploy, and hand its web container the superuser's password,
     # which its entrypoint refuses, so its `up` would replace the app serving
@@ -278,7 +278,7 @@ preflight_layout() {
         *$'\n'"${MIGRATE_SERVICE}"$'\n'*) : ;;
         *)
             die "the compose files in ${SHEKEL_DIR} hold no ${MIGRATE_SERVICE} service: they
-   are from before card plan#2166, which moved the deploy out of the web
+   are from before card step#2166, which moved the deploy out of the web
    container.  Under them nothing would run the target's deploy, and its web
    server refuses to start.  Bring the files to the release's first, by its
    host steps: docs/runbook/2_deployment.md 2.5 and 2.6.  Nothing has been
@@ -287,7 +287,7 @@ preflight_layout() {
     esac
 
     # Whether the target can run under the compose files in place.  --rollback
-    # takes any image this machine holds, one built before card plan#2166 among
+    # takes any image this machine holds, one built before card step#2166 among
     # them: its migrate container could not start, so its `up` would fail once
     # the app serving now had been replaced.
     # shellcheck disable=SC2310 ## boolean predicate; see image_listing_or_die.
@@ -295,7 +295,7 @@ preflight_layout() {
         die "the TARGET image cannot run under the compose files in place: their
    migrate service runs ${MIGRATE_ENTRYPOINT}, which it does
    not hold, so its deploy could not start and no app would come up.  An image
-   built before card plan#2166 is this case, and going back to one takes the
+   built before card step#2166 is this case, and going back to one takes the
    compose files it ran under as well as its reference; this script changes the
    pin alone.  Nothing has been changed."
     fi
@@ -317,7 +317,7 @@ stop_failed_container() {
     # Stop what a failed deploy left running, before the stamp is re-read.
     #
     # The migrate container, so the read that follows is FINAL (plan step
-    # balance:X-cv, rulings R-BAL115 and R-BAL119).  Since card plan#2166 the
+    # balance:X-cv, rulings R-BAL115 and R-BAL119).  Since card step#2166 the
     # deploy, step 3 with it, runs there, and step 3's one transaction could
     # commit the new stamp after it is read: a `compose up` that failed with
     # the deploy still running leaves it running.  A one-shot that is running
@@ -337,7 +337,7 @@ stop_failed_container() {
     # before X-cv.
     #
     # Then the app container running the TARGET image, so a failed release is
-    # never left serving (ruling plan#3539): an app that came up unhealthy, or
+    # never left serving (ruling#3539): an app that came up unhealthy, or
     # slower than the health window, is stopped, and a refused rollback leaves
     # it so.  It runs no migration and cannot move the stamp, so a stop that
     # fails is a warning, and the decision goes on.  It runs `restart:
@@ -427,7 +427,7 @@ take_dump() {
     # The readback is `dump_decodes` (scripts/_container_lib.sh, which says
     # why it decodes every data block rather than reading the table of
     # contents), the check scripts/restore.sh makes of this dump before it
-    # restores it (ruling plan#3675).
+    # restores it (ruling#3675).
     local label="$1" ts
     ts=$(date +%Y%m%d_%H%M%S)
     DUMP_PATH="${BACKUP_DIR}/shekel_prod_${label}_${ts}.dump"
@@ -569,9 +569,9 @@ refuse_to_repin() {
     #
     # The restore is scripts/restore.sh of this script's own checkout, which
     # restores a pre-deploy dump in one transaction that first drops the app's
-    # schemas (ruling plan#3675): `pg_restore --clean` drops only what the
+    # schemas (ruling#3675): `pg_restore --clean` drops only what the
     # dump holds, so a table the failed release's migration added made it
-    # refuse (finding plan#3674).  Its sequence opens with two instructions,
+    # refuse (finding#3674).  Its sequence opens with two instructions,
     # in an order that is not cosmetic.  STOP the app first: a live app
     # writes, and restore.sh stops the app only after its safety dump, so a
     # write between the two would be in neither that dump nor the restored
@@ -583,7 +583,7 @@ refuse_to_repin() {
     # service, which is `restart: "no"`).  `stop_failed_container` has
     # usually stopped the app already, but not on every path here -- a daemon
     # that could not be asked leaves both the container and the stamp unread,
-    # and a stop that failed only warned (ruling plan#3539) -- so the
+    # and a stop that failed only warned (ruling#3539) -- so the
     # instruction stays first and unconditional.
     local why="$1"
     local restore_script="${_self%/*/*}/scripts/restore.sh"
@@ -681,7 +681,7 @@ refuse_layout() {
     # The pre-flight found that the previous image cannot run under the
     # compose files in place (`image_runs_this_layout`): their migrate service
     # runs an entrypoint it does not hold, so a re-pin would fail its `up` and
-    # leave nothing serving.  The first release of card plan#2166 is this
+    # leave nothing serving.  The first release of card step#2166 is this
     # case.  So the pin stays at the target, and the way back is named: the
     # compose files the previous image ran under as well as its reference, and
     # this script does not hold those files.  The stamp is re-read as on every
@@ -741,8 +741,8 @@ refuse_unstoppable() {
     # written, and refuses up front if the previous image cannot resolve the
     # stamp, naming the restore, or cannot run under the compose files in
     # place, naming those.  The app container never reaches here: it cannot
-    # move the stamp, so a stop of it that fails is a warning (ruling
-    # plan#3539, `stop_failed_container`).
+    # move the stamp, so a stop of it that fails is a warning
+    # (ruling#3539, `stop_failed_container`).
     local why="$1"
     log ""
     log "REFUSING to roll back."

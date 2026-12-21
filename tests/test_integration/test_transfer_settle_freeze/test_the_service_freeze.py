@@ -258,7 +258,7 @@ class TestTheSettleFreezeIsTheSERVICEs:
         The settle composition's answer for the leg's transfer
         (``transaction_service.settle_amounts_by_key``) is what the reconcile
         panel renders, and the dispatch books it: one function since
-        ruling plan#1983's settle fold, which deleted the leg's twin
+        ruling#1983's settle fold, which deleted the leg's twin
         ``leg_settle_amount``.  A panel showing
         one number beside a verb that books another is this arc's own root cause
         1 applied to a screen.
@@ -268,8 +268,8 @@ class TestTheSettleFreezeIsTheSERVICEs:
         side's record instead; the offer is asked of the from-side LEG and the
         booking read off that side's record (ruling R-BAL167 class 1, plan
         step balance:X-bi-6-4d-2).  The offer is asked of the settle's set
-        door, ``settle_amounts_by_key``, with the leg a set of one since plan
-        step plan#4093 (ruling plan#4123: callers price a set); it asked
+        door, ``settle_amounts_by_key``, with the leg a set of one since
+        step#4093 (ruling#4123: callers price a set); it asked
         ``settle_amount`` of the leg's parent until then.
         """
         with app.app_context():

@@ -29,11 +29,11 @@ second home, written by the seam from this value until plan step
 a write-side field of :class:`Settlement` and, on a read, the movement's own
 ``account_id`` (:func:`tender_account_id_of`, the seam's one default).
 
-**Its fourth is the CARRY since plan step ``balance:X-ax``** (ruling
-**plan#3973**): the row an envelope's unspent budget rolled into, a write-side
+**Its fourth is the CARRY since plan step ``balance:X-ax``**
+(**ruling#3973**): the row an envelope's unspent budget rolled into, a write-side
 field the seam puts on the row as its link (``Transaction.rolled_into``).
 
-**The record is read off a PARENT** (ruling **plan#1983**, "price the
+**The record is read off a PARENT** (**ruling#1983**, "price the
 parent, draw the side"): a plan row's off its covering movement, a
 transfer's off its own stored figure, both through :func:`recorded_settlement`,
 the one branch on the parent's table.  A transfer leg asks its
@@ -121,7 +121,7 @@ class Settlement:
     (:mod:`._side`).
 
     **The CARRY is the record's fourth fact** (plan step ``balance:X-ax``,
-    rulings **plan#3973** and **plan#3976**): the row Carry Forward Unpaid
+    **ruling#3973** and **ruling#3976**): the row Carry Forward Unpaid
     rolled this envelope's unspent budget into.  It is stated in the act that
     closes the envelope because that act is what divides the budget, and the
     seam writes it beside the settle day it depends on
@@ -130,7 +130,7 @@ class Settlement:
     holds.  Like the tender it is a WRITE-side field: ``None`` writes no link
     and clears none, and a record READ back leaves it ``None``.  What clears
     the link is the REVERT, which carries no record: the seam drops it with
-    the settle day (ruling **plan#3977**).
+    the settle day (**ruling#3977**).
 
     Attributes:
         amount: What moved.  ``None`` exactly when the row's own entries
@@ -352,7 +352,7 @@ def recorded_settlement(parent: "PlanParent") -> Optional[Settlement]:
     re-points a row's record whole.
 
     **The retained-record fact, and its ONE branch on the parent's table**
-    (ruling **plan#1983**, "price the parent, draw the side").  A transfer
+    (**ruling#1983**, "price the parent, draw the side").  A transfer
     leg asks its ``transfer_legs.parent_of``, so both legs of one transfer
     answer the same record and the side a caller names cannot choose a
     different one.  ``recorded_leg_settlement`` was this function's
@@ -504,7 +504,7 @@ def tender_account_id_of(row: Transaction) -> int:
     ``$120`` low).  R-CC42's own example was a Checking bill paid from the
     card; that one moves home now (below).
 
-    **Except off the card** (plan task plan#3055, ruling plan#2887: "Paid
+    **Except off the card** (task#3055, ruling#2887: "Paid
     means paid"; it amends R-CC42 here).  A row put on the card is drawn
     Credit, and a revert of one -- Undo CC, or Status set back to Projected
     -- says its money did not go on the card, so the seam moves the kept
@@ -530,8 +530,8 @@ def tender_account_id_of(row: Transaction) -> int:
 def booked_tender_id(row: Transaction, named: Optional[int]) -> int:
     """Return the account a settle of *row* books its payment on: the one named, else the default.
 
-    **The one spelling of "where does this settle's money land"** (plan
-    task plan#3234), asked by the seam's writer (``_covering._cover``, with
+    **The one spelling of "where does this settle's money land"** (
+    task#3234), asked by the seam's writer (``_covering._cover``, with
     its :class:`Settlement`'s ``account_id``) and by the settle verb's card
     day (``transaction_service._card_day.settle_day_on_a_card``, with the
     tender its door named), so the day a payment is dated by and the account
@@ -553,17 +553,17 @@ def booked_tender_id(row: Transaction, named: Optional[int]) -> int:
 def card_paid_on(row: Transaction) -> Optional[Account]:
     """Return the credit card *row* is Paid on, or ``None``.
 
-    **What Credit IS since plan task plan#2929** (rulings plan#2887,
-    plan#2888): a row put on the card is stored as Paid with its one covering
+    **What Credit IS since task#2929** (ruling#2887,
+    ruling#2888): a row put on the card is stored as Paid with its one covering
     movement on the card, and drawn as Credit (:func:`drawn_status_id`), so
     the movement's account is the fact's one home and this reads it there.
     The analytics calendar draws the row on the day this card counts it from,
-    whatever account it is filed on (``calendar_items._drawn_days``, plan task
-    plan#5095); a Credit press naming another card or day is refused by it
+    whatever account it is filed on (``calendar_items._drawn_days``,
+    task#5095); a Credit press naming another card or day is refused by it
     (``transaction_service._credit``); and :func:`settled_on_a_card` asks
     whether there is one.
 
-    **Paid, not the settled band** (plan task plan#3054).  Credit is an
+    **Paid, not the settled band** (task#3054).  Credit is an
     expense's (the press refuses income), and Paid is the one settled status
     an expense takes (``transaction_service.settled_status_id``), so a refund
     Received onto the card is Received and is not drawn as Credit.  Read
@@ -573,7 +573,7 @@ def card_paid_on(row: Transaction) -> Optional[Account]:
     ``_covering._cover`` sets ``account_id`` and assigns no relationship, so
     a movement written earlier in the transaction and not yet flushed holds
     a ``None`` ``account``.  This read the relationship until the merge of
-    ``dev`` that took in plan task plan#3097, whose deleted stored ledger
+    ``dev`` that took in task#3097, whose deleted stored ledger
     sync had flushed the movement after every settle; a settle and a revert
     in one transaction then raised here.
 
@@ -619,8 +619,8 @@ def settled_on_a_card(row: Transaction) -> bool:
 def revert_moves_payment_home(row: Transaction) -> bool:
     """Return whether setting *row* back to Projected moves its payment off a card.
 
-    **The one answer to "does Undo CC take this off the card"** (plan task
-    plan#3055, ruling plan#2887), asked by the status seam as it reverts
+    **The one answer to "does Undo CC take this off the card"**
+    (task#3055, ruling#2887), asked by the status seam as it reverts
     (``_seam.apply_status_change``, which then moves the payment through
     ``_covering._move_home``) and by the full-edit popover for the caption
     that names the bank lines the move frees, so the caption and the act
@@ -628,8 +628,8 @@ def revert_moves_payment_home(row: Transaction) -> bool:
     bill that lives on the card is drawn Credit too, and its payment is
     already on its own account, so nothing moves.
 
-    **And so to "is Undo CC this row's way off the card"** (plan task
-    plan#3289, ruling plan#3227): the popover draws no "Paid from" box where
+    **And so to "is Undo CC this row's way off the card"**
+    (task#3289, ruling#3227): the popover draws no "Paid from" box where
     this is true, and the seam's tender reading refuses an account other
     than the card there (``_refusals.reject_tender_off_the_card``), so the
     box and that refusal cannot part either.
@@ -653,8 +653,8 @@ def revert_moves_payment_home(row: Transaction) -> bool:
 def drawn_status_id(row: Transaction) -> int:
     """Return the status *row* is DRAWN as: Credit when it is on a card.
 
-    **The one answer to "what status does the owner see"** (plan task
-    plan#3054), because since plan#2929 the screen and the column differ on
+    **The one answer to "what status does the owner see"**
+    (task#3054), because since task#2929 the screen and the column differ on
     one shape: a row put on the card is stored Paid and drawn Credit
     (:func:`settled_on_a_card`).  Every other row is drawn as it is stored.
     Read by the grid's drawing (``grid_view_service.drawn_status``: the
@@ -711,7 +711,7 @@ def honoured_correction(parent: "PlanParent") -> Optional[Decimal]:
     it"**, asked by ``transaction_service.settle_amounts_by_key`` -- what the
     reconcile panel OFFERS -- and by :func:`settle_transaction` -- what a tick
     BOOKS -- so the two cannot answer differently (plan step X-au-c3,
-    developer 2026-08-17).  It is asked of a PARENT (ruling **plan#1983**): a
+    developer 2026-08-17).  It is asked of a PARENT (**ruling#1983**): a
     row, or a transfer, whose ``settle_amounts_by_key`` answer both settle
     verbs book and the offers show a leg at, and which
     ``transaction_service.retained_amounts_by_key`` draws on a leg's cell.
@@ -799,7 +799,7 @@ def correction_record(
     leaf ``balance:X-bi-6-4d-1``, so each table reads its own record its own
     way -- a row off its entries, a transfer off its own stored figure
     (:func:`~app.services.row_valuation.settled_figure` asks each its own,
-    ruling **plan#1983**) -- and the rule stays one.
+    **ruling#1983**) -- and the rule stays one.
 
     **An ECHO writes nothing.**  Both popovers PREFILL the box with what the row
     already records, so an untouched Save posts the same figure back; recording

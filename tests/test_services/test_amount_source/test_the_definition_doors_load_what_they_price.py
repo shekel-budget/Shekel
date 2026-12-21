@@ -1,4 +1,4 @@
-"""The definition doors load what they price (plan#4093, ruling plan#4162).
+"""The definition doors load what they price (step#4093, ruling#4162).
 
 Pricing a recurring definition with no row -- what its row on a day would
 cost (``definition_cash_by_row`` for a transfer definition,
@@ -194,7 +194,7 @@ def _loaded(table, ids, *, options=(), expired=False):
 #: Each door, the kind of definition it is measured over, and how a set of
 #: those definitions is asked of it.  A kind's loader options are the graph's
 #: (``_load_options(DEFINITION[table])``), which published them as two option
-#: sets until plan#4236.
+#: sets until task#4236.
 _DOORS = {
     "stated": (
         TransactionTemplate,
@@ -218,8 +218,8 @@ _DOORS = {
 class TestOneDefinitionCostsWhatTwentyDo:
     """Per door, a set of 20 definitions issues the same statements as a set of 1.
 
-    The property the design is (ruling plan#4121, for definitions by ruling
-    plan#4162): one batched statement per input, whatever the set's size.  A
+    The property the design is (ruling#4121, for definitions by
+    ruling#4162): one batched statement per input, whatever the set's size.  A
     door that loaded per definition, or pricing that still fetched an input
     lazily, issues statements in proportion to the definitions and fails it.
     """
@@ -259,7 +259,7 @@ class TestOneDefinitionCostsWhatTwentyDo:
 class TestALoadedSetOfDefinitionsCostsNothing:
     """Definitions loaded with the graph's options for their kind price with no statement.
 
-    Ruling plan#4122, for definitions: a set missing nothing is not
+    ruling#4122, for definitions: a set missing nothing is not
     re-selected, so it never flushes -- which is what lets the conflict
     chooser price the definition an edit has staged.
     """
@@ -287,7 +287,7 @@ class TestALoadedSetOfDefinitionsCostsNothing:
 class TestADefinitionStatingNoPriceReadsNoSeries:
     """A definition the rules price without its series is missing nothing without one.
 
-    Ruling plan#4594: the series' node asks the gate every read of a series
+    ruling#4594: the series' node asks the gate every read of a series
     passes (``template_amount_service.owns_its_amount``), which a
     salary-linked definition and a derive-mode loan payment fail, so each,
     loaded but for its series, prices with no statement.  Each case resolves
@@ -336,7 +336,7 @@ class TestADefinitionStatingNoPriceReadsNoSeries:
         Its series holds the $1,300.00 stated when it was made, dormant in
         derive mode.  The rules ask both settings rows of every transfer
         definition, the card's first (``transfer_definition_rule``), so the
-        card's, empty here, is loaded beside the loan's (ruling plan#5017).
+        card's, empty here, is loaded beside the loan's (ruling#5017).
         """
         payment = _loan_payment(seed_user, derive=True)
         db.session.commit()

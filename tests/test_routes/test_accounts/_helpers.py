@@ -425,7 +425,7 @@ def _reload(model, row_id):
 def _retype_into_a_card(auth_client, seed_user):
     """Re-type a Savings account owing $500.00 into a card named Visa; return it and its payment.
 
-    The re-type makes the card's payment (task plan#2933) with its first row
+    The re-type makes the card's payment (task#2933) with its first row
     dated this paycheck, pricing $500.00, which a card the create door adds
     does not have.  The door's flash is consumed.
     """
@@ -448,7 +448,7 @@ def _retype_into_a_card(auth_client, seed_user):
 
 
 def _archive_by_hand(payment):
-    """Archive a card's payment alone, as the Recurring page did before task plan#3757.
+    """Archive a card's payment alone, as the Recurring page did before task#3757.
 
     No door does it since that task, which archives a card's payment only
     with its card; data written before it can hold an active card whose

@@ -41,7 +41,7 @@ the date-utility leaf below both, and every reader of this module's names
 -- ``_occurrence``, ``_frequency``, ``_resolution`` -- is unchanged.
 
 **Which units are measured in months, and how many, is NOT stated here** since
-plan step plan#2302 (ruling plan#2748).  It was: a ``_MONTHS_PER_UNIT`` table
+step#2302 (ruling#2748).  It was: a ``_MONTHS_PER_UNIT`` table
 (month 1, year 12) and the ``MONTH_SPANNING_UNITS`` tuple taken from its keys,
 the one statement every refusal of a unit pairing derived from.  A CHECK on
 ``budget.recurrence_rules`` cannot read a code table, so that step moved the
@@ -73,7 +73,7 @@ class MonthStepError(ShekelError):
     only for a cadence its caller has already routed to the calendar family, so
     a unit arriving here without a month span is a caller that routed a
     paycheck or week cadence without asking the unit's day-of-month flag,
-    which the database generates from the same span (ruling plan#2748).
+    which the database generates from the same span (ruling#2748).
 
     **A :class:`~app.exceptions.ShekelError`, and an adversarial review of plan
     step R7b-1 is why.**  It was a bare ``ValueError``, which put it outside the
@@ -101,7 +101,7 @@ def months_per_step(unit: RecurrenceUnitEnum, interval_n: int) -> int:
     refusal below into their own module's error; see :class:`MonthStepError`.
 
     The span is the unit's reference row's (``ref_cache.recurrence_unit_months``,
-    ruling plan#2748), and so is the day-of-month flag that routes a caller
+    ruling#2748), and so is the day-of-month flag that routes a caller
     here: the database generates the flag from this span, so a unit that names
     a day of the month has a stride by construction.
 

@@ -1,8 +1,8 @@
 """
 Shekel Budget App -- today, for a row on a card, and the row a move re-dated
 
-**Ruling plan#2965**: a row on a card with no date typed takes today's date once
-its paycheck has started.  **Ruling plan#2976**: a row moved on a card keeps or
+**ruling#2965**: a row on a card with no date typed takes today's date once
+its paycheck has started.  **ruling#2976**: a row moved on a card keeps or
 takes its date by today.  :mod:`app.services.one_off` states both rules and reads no
 clock, so each door that adds or moves a row resolves the day here: the grid's two
 create doors (``routes/transactions/create.py``), the transfer form's one-time
@@ -11,9 +11,9 @@ transfer (``routes/transfers/_instances.py``), the popover's move
 (``transfer_service._placed``) and Carry Forward (``carry_forward_service``).  It is
 a service because the last two are.
 
-**Ruling plan#2991**: a repeating row on a card moves by the same rule, and so does the
-card's worked-out payment on its due dates (ruling plan#4823).  **A payoff row is the
-exception**: it never moves (rulings plan#4909 and plan#4910), so no move dates it.
+**ruling#2991**: a repeating row on a card moves by the same rule, and so does the
+card's worked-out payment on its due dates (ruling#4823).  **A payoff row is the
+exception**: it never moves (ruling#4909 and ruling#4910), so no move dates it.
 :func:`card_today_of_repeating_row` is which rows that is.  Such a move writes the
 row's date and never the occurrence it answers, and it raises the row's hold
 (``is_override``), which is what keeps every pass off that date.  Nothing stored says
@@ -22,7 +22,7 @@ the row sits and what it is dated.  It opens the row's date box and decides what
 conflict chooser's "use" hands back.  It lives below :mod:`app.services.one_off` because
 the engine's chooser asks it, and ``one_off`` imports the engine.
 
-**Rulings plan#4836 and plan#4837**: a repeating row saves the day it came onto its card
+**ruling#4836 and ruling#4837**: a repeating row saves the day it came onto its card
 (``on_card_from``) and is due the later of that day and the one its rule gives it.
 :func:`~app.services.recurrence.day_on_a_card` is that rule and :func:`rule_day_of_row` is
 it read off a stored row, for every reader that asks what day a row's repeat gives it;
@@ -91,16 +91,16 @@ def card_today_of_repeating_row(
 ) -> date | None:
     """Return the owner's day when a move re-dates repeating *row*, else ``None``.
 
-    **Ruling plan#2991**: a repeating bill or a standing transfer on a card, and the
-    card's worked-out payment on its due dates (ruling plan#4823), which is a transfer
+    **ruling#2991**: a repeating bill or a standing transfer on a card, and the
+    card's worked-out payment on its due dates (ruling#4823), which is a transfer
     into it.  ``None`` for a row with no rule, off a card, and an envelope
     (:func:`today_on_a_card`).
 
     **And ``None`` for a payoff row** (:func:`~app.services.payoff_row.is_payoff_row`),
     typed over or not: its date is its paycheck's, and a move to a later paycheck
-    cancels it there (rulings plan#4909 and plan#4910,
+    cancels it there (ruling#4909 and ruling#4910,
     ``transfer_service._payoff_move``), so its date is never the owner's to type.
-    Ruling plan#4823 dated a moved one by its new paycheck, which left that paycheck
+    ruling#4823 dated a moved one by its new paycheck, which left that paycheck
     two payoff rows, until those two.
 
     Args:
@@ -165,8 +165,8 @@ def date_left_by_a_move(row: Transaction | Transfer, calendar: PayCalendar) -> b
 def a_save_may_date(row: Transaction | Transfer, period_id_after: int) -> bool:
     """Whether a save leaving repeating *row* in *period_id_after* may state its date.
 
-    The two PATCH doors' backstop for the box their popovers render.  **Ruling
-    plan#2991**: true where the save moves the row, because a date typed beside a move
+    The two PATCH doors' backstop for the box their popovers render.
+    **ruling#2991**: true where the save moves the row, because a date typed beside a move
     stands, and where an earlier move left its date.
 
     Args:

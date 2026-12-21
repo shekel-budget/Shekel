@@ -245,11 +245,11 @@ class InterestAccrualConventionEnum(enum.Enum):
                         fixed-rate mortgage's convention, and every loan's
                         until its note says otherwise.
 
-    **One member, and that is a ruling** (developer, plan#3354): a member joins
+    **One member, and that is a ruling** (developer, ruling#3354): a member joins
     with the first thing that uses it, so no loan can name a convention the app
     cannot honour.  ``daily_actual_365`` arrives with the card's finance charge
-    (``credit_card:CC-3i``) or a loan's daily accrual (plan#3355), and the
-    savings account's compounding rules join at plan#3356 (plan#3348).  Values
+    (``credit_card:CC-3i``) or a loan's daily accrual (step#3355), and the
+    savings account's compounding rules join at step#3356 (ruling#3348).  Values
     match ``ref.interest_accrual_conventions.name``; resolved through
     ``ref_cache`` and compared as members or ids, never by name.
     """
@@ -262,18 +262,18 @@ class CardPaymentModeEnum(enum.Enum):
 
     Values match ``ref.card_payment_modes.name``, the catalogue behind
     ``budget.card_payment_settings.mode_id``.  Each member names an amount the
-    card works out fresh on every read and never stores (ruling plan#2667)::
+    card works out fresh on every read and never stores (ruling#2667)::
 
         CARD_BALANCE       -- what the card owed at the end of the day before
                               the payment ("everything on the card")
         STATEMENT_BALANCE  -- the balance of the statement the payment pays
         MINIMUM_PAYMENT    -- that statement's minimum
 
-    **Three members, and no ``fixed``** (ruling plan#2666, amending R-CC18): a
+    **Three members, and no ``fixed``** (ruling#2666, amending R-CC18): a
     fixed payment is a plain recurring transfer into the card, priced by its
     own series, so a fourth member would be a second way to say "pay $500".
-    **No member names a date**: when a payment falls is its repeat's (ruling
-    plan#2671), which is why the design's ``every_paycheck`` is
+    **No member names a date**: when a payment falls is its repeat's
+    (ruling#2671), which is why the design's ``every_paycheck`` is
     ``CARD_BALANCE`` here -- the member says how much, never when.
 
     Application code resolves these via ``ref_cache.card_payment_mode_id`` and

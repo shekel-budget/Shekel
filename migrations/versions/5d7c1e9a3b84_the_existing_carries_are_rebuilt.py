@@ -1,15 +1,15 @@
 """the carries made before the link are rebuilt from the change log
 
-Task **plan#3995** under plan step **balance:X-ax** (card plan#1103), ruling
-**plan#3981**: *the existing carries are rebuilt from the change log, every
+**task#3995** under plan step **balance:X-ax** (card step#1103),
+**ruling#3981**: *the existing carries are rebuilt from the change log, every
 changed figure listed for sign-off.*  **MOVES MONEY.**
 
-Review: developer, 2026-11-13 (ruling plan#3981: "rebuild all 11, with a list
+Review: developer, 2026-11-13 (ruling#3981: "rebuild all 11, with a list
 of every changed figure for you to check before the release").  Destructive in
 the sense that matters: it replaces a stored money figure on every row a carry
 landed in.
 
-Until plan#3989 a carry-forward FOLDED an envelope's unspent budget into the
+Until task#3989 a carry-forward FOLDED an envelope's unspent budget into the
 next paycheck's row: it wrote ``own amount + unspent`` as that row's own figure,
 set ``is_override``, and recorded neither the envelope nor the amount.  Revision
 ``0ec92ce1634b`` gives the envelope a link to the row and the amount model
@@ -48,8 +48,8 @@ with the source's budget and purchases as they stood at the carry, read from the
 log.  A fold that does not tie, a target whose figure was written again since,
 an envelope no longer paid, and one carried into two rows each STOP the revision
 naming the rows, with nothing written: the ruling is "never a guess".  A target
-deleted from the table since took the carried money with it (ruling
-plan#3979), so it has nothing to rebuild, and is printed.
+deleted from the table since took the carried money with it
+(ruling#3979), so it has nothing to rebuild, and is printed.
 
 **What the log does not hold is not rebuilt.**  An envelope that had spent its
 whole budget wrote no row forward, so nothing records where a link would go; and
@@ -329,7 +329,7 @@ def refuse_what_the_log_cannot_rebuild(targets: dict[int, list[sa.engine.Row]]) 
         raise RuntimeError(
             f"X-ax: {len(refused)} past carry-forward(s) cannot be rebuilt "
             "exactly from the change log, and a rebuilt carry is never a guess "
-            "(ruling plan#3981).  Nothing was written.  " + "; ".join(refused)
+            "(ruling#3981).  Nothing was written.  " + "; ".join(refused)
             + ".  Read each row's history with: SELECT * FROM system.audit_log "
             "WHERE table_schema = 'budget' AND table_name = 'transactions' AND "
             "row_id = <id> ORDER BY id;"

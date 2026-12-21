@@ -46,7 +46,7 @@ over THREE row kinds whose settle verbs are genuinely different:
 * a PURCHASE settles by stamping one column, and moves no status
   (:mod:`._purchases`);
 * a TRANSACTION settles through the status seam (and a posting reconcile,
-  until plan task plan#3097), at the verb the grid's Mark Paid shares (ruling
+  until task#3097), at the verb the grid's Mark Paid shares (ruling
   **R-FA**), and a BILL's tick may
   correct its amount while an envelope's close may not (ruling **R-FB**) --
   plan step X-f2-c2.  Two scopes share that verb since plan step
@@ -73,8 +73,8 @@ So the package is one module per arm, plus the value types they all publish
 (:mod:`._offers`) and the assembly that turns their offers into the panel's
 blocks (:mod:`._assemble`).
 
-**And a card's list says one thing more, of money already settled** (ruling
-**plan#5128**, :mod:`._marked`): which payments into the card, already marked paid,
+**And a card's list says one thing more, of money already settled**
+(**ruling#5128**, :mod:`._marked`): which payments into the card, already marked paid,
 its balance holds.  Not an arm: it offers nothing to settle, and unticking one says
 only that this balance did not hold it.
 

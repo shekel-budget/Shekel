@@ -258,7 +258,7 @@ def _anchor_difference_context(account: Account) -> dict:
         comparison to draw, ``observed_on`` / ``records`` / ``recorded`` /
         ``difference`` / ``verdict`` / ``on_top``.  ``difference`` is ``None``
         whenever there is nothing to compare, and ``on_top`` whenever nothing
-        counts on top of the balance typed (ruling plan#5060).  The figures are
+        counts on top of the balance typed (ruling#5060).  The figures are
         in the DOOR's language (the amount owed, for a liability; plan step
         credit_card:CC-5-5b) and ``verdict`` is decided on the HELD difference,
         so it means the same thing on every account.

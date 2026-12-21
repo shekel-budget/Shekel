@@ -45,7 +45,7 @@ Key differences from transaction recurrence:
   - EVERY write goes through ``transfer_service`` -- create, update and delete
     alike -- as ``CLAUDE.md`` (Architecture) requires of every write of a
     transfer: a write anywhere else skips its refusals and the copies it keeps
-    in step (the posted ledger's among them until plan task plan#3075).  That is
+    in step (the posted ledger's among them until task#3075).  That is
     also why the maintain pass sends only the fields that actually DIFFER: the
     update door bumps the row's lock counter and emits an audit row per call,
     so a pass that changes nothing must call it for nothing.
@@ -170,12 +170,12 @@ class DerivedTransferFields(NamedTuple):
             ``ck_transfers_template_row_needs_due_date`` refuses a linked
             transfer without one.  It was ``date | None`` until plan step
             **X-bv-2** bound that CHECK (ruling **R-BAL17**).  **Into a card
-            it is no earlier than *on_card_from*** (ruling **plan#4836**).
+            it is no earlier than *on_card_from*** (**ruling#4836**).
         on_card_from: The day the transfer came onto the card it pays, or
             ``None`` into any other account
             (:class:`~app.services.card_row_dates.RowDating`).
         first_due_on: The day the repeat that WROTE the transfer gave it, or ``None``
-            for one no repeat wrote (ruling **plan#5109**); handed back unchanged to a
+            for one no repeat wrote (**ruling#5109**); handed back unchanged to a
             transfer that exists.
     """
 
@@ -198,7 +198,7 @@ def _derive_row_fields(template, dates: RowDates) -> DerivedTransferFields:
 
     **It takes no salary profile and no calendar**: a transfer moves a stated figure
     between two of the owner's own accounts, so nothing here is priced from a
-    paycheck.  **The dates are handed in** (task plan#4810), as they are to the
+    paycheck.  **The dates are handed in** (task#4810), as they are to the
     transaction twin and for its reason: on a card they turn on the day the row came
     onto it, which the pass settles
     (:class:`~app.services.card_row_dates.RowDating`).
@@ -228,7 +228,7 @@ def _derive_unruled_fields(template, xfer) -> DerivedTransferFields:
     """What a RULE-LESS template's definition says about the transfer it made.
 
     A template with no recurrence places no occurrence, so it states no DUE DATE and
-    the row keeps its own.  **Except onto a card** (task plan#4810): a transfer the
+    the row keeps its own.  **Except onto a card** (task#4810): a transfer the
     edit sends to one comes on today, so a date already past moves to today
     (:meth:`~app.services.card_row_dates.RowDating.of_a_row_put_here`), as a bill's
     row does.
@@ -445,7 +445,7 @@ def regenerate_for_template(template, schedule, scenario_id, effective_from=None
          ``transfer_service.delete_transfer`` if it carries nothing, and
          RETAINED as a conflict if the owner has records against it; one left
          over from a paycheck that ended before *effective_from* is updated as
-         the first kind is (ruling **plan#4960**);
+         the first kind is (**ruling#4960**);
       4. the transfer answers NO occurrence at all (``occurs_on`` is NULL) --
          it is left exactly as found and RETAINED as a conflict (finding
          **REC-516**).  This engine is where that matters most: its retire arm
@@ -486,7 +486,7 @@ def regenerate_for_template(template, schedule, scenario_id, effective_from=None
     **Only the fields that actually differ are sent, and the pass is silent when
     none do.**  ``update_transfer`` is a heavier door than an ORM assignment: it
     bumps the pair's optimistic-lock counter and emits an audit row (and, until
-    plan task plan#3075, reconciled the posting ledger and re-derived a loan's
+    task#3075, reconciled the posting ledger and re-derived a loan's
     genesis when either endpoint was one).  On the two live loan-payment
     templates the old sweep spent 1.58 s and
     1.14 s doing that work twice per row -- once to reverse the deleted payment
@@ -704,7 +704,7 @@ def _apply_maintain_work(work, derived, template, scenario_id, projected_id):
     arms goes through ``transfer_service``, which ``CLAUDE.md`` (Architecture)
     sends every write of a transfer through: a maintain pass that assigned to a
     transfer's columns would skip its refusals and the copies it keeps in step
-    (the posted ledger's among them until plan task plan#3075).  That is the
+    (the posted ledger's among them until task#3075).  That is the
     difference from the
     transaction twin's applier, which assigns fields itself.
 
@@ -721,7 +721,7 @@ def _apply_maintain_work(work, derived, template, scenario_id, projected_id):
     **The update arm sends the fields that DIFFER, and skips a row entirely when
     none do.**  ``update_transfer`` moves the pair's optimistic-lock counter and
     emits an audit row (and reconciled the posting ledger and re-derived a
-    loan's genesis, until plan task plan#3075), so calling it for a row already
+    loan's genesis, until task#3075), so calling it for a row already
     equal to its
     definition is not a cheap no-op -- it is all of that work, per row, for
     nothing.  On a production clone every one of the 99 sweepable rows across
@@ -786,13 +786,13 @@ def _apply_maintain_work(work, derived, template, scenario_id, projected_id):
 
     # **This is the ONLY path here that deletes**, and it is reached only when
     # the rule stopped naming the row's OCCURRENCE (plan step R17) in a paycheck
-    # this pass could write into (ruling plan#4960) AND the transfer carries nothing
+    # this pass could write into (ruling#4960) AND the transfer carries nothing
     # of the owner's.  Routed through the canonical hard-delete path (Transfer
     # Invariant 4): ``delete_transfer`` takes both sides' records off the
     # books before the transfer goes and emits ``EVT_TRANSFER_HARD_DELETED``
-    # per deletion.  It also reversed their posted cash effect until plan task
-    # plan#3097, and re-synced a loan the payment left (its split linking no
-    # row, ruling **R-BAL102**) until plan task plan#3075; its orphan
+    # per deletion.  It also reversed their posted cash effect until
+    # task#3097, and re-synced a loan the payment left (its split linking no
+    # row, ruling **R-BAL102**) until task#3075; its orphan
     # self-check went with the twins at plan step ``balance:X-bi-6-4d-2``.
     # See audit B6-03 / LOW-02.
     for xfer in work.retire:
@@ -837,7 +837,7 @@ def resolve_conflicts(
     """Resolve the rows a regeneration would hold back, by the owner's answers.
 
     Run BEFORE the edit's regeneration, which then takes each row as the answer
-    leaves it (finding plan#2849), as the transaction twin is.
+    leaves it (finding#2849), as the transaction twin is.
 
     Routes all mutations through the transfer service, which every write
     of a transfer goes through (``CLAUDE.md``, Architecture).  Soft-deleted
@@ -935,7 +935,7 @@ def resolve_conflicts(
             # with it still, because the flag means *this row is the OWNER's,
             # not the rule's* (plan step X-au-h) and this act clears exactly
             # that -- it no longer says anything about the amount.  A transfer a move
-            # left into a card keeps it (ruling plan#2991, ``use.keep_their_hold``).
+            # left into a card keeps it (ruling#2991, ``use.keep_their_hold``).
             transfer_service.update_transfer(
                 xfer.id, ctx.user_id, is_override=xfer.id in use.keep_their_hold,
                 amount_ownership=derived_ownership(AmountSourceEnum.TEMPLATE),

@@ -1,8 +1,8 @@
 """Balance-at-T seam -- the day a plan item is drawn on, the day its account counts it from.
 
-**One answer for the balance and the analytics calendar** (plan task plan#2959).
+**One answer for the balance and the analytics calendar** (task#2959).
 The calendar drew every row on its paycheck's clamp while a card counts a dated
-row from its own date (ruling plan#2926), so a card's row dated outside its
+row from its own date (ruling#2926), so a card's row dated outside its
 paycheck was drawn on one day and stepped its card's balance on another:
 $800.00 bought Jan 14 with its row in the Jan 16 paycheck was drawn Jan 16 while
 the card owed it from Jan 14.  :func:`plan_item_day` asks the rule the fold's plan
@@ -30,7 +30,7 @@ from ._inputs import _require_scenario
 
 if TYPE_CHECKING:
     # Type-only: the read pass imports the seam, never the reverse
-    # (``_context``'s docstring, plan task plan#4520).
+    # (``_context``'s docstring, task#4520).
     from ._context import BalanceContext
 
 
@@ -39,9 +39,9 @@ def plan_item_day(item: PlanItem, account: Account, ctx: "BalanceContext") -> da
 
     Its paycheck's attribution day, or, for an item a card counts from its own
     date, that date (:func:`~._cash_plan.counted_day`), projected or settled
-    (ruling plan#4575: a marked row on a card stays on its own date).  The
+    (ruling#4575: a marked row on a card stays on its own date).  The
     calendar draws a row on it, and checking's calendar draws a card's row on it
-    too (ruling plan#4576).  Where a settled row's money was recorded on another
+    too (ruling#4576).  Where a settled row's money was recorded on another
     day, or ruling R-G floors a planned one to tomorrow, the balance moves on that
     day instead: finding N-58, open for every account.
 

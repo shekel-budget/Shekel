@@ -106,7 +106,7 @@ class TestSessionManagement:
             auth_client.post("/invalidate-sessions")
 
             # The current session should still work -- not redirected to login.
-            # The Security page is /security since ruling plan#3435.
+            # The Security page is /security since ruling#3435.
             response = auth_client.get("/security", follow_redirects=False)
             assert response.status_code == 200
 
@@ -324,7 +324,7 @@ class TestPasswordFormChrome:
         """The Security page exposes meter and toggle wiring.
 
         Mirror of the /register check for the change-password form.  The page
-        is /security since ruling plan#3435 moved it out of Settings.
+        is /security since ruling#3435 moved it out of Settings.
         """
         with app.app_context():
             response = auth_client.get("/security")

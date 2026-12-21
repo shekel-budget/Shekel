@@ -72,7 +72,7 @@ def _service_secret_names(compose: dict[str, object], service: str) -> set[str]:
     Commit 4e551f5 moved the prod override to the long form to add
     ``uid``/``gid``/``mode`` fields, which compose ignores for a file
     secret outside Swarm (it warns so on every ``config``, measured
-    2026-11-11 on compose 5.7.0), so card plan#2166 removed them: the
+    2026-11-11 on compose 5.7.0), so card step#2166 removed them: the
     container sees the host file's own owner and mode.  The secret is
     mounted either way; only the YAML spelling differs.  Asserting on
     this parsed name set keeps the deploy tests

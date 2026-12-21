@@ -1,0 +1,47 @@
+# Renovate's weekly run (step#4379; ruling#4999): shekel-update-renovate.service runs it once
+# through update.sh, from dev's tip, so a move of this image that lands is the move installed. That
+# is why this file's image moves with no card (tools/quill/_versions.py), where the rest of forge/
+# waits for a session.
+#
+# It runs on the system daemon, on Gitea's own network, the one way to Gitea and the internet
+# both: Gitea answers on the host's loopback alone, which no container on the rootless daemon
+# reaches, and a container on Gitea's network reached Gitea by its name and Docker Hub alike
+# (measured 2026-12-20). Its account's token and the repository are update.sh's, handed in by name.
+name: shekel-renovate
+services:
+  renovate:
+    image: renovate/renovate:45.44.5@sha256:cd8c4b60e1fd612ad9d571919d31b55c8c628c1535fb3bd3801a8a105cf25d51
+    # The image's own account, ubuntu.
+    user: "12021:0"
+    environment:
+      RENOVATE_PLATFORM: gitea
+      RENOVATE_ENDPOINT: http://gitea:3000/api/v1/
+      # Gitea names each repository's address by its own (127.0.0.1:3000), which is this
+      # container's own loopback: Renovate clones from the address above instead.
+      RENOVATE_GIT_URL: endpoint
+      RENOVATE_CONFIG_FILE: /etc/renovate/renovate.yaml
+      RENOVATE_TOKEN:
+      RENOVATE_REPOSITORIES:
+      LOG_LEVEL: info
+      # What renovate_run.py reads: a JSON record a line, the run's report among them.
+      LOG_FORMAT: json
+      RENOVATE_REPORT_TYPE: logging
+    volumes:
+      - ./renovate.yaml:/etc/renovate/renovate.yaml:ro
+    networks:
+      - gitea
+    # Its clone is under /tmp, and so are its caches: the image links each of its home's to
+    # /tmp/containerbase/cache. Nothing it writes outlives the run.
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    deploy:
+      resources:
+        limits: { cpus: '2', memory: 2G, pids: 512 }
+networks:
+  gitea:
+    external: true

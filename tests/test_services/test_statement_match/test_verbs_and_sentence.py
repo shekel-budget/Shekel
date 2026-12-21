@@ -132,6 +132,7 @@ class TestEveryLineIsOfferedAllFourVerbs:
         """The tab order is the enum's, whatever this build can act on."""
         offers = offers_for(
                 add_waits=None, has_rows_to_match=True,
+                transfer_waits=TRANSFER_WAITS,
                 skip_waits=None,
             )
         assert tuple(offer.verb for offer in offers) == tuple(Verb)
@@ -149,6 +150,7 @@ class TestEveryLineIsOfferedAllFourVerbs:
             offer.verb: offer
             for offer in offers_for(
                 add_waits=None, has_rows_to_match=True,
+                transfer_waits=TRANSFER_WAITS,
                 skip_waits=None,
             )
         }
@@ -170,6 +172,7 @@ class TestEveryLineIsOfferedAllFourVerbs:
             offer.verb: offer
             for offer in offers_for(
                 add_waits=None, has_rows_to_match=True,
+                transfer_waits=TRANSFER_WAITS,
                 skip_waits=SKIP_SHUT_PAYS_AN_ACCOUNT,
             )
         }
@@ -183,6 +186,7 @@ class TestEveryLineIsOfferedAllFourVerbs:
             offer.verb: offer
             for offer in offers_for(
                 add_waits=barred, has_rows_to_match=True,
+                transfer_waits=TRANSFER_WAITS,
                 skip_waits=None,
             )
         }[Verb.ADD]
@@ -195,6 +199,7 @@ class TestEveryLineIsOfferedAllFourVerbs:
             offer.verb: offer
             for offer in offers_for(
                 add_waits=None, has_rows_to_match=False,
+                transfer_waits=TRANSFER_WAITS,
                 skip_waits=None,
             )
         }
@@ -461,6 +466,7 @@ class TestTheOKControlFollowsTheDOORAndNotTheSentence:
         card = self._card(
             Verb.TRANSFER, offers_for(
                 add_waits="barred", has_rows_to_match=True,
+                transfer_waits=TRANSFER_WAITS,
                 skip_waits=None,
             ),
         )
@@ -471,6 +477,7 @@ class TestTheOKControlFollowsTheDOORAndNotTheSentence:
         card = self._card(
             Verb.ADD, offers_for(
                 add_waits=None, has_rows_to_match=True,
+                transfer_waits=TRANSFER_WAITS,
                 skip_waits=None,
             ),
         )
@@ -481,6 +488,7 @@ class TestTheOKControlFollowsTheDOORAndNotTheSentence:
         card = self._card(
             None, offers_for(
                 add_waits=None, has_rows_to_match=True,
+                transfer_waits=TRANSFER_WAITS,
                 skip_waits=None,
             ),
         )
@@ -514,6 +522,7 @@ class TestNoSweptCardCarriesASentenceOrMoneyAtRisk:
             panel=VerbPanel(
                 offers=offers_for(
                 add_waits=None, has_rows_to_match=True,
+                transfer_waits=TRANSFER_WAITS,
                 skip_waits=None,
             ),
                 notes=notes, answer_door=None,
@@ -524,6 +533,7 @@ class TestNoSweptCardCarriesASentenceOrMoneyAtRisk:
                     # defaulted direction silently means CHARGE, which is the
                     # sentence the field exists to stop printing over a refund.
                     records_a_refund=False,
+                    income_category=None,
                 ),
                 proposal=None,
             ),
@@ -552,6 +562,7 @@ class TestNoSweptCardCarriesASentenceOrMoneyAtRisk:
             panel=VerbPanel(
                 offers=offers_for(
                     add_waits="barred", has_rows_to_match=True,
+                    transfer_waits=TRANSFER_WAITS,
                     skip_waits=None,
                 ),
                 notes=(), answer_door=None, add=None,

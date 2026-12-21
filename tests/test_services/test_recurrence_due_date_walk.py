@@ -1,14 +1,14 @@
 """
 Shekel Budget App -- the repeat on each statement's due date, in the engine
 
-Plan step **credit_card:CC-6**, its task plan#2673 (ruling plan#2671).  The
+Plan step **credit_card:CC-6**, its task#2673 (ruling#2671).  The
 recurrence package's half of the card payment's dates: a unit whose
 occurrences are a card's statement due dates, handed to the walk on the
-resolved value (the read pass attaches them; plan#2787) and never loaded by
+resolved value (the read pass attaches them; task#2787) and never loaded by
 the pure package.  Pinned here:
 
 * ``starts_on`` is the first day the repeat covers, as authored, and the
-  first occurrence is the first due date on or after it (plan#2673's measured
+  first occurrence is the first due date on or after it (task#2673's measured
   reading: storing the first due date would skip a statement after a due-day
   correction);
 * the cadence's other values are fixed: every 1, funded by the paycheck
@@ -62,7 +62,7 @@ _SCHEDULE = DueDateSchedule.of([SimpleNamespace(
     payment_due_day=15,
 )])
 
-#: The day the paycheck in which the payment is set up began (plan#2669: a
+#: The day the paycheck in which the payment is set up began (ruling#2669: a
 #: card payment starts in the current paycheck).
 _PAYCHECK_START = date(2026, 12, 4)
 
@@ -91,7 +91,7 @@ class TestTheRepeatResolves:
         """Dec 4 stays Dec 4: not normalised onto a due date or a payday.
 
         The first due date is a day the card's terms decide and can move, so
-        it is worked out on every walk and never stored (plan#2673).
+        it is worked out on every walk and never stored (task#2673).
         """
         resolved = resolve(_spec(), _CALENDAR)
 

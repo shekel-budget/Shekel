@@ -35,8 +35,8 @@
                  account chip.  REQUIRED as a key, `none` allowed as a value;
                  read with `is not none` so a forgotten publish raises.
      credit_opens_popover -- `{cell_key(item): none, true or false}`, from
-                 `transaction_service.credit_opens_the_popover_by_key` (plan
-                 task plan#3114): none where Credit is not offered, true where
+                 `transaction_service.credit_opens_the_popover_by_key` (
+                 task#3114): none where Credit is not offered, true where
                  the C key and the palette open the popover, false where they
                  press at once.  REQUIRED, and a MAP, as `due_captions` is.
    Optional:
@@ -73,7 +73,7 @@
 {% if t %}
 {% set is_leg = t is transfer_leg %}
 {% set key = cell_key(t) %}
-{#- The status the cell DRAWS (plan task plan#3054): a row put on the card is
+{#- The status the cell DRAWS (task#3054): a row put on the card is
     stored Paid and drawn Credit, so its chip, its badge and the status named
     in its label are Credit's.  `drawn_status` is the one answer
     (`grid_view_service`), shared with the mobile card, the Plan row and the
@@ -102,8 +102,8 @@
    recorded and a re-settle honours it.  ``none`` for every row without that
    gap -- the route decides, this template draws. #}
 {% set will_book = retained[key] %}
-{#- A card's payoff row with nothing to pay draws no figure (plan task
-    plan#3698): `grid_view_service.draws_blank`, asked by the mobile card and
+{#- A card's payoff row with nothing to pay draws no figure
+    (task#3698): `grid_view_service.draws_blank`, asked by the mobile card and
     the Plan row too. -#}
 {% set blank = draws_blank(t, display_amount, will_book) %}
 {% set es = entry_sums.get(key) if entry_sums is defined else none %}
@@ -138,10 +138,10 @@
      (app.js) and the palette's Credit only act where the popover draws its
      Credit button -- an expense, Projected, a row rather than a transfer
      leg, not an envelope, and not a bill on the owner's only card, which
-     Paid puts there (plan task plan#3234).  So a row already on the card
+     Paid puts there (task#3234).  So a row already on the card
      (stored Paid, drawn Credit) carries none, as an old Credit row carries none.
      data-credit-opens-popover marks a row where they open the popover rather
-     than press (plan task plan#3114, ruling plan#3112): no card, so the
+     than press (task#3114, ruling#3112): no card, so the
      popover asks for one; two or more, so it asks which; or a press that
      frees a bank line a match names, so it names the line first. #}
   {# aria-label and title share the same status/progress detail; build it
@@ -150,7 +150,7 @@
      only in punctuation, so those stay inline. #}
   {% set detail %}{% if show_progress %}{{ money(es.total) }} / {{ money(es.budget) }} -- {{ money(remaining|abs) }} {% if over_budget %}over{% else %}remaining{% endif %} -- {{ es.count }} entr{{ 'ies' if es.count != 1 else 'y' }}{% if es.credit > 0 %} -- includes {{ money(es.credit) }} on CC{% endif %}{% else %}{{ money(display_amount) }}{% if recorded is not none and recorded != est_display %} (est: {{ money(est_display) }}){% endif %}{% if will_book is not none %} -- marking paid records {{ money(will_book) }}{% endif %}{% if drawn %} -- {{ drawn.name }}{% endif %}{% if t.notes %} -- {{ t.notes }}{% endif %}{% endif %}{% endset %}
   {#- What the C key and the palette's Credit do here: the route's answer,
-      `none` where Credit is not offered (plan task plan#3114). -#}
+      `none` where Credit is not offered (task#3114). -#}
   {% set opens_popover = credit_opens_popover[key] %}
   <span class="txn-open"
         data-cell="{{ dom_id }}"
@@ -197,7 +197,7 @@
       <span class="fw-semibold font-mono">{{ money(recorded, cents=false) }}</span>
     {% elif blank %}
       {# **A card's payoff row with nothing to pay draws no figure, and keeps
-         the space of one** (plan task plan#3698).  Its `$0` is drawn
+         the space of one** (task#3698).  Its `$0` is drawn
          ``invisible`` (visibility: hidden), so ``.txn-open`` keeps the width
          a click needs (finding N-344, in the arm below) and the cell does not
          shift its column, while its ``aria-label`` and ``title`` above still

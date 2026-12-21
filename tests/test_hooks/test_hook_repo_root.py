@@ -53,7 +53,7 @@ Python per-edit gate and the Stop floor) hard-blocked on "command not found"
 while blaming a financial-correctness rule.
 
 **That guard answered ``CLAUDE_PROJECT_DIR`` until 2026-10-27, which was the
-same defect one step removed** (finding plan#1849, ruling plan#1848).  It held
+same defect one step removed** (finding#1849, ruling#1848).  It held
 only while ``CLAUDE_PROJECT_DIR`` named the primary checkout, and a session
 LAUNCHED in a worktree gets that worktree (measured 2026-10-26).  So a session
 launched in a worktree with no ``.venv`` link ran whatever ``pylint`` its PATH
@@ -302,11 +302,11 @@ class TestTheToolchainRootIsTheMainCheckout:
     ``_hook_venv_bin`` asks where the PINNED toolchain lives, which is not the
     tree being edited.  A worktree may carry no ``.venv`` of its own -- measured
     across the eight on this machine on 2026-09-04: a real one in the primary,
-    a symlink in one worktree, nothing in the other six; since ruling plan#2828 a
+    a symlink in one worktree, nothing in the other six; since ruling#2828 a
     lane's is its own, but one made by hand still holds none.  So this answers the
     repository's MAIN worktree, as git names it from the library's own
     directory, whatever directory the session is in and whatever
-    ``CLAUDE_PROJECT_DIR`` names (ruling plan#1848).  Otherwise the PATH prefix
+    ``CLAUDE_PROJECT_DIR`` names (ruling#1848).  Otherwise the PATH prefix
     silently vanishes and the two gates that invoke ``pylint`` (the Python
     per-edit gate and the Stop floor) block an edit for a reason that is not in
     it.
@@ -325,7 +325,7 @@ class TestTheToolchainRootIsTheMainCheckout:
         ``its-worktree`` is the case measured 2026-10-26: a session launched in
         its worktree gets that worktree as ``CLAUDE_PROJECT_DIR``.  The resolver
         that stood until 2026-10-27 answered it, and the worktree holds no
-        venv (finding plan#1849).  ``a-decoy`` is a directory outside the
+        venv (finding#1849).  ``a-decoy`` is a directory outside the
         repository, which the old cases used in the primary checkout's place.
         """
         main, linked = hooked
@@ -341,7 +341,7 @@ class TestTheToolchainRootIsTheMainCheckout:
 
         A session can stand in a directory outside every repository (a
         scratchpad, ``/tmp``); asking git from there found nothing and fell
-        back to the launch directory, the defect itself (review of plan#1823).
+        back to the launch directory, the defect itself (review of step#1823).
         """
         main, linked = hooked
         elsewhere = tmp_path / "scratchpad"

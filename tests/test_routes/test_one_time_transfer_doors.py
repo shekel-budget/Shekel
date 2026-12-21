@@ -489,7 +489,7 @@ class TestTheRestate:
     ):
         """`$0.00` typed over the `$500.00` definition: 422, and the price is still `$500.00`.
 
-        Task plan#3699: on this arm the door's refusal is the only one the app
+        task#3699: on this arm the door's refusal is the only one the app
         has, as ``routes/transfers/_gates._reject_a_typed_amount_of_nothing``
         says; the restate would meet a CHECK, which nothing on this path
         catches.

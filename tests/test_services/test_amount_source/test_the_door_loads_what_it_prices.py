@@ -1,12 +1,12 @@
-"""The amount model loads what it prices (plan#4093, rulings plan#4121, plan#4122, plan#4124).
+"""The amount model loads what it prices (step#4093, ruling#4121, ruling#4122, ruling#4124).
 
 Each set door -- what an item's amount IS (``amounts_by_key``), what it is
 WORTH (``contributions_by_key``), what a settle would BOOK
 (``transaction_service.settle_amounts_by_key``) and what a still-planned
-item MOVES its account by (``planned_deltas``, ruling plan#4568), and each
-one's per-item form (``..._or_none``, ruling plan#4557) -- re-selects each
+item MOVES its account by (``planned_deltas``, ruling#4568), and each
+one's per-item form (``..._or_none``, ruling#4557) -- re-selects each
 object the declared graph says pricing would fetch for, from its own table and
-for what it misses alone (ruling plan#4594), before it prices.  These are the
+for what it misses alone (ruling#4594), before it prices.  These are the
 controls on what that claims of itself: one row, or one transfer leg, costs the
 statements forty do, loaded bare and expired by a commit; a set already loaded
 costs none; an input an object holds is never read again, and a saved
@@ -104,9 +104,9 @@ def _load_for_the_settle(items):
 
 #: Each set door beside its load alone, so a case can load through a door's
 #: own loader and then grade the pricing that follows it by itself.  Each
-#: door's per-item form is one more entry (ruling plan#4557): the same body
+#: door's per-item form is one more entry (ruling#4557): the same body
 #: and the same load, so it is held to the same costs.  The plan door
-#: (ruling plan#4568) has no per-item form: no caller asks it for one.
+#: (ruling#4568) has no per-item form: no caller asks it for one.
 _DOORS = {
     "amounts": (amounts_by_key, _load_for_the_amounts),
     "amounts_or_none": (amounts_by_key_or_none, _load_for_the_amounts),
@@ -196,7 +196,7 @@ def _forty_legs(seed_user, seed_periods):
     (whether rule 4 prices it) and its series, and no live derivation runs.
     Loaded bare, a transfer's pay period loads too, counted unasked while its
     definition is missing (``_inputs_missing``).  A leg is priced as its
-    transfer (ruling plan#1983): forty items over twenty parents.
+    transfer (ruling#1983): forty items over twenty parents.
     """
     ids = set()
     for number in range(2):
@@ -243,7 +243,7 @@ def _legs_loaded(ids, *options):
     return [leg for xfer in _loaded(Transfer, ids, *options) for leg in _legs_of(xfer)]
 
 
-#: Each kind of item a door prices, rows and, since task plan#4591, transfer
+#: Each kind of item a door prices, rows and, since task#4591, transfer
 #: legs: the builder of forty, committed, which returns their parents' ids;
 #: the loader of those parents' items with the options it is handed alone;
 #: the parents' table; and every table pricing them may read.
@@ -268,7 +268,7 @@ _SETS = {
 class TestOneRowCostsWhatFortyDo:
     """Per door, a set of 40 issues the same statements as a set of 1.
 
-    The control ruling plan#4124 puts where the ``<= 3`` cap stood: not a
+    The control ruling#4124 puts where the ``<= 3`` cap stood: not a
     bound on a cost the design permits, but the property the design is --
     one batched statement per input, whatever the set's size.  A door that
     loaded per item, or pricing that still fetched an input lazily, issues
@@ -302,7 +302,7 @@ class TestOneRowCostsWhatFortyDo:
 class TestALoadedSetCostsNothing:
     """A set loaded with the options issues no statement through any door.
 
-    Ruling plan#4122: a set missing nothing is not re-selected, so it never
+    ruling#4122: a set missing nothing is not re-selected, so it never
     flushes, exactly as before the door existed -- which is what lets a write
     door price rows it has loaded partway through its write.
     """
@@ -477,12 +477,12 @@ class TestTheSettleRefusesBeforeItLoads:
 class TestTheDoorLoadsOnlyWhatPricingWouldFetch:
     """The loader re-selects a row only where pricing it would have fetched.
 
-    Ruling plan#4122: a set missing nothing costs no statement and so never
+    ruling#4122: a set missing nothing costs no statement and so never
     flushes, exactly as before the door existed.  "Missing" is therefore
     what reading the input would FETCH, which these cases pin from the
     three ways it can be nothing: an object the identity map already holds,
     a relationship the item's rule never reads (a re-priced row's
-    definition; since ruling plan#4594 a rule 3 transfer's pay period and
+    definition; since ruling#4594 a rule 3 transfer's pay period and
     the price series of a paycheck's and of a derive-mode payment's
     definition), and a valuation input of a status that never reads it.
     The last case pins the check itself fetching nothing on the way.
@@ -497,8 +497,8 @@ class TestTheDoorLoadsOnlyWhatPricingWouldFetch:
         in the identity map with its collections loaded, so reading it is a
         lookup, not a query -- and the door must not re-select the rows.
         The envelopes carried into each row (none here) are loaded: they are
-        an input of every row's price (plan step balance:X-ax, ruling
-        plan#4052), and a collection, which the identity map cannot answer.
+        an input of every row's price (plan step balance:X-ax,
+        ruling#4052), and a collection, which the identity map cannot answer.
 
         The definitions are HELD, as a caller that loaded them for its own
         reads holds them: the identity map keeps weak references, so a
@@ -536,12 +536,12 @@ class TestTheDoorLoadsOnlyWhatPricingWouldFetch:
     ):
         """A re-priced row, still linked to its definition, costs no statement.
 
-        Rule 1 answers it off its own columns (plan#4125's census), so its
+        Rule 1 answers it off its own columns (task#4125's census), so its
         unloaded definition is no input, and re-selecting it would be a
         statement -- and a flush -- pricing never needed.  The envelopes
         carried into it (none) are loaded, since they are an input of its
-        amount whoever set its price (plan step balance:X-ax, ruling
-        plan#4052); its OWN amount needs no input at all, which
+        amount whoever set its price (plan step balance:X-ax,
+        ruling#4052); its OWN amount needs no input at all, which
         ``test_the_doors_load_what_was_carried_in`` pins on a bare row.
         """
         template = _priced_template(seed_user)
@@ -597,7 +597,7 @@ class TestTheDoorLoadsOnlyWhatPricingWouldFetch:
         installment), so the period of a transfer its definition's series
         prices is no input.  Measured with the period counted for every
         declared transfer, as before the check asked rule 4's question
-        (ruling plan#4594): the staged edit flushed, then five reads (the
+        (ruling#4594): the staged edit flushed, then five reads (the
         transfer, its period, its definition, the series, the settings row).
         The edit is staged on the transfer itself, so a flush writes it and
         takes the transfer out of the dirty set.
@@ -685,7 +685,7 @@ class TestTheDoorLoadsOnlyWhatPricingWouldFetch:
         is resolved first, as the paycheck projection is above.  Both of the
         definition's settings rows are loaded, the card's (empty) beside the
         loan's, since the rules ask both of every transfer definition
-        (ruling plan#5017).
+        (ruling#5017).
         """
         payment = _loan_payment(seed_user, derive=True)
         db.session.commit()
@@ -727,14 +727,14 @@ class TestTheDoorLoadsOnlyWhatPricingWouldFetch:
         Whether rule 4 prices a transfer -- the question its pay period's
         node asks -- reads the definition's settings rows.  The first
         transfer's walk finds them unloaded, so the definition is reported,
-        for the loan's settings row and the card's (ruling plan#5017) and,
+        for the loan's settings row and the card's (ruling#5017) and,
         counted unasked since the series' condition reads them, its series;
         the transfer then counts its period unasked, and the second
         transfer's walk, reaching the same definition already judged, must
         too, rather than read the settings rows through it, a statement (and
         a flush) of the check's own.  Both periods are loaded, so neither
         transfer misses anything of its own: the report is the definition
-        alone, which is where its missing inputs are (ruling plan#4594).
+        alone, which is where its missing inputs are (ruling#4594).
         """
         template = _priced_transfer_template(seed_user)
         first = _template_transfer(seed_periods[0], template)
@@ -779,9 +779,9 @@ class TestThePlanDoorReadsAnExpensesPurchases:
         Their definitions and price series are loaded, so the one input
         missing is each row's entries, and the door re-selects the rows for
         them and nothing else: the definitions, salary links and series the
-        rows hold are not read again.  Until task plan#4597 the re-select
+        rows hold are not read again.  Until task#4597 the re-select
         applied every option of the table's graph, reading each of them
-        beside the entries (finding plan#4577).  That it costs the same for
+        beside the entries (finding#4577).  That it costs the same for
         one row as for forty is :class:`TestOneRowCostsWhatFortyDo`'s
         subject.
         """
@@ -893,7 +893,7 @@ def _expire_the_definitions_of(rows):
 class TestTheDoorFetchesOnlyWhatIsMissingWhereItIsMissing:
     """Each object is re-selected from its own table, for the inputs it misses alone.
 
-    Ruling plan#4594 (finding plan#4577, task plan#4597).  Until the check
+    ruling#4594 (finding#4577, task#4597).  Until the check
     reported each object with what IT misses, a row missing any input was
     re-selected with every option of its table's graph, so an input the row
     held was read again: /grid re-read the entries and the definitions its
@@ -951,7 +951,7 @@ class TestTheDoorFetchesOnlyWhatIsMissingWhereItIsMissing:
         A pending row is never re-selected, but the definition it holds is
         saved, and expired by a commit, so pricing reads through the row into
         a definition whose columns, salary link and series are unloaded.
-        Measured before task plan#4597, the check judged such a row missing
+        Measured before task#4597, the check judged such a row missing
         nothing and pricing loaded each definition, its salary link and its
         series lazily, three statements per definition.  The door re-selects
         the definitions themselves now: the same three statements for one

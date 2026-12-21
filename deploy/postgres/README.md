@@ -15,9 +15,9 @@ Both files are listed in `.gitignore`, so the bind-mount source path resolves cl
 clone but the secret material never reaches the repo.
 
 The directory also holds `provision_roles.sh`, the one place a Shekel database login is made or its
-password set (rulings plan#3412, plan#3413): it makes `shekel_owner`, which owns the database and
-runs the deploy, and `shekel_app`, the web server's login, and hands the owner the schemas, tables
-and routines another login owns. It runs inside the `db` container, as the superuser over the
+password set (ruling#3412, ruling#3413): it makes `shekel_owner`, which owns the database and runs
+the deploy, and `shekel_app`, the web server's login, and hands the owner the schemas, tables and
+routines another login owns. It runs inside the `db` container, as the superuser over the
 container's socket, when the image first creates the cluster and whenever an operator runs it by
 hand; its header says when and how.
 

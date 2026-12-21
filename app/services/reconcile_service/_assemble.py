@@ -386,7 +386,7 @@ def outstanding_set(
             takes (:class:`ReconcileSubmission`) -- so the offer set and the
             tick cannot describe different statements.
         ctx: The route's read pass for the statement's owner, whose basis prices
-            every offer (plan#2859).  It holds a card's fold, so a route that
+            every offer (task#2859).  It holds a card's fold, so a route that
             has just written opens a fresh one.
 
     Raises:
@@ -417,7 +417,7 @@ def outstanding_set(
     # **ONE amount basis for the whole panel** (plan step X-au-j, finding
     # **N-295**).  Both source-row arms price their offered rows through the
     # settle composition (``transaction_service.settle_amounts_by_key``, one
-    # set per arm since plan step plan#4093; ``settle_amount`` per row
+    # set per arm since step#4093; ``settle_amount`` per row
     # before), and each of those asks built its own basis -- so K
     # offered paychecks ran the paycheck engine K times over the owner's whole
     # pay-period set, and K offered shadows each paid the scenario-wide
@@ -425,7 +425,7 @@ def outstanding_set(
     # tier up, which ``amount_basis``'s own docstring names, and N-295 records
     # it at these two call sites by name.
     #
-    # It is the read pass's own (plan#2859), which holds the BASELINE pin and
+    # It is the read pass's own (task#2859), which holds the BASELINE pin and
     # whose deriver prices a card's worked-out payment.  The pin matches the
     # ground ``_rows.outstanding_scope`` gives for not filtering the offer set
     # on ``scenario_id``.
@@ -497,7 +497,7 @@ def record_reconciliation(
     envelope's settled figure is the sum of ALL its entries whatever their
     posting days, and the worked-out ledger reads the records the act leaves,
     not the order it wrote them in.  The ledger reconcile each arm ran until
-    plan task plan#3097 was idempotent and order-free too (the purchase arm's,
+    task#3097 was idempotent and order-free too (the purchase arm's,
     in what is now ``_refresh_stamped_purchases``, reconciled the whole family,
     so both orders converged on the same legs).  A rule whose reason has been deleted
     must not go on presenting itself as an invariant: the next reader would
@@ -541,8 +541,8 @@ def record_reconciliation(
     transfer beneath them mean all six or none, so a commit between the arms
     would leave the part that failed invisible behind a rendered success.
 
-    **The payments unticked on a card's list come after every tick** (ruling
-    **plan#5128**), and that order is load-bearing: a payoff's figure is worked out
+    **The payments unticked on a card's list come after every tick**
+    (**ruling#5128**), and that order is load-bearing: a payoff's figure is worked out
     from what the card owes, and the page drew it with these payments in the balance.
     Taken out first, the figure in its box would no longer be the one worked out, and
     an untouched tick would book it as one the owner typed.
@@ -550,8 +550,8 @@ def record_reconciliation(
     **Nothing re-checks the anchor corrections at the act's close any more.**
     The act held every settle's re-check of the stored ledger's anchor
     corrections and ran it once at its close
-    (``posting_service.holding_the_anchor_re_check``, ruling **plan#2574**)
-    until plan task plan#3075 deleted the transfer doors' syncs, the last it
+    (``posting_service.holding_the_anchor_re_check``, **ruling#2574**)
+    until task#3075 deleted the transfer doors' syncs, the last it
     held: the worked-out ledger reads the records as the last arm leaves them.
 
     Args:
@@ -559,10 +559,10 @@ def record_reconciliation(
             ticks, already parsed and owner-scoped by the route.
         balance_answers: ``{transfer id: answer}``, whether the balance typed for the
             card already includes a payment.  On the paying account's list, of a
-            payment whose amount the owner typed over (ruling **plan#5127**): a door
+            payment whose amount the owner typed over (**ruling#5127**): a door
             that could ask passes a map, empty where nobody answered, and an
             unanswered question refuses the save.  On the card's own, of each payment
-            it shows already marked paid (ruling **plan#5128**).  ``None`` is a door
+            it shows already marked paid (**ruling#5128**).  ``None`` is a door
             that asks nobody.
 
     Returns:
@@ -587,8 +587,8 @@ def record_reconciliation(
             the save when its row's caption named a line, ledger row
             **BAL-597**), or an amount typed over a payoff with nobody saying
             whether the card's typed balance includes it (``PageOutOfDate``,
-            ruling **plan#5127**), or a payment unticked that the card's list no
-            longer shows (``PageOutOfDate``, ruling **plan#5128**).
+            **ruling#5127**), or a payment unticked that the card's list no
+            longer shows (``PageOutOfDate``, **ruling#5128**).
         RuntimeError: A ticked row names a pay period the submission's calendar
             does not hold
             (:meth:`~app.services.pay_calendar.PayCalendar.require_period`, via

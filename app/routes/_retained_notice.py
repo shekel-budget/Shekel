@@ -5,7 +5,7 @@ One sentence, flashed by every door whose pass can leave a row because its owner
 records against it: a bill's or a transfer's edit, one that does not repeat, the salary
 and retirement pages' regenerations, and a card's terms and payment doors.  Split from
 :mod:`app.routes._recurrence_conflict_chooser` when that reached the 1,000-line ceiling
-(task plan#4809, ruling plan#3544): a row it names is reported and never asked about, so
+(task#4809, ruling#3544): a row it names is reported and never asked about, so
 it is no part of the chooser's question.
 
 Route-layer module (leading underscore = route-internal) because it consumes Flask
@@ -24,7 +24,7 @@ def flash_retained_notice(retained) -> None:
     or re-attributed those (plan steps R10-a and R10-b, finding **N-292**).
 
     **Their AMOUNT still follows the definition, and the sentence says so**
-    (ruling **plan#4961**).  It said such a row "kept the value it already had" and
+    (**ruling#4961**).  It said such a row "kept the value it already had" and
     that nothing on it was changed, which stopped being true when a generated row
     came to store no figure (plan steps X-au-e and X-au-f): a new price reaches it
     through its own due date, held by the owner before this save or not.  The words

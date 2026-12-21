@@ -199,8 +199,8 @@ class TestTheReportReadsTheCashFlowSet:
     ):
         """Ruling R-CC23 on the report: the far leg is not spending.
 
-        A settled $165.00 checking -> card payment is no spending (ruling
-        plan#2926, task plan#2932: it pays off what was bought on the card;
+        A settled $165.00 checking -> card payment is no spending
+        (ruling#2926, task#2932: it pays off what was bought on the card;
         165.00 until then).  A settled $40.00 card -> checking transfer is NO
         spending here: checking's leg is income and the card's expense leg is
         the far leg.  spent_total = 0.00; without the far-leg arm the card's
@@ -216,7 +216,7 @@ class TestTheReportReadsTheCashFlowSet:
         order decided where the POSTINGS landed.  A side's payment record
         follows its endpoint whenever the endpoint moves
         (``fk_transaction_entries_expense_side`` is ON UPDATE CASCADE, ruling
-        R-BAL168), and until plan task plan#3075 the settle also booked each
+        R-BAL168), and until task#3075 the settle also booked each
         record's postings on that record's account as it stood at the settle
         (``_posting_purchases``'s ``_ledger_account_for(entry.account_id)``),
         which a re-point by assignment never booked again: settled first, the
@@ -303,7 +303,7 @@ class TestATransferIsALegOfItsParent:
     Both window loads answer the set's OWN rows -- no shadow -- beside the
     EXPENSE leg of every settled transfer the set touches, and the package's
     kernels (``settled_contribution`` and ``_resolve_amount`` of a leg's
-    parent, and ``resolved_actual_amount`` over it, ruling plan#1983) price
+    parent, and ``resolved_actual_amount`` over it, ruling#1983) price
     a leg as its transfer.  The money case above (R-CC23) already
     grades what a transfer is WORTH here; these grade what it IS, and every
     figure the report derives from a leg.
@@ -358,7 +358,7 @@ class TestATransferIsALegOfItsParent:
             # write (ruling R-BAL258), so a per-row ``transfer_id is None``
             # check here passed with ``own_rows_clause``'s ``IS NULL`` term
             # deleted (measured 10-15) and is gone.  Each load is one list,
-            # checked by ``cell_key`` (ruling plan#2218, where it read the two
+            # checked by ``cell_key`` (ruling#2218, where it read the two
             # halves of ``PlanItems``): the same items, in the same order.
             for items in (by_period, by_span):
                 assert [cell_key(item) for item in items] == [
@@ -489,7 +489,7 @@ class TestATransferIsALegOfItsParent:
                 cash_flow, seed_user["scenario"].id,
                 AttributionSpan(period.start_date, last_covered_day(period)),
             )
-            # No row is seeded, so the one list is the legs (ruling plan#2218).
+            # No row is seeded, so the one list is the legs (ruling#2218).
             assert by_period == [] and by_span == []
             report = compute_spending_report(
                 BalanceContext.build(seed_user["user"].id), _pp_window(period), user_settings=None,
@@ -521,7 +521,7 @@ class TestATransferIsALegOfItsParent:
             )
             db.session.commit()
 
-            # No row is seeded, so the one list is the legs (ruling plan#2218).
+            # No row is seeded, so the one list is the legs (ruling#2218).
             [leg] = spending_analysis.query_settled_expenses(
                 CashFlowSet.single(checking), seed_user["scenario"].id,
                 Paychecks((period.id,)),

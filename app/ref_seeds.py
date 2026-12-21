@@ -173,7 +173,7 @@ _REF_TABLE_SEEDS = (
     # ``InterestAccrualConvention`` -- how interest accrues over a window, the
     # list behind ``budget.loan_params.interest_accrual_convention_id`` (plan
     # step recurrence:R16-d).  ONE row until a member's first consumer adds
-    # the next (ruling plan#3354).  Its migration inline-seeds the same row
+    # the next (ruling#3354).  Its migration inline-seeds the same row
     # (the dual-seed pattern), so a freshly upgraded database resolves the
     # enum before this idempotent reseed runs.
     ("InterestAccrualConvention", ["monthly_1_12"]),
@@ -187,11 +187,11 @@ _REF_TABLE_SEEDS = (
     # DB resolves those enums before this idempotent reseed runs -- the same
     # dual-seed pattern the posting refs use.  Names match the enum
     # ``.value`` strings in ``app/enums/`` exactly.  ``months_per_unit``
-    # (plan step plan#2302, ruling plan#2748) is the units' one statement of
+    # (step#2302, ruling#2748) is the units' one statement of
     # which are measured in months and how many; migration ``c4e8a1f7d2b6``
     # writes it onto the rows that exist, and ``has_day_of_month`` is
     # generated from it.  ``due_date`` joined at plan step
-    # ``credit_card:CC-6`` (ruling plan#2671), inline-seeded by migration
+    # ``credit_card:CC-6`` (ruling#2671), inline-seeded by migration
     # ``e2b8c4f1a9d3``: its dates are the card's statements' due dates, read
     # off the card's dated terms, so it is not measured in months and names no
     # day of the month.
@@ -243,6 +243,10 @@ _REF_TABLE_SEEDS = (
     ("StatementSource", [
         {"name": "secu_checking_csv",
          "display_name": "SECU checking -- CSV export"},
+        # Migration ``a7c3e15d9b42`` inserts the same row where a database is
+        # already seeded.
+        {"name": "capital_one_card_ofx",
+         "display_name": "Capital One card -- OFX download"},
     ]),
     # The settle DAY's discriminator (balance arc, plan step X-az).  HOW a
     # settled row's ``settled_on`` is known: ``observed`` is a day a bank
@@ -271,28 +275,6 @@ _REF_TABLE_SEEDS = (
     # inline-seeds the identical rows for the same reason its siblings do.
     # Names match the enum ``.value`` strings in ``app/enums/`` exactly.
     ("MovementFigureSource", ["resolved", "typed", "observed"]),
-    # How strongly an imported statement's balance is EVIDENCED (bank_import
-    # arc, plan step X-f6e-1, ruling R-GF): ``file_chain`` is a file stating a
-    # balance beside every line, so it proves itself; ``corroborated`` is that
-    # figure agreeing with a balance the app already holds which is itself
-    # evidenced; ``uncorroborated`` is nothing confirming it.  It is the
-    # WEAKEST LINK in the chain behind the figure -- a day solved against an
-    # uncorroborated opening is uncorroborated -- which is what stops a
-    # re-upload of one file from checking an assumption against itself.
-    # An import that placed no figure on a day carries no evidence, so there
-    # is deliberately no ``unknown`` row here; the pairing CHECK is a
-    # BICONDITIONAL over the two NULL-nesses -- see
-    # :class:`app.enums.StatementBalanceEvidenceEnum`.  **Their ORDER here
-    # carries no meaning**: the ladder is stated once, on the enum, and an
-    # early draft that read it off these row ids was measured backwards.  The
-    # migration ``4c1f8b7e2a90`` inline-seeds the identical rows so a freshly
-    # upgraded DB resolves the enum before this idempotent reseed runs -- the
-    # same dual-seed pattern every ref above uses.  Names match the enum
-    # ``.value`` strings in ``app/enums/`` exactly.
-    (
-        "StatementBalanceEvidence",
-        ["file_chain", "corroborated", "uncorroborated"],
-    ),
     # WHICH TAX a transcribed pay stub's withholding figure is (salary arc,
     # plan step S11-a, ruling R-SAL42): the four the paycheck engine computes.
     # A tax a stub prints and this list lacks (a city income tax) is a new row
@@ -307,7 +289,7 @@ _REF_TABLE_SEEDS = (
         ["federal_income", "state_income", "social_security", "medicare"],
     ),
     # WHICH AMOUNT a card works out for its payment (credit_card arc, plan
-    # step CC-6, rulings plan#2666 and plan#2671): what the card owed at the
+    # step CC-6, ruling#2666 and ruling#2671): what the card owed at the
     # end of the day before the payment, the statement balance, the
     # statement's minimum.  No ``fixed`` row: a fixed payment is a plain
     # recurring transfer -- see :class:`app.enums.CardPaymentModeEnum`.  The

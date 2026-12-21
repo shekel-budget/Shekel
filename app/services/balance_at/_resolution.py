@@ -41,11 +41,11 @@ origination anchor instead of a confirmed view.  The property equity chart's
 pre-tracking estimate moved onto the contract from origination over the one
 replay (:func:`app.services.balance_at._loan_stream.origination_contract_line`),
 and its last reader, the forward plan (:func:`app.services.balance_at._plan.loan_plan`),
-onto the contract's cash source for a loan with no recurring payment (ruling
-plan#3982) and the contract's last installment
+onto the contract's cash source for a loan with no recurring payment
+(ruling#3982) and the contract's last installment
 (:func:`~app.services.installment_calendar.final_installment_date`) for the
-end of a recurring payment's window, and it went with that reader (ruling
-plan#4107).
+end of a recurring payment's window, and it went with that reader
+(ruling#4107).
 
 Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
 :class:`~decimal.Decimal`.
@@ -68,7 +68,7 @@ from ._memoize import _memoize_once
 
 if TYPE_CHECKING:
     # Type-only: the read pass imports the seam, never the reverse
-    # (``_context``'s docstring, plan task plan#4520).
+    # (``_context``'s docstring, task#4520).
     from ._context import BalanceContext
 
 
@@ -265,10 +265,10 @@ def configured_loan(
     Nothing enforced the agreement, so nothing would have caught the drift.
 
     **BOTH halves are load-bearing and neither implies the other**, and since
-    plan task plan#3964 the conjunction is stated in the loan leaf
+    task#3964 the conjunction is stated in the loan leaf
     (:func:`app.services.loan_loaders.when_configured_loan`, the terms half
     of :func:`~app.services.loan_loaders.loan_dispatch`) rather than here
-    (ruling plan#3954; ``CLAUDE.md`` rule 14, the placement clause).  The books
+    (ruling#3954; ``CLAUDE.md`` rule 14, the placement clause).  The books
     boundary sits below this seam and asks the same question
     (:func:`app.services.cash_ledger.books_start`): a configured loan's books
     start on its origination.  While the question was this private function's

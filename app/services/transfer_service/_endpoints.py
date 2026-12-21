@@ -24,7 +24,7 @@ against pylint's 1,000 cap (it was 805 before this step) -- and finding
 **N-152** records that shaving prose is not the answer to that: a package, one
 private leaf per responsibility, is.  The seam is the one the responsibility already
 draws: :mod:`._update` owns applying an arbitrary field bag and reconciling the
-ledger afterwards (until plan task plan#3075 deleted the reconcile); which two
+ledger afterwards (until task#3075 deleted the reconcile); which two
 accounts the pair sits on, and what a move between them is refused for, is one
 question and it is this module's.
 
@@ -81,8 +81,8 @@ class _Endpoints(NamedTuple):
         moves: Whether this update moves the transfer off either account it
             is on -- ``False`` for every update that names no account, or
             names the ones it is already on.  It named the accounts vacated
-            (``vacated_source_id``, ``vacated_destination_id``) until plan
-            task plan#3075: the update's posting reconcile re-derived a
+            (``vacated_source_id``, ``vacated_destination_id``) until
+            task#3075: the update's posting reconcile re-derived a
             vacated DESTINATION loan's stored ledger, and that went with the
             stored ledger's transfer doors, leaving one reader,
             :func:`_apply_endpoint_move`, which asks only whether anything
@@ -193,7 +193,7 @@ def _resolve_endpoints(
     # :func:`._validation._reject_installment_move_before_loan` states the
     # discipline against three paragraphs down its own docstring.  (It also
     # made the vacated-source arm of the vacated-loan re-sync unreachable;
-    # plan task plan#3075 deleted that re-sync.)
+    # task#3075 deleted that re-sync.)
     if vacated_source is not None:
         _reject_unmodeled_source(from_account)
     return _Endpoints(from_account, to_account, True)
@@ -241,7 +241,7 @@ def _apply_endpoint_move(
     ``._settle.settle``'s auto-derived loan freeze asks the account, so a
     combined move-and-settle would price the payment against the wrong loan.
     (The update's loan sync asked it too, and re-derived whichever loan's
-    stored ledger ``to_account`` named, until plan task plan#3075 deleted it:
+    stored ledger ``to_account`` named, until task#3075 deleted it:
     a move ONTO a loan would have left the NEW loan's ledger unreconciled
     while a move OFF one reconciled the old one by accident.)  Assigning the
     relationship writes both halves at once and leaves nothing to remember.
@@ -284,7 +284,7 @@ def _apply_endpoint_move(
     """
     if not endpoints.moves:
         return
-    # Both sides' records in ONE statement (ruling plan#2136).
+    # Both sides' records in ONE statement (ruling#2136).
     moving = tuple(
         zip(
             transfer_sides(transfer),
@@ -293,8 +293,8 @@ def _apply_endpoint_move(
     )
     days = _moved_days(moving)
     # Each side's record as the act FOUND it, read once before the first
-    # flush: a leg reads its record live off the transfer's list (ruling
-    # plan#1984), and a read after the accounts are assigned that had to load
+    # flush: a leg reads its record live off the transfer's list
+    # (ruling#1984), and a read after the accounts are assigned that had to load
     # the list would autoflush the move before step 3 lands the records.
     records = tuple(leg.record for leg, _account in moving)
     for (leg, account), record in zip(moving, records):
@@ -321,8 +321,8 @@ def _moved_days(
     record day, with a MOVING side's evidence dropped (ruling **R-BAL168**:
     the moved payment's date becomes a guess, since the old account's
     statement says nothing about the new one): a moved side borrows a staying
-    side's evidence, and a card's side keeps the payment's own date (ruling
-    **plan#4906**), asked of the account the side moves TO.  **When neither
+    side's evidence, and a card's side keeps the payment's own date
+    (**ruling#4906**), asked of the account the side moves TO.  **When neither
     side holds evidence after the move -- both sides moved, or the staying
     side's day was itself borrowed -- both take ONE day, off a card: the
     first recorded day in expense-then-income order** (``pair_fallback_day``:

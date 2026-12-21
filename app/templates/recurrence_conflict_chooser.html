@@ -36,7 +36,7 @@
                          a fresh token is issued below).
      moved_to         -- the name of the account a bill's edit moved it to,
                          when the page asks whether its rows changed by hand
-                         move too (ruling plan#3230); None otherwise.  Each
+                         move too (ruling#3230); None otherwise.  Each
                          row asked carries ``choice.account`` (AskedAccount:
                          the account it is on, and the day the new account's
                          books open when they would hold it, so no move is
@@ -168,7 +168,7 @@
                 </label>
               </span>
               {% endif %}
-              {# The account half (ruling plan#3230): asked of a live row
+              {# The account half (ruling#3230): asked of a live row
                  changed by hand that the bill's move would leave behind. #}
               {% if choice.account is not none %}
               {% if choice.account.books_open_on is not none %}

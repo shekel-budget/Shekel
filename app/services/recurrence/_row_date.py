@@ -108,7 +108,7 @@ def period_of_occurrence(
 
     :func:`~app.services.recurrence._placement.place` with the rule's own placement,
     for a caller holding a row rather than a walk: which paycheck is a row's own, where
-    the owner may have moved it (ruling **plan#2991**,
+    the owner may have moved it (**ruling#2991**,
     ``card_today.date_left_by_a_move``).
 
     Args:

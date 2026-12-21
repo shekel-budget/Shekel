@@ -1,6 +1,6 @@
 """Balance-at-T seam -- the least payment that pays a card's statement in full.
 
-Task plan#4185, ruling **plan#4195**: each amount a card's statement offers to
+task#4185, **ruling#4195**: each amount a card's statement offers to
 pay is the least one-time payment dated its due date that, once planned,
 leaves that amount's figure at $0.00, counting what the card's own payment
 then drops by (:meth:`~._card_payment.CardPayments.choices_toward`).  That
@@ -25,7 +25,7 @@ _ZERO_MONEY = Decimal("0.00")
 def _least_payment_paying_it(left_once: "Callable[[Decimal], Decimal]") -> Decimal:
     """Return the least payment that, once planned, leaves nothing to pay.
 
-    Ruling plan#4195 (:mod:`._card_payment`'s module docstring).  *left_once* is what an amount
+    ruling#4195 (:mod:`._card_payment`'s module docstring).  *left_once* is what an amount
     still prices at once a payment of its argument is planned on its due date
     (:meth:`~._card_payment.CardPayments._left_once_planned`).
 
@@ -50,7 +50,7 @@ def _least_payment_paying_it(left_once: "Callable[[Decimal], Decimal]") -> Decim
     window holds the due date is still priced, and nothing is left only once
     every such row reads $0.00; the overdue rows still priced then each count
     the one before them, so they drop one at a time and nothing comes back.
-    Measured 2026-11-14 by task plan#4185's review on this pricing, with cards
+    Measured 2026-11-14 by task#4185's review on this pricing, with cards
     built for the purpose: 8,676 draws of that shape and its kin (9,812
     offers) found no amount leaving nothing followed by a larger one leaving
     something, and in the 86 offers whose figure rose, no cent below the

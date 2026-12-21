@@ -359,8 +359,8 @@ class TestThePopoversPaidPostsWhatItsCaptionNamed:
         card's ONLY caption -- the typed $120.00 outranks the $125.00
         estimate, so neither Paid's $0.00 arm nor the Estimated box's
         (ruling R-CC129) applies -- and Paid must still post its line.  The
-        other account was a card until plan task plan#3232, which made it
-        Savings: "Paid from" lists no card since ruling plan#3227.
+        other account was a card until task#3232, which made it
+        Savings: "Paid from" lists no card since ruling#3227.
         """
         with app.app_context():
             savings = create_account_of_type(

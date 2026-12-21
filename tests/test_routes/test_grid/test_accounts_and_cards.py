@@ -27,14 +27,14 @@ from tests._test_helpers import (
 
 
 class TestTheGridReadsCheckingAndItsCards:
-    """Plan step credit_card:CC-4-1's rows, and plan task plan#2932's totals.
+    """Plan step credit_card:CC-4-1's rows, and task#2932's totals.
 
     Developer ruling ``credit_card:R-CC16``: a plan item's ``account_id`` is
     the account its money is expected to move through, so the phone bill that
     is always paid by card is a row ON the card and the grid draws checking's
     and its cards' rows as ONE paycheck.  Ruling ``credit_card:R-CC23``: a
     transfer between two members shows once, from the balance line's side.
-    Developer ruling plan#2926 (plan task plan#2932): the grid's Total Income,
+    Developer ruling#2926 (task#2932): the grid's Total Income,
     Total Expenses and Net Cash Flow are the BALANCE account's own -- what
     leaves it and what comes in -- so "On other accounts" is gone.
 
@@ -566,8 +566,8 @@ class TestTheChipMarksARowOnAnotherAccount:
         ``fragment_balance_line`` answers ``None`` for anyone but the owner by
         the owner's id, not by what the requester holds.  Today a companion
         holds no account -- the account door is owner-gated (the account
-        factory also refused a user with no pay periods until ruling
-        plan#3318) -- so the rule is indistinguishable from that population
+        factory also refused a user with no pay periods until
+        ruling#3318) -- so the rule is indistinguishable from that population
         fact on any real state.  It is
         graded here by making the resolver ANSWER for the requester: with the
         owner test deleted, the companion's card would chip the owner's card
@@ -589,7 +589,7 @@ class TestTheChipMarksARowOnAnotherAccount:
             db.session.commit()
             phone_id = phone.id
             # The resolver the fragment producer reads for the OWNER branch
-            # (``resolve_cash_flow_set`` since plan task plan#3232, the
+            # (``resolve_cash_flow_set`` since task#3232, the
             # balance line's one read): made to answer for anyone, so only the
             # owner test stands between the companion and a chip.
             monkeypatch.setattr(
@@ -658,8 +658,8 @@ class TestTheChipMarksARowOnAnotherAccount:
                 template.render(
                     txn=txn, budgets={1: Decimal("1200.00")},
                     settled={1: None}, retained={1: None}, due_captions={1: None},
-                    # Read before the chip, at the amount's span (plan task
-                    # plan#3114); ``None`` (no Credit offered) is a value, so
+                    # Read before the chip, at the amount's span
+                    # (task#3114); ``None`` (no Credit offered) is a value, so
                     # the render reaches the key under test.
                     credit_opens_popover={1: None},
                 )

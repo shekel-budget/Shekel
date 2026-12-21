@@ -77,7 +77,7 @@ class StatedRecord:
             identity arm, which re-points a settled row's covering movement
             when it names an account other than the recorded one -- but on
             a row put on the card from another account, which refuses it
-            (``status_seam.tender_for_status``, plan task plan#3289);
+            (``status_seam.tender_for_status``, task#3289);
             ``None`` means nobody named one.
     """
 
@@ -123,9 +123,9 @@ def apply_requested_status(
     a FOURTH transaction settle door cannot be opened by reaching for the obvious
     primitive, which is how the third one was.
 
-    **It reconciled the stored ledger too, until plan task plan#3097** deleted
-    that reconcile with the stored ledger's transaction doors (ruling
-    plan#2516, option A).  The worked-out ledger reads the records the seam
+    **It reconciled the stored ledger too, until task#3097** deleted
+    that reconcile with the stored ledger's transaction doors
+    (ruling#2911, option A).  The worked-out ledger reads the records the seam
     writes, so nothing a door does after this call, nor the order it does it
     in, has a ledger to keep in step.
 
@@ -282,7 +282,7 @@ def _correction_for_status(
             / :func:`~app.services.status_seam.reject_tender_without_settled_status`),
             when a tender arrives for a row put on the card from another
             account, whose way off it is Undo CC (propagated from the
-            tender's reading, plan task plan#3289), when the row takes its
+            tender's reading, task#3289), when the row takes its
             figure from its own purchases, when a tender arrives for a row
             recording no payment movement, or from the tender gate.
         NotFoundError: When *tender_account_id* names no account of the row's

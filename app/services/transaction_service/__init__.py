@@ -42,7 +42,7 @@ the split that made `pay_period_locks` (**N-156**), `anchor_service`
 rows says the same thing: three lines of headroom is not a design, and the
 structural answer is a package with one private leaf per verb.  Plan step
 X-f2-c3 is the change that had to buy the room -- it publishes the figure a
-tick will book (:func:`settle_amounts_by_key` since plan step plan#4093), so
+tick will book (:func:`settle_amounts_by_key` since step#4093), so
 the panel and the verb cannot show and book two different numbers
 (**N-231**) -- so it makes the shape rather than shaving prose a fifth time.
 
@@ -56,8 +56,8 @@ EIGHT leaves, cut by what each DECIDES rather than by size:
   refusal pushed ``_settle`` past the cap and this docstring's own sentence
   about headroom decided how;
 * :mod:`._settle` -- what settling a row means: the amount and the verb.  The
-  amount and the echo rule are asked of a PARENT, a row or a transfer (ruling
-  **plan#1983**), so the transfer service's settle books and offers through
+  amount and the echo rule are asked of a PARENT, a row or a transfer
+  (**ruling#1983**), so the transfer service's settle books and offers through
   them;
 * :mod:`._envelope_close` -- the envelope primitive the verb calls when a row
   holds purchases and carry-forward calls directly, split off when plan step
@@ -66,14 +66,14 @@ EIGHT leaves, cut by what each DECIDES rather than by size:
   one direction and the mechanics alone for every other;
 * :mod:`._credit` -- what pressing CREDIT means: a settle with the card as its
   tender, on the row's own day or the one its page typed, on the card it
-  names or the one card it could mean (plan tasks plan#2929, plan#3056); which
+  names or the one card it could mean (task#2929, task#3056); which
   rows offer it, and whether the C key and the palette press it at once or
-  open the popover (plan task plan#3114); and Undo CC, the revert
-  that takes it off the card (plan task plan#3055), and what it leaves the
-  card in credit (plan task plan#3095);
+  open the popover (task#3114); and Undo CC, the revert
+  that takes it off the card (task#3055), and what it leaves the
+  card in credit (task#3095);
 * :mod:`._card_day` -- the day money put on a CARD is dated, by Credit or by
-  a Paid whose payment lands on the card (plan task plan#3234, ruling
-  plan#3225): one leaf both read, since ``._credit`` enters the settle verb;
+  a Paid whose payment lands on the card (task#3234,
+  ruling#3225): one leaf both read, since ``._credit`` enters the settle verb;
 * :mod:`._delete` -- what REMOVING a row means: the four-step sequence and its
   order, which existed twice until plan step ``bank_import:X-gb`` gave the
   delete route and ``statement_match``'s undo one verb to share.

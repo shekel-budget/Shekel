@@ -6,7 +6,7 @@ Split out of the historical monolithic ``app/routes/accounts.py``
 in Commit 21 of the financial-calculation audit follow-up (F-1);
 behaviour preserved verbatim from the pre-split file.  The archive,
 unarchive and hard-delete doors moved to
-:mod:`app.routes.accounts.lifecycle` (task plan#3697).
+:mod:`app.routes.accounts.lifecycle` (task#3697).
 
 The optimistic-lock contract (commit C-17 / F-009) operates at two
 tiers in this module's update route: a
@@ -71,7 +71,7 @@ logger = logging.getLogger(__name__)
 
 # Field allowlist for the account update route: which submitted form
 # fields may be written back to the Account via setattr.  ``is_active`` is not
-# one (task plan#3697): the archive and unarchive doors
+# one (task#3697): the archive and unarchive doors
 # (:mod:`app.routes.accounts.lifecycle`) are the one writer of it, so a card's
 # payment is archived and restored with the card however the flag moves, and
 # the archive's refusal of an account active recurring transfers name is
@@ -148,7 +148,7 @@ def new_account():
 def _settle_card_payoff(account_type, name, *, becoming=None):
     """Return the payment a door bringing a card into being makes, settled before its write.
 
-    Every card has one payment (task plan#2933), and the two doors that bring
+    Every card has one payment (task#2933), and the two doors that bring
     a card into being both call this: account creation, and a re-type into a
     revolving type.  The refusals that payment can meet are asked here, before
     any write, so a card nothing can pay is refused with nothing left behind.
@@ -337,9 +337,9 @@ def create_account():
         )
     except ValidationError as exc:
         # The "balance as of" day is out of bounds, or the card has nothing
-        # to pay it (task plan#2933): back to the form with the service's own
+        # to pay it (task#2933): back to the form with the service's own
         # message, which names what it refused.
-        # *A second shape reached here until ruling plan#3318 deleted the
+        # *A second shape reached here until ruling#3318 deleted the
         # factory's refusal of an owner with no pay periods; this branch
         # re-asked the database to tell the two apart and sent that one to
         # the generate-periods page.*
@@ -455,7 +455,7 @@ def update_account(account_id):
         return redirect(url_for("accounts.edit_account", account_id=account_id))
 
     # A re-type into a card brings a card into being, so it makes the card's
-    # one payment (task plan#2933): its refusals are asked here, before the
+    # one payment (task#2933): its refusals are asked here, before the
     # first setattr, so a card nothing can pay leaves the account untouched.
     try:
         payoff = _settle_retype_payoff(account, data)
@@ -480,12 +480,12 @@ def update_account(account_id):
 
         Seed the new kind's params row, read off the NEW type.  The worked-out
         ledger classes each line by the account's current type when it reads
-        it (ruling plan#2785), so a crossing of the Asset/Liability boundary,
+        it (ruling#2785), so a crossing of the Asset/Liability boundary,
         or of the amortizing one (which ``_validate_update_account`` allows only
         on an account holding no line), leaves nothing to bring in step.
-        *Until plan task plan#3076 this also re-classed the account's stored
-        linked ledger row and re-synced its stored anchor corrections; plan step
-        plan#2915 dropped the stored ledger.*
+        *Until task#3076 this also re-classed the account's stored
+        linked ledger row and re-synced its stored anchor corrections;
+        step#2915 dropped the stored ledger.*
 
         **It reconciles nothing for an ANCHOR, because this route no longer
         asserts one** (plan step X-f1e, finding N-195).  It ran the same
@@ -514,13 +514,13 @@ def update_account(account_id):
         they come to disagree.
 
         **It makes the card's one payment when the re-type brings a card into
-        being** (task plan#2933), settled before the setattr loop, through the
+        being** (task#2933), settled before the setattr loop, through the
         same :func:`app.services.card_payoff.make_payoff` account creation
         calls.  Last, after the new kind's params row is seeded, and on a
         read pass built then, so the pass reads the account as the card it
         now is.  The first row follows from when the account's books opened
         (rulings R-PC85, R-PC86): an account whose books opened before this
-        paycheck's payday is paid from that payday (ruling plan#2669), as a
+        paycheck's payday is paid from that payday (ruling#2669), as a
         payment set up by hand is, and one opened later is paid from the next.
 
         Returns:
@@ -561,7 +561,7 @@ def update_account(account_id):
     except StaleDataError:
         return handle_stale_conflict(ctx)
     # **A re-type of an ARCHIVED account into a card archives the payment it
-    # just made** (task plan#3697), through the transfers' own archive act,
+    # just made** (task#3697), through the transfers' own archive act,
     # the one the card's own archive door performs: an archived card's
     # payment is archived however the card came to be archived, and an
     # active payment on an archived card is the state that door refuses to

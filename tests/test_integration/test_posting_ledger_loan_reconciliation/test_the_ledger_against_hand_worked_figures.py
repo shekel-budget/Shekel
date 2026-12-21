@@ -95,8 +95,8 @@ def _loan_ledger_net(loan, kind, scenario_id: int) -> Decimal:
 class TestLedgerAgainstHandWorkedFigures:
     """The posted ledger's balance equals a figure worked by hand, on and off schedule.
 
-    It graded the ledger against the old schedule replay until plan task plan#3384
-    (ruling plan#3383): that replay is deleted with walk 3, so every value here is
+    It graded the ledger against the old schedule replay until task#3384
+    (ruling#3383): that replay is deleted with walk 3, so every value here is
     a literal with its arithmetic shown.  The literal is also the stronger check:
     a replay that moved with the ledger could not see a bug they shared.
     """
@@ -225,7 +225,7 @@ class TestLedgerAgainstHandWorkedFigures:
         A rate step to 12% effective 2026-02-02 governs P2 (due 2026-03-01)
         while P1 (due 2026-02-01, the day before the step) keeps the 6%
         origination rate.  The step was effective 2026-03-01, P2's own day,
-        until ruling plan#4832: a payment due on the day a rate changes bills
+        until ruling#4832: a payment due on the day a rate changes bills
         the old rate.  P2 and not a later installment since plan step
         recurrence:R16-c-2: every contractual installment is charged now, so a
         payment skipping March would clear March's interest too (the fixture

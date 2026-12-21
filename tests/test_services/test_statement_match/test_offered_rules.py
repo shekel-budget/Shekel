@@ -128,7 +128,7 @@ def _accepts(db, seed_user):
     they part.
     """
     return RuleDoorAccepts(
-        template_ids=frozenset(offerable_templates(seed_user["account"].id)),
+        template_ids=frozenset(offerable_templates((seed_user["account"].id,))),
         category_ids=frozenset(
             row.id for row in db.session.query(Category).filter(
                 Category.user_id == seed_user["user"].id,

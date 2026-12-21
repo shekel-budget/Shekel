@@ -1,8 +1,8 @@
 """
-Shekel Budget App -- a row whose payment is on the card is drawn as Credit (plan task plan#3054)
+Shekel Budget App -- a row whose payment is on the card is drawn as Credit (task#3054)
 
-Since plan#2929 a Credit press stores the row as Paid with its one movement on
-the card (rulings plan#2887, plan#2888), and the trace on plan#2890 decided it
+Since task#2929 a Credit press stores the row as Paid with its one movement on
+the card (ruling#2887, ruling#2888), and the trace on task#2890 decided it
 is DRAWN as Credit: the CC badge, Undo CC and the Status dropdown's Credit, and
 no Paid offered, as on an old Credit row.  ``status_seam.drawn_status_id`` is
 the one answer; the grid draws ``grid_view_service.drawn_status``, the dropdown
@@ -285,8 +285,8 @@ class TestThePopover:
     ):
         """Context line Credit; Undo CC; no Paid, no Credit press; no "Paid from" box.
 
-        Undo CC is the row's way off the card (plan task plan#3289, ruling
-        plan#3227).  A Savings account is planted so the box would have a
+        Undo CC is the row's way off the card (task#3289,
+        ruling#3227).  A Savings account is planted so the box would have a
         choice: checking and Savings, beside the Visa it records, so only
         that rule can withhold it (ruling R-CC34 draws none with one choice).
         """
@@ -339,7 +339,7 @@ class TestThePopover:
         """The control: Paid on checking selects Paid, draws the picker, offers no Undo CC.
 
         A Savings account is planted so the picker has a choice: the Visa is
-        none since ruling plan#3227 (plan task plan#3232), so with checking
+        none since ruling#3227 (task#3232), so with checking
         and the Visa alone no picker is drawn.
         """
         row = _paid_on_checking(seed_user, seed_periods_today)
@@ -383,7 +383,7 @@ class TestTheSave:
     ):
         """A hand-built Save naming checking, or Savings: 400 naming Undo CC, still on the Visa.
 
-        The popover draws no box here (plan task plan#3289), so only a
+        The popover draws no box here (task#3289), so only a
         hand-built post names an account; the door refuses it rather than
         move the payment off the card under Paid.
         """

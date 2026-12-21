@@ -279,7 +279,7 @@ class TestTheOfferSetIsWhatTheAppCanHonour:
         test can honestly hold here is the EXTENSION: seven readings since plan
         step R8-b (paychecks once, weeks / months / years at both placements),
         and eight since plan step credit_card:CC-6 added a card's statement
-        due dates, funded by the paycheck covering each (ruling plan#2671),
+        due dates, funded by the paycheck covering each (ruling#2671),
         written out, so a change to the derived rule surfaces as a diff a reader
         has to justify rather than as a silently different set.
 

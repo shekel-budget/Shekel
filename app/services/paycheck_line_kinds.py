@@ -14,14 +14,14 @@ select's offer set have one home rather than a spelling per template.
   door read.  Until R18-b the surfaces derived a label from the ref row's
   name (``pre_tax_deduction`` -> "Pre-Tax-Deduction"), the second of R18-a's
   three accepted display changes; this is where R18-b re-words them.  The
-  two pre-tax labels are ruling **plan#2639**'s own words (plan step
+  two pre-tax labels are **ruling#2639**'s own words (plan step
   salary:S11-e), which split the one pre-tax kind in two.
 * :data:`GROUP_LABELS` -- the heading over a GROUP of one kind's lines, the
   cockpit's anatomy card's.  Its own map since S11-e: the card made a
   heading by appending "s" to the label, which the two pre-tax labels do
   not survive ("Pre-tax, all payroll taxess").
 * :data:`PRE_TAX_KINDS` -- the two pre-tax kinds in waterfall order, the
-  all-payroll-taxes kind first (ruling **plan#2639**, plan step
+  all-payroll-taxes kind first (**ruling#2639**, plan step
   salary:S11-e).  The one spelling of "both pre-tax kinds": the engine
   prices a paycheck's pre-tax lines in this order, a pay stub's pre-tax
   total sums them, the stub picker's taxed kinds hold them, and the salary

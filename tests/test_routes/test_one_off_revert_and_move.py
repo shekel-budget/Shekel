@@ -9,10 +9,10 @@ edit first, the move still lands, the paycheck being no field the lock holds.
 A handler that drops the paycheck when a status rides beside it fails it
 (both measured 2026-11-10).
 
-**Restored by plan task plan#3394** from the card's review (plan task
-plan#3059).  ``tests/test_routes/test_one_off_row_doors.py``'s
+**Restored by task#3394** from the card's review
+(task#3059).  ``tests/test_routes/test_one_off_row_doors.py``'s
 ``test_a_minimal_revert_and_move_carries_the_purchase_legs_to_the_new_paycheck``
-graded this through the stored purchase legs until plan task plan#3072 took
+graded this through the stored purchase legs until task#3072 took
 the store's grading off the suite and deleted it whole, and the row's own move
 went with it.  ``TestUnlockEditLock``, now in
 ``test_one_off_row_doors/test_the_figure_and_the_act_order.py``, still grades

@@ -16,7 +16,7 @@ an occurrence no row answers yet exactly as the row would be dated, and the
 seam cannot reach this package without importing the write state machine.
 **"Does it recur at all" left at plan step ``pay_calendar:C9``** for the same
 reason: :func:`app.services.recurrence.definition_recurs`, which the seam's
-cash estimate and ``recurring_transfer_query`` read too (task plan#4154).
+cash estimate and ``recurring_transfer_query`` read too (task#4154).
 
 **"Where does this definition fire" is asked of the COMPOSED door since plan
 step R7d-c-2** (:func:`app.services.recurring_definition.read_definition`):
@@ -112,7 +112,7 @@ class GenerationPlan(NamedTuple):
         out_of_reach: ``{occurrence: the paycheck that funds it}`` for the dates the
             definition still names and this pass could not write a row for
             (:func:`_named_out_of_reach`), so a row answering one is no row the rule
-            dropped (ruling **plan#4960**).  ``None`` stands for the paycheck of a
+            dropped (**ruling#4960**).  ``None`` stands for the paycheck of a
             date before the owner's first payday, which has none.
         projected_id: The ``Projected`` status id every generated row carries.
 
@@ -141,8 +141,8 @@ def _named_out_of_reach(
 ) -> dict[date, DerivedPeriod | None]:
     """Return the dates *reading* names whose paycheck this pass never writes into.
 
-    What a maintain pass keeps a row for although it could not write one (ruling
-    **plan#4960**): the bill still falls on that date, and its paycheck ended before
+    What a maintain pass keeps a row for although it could not write one
+    (**ruling#4960**): the bill still falls on that date, and its paycheck ended before
     the pass's bound.  The dates the books drop are asked too, since one of them in an
     ended paycheck is no more this pass's to delete than any other.
 
@@ -239,8 +239,8 @@ def resolve_generation_plan(
     the level ``$1,008.34`` where the contract bills ``$1,008.35`` on the
     last installment, so ``$0.01`` was left owing and the payoff read one
     installment late (plan ledger row **REC-517**); the derive arm bills the
-    last installment what closes the loan on its record since (ruling
-    plan#3980).  Each of the three is pinned in
+    last installment what closes the loan on its record since
+    (ruling#3980).  Each of the three is pinned in
     ``tests/test_services/test_loan_bound_at_generation/``: the reset door
     reads ``2026-04-15`` in its hole and writes three rows; two full
     definitions into one loan close it on ``2026-03-15`` before any row
@@ -290,7 +290,7 @@ def resolve_generation_plan(
     Nothing here reads it: the placements already carry it.  On a card the row
     compared is due no earlier than the day it comes onto it, which for a row
     this pass adds is the save's to say, so the schedule's ``comes_on`` goes
-    to the walk as it does to the writers (task plan#4849).
+    to the walk as it does to the writers (task#4849).
 
     Args:
         template: The (Transaction|Transfer)Template to generate from.
@@ -341,7 +341,7 @@ def resolve_generation_plan(
     # than merely recreated.  ``_recurrence_maintain.rows_this_pass_may_maintain``
     # now selects on a period-id set filtered by the same derived end this line
     # reads, off the same calendar.  Plan step C4-c dropped the column both used to
-    # read, and the two halves are one predicate since task plan#4809
+    # read, and the two halves are one predicate since task#4809
     # (``GenerationSchedule.writes_into``).
     placements = []
     # The composed door over the pass the schedule carries: its calendar is

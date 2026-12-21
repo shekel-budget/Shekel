@@ -23,7 +23,7 @@ other posting-ledger oracles are:
     $150 transfer out => Checking asset 3400.00);
   * **an independent balance-sheet re-derivation** (:func:`_independent_bs`) --
     a genuine second opinion that groups the worked-out lines
-    (``tests/_ledger_reads.py``, plan step plan#2913) by chart CLASS directly (a
+    (``tests/_ledger_reads.py``, step#2913) by chart CLASS directly (a
     different path than the reader's source-bucket
     attribution), signs each class from a test-local debit-normal set (NOT the
     enum's answer the reader signs by), and derives retained earnings from the
@@ -39,8 +39,8 @@ Every account and settle is produced through the REAL go-forward primitives --
 ``create_account``, ``create_settled_cash_transaction`` /
 ``create_settled_transfer`` (the status seam), ``create_loan_with_trueup`` + a
 settled payment, ``_true_up_at`` (the anchor-true-up chokepoint's row) -- so
-every statement is worked out from records production writes.  (Until plan
-task plan#3132 they also posted the stored ledger as the doors once did.)  The one
+every statement is worked out from records production writes.  (Until
+task#3132 they also posted the stored ledger as the doors once did.)  The one
 non-production affordance is pinning an anchor row's ``created_at`` (via
 :func:`_true_up_at`, the C8 technique) so a true-up's civil-day partition is
 deterministic regardless of the test clock.  Sources are pinned to noon-UTC

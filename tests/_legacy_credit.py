@@ -2,32 +2,32 @@
 
 **The row**: status Credit and a live CC Payback next paycheck.
 
-What ``credit_workflow.mark_as_credit`` wrote until plan task plan#2929, which
-makes a Credit press put the row on the card instead (rulings plan#2887,
-plan#2888) and writes no payback.  The rows already holding a payback keep the
-old path until plan#1034's re-plan -- Undo CC deletes the payback, deleting the
+What ``credit_workflow.mark_as_credit`` wrote until task#2929, which
+makes a Credit press put the row on the card instead (ruling#2887,
+ruling#2888) and writes no payback.  The rows already holding a payback keep the
+old path until step#1034's re-plan -- Undo CC deletes the payback, deleting the
 source takes its chain down, a matched payback's line is freed -- and production
 holds 21 of them (the 2026-11-04 dump), so the tests of that path keep grading
 it.  No door writes the shape any more, so they plant it here, by the same
 steps in the same order the deleted writer took, and every assertion after the
 plant is the one it graded before.
 
-**Its first step writes the status column itself** since plan task plan#3057
-took the state machine's edge into Credit away (finding plan#2133), so the
+**Its first step writes the status column itself** since task#3057
+took the state machine's edge into Credit away (finding#2133), so the
 seam refuses the move the deleted writer made.  The column and the ``status``
 expiry are what the seam did on that move: Projected to Credit settles
 nothing, so it wrote no day and no record.
 
 **The purchase**: a purchase on its row's account carrying ``is_credit``, the
 envelope's CC Payback next paycheck summing every such purchase.  What the add
-door wrote for a CC tick until plan task plan#2930, which files a ticked
-purchase ON the card instead (ruling plan#2888) and writes no flag.  Production
+door wrote for a CC tick until task#2930, which files a ticked
+purchase ON the card instead (ruling#2888) and writes no flag.  Production
 holds 26 such lines on 17 envelopes (the 2026-11-04 dump), and they keep the
-flag and its payback arms until plan#1034's re-plan, so the tests of those arms
+flag and its payback arms until step#1034's re-plan, so the tests of those arms
 plant the line here (:func:`plant_old_flagged_purchase`).
 
 **The flag put on a recorded purchase**: what the edit door's CC tick wrote
-until plan task plan#3142, which moves the purchase onto the card instead.
+until task#3142, which moves the purchase onto the card instead.
 The tests of the state it left on a MATCHED purchase -- finding CC-380's, the
 purchase flagged with its match standing -- plant it here
 (:func:`flag_old_purchase`).
@@ -59,7 +59,7 @@ def plant_old_credit(txn: Transaction) -> Transaction:
     column, as the seam wrote it), the user's CC Payback category, the
     paycheck after the row's off the owner's calendar, the payback at the
     row's resolved figure.  The writer reconciled the source's stored
-    postings last until plan task plan#3097 deleted that with the stored
+    postings last until task#3097 deleted that with the stored
     ledger's transaction doors.  A row already in that shape returns its
     payback, as the writer's idempotency did.
 
@@ -107,8 +107,8 @@ def plant_old_flagged_purchase(
     author, the figure and its source, the posting day pair through its one
     writer), flushed; and the envelope's CC Payback synced (the sync the 26
     lines still have, which creates, re-prices or refuses it as it did).  The
-    writer also reconciled the family's stored postings until plan task
-    plan#3097.  The door's refusals are not asked: what is planted is a shape the old door
+    writer also reconciled the family's stored postings until
+    task#3097.  The door's refusals are not asked: what is planted is a shape the old door
     admitted.  A tick on the card is not this shape, so *details* names no
     card and no other account.
 
@@ -150,7 +150,7 @@ def flag_old_purchase(entry: TransactionEntry) -> TransactionEntry:
     link released (a flagged purchase clears nowhere,
     ``ck_transaction_entries_card_purchase_clears_nowhere``), flushed; and the
     envelope's CC Payback synced, which creates or re-prices it (and the
-    family's stored postings reconciled, until plan task plan#3097).  Its
+    family's stored postings reconciled, until task#3097).  Its
     match is left standing, which is finding CC-380's state when *entry* was
     matched: the door withdrew none.
 

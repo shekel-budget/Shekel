@@ -143,7 +143,7 @@ function initRecurrenceForm() {
   // the two forms that never offer such a unit.
   var unitNeedsACardNote = document.getElementById('unit-needs-a-card');
   // The sentence beside a destination that is a card with a payment of its
-  // own: a transfer into it is an extra payment (task plan#4046).  Absent on
+  // own: a transfer into it is an extra payment (task#4046).  Absent on
   // the transaction form and on a card payment's own form.
   var extraPaymentNote = document.getElementById('to-account-extra-payment');
   // The controls naming where the money COMES FROM -- the transaction form's

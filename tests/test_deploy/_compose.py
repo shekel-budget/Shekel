@@ -12,7 +12,7 @@ locked down as that file declares each (:func:`hardening_args`), for the same
 reason.
 
 :func:`committed_services` is the one walk of every committed compose file and its services
-(CLAUDE.md rule 14, plan#4401): the census of pinned images
+(CLAUDE.md rule 14, task#4401): the census of pinned images
 (``test_image_supply_chain/_helpers.py``'s ``_compose_images``) and the census of the host
 scan's label (``test_deploy_configs.py``'s ``TestTheHostScanSkipsTheAppImage``) both read it,
 so they cannot disagree on which files and services exist.  A test that grades one named

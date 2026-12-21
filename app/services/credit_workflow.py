@@ -3,11 +3,11 @@ Shekel Budget App -- Credit Card Workflow Service: the CC Payback rows.
 
 The pre-card spelling of "this went on the card": a row in status Credit with
 an auto-generated CC Payback expense in the next pay period, and an envelope's
-card purchases each repaid the same way (``entry_credit_workflow``).  Since plan
-task plan#2929 a Credit press writes no payback: it puts the row on the card
-(``transaction_service._credit``, rulings plan#2887 and plan#2888), and the
+card purchases each repaid the same way (``entry_credit_workflow``).  Since
+task#2929 a Credit press writes no payback: it puts the row on the card
+(``transaction_service._credit``, ruling#2887 and ruling#2888), and the
 card's own payment pays it off.  What stays here is what the rows ALREADY
-holding a payback need until plan#1034's re-plan: finding a row's live payback,
+holding a payback need until step#1034's re-plan: finding a row's live payback,
 Undo CC deleting it (:func:`unmark_credit`), a deleted source taking its chain
 down, and the payback's shape for the envelope purchases that still write one.
 """
@@ -169,7 +169,7 @@ def delete_payback_on_credit_revert(
         deleted_payback_id = payback.id
         # Its movements off the books through the ONE act (plan step
         # ``credit_card:CC-5-4a-3``, ruling **R-CC54**), which reversed their
-        # stored postings before it deleted them until plan task plan#3097.
+        # stored postings before it deleted them until task#3097.
         # A payback a bank line
         # was matched to stops existing here, so an act it was the last app row
         # of is withdrawn and that line is unexplained again (developer ruling
@@ -255,7 +255,7 @@ def delete_payback_on_source_delete(txn: Transaction, user_id: int) -> None:
     movement could not be deleted here at all -- the movement's key is NO
     ACTION (ruling **R-CC64**).  It called
     ``posting_service.reverse_postings_before_delete`` per level, a no-op
-    for a row holding nothing, until plan task plan#2557 deleted that door.
+    for a row holding nothing, until task#2557 deleted that door.
 
     Keyed on :func:`get_active_payback` rather than Credit status
     because entry-level credit sources carry a live payback while their
@@ -438,7 +438,7 @@ def create_cc_payback_transaction(
     card purchases: a PROJECTED EXPENSE in the next pay period, categorised to
     the user's CC Payback category, linked back to the source transaction via
     ``credit_payback_for_id``.  The row-level Credit press wrote the same
-    shape until plan task plan#2929, which puts the row on the card instead
+    shape until task#2929, which puts the row on the card instead
     (``transaction_service._credit``).  PROJECTED status and EXPENSE type are
     invariants of a payback, so they are resolved here rather than passed in.
 

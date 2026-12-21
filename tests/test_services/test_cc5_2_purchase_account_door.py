@@ -103,7 +103,7 @@ class TestWhichAccountAPurchaseNames:
     ):  # pylint: disable=unused-argument
         """Design 3.2's worked case, read by the readers it names.
 
-        Ticked CC, the way a purchase goes on a card since ruling plan#3227
+        Ticked CC, the way a purchase goes on a card since ruling#3227
         took the cards out of "Paid from".  The purchase is stored on the
         CARD; the envelope's spend counts it
         (``row_valuation.purchases_total``, what the grid's progress reads);
@@ -202,7 +202,7 @@ class TestWhatTheDoorRefuses:
     def test_a_card_other_than_the_rows_is_refused_naming_credit_and_cc(
         self, app, db, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
-        """"Paid from" never names a card other than the row's own (ruling plan#3227).
+        """"Paid from" never names a card other than the row's own (ruling#3227).
 
         Credit puts a bill on a card and the CC tick puts a purchase on one,
         so a hand-built post naming the card under "Paid from" is refused in
@@ -225,7 +225,7 @@ class TestWhatTheDoorRefuses:
     def test_an_account_that_holds_no_cash_is_refused_per_kind(
         self, app, db, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
-        """ONE predicate, the picker's (ruling plan#3227): a loan, a 401(k), a CD, a house.
+        """ONE predicate, the picker's (ruling#3227): a loan, a 401(k), a CD, a house.
 
         Each is the owner's, active, and of a type ``is_liquid`` does not
         mark, so each is refused by the same sentence -- where the first cut
@@ -255,7 +255,7 @@ class TestWhatTheDoorRefuses:
     ):  # pylint: disable=unused-argument
         """Savings, an HYSA, a money market and a second checking: each files the purchase there.
 
-        Ruling plan#3227: "Paid from" lists the row's own account, then every
+        ruling#3227: "Paid from" lists the row's own account, then every
         active account of the owner's that holds cash (the types
         ``ref.account_types.is_liquid`` marks).  Until then the door refused
         savings and a second checking as outside the cash-flow set (rulings
@@ -293,7 +293,7 @@ class TestWhatTheDoorRefuses:
         """The row's OWN account is always admitted, first in the list.
 
         A Savings envelope's purchase names Savings -- by default, and when
-        the form states it explicitly.  The first member of plan#3227's list,
+        the form states it explicitly.  The first member of ruling#3227's list,
         graded on its own (the case above is the rest of it).
         """
         with app.app_context():
@@ -319,12 +319,12 @@ class TestWhatTheDoorRefuses:
     ):  # pylint: disable=unused-argument
         """The tick and "Paid from" may not both say where the money went; the tick alone names the card.
 
-        Plan task plan#2930 (ruling plan#2888): the CC tick says *this went on
+        task#2930 (ruling#2888): the CC tick says *this went on
         the card*, and so does a card named as the account.  Both at once is
         one fact in two homes (rule 14), refused before anything is written,
         by the test that refused the CC flag beside another account until
         then.  The tick alone files the purchase on the owner's one card, and
-        the add door writes no CC flag (the old lines keep theirs, plan#1034).
+        the add door writes no CC flag (the old lines keep theirs, step#1034).
         """
         with app.app_context():
             card = _card(seed_user)
@@ -409,7 +409,7 @@ class TestTheUpdateDoorRefusesTheSameCombination:
     ):  # pylint: disable=unused-argument
         """The combination the add door refuses is unwritable at the edit door: its tick moves.
 
-        Until plan task plan#3142 a tick here flipped the flag ON beside the
+        Until task#3142 a tick here flipped the flag ON beside the
         card and was refused ("not both"); since then the tick says where the
         money went, the purchase is on the card already, and nothing moves or
         is flagged (``entry_service._details.tick_edit``).
@@ -436,7 +436,7 @@ class TestTheUpdateDoorRefusesTheSameCombination:
         flag set, account differing -- was written by no door: the line sat on
         the account its row named, and the row moved.  Re-describing it
         re-states the tick it already shows and is admitted; a flagged line
-        ticked keeps its flag and moves nowhere (plan task plan#3142).
+        ticked keeps its flag and moves nowhere (task#3142).
         """
         with app.app_context():
             other = create_account_of_type(

@@ -2,7 +2,7 @@
 loan walk and in the contribution feed, and a paid payment's movement posting on its settle day.
 
 The last case graded the posting sync's lineage probe naming a stale movement's transfer
-until plan step balance:X-bi-6-4d-2 made the state unstorable; plan task plan#3093 deleted
+until plan step balance:X-bi-6-4d-2 made the state unstorable; task#3093 deleted
 the probe.
 """
 
@@ -147,7 +147,7 @@ class TestTheSettledHalfComplementsThePlanHalf:
         ``test_a_transfers_amount_is_declared/test_the_declaration.py`` and,
         for a loan payment, in ``test_loan_plan_assembly.py``, until plan step
         balance:X-bi-6-5 dropped the column the twin named its transfer by,
-        after which no statement can write it (ruling plan#1850).  The
+        after which no statement can write it (ruling#1850).  The
         fourth, "parent Paid, twin still Projected" (its status written past
         the seam), is without its twin the SAME stored state as the
         ``$0.00`` close: measured, every ``budget.transfers`` column is equal
@@ -416,7 +416,7 @@ class TestTheContributionFeedCountsADriftOnce:
         drift wrote onto it (measured both ways), and the case asserted that
         refusal until plan step balance:X-bi-6-5 dropped the column the twin
         named its transfer by; no statement can write one now, so the
-        refusal went with the column (ruling plan#1850).  The feed's answer
+        refusal went with the column (ruling#1850).  The feed's answer
         on the transfer that stands is asserted as before, one planned
         $250.00, so nothing is left a reader could count twice.
         """
@@ -508,7 +508,7 @@ class TestTheLoanSidesMovementIsItsRecord:
         reversed, the read by day answering ``{}`` -- is not
         asserted.  The case asserted that refusal until plan step
         balance:X-bi-6-5 dropped the column the twin named its transfer by,
-        after which no statement can write one (ruling plan#1850).  What
+        after which no statement can write one (ruling#1850).  What
         stands is the movement as the side's record, posted on 03-05; the
         read after the plant graded that the refused hide's rollback
         restored the re-parented record, and went with the re-parenting.

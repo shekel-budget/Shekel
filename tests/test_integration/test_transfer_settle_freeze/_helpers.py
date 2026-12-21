@@ -112,8 +112,8 @@ def _sides(xfer_id):
 def _side_settlement(xfer_id, account_id):
     """Return the settlement *xfer_id*'s side on *account_id* records, or ``None``.
 
-    ``status_seam.recorded_settlement`` of :func:`_side_leg`'s parent (ruling
-    **plan#1983**): the record's figure and who wrote it.  It read the
+    ``status_seam.recorded_settlement`` of :func:`_side_leg`'s parent
+    (**ruling#1983**): the record's figure and who wrote it.  It read the
     side-shaped twin ``recorded_leg_settlement`` until that ruling, and the
     ``recorded_settlement(shadow)`` before plan step ``balance:X-bi-6-4d-2``
     (ruling **R-BAL167** class 4).

@@ -1,6 +1,6 @@
 """Tests for the "repeating on" control's offer of the weekday reading.
 
-Plan step ``recurrence:R8-c`` (rulings plan#2668 and plan#2670).  One
+Plan step ``recurrence:R8-c`` (ruling#2668 and ruling#2670).  One
 ``<select>`` reads a month rule's first date one way: the same day of the
 month, a clamped month-end day, the weekday counted from the month's start
 ("the third Tuesday"), or the month's last such weekday.  What it posts is a
@@ -182,7 +182,7 @@ class TestTheWeekdayOptions:
         ]
 
     def test_from_the_start_reads_the_first_twenty_eight_days_of_any_month(self):
-        """Each at its week, the 1st-7th the first, and nothing past the 28th (plan#2670)."""
+        """Each at its week, the 1st-7th the first, and nothing past the 28th (ruling#2670)."""
         places = json.loads(_option(_FROM_START).places_json)
 
         assert places == {

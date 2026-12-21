@@ -35,8 +35,8 @@ from app.routes._redirect_target import RedirectTarget
 #: :func:`flash_message_for_errors` picked: a flash and a redirect
 #: (:func:`load_form_or_redirect`), right for a form that is a page of its
 #: own, or the form's own region redrawn, for the raise form, which saves in
-#: place (task plan#3136).  The payroll-line form saves in place too and
-#: still redirects, which finding plan#3138 records.
+#: place (task#3136).  The payroll-line form saves in place too and
+#: still redirects, which finding#3138 records.
 FormRefusal = Callable[[str], Response]
 
 #: Marshmallow error keys whose messages are flashed VERBATIM.
@@ -68,7 +68,7 @@ FormRefusal = Callable[[str], Response]
 #:   R7c-b as ``nominal_day``, renamed at recurrence:R8-c when the control
 #:   began offering weekday readings too.  Its message names every choice the
 #:   chosen date allows, or says a schedule with no day of the month has none
-#:   (ruling plan#2909: "Apr 15, 2026 cannot mean day 30. Starting on that
+#:   (ruling#2909: "Apr 15, 2026 cannot mean day 30. Starting on that
 #:   date, this can repeat on the same day of the month or on the third
 #:   Wednesday."), and no other layer says it, so the whole refusal was
 #:   inaudible.
@@ -121,7 +121,7 @@ FormRefusal = Callable[[str], Response]
 #:   is heard rather than the generic prompt.
 #:
 #: **The raise form's three arrived with its doors' move onto this loader**
-#: (task plan#3125): until then ``salary.add_raise`` and ``update_raise``
+#: (task#3125): until then ``salary.add_raise`` and ``update_raise``
 #: flashed the generic prompt for every refusal, so each sentence below was
 #: dead copy, the leap-day one included although its docstring said "in
 #: words".
@@ -133,10 +133,10 @@ FormRefusal = Callable[[str], Response]
 #:   raise.  No other schema this loader serves declares either name.
 #: * :data:`~marshmallow.exceptions.SCHEMA` -- marshmallow's WHOLE-FORM key
 #:   (``"_schema"``), where a cross-field rule that belongs to no one control
-#:   lands (ruling plan#3135): the raise's percentage-or-flat-amount rule, its
+#:   lands (ruling#3135): the raise's percentage-or-flat-amount rule, its
 #:   leap-day rule (a raise that repeats every year cannot start on February
-#:   29, ruling plan#3090: the Recur box and the date together, so ruling
-#:   plan#3137 files it here), and the
+#:   29, ruling#3090: the Recur box and the date together, so
+#:   ruling#3137 files it here), and the
 #:   transfer template's same-account rule, which was silent too.  No
 #:   stock validator writes there from a form post (a form is always a
 #:   mapping), so every message under it is authored.  LAST, so a refusal
@@ -237,7 +237,7 @@ def load_form_or_refuse(schema: Any, refuse: FormRefusal) -> dict[str, Any] | Re
     ``load`` in one ``try`` is what makes a refusal's placement in the schema
     stop mattering to the route.
 
-    **What the door answers is the caller's, since task plan#3136**; the load
+    **What the door answers is the caller's, since task#3136**; the load
     and the sentence stay here.  A form that saves in place cannot be answered
     with a redirect: the browser follows it and htmx swaps the whole page it
     lands on INTO the form's region, where the flash is never shown (measured

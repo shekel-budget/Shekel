@@ -35,7 +35,7 @@ Module map:
   the transfer's own routes, and a shadow row is a 404 at
   :func:`~app.routes.transactions._helpers._get_owned_transaction`.
 * :mod:`app.routes.transactions.credit` -- the two Credit doors, Credit and
-  Undo CC (moved out of ``mutations`` at plan task plan#3056).
+  Undo CC (moved out of ``mutations`` at task#3056).
 * :mod:`app.routes.transactions.carry_forward` -- carry-forward routes.
 """
 

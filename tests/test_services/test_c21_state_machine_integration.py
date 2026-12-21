@@ -7,7 +7,7 @@ unique index ``uq_transactions_transfer_type_active``, which enforced the
 single-active-shadow-of-each-type invariant at the database tier, until
 plan step ``balance:X-bi-6-5`` dropped the index with the column it read
 (plan step ``balance:X-bi-6-4d-2`` having made a transfer one row): its
-three cases went with it (ruling plan#1850).
+three cases went with it (ruling#1850).
 
 Audit reference: F-046 / F-047 / F-161 / commit C-21 of the
 2026-04-15 security remediation plan.

@@ -1,10 +1,10 @@
 """
 Shekel Budget App -- the dashboard's still due counts a purchase on the card once
 
-Ruling plan#3524 (plan task plan#3528): the still-due totals count what still
+ruling#3524 (task#3528): the still-due totals count what still
 leaves the balance account.  A bill on the card is listed among the due-soon
 bills, chipped to the card, and is paid off by the card's payment out of
-checking, which is what the totals count for it.  Plan task plan#2932 measured
+checking, which is what the totals count for it.  task#2932 measured
 the double count on 2026-11-11: $800 on the card Jan 3 read $800 still due in
 the Jan 2 paycheck and $800 in Jan 16's.
 
@@ -47,8 +47,8 @@ def test_bought_in_one_paycheck_and_paid_off_in_the_next(
     card and nothing leaves checking for them until Jan 16.  Next paycheck
     owes the payment, which works out the $800 the card owes on Jan 15.  The
     list draws both, the groceries chipped to the card, and not the Jan 2
-    payment, which works out $0.00, the card owing nothing on Jan 1 (ruling
-    plan#5174; it was listed at $0.00 until plan task plan#5095).  It read
+    payment, which works out $0.00, the card owing nothing on Jan 1
+    (ruling#5174; it was listed at $0.00 until task#5095).  It read
     $1,100.00 and $800.00 before the ruling.
     """
     card = _card(seed_user)

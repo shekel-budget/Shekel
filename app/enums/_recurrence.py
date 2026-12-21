@@ -28,7 +28,7 @@ class RecurrenceUnitEnum(enum.Enum):
         year   -- calendar years (``interval_n`` 1 = Annual).
         due_date -- each statement's due date on a credit card, worked out
                   from the card's dated terms (plan step credit_card:CC-6,
-                  ruling plan#2671); only a transfer into a card repeats by
+                  ruling#2671); only a transfer into a card repeats by
                   it, always every 1.
 
     Values match ``ref.recurrence_units.name``; application code resolves

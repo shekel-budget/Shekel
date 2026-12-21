@@ -10,7 +10,7 @@ is the outcome's own: its principal, its interest, its escrow and the balance
 left after it.
 
 **Nothing here re-derives what the walk decided** (plan step recurrence:R16-f,
-ruling plan#3988).  Until that step the confirmed rows ran a balance of their
+ruling#3988).  Until that step the confirmed rows ran a balance of their
 own over the walk's splits and corrections, with their own rule for a payment
 and an assertion sharing a day; the schedule page looked each confirmed row's
 escrow up by the row's date; and the planned rows were a second builder in the
@@ -69,7 +69,7 @@ from ._positions import loan_installments
 
 if TYPE_CHECKING:
     # Type-only: the read pass imports the seam, never the reverse
-    # (``_context``'s docstring, plan task plan#4520).
+    # (``_context``'s docstring, task#4520).
     from ._context import BalanceContext
 
 _ZERO_MONEY = Decimal("0.00")

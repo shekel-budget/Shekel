@@ -120,7 +120,7 @@ class TestIncomeStatementTab:
         fallback chose -- the old "this window" wording only proved that
         something empty rendered, and hid that this test never reached the
         no-periods-at-all month fallback its docstring used to claim (account
-        create refused an owner with no pay period until ruling plan#3318, so
+        create refused an owner with no pay period until ruling#3318, so
         that branch was unreachable through fixtures).
         """
         with app.app_context():
@@ -531,7 +531,7 @@ class TestBalanceSheetTab:
 class TestACardsBillOnBothTabs:
     """Both tabs count a card's unmarked bill from its date, through the owner's day.
 
-    Rulings plan#4578 and plan#4580, task plan#4583.  A Visa opened at $0.00
+    ruling#4578 and ruling#4580, task#4583.  A Visa opened at $0.00
     holds $40.00 dated Mar 19 and $25.00 dated Mar 20, neither marked, and
     checking $1,000.00.
     """
@@ -593,7 +593,7 @@ class TestACardsBillOnBothTabs:
         """02:00 UTC on Mar 20 is still Mar 19 in New York: the Mar 20 bill has not come.
 
         So both tabs hold the $40.00 alone.  The balance sheet's day was the
-        process's (``date.today()``) until plan#4583, which is Mar 20 at that
+        process's (``date.today()``) until task#4583, which is Mar 20 at that
         instant and would count both.
         """
         freeze_today(monkeypatch, date(2026, 3, 20), at_time=time(2, 0))

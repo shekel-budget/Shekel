@@ -1,8 +1,8 @@
 """
 Shekel Budget App -- a row moved on the card keeps or takes its date
 
-Plan step **credit_card:CC-6**, its task plan#2977 (ruling **plan#2976**, option A,
-amending R-BAL33 and R-BAL93 for a card; finding plan#2969).  A bill whose date has
+Plan step **credit_card:CC-6**, its task#2977 (**ruling#2976**, option A,
+amending R-BAL33 and R-BAL93 for a card; finding#2969).  A bill whose date has
 passed keeps it.  A bill dated ahead follows its paycheck: the new paycheck's first day,
 or today if that paycheck has started.  An extra payment always follows that way.  A date
 typed in the same save stands.  Off a card R-BAL33 and R-BAL93 stand.  What refuses a day
@@ -304,7 +304,7 @@ class TestABillDatedAhead:
     ):
         """Trued up to $0 on Jan 22 and moved Jan 22: Jan 30 $0.00, checking $1,000.00.
 
-        It takes today, and a true-up closes its own day (ruling plan#2965's "on or
+        It takes today, and a true-up closes its own day (ruling#2965's "on or
         before"), so this one holds it, as it holds a row added that day.
         """
         card = _card(seed_user)
@@ -727,8 +727,8 @@ def _sentence_for(modal, name):
 class TestARowOfNoOtherShape:
     """Only a row a carry re-dates is named with a date: the modal says nothing of the rest.
 
-    Every repeating row on the card is re-dated since rulings plan#2991 and plan#4823, the
-    card's own payment last, which was this class's case until plan#4823
+    Every repeating row on the card is re-dated since ruling#2991 and ruling#4823, the
+    card's own payment last, which was this class's case until ruling#4823
     (``test_card_repeating_row_moved.TestTheCardsOwnPayment`` asserts its new answer).  So
     the rest is off the card.
     """

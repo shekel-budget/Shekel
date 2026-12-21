@@ -10,7 +10,7 @@ it is both's: it lived in the stub door's module until plan step
 paydays.  What each door SAYS is its own (ruling **R-SAL93**, "Each door names
 its own"), passed in as :func:`payday_refusal_for_door`'s ``door_words``.
 The day the create form offers its first entry, :func:`first_entry_payday`,
-lives here beside the rule it must satisfy (task plan#3170).
+lives here beside the rule it must satisfy (task#3170).
 
 Flask-free, and no query of its own: everything is asked of the owner's
 :class:`~app.services.pay_calendar.PayCalendar`, which the caller's
@@ -132,7 +132,7 @@ def first_entry_payday(calendar: PayCalendar, today: date) -> date | None:
     the opening covers both: the first payday, or ``None`` for an owner
     holding no payday, whom the form points to the pay-period settings.
 
-    *Until task plan#3170 the form read the SAVED period covering today*
+    *Until task#3170 the form read the SAVED period covering today*
     (``period_containing``), *and left the box empty past the saved
     schedule's last paycheck, where the doors take the projected one; and
     empty before the first payday.*

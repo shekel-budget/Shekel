@@ -4,14 +4,14 @@ Revision ID: f6d3a9c1e7b4
 Revises: e2b8c4f1a9d3
 Create Date: 2026-12-19
 
-Plan step **credit_card:CC-6**, its task plan#4810 (ruling **plan#4836**:
+Plan step **credit_card:CC-6**, its task#4810 (**ruling#4836**:
 "Each row saves the day it came onto the card, and its date is worked out from
 that")::
 
     budget.transactions    + on_card_from DATE NULL
     budget.transfers       + on_card_from DATE NULL
 
-A card counts a row from its date (ruling plan#2926), and a regeneration works
+A card counts a row from its date (ruling#2926), and a regeneration works
 a repeating row's date out again from its rule, so the day a bill came onto the
 card has to be kept on the row or the next rename loses it.  NULL is a value:
 no card counts the row from a date its rule gives it.  The models' comments say

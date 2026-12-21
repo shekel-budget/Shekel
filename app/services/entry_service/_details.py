@@ -1,11 +1,11 @@
 """What one purchase SAYS, and which account that names -- the doors' input.
 
-Split from :mod:`._doors` at plan task plan#2930, whose CC tick took that module
+Split from :mod:`._doors` at task#2930, whose CC tick took that module
 past pylint's 1,000-line ceiling: the purchase's content
 (:class:`EntryDetails`) and the rule that turns what it says about its money
 into an account (:func:`purchase_account_id`) are one value and its one reading,
-and neither writes.  The edit door's twin is :func:`tick_edit` (plan task
-plan#3142): what the CC tick on a recorded purchase asks of it.  :mod:`._doors`
+and neither writes.  The edit door's twin is :func:`tick_edit`
+(task#3142): what the CC tick on a recorded purchase asks of it.  :mod:`._doors`
 reads all three, and nothing here reads back.
 
 Architecture:
@@ -61,16 +61,16 @@ class EntryDetails:
             date after the user's today is refused (ruling R-M, see
             :func:`~._refusals._reject_future_purchase_date`).
         on_card:     Whether the owner ticked CC: the purchase went on a
-            credit card, and the door files it ON the card (plan task
-            plan#2930, ruling plan#2888), dated ``purchased_on`` there as every
+            credit card, and the door files it ON the card
+            (task#2930, ruling#2888), dated ``purchased_on`` there as every
             swipe in flight is, and writes no CC Payback for it.  Which card is
             ``movement_account.the_card``'s: the owner's one card, or the one
             *card_account_id* names when there are two or more.  **The add
             door writes no CC flag any more** (``is_credit``): it was the
             cheat's spelling of "on the card" from before the card was an
             account, and the 26 lines that carry it keep it, and the payback
-            arms that follow it, until plan#1034's re-plan converts them.  The
-            edit door's tick writes none either since plan task plan#3142: it
+            arms that follow it, until step#1034's re-plan converts them.  The
+            edit door's tick writes none either since task#3142: it
             moves the purchase (:func:`tick_edit`).  A tick beside
             an ``account_id`` other than the row's is refused
             (:func:`~._refusals._reject_flag_beside_another_account`): the
@@ -102,7 +102,7 @@ class EntryDetails:
             on the owner's account, ruling **R-CC11**), and admits exactly
             what the picker offers -- the row's own account, then every
             account of the owner's that holds cash, never a card other than
-            the row's own (ruling plan#3227; see :func:`purchase_account_id`).
+            the row's own (ruling#3227; see :func:`purchase_account_id`).
             A swipe on a card is *on_card*, the CC tick, never this field.
 
     **The posting day was deliberately NOT here until plan step
@@ -143,7 +143,7 @@ def purchase_account_id(txn: Transaction, details: EntryDetails) -> int:
     **The gate itself is**
     :func:`app.services.movement_account.admitted_movement_account_id`
     **since plan step ``CC-5-3``**: the ONE spelling of which accounts a
-    movement under a row may name (ruling plan#3227, which replaced rulings
+    movement under a row may name (ruling#3227, which replaced rulings
     **R-CC37** and **R-CC39** -- the row's own, then every account of the ROW
     OWNER's that holds cash, never a card other than the row's own, the
     tuple every picker renders from), shared with the settle verb's tender
@@ -157,14 +157,14 @@ def purchase_account_id(txn: Transaction, details: EntryDetails) -> int:
     ``CC-5-3`` moved it out of this module rather than copy it for the
     second door.
 
-    **A ticked purchase names the owner's card** (plan task plan#2930,
-    ruling plan#2888): the card ``movement_account.the_card`` answers, the
+    **A ticked purchase names the owner's card** (task#2930,
+    ruling#2888): the card ``movement_account.the_card`` answers, the
     one answer the row's Credit press asks too, against the ROW's owner, so
     a companion's tick files on the owner's card (ruling **R-CC11**).  The
     tick beside a "Paid from" naming another account than the row's is
     refused first, by the test that refused the CC flag beside one: the two
     controls would each say where the money went.  **A card picked with the
-    tick left off is refused too** (the review of plan#2930, M4): the pick
+    tick left off is refused too** (the review of task#2930, M4): the pick
     names which card only for a purchase ticked onto one, so alone it says
     two things at once, and filing the purchase on checking would ignore
     what the owner chose.
@@ -212,7 +212,7 @@ def _reject_pick_without_tick(
 ) -> None:
     """Refuse a "Which card" pick posted with the CC tick left off, at either door.
 
-    The review of plan#2930 (M4): the pick names which card only for a
+    The review of task#2930 (M4): the pick names which card only for a
     purchase ticked onto one, so alone it says two things at once, and
     filing the purchase where it stands would ignore what the owner chose.
     One sentence for the add door (:func:`purchase_account_id`) and the edit
@@ -241,7 +241,7 @@ class TickEdit:
         flag: The old CC flag the purchase carries after the save: what it
             carried, less an old flagged line's un-tick, whose flag comes off
             through the payback arms the 26 such lines still have (the sync
-            deletes or re-prices the envelope's CC Payback) until plan#1034's
+            deletes or re-prices the envelope's CC Payback) until step#1034's
             re-plan converts them.  Never set where it was not.
         account_id: The account the tick MOVES the purchase to -- onto the
             card, back to its row's account, or to another card -- through
@@ -257,7 +257,7 @@ def tick_edit(
 ) -> TickEdit:
     """Return what the edit form's CC tick and its pick ask of *entry*.
 
-    Plan task plan#3142, ruling plan#2888 ("the tick stays the one control,
+    task#3142, ruling#2888 ("the tick stays the one control,
     with a pick only for two or more cards"): the tick on a recorded
     purchase says where its money went, as the add form's does, so changing
     it MOVES the purchase.  It reads the purchase as the form drew it
@@ -277,7 +277,7 @@ def tick_edit(
       account than a card keeps it, the edit form having no "Paid from";
     * **an old flagged line** keeps its flag while ticked and loses it when
       un-ticked (the payback arms it has, :class:`TickEdit`), and moves
-      nowhere: converting one is plan#1034's.  A card picked beside its tick
+      nowhere: converting one is step#1034's.  A card picked beside its tick
       is refused, because the form draws no pick on one: it has no card to
       name, and putting it on one would be that conversion.
 
@@ -339,14 +339,14 @@ def settle_day_after_move(
 ) -> SettleDay | None:
     """Return the posting day a purchase the CC tick MOVES ends the save with.
 
-    Decided under R-BAL207 at plan task plan#3142 (an edge of a path not yet
+    Decided under R-BAL207 at task#3142 (an edge of a path not yet
     released): **a posting day the save did not move is the OLD account's,
     and the move voids it**.  It records the day that account's bank took the
     money, so it is no fact about the new account, whatever its basis: a day
     a checking statement's line was observed on, or a checking true-up
     bounded, says nothing of when the card took it.  Kept, it would date the
     purchase on the card by checking's day, where a purchase on a card counts
-    from the day it was bought, marked or not (rulings plan#2926, plan#2958):
+    from the day it was bought, marked or not (ruling#2926, task#2958):
     bought Jan 4 and taken from checking Jan 6, a Visa closing on the 5th
     would carry it on the Feb 5 statement, due Feb 27, not Jan 27's.  Voided,
     it is in flight on the new account from its own date, as every purchase

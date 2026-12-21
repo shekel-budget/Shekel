@@ -199,7 +199,7 @@ def _apply_day(
         # since plan step ``balance:X-bi-6-4c-3``): that side takes the day as
         # ``observed`` and the other side, on an account whose statement
         # nobody read here, borrows it unless it holds evidence of its own,
-        # or on a card keeps the payment's own date (ruling plan#4906).
+        # or on a card keeps the payment's own date (ruling#4906).
         # It was stated for BOTH sides until that step, which is how every far
         # side of a matched transfer came to claim a bank line it never had.
         side_days = (transfer_service.SideDay(scope.account_id, settle_day),)

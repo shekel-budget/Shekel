@@ -3,9 +3,7 @@
 Split out of the flat ``app/ref_cache.py`` at plan step
 **bank_import:X-f6e-1** (see :mod:`._state` for why).  **The move is pure**:
 every function below stands exactly as it stood, comments and pragmas
-included.  The one addition is that step's own
-:func:`statement_balance_evidence_id`, the twenty-sixth of them.
-:mod:`app.ref_cache` re-exports all of them, so no caller changed.  The
+included.  :mod:`app.ref_cache` re-exports all of them, so no caller changed.  The
 recurrence vocabulary's six moved to :mod:`._recurrence` when the merge of
 ``dev`` into plan step credit_card:CC-6 took this module past pylint's
 1,000-line ceiling, a pure move.
@@ -41,7 +39,6 @@ from app.enums import (
     RaiseTypeEnum,
     RoleEnum,
     SettledDayBasisEnum,
-    StatementBalanceEvidenceEnum,
     StatementSourceEnum,
     StatusEnum,
     TxnTypeEnum,
@@ -94,7 +91,7 @@ def transaction_type_is_income(transaction_type_id):
     to enforce that ``is_envelope`` (envelope rollover semantics) is
     only set on expense templates, and the ONE body of the comparison
     ``Transaction.is_income`` and ``TransactionTemplate.is_income`` ask of a
-    row and of a definition (task plan#4154).
+    row and of a definition (task#4154).
 
     Args:
         transaction_type_id: Integer primary key of a
@@ -651,46 +648,6 @@ def movement_figure_source_id(member):
     return cache().enum_ids[MovementFigureSourceEnum][member]
 
 
-def statement_balance_evidence_member(evidence_id):
-    """Return the StatementBalanceEvidenceEnum member for a stored id, or None.
-
-    :func:`statement_balance_evidence_id`'s inverse, and the reason it exists
-    is the project's own rule rather than convenience: a reader holding
-    ``budget.account_anchor_history.evidence_id`` needs the MEMBER to
-    dispatch on, and the only other way to get one is
-    ``StatementBalanceEvidenceEnum(<ref row>.name)`` -- constructing
-    logic out of a column whose strings are for display.  That is the subtler
-    half of the IDs-for-logic rule, the half ``shekel-refname-compare`` cannot
-    see because it is a constructor rather than a comparison, and it moves
-    reference drift from a ``ValueError`` on every render of the statements
-    page to the ``RuntimeError`` at boot where this project makes it fail.
-
-    Args:
-        evidence_id: A ``ref.statement_balance_evidence`` primary key.
-
-    Returns:
-        The member, or ``None`` when no row carries that id -- the answer
-        :func:`acct_category_member` gives for the same shape.
-    """
-    require_init()
-    return cache().enum_members[StatementBalanceEvidenceEnum].get(evidence_id)
-
-
-def statement_balance_evidence_id(member):
-    """Return the integer primary key for a StatementBalanceEvidenceEnum member.
-
-    The level relation's evidence rank (plan step **X-f6e-1**, ruling
-    **R-GF**; the column moved to ``budget.account_anchor_history.evidence_id``
-    at ``balance:X-bj-1``).  Stamped by the import door for a bank level and
-    by the column's own default for an owner's, via the integer ID and never
-    the string ``name``.  What the three members MEAN is
-    :class:`app.enums.StatementBalanceEvidenceEnum`'s to say and is not
-    restated here.
-    """
-    require_init()
-    return cache().enum_ids[StatementBalanceEvidenceEnum][member]
-
-
 def card_payment_mode_id(member):
     """Return the integer primary key for a CardPaymentModeEnum member.
 
@@ -718,11 +675,12 @@ def card_payment_mode_id(member):
 def card_payment_mode_member(mode_id):
     """Return the CardPaymentModeEnum member for a stored id, or None.
 
-    :func:`card_payment_mode_id`'s inverse, for the reason
-    :func:`statement_balance_evidence_member` gives: the rule that works out a
-    card's payment holds ``budget.card_payment_settings.mode_id`` and dispatches
-    on the member, and the only other way to get one is constructing logic out
-    of a column whose strings are for display.
+    :func:`card_payment_mode_id`'s inverse: the rule that works out a card's
+    payment holds ``budget.card_payment_settings.mode_id`` and dispatches on
+    the member, and the only other way to get one is
+    ``CardPaymentModeEnum(<ref row>.name)``, constructing logic out of a
+    column whose strings are for display, which ``shekel-refname-compare``
+    cannot see because it is a constructor rather than a comparison.
 
     Args:
         mode_id: A ``ref.card_payment_modes`` primary key.

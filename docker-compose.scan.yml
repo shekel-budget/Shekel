@@ -1,16 +1,16 @@
 # Shekel Budget App -- the daily image scan's scanner
 #
-# Grype (ruling plan#3704) reads the app image saved as a file and writes,
+# Grype (ruling#3704) reads the app image saved as a file and writes,
 # on its standard output, every CVE it matches there as JSON, which
-# tools/update/scan.py judges (ruling plan#3720), and, into the one file
+# tools/update/scan.py judges (ruling#3720), and, into the one file
 # it may write, its catalog of every package it read there, which the scan
-# checks holds the interpreter the image runs (rulings plan#3788,
-# plan#3875).  The probe runs the image's own python, loaded onto the same
-# daemon, which reports what the scan checks the catalog against (ruling
-# plan#3876).  The daily scan runs both (tools/update/scan.py, ruling
-# plan#3825; its command tools/update/scan_alerts.py, ruling plan#4317)
+# checks holds the interpreter the image runs (ruling#3788,
+# ruling#3875).  The probe runs the image's own python, loaded onto the same
+# daemon, which reports what the scan checks the catalog against
+# (ruling#3876).  The daily scan runs both (tools/update/scan.py,
+# ruling#3825; its command tools/update/scan_alerts.py, ruling#4317)
 # over production's image, saved, on the developer's rootless
-# daemon (ruling plan#3822), as, from the repository's root, with
+# daemon (ruling#3822), as, from the repository's root, with
 # DOCKER_HOST naming that daemon (compose reads every variable below for
 # either service):
 #
@@ -19,43 +19,43 @@
 #       docker compose -f docker-compose.scan.yml run --rm --no-TTY scan
 #
 # and then takes the project down, handed the same variables, as the network compose makes for
-# the scanner outlives `run --rm` (plan#3864):
+# the scanner outlives `run --rm` (task#3864):
 #
 #   SCAN_IMAGE=... SCAN_CATALOG=... SCAN_PROBE=... \
 #       docker compose -f docker-compose.scan.yml down
 #
-# THE PIN (ruling plan#3706).  The service's image line is the one home of
+# THE PIN (ruling#3706).  The service's image line is the one home of
 # Grype's version and bytes: the tag says which release, the digest (its
 # multi-arch index's) pins what runs, so a tag moved or a download swapped
 # cannot change it.  Dependabot's ``docker-compose`` entry moves it each
 # Monday after its 7-day cooldown (tools/quill/_versions.py reads Grype's
-# ``v``-spelled tag, ruling plan#3704).  The daily queue lands a patch
+# ``v``-spelled tag, ruling#3704).  The daily queue lands a patch
 # release's move with no card; Grype is 0.x, whose minor is its major to
 # the queue, so a minor's move waits for a card, on which the scan is run
 # on the new release before it lands, as the scan reads Grype's output as
-# its pinned release writes it (ruling plan#4065).  The ``-nonroot``
+# its pinned release writes it (ruling#4065).  The ``-nonroot``
 # variant runs as uid 65532, not root.
 #
-# THE DATABASE (ruling plan#3708).  Grype downloads its vulnerability
+# THE DATABASE (ruling#3708).  Grype downloads its vulnerability
 # database fresh on every run, into the tmpfs below, from Anchore's own
 # host, and refuses to scan with one built more than 120 hours ago or when
 # it cannot check for a newer one: each setting is written here, so the
 # refusal rests on no default.  The scan reads that age back from Grype's
 # record of how it ran, and refuses a scan any source of whose database was
-# captured longer before it (ruling plan#4064), so this line is the age's
-# one home.  No cache is restored between runs (ruling plan#2471).  Grype's check for a newer Grype is off: the pin above is
+# captured longer before it (ruling#4064), so this line is the age's
+# one home.  No cache is restored between runs (ruling#2471).  Grype's check for a newer Grype is off: the pin above is
 # what moves it.
 #
 # WHAT IT HOLDS.  The image file, read-only, and the catalog's file, the
-# one it writes (ruling plan#3875), and nothing else of the host's: no
+# one it writes (ruling#3875), and nothing else of the host's: no
 # Docker socket, no secret, no port.  Its root filesystem is read-only,
 # every capability is dropped and none can be gained.
 #
-# THE PROBE (ruling plan#3876).  The image's own python, run once with the
+# THE PROBE (ruling#3876).  The image's own python, run once with the
 # script the scan hands it, on no network and holding nothing of the
 # host's, hardened as the scanner is; the image's own non-root user.  It
 # runs the loaded image by the name the scan gave it for the run, which
-# the scan then removes, and no other name (ruling plan#4274).  Its
+# the scan then removes, and no other name (ruling#4274).  Its
 # image line names a variable, so it pins nothing for Dependabot to move,
 # and Dependabot's compose parser skips it (dependabot-core's
 # docker/lib/dependabot/docker_compose/file_parser.rb, read 2026-11-13).

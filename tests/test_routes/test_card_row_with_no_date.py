@@ -1,7 +1,7 @@
 """
 Shekel Budget App -- a row on the card with no date typed takes today's date
 
-Plan step **credit_card:CC-6**, its task plan#2967 (ruling **plan#2965**, option A,
+Plan step **credit_card:CC-6**, its task#2967 (**ruling#2965**, option A,
 amending R-BAL22 for a card; an extra payment to the card the same; checking
 unchanged): today's date once the row's paycheck has started, otherwise the
 paycheck's first day.  Every row here is made by the door a browser posts to, so no
@@ -148,7 +148,7 @@ class TestABillOnTheCard:
     def test_added_after_a_true_up_the_card_owes_it(
         self, auth_client, seed_user, seed_periods, door,
     ):
-        """Ruling plan#2965's example: the row is dated Jan 22, not Jan 16.
+        """ruling#2965's example: the row is dated Jan 22, not Jan 16.
 
         Trued up to $0 on Jan 20, $100 added on Jan 22 to Jan 16's paycheck.  The card
         owes $100.00, Jan 30 pays $100.00 and checking ends 1,000 - 100 = $900.00.
@@ -219,7 +219,7 @@ class TestABillOnTheCard:
     def test_a_typed_date_stands(
         self, auth_client, seed_user, seed_periods,
     ):
-        """Jan 18 sent, trued up to $0 on Jan 20: the true-up holds it (ruling plan#2926).
+        """Jan 18 sent, trued up to $0 on Jan 20: the true-up holds it (ruling#2926).
 
         The card $0.00, Jan 30 $0.00, checking $1,000.00.  With the date lost to
         today's, the row would be dated Jan 22 and Jan 30 would pay $100.00.  The schema
@@ -331,7 +331,7 @@ class TestABankLinesRow:
         """A $100.00 refund posted Jan 22, the card stated at $500.00 on Jan 20.
 
         Recorded, the card owes 500 - 100 = $400.00 and Jan 30 pays $400.00.  Undone to
-        Projected the row still counts from Jan 22 (ruling plan#2926), so nothing moves
+        Projected the row still counts from Jan 22 (ruling#2926), so nothing moves
         and checking ends 1,000 - 400 = $600.00.  Dated its paycheck's first day, Jan 16,
         the true-up would hold the undone row: Jan 30 $500.00, checking $500.00.
         """
@@ -366,7 +366,7 @@ class TestABankLinesRow:
 
 
 class TestABillOnChecking:
-    """Ruling plan#2965: rows on checking don't change."""
+    """ruling#2965: rows on checking don't change."""
 
     @pytest.mark.usefixtures("on_jan_22")
     @pytest.mark.parametrize("door", [_THE_CELL, _THE_ADD_FORM])
@@ -450,7 +450,7 @@ class TestAnExtraPayment:
 
 
 class TestARowMovedBetweenPaychecks:
-    """The date this door gave a bill stays once it moves (ruling plan#2976).
+    """The date this door gave a bill stays once it moves (ruling#2976).
 
     The rule's every clause is ``tests/test_routes/test_card_row_moved.py``.
     """

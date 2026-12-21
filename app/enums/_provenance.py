@@ -1,8 +1,8 @@
 """Where a figure comes from: an amount's owner, a statement's source, a day's basis, evidence.
 
 Split out of the flat ``app/enums.py`` at plan step **credit_card:CC-6** (see
-:mod:`app.enums` for why).  Every class below stands exactly as it stood there,
-and so does the evidence ladder beside the last.
+:mod:`app.enums` for why), a pure move of every class below and of the
+evidence ladder beside the last.
 """
 
 import enum
@@ -89,8 +89,10 @@ class StatementSourceEnum(enum.Enum):
     source-independent: a new way for a statement to arrive is a new member here
     and a new parser, never a second path through the importer.
 
-        secu_checking_csv -- State Employees' Credit Union's own transaction
-                             export, as CSV.
+        secu_checking_csv    -- State Employees' Credit Union's own
+                                transaction export, as CSV.
+        capital_one_card_ofx -- the Capital One credit card's transaction
+                                download, as OFX (**ruling#5045**).
 
     **A member names a FORMAT at an INSTITUTION, not an institution**, because
     one bank publishes one statement several ways and the ways do not carry the
@@ -123,6 +125,7 @@ class StatementSourceEnum(enum.Enum):
     """
 
     SECU_CHECKING_CSV = "secu_checking_csv"
+    CAPITAL_ONE_CARD_OFX = "capital_one_card_ofx"
 
 
 class SettledDayBasisEnum(enum.Enum):
@@ -147,7 +150,7 @@ class SettledDayBasisEnum(enum.Enum):
                      the owner typed the day, or a settle door stamped the day
                      the act happened on a plain row.  A POINT, on the owner's
                      word.  A tick on a card's reconcile panel records the
-                     item's own date so (plan#2958): the day is the owner's,
+                     item's own date so (task#2958): the day is the owner's,
                      and the link names the statement that showed it.
         borrowed  -- NO evidence of its own: one side of a TRANSFER whose day
                      is its other side's, or when neither side has one the
@@ -155,8 +158,8 @@ class SettledDayBasisEnum(enum.Enum):
                      scheduled card payment's due date
                      (``transfer_service._status._fallback_day``; plan step
                      ``balance:X-bi-6-4c-3``, rulings **R-BAL142**,
-                     **R-BAL143** and **plan#2889**), or on a credit card the
-                     payment's own date (ruling **plan#4906**,
+                     **R-BAL143** and **ruling#2889**), or on a credit card the
+                     payment's own date (**ruling#4906**,
                      ``transfer_service._side_days.borrowed_day``).  A guess,
                      which follows its lender when the lender's day is
                      corrected, on a card only a day the owner typed.
@@ -280,60 +283,48 @@ class MovementFigureSourceEnum(enum.Enum):
 
 
 class StatementBalanceEvidenceEnum(enum.Enum):
-    """How strongly an imported statement's balance is EVIDENCED (**X-f6e-1**).
+    """How firmly a balance a bank statement stated is held.
 
     A statement states a balance (``Balance as of 08/22/2026,2459.600000``) and
     a list of lines.  What the app needs from it is an ANCHOR -- the account
     held this much at the end of this day -- and what this says is how much
-    that anchor can be trusted.  Ruling **R-GF**.
+    that anchor can be trusted:
 
         file_chain     -- the file states a balance beside EVERY line, so it
                           proves itself and needs nothing outside.  The only
                           level that rests on this file alone.
-        corroborated   -- the figure agrees with a balance the app already
-                          holds which is ITSELF evidenced, so two independent
-                          statements say the same thing.
+        corroborated   -- another statement agrees with it to the cent once the
+                          lines between their two days are counted, and either
+                          that one proves itself or at least one line lies
+                          between them.
         uncorroborated -- nothing confirms it.  The figure is taken at face
-                          value, which is what a FIRST import is and what any
-                          anchor rooted in one remains.
+                          value, which is what a FIRST import is.
 
-    **It is the WEAKEST LINK in the chain behind the figure, and that is the
-    whole design rather than a caution.**  An anchor's day is often SOLVED
-    rather than stated -- ``stated - sum(lines up to d) == opening`` picks the
-    day out of the file's own lines -- and it is tempting to record that the
-    day was worked out and call the result corroborated.  It is not: a solved
-    day is only as good as the opening it was solved against, so an anchor
-    solved against an uncorroborated opening is uncorroborated too.  Recording
-    the minimum makes that true BY CONSTRUCTION.
+    **It is worked out from the balances that stand, each time it is asked**
+    (**ruling#5086**), by :mod:`app.services.statement_import._evidence`, which
+    holds the rule and its reasons.  So it changes with them in both
+    directions: a first import becomes corroborated when a second statement
+    agrees with it, and stops being so when that one is deleted.
 
-    **What it removes is a defect an adversarial review reproduced in two
-    clicks** (2026-08-23): re-uploading the identical file made the app walk
-    back from its own assumption, find that the file agreed with it, and record
-    the result as corroborated -- the assumption checking itself, with the
-    receipt turning from a warning to a green tick.  Under a weakest link no
-    re-upload can strengthen anything, because the chain still contains the
-    assumption.
+    **A day worked out is not a balance confirmed.**  An anchor's day is often
+    SOLVED rather than stated -- ``stated - sum(lines up to d) == opening``
+    picks the day out of the file's own lines -- and that says which day the
+    figure is for, not that anything else agrees with it.  The two are asked
+    separately.
 
     **The partition is over EVIDENCE, which is what makes it exhaustive.**  A
     figure is evidenced by its own file, by other files, or by nothing; there
-    is no fourth kind, so every level lands in exactly one member -- and since
-    plan step ``balance:X-bj-1`` that includes the OWNER's own true-ups, which
-    sit in the same relation (``budget.account_anchor_history.evidence_id``)
-    at ``uncorroborated``, because a typed figure is confirmed by nothing in
-    the app.  A fourth member naming the owner was ruled out 2026-09-16: it
-    would be a SOURCE, and the source is the level's ``statement_import_id``.
+    is no fourth kind, so every statement's balance lands in exactly one
+    member.  An owner's typed balance is none of them: no statement stated it.
 
     **There is deliberately no member meaning "this file states no balance"**,
     for the reason :class:`SettledDayBasisEnum` has none meaning *not settled*:
     that is the ABSENCE of a member rather than one of them.  An import whose
     figure was placed on no day owns no level row, so it carries no evidence
-    at all rather than a member saying so, and no ref id is frozen into the
-    schema.
+    at all rather than a member saying so.
 
-    Application code resolves these via ``ref_cache.statement_balance_evidence_id``
-    and ``ref_cache.statement_balance_evidence_member`` and compares against the
-    integer ID -- never the string ``name`` -- matching the project-wide
-    ``ref-table: IDs for logic, strings for display only`` invariant.
+    **It has no ``ref`` table**, unlike its three siblings here, because
+    nothing stores it (**ruling#5086**).
     """
 
     FILE_CHAIN = "file_chain"
@@ -346,9 +337,9 @@ class StatementBalanceEvidenceEnum(enum.Enum):
 
         **Declared once, here, because the ORDER is the meaning.**  A caller
         that compared members by writing its own mapping would be a second
-        statement of the ladder, and the two would drift; the weakest-link rule
-        (:func:`app.services.statement_import.weaker_of`) is the only consumer
-        and it reads this.
+        statement of the ladder, and the two would drift.  Its reader is
+        :func:`app.services.statement_import._balance.walk_rank`, which picks the
+        balance a run of recorded days is walked from.
         """
         return _EVIDENCE_STRENGTH[self]
 

@@ -283,12 +283,12 @@ def register_template_filters(app: Flask) -> None:
     app.add_template_global(cell_dom_id, "cell_dom_id")
     app.add_template_global(card_dom_id, "card_dom_id")
     app.add_template_global(leg_dom_id, "leg_dom_id")
-    # The status an item is drawn as (plan task plan#3054): Credit for a row
+    # The status an item is drawn as (task#3054): Credit for a row
     # put on the card, which is stored Paid.
     app.add_template_global(drawn_status, "drawn_status")
     # The accounts an item's money is on beside the balance line's: its chips.
     app.add_template_global(other_accounts, "other_accounts")
-    # Whether a cell draws no figure (plan task plan#3698): a card's payoff
+    # Whether a cell draws no figure (task#3698): a card's payoff
     # row with nothing to pay.
     app.add_template_global(draws_blank, "draws_blank")
     app.add_template_filter(to_percent, "to_percent")
@@ -299,6 +299,6 @@ def register_template_filters(app: Flask) -> None:
     app.add_template_filter(reviewed_token, "reviewed_token")
     app.add_template_filter(reviewed_line_token, "reviewed_line_token")
     app.add_template_filter(stated_difference, "stated_difference")
-    # The one wording of a list of states (ruling plan#3202), registered as
+    # The one wording of a list of states (ruling#3202), registered as
     # itself so the tax-law banner and the refusals cannot word a list apart.
     app.add_template_filter(name_states, "name_states")

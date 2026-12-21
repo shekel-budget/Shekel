@@ -1,9 +1,9 @@
 """
 Shekel Budget App -- the emergency-fund floor counts a bill on the card, not its payment
 
-Ruling plan#3896 (plan tasks plan#3700 and plan#3898): the committed floor on
+ruling#3896 (task#3700 and task#3898): the committed floor on
 ``/savings`` counts a bill on a card whose one payment leaves checking, and no
-payment into a card, which is the Recurring page's rule (ruling plan#3527).
+payment into a card, which is the Recurring page's rule (ruling#3527).
 It counted the card's payment, at its next row times its repeats, and none of the
 card's bills, so one purchase on the card read as a monthly commitment and a
 paid-up card's bills as none.
@@ -71,7 +71,7 @@ def test_a_bill_on_the_card_counts_and_its_payment_does_not(
     A single $2,000 balance on the card makes Jan 16's row, the payment's next,
     $2,000, and the payment is not counted.  Counted at its next row times its
     repeats it read (50 + 2,000) * 26 / 12 = $4,441.67 (measured with that
-    figure put back); on the code before plan#3700, $108.33, Jan 2's unmarked
+    figure put back); on the code before task#3700, $108.33, Jan 2's unmarked
     $0.00 row holding the payment.  The phone counted in neither.
     """
     freeze_today(monkeypatch, _JAN_5)
@@ -88,10 +88,10 @@ def test_a_bill_on_the_card_counts_and_its_payment_does_not(
 def test_a_card_paid_from_savings_counts_none_of_its_bills(seed_user, monkeypatch):
     """The card's payment from savings: the water's $108.33 alone, extra or not.
 
-    Its bills leave savings through its one payment, not checking (ruling
-    plan#3896, plan task plan#3898).  $100 a month more sent to it from checking
+    Its bills leave savings through its one payment, not checking
+    (ruling#3896, task#3898).  $100 a month more sent to it from checking
     is a payment into a card, which counts nothing, and does not bring the bills
-    in: any transfer from checking into the card counted them all until plan#3898.
+    in: any transfer from checking into the card counted them all until task#3898.
     """
     freeze_today(monkeypatch, _JAN_5)
     card = _card(seed_user)
@@ -115,8 +115,8 @@ def test_a_card_paid_from_savings_counts_none_of_its_bills(seed_user, monkeypatc
 def test_an_archived_cards_bills_are_not_counted(seed_user, monkeypatch):
     """The card archived, its payment with it: the water's $108.33 alone.
 
-    The account archive door archives the card's payment with the card (plan
-    task plan#3697), so this plants that state: the payment inactive.  The
+    The account archive door archives the card's payment with the card (
+    task#3697), so this plants that state: the payment inactive.  The
     control, the same card active: 108.33 + 216.67 = $325.00.
     """
     freeze_today(monkeypatch, _JAN_5)
@@ -137,7 +137,7 @@ def test_an_archived_cards_bills_are_not_counted(seed_user, monkeypatch):
 def test_a_fixed_amount_sent_to_the_card_is_not_counted(seed_user, monkeypatch):
     """$500 a month on the 15th into the card beside its payoff: $216.67, not $716.67.
 
-    Ruling plan#3896's example and its stated cost: only the card's bills count,
+    ruling#3896's example and its stated cost: only the card's bills count,
     the phone's $216.67, and the extra counts nothing.  The control, $50 a
     paycheck to savings from checking, still counts: 216.67 + 108.33 = $325.00.
     """

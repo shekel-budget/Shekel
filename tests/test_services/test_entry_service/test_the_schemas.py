@@ -334,7 +334,7 @@ class TestEntryUpdateSchema:
         """Only the CC tick provided, with the form's declaration -- loaded as ``on_card`` alone.
 
         The tick posts as ``is_credit`` on the wire, and the edit form posts
-        ``tick_drawn`` beside it (plan task plan#3142), which the schema reads
+        ``tick_drawn`` beside it (task#3142), which the schema reads
         and drops.
         """
         with app.app_context():

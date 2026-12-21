@@ -97,7 +97,7 @@ def build_owner():
     db.session.add(settings)
 
     # The paydays are recorded before the account.  The order was a
-    # precondition of the door until ruling plan#3318, which deleted
+    # precondition of the door until ruling#3318, which deleted
     # ``account_service.create_account``'s refusal of an owner with no pay
     # periods; it asks for none now.
     #
@@ -769,7 +769,7 @@ def audit_triggers_off():
 # 2026-11-13, FIVE runs on a settling machine (load average 3.80 falling to
 # 2.78 over the minute before each run, the tail of this session's own full
 # suite, which had ended about two minutes before the first; no other pytest
-# live), PostgreSQL 18.6 (the test image), after plan#3985 added
+# live), PostgreSQL 18.6 (the test image), after task#3985 added
 # ``budget.transactions.rolled_into_id``, a nullable integer (migration
 # ``0ec92ce1634b``), the one change to the surface pinned above.  Each range
 # overlaps the 2026-10-27 one: generate and delete start 0.1 and 0.3 points
@@ -786,7 +786,7 @@ def audit_triggers_off():
 # 2026-12-19, FIVE runs (load average 3.5-7.9 over the minute before each run,
 # falling from peers' suites that had ended; another session's short pytest was
 # live as runs 2 and 3 began, and runs 1 to 3 hold the slower bases),
-# PostgreSQL 18.6 (the test image), after task plan#4810 added
+# PostgreSQL 18.6 (the test image), after task#4810 added
 # ``budget.transactions.on_card_from`` (migration ``f6d3a9c1e7b4``), a date that
 # is NULL on every row these workloads write.  Against the 2026-10-27 block,
 # generate and insert stay under its tops, regenerate tops out 4.6 points above
@@ -801,7 +801,7 @@ def audit_triggers_off():
 # 2026-12-20, FIVE runs (load average 0.91-1.32 over the minute before each
 # run, no other pytest live as the first began), PostgreSQL 18.6 (the test
 # image, the same digest as the two blocks above), on the merge of ``dev`` into
-# ``card/1033`` (task plan#5011), the first tree holding both of the columns
+# ``card/1033`` (task#5011), the first tree holding both of the columns
 # the two blocks above were each measured after: ``rolled_into_id`` and
 # ``on_card_from``, both NULL on every row these workloads write.  Each pin
 # above was measured with one of them, so neither was the merged surface's.
@@ -817,7 +817,7 @@ def audit_triggers_off():
 #
 # 2026-12-21, FIVE runs (load average 3.3-4.8 over the minute before each run,
 # falling from this session's own tests; no other pytest live as the first
-# began), PostgreSQL 18.6 (the test image), after task plan#5092 added
+# began), PostgreSQL 18.6 (the test image), after task#5092 added
 # ``budget.transactions.first_due_on`` (migration ``b3d7f1a9c5e2``), a date the
 # generate workload writes on every row.  Against the 2026-12-20 block, update
 # stays inside it, regenerate starts 2.3 points below it and ends inside it,

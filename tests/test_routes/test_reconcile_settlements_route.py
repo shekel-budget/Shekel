@@ -10,7 +10,7 @@ the browser posts it -- every amount box the form renders plus the ticked
 checkbox, under the ROW fields a bill's tick uses (ruling **R-CC116**) --
 settles the row with its payment on the card.
 
-**Ruling plan#3104 (developer 2026-11-09) re-expressed the row** under
+**ruling#3104 (developer 2026-11-09) re-expressed the row** under
 CLAUDE.md rule 5, its option text as picked: a revert of a row put on the
 card now takes its payment home, so "48 tests in 9 files that set that state
 up move to a second checking or savings account, where it still works".  The

@@ -357,8 +357,8 @@ class TestMarkCreditAgainstDelete:
         """Mark Credit lands first: the delete waits, then deletes the row and its payment.
 
         The delete reads Dinner after Mark Credit committed, so it deletes the
-        row and takes its $80.00 off the card with it.  Since plan task
-        plan#2929 the press puts the row on the card and writes no payback, so
+        row and takes its $80.00 off the card with it.  Since
+        task#2929 the press puts the row on the card and writes no payback, so
         the card the fixture adds is the press's precondition; until then the
         delete took the Credit row's payback down, as a Delete of a Credit row
         always does.  Until plan step ``balance:X-bn`` the delete

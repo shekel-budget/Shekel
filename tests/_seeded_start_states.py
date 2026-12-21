@@ -66,7 +66,7 @@ from tests._worker_database import (
 #     class TestSomething:
 #         ...
 #
-# **Why no test checks that the copies are separate** (ruling plan#3870).
+# **Why no test checks that the copies are separate** (ruling#3870).
 # PostgreSQL refuses every way one could leak into another.  No one can
 # connect to a snapshot: it is created with ``ALLOW_CONNECTIONS false``, as the
 # empty template is (``scripts/build_test_template.py``), so a test can write
@@ -97,7 +97,7 @@ from tests._worker_database import (
 # while its content is not), and the answer there is the same: do not stamp it
 # harder, do not keep it.
 #
-# **Why ONE PASS over every declared world** (plan#2954, ruling plan#3767).  A
+# **Why ONE PASS over every declared world** (step#2954, ruling#3767).  A
 # world used to be built the first time a test asked for it and remembered in a
 # per-process memo, so "built once" was a property of that memo, which only
 # several tests run in order in ONE process could observe -- and keeping them in
@@ -306,7 +306,7 @@ def _build_seeded_snapshot(name, app):
     the snapshot, and drops the scratch however the build ends.  It drops
     nothing first, so the name must be free: a database standing under it is a
     clone that outlived its test, and the clone refuses it (``already exists``)
-    rather than build on its rows (ruling plan#3870).  A test that calls this
+    rather than build on its rows (ruling#3870).  A test that calls this
     itself drops its own database first.
 
     The snapshot is created once, with no drop before it and with
@@ -447,7 +447,7 @@ def declared_worlds(items):
 def built_worlds(items, app):
     """Build every world *items* declare, in one pass; drop each snapshot on exit.
 
-    **The only place a world is built** (ruling plan#3767): the
+    **The only place a world is built** (ruling#3767): the
     ``_seeded_snapshots`` fixture runs it once per worker, under the first test
     whose ``db`` fixture asks for a world.  It must run there, before that
     test's clone holds the worker's database name, with the worker's engine

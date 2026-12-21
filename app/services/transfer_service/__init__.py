@@ -65,7 +65,7 @@ through the grid and another through the transfers page, which is finding
   written without the rule.
 
 What a tick will book on a transfer LEG is its transfer's answer from
-``transaction_service.settle_amounts_by_key`` (ruling **plan#1983**: a leg is
+``transaction_service.settle_amounts_by_key`` (**ruling#1983**: a leg is
 offered at its parent's answer, the one composition the verb books through),
 for the screens that must display the figure the verb is about to record (the
 reconcile panel's offer and the statement matcher's);

@@ -25,7 +25,7 @@ Module map:
   ``edit_account``, ``update_account``).
 * :mod:`app.routes.accounts.lifecycle` -- An account's archive, unarchive
   and hard-delete (``archive_account``, ``unarchive_account``,
-  ``hard_delete_account``), split from ``crud`` at task plan#3697 as the
+  ``hard_delete_account``), split from ``crud`` at task#3697 as the
   transfer routes split theirs (ruling R-R84).
 * :mod:`app.routes.accounts.anchor` -- The grid and Net Worth Cockpit
   anchor true-up endpoints, consumers of

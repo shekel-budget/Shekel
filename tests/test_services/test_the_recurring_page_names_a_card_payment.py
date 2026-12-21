@@ -1,11 +1,11 @@
 """
 Shekel Budget App -- the Recurring page names a card's payment by one answer
 
-Plan tasks plan#3700 and plan#3894: the Recurring page shows a card's worked-out
+task#3700 and task#3894: the Recurring page shows a card's worked-out
 payment's Next date and Amount from the card's one answer for its next payment
 (``balance_at.next_card_payment``): the first day one of its rows still planned is
 dated on or after the read pass's day, and what its rows dated that day ask.  The
-Next date came from the repeat's schedule until plan#3894, so a cancelled, paid or
+Next date came from the repeat's schedule until task#3894, so a cancelled, paid or
 moved row left the Next date on its own day beside the figure of the row after.
 
 **The calendar** is ``seed_periods``': paydays Jan 2, Jan 16, Jan 30 2026 and
@@ -78,10 +78,10 @@ def test_the_next_payday_and_what_it_pays(seed_user, seed_periods, monkeypatch):
 def test_a_cancelled_row_hands_both_to_the_row_after(
     seed_user, seed_periods, monkeypatch,
 ):
-    """Jan 16 cancelled (ruling plan#3854's way to skip one), read Jan 5: Jan 30, $800.00.
+    """Jan 16 cancelled (ruling#3854's way to skip one), read Jan 5: Jan 30, $800.00.
 
     A cancelled row is no credit, so Jan 30 owes the whole $800.  The Next date
-    read Jan 16 beside that $800.00 until plan#3894.
+    read Jan 16 beside that $800.00 until task#3894.
     """
     payment = _paid_off_each_payday(seed_user, seed_periods, monkeypatch, _JAN_5)
     row = _row(payment, _JAN_16)
@@ -98,7 +98,7 @@ def test_a_row_paid_early_hands_both_to_the_row_after(
 ):
     """Jan 16's $800 paid on Jan 5, read Jan 6: Jan 30, $0.00, the card paid off.
 
-    The Next date read Jan 16, a payment already made, until plan#3894.
+    The Next date read Jan 16, a payment already made, until task#3894.
     """
     jan_6 = date(2026, 1, 6)
     payment = _paid_off_each_payday(seed_user, seed_periods, monkeypatch, jan_6)
@@ -113,10 +113,10 @@ def test_a_row_moved_into_a_past_paycheck_is_next_on_its_new_date(
     """Statement mode on due dates, Jan 27's row moved Jan 20 into the Jan 2 paycheck.
 
     Moved into a paycheck that ended Jan 15, it is dated Jan 20, today, and every
-    reader reads that one date (ruling plan#4823): it pays the Jan 5 statement's
-    $800.00 today, so it is next, at $800.00.  Until task plan#4588 the fold read it
+    reader reads that one date (ruling#4823): it pays the Jan 5 statement's
+    $800.00 today, so it is next, at $800.00.  Until task#4588 the fold read it
     at that paycheck's last day, Jan 15, so it was not next and the page named Feb
-    27's $0.00; the Next date read Jan 27 beside that $0.00 until plan#3894.
+    27's $0.00; the Next date read Jan 27 beside that $0.00 until task#3894.
     """
     jan_20 = date(2026, 1, 20)
     payment = _paid_off_each_payday(
@@ -138,13 +138,13 @@ def test_two_rows_on_one_day_are_one_payment(seed_user, seed_periods, monkeypatc
     """Two scheduled payments moved onto Feb 13, the first typed $300, read Jan 5: $800.00.
 
     Statement mode on due dates.  On Jan 5 Jan 27's row and Feb 27's are both moved into
-    Feb 13's paycheck, so each is dated Feb 13, its first day (ruling plan#4823).  The
+    Feb 13's paycheck, so each is dated Feb 13, its first day (ruling#4823).  The
     statement falling due next then closes Feb 5 and holds the $800, so Feb 27's row asks
     800 - 300 = $500.00 beside the $300 typed over Jan 27's.  The day's payment is 300 +
     500 = $800.00, where the first row in date order alone read $300.00.
 
-    *Two payoff rows shared a paycheck here until ruling plan#4909 left a paycheck one*
-    (finding plan#3734); a scheduled payment still moves.
+    *Two payoff rows shared a paycheck here until ruling#4909 left a paycheck one*
+    (finding#3734); a scheduled payment still moves.
     """
     payment = _paid_off_each_payday(
         seed_user, seed_periods, monkeypatch, _JAN_5,

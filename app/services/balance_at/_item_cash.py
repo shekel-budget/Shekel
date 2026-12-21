@@ -8,7 +8,7 @@ there.  How much is a fact about the item's MOVEMENTS
 (``transaction_entries.account_id``, ruling **R-BAL75**) and never about the
 account its row is filed on.
 
-**One producer, two groupings** (ruling plan#4938, task plan#4808).
+**One producer, two groupings** (ruling#4938, task#4808).
 :func:`item_cash` reads each item's figure off the account's assembled fold:
 the movements the account's books hold for it, dated or in flight
 (:func:`_recorded`), plus what its plan still holds back there.  The grid's
@@ -19,8 +19,8 @@ one set of figures.  The calendar asked which account the ROW was on instead,
 and added the row's whole worth: $500.00 of groceries with $165.00 on the card
 read $665.00 for January, where checking fell $500.00.
 
-**And its recorded half alone, for what has left already** (ruling plan#4939,
-task plan#4940).  :func:`expenses_paid_from` adds the same movements without
+**And its recorded half alone, for what has left already** (ruling#4939,
+task#4940).  :func:`expenses_paid_from` adds the same movements without
 what a plan holds back, which the Savings page's average monthly expenses is
 worked from.
 
@@ -43,7 +43,7 @@ from ._inputs import _require_scenario
 
 if TYPE_CHECKING:
     # Type-only: the read pass imports the seam, never the reverse
-    # (``_context``'s docstring, plan task plan#4520).
+    # (``_context``'s docstring, task#4520).
     from ._context import BalanceContext
 
 _ZERO_MONEY = Decimal("0.00")
@@ -117,7 +117,7 @@ def item_cash(
     in flight, at its own leg (:func:`_recorded`), and a still-projected row or
     leg at the plan's one figure for it
     (:attr:`~._cash_plan._CashPlan.assembled_deltas`, the amount model's answer
-    the fold's day nets add up too, ruling plan#4568), which is why these
+    the fold's day nets add up too, ruling#4568), which is why these
     figures and the balance reconcile to the cent.
 
     **A partially-spent envelope is all three at once, and their sum is what
@@ -162,7 +162,7 @@ def cash_moved_by_item(
 ) -> "dict[ItemKey, Decimal]":
     """Return what each of *items* moves on *account*, whichever account it is filed on.
 
-    The analytics calendar's figures (ruling plan#4938): its day, month and
+    The analytics calendar's figures (ruling#4938): its day, month and
     year totals add each drawn item's answer here, as the grid's totals add the
     same producer's by paycheck (:func:`item_cash`).  Read off the pass's one
     cash fold of *account*, which the calendar's balance line reads too.
@@ -204,7 +204,7 @@ def expenses_paid_from(
     (:func:`_recorded`), what a plan still holds back left out: bills paid from
     the account, purchases made from it whether or not their envelope is
     closed, and transfers out of it.  So money bought on a card counts in the
-    card's payment and nowhere else (ruling plan#4939), and a bill paid from
+    card's payment and nowhere else (ruling#4939), and a bill paid from
     another account does not count here.
 
     Args:

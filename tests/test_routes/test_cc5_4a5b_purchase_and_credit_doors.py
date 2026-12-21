@@ -120,7 +120,7 @@ def _groceries(seed_user, *, companion_visible=False):
 def _purchase(seed_user, txn, amount, description, *, is_credit=False):
     """Record a purchase on *txn*; *is_credit* plants an old flagged line.
 
-    As the add door wrote one until plan task plan#2930, which files a ticked
+    As the add door wrote one until task#2930, which files a ticked
     purchase on the card instead (``tests._legacy_credit``).
     """
     record = plant_old_flagged_purchase if is_credit else entry_service.create_entry
@@ -260,7 +260,7 @@ def _cc380(seed_user, *, companion_visible=False, payback_line=False):
 
     Ticking CC on a matched purchase was admitted with the match standing
     (CC-380): Kroger was then the envelope's last card purchase AND matched
-    itself.  Since plan task plan#3142 the tick moves it onto the card and
+    itself.  Since task#3142 the tick moves it onto the card and
     frees its line, so the state is planted as the old tick wrote it
     (``tests._legacy_credit.flag_old_purchase``) for the payback arms it
     still has.  With *payback_line* its payback's payment is matched
@@ -645,8 +645,8 @@ class TestACompanionIsNeverShownTheOwnersLines:
 
         It was refused (R-CC132): the add form's card refund equal to the old
         line's $60.00 would delete the payback whose payment a match names.
-        Since plan task plan#2930 the form's CC tick files the refund ON the
-        owner's card (ruling plan#2888), so it cannot reach the old line's
+        Since task#2930 the form's CC tick files the refund ON the
+        owner's card (ruling#2888), so it cannot reach the old line's
         payback: the payback and its claimed line stand, and the refund is a
         credit on the card.
         """

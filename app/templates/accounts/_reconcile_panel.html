@@ -54,7 +54,7 @@
 </li>
 {% endmacro %}
 {% macro marked_row(payment, panel_id) %}
-{# A payment into this card already marked paid (ruling plan#5128), ticked because the
+{# A payment into this card already marked paid (ruling#5128), ticked because the
    balance holds it.  The hidden field says "not in it" and the box after it "in it", so
    an unticked box leaves the first to answer; the route reads the last one posted. #}
 {%- set control = 'reconcile-' ~ panel_id ~ '-p' ~ payment.transfer_id %}
@@ -116,7 +116,7 @@
    the others.
 
    **Another amount typed over a card's payoff asks whether the balance typed for
-   the card already includes it** (ruling plan#5127), on its own line under the row.
+   the card already includes it** (ruling#5127), on its own line under the row.
 #}
 {%- set withdraws = group.settle.withdraws %}
 {%- set names_lines = (withdraws and withdraws.frees_a_line) or group.settle.shared %}
@@ -220,7 +220,7 @@
    settle offer and a rule enforced in one of two copies is not enforced.
 
    **A card's list also shows the payments already marked paid that its balance
-   holds, each ticked** (ruling plan#5128, ``marked``): unticked, one
+   holds, each ticked** (ruling#5128, ``marked``): unticked, one
    comes off what the card owes after that balance.  They come last, under a heading
    of their own, because every tick above them records something and these take
    something back.
@@ -256,7 +256,7 @@
      on_a_card          -- whether the account is a credit card.  A card's
                            company leaves a pending charge out of the balance it
                            shows, so an unticked purchase counts on top of the
-                           balance typed (ruling plan#5060): it holds no budget
+                           balance typed (ruling#5060): it holds no budget
                            back, and the words below that say so are off a card's
                            alone.
      ticks_open_on      -- the first day whose balance can be ticked, where this
@@ -366,7 +366,7 @@
     {% endif %}
 
     {% if group.charge %}
-    {# A row Credit put on this card (ruling plan#5061): one line of its own, so
+    {# A row Credit put on this card (ruling#5061): one line of its own, so
        rule 1 prints it inline.  Ticked like a purchase, by its payment's id. #}
     <ul class="list-group mb-2">
       {{ purchase_row(group.charge, panel_id, group.name, group.period) }}

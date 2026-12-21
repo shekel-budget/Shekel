@@ -2,7 +2,7 @@
 {% from "_withdrawal_macros.html" import frees_lines, posted_ids, shown_line_ids %}
 {#- The full-edit card's delete control, which ``grid/_transaction_full_edit.html``
     includes last on the card and outside its form.  Moved here whole when that
-    file reached the 1,000-line ceiling (plan task plan#3957).  It reads the
+    file reached the 1,000-line ceiling (task#3957).  It reads the
     card's render context: ``txn``, ``delete_refusal``, ``delete_preview``,
     ``has_money_on_a_card``, ``settled`` and ``budgets``. -#}
   {# ── Delete this row ─────────────────────────────────────────────────
@@ -66,7 +66,7 @@
   {#- Money on a card did not leave "your account", and a bill on one is not
       waiting to leave it, so a row with any money on a card
       (``has_money_on_a_card``, the route's answer) says what was spent and
-      what is planned, naming no account (plan task plan#5095). -#}
+      what is planned, naming no account (task#5095). -#}
   {#- PURCHASES only: the row's own payment record (``covers_settlement``) is
       not a purchase filed under it, and calling it one misstated a Paid bill
       (CC-5-4a-4's second review).  On a settled row the "Your books record"

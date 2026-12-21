@@ -1,7 +1,7 @@
 """
 Shekel Budget App -- The account half of a bill's edit
 
-Ruling **plan#3230** (developer 2026-11-10), task plan#3237: a save that moves a
+**ruling#3230** (developer 2026-11-10), task#3237: a save that moves a
 bill to another account stops before moving a row changed by hand, and asks.
 Josh's words: "I don't think the hand edited bills should move without
 alerting the end user first. A hand edit indicates something different about
@@ -23,7 +23,7 @@ the seam the question draws: which rows are asked, and where a move would put
 each, are read off the definition, its rows and the books, and need nothing of
 the page.  So it takes plain values and imports nothing of the chooser's.
 
-A transfer's two accounts are not asked about (task plan#3237 leaves them
+A transfer's two accounts are not asked about (task#3237 leaves them
 out): the transfer doors' before-image names no account, and this module then
 answers ``None``.
 
@@ -51,7 +51,7 @@ from app.services.use_the_template import sits_off_its_definitions_account
 
 
 class AskedAccount(NamedTuple):
-    """What a bill's edit asks about one row's account (ruling plan#3230).
+    """What a bill's edit asks about one row's account (ruling#3230).
 
     Attributes:
         on_account: The name of the account the row sits on now -- the
@@ -92,7 +92,7 @@ class RowOnAccount(NamedTuple):
 
 @dataclass(frozen=True)
 class AccountQuestion:
-    """What a bill's edit asks about its rows changed by hand (ruling plan#3230).
+    """What a bill's edit asks about its rows changed by hand (ruling#3230).
 
     Attributes:
         moved_to: The :class:`~app.models.account.Account` the edit moved the

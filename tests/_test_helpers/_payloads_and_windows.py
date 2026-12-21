@@ -439,7 +439,7 @@ def balances_grown_by_period(
     same curve a DAY at a time and rounds each day, so the two differ only by
     where cents are rounded.
 
-    It was ``growth_engine.project_balance`` until plan task plan#4847 deleted
+    It was ``growth_engine.project_balance`` until task#4847 deleted
     that, and it added a contribution after the period's growth, so money paid
     in earned nothing in its own period.
 

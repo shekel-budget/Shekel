@@ -1,9 +1,9 @@
 """Money that moved on another account than its row's, made through the doors.
 
 Moved out of ``tests/test_routes/test_the_calendar_counts_where_the_money_moved
-.py`` (task plan#4940), whose shapes these are, so every screen that counts what
-left checking is graded over one set: the analytics calendar there (ruling
-plan#4938) and the Savings page's average monthly expenses (ruling plan#4939).
+.py`` (task#4940), whose shapes these are, so every screen that counts what
+left checking is graded over one set: the analytics calendar there
+(ruling#4938) and the Savings page's average monthly expenses (ruling#4939).
 
 **The setting.**  ``seed_periods``' paydays are Jan 2, Jan 16, Jan 30 and
 fortnightly on; checking opens at $1,000.00 and Savings at $500.00.  The Visa is

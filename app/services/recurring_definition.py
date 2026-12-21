@@ -348,14 +348,14 @@ def resolved_submission(
     until then -- one producer either way, the memo adding nothing but a key;
     the floor is what the memo's method adds now.
 
-    **It is asked as the save it previews** (task plan#4849): onto a card, the
-    rows come on from the start *spec* states, as a create's do (ruling
-    plan#4837), so a bill started on Jan 22 on a card whose books open Jan 20
+    **It is asked as the save it previews** (task#4849): onto a card, the
+    rows come on from the start *spec* states, as a create's do
+    (ruling#4837), so a bill started on Jan 22 on a card whose books open Jan 20
     lists Jan 16's paycheck, which saving it fills.  **What an EDIT's preview
     cannot know**: the request names no definition, so one that leaves the
     start alone is previewed by that stored start rather than by today, and a
     bill it moves onto a card lists that paycheck's row only once saved
-    (finding plan#4884).
+    (finding#4884).
 
     Args:
         spec: What the form states, unresolved.

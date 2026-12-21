@@ -1,7 +1,7 @@
 """
 Shekel Budget App -- Card route package: the unpaid payments follow their dates.
 
-Plan step **credit_card:CC-6**, its task plan#2675 (ruling **plan#2671**: "When
+Plan step **credit_card:CC-6**, its task#2675 (**ruling#2671**: "When
 you change the card's terms, the unpaid payments move to the new dates.  If you
 had typed over one of them, the app asks you first.").  A repeat on each
 statement's due date stores no day, so a change of terms moves its WALK on the
@@ -10,7 +10,7 @@ next read pass with nothing to keep in step
 that walk already wrote.  Both terms doors, the save and the remove, call
 :func:`follow_the_terms_or_ask` with their write pending.
 
-**The payment's own door asks the same question** (task plan#2679): switching
+**The payment's own door asks the same question** (task#2679): switching
 a card's payment between payoff rows and a payment scheduled with the card
 company rewrites its repeat, from each payday to each due date or back, and the
 rows it wrote follow the same way (:func:`follow_the_switch_or_ask`).  One
@@ -37,8 +37,8 @@ earlier "keep" was on no due date before this change, so it is not asked about
 a second time; and a save that moves no date (a new credit limit) runs no pass
 and asks nothing.
 
-**The answers go first, then one pass** (task plan#4963), the order the edit
-pages take (:mod:`app.routes._recurrence_conflict_chooser`, task plan#4809).  The
+**The answers go first, then one pass** (task#4963), the order the edit
+pages take (:mod:`app.routes._recurrence_conflict_chooser`, task#4809).  The
 pass skips a row while its owner holds it, so a "move" applied after it left two
 payments for one statement, and a second pass had to retire the old one.  On the
 page's Apply the rows a pass would hold back are read off its own decision,
@@ -392,7 +392,7 @@ def follow_the_terms_or_ask(
         before: The card's due dates before the write
             (:func:`app.services.card_terms.due_dates_of`); ``None`` for a
             dormant card, which no repeat can follow (its doors refuse one,
-            plan#2788).
+            task#2788).
         door: The door (:class:`PaymentsDoor`).
 
     Returns:

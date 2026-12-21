@@ -33,21 +33,21 @@ moment the balance became a fold (finding N-41).  Reading one row set grouped
 two ways makes the identity a property of the object the template reads.
 
 **The subtotals are the BALANCE ACCOUNT's own: what leaves it and what comes
-in** (developer ruling plan#2926, 2026-11-05: "the grid's totals show what
+in** (developer ruling#2926, 2026-11-05: "the grid's totals show what
 leaves checking, so 'On other accounts' goes"; it amends ``credit_card:R-CC16``
 and ``credit_card:R-CC23`` for the totals).  The grid still DRAWS every row of
 the owner's cash-flow set -- a bill on the card is a row on the card, with its
 chip -- but a row on the card is the card's money, and checking pays it once,
-through the card's payment.  From plan step CC-4-1 until plan task plan#2932
+through the card's payment.  From plan step CC-4-1 until task#2932
 the subtotals summed every member's rows and an ``elsewhere[p]`` term ("On
 other accounts") reconciled them with the one account's balance, which was
 right while a card's rows were all checking ever paid for them.  Once a
 purchase on the card was paid off by the card's own payment from checking
-(rulings plan#2888 and plan#2910), the set's sum counted it TWICE: ``$800`` of
+(ruling#2888 and ruling#2910), the set's sum counted it TWICE: ``$800`` of
 groceries on the card dated Jan 3 in the Jan 2 paycheck read Total Expenses
 ``$800`` in the Jan 2 column with ``$800`` "On other accounts", then ``$800``
 again in the Jan 16 column for the payment -- and bought Jan 14 with its row in
-the Jan 16 paycheck, ``$1,600`` in one column (plan#2890's review, A2 and M-A).
+the Jan 16 paycheck, ``$1,600`` in one column (task#2890's review, A2 and M-A).
 Read off the balance account alone, the Jan 2 column reads ``$0`` and the Jan
 16 column ``$800``, which is what leaves checking.  A transfer between checking
 and a card is one of checking's own legs, so it counts once on either balance
@@ -137,7 +137,7 @@ from ._inputs import _contribution_inputs_for_account, _require_scenario
 
 if TYPE_CHECKING:
     # Type-only: the read pass imports the seam, never the reverse
-    # (``_context``'s docstring, plan task plan#4520).
+    # (``_context``'s docstring, task#4520).
     from ._context import BalanceContext
 
 _ZERO_MONEY = Decimal("0.00")
@@ -163,7 +163,7 @@ class GridColumn:  # pylint: disable=too-many-instance-attributes
     while splitting one visible row set across two objects.  It reached 8 at
     plan step S1-c, when ruling R-DH (f) split the single "Timing & true-ups"
     remainder into the two figures a user can actually act on.  It was 9 from
-    plan step CC-4-1, whose ``elsewhere`` field plan task plan#2932 deleted
+    plan step CC-4-1, whose ``elsewhere`` field task#2932 deleted
     with the composed subtotal it reconciled.
 
     Attributes:
@@ -186,7 +186,7 @@ class GridColumn:  # pylint: disable=too-many-instance-attributes
             rather than as the difference of two separately-rounded legs,
             because it is the figure the balance roll-forward has to reconcile
             with.  **The three subtotals are the balance account's own**
-            (ruling plan#2926): a row on a card is the card's, and checking
+            (ruling#2926): a row on a card is the card's, and checking
             pays it through the card's payment, one of checking's own legs.
         period_timing: Ruling R-K's remainder from the ROWS, rendered as
             "Period timing": money budgeted to this period that moved in
@@ -405,8 +405,8 @@ def _assemble_columns(
 
     The subtotals and the two remainders are the cash column's VERBATIM, as
     they were before plan step CC-4-1 composed the subtotals across the
-    owner's cash-flow set and rounded them again over the composed legs (plan
-    task plan#2932 deleted the composition with the ``elsewhere`` term it
+    owner's cash-flow set and rounded them again over the composed legs (
+    task#2932 deleted the composition with the ``elsewhere`` term it
     needed).  Read verbatim, ``net`` is the one figure
     :func:`._cash_periods._assemble_figures` rounded once over the account's
     own legs, so the identity this record carries holds on the DISPLAYED
@@ -463,11 +463,11 @@ def grid_balance_view(
     is a property of the construction rather than an invariant a test polices
     across three independent producer passes (finding N-48).
 
-    **It takes the ACCOUNT, as it did before plan step CC-4-1** (plan task
-    plan#2932).  From CC-4-1 it took the owner's cash-flow set, because the
+    **It takes the ACCOUNT, as it did before plan step CC-4-1**
+    (task#2932).  From CC-4-1 it took the owner's cash-flow set, because the
     subtotals summed every member's rows and the ``elsewhere`` term read the
     members beside the balance line; with the totals the balance account's own
-    (ruling plan#2926), the set's balance line is all this entry would read
+    (ruling#2926), the set's balance line is all this entry would read
     of it, and a set taken only to be unwrapped is a value two callers could
     hand in two shapes.  The route reads the set's balance line and hands
     that over; the set itself still decides which ROWS the grid draws

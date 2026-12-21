@@ -8,8 +8,8 @@ D-fold made on the loan side, for the same reason -- *a fold is a balance; a wal
 is a fact* -- and the same placement: because the prefix-sum lives HERE, a
 consumer legitimately holding a
 :class:`~app.services.cash_ledger.CashLedgerWalk` (the worked-out ledger's
-account corrections; the posting writer from plan step X-d until plan task
-plan#3133) cannot reach a balance from a public leaf name.
+account corrections; the posting writer from plan step X-d until
+task#3133) cannot reach a balance from a public leaf name.
 
 **Four tiers, ONE :func:`~app.services.balance_at._fold.sample_cumulative`, no
 branch.**  Every date is answered off a single running total
@@ -22,22 +22,22 @@ from:
   ruling R-I's back-projection).  See :func:`_actual_steps`.
 * the **ACTUAL** steps -- X-a's walk re-keyed by the day each event became
   visible (:func:`app.services.cash_ledger.dated_deltas`, the ONE statement of
-  that clock, shared with the posting writer until plan task plan#3133 so the
+  that clock, shared with the posting writer until task#3133 so the
   fold and the posted ledger could not drift).
 * the **PLANNED** steps -- the still-Projected rows, each landing at
   ``max(its attribution date, as_of + 1 day)`` (ruling R-G: "a plan cannot have
   already happened"), but for a bill on a card, which counts from its own date
-  (ruling plan#2926).  The cash twin of the loan timeline's projections
+  (ruling#2926).  The cash twin of the loan timeline's projections
   (:mod:`app.services.balance_at._loan_stream`).  See
   :mod:`._cash_plan`.
 * the **ESTIMATED** steps -- past the owner's last saved paycheck, where no
   row exists, what each recurring definition on the account would generate
   there, priced as its row would be and landing where its row would (plan
-  step ``pay_calendar:C9``, rulings plan#3930 and plan#3932).  Worked out as
-  far as the reader samples (ruling plan#4036), so it is the one tier the
+  step ``pay_calendar:C9``, ruling#3930 and ruling#3932).  Worked out as
+  far as the reader samples (ruling#4036), so it is the one tier the
   assembly does not hold whole: see :mod:`._cash_estimate`.  A card's own
   worked-out payments there are priced off this running total, as its
-  saved rows are, and join it (:mod:`._card_estimate`, task plan#4526).
+  saved rows are, and join it (:mod:`._card_estimate`, task#4526).
 
 **Three readers of that ONE row set** (plan steps X-c1 / X-c2b2, ruling R-K).
 :func:`balances_at` samples the running total at a list of dates -- the
@@ -85,7 +85,7 @@ LATEST assertion and sums only the still-Projected rows forward, so:
 * an overdue-but-still-Projected bill is absorbed by the next re-anchor and
   silently deleted from the projection (on real data, one re-anchor every 2.3
   days).  Here R-G clamps it forward instead, but for a bill on a card, which a
-  true-up is taken to hold (ruling plan#2926).
+  true-up is taken to hold (ruling#2926).
 
 **TOTAL over every date and every account.**  No date is refused and no account
 is: an account with no assertion history folds from a zero seed over whatever
@@ -104,7 +104,7 @@ the SOURCE -- ``resolve_grid_account`` (plan step A1) and ``resolve_analytics_ca
 (X-a1; ``resolve_analytics_account`` until CC-4-3) -- not a refusal in here, which would
 reintroduce exactly the partiality above.  **The one thing it asks of an account's
 type** is whether it is revolving, and only to date a plan row
-(:mod:`._cash_plan`, ruling plan#2926): a card still classifies PLAIN and rides this
+(:mod:`._cash_plan`, ruling#2926): a card still classifies PLAIN and rides this
 fold, and the walk itself stays kind-blind.
 
 **WIRED since plan step X-c2b2.**  Every cash figure the app renders is one of
@@ -149,7 +149,7 @@ from ._recorded_transfers import RecordedTransferIn, recorded_transfers_in
 
 if TYPE_CHECKING:
     # Type-only: the read pass imports the seam, never the reverse
-    # (``_context``'s docstring, plan task plan#4520).
+    # (``_context``'s docstring, task#4520).
     from ._context import BalanceContext
 
 _ZERO_MONEY = Decimal("0.00")
@@ -221,7 +221,7 @@ class AssembledCashFold:  # pylint: disable=too-many-instance-attributes
     reader already has.
 
     **A reader samples through** :meth:`through` **and never reads the steps
-    whole** (plan step ``pay_calendar:C9``, ruling plan#4036).  The ESTIMATED
+    whole** (plan step ``pay_calendar:C9``, ruling#4036).  The ESTIMATED
     tier past the last saved paycheck has no end of its own, so the steps a
     reader samples are the recorded and planned ones plus the estimate
     through the last day that reader samples.  The recorded and planned
@@ -315,7 +315,7 @@ class AssembledCashFold:  # pylint: disable=too-many-instance-attributes
 
     @cached_property
     def card_estimate(self) -> CardEstimate:
-        """The card's worked-out payments past the last saved paycheck (task plan#4526).
+        """The card's worked-out payments past the last saved paycheck (task#4526).
 
         Priced off this fold's own running total, extended by its ESTIMATED
         tier (:class:`~._card_estimate.CardEstimate`), and held on this fold,
@@ -338,7 +338,7 @@ class AssembledCashFold:  # pylint: disable=too-many-instance-attributes
         The saved paychecks' counterpart of :attr:`estimate`'s transfers in,
         for the contribution tier.  Kept on this record because the pass keeps
         this record once per account: folding one account under many lever sets
-        then reads its transfers once (plan task plan#4844).  Lazy because only
+        then reads its transfers once (task#4844).  Lazy because only
         an account with a contribution to model asks.
 
         Raises:
@@ -354,9 +354,9 @@ class AssembledCashFold:  # pylint: disable=too-many-instance-attributes
         through *last_day* (:meth:`~._cash_estimate.EstimatedCashTier
         .day_nets_through`) and, on a card, its own worked-out payments
         landing by then, which that tier leaves out (:attr:`card_estimate`,
-        task plan#4526), merged ascending.  Every reader that samples
+        task#4526), merged ascending.  Every reader that samples
         this fold asks here with the LAST day it samples, so the estimate
-        runs as far as that reader asks and no further (ruling plan#4036).
+        runs as far as that reader asks and no further (ruling#4036).
         A step after *last_day* would move no sample at or before it, so
         sampling any day up to *last_day* reads the same balance whichever
         later day was asked for.
@@ -546,7 +546,7 @@ def _card_payments_past_the_plan(
     """Return a card's worked-out payment's occurrences through *through*, off the card's fold.
 
     The function :func:`assembled_fold` hands each account's ESTIMATED tier
-    (task plan#4526, ruling plan#4547), so the account paying a card debits
+    (task#4526, ruling#4547), so the account paying a card debits
     the figure the card's own running total takes in, read off the card's
     real fold on this pass (:attr:`AssembledCashFold.card_estimate`), as a
     loan payment's is read off the loan's plan.  Here because this module
@@ -574,8 +574,8 @@ def fold_without_movement(
 ) -> AssembledCashFold:
     """Return *account*'s fold as if one of its movements were not on it.
 
-    **The what-if read Undo CC's credit line asks** (plan task plan#3095,
-    ruling plan#3955): Undo CC moves a row's payment off the card it was put
+    **The what-if read Undo CC's credit line asks** (task#3095,
+    ruling#3955): Undo CC moves a row's payment off the card it was put
     on (``status_seam._covering._move_home``), so what the card holds after
     the press is this fold with that movement left out of the card's walk.
     The same fold the card's balance always is (:func:`_fold_walk`), so the
@@ -589,7 +589,7 @@ def fold_without_movement(
     recurring definitions, so leaving a movement out changes neither.  The
     card's own payments past the last saved paycheck are this fold's
     (:attr:`AssembledCashFold.card_estimate`), priced off its running total
-    without the movement, as its saved rows are (ruling plan#4547).
+    without the movement, as its saved rows are (ruling#4547).
 
     **Never stored on the pass**: ``ctx._cash_folds`` holds the account's
     REAL fold, and every other reading of the account on this pass reads
@@ -641,7 +641,7 @@ def _assemble(
     caller, so the ``(account, basis, as_of, calendar)`` tuple is taken out of
     one pass, and no other seam module can spell it.  The fold of what it
     loads is :func:`_fold_walk`, which the what-if read
-    (:func:`fold_without_movement`, plan task plan#3095) also runs, on the
+    (:func:`fold_without_movement`, task#3095) also runs, on the
     same plan and a walk less one movement.
 
     Args:
@@ -701,7 +701,7 @@ def _fold_walk(
 ) -> AssembledCashFold:
     """Fold *walk* and *plan* into the account's one running total.
 
-    The fold half of :func:`_assemble` since plan task plan#3095, which split
+    The fold half of :func:`_assemble` since task#3095, which split
     the LOAD from the fold so the what-if read (:func:`fold_without_movement`)
     folds a walk less one movement through the same code the real fold runs.
     The plan is an argument rather than loaded here because the what-if's is
@@ -726,8 +726,8 @@ def _fold_walk(
     # X-f3c-1).  It is what the walk itself used to do; it moved out because
     # what an assertion does to a running total differs by account kind
     # (ruling R-FO) and the walk may not consult one (ruling R-J).  After the
-    # plan, because a true-up includes a card's rows dated by it (ruling
-    # plan#2926), and a card's ticked purchases in one alone (plan#5060).
+    # plan, because a true-up includes a card's rows dated by it
+    # (ruling#2926), and a card's ticked purchases in one alone (ruling#5060).
     corrections = assertion_corrections(walk, plan.card_items)
     day_nets = _planned_day_nets(plan)
     seed, steps = _running_steps(walk, plan, corrections, day_nets)
@@ -774,7 +774,7 @@ def balances_at(
     a contract this docstring stated; it is now a property of the signature.
 
     **Past the last saved paycheck it reads the ESTIMATED tier through the
-    latest of *dates*** (plan step ``pay_calendar:C9``, ruling plan#4036), so
+    latest of *dates*** (plan step ``pay_calendar:C9``, ruling#4036), so
     a date there counts every recurring item through that day rather than
     reading the balance the saved schedule ended on.
 
@@ -863,9 +863,9 @@ def _recorded_steps(
 
     **The one spelling**, read by the running total, a day's facts, the cash clock
     and the outstanding difference, so none can hold a different set.  A card's
-    unmarked row is here because nothing further need be recorded for it (ruling
-    plan#2926), and the worked-out ledger (``ledger_lines``) books it on the
-    same day, off this fold (:func:`~._card_books.card_books`, task plan#4583).
+    unmarked row is here because nothing further need be recorded for it
+    (ruling#2926), and the worked-out ledger (``ledger_lines``) books it on the
+    same day, off this fold (:func:`~._card_books.card_books`, task#4583).
 
     Args:
         walk: The account's walk.
@@ -888,7 +888,7 @@ def _actual_steps(
     :func:`_recorded_steps` plus the assertion RESETS this fold has chosen to
     apply; nothing is re-keyed, re-valued or compensated.
     That restraint is deliberate: the same re-key is what the posting writer
-    consumed from plan step X-d until plan task plan#3133, and a second
+    consumed from plan step X-d until task#3133, and a second
     statement of "which day does this
     event count from, and for how much" is precisely how the fold and the posted
     ledger drift apart (the shape plan step E1a found on the loan side).

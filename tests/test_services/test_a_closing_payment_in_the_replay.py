@@ -182,7 +182,7 @@ class TestTheCloseFollowsTheWalk:
 
         February's $12.50 of interest and $3,000.00 of principal close the
         loan, so the plan has nothing left to pay and the walk ends with it
-        (finding REC-539).  Until plan task plan#4004 the closing payment was
+        (finding REC-539).  Until task#4004 the closing payment was
         walked for $0.00, and a stated $1,008.34 refunded whole.
         """
         payments = replay_loan_events(_ZERO, _stream([

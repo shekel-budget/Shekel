@@ -146,7 +146,7 @@ def _author(
     three of the second set are dropped, and what remains is a straight write of
     what the caller stated -- which is what makes "a stored authored value is a
     fact" true of every column on the row rather than of five of eight.  The
-    one column nobody states is the unit's carried flag (plan step plan#2302),
+    one column nobody states is the unit's carried flag (step#2302),
     and its key holds it to the unit rather than this function's word.
 
     **The two-axis columns are AUTHORED from plan step R7c-b**, which is what
@@ -242,7 +242,7 @@ def _author(
     # a value a caller states, and no encoding beside them -- seven since plan
     # step salary:R15-a added the per-month ceiling, eight since plan step
     # recurrence:R8-c added the weekday reading, with the carried unit flag
-    # below the one column no caller states since plan#2302.  They are written
+    # below the one column no caller states since step#2302.  They are written
     # from the ONE ``resolve`` call above, whose cadence has already been
     # through
     # :func:`~app.services.recurrence._frequency.canonical_cadence` -- so
@@ -257,8 +257,8 @@ def _author(
     # (ruling **R-R16**).  For every other unit the two are the same value.
     rule.interval_n = resolved.interval_n
     rule.unit_id = ref_cache.recurrence_unit_id(resolved.unit)
-    # The unit's flag, carried so the row's CHECKs can read it (plan step
-    # plan#2302, ruling plan#2748): off the same resolved unit, because
+    # The unit's flag, carried so the row's CHECKs can read it
+    # (step#2302, ruling#2748): off the same resolved unit, because
     # ``fk_recurrence_rules_unit_day_of_month`` refuses a pair that disagrees.
     rule.unit_has_day_of_month = has_day_of_month_coordinate(resolved.unit)
     rule.placement_id = ref_cache.period_placement_id(resolved.placement)

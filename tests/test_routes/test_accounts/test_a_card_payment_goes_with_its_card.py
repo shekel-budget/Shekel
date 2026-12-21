@@ -1,7 +1,7 @@
-"""A card's payment is archived and deleted only with its card (task plan#3757).
+"""A card's payment is archived and deleted only with its card (task#3757).
 
-Every card has one payment (task plan#2933), and the card's own Archive,
-Unarchive and Delete take it with them (tasks plan#3697, plan#3754).  The
+Every card has one payment (task#2933), and the card's own Archive,
+Unarchive and Delete take it with them (task#3697, task#3754).  The
 Recurring page's Archive and Delete of that payment are refused, and the page
 offers neither: an archive by hand left an active card with no payment, and a
 delete by hand left an archived card none to bring back.  A fixed payment into
@@ -147,7 +147,7 @@ class TestTheRecurringPageOffersNeither:
         """Archived with its card: Unarchive stays, Delete is not offered.
 
         Unarchive is the act that refuses while the card is archived, with a
-        sentence naming the card to unarchive first (task plan#3697).
+        sentence naming the card to unarchive first (task#3697).
         """
         with app.app_context():
             card, payment = _add_card(auth_client, seed_user)

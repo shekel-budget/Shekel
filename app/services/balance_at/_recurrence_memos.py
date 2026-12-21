@@ -156,11 +156,11 @@ class RecurrenceMemosMixin:
         :meth:`resolved_recurrence_of`, and the form preview's unsaved
         definition (``recurring_definition.resolved_submission``).  **And
         with the card's due dates a repeat on each statement's due date
-        walks** (plan step ``credit_card:CC-6``, plan#2787; the argument is
+        walks** (plan step ``credit_card:CC-6``, task#2787; the argument is
         :mod:`._definition_due_dates`'), so generation, the Recurring page,
         the preview and every other reader of such a repeat walk the dates
         its card's terms decide on this pass, each card's terms read once.
-        **And with the days its rows came onto their card** (task plan#4849;
+        **And with the days its rows came onto their card** (task#4849;
         the argument is :mod:`._definition_card_days`'), so every reader asks
         the books about the day the card's row is due.
 
@@ -181,7 +181,7 @@ class RecurrenceMemosMixin:
         names the rule.  A due-date repeat whose destination is not a
         configured card is refused by the dates' read, ahead of the
         resolver: both refusals are ``RecurrenceResolutionError``, and that
-        state is one no write door leaves (plan#2788).
+        state is one no write door leaves (task#2788).
 
         Args:
             spec: The authored recurrence.
@@ -221,8 +221,8 @@ class RecurrenceMemosMixin:
     def read_books_of(self, definitions: Iterable[object]) -> None:
         """Read where the books of every account *definitions* move money in start, at once.
 
-        For a caller about to resolve many definitions (card plan#4524,
-        ruling **plan#4626**): :meth:`resolved_for` reads an account's books
+        For a caller about to resolve many definitions (card step#4524,
+        **ruling#4626**): :meth:`resolved_for` reads an account's books
         on the first definition that names it, so resolving an owner's
         definitions one after another read their accounts one after another,
         and a page's cost grew with how many accounts the owner has.  The

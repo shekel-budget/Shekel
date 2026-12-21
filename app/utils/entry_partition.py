@@ -6,11 +6,11 @@ transaction's individual purchase entries split into two groups by the
 ``is_credit`` flag: flagged entries flow through a separate CC Payback
 transaction, while the rest do not.
 
-**It is the PAYBACK's partition, and no longer the screen's** (plan task
-plan#3143).  The flag was also what the grid cell's "includes $X on CC"
+**It is the PAYBACK's partition, and no longer the screen's**
+(task#3143).  The flag was also what the grid cell's "includes $X on CC"
 split on, through ``entry_service.compute_entry_sums``, until the CC tick
-began filing a purchase ON the card with no flag and no payback (plan task
-plan#2930): that sum now reads
+began filing a purchase ON the card with no flag and no payback
+(task#2930): that sum now reads
 :func:`app.services.movement_account.on_a_card`, the flag or a card other
 than the row's account, while the payback must still repay the flagged
 lines alone, or it would pay the card's purchases a second time beside the
@@ -36,7 +36,7 @@ def partition_entries(
     itself).  The return order mirrors
     :func:`app.services.entry_service.compute_entry_sums`'s
     ``(sum_debit, sum_credit)`` convention, though that sum splits on a card
-    rather than on the flag since plan task plan#3143 (module docstring).
+    rather than on the flag since task#3143 (module docstring).
 
     Args:
         entries: An iterable of :class:`TransactionEntry` rows, each

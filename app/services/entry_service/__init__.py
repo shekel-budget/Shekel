@@ -28,7 +28,7 @@ shape was already there --
   statement matches, the purchase list's captions (plan step
   ``credit_card:CC-5-4a-5``).  It reads and never writes;
 * :mod:`._details` -- what one new purchase says, and which account that
-  names (the CC tick's card since plan task plan#2930).  It reads and never
+  names (the CC tick's card since task#2930).  It reads and never
   writes.
 
 -- and the arrow runs ONE way, ``_doors`` reading the reductions in

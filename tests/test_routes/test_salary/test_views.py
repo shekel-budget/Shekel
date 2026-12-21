@@ -320,9 +320,9 @@ class TestBreakdown:
 
         A MERIT raise from 2026-03-01 first reaches seed_periods[5]
         (2026-03-13, paying 02-22..03-07); [6] (2026-03-27) is paid wholly
-        after it.  The engine badges [5] alone (ruling plan#3092), so the
+        after it.  The engine badges [5] alone (ruling#3092), so the
         ledger shows the sal-badge-raise exactly once.  The ledger collapsed
-        a run of equal labels itself until task plan#3111, when the engine
+        a run of equal labels itself until task#3111, when the engine
         badged both March paychecks (P-SA1, projection surface).
         """
         with app.app_context():
@@ -349,7 +349,7 @@ class TestBreakdown:
         """Two 2.5% merit raises, from 03-01 and 03-15: two badges, 03-13 and 03-27.
 
         Each first reaches its own paycheck, so the ledger badges both; the
-        run-start filter this replaced (task plan#3111) badged the first
+        run-start filter this replaced (task#3111) badged the first
         alone.
         """
         with app.app_context():

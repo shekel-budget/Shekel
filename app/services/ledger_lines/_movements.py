@@ -1,7 +1,7 @@
 """What a movement books: its two legs, and on which lines.
 
-**The movement rule, stated once for the worked-out read** (plan task
-plan#2526).  Every dated movement -- a purchase
+**The movement rule, stated once for the worked-out read**
+(task#2526).  Every dated movement -- a purchase
 the bank was seen to take, a bill's or a paycheck's covering movement, a
 transfer side's record -- books ONE balanced pair: its cash leg on the
 account its money moved through, and its counter leg on its PARENT's category
@@ -10,19 +10,19 @@ in transit (rulings **R-FM**, **R-BAL35**, **R-BAL45**, **R-BAL101**).
 :func:`purchase_target` is that rule, keyed by :class:`~._chart.ChartKey`,
 its two targets :func:`booked_legs`, and :func:`is_transfer_leg` the shape test
 its counter leg turns on.  A plan item a card counts from its own date books
-through the same targets (task plan#4583), so it books where its movement will.
+through the same targets (task#4583), so it books where its movement will.
 
-**Whether a movement books at all is not asked here** (finding plan#3294).
+**Whether a movement books at all is not asked here** (finding#3294).
 The read's loader hands over the DATED ones, a card purchase never among them
 (:func:`app.services.cash_ledger.owner_cash_records`), and
 :func:`~app.services.cash_ledger.movement_cash_leg` prices one whose parent
 contributes to no balance at ``0.00``, which the read drops.  A function here,
-``purchase_posts``, asked both again until plan task plan#4780 deleted it.
+``purchase_posts``, asked both again until task#4780 deleted it.
 
 The rule lived in the stored ledger's writer's leaves (``_posting_purchases``
-and ``_posting_write``) until plan task plan#2526 moved it here, so the read
+and ``_posting_write``) until task#2526 moved it here, so the read
 summed the very legs the writer posted, and the rule outlived the writer when
-plan task plan#3133 deleted it with what was the store's own: resolving each
+task#3133 deleted it with what was the store's own: resolving each
 key to a stored row, reading what it had posted, emitting the difference.
 
 Reads the movement's account by its column (an identity-map hit for every
@@ -90,17 +90,17 @@ def purchase_target(entry, parent: PlanItem) -> dict[ChartKey, Decimal]:
     ``leg`` is :func:`app.services.cash_ledger.movement_cash_leg` -- the
     movement's whole figure in its PARENT's direction (ruling **R-BAL35**).
 
-    **Keyed by chart key, and it touches no stored chart row** (ruling
-    plan#2518, plan task plan#2524): the cash leg names the movement's
+    **Keyed by chart key, and it touches no stored chart row**
+    (ruling#2518, task#2524): the cash leg names the movement's
     account's own line (:func:`~._chart.linked_key`), the
     counter leg the parent's category line or the owner's transit bucket.  It
     found the cash row and got or created the counter row as it went until
     that task; the stored ledger's writer resolved the keys at its emit step
-    after it (``_posting_write.resolve_chart_targets``, until plan task
-    plan#3133 deleted it), so the worked-out ledger reads this very rule and
+    after it (``_posting_write.resolve_chart_targets``, until
+    task#3133 deleted it), so the worked-out ledger reads this very rule and
     creates nothing.  It was the
-    writer's private ``_posting_purchases._purchase_target`` until plan task
-    plan#2526 moved it here, beside the read that sums it.
+    writer's private ``_posting_purchases._purchase_target`` until
+    task#2526 moved it here, beside the read that sums it.
     A purchase against an envelope books ``{cash: -amount, category:
     +amount}`` exactly as it did; a paycheck's covering movement books
     ``{cash: +amount, category: -amount}`` into an INCOME-class counter
@@ -149,7 +149,7 @@ def purchase_target(entry, parent: PlanItem) -> dict[ChartKey, Decimal]:
     each purchase's counter leg is worked out from the parent's category as
     it stands, so its lines move with the parent and nothing is reversed.
     The stored ledger's sync read the OLD legs back and reversed them until
-    plan task plan#3097 deleted the transaction doors' syncs.
+    task#3097 deleted the transaction doors' syncs.
 
     Args:
         entry: The purchase.  Its ``account_id`` is the account its money
@@ -172,7 +172,7 @@ def purchase_target(entry, parent: PlanItem) -> dict[ChartKey, Decimal]:
             the ONE home ``pay_calendar:C13-b`` gave a row's owner (a leg's is
             its transfer's), which the stored ledger's writer read when it
             resolved the keys (``_posting_write.emit_typed_source_deltas``,
-            until plan task plan#3133 deleted it).
+            until task#3133 deleted it).
 
     Returns:
         ``{cash key: leg, counter key: -leg}``.
@@ -189,7 +189,7 @@ def booked_legs(
     """Return the two legs money moving through *account* under *parent* books.
 
     **The movement rule's targets, stated once for money recorded and money a
-    card counts from its date** (task plan#4583, ruling plan#4578): ``leg`` on
+    card counts from its date** (task#4583, ruling#4578): ``leg`` on
     the account's own line (:func:`~._chart.linked_key`), and ``-leg`` on the
     counter *parent* names -- its category line in its class, or for a transfer
     leg the owner's Transfers in transit (:func:`is_transfer_leg`).  A dated

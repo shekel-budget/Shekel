@@ -3,7 +3,7 @@ Shekel Budget App -- Card route package: the card's payment.
 
 ONE door switching the card's one payment between payoff rows and a payment
 the owner scheduled with the card company (plan step **credit_card:CC-6**,
-task plan#2679; rulings **plan#2888** and **plan#2889**).  Every card is made
+task#2679; **ruling#2888** and **ruling#2889**).  Every card is made
 with its payoff rows, everything on the card each payday
 (:mod:`app.services.card_payoff`); the owner opts into a scheduled payment
 only when they really set one up with the card company, and it takes the
@@ -56,7 +56,7 @@ def save_payment(account_id):
     Gated by :func:`~app.routes.card._helpers.load_card_or_404` (404 for
     not-found, not-yours and not-a-card alike).  A card with no payment is
     404 as well: every door that brings a card into being makes its payment
-    (task plan#2933), so a card without one is no door's state, and there is
+    (task#2933), so a card without one is no door's state, and there is
     nothing here to switch.
 
     The refusals are sentences, ahead of any write

@@ -46,7 +46,7 @@ BUNDLED_NGINX_CONF = DEPLOY_DIR / "nginx-bundled" / "nginx.conf"
 # valkey (redis before ruling R-BAL298) was hardened in an earlier
 # commit; including it here pins the regression surface so the
 # existing fields cannot be removed.  migrate, the one-shot deploy
-# (card plan#2166), runs the app's image as the app's user and carries
+# (card step#2166), runs the app's image as the app's user and carries
 # the app's hardening.
 HARDENED_SERVICES = ("db", "app", "migrate", "nginx", "valkey")
 # The services the shared-mode merge still runs: nginx is parked in
@@ -247,7 +247,7 @@ class TestBaseComposeHardeningFields:
         read-only rootfs does not break nginx -t at startup, and the
         cache's must say ``mode=1777``: without a mode it takes the
         image directory's, root's 0755, and the ``nginx`` user the
-        service runs as cannot start (finding plan#4685;
+        service runs as cannot start (finding#4685;
         ``test_bundled_nginx.py`` runs it).
         """
         tmpfs = parsed["services"]["nginx"].get("tmpfs") or []
@@ -804,7 +804,7 @@ class TestMergedComposeHardeningSurvivesOverride:
         merged: dict,
     ) -> None:
         """The app logs in with the password Valkey holds, from the same file
-        (ruling plan#2633): the merge mounts the ``valkey_password`` secret into
+        (ruling#2633): the merge mounts the ``valkey_password`` secret into
         the app at the path Valkey reads it from, blanks the app's
         ``VALKEY_PASSWORD`` so its stored environment holds no password (and
         .env's placeholder never reaches it), and gives it no store address,

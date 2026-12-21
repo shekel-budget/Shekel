@@ -169,7 +169,7 @@ class TestTheClaimsSeeARowThroughItsPayment:
         register still carries the act as no longer holding, with its Undo,
         and the Undo frees the payment on the card's screen only.  Developer
         confirmation 2026-10-04 (rule 5, ruling **R-CC138**): "Make the
-        tests match the code".  Re-expressed again by ruling plan#3104
+        tests match the code".  Re-expressed again by ruling#3104
         (developer 2026-11-09), whose option text moves these tests "to a
         second checking or savings account, where it still works": a revert
         of a row put on the card takes its payment home now, so the bill is
@@ -247,7 +247,7 @@ class TestTheClaimsSeeARowThroughItsPayment:
         the form as moved.  The constructor's account test is graded
         DIRECTLY in ``test_cc5_3_settle_tender`` because on this path the
         second guard masks it (measured by mutation).  The money moves onto
-        Savings: since ruling plan#3227 "Paid from" names a cash account,
+        Savings: since ruling#3227 "Paid from" names a cash account,
         never a card.
         """
         with app.app_context():

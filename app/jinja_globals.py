@@ -120,7 +120,7 @@ _REF_ID_GLOBALS: tuple[tuple[Callable[[Enum], int], dict[str, Enum]], ...] = (
         "ACCT_CAT_RETIREMENT": AcctCategoryEnum.RETIREMENT,
         "ACCT_CAT_INVESTMENT": AcctCategoryEnum.INVESTMENT,
     }),
-    # No ``LINE_KIND_*`` group since task plan#2715 (plan step salary:S11-e).
+    # No ``LINE_KIND_*`` group since task#2715 (plan step salary:S11-e).
     # The salary page's kind chip was the only template that read one, and it
     # now reads which kinds are pre-tax from the kind vocabulary
     # (``pre_tax_kind_ids``, on the lines section's context), so the template

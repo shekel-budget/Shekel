@@ -294,7 +294,7 @@ class TestEffectiveAmount:
         settled-only accessor its two siblings above use.  Same figure, same
         rule; the accessor simply no longer answers for this row (**BAL-465**).
         It is asked of the set door, ``contributions_by_key``, with the row a
-        set of one since plan step plan#4093 (ruling plan#4123).
+        set of one since step#4093 (ruling#4123).
         """
         with app.app_context():
             expense_type = (

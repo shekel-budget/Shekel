@@ -59,7 +59,7 @@ transaction_table_args = (
     # At most one *active* CC Payback row per source transaction.
     # Backstops the serialisation of ``entry_credit_workflow
     # .sync_entry_payback`` (and of the row-level Credit press, which wrote a
-    # payback until plan task plan#2929 put the row on the card) -- the request's
+    # payback until task#2929 put the row on the card) -- the request's
     # owner write lock since plan step ``balance:X-bn``, C-19's row lock
     # before it -- so a writer that holds no request fails loudly with an
     # IntegrityError on this index instead of silently doubling the
@@ -251,7 +251,7 @@ transaction_table_args = (
     # The transaction PATCH is refused a step earlier by
     # ``routes/transactions/_gates._reject_generated_due_date_edit``, which
     # also refuses MOVING the date, but on a row a move left it on a card
-    # (ruling plan#2991) -- something no CHECK can say -- and
+    # (ruling#2991) -- something no CHECK can say -- and
     # renders a designed 400; this is that door's backstop for a writer that
     # is not the application, and the storage-tier statement of the
     # ``due_date IS NULL`` arm ``c8f3a5d2e714``'s strand guard had to ask.
@@ -272,25 +272,22 @@ transaction_table_args = (
         "version_id > 0",
         name="ck_transactions_version_id_positive",
     ),
-    # The SUPERKEY the statement matcher's creations table names to prove a
-    # row an act minted is on the statement's account
-    # (``fk_statement_match_creations_transaction_account``; the member
-    # table's twin, ``fk_statement_match_members_transaction_account``, went
-    # with its column at plan step ``credit_card:CC-5-4a-2``, a member naming
-    # a movement since).  It constrains
-    # nothing -- ``id`` is already the primary key, so this key can reject no
-    # row -- and exists only because PostgreSQL requires a UNIQUE over
-    # exactly the referenced columns before a composite foreign key may
-    # target them.  Added at plan step X-f3a-1 for
-    # ``fk_transaction_entries_parent_account``, which held a movement's
-    # account equal to its parent's until plan step ``credit_card:CC-5-1``
-    # dropped that key (ruling **R-BAL76**); the creations key keeps it.
-    db.UniqueConstraint("id", "account_id", name="uq_transactions_id_account"),
     # The SUPERKEY ``transaction_entries`` names to prove a movement's OWNER
     # is its parent row's (``fk_transaction_entries_owner_transaction``, plan
-    # step ``credit_card:CC-5-1``, ruling **R-BAL76**) -- the same
-    # construction, for the same reason, as ``uq_accounts_id_user`` and
-    # ``uq_pay_periods_id_user``, which this table's own owner keys target.
+    # step ``credit_card:CC-5-1``, ruling **R-BAL76**), and the statement
+    # matcher's creations table to prove a row an act minted is the act's
+    # owner's (``fk_statement_match_creations_transaction_owner``,
+    # task#5051).  It constrains nothing -- ``id`` is already the primary key,
+    # so this key can reject no row -- and exists only because PostgreSQL
+    # requires a UNIQUE over exactly the referenced columns before a composite
+    # foreign key may target them: the construction ``uq_accounts_id_user`` and
+    # ``uq_pay_periods_id_user`` use, which this table's own owner keys target.
+    #
+    # **Its account twin, ``uq_transactions_id_account``, is gone with its last
+    # key.**  Three held another table's account equal to this row's, and each
+    # was dropped when an envelope and its money came to sit on two accounts: a
+    # movement's (``credit_card:CC-5-1``), a match member's
+    # (``credit_card:CC-5-4a-2``) and a creation's (task#5051).
     db.UniqueConstraint("id", "user_id", name="uq_transactions_id_user"),
     # WHICH STATEMENT showed this line, as a COMPOSITE key over the account
     # (ruling **R-FL**, plan step X-f3a-1).  A single-column
@@ -360,7 +357,7 @@ transaction_table_args = (
         name="ck_transactions_cleared_needs_settle_day",
     ),
     # **A CARRY LANDS IN A ROW OF THE SAME OWNER, DEFINITION AND SCENARIO**
-    # (plan#3985 under plan step ``balance:X-ax``, ruling plan#3973).  The
+    # (task#3985 under plan step ``balance:X-ax``, ruling#3973).  The
     # superkey constrains nothing (``id`` is the primary key) and exists
     # because PostgreSQL requires a UNIQUE over exactly the referenced columns,
     # ``uq_transactions_id_user``'s construction.  The owner is named in the
@@ -394,7 +391,7 @@ transaction_table_args = (
     # and rolls the rest forward -- so the link has the settle assertion's
     # lifetime, the twin of ``ck_transactions_cleared_needs_settle_day``: the
     # revert that releases the day releases the link in the same write
-    # (``status_seam.apply_status_change``, ruling plan#3977).
+    # (``status_seam.apply_status_change``, ruling#3977).
     db.CheckConstraint(
         "rolled_into_id IS NULL OR settled_on IS NOT NULL",
         name="ck_transactions_carry_needs_settle_day",

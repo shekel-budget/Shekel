@@ -513,7 +513,7 @@ class TestTheUndoFreesNoLineAnotherActHolds:
     create arm records is born a debit one (``_create._born_purchase`` states
     no card flag), and the card total counts ``is_credit`` alone
     (``app.utils.entry_partition``).  The edit door's CC tick put the flag on
-    it until plan task plan#3142, an EDIT, which moves its revision, and the
+    it until task#3142, an EDIT, which moves its revision, and the
     Undo refuses an edited subject before it writes anything
     (``_subject_removal``); since that task the tick MOVES the purchase onto
     the card and withdraws the act naming it, so no door makes it a card
@@ -521,7 +521,7 @@ class TestTheUndoFreesNoLineAnotherActHolds:
     (``tests._legacy_credit.flag_old_purchase``) for the lines production
     may hold (finding CC-380's Undo half).  An envelope the act minted is
     settled from that purchase and takes a purchase change as an open one
-    does (ruling **plan#4901**), so the state is planted on it as it stands.
+    does (**ruling#4901**), so the state is planted on it as it stands.
     So the default press is a fence that does not fire here, and these cases
     are what hold that: with the revision test deleted, each Undo instead
     reaches the teardown and is refused as out of date.
@@ -620,7 +620,7 @@ class TestTheUndoFreesNoLineAnotherActHolds:
 
         The act closes the envelope it mints on the bank's day, from the
         purchase it records, so its purchase is flagged CC while it stands
-        paid (ruling plan#4901).
+        paid (ruling#4901).
         """
         created = _record(
             seed_user, _a_swipe(seed_user),

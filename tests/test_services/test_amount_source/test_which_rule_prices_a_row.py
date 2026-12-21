@@ -88,7 +88,7 @@ class TestTheDispatchIsTotal:
         TRANSFER cannot take rule 2 (a salary profile names a transaction
         template).  A fifth rule, a shadow's *= my parent*, was the
         transaction table's alone until plan step balance:X-bi-6-5 deleted it
-        (ruling plan#1850 trimmed it from this set).
+        (ruling#1850 trimmed it from this set).
         """
         assert set(_RULE_ANSWERS) == {
             AmountRule.OWN,
@@ -126,7 +126,7 @@ class TestTheDispatchIsTotal:
         assertion until it is named there with a refusal in
         :func:`transfer_amount_rule` to say so.  PARENT_TRANSFER was named
         there, refused by name, until plan step balance:X-bi-6-5 deleted the
-        member and the refusal (ruling plan#1850 trimmed it from this set).
+        member and the refusal (ruling#1850 trimmed it from this set).
         """
         assert set(_TRANSFER_RELATION_RULES) == {AmountSourceEnum.TEMPLATE}
         assert set(AmountSourceEnum) - set(_TRANSFER_RELATION_RULES) == set()
@@ -134,7 +134,7 @@ class TestTheDispatchIsTotal:
     def test_each_pricer_of_a_transfer_definition_answers_the_rules_it_can_take(self):
         """The estimate's pricer and the Recurring page's answer the same three rules.
 
-        Ruling plan#4548: one reading says which rule prices a transfer
+        ruling#4548: one reading says which rule prices a transfer
         definition (:func:`transfer_definition_rule`), and each pricer of a
         definition dispatches on it through a table keyed by the rule.  A
         definition takes the card's rule, rule 4 or rule 3; rule 1 is a figure
@@ -155,7 +155,7 @@ class TestTheDispatchIsTotal:
 
 
 class TestOneReadingOfATransferDefinition:
-    """Ruling plan#4548: which rule prices a transfer definition, read once for every pricer.
+    """ruling#4548: which rule prices a transfer definition, read once for every pricer.
 
     Each case builds one kind of definition and asks :func:`transfer_definition_rule`
     of it, then asks the row classifier of a row it generated, which reads the same
@@ -194,7 +194,7 @@ class TestOneReadingOfATransferDefinition:
 
     @pytest.mark.usefixtures("seed_periods")
     def test_a_fixed_amount_sent_to_a_card_is_rule_3(self, seed_user):
-        """A transfer into a card with no settings row is a plain one (ruling plan#2666)."""
+        """A transfer into a card with no settings row is a plain one (ruling#2666)."""
         template = TransferTemplate(
             user_id=seed_user["user"].id,
             from_account_id=seed_user["account"].id,
@@ -332,7 +332,7 @@ class TestTheDeclarationDecides:
     from having left Projected -- neither of which
     ``ck_transactions_amount_ownership`` can see -- so four live doors could
     write a row the schema admits and the resolver refuses.  Each of the four is
-    reached here on a DECLARED row (Credit's planted, no door since plan#3057)
+    reached here on a DECLARED row (Credit's planted, no door since task#3057)
     and shown to resolve through its relation
     rather than falling into OWN and raising.
     """
@@ -348,7 +348,7 @@ class TestTheDeclarationDecides:
 
         Credit and Cancelled are the unsettled half and they are why this is a
         parametrize rather than a settled-only case (Credit an old row's alone
-        since plan task plan#3057, planted): both leave Projected WITHOUT
+        since task#3057, planted): both leave Projected WITHOUT
         entering the settled band, so no freeze fires and no figure is written
         back.  Under the inference such a row took the OWN arm and
         ``_own_figure`` raised on its empty column -- and production carries 7
@@ -362,7 +362,7 @@ class TestTheDeclarationDecides:
         status_id = ref_cache.status_id(status)
         if status is StatusEnum.CREDIT:
             # An OLD Credit row, the shape the 2 production rows have: no door
-            # enters Credit since plan task plan#3057, so it is planted as the
+            # enters Credit since task#3057, so it is planted as the
             # deleted writer left it.
             plant_old_credit(txn)
         else:
@@ -440,8 +440,8 @@ class TestThePinsAreTheContractNow:
     ):
         """The pins are checked, and the refusal names both scenarios.
 
-        Asked of ``amounts_by_key`` with the row a set of one since plan step
-        plan#4093 (ruling plan#4123: pricing one row is the amount model's
+        Asked of ``amounts_by_key`` with the row a set of one since
+        step#4093 (ruling#4123: pricing one row is the amount model's
         own; a caller prices a set).  It asked the one-row resolver until
         then, and ``test_the_batch_refuses_the_same_way`` asked the batch
         that inherits the check; asked through the door the two were the
@@ -449,7 +449,7 @@ class TestThePinsAreTheContractNow:
         above the resolve, so it is the surface a cross-scenario row reaches
         first on a page that loads every status.
 
-        **The match names both ids** (task plan#4592): the row's scenario and
+        **The match names both ids** (task#4592): the row's scenario and
         the basis's, each where the sentence puts it.  It matched
         ``"prices scenario"`` until then, which held whichever ids the
         refusal printed or dropped.
@@ -545,8 +545,8 @@ class TestPricingReadsNoSTATUS:
         shadow, the status is written directly; the database holds it, since
         no CHECK constrains a transfer's status.
 
-        **Both are asked of a set door since plan step plan#4093** (ruling
-        plan#4123: pricing one row is the amount model's own; a caller prices
+        **Both are asked of a set door since step#4093**
+        (ruling#4123: pricing one row is the amount model's own; a caller prices
         a set): the price of ``amounts_by_key`` with the transfer a set of
         one, the contribution of ``contributions_by_key`` with the leg one.
         """

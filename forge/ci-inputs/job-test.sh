@@ -1,6 +1,6 @@
 #!/bin/bash
 # The proof that a job finishes in a sealed machine, and that no client takes an altered input
-# (task plan#4722).
+# (task#4722).
 #
 # It pushes this checkout's commit to Gitea's scratch repository, waits until the filler has looked
 # at it, puts four altered copies in the store (alter.sh), and has one machine run one job
@@ -10,15 +10,15 @@
 #   - asks for each altered copy, which the server must serve and the client must refuse, and for
 #     two things the server must refuse (sealed-job.sh).
 # And the server must have refused nothing else but an action's archive, which the runner asks for
-# before it fetches the action by git (plan#4710).  Its log does not say who asked, so a job of CI's
-# own that is refused something meanwhile fails this proof too.
+# before it fetches the action by git (finding#4710).  Its log does not say who asked, so a job of
+# CI's own that is refused something meanwhile fails this proof too.
 #
 # The commit goes without tests/ and the secret check's own files: Gitea's secret check finds what
 # looks like a key in them, and the job reads neither.  Changes not committed are not tried.
 #
 # What the job's machine can reach is job-test.sh's of ../ci-runner/, and that the server can open no
-# connection is install-test.sh's.  The record goes to shekel-audits, as theirs do (ruling
-# plan#4448).
+# connection is install-test.sh's.  The record goes to shekel-audits, as theirs do
+# (ruling#4448).
 #
 # Usage, after install.sh apply, from the account whose git holds the sessions' token (forge/gitea/):
 #   sudo forge/ci-inputs/job-test.sh

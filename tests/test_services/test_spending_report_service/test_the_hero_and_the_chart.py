@@ -467,7 +467,7 @@ class TestTheChartReadsTheDerivedOrdinal:
         """A report reads one ``budget.pay_periods`` row set and hydrates none.
 
         **Over ROWS.**  Since leaf ``balance:X-bi-6-1b`` a window's transfers
-        load beside its rows, and until task plan#4569 a transfer carried its
+        load beside its rows, and until task#4569 a transfer carried its
         pricing chain, its period among it (``transfer_pricing_load_options``:
         rule 4's derive arm reads it), so a fixture seeding a settled transfer
         read one more statement and hydrated its period; this fixture seeds
@@ -564,7 +564,7 @@ class TestTheChartReadsTheDerivedOrdinal:
             # Both loads must actually return rows, or "nothing was
             # hydrated" is true of a query that loaded nothing at all.  Each
             # answers its rows then its legs since leaf balance:X-bi-6-1b, as
-            # one list since plan step plan#2130; no transfer is seeded, so
+            # one list since step#2130; no transfer is seeded, so
             # it holds rows alone and the claim below is about the ROW query
             # (a leg's parent carries its period by design: rule 4's derive
             # arm reads it).

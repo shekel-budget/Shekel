@@ -79,7 +79,7 @@ def locked_for_write(query):
     """Return *query* reading its bank lines under the lock a WRITER holds.
 
     **What it keeps apart is two writers that do not both hold the owner's
-    write lock, and the app has no such pair** (finding **plan#1513**).  A
+    write lock, and the app has no such pair** (**finding#1513**).  A
     signed-in command takes its owner's write lock before it reads any of the
     owner's data (:mod:`app.db_transaction`, plan step ``balance:X-bn``), an
     account has one owner, and every writer of a bank line or of an answer to
@@ -501,7 +501,7 @@ def resolve_lines(
     that record ONE line (:mod:`._create`, :mod:`._income`) keep calling
     :func:`load_lines` directly: the ruling is about a MATCH, and neither
     carries a reviewed line.  **The create door has the same drift, and card
-    plan#4856 closes it**: it dates the purchase it mints by
+    step#4856 closes it**: it dates the purchase it mints by
     :func:`~._offers.day_made` under its lock AND picks the PAY PERIOD that
     day falls in -- so a sighting restated between render and OK can move
     the minted purchase's day and the paycheck's envelope it files into,

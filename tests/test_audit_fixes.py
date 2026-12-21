@@ -135,8 +135,8 @@ class TestEffectiveAmountDecimal:
     Named for the ``effective_amount`` properties, which are deleted: a row is
     valued by ``row_valuation.settled_contribution`` and a transfer's amount is
     resolved by ``cash_ledger._amount_source._resolve_transfer_amount``, asked through the set
-    door, ``amounts_by_key``, with the transfer a set of one since plan step
-    plan#4093 (ruling plan#4123: callers price a set).
+    door, ``amounts_by_key``, with the transfer a set of one since
+    step#4093 (ruling#4123: callers price a set).
     """
 
     def test_transaction_credit_returns_decimal(self, app, db, seed_user, seed_periods):

@@ -56,11 +56,11 @@ this step exists to stop reading.
 and its cell's doors are the transfer's own routes.  A leg answers one more
 thing: its RECORD, the covering movement the status seam wrote when the
 transfer settled (:attr:`~TransferLeg.record`), read off the transfer's list
-for that side since ruling **plan#1984** -- a loader whose readers read
+for that side since **ruling#1984** -- a loader whose readers read
 records pre-loads them in one statement (:func:`preload_side_records`; both
 sides of one transfer, :func:`transfer_sides`), and one whose readers read
 none loads none: the grid's draws legs and reads no record, nor does the
-fold's plan half (ruling **plan#2136**).
+fold's plan half (**ruling#2136**).
 **R-BAL87's text says "its dated covering movement"; the record here is
 that movement dated OR kept un-dated across a revert** (ruling **R-BAL61**),
 one word wider than the ruling's, because a side's list holds its record
@@ -137,8 +137,8 @@ transfer's covering movement with its transfer and side, and since that
 leaf's second half the ledger books every transfer movement under its LEG:
 the worked-out ledger under the leg :func:`recorded_transfer_legs` hands it,
 as the stored ledger's writer did through :func:`movement_parent` over a
-family loader here (``transfer_family_movements``) until plan task plan#3133
-deleted the writer and plan task plan#3155 the loader.  For THOSE readers this
+family loader here (``transfer_family_movements``) until task#3133
+deleted the writer and task#3155 the loader.  For THOSE readers this
 module is the one place a transfer's movement is reached (through a shadow
 row until plan step ``balance:X-bi-6-4d-2``, by its side link since), and so
 it is since leaf ``X-bi-6-4c-2`` for the reconcile panel
@@ -162,7 +162,7 @@ out of the list :func:`parent_entries` answers, and since leaf
 earlier paychecks"' dated-money arm and the transfer popover's two day boxes,
 which read each side's own day off its movement
 (:func:`transfer_movement_rows`, and the popover's sides' records through
-:func:`preload_side_records` since ruling **plan#1984**), and
+:func:`preload_side_records` since **ruling#1984**), and
 since leaf ``X-bi-6-4d-1`` for the transfer service's own reads of a side's
 leg (:func:`transfer_side_leg`, keyed by side) -- the expense leg the settle
 and the update read the transfer's figures through (the retained correction,
@@ -174,7 +174,7 @@ the removal act every entry its transfer holds
 (:func:`held_transfer_entries`), and for the loan posting probe
 (``loan_posting_service._sync``, ledger row **BAL-579**), which loaded the
 movements it resolved through :func:`movement_parent_loads` where it spelled
-that chain inline, until plan task plan#3093 deleted it.  The loan walk's
+that chain inline, until task#3093 deleted it.  The loan walk's
 refusal of an un-dated settle (``loan_ledger._visible.payment_visible_on``)
 stopped reaching a movement
 through a shadow at that leaf too: it named the shadow's ``transaction_id``
@@ -206,10 +206,10 @@ and moved without a byte changed in any definition.  :mod:`._leg` is the value,
 built from its parent -- :class:`TransferLeg`, its label
 (:func:`leg_label`), its identity (:func:`cell_key`, :func:`key_order`,
 :func:`is_leg_key`), its parent (:func:`parent_of`, the one answer to which
-row prices it, ruling **plan#1983**, and :func:`item_of`, the item a parent
-is priced as, ruling plan#4123), its construction
+row prices it, **ruling#1983**, and :func:`item_of`, the item a parent
+is priced as, ruling#4123), its construction
 (:func:`transfer_side_leg`, :func:`leg_of`, :func:`side_legs`) and, since
-ruling **plan#1984**,
+**ruling#1984**,
 which of the transfer's lists holds a side's record
 (:func:`side_movements`), the list its :attr:`~TransferLeg.record` reads.
 :mod:`._records` holds the package's code that knows where a movement hangs

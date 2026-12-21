@@ -85,7 +85,7 @@ class TestSettleTransactionTheVerb:
         missing beside it.
 
         Asked of the settle's set door, ``settle_amounts_by_key``, with the row
-        a set of one since plan step plan#4093 (ruling plan#4123: callers
+        a set of one since step#4093 (ruling#4123: callers
         price a set); that door refuses through the same
         ``reject_unsettleable`` before it loads anything.
         """
@@ -598,8 +598,8 @@ class TestASettleBooksTheFreshestFigure:
         ``settle_transaction`` resolves ``settle_amounts_by_key`` as a global
         of its own module, so patching a package attribute would intercept
         nothing and this control would pass while grading nothing.  It spied
-        on the one-row ``settle_amount`` until plan step plan#4093 moved the
-        verb onto the set door (ruling plan#4123), which it asks of the row as
+        on the one-row ``settle_amount`` until step#4093 moved the
+        verb onto the set door (ruling#4123), which it asks of the row as
         a set of one, so each status the spy records is one resolution.
         """
         tax_law(NO_TAX_LAW)

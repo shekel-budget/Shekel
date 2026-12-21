@@ -70,7 +70,7 @@ class TestListCategoriesForEdit:
     ):
         """The record's archived category comes last, after the active order.
 
-        Task plan#3267: an edit form's select needs the stored value among
+        task#3267: an edit form's select needs the stored value among
         its options, or a browser submits the first one.  The archived one
         is appended rather than sorted in, so the active order is unchanged.
         """

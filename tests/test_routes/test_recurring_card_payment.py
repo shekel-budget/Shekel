@@ -1,7 +1,7 @@
 """
 Shekel Budget App -- the Recurring page lists a payment into a card outside its totals
 
-Ruling plan#3527 (plan task plan#3530): a transfer definition into a card is
+ruling#3527 (task#3530): a transfer definition into a card is
 listed with its Amount and monthly figure and says it is not in the totals,
 whose Transfers figure leaves it out.  The service-level figures are
 :mod:`tests.test_services.test_the_recurring_page_counts_a_card_bill_once`;

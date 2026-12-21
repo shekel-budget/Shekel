@@ -1,12 +1,12 @@
 """
-Shekel Budget App -- no Status pick puts a row in Credit (plan task plan#3057)
+Shekel Budget App -- no Status pick puts a row in Credit (task#3057)
 
-Finding plan#2133 (review E of plan#2890): the popover's Status dropdown
+finding#2133 (review E of task#2890): the popover's Status dropdown
 offered Credit on a Projected row, and a Save picking it set the bare Credit
 status -- no CC Payback, no movement on the card -- so the row's $800 left
-checking's projection and nothing owed it anywhere.  Since plan#2929 the
-Credit button puts a row on the card as Paid with its movement there (rulings
-plan#2887, plan#2888), so the stored status is the old rows' alone: the state
+checking's projection and nothing owed it anywhere.  Since task#2929 the
+Credit button puts a row on the card as Paid with its movement there
+(ruling#2887, ruling#2888), so the stored status is the old rows' alone: the state
 machine admits no move into it, the dropdown offers Credit only on a row drawn
 Credit (a row on the card, an old Credit row), and a Save posting it anywhere
 else -- a crafted request, or a page drawn before this task -- is refused in
@@ -15,7 +15,7 @@ words and writes nothing.
 **The example**: a $800.00 Groceries row on checking in the paycheck holding
 today, dated today, with a Visa in the app.
 
-Review L4 of plan#3054 is here too: a status a row on the card cannot take is
+Review L4 of task#3054 is here too: a status a row on the card cannot take is
 refused naming Credit, the status it is drawn as, not the stored Paid.
 """
 
@@ -147,7 +147,7 @@ class TestASaveCannotSetCredit:
     def test_a_stale_save_posting_credit_writes_nothing(
         self, auth_client, seed_user, seed_periods_today,
     ):
-        """Finding plan#2133's Save: 400 in words, the row Projected and still counted.
+        """finding#2133's Save: 400 in words, the row Projected and still counted.
 
         Before this task: 200, status Credit, no payback, no movement, and the
         $800 out of checking's projection (review E).

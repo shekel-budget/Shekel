@@ -1,11 +1,11 @@
 # The local copies of CI's inputs: the runbook
 
-CI's job machines reach no internet (ruling plan#4457), but every job downloads its inputs: the
-lock's packages, Python, images, actions and tools, each named by its publisher's public address. So
-this host keeps a copy of each and answers for those addresses. This file says how to install that,
+CI's job machines reach no internet (ruling#4457), but every job downloads its inputs: the lock's
+packages, Python, images, actions and tools, each named by its publisher's public address. So this
+host keeps a copy of each and answers for those addresses. This file says how to install that,
 upgrade it, rebuild it and remove it. The machines themselves are `forge/ci-runner/`'s. The proofs'
 output names this host's addresses, so it is in the private `shekel-audits/ci-inputs-2026-12-17/`
-(ruling plan#4448).
+(ruling#4448).
 
 ## How it works
 
@@ -15,11 +15,11 @@ Two programs share one folder, the store, and nothing else:
   repository in Gitea, reads what the branch's commit pins (`pins.py`, which runs none of the
   commit's code), and fetches what is not stored yet. It keeps a file only if its fingerprint is the
   one pinned. Nothing pins PyPI's page of a build tool, so it takes only the tool's address from
-  that and makes the page a job is served itself (ruling plan#4933). Debian's packages have no pin
-  either, so it fetches them anew each day, and `apt` checks Debian's signature (ruling plan#4714).
+  that and makes the page a job is served itself (ruling#4933). Debian's packages have no pin
+  either, so it fetches them anew each day, and `apt` checks Debian's signature (ruling#4714).
 - **The server** (`server.py`) answers the machines, as their HTTP proxy. It reads the store and can
-  open no connection, so nothing a job asks makes this host fetch anything (ruling plan#4715). What
-  is not stored it refuses. It ends the publishers' TLS with a certificate of its own, which only a
+  open no connection, so nothing a job asks makes this host fetch anything (ruling#4715). What is
+  not stored it refuses. It ends the publishers' TLS with a certificate of its own, which only a
   machine's root disk trusts.
 
 The server does not say that a file is the right one. Each client checks that itself, against the
@@ -30,13 +30,13 @@ A job may start before the filler has looked at its commit. Its requests then wa
 minutes, until the filler has finished a pass that began after they were made.
 
 **An action's archive is always refused.** Gitea's runner asks for one before it fetches the action
-by git, and never checks it against the pinned commit (plan#4710). So the server's log holds a line
-`refused (not stored) GET https://codeload.github.com/...` for each action a job uses, and that is
-expected (ruling plan#4904).
+by git, and never checks it against the pinned commit (finding#4710). So the server's log holds a
+line `refused (not stored) GET https://codeload.github.com/...` for each action a job uses, and that
+is expected (ruling#4904).
 
 **What is not covered:** main's newest release, which CI's `image` job pulls by its tag. No commit
-pins it, so it is never stored, and that job cannot pass in a machine yet (plan#4897, for plan#4378
-to settle).
+pins it, so it is never stored, and that job cannot pass in a machine yet (finding#4897, for
+step#4378 to settle).
 
 ## Files
 

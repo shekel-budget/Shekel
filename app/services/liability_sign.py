@@ -25,8 +25,8 @@ account a liability? -- is account metadata, which
 :mod:`app.services.account_category` owns and the seam deliberately does not.
 And the seam's own configured-loan arms read the flip (plan step CC-5-5c)
 while ``_liability`` imported those arms, so a flip living there would have
-been a circular import.  That module is ``_forward`` since plan task plan#4146,
-and it reads no flip at all (ruling plan#4141).  This module imports
+been a circular import.  That module is ``_forward`` since task#4146,
+and it reads no flip at all (ruling#4141).  This module imports
 :mod:`app.services.account_category` and nothing of the seam, so every layer
 can reach it.
 

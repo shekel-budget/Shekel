@@ -120,7 +120,7 @@ purchase-posting door returned for a shadow's entries -- the interval ruling
 **R-BAL45** accepted, closed when that step gave the writer its per-movement
 shape.  The two sides' days part since ``X-bi-6-4c-3`` (ruling **R-BAL142**:
 each side keeps its own day, a side with no evidence borrows the other's, or on
-a card keeps the payment's own date, ruling **plan#4906**), and
+a card keeps the payment's own date, **ruling#4906**), and
 each side's record takes its own through the Transfer arm (:mod:`._side`).
 Posting a shadow's movement through the purchase source with a CATEGORY
 counter was rejected at R-BAL45: a transfer between two of the owner's
@@ -158,17 +158,17 @@ when a match named the movement, and the caller owns the session boundary.
 A revert un-dates the mirror here, and the worked-out ledger reads an
 un-dated mirror as posting nothing (it loads the dated movements alone,
 ``cash_ledger._movement_scope._dated_arms``); on a card the reverted row is a
-plan item again, which its books count from its own date (plan task plan#4583,
+plan item again, which its books count from its own date (task#4583,
 ``balance_at.card_books``).  A transaction's verb
 reconciled the stored ledger after the seam returned, reversing the
-movement's legs, until plan task plan#3097 deleted that with the stored
+movement's legs, until task#3097 deleted that with the stored
 ledger's transaction doors, and a transfer's update reconciled it through the
-pair's own door (``posting_service.sync_transfer_postings``) until plan task
-plan#3075 deleted the transfer doors'.  Money is
+pair's own door (``posting_service.sync_transfer_postings``) until
+task#3075 deleted the transfer doors'.  Money is
 ``Decimal`` throughout, read off the
 :class:`~app.services.status_seam._record.Settlement` the seam was handed.
 
-**One READ lives here too** (plan task plan#3114):
+**One READ lives here too** (task#3114):
 :func:`pending_payment_withdrawals`, what the re-point and the withdrawal
 below would take out of the matches, for the screens that say so before the
 press.  It sits beside the two writes it twins rather than in
@@ -435,7 +435,7 @@ def _re_point(
     ``credit_card:CC-5-3``): a re-settle naming an account other than the
     kept movement's, or a "Paid from" correction on a settled row.  **Through
     the one write of a movement's account**,
-    ``movement_account.re_point_movement`` (plan task plan#3142, which moved
+    ``movement_account.re_point_movement`` (task#3142, which moved
     this function's body there when a recorded purchase's CC tick became its
     second caller): the day graded on the new account's books, every match
     naming the movement withdrawn under *press*, its clearing link released,
@@ -517,7 +517,7 @@ def _cover(
     to edit, and the one-click re-settle of the latter must not move its
     ``$120`` back onto the row's own account.  (A bill put on the CARD and
     reverted no longer reaches here with its payment on the card: the
-    revert takes it home, :func:`_move_home`, ruling plan#3104.)  Assigned
+    revert takes it home, :func:`_move_home`, ruling#3104.)  Assigned
     BEFORE the record is written, so
     ``record_settle_day``'s books boundary (read under ``no_autoflush`` off
     the column) grades the day against the account the record will book on.
@@ -556,7 +556,7 @@ def _cover(
     # Appended to the relationship rather than only added to the session, so
     # the row's loaded family holds the movement for every later reader in
     # the request; the verbs' ledger reconcile walked ``txn.entries`` after
-    # the seam returned until plan task plan#3097.
+    # the seam returned until task#3097.
     row.entries.append(movement)
     db.session.add(movement)
     _record_moved(row)
@@ -613,7 +613,7 @@ def pending_payment_withdrawals(
     write keeps it named.  Each row is answered ALONE, as its own press
     would withdraw (``match_withdrawal.pending_for_each``), and the matches
     of every row are read together, so a page of cells asks once
-    (plan task plan#3114: the grid's C key and palette stamps,
+    (task#3114: the grid's C key and palette stamps,
     ``transaction_service.credit_opens_the_popover_by_key``).  It was the
     full-edit popover's private ``_payment_withdrawal`` until that task: a
     route-private function could not be its one home.
@@ -686,7 +686,7 @@ def _follow_assertion(row: Transaction) -> None:
     (``cash_ledger._movement_scope._dated_arms`` loads the dated movements), so
     the worked-out ledger drops it on the revert by itself; the family
     reconcile every revert door ran after the seam reversed its stored legs
-    until plan task plan#3097.  The revert
+    until task#3097.  The revert
     arm deleted the row and reversed its legs itself through ``X-bi-3e-1``,
     because ``journal_entries.transaction_entry_id`` was SET NULL on delete
     and legs left behind a deleted row could never be reversed; a kept row
@@ -793,7 +793,7 @@ def sync_covering_movement(
       (the row's pair and link were released, so the movement's are:
       ``_follow_assertion``, plan step ``X-bi-3e-2``), an identity re-submit
       or a settle-day correction.  **A revert OFF THE CARD also moves the
-      kept payment home** (plan task plan#3055; :func:`_move_home`).
+      kept payment home** (task#3055; :func:`_move_home`).
 
     **The seam does not call it for a row in the band neither before nor
     after the act**: its assertion did not change, so a movement a revert
@@ -806,7 +806,7 @@ def sync_covering_movement(
     ask (``_side.sync_side_records``,
     ``transfer_service._status.apply_status_to_all_three``); this arm
     returned on the same test spelled over a ``was_settled`` its caller
-    computed until plan#2139.
+    computed until task#2139.
     The seam refuses a record beside a non-settled status before it gets here
     (``reject_settlement_without_settled_status``), so *settlement* is
     ``None`` whenever *now_settled* is ``False``.  The status the row was
@@ -847,7 +847,7 @@ def sync_covering_movement(
 def _move_home(row: Transaction, press: Press | None) -> None:
     """Re-point *row*'s kept payment onto the row's own account: it left the card.
 
-    The revert arm of plan task plan#3055 (ruling plan#2887, "Paid means
+    The revert arm of task#3055 (ruling#2887, "Paid means
     paid"): Undo CC, or Status set back to Projected, on a row put on the
     card says its money did not go on the card.  The revert keeps the payment
     (its figure, its source and its id, ruling **R-BAL61**) and this moves it

@@ -1,9 +1,9 @@
 """
 Shekel Budget App -- a card's books beyond its recorded movements, handed to the ledger
 
-Plan step **credit_card:CC-6**, its task plan#4582 (ruling **plan#4578**).  A card
-counts some of its plan from each item's own date, marked or not (ruling
-plan#2926), so its books hold those items, and its true-ups are measured with them
+Plan step **credit_card:CC-6**, its task#4582 (**ruling#4578**).  A card
+counts some of its plan from each item's own date, marked or not
+(ruling#2926), so its books hold those items, and its true-ups are measured with them
 in.  ``balance_at.card_books`` hands both over off the fold the card's balance is
 read from, each item with its parent, its day and its one price.
 
@@ -110,7 +110,7 @@ class TestTheItemsACardCountsFromTheirDates:
         assert cash_balance_at(card, ctx, _JAN_9) == Decimal("-660.00")
 
     def test_a_day_after_the_readers_is_handed_over_too(self, seed_user, seed_periods):
-        """$60.00 dated Jan 20, read Jan 10: in the books on Jan 20 (ruling plan#4580)."""
+        """$60.00 dated Jan 20, read Jan 10: in the books on Jan 20 (ruling#4580)."""
         card = _card(seed_user)
         _spend(seed_user, card, seed_periods[1], "60.00", _JAN_20)
 
@@ -161,7 +161,7 @@ class TestACardsTrueUps:
         """Jan 2: $0.00 over $0.00.  Jan 10: -$600.00 stated over -800 + 200 = -$600.00.
 
         The $60.00 swipe, not ticked, is not in the figure before it: it counts on top of
-        the $600.00, so there is nothing to correct (ruling plan#5060, which changed this
+        the $600.00, so there is nothing to correct (ruling#5060, which changed this
         test from -$660.00 and +$60.00).  Over the records alone, none of which is
         marked, the books before Jan 10's true-up would read $0.00 and it would book the
         whole -$600.00.

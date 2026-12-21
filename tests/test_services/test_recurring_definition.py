@@ -682,8 +682,8 @@ class TestTheDoorWalksTheDefinitionOnce:
 
         The loan originates on the day Goal's books start, so the two books
         floors agree and the closing is the one thing telling them apart: a
-        loan payment's floor is the loan's origination (ruling plan#3954,
-        task plan#4087), where it was the loan's opening record, which the
+        loan payment's floor is the loan's origination (ruling#3954,
+        task#4087), where it was the loan's opening record, which the
         fixtures date the same day as Goal's.
         """
         with app.app_context():

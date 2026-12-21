@@ -1,17 +1,17 @@
 """
 Shekel Budget App -- the analytics calendar draws a card's row on the day the card counts it
 
-Plan task plan#2959.  A bill on a card counts from its own date, never its
-paycheck's (ruling plan#2926), and the calendar drew every row on its paycheck's
+task#2959.  A bill on a card counts from its own date, never its
+paycheck's (ruling#2926), and the calendar drew every row on its paycheck's
 clamp, so a card's row dated outside its paycheck was drawn on one day while the
 card's balance line stepped on another.  Measured 2026-12-15 through
 ``get_month_detail``: $800 bought Jan 14 with its row in the Jan 16 paycheck was
 drawn Jan 16 with the card owing it from Jan 14, and $50 bought Jan 31 with its
 row in the Feb 13 paycheck was drawn, and counted, in February.  Both now ask one
 rule (``balance_at._cash_plan.counted_day``).  A marked row stays on its own date
-(ruling plan#4575), and checking's calendar draws a card's row there too (ruling
-plan#4576); checking's own rows keep their paycheck's day.  A checking bill put on
-the card by Credit is the card's from that press (plan task plan#5095).
+(ruling#4575), and checking's calendar draws a card's row there too
+(ruling#4576); checking's own rows keep their paycheck's day.  A checking bill put on
+the card by Credit is the card's from that press (task#5095).
 
 **The calendar** is ``seed_periods``': paydays Jan 2, Jan 16, Jan 30, Feb 13
 and fortnightly on.  The card (``Visa``) closes on the 5th and falls due on the
@@ -118,7 +118,7 @@ def test_a_row_dated_in_a_month_its_paycheck_does_not_touch_counts_there(
 def test_a_marked_row_stays_on_its_date(seed_user, seed_periods, monkeypatch):
     """$800 bought Jan 14 in the Jan 16 paycheck, its money recorded Jan 20: drawn Jan 14.
 
-    Ruling plan#4575: a marked row on a card stays on its own date.  The line
+    ruling#4575: a marked row on a card stays on its own date.  The line
     moves on Jan 20, the day the money was recorded, so the chip and its step sit
     apart, which is finding N-58's gap on every account.  It was drawn on Jan 16.
     """
@@ -142,8 +142,8 @@ def test_checking_draws_the_cards_row_on_its_date_and_its_own_row_on_its_paychec
 ):
     """Both bought Jan 14, rows in the Jan 16 paycheck: the card's drawn Jan 14, checking's Jan 16.
 
-    Checking's calendar draws the Visa's $800 on Jan 14, the day bought (ruling
-    plan#4576), counted in none of checking's figures (ruling plan#3526), and its
+    Checking's calendar draws the Visa's $800 on Jan 14, the day bought
+    (ruling#4576), counted in none of checking's figures (ruling#3526), and its
     own $200 on Jan 16, its paycheck's day, as before.  January's expenses are
     checking's $200.00.
     """
@@ -171,12 +171,12 @@ def test_a_payment_into_the_card_is_drawn_on_its_date_before_and_after_a_true_up
 ):
     """$300 sent to the Visa dated Jan 14 in the Jan 16 paycheck: drawn Jan 14 throughout.
 
-    A payment into the card is dated by its own date, read everywhere (ruling
-    plan#4823), so the card's calendar draws its side on Jan 14 whether or not a
+    A payment into the card is dated by its own date, read everywhere
+    (ruling#4823), so the card's calendar draws its side on Jan 14 whether or not a
     true-up holds it.  What the Jan 15 true-up changes is the day its money is
-    held (ruling plan#2963): before it, read on Jan 15, ruling R-G lands it
+    held (ruling#2963): before it, read on Jan 15, ruling R-G lands it
     tomorrow, Jan 16, the gap finding N-58 names for every account; after it, Jan
-    14, inside that true-up.  Until task plan#4588 the card dated it by its
+    14, inside that true-up.  Until task#4588 the card dated it by its
     paycheck's day until a true-up held it, and the calendar drew it on Jan 16.
     """
     card = _card(seed_user)
@@ -207,7 +207,7 @@ def test_a_checking_bill_put_on_the_card_is_drawn_on_the_day_the_card_owes_it(
 ):
     """$800 dated Jan 14 on checking in the Jan 16 paycheck, Credit pressed Jan 16: drawn Jan 14.
 
-    On both calendars (ruling plan#4576, the day bought).  The Visa's line reads
+    On both calendars (ruling#4576, the day bought).  The Visa's line reads
     $0.00 on Jan 13 and 0 - 800 = -$800.00 on Jan 14; checking counts it in no
     figure.  Asked of checking, the account the row is filed on, it was drawn
     on Jan 16 on both.

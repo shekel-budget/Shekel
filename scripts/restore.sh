@@ -7,8 +7,8 @@
 #     of the app's schemas, taken --no-owner --no-privileges;
 #   * a PRE-DEPLOY DUMP deploy/shekel-deploy.sh took (.dump): pg_dump -Fc of
 #     the whole database, its owners and grants included, the restore point
-#     a failed release's rollback goes back to (runbook 2.3, ruling
-#     plan#3675).
+#     a failed release's rollback goes back to (runbook 2.3,
+#     ruling#3675).
 #
 # Restore sequence:
 #     1. VALIDATE the artifact end-to-end -- nothing destructive happens
@@ -28,7 +28,7 @@
 #        pre-deploy dump: in ONE transaction that first drops the app's
 #        schemas with everything in them and then restores the dump into
 #        them, so nothing the dump lacks survives there (a table a failed
-#        release's migration added: finding plan#3674), and a restore that
+#        release's migration added: finding#3674), and a restore that
 #        fails part way changes nothing
 #     7. Hand every restored object to the owner login, shekel_owner, with
 #        the database container's provisioning script: a nightly backup is
@@ -39,7 +39,7 @@
 #     8. Start the app the way docker compose made it, read from the app
 #        container's own labels: the start runs the deploy in the migrate
 #        service first (the migrations, the web login's grants), while the
-#        app is still stopped (ruling plan#3534)
+#        app is still stopped (ruling#3534)
 #     9. Verify the restore with basic sanity checks
 #
 # The app's compose project, the provisioning script and the safety dump's
@@ -110,8 +110,8 @@ APP_COMPOSE=()
 APP_START=()
 
 # With no app container there is no compose start, and so no deploy:
-# pending migrations are a host run, as the owner (ruling plan#3608).
-HOST_MIGRATION_ADVICE="Run 'flask db upgrade' from the checkout, with .env's DATABASE_URL naming the owner login, shekel_owner (ruling plan#3608), to apply any pending migrations"
+# pending migrations are a host run, as the owner (ruling#3608).
+HOST_MIGRATION_ADVICE="Run 'flask db upgrade' from the checkout, with .env's DATABASE_URL naming the owner login, shekel_owner (ruling#3608), to apply any pending migrations"
 
 # ── Functions ────────────────────────────────────────────────────
 
@@ -253,13 +253,13 @@ check_prerequisites() {
     # shellcheck disable=SC2310 # require_db_container is a boolean predicate (explicit if-not/return 1, no internal set -e reliance); the trailing || exit 1 is the intended abort on failure
     require_db_container "${DB_CONTAINER}" || exit 1
 
-    # A stack from before plan#2166 has no provisioning script to hand the
+    # A stack from before step#2166 has no provisioning script to hand the
     # restored objects over with.  A file, as well as executable: a
     # directory passes -x.
     # shellcheck disable=SC2016 # the single quotes are deliberate: $1 is the container shell's parameter, expanded there
     if ! docker exec "${DB_CONTAINER}" sh -c 'test -f "$1" && test -x "$1"' sh "${PROVISION_ROLES}"; then
         log "ERROR" "Database container '${DB_CONTAINER}' holds no executable ${PROVISION_ROLES}."
-        log "ERROR" "Its compose files predate the database owner login (plan#2166), so a restore"
+        log "ERROR" "Its compose files predate the database owner login (step#2166), so a restore"
         log "ERROR" "could not hand the restored objects to it.  Restore with the scripts/restore.sh"
         log "ERROR" "of the release those files came from.  Nothing has been changed."
         exit 1
@@ -321,7 +321,7 @@ confirm_restore() {
 check_safety_dump_dir() {
     # The safety dump's directory, made when it is missing and refused when
     # this user cannot write it, before the operator is asked to confirm
-    # anything (finding plan#4251).  The default is the one backup.sh writes,
+    # anything (finding#4251).  The default is the one backup.sh writes,
     # root's on a host where root runs the backups, so a restore typed there
     # as another user without BACKUP_LOCAL_DIR meets this.
     if mkdir -p "${BACKUP_LOCAL_DIR}" && [[ -w "${BACKUP_LOCAL_DIR}" && -x "${BACKUP_LOCAL_DIR}" ]]; then
@@ -486,8 +486,8 @@ restore_predeploy_dump() {
     # app's schemas (predeploy_restore_sql).  pg_restore --clean drops only
     # what the archive holds, so a table a failed release's committed
     # migration added stopped the dump's own DROP SCHEMA and the restore
-    # refused (finding plan#3674); dropped first, nothing the dump lacks
-    # survives in them (ruling plan#3675).  The dump holds its owners and
+    # refused (finding#3674); dropped first, nothing the dump lacks
+    # survives in them (ruling#3675).  The dump holds its owners and
     # grants, which the superuser running it can give.
     local file="$1"
     log "INFO" "Restoring the pre-deploy dump in one transaction: ${file}"
@@ -520,9 +520,9 @@ start_app() {
     # Bring the app back the way docker compose made it (read_app_stack).
     # The up runs the deploy in the migrate service first, the migrations
     # and then the web login's grants on the restored objects, and starts
-    # the app only once that exits 0 (ruling plan#3534), so the app never
+    # the app only once that exits 0 (ruling#3534), so the app never
     # serves a database its code is ahead of.  A plain docker start runs no
-    # deploy (plan#3421).
+    # deploy (task#3421).
     if [[ ${#APP_START[@]} -eq 0 ]]; then
         log "INFO" "Application container '${APP_CONTAINER}' not found (dev mode)"
         log "INFO" "${HOST_MIGRATION_ADVICE}"

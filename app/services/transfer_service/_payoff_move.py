@@ -8,14 +8,14 @@ one has no money of its own to bring, and the paycheck it would land in has a
 payoff row already.
 
 **Two rows in one paycheck split what the card owes by date, and the split was
-wrong once anything was bought between the two dates** (task plan#4807;
+wrong once anything was bought between the two dates** (task#4807;
 measured).  $800 on the card Jan 10, Jan 16's payoff carried into Jan 30's
 paycheck on Feb 1, and $50 bought Jan 31: Jan 30's row asked the $800 and the
 carried row, dated Feb 1, the $50, so the $50 left checking a paycheck early and
 checking read $150.00 on Feb 12 where it keeps $200.00.
 
-**So a later paycheck's move CANCELS, and never moves** (rulings **plan#4909**
-and **plan#4910**, developer 2026-12-19):
+**So a later paycheck's move CANCELS, and never moves** (**ruling#4909**
+and **ruling#4910**, developer 2026-12-19):
 
 * Carry Forward and the popup's Pay Period both put the payment off until the
   paycheck chosen.  The row is cancelled where it is, and so is each unpaid
@@ -59,7 +59,7 @@ from app.services.pay_calendar import DerivedPeriod
 from app.services.payoff_row import is_payoff_row
 from app.utils.balance_predicates import is_projected, settled_status_ids
 
-#: What an earlier paycheck is refused with (ruling **plan#4910**).
+#: What an earlier paycheck is refused with (**ruling#4910**).
 A_PAYOFF_MAY_NOT_MOVE_EARLIER = (
     "A card's payment can't move to an earlier paycheck. To pay the card "
     "sooner, type a bigger amount on that paycheck's payment, or add a "

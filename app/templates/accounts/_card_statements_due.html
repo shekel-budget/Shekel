@@ -1,39 +1,39 @@
 {% from "_money_macros.html" import money %}
-{# The card's statements the plan pays short by their due dates (task
-   plan#4119; rulings plan#4116, plan#4117, plan#4118, plan#4159 and plan#4178), above
+{# The card's statements the plan pays short by their due dates
+   (task#4119; ruling#4116, ruling#4117, ruling#4118, ruling#4159 and ruling#4178), above
    the balance band on the cash detail page, nearest due date first.
 
    Below the minimum: a warning naming the payments by the due date apart from
    a refund or other money in, which lowers what is owed but is no payment
-   toward the minimum (ruling plan#4258; its words, ruling plan#4272), and the
+   toward the minimum (ruling#4258; its words, ruling#4272), and the
    next payment after it, which is late,
    so the minimum is missed, a late fee, and interest; where less of the
    statement is owed now than is left of its minimum, the minimum choice's
-   figure, which meets it (task plan#4189).  Paid in part: a softer note that the
+   figure, which meets it (task#4189).  Paid in part: a softer note that the
    card will charge interest on the rest, drawn for the nearest such statement
    alone, which names the later ones (routes/card/_page._drawn).  Either says how much
    the balance updates since the statement lowered the card with no payment
-   recorded, added up as of the latest (plan#4178), asking that the payment be
+   recorded, added up as of the latest (ruling#4178), asking that the payment be
    recorded if it was one: the figures stay the rule's, so the minimum stands
-   until a payment is recorded (plan#4159).
+   until a payment is recorded (ruling#4159).
 
    Each offers what to pay by the due date, the owner choosing one and the app
-   none ("The app shouldn't make decisions against the user", plan#4116): the
+   none ("The app shouldn't make decisions against the user", ruling#4116): the
    minimum, the statement balance, everything on the card, or an amount typed.
    Typing in the amount box picks "Another amount", the radio its
-   ``data-picks-choice`` names (``card_statement_warning.js``, task
-   plan#4562), and the browser never refills the box (``autocomplete="off"``):
+   ``data-picks-choice`` names (``card_statement_warning.js``,
+   task#4562), and the browser never refills the box (``autocomplete="off"``):
    a page reached by Back is drawn fresh, its figures moved by the payment
    just planned, so an amount typed against the old ones is not carried onto it.
    Each figure is what a payment dated the due date must be for that amount to
    be paid in full by then, counting what the card's own payment then drops by
-   (task plan#4185, ruling plan#4195), so a choice says how much its figure is
-   above what is left, where it is (task plan#4189).  A choice with nothing to pay is not
+   (task#4185, ruling#4195), so a choice says how much its figure is
+   above what is left, where it is (task#4189).  A choice with nothing to pay is not
    drawn, and no radio is checked.  The form posts back the figures it drew,
    which the door (card.plan_statement_payment) compares with its own pass and
    plans from, never from these.  A statement due on a day whose balance is
    already stated draws a sentence in place of the form: a payment dated that
-   day would be inside that balance (ruling plan#2963), so none can be planned.
+   day would be inside that balance (ruling#2963), so none can be planned.
 
    Every figure and sentence part is the seam's (balance_at.StatementToFallDue,
    through routes/card/_page.StatementWarning); this only draws them.

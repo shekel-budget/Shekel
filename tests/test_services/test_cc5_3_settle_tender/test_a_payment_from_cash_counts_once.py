@@ -1,6 +1,6 @@
 """A bill on Checking paid from another cash account counts once, wherever it is read.
 
-Task plan#3232, measuring the premise ruling plan#3227 rests on ("Paid from SECU
+task#3232, measuring the premise ruling#3227 rests on ("Paid from SECU
 Savings leaves checking at $1,000 and SECU Savings at $4,200") before "Paid from"
 offers every cash account: a payment filed on Savings, or on an HYSA, under a bill
 that lives on Checking is counted once by the paying account's balance, not at all
@@ -10,7 +10,7 @@ The payment is put on the other account as a settled row's "Paid from"
 correction puts it there, because the gate refused those accounts as a tender
 when this was measured, before 53830e455 admitted them: ``movement_account.re_point_movement``,
 the one write of a movement's account.  The correction door re-synced the
-stored ledger after the seam too until plan task plan#3097; the worked-out
+stored ledger after the seam too until task#3097; the worked-out
 ledger reads the movement where it now is.  Every balance is read through
 ``balance_at.balance_at``, the producer that dispatches on the account's kind, so
 the HYSA is valued by the INTEREST fold (``balance_at._asset_fold``) and Savings
@@ -174,7 +174,7 @@ class TestABillPaidFromAnotherCashAccount:
     ):
         """The bank's `$5,000.00` the day before: the payment then leaves `$4,200.00`.
 
-        Plan task plan#3295: the paying account trued up to `$5,000.00` the day
+        task#3295: the paying account trued up to `$5,000.00` the day
         before the payment reads `$5,000.00 - $800.00 = $4,200.00` after it, not
         the asserted `$5,000.00`, because a true-up does not absorb a payment
         dated after it, so the account's own fold must count it.  Checking trued

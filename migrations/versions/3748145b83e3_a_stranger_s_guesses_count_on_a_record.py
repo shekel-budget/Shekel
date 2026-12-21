@@ -1,6 +1,6 @@
 """A stranger's guesses count on a record of the email typed: auth.guess_records
 
-Plan#2772, ruling **plan#3110**.  A stranger's wrong passwords and codes counted
+step#2772, **ruling#3110**.  A stranger's wrong passwords and codes counted
 on the account's row, which an email with no account does not have, so a wrong
 password at a real email wrote and committed and one at a made-up email wrote
 nothing: a real email's reply was slower by that write (measured 2026-11-09:
@@ -15,7 +15,7 @@ move to a record every email can have, named by the email's keyed digest
   lowercase hex characters, so the address itself can never be stored), the
   count (``ck_guess_records_failed_login_count_non_negative``), the lock's end,
   and the last try's time (``ix_guess_records_last_attempt_at``, the clean-up's
-  filter).  Audited, ruling **plan#3113**: ``audit_guess_records``.
+  filter).  Audited, **ruling#3113**: ``audit_guess_records``.
 * Each account with a count or a lock gets its record, holding that count and
   lock.  Its last try's time is this migration's moment: the old row never
   held one, and the stamp only decides when the clean-up may delete a record
@@ -36,7 +36,7 @@ audit row for its records; the trail keeps the rows their tries wrote.
 
 Review: Josh, 2026-11-09 -- APPROVED, asked in those words: the upgrade, the
 two columns deleted, and the downgrade, counts and locks carried both ways
-(ruling plan#3115).
+(ruling#3115).
 
 Revision ID: 3748145b83e3
 Revises: b7e4c19a2d60

@@ -3,7 +3,7 @@
 ``partition_entries`` is the single definition of "which purchases does the
 CC Payback repay," read by ``entry_credit_workflow.sync_entry_payback``
 (which needs the flagged list to size and link the CC Payback).
-``entry_service.compute_entry_sums`` read it too until plan task plan#3143,
+``entry_service.compute_entry_sums`` read it too until task#3143,
 which splits the cell's "on CC" sum on ``movement_account.on_a_card``
 instead.  This file pins the partition contract:
 

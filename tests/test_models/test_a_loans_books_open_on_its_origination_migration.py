@@ -1,6 +1,6 @@
 """Revision ``e5b2c8a41f73``: a set-up loan's books open on its origination.
 
-Card plan#2436, task plan#3960, ruling **plan#3954**.  The revision installs
+Card step#2436, task#3960, **ruling#3954**.  The revision installs
 the loan-origination arm (:data:`app.opening_infrastructure.LOAN_ORIGINATION_ARM`)
 over a census and withdraws it over another.  What the arm DOES to a write is
 graded in ``tests/test_services/test_books_boundary/test_a_loan_opens_on_its_origination.py``;
@@ -143,14 +143,14 @@ class TestTheLoanRevisionCensusesBothDirections:
     def test_a_payment_before_the_origination_stops_the_upgrade(
         self, app, db, seed_user, seed_periods,
     ):
-        """FIRING CONTROL: the state ruling plan#3954 makes illegal.
+        """FIRING CONTROL: the state ruling#3954 makes illegal.
 
         A mortgage closing 2026-04-15 with an installment settled 2026-03-10,
         built with the arm withdrawn, which is the state a database below
         ``e5b2c8a41f73`` can hold.  The refusal names the loan, the day its
         books would open and the earliest payment in the way.
 
-        **Built past the service**, since plan task plan#3964 made the
+        **Built past the service**, since task#3964 made the
         transfer writer refuse a payment before a loan's start itself, as a
         door below this revision did not.  The loan is set up originating
         2026-01-01, so the payment settles through the writer, and the

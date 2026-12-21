@@ -1,8 +1,8 @@
 """
 Shekel Budget App -- a card's statements still to fall due, against the plan
 
-Plan step **credit_card:CC-6**, its task plan#2681 (rulings **plan#4116**,
-**plan#4117**, **plan#4118**; the rule is **R-CC22**): every statement falling
+Plan step **credit_card:CC-6**, its task#2681 (**ruling#4116**,
+**ruling#4117**, **ruling#4118**; the rule is **R-CC22**): every statement falling
 due from the pass's day to the saved horizon, each with its balance and what is
 still to pay of it by its due date three ways, the minimum, the statement
 balance and everything on the card.  Each of the three is the figure the card
@@ -110,7 +110,7 @@ def _paid(statement):
     """What the plan pays *statement* with by its due date: ``(payments, credits)``.
 
     The payments are the minimum's X; with the credits, a refund or other
-    money in, they are the statement balance's (ruling plan#4258).
+    money in, they are the statement balance's (ruling#4258).
     """
     return statement.paid_with.payments, statement.paid_with.credits
 
@@ -263,7 +263,7 @@ class TestATermsChange:
 
 
 class TestTheWorkedExample:
-    """plan#2681's three cases, on payoff rows each payday."""
+    """task#2681's three cases, on payoff rows each payday."""
 
     def test_a_cancelled_payoff_is_below_the_minimum(self, seed_user, seed_periods):
         """Jan 16 cancelled: $25.00, $800.00 and $800.00 still to pay by Jan 27.
@@ -533,7 +533,7 @@ class TestTheMoneyCounted:
         what is owed like any money into the card: the statement ``800.00 -
         100.00 = 700.00``; the card at the end of Jan 26 ``800.00 - 100.00 =
         700.00``.  It is no payment, so the minimum is still ``25.00`` to pay
-        (ruling plan#4258, which changed this test's minimum from ``0.00``).
+        (ruling#4258, which changed this test's minimum from ``0.00``).
         """
         card, template = _paid_off_by_payoff_rows(seed_user, seed_periods)
         _cancel(_row(template, _JAN_16))
@@ -556,9 +556,9 @@ class TestTheMoneyCounted:
 class TestATrueUpThatLoweredTheCard:
     """Each true-up after a statement's balance and by its due date that lowered it.
 
-    Ruling plan#4159: the figures stay the rule's, so the minimum stands, and the
+    ruling#4159: the figures stay the rule's, so the minimum stands, and the
     statement names how much the true-ups since it lowered the card, added up as
-    of the latest (ruling plan#4178).  Each
+    of the latest (ruling#4178).  Each
     case but the last two cancels Jan 16's payoff row, so nothing pays the Jan
     5 statement by Jan 27 unless the case says so, and reads on Jan 20 unless it
     says otherwise.
@@ -599,7 +599,7 @@ class TestATrueUpThatLoweredTheCard:
     def test_two_drops_are_added_up_as_of_the_latest(self, seed_user, seed_periods):
         """$600 owed stated Jan 10, then $300 Jan 20: $500.00 lowered by Jan 20.
 
-        Ruling plan#4178: each correction is against the balance the one before
+        ruling#4178: each correction is against the balance the one before
         stated, ``-600.00 - (-800.00) = +200.00``, then ``-300.00 - (-600.00) =
         +300.00``, and together ``+500.00``, dated the latest.
         """
@@ -614,7 +614,7 @@ class TestATrueUpThatLoweredTheCard:
     def test_a_typo_a_later_true_up_fixes_names_nothing(
         self, seed_user, seed_periods,
     ):
-        """plan#4178's first example: $300 stated Jan 10 by mistake, $800 Jan 20.
+        """ruling#4178's first example: $300 stated Jan 10 by mistake, $800 Jan 20.
 
         ``-300.00 - (-800.00) = +500.00``, then ``-800.00 - (-300.00) =
         -500.00``: together ``0.00``, so nothing is named, and the figures
@@ -634,9 +634,9 @@ class TestATrueUpThatLoweredTheCard:
     def test_a_charge_that_posts_after_a_true_up_names_nothing(
         self, seed_user, seed_periods,
     ):
-        """plan#4178's second: $15 bill Jan 18, $800 stated Jan 20, $815 Jan 23.
+        """ruling#4178's second: $15 bill Jan 18, $800 stated Jan 20, $815 Jan 23.
 
-        The bill counts from its date (ruling plan#2926), so the card owes
+        The bill counts from its date (ruling#2926), so the card owes
         ``815.00`` from Jan 18: ``-800.00 - (-815.00) = +15.00``, then
         ``-815.00 - (-800.00) = -15.00``, together ``0.00``.  Read Jan 23.
         """
@@ -653,7 +653,7 @@ class TestATrueUpThatLoweredTheCard:
     def test_a_payment_and_a_charge_unrecorded_name_the_total(
         self, seed_user, seed_periods,
     ):
-        """plan#4178's third: $300 stated Jan 10, then $400 Jan 20: $400.00 by Jan 20.
+        """ruling#4178's third: $300 stated Jan 10, then $400 Jan 20: $400.00 by Jan 20.
 
         The $500 paid on the website and the $100 charge, neither recorded:
         ``-300.00 - (-800.00) = +500.00``, then ``-400.00 - (-300.00) =
@@ -801,7 +801,7 @@ class TestATrueUpThatLoweredTheCard:
         """$500 planned Jan 18 and not marked, $300 owed stated Jan 20: nothing.
 
         A true-up includes an unmarked payment into the card dated on or before
-        it (ruling plan#2963), so its correction is ``-300.00 - (-800.00 +
+        it (ruling#2963), so its correction is ``-300.00 - (-800.00 +
         500.00) = 0.00``; the statement is paid in part as above.
         """
         card = self._unpaid(seed_user, seed_periods)
@@ -839,7 +839,7 @@ class TestATrueUpThatLoweredTheCard:
 
         A priced row stays outside its true-up, so the correction is ``0.00 -
         (-800.00) = +800.00``: named.  The row lands Jan 22, after the true-up,
-        so it reads ``min(800.00, 0.00) = 0.00`` (ruling plan#2948), and the
+        so it reads ``min(800.00, 0.00) = 0.00`` (ruling#2948), and the
         statement's ceiling is the ``0.00`` the card owes now: nothing is left
         of it, no shortfall, so the page draws nothing.  Marking the row Paid
         is what clears the drop.

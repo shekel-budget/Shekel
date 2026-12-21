@@ -3,7 +3,7 @@
 The loaders and the two bundles every surface of this package reads: what the
 growth chart needs (:class:`_ChartContext`), and that plus what the cards show
 (:class:`_ProjectionContext`).  Commit 28 (S6-01 / MED-01) collapsed the route
-bodies' parallel loading into one shared feed; plan task plan#4846 split the
+bodies' parallel loading into one shared feed; task#4846 split the
 chart's half off it, because the chart fragment is re-read on every slider step
 and reads none of the cards' figures.
 

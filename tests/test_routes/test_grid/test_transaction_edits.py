@@ -129,7 +129,7 @@ class TestTransactionCRUD(_TestTransactionCRUDMembers):
     def test_mark_credit_puts_the_row_on_the_card(self, app, auth_client, seed_user, seed_periods_today):
         """POST /transactions/<id>/mark-credit puts the row on the card, no payback.
 
-        Rulings plan#2887 / plan#2888 (plan task plan#2929): the row settles
+        ruling#2887 / ruling#2888 (task#2929): the row settles
         with its $123.45 moved on the card from its own day, and no CC Payback
         row is written -- the card's own payment pays it off.  This test graded
         the payback in the next period until then.
@@ -156,7 +156,7 @@ class TestTransactionCRUD(_TestTransactionCRUDMembers):
         with app.app_context():
             txn = self._create_test_txn(seed_user, seed_periods_today)
 
-            # First, the old Credit shape (no door writes it since plan#2929).
+            # First, the old Credit shape (no door writes it since task#2929).
             plant_old_credit(txn)
             db.session.commit()
             db.session.refresh(txn)

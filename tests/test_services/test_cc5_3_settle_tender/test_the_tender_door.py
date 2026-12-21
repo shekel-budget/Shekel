@@ -49,7 +49,7 @@ class TestASettleBooksOnTheTender:
 
         The byte-identical default -- the cell's checkmark, the mobile card's
         Mark Paid, every settle through ``CC-5-2`` -- and the "Paid from"
-        list's first member (ruling plan#3227).
+        list's first member (ruling#3227).
         """
         with app.app_context():
             _card(seed_user)
@@ -64,7 +64,7 @@ class TestASettleBooksOnTheTender:
         """The developer's worked case, read by every reader that counts money.
 
         Charged to the card by a Credit press, the verb's entry for a card
-        (``_settle.settle_onto_card``) since ruling plan#3227 took the card
+        (``_settle.settle_onto_card``) since ruling#3227 took the card
         out of "Paid from".  The row stays on Checking (its paycheck budgets
         it); its ONE movement is on the card, owned by the row's owner, dated
         the act's day on the ``entered`` basis; the card's fold reads
@@ -123,7 +123,7 @@ class TestASettleBooksOnTheTender:
     def test_a_row_on_savings_may_be_paid_from_checking(
         self, app, seed_user, seed_periods,
     ):
-        """A Savings bill paid from Checking: one list for every row (ruling plan#3227).
+        """A Savings bill paid from Checking: one list for every row (ruling#3227).
 
         The row's own account, then every cash account of the owner's, so a
         row off Checking names Checking as a row on Checking names Savings.
@@ -197,9 +197,9 @@ class TestTheTenderGate:
             self._still_projected(txn)
 
     def test_a_card_is_refused_naming_credit_and_cc(self, app, seed_user, seed_periods):
-        """A hand-built Paid naming the card is refused, not settled on the card (ruling plan#3227).
+        """A hand-built Paid naming the card is refused, not settled on the card (ruling#3227).
 
-        plan#3057's review (MEDIUM-2): Credit puts a bill on a card, and its
+        task#3057's review (MEDIUM-2): Credit puts a bill on a card, and its
         own gate admits the card (``movement_account.the_card``); "Paid
         from" lists the cash a bill was paid with.
         """
@@ -221,7 +221,7 @@ class TestTheTenderGate:
     def test_an_account_that_holds_no_cash_is_refused_per_kind(
         self, app, seed_user, seed_periods,
     ):
-        """A loan, a 401(k), a CD, a house: unwritable, one sentence (ruling plan#3227).
+        """A loan, a 401(k), a CD, a house: unwritable, one sentence (ruling#3227).
 
         A CD and a house are assets, so a predicate that widened to "not a
         loan" or to "an asset" fails on them.
@@ -249,7 +249,7 @@ class TestTheTenderGate:
     ):
         """Savings, an HYSA, a money market, a second checking: each holds the payment.
 
-        Ruling plan#3227: "Paid from" lists the row's own account, then every
+        ruling#3227: "Paid from" lists the row's own account, then every
         active account of the owner's that holds cash.  Until then the gate
         refused savings and a second checking as outside the cash-flow set
         (rulings R-CC37 and R-CC39).  How the paying account's balance and
@@ -302,7 +302,7 @@ class TestTheTenderIsRetainedAcrossARevert:
         Refused alternative (R-CC36's letter): the re-settle would have booked
         the `$120` on the row's own account -- the tender `$120` high, the
         row's account `$120` low, and the tender's statement line with
-        nothing to match.  Re-expressed by ruling plan#3104 (developer
+        nothing to match.  Re-expressed by ruling#3104 (developer
         2026-11-09, CLAUDE.md rule 5): the developer's case was a Checking
         bill paid from the CARD, and a revert of a row put on the card now
         takes its payment home (``tests/test_services/
@@ -338,7 +338,7 @@ class TestTheTenderIsRetainedAcrossARevert:
     ):
         """Only a NAMED tender moves it: the same movement, re-pointed onto the row's account.
 
-        Re-expressed by ruling plan#3104, for the reason
+        Re-expressed by ruling#3104, for the reason
         :meth:`test_a_reverted_bill_re_settles_on_its_tender_when_nothing_is_named`
         gives: a Savings bill paid from Checking, the re-settle naming
         Savings.  Left on the card, the revert would already have moved the
@@ -387,7 +387,7 @@ class TestATenderCorrectionOnASettledRow:
         counter moves, so a second stale tab meets a 409 rather than
         overwriting the correction; and the ledger follows: checking's line
         is back where it was and Savings' carries the payment.  It was
-        corrected to the card until ruling plan#3227 took the card out of
+        corrected to the card until ruling#3227 took the card out of
         "Paid from".
         """
         with app.app_context():

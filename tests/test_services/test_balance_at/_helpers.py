@@ -320,8 +320,8 @@ def _assert_grid_view_reconciles(view):
             == net[p] + period_timing[p] + book_vs_bank[p]
                + contribution[p] + accrual[p]
 
-    **The "On other accounts" term is gone** (plan task plan#2932, ruling
-    plan#2926): from plan step CC-4-1 ``net`` summed every member of the
+    **The "On other accounts" term is gone** (task#2932,
+    ruling#2926): from plan step CC-4-1 ``net`` summed every member of the
     owner's cash-flow set and an ``elsewhere`` term reconciled it with the one
     account's balance; the subtotals are that account's own now, so the
     identity is back in the form it had before.

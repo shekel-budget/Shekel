@@ -39,9 +39,9 @@ from flask_login import current_user
 
 from app.routes.accounts._bp import accounts_bp
 from app.routes.accounts._cash_page import load_cash_account_or_404
-from app.routes.accounts.statements import EVIDENCE_COPY
+from app.routes.accounts._statement_receipt import EVIDENCE_COPY
 from app.schemas.validation.statements import AgreementDaySchema
-from app.services import balance_at, bank_agreement
+from app.services import balance_at, bank_agreement, liability_sign
 from app.utils.auth_helpers import require_owner
 
 #: One schema instance, constructed at import like every sibling's.
@@ -74,6 +74,7 @@ def statement_agreement(account_id):
         account=account,
         agreement=agreement,
         evidence_copy=EVIDENCE_COPY,
+        owes=liability_sign.asks_owed(account.account_type),
     )
 
 

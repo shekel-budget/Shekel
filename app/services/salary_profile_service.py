@@ -132,7 +132,7 @@ def archive_profile(profile) -> int:
     # key rather than a convenience.
     #
     # Each scenario's rows are asked as ONE set through the own-amount door's
-    # per-item form (ruling plan#4557), because a row's refusal is that row's
+    # per-item form (ruling#4557), because a row's refusal is that row's
     # answer here -- ``None``, and the row is left declared, below -- never
     # its neighbours'.  The door loads what pricing the set reads once.
     by_scenario: dict[int, list] = {}

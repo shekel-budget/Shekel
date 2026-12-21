@@ -72,8 +72,8 @@ class StrandedRow:
             half of the refusal.
         clears_tomorrow: Whether the same save made tomorrow strands nothing:
             it moves the definition onto a card whose books open today, and
-            every row it would strand is dated today by arriving (ruling
-            **plan#4879**).  Read by :meth:`edit_remedy` alone.
+            every row it would strand is dated today by arriving
+            (**ruling#4879**).  Read by :meth:`edit_remedy` alone.
     """
 
     name: str
@@ -125,7 +125,7 @@ class StrandedRow:
             keeps it, so the refusal came back unchanged -- and
             R-PC93's "or delete "Rent" for good" is refused for any definition
             with payment history (round 8's M-1).  On a card a move to a later
-            paycheck does date a row by it (ruling **plan#2991**), so there it
+            paycheck does date a row by it (**ruling#2991**), so there it
             is a third way out the clause leaves unsaid.
         """
         if self.is_hidden:
@@ -141,7 +141,7 @@ class StrandedRow:
             change, or move it tomorrow.``  The day a card's books open stays
             inside them, so a bill moved onto it that day is already in the
             opening balance; tomorrow it is dated tomorrow, outside it
-            (ruling **plan#4879**).
+            (**ruling#4879**).
         """
         tomorrow = ", or move it tomorrow" if self.clears_tomorrow else ""
         return f"{self.remedy()}, then make the change{tomorrow}."

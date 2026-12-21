@@ -3,16 +3,16 @@
 Three things, each the browser's to decide, so rendered HTML cannot show them
 (plan step credit_card:CC-6):
 
-* **A repeat on each statement's due date** (task plan#2788).  Only a transfer
+* **A repeat on each statement's due date** (task#2788).  Only a transfer
   into a configured card may repeat by it, so the form offers the unit exactly
   while the chosen destination has due dates: an option hidden by a script, a
   box that is read-only and still posts, and a selection the script must NOT
   move all look the same in rendered HTML.
-* **The extra-payment sentence** (task plan#4046), shown exactly while the
+* **The extra-payment sentence** (task#4046), shown exactly while the
   chosen destination is a card with a payment of its own.  A card whose terms
   are not set has that payment and no due dates, so it shows the sentence and
   is not offered the unit: the script reads the two facts apart.
-* **The edit form of that payment** (task plan#4046), which renders no
+* **The edit form of that payment** (task#4046), which renders no
   recurrence control: the script finds nothing to link, and a real
   ``FormData`` states neither a repeat nor a destination, which the update
   door would refuse.  Under ``VERIFY_WRITE=1`` it is saved as it opened, and

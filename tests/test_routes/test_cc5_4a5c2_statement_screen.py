@@ -15,7 +15,7 @@ accept on Checking, the accept on the card) is
 TestTheRowsClearingLinkStaysOnTheRowsAccount::
 test_the_matcher_never_moves_a_kept_payment``.
 
-**Ruling plan#3104 (developer 2026-11-09) re-expressed the withheld bill**
+**ruling#3104 (developer 2026-11-09) re-expressed the withheld bill**
 under CLAUDE.md rule 5, its option text as picked: a revert of a row put on
 the card now takes its payment home, so "48 tests in 9 files that set that
 state up move to a second checking or savings account, where it still
@@ -176,7 +176,7 @@ class TestTheScreenSaysWhatItWithholds:
     ):
         """The ruled sentence, the account named as the owner named it; the row is not offered.
 
-        Re-expressed by ruling plan#3104 (module docstring).
+        Re-expressed by ruling#3104 (module docstring).
         """
         with app.app_context():
             checking = seed_user["account"]
@@ -202,7 +202,7 @@ class TestTheScreenSaysWhatItWithholds:
         The kept payment's stored column still reads `$120.00`; pressing
         Paid would record the plan's `$135.00`, and so does the payment's own
         screen offer it, so that is the figure the note names.  Re-expressed
-        by ruling plan#3104 (module docstring).
+        by ruling#3104 (module docstring).
         """
         with app.app_context():
             checking = seed_user["account"]
@@ -265,7 +265,7 @@ class TestTheScreenSaysWhatItWithholds:
         offers its payment, and matching it to 9/24 HOTEL -$120.00 moves the
         date to 9/24."*  The popover renders the row's own account among its
         'Paid from' options, and the press posts the option a browser sends.
-        Re-expressed by ruling plan#3104 (module docstring): Paid from
+        Re-expressed by ruling#3104 (module docstring): Paid from
         Savings, where it was Checking.  Left on the card, the revert would
         already have taken the payment home and the note would never have
         been drawn, so this would grade nothing.
@@ -325,7 +325,7 @@ class TestTheScreenSaysWhatItWithholds:
         The card's screen offers `-118.00` and Paid records `$118.00`, so
         the note names `$118.00`.  (The grid cell shows the plan's `$135.00`,
         which the balance counts, with the kept `$118.00` beside it.)
-        Re-expressed by ruling plan#3104 (module docstring): planned on
+        Re-expressed by ruling#3104 (module docstring): planned on
         Savings and paid from Checking, Paid from Savings.
         """
         with app.app_context():
@@ -372,8 +372,8 @@ class TestTheScreenSaysWhatItWithholds:
         stays allowed, ruling **R-CC141**).  It settles from its purchases
         now, so it is not withheld for its kept card payment and not named;
         the row itself is worth nothing to the offer (its purchase is the
-        figure), and Checking offers that purchase.  Re-expressed by ruling
-        plan#3104 (module docstring): Groceries planned on Savings, closed
+        figure), and Checking offers that purchase.  Re-expressed by
+        ruling#3104 (module docstring): Groceries planned on Savings, closed
         from Checking, its purchase on Savings, read on Savings' screen.
         Left on the card, the revert would already have taken the payment
         home and nothing would have been withheld, so this would grade
@@ -436,7 +436,7 @@ class TestAHeldRowNothingCanPriceOrWorthNothing:
         The lane's decision under ruling **balance:R-BAL207** (the edge case
         the developer cannot see): naming it would give a reason that is not
         why it is missing -- with its payment on its own account it would be
-        missing all the same.  Re-expressed by ruling plan#3104 (module
+        missing all the same.  Re-expressed by ruling#3104 (module
         docstring): Savings' screen, where it was Checking's.
         """
         with app.app_context():
@@ -471,8 +471,8 @@ class TestAHeldRowNothingCanPriceOrWorthNothing:
         no price on its day, a state no door writes, so the pricer answers
         ``None`` for the one payment -- the way ``test_batch`` reaches its
         own unreachable arms -- rather than leaving the arm ungraded.  The
-        arm prices its held payments as one set (ruling plan#4557), so the
-        set's answer is the one replaced.  Re-expressed by ruling plan#3104
+        arm prices its held payments as one set (ruling#4557), so the
+        set's answer is the one replaced.  Re-expressed by ruling#3104
         (module docstring): Savings' screen, where it was Checking's.
         """
         with app.app_context():
@@ -503,7 +503,7 @@ class TestAPageDrawnBeforeThePaymentMovedIsRefused:
     ):
         """Drawn while Projected, pressed after a pay from elsewhere and a revert: nothing lands.
 
-        Re-expressed by ruling plan#3104 (module docstring): Savings' page,
+        Re-expressed by ruling#3104 (module docstring): Savings' page,
         the pay from Checking, where they were Checking's and the card.
         """
         with app.app_context():
@@ -545,7 +545,7 @@ class TestAPageDrawnBeforeThePaymentMovedIsRefused:
     ):
         """Checking offered its kept payment; Paid from Savings moved it; nothing lands.
 
-        Re-expressed by ruling plan#3104 (module docstring): Checking's page
+        Re-expressed by ruling#3104 (module docstring): Checking's page
         and Paid from Savings, where they were the card's and Paid from
         Checking.
         """

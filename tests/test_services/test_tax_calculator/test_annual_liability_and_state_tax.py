@@ -210,8 +210,8 @@ class TestAnnualFederalLiability:
     def test_the_laws_per_status_rules_are_refused_not_priced_creditless(self, children):
         """Rules stating no credits raise, never price as a filer owed none.
 
-        Since plan step plan#3206 a year states its per-child credits once
-        (ruling plan#3340), so the law's per-status FederalRules carry none
+        Since step#3206 a year states its per-child credits once
+        (ruling#3340), so the law's per-status FederalRules carry none
         and only the resolver's slice does.  Read with a default of zero,
         2027's head-of-household rules priced $80,000 with two children at
         $6,244.00 where the law says $1,644.00 (measured 2026-11-11).  The

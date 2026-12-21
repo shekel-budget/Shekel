@@ -35,10 +35,10 @@ it to a balance-excluded status (contributing $0 to its period forever, never se
 posting to the ledger) and auto-created a phantom "CC Payback" Projected expense in
 `period_index + 1` (`app/services/credit_workflow.py`). The developer pays those bills with a real
 credit card that has interest, due dates, minimum payments, and flat-rate cash back. Credit stays as
-the way he says a purchase went on the card (ruling plan#2888): since `CC-6`'s task plan#2929 the
-press puts the row's payment on the card from the row's own date and writes no payback, and the
-card's payoff row pays it (`app/services/transaction_service/_credit.py`). The rows the old press
-gave a payback keep it until `CC-7`'s re-plan (plan#1034).
+the way he says a purchase went on the card (ruling#2888): since `CC-6`'s task#2929 the press puts
+the row's payment on the card from the row's own date and writes no payback, and the card's payoff
+row pays it (`app/services/transaction_service/_credit.py`). The rows the old press gave a payback
+keep it until `CC-7`'s re-plan (step#1034).
 
 The placeholder was financially wrong in five ways: the debt exists nowhere (net worth overstated by
 the outstanding card balance); spending attribution is destroyed (the source never posts; the
@@ -76,7 +76,7 @@ refuted is its section 8.
   render the grid on the card, the savings cockpit, obligations, the net-worth trend and the balance
   sheet. Every moved number is individually explained and signed off.
 - **End-to-end acceptance on the dev clone**, one walk: create card + params -> put a projected bill
-  on the card, by Credit or by naming the card as the bill's account (rulings plan#2888, plan#2926)
-  -> statement closes -> the payoff row prices from the fold -> settle the payment -> grace holds
+  on the card, by Credit or by naming the card as the bill's account (ruling#2888, ruling#2926) ->
+  statement closes -> the payoff row prices from the fold -> settle the payment -> grace holds
   (interest `$0.00`) -> force an underpayment -> the notice, and the finance-charge row once `CC-3i`
   / `CC-8` ship -> rewards accrue -> a redemption row -> the next payment shrinks.

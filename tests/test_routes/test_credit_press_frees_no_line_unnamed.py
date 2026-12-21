@@ -1,12 +1,12 @@
 """
-Shekel Budget App -- a Credit press that names no bank line frees none (plan task plan#2929)
+Shekel Budget App -- a Credit press that names no bank line frees none (task#2929)
 
 A row Paid on checking and matched to a bank line, then set back to Projected,
 keeps its payment un-dated and the match naming it (ruling R-BAL61).  A Credit
 press puts that kept payment on the card, which takes it out of the match, so
 the press must name the line first (ruling R-CC127); only the grid's one-click
 Mark Paid withdraws silently (R-CC56).  The press named none, so it is refused
-and nothing moves.  The popover's caption that names the line is plan#3056's.
+and nothing moves.  The popover's caption that names the line is task#3056's.
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ from tests._matched_payment import matched_and_reverted
 def test_a_credit_press_on_a_matched_reverted_row_is_refused(app, auth_client, seed_user):
     """$120 Paid on checking, matched, reverted: Credit is refused and the match stays.
 
-    Measured by the review of plan#2929 before the fix: 200, the payment moved
+    Measured by the review of task#2929 before the fix: 200, the payment moved
     to the card, and the line was unexplained again with no word on the page.
     """
     with app.app_context():

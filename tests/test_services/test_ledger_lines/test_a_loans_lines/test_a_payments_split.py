@@ -222,7 +222,7 @@ class TestAPaymentBooksItsSplit:
         own and not a smaller cash line, so the loan's line shows the cash the
         bank moved (+1000) and what of it was not principal (-500).  It was
         ``test_correction_is_invisible_to_the_cash_reader``, a stored cash
-        reader's query, until plan step plan#2914 deleted the store.
+        reader's query, until step#2914 deleted the store.
         """
         with app.app_context():
             scenario_id = seed_user["scenario"].id
@@ -309,7 +309,7 @@ class TestAPaymentBooksItsSplit:
         row's own ``25.00`` on the loan's line is read beside it, so every step
         is shown to have booked or dropped the row.  It was
         ``test_correction_is_disjoint_from_the_transaction_path``, with a
-        repeat of the row's stored sync, until plan step plan#2914 deleted the
+        repeat of the row's stored sync, until step#2914 deleted the
         store.
         """
         with app.app_context():
@@ -491,7 +491,7 @@ class TestTheSplitIsADateKeyedCorrection:
         the second (``$800``, due 03-01, balance 99500) clears ``round(99500
         * 0.005) = 497.50`` and pays 302.50 down.  Each books its own split,
         Loan -500.00 / Interest +500.00 and Loan -497.50 / Interest +497.50
-        (ruling plan#4779), 997.50 of interest between them.  No line names
+        (ruling#4779), 997.50 of interest between them.  No line names
         its payment; the payment-history table's two rows, 500.00 and 497.50,
         read the walk.
         """

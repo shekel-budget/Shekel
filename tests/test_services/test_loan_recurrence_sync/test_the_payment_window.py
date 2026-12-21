@@ -231,8 +231,8 @@ class TestLoanPaymentWindowResolver:
             loan = self._current_loan(seed_user, db.session)
             params = load_loan_params(loan.id)
             # amortize(12000.00, 0.05, 24): r = 0.05 / 12, (1 + r)^24 = 1.104941,
-            # 12000 * r * 1.104941 / 0.104941 = 526.46, by hand since plan task
-            # plan#3388 deleted compute_contractual_pi, which derived it.
+            # 12000 * r * 1.104941 / 0.104941 = 526.46, by hand since
+            # task#3388 deleted compute_contractual_pi, which derived it.
             contractual_pi = Decimal("526.46")
             tpl = make_loan_payment_template(
                 db.session, seed_user, loan,
@@ -335,7 +335,7 @@ class TestLoanPaymentWindowResolver:
         :attr:`~app.services.balance_at.LoanFigures.closing_date` is a window
         shape rather than a missing answer.  The payment STATES that figure:
         a DERIVE-mode one bills the term's last installment what closes the
-        loan on its record (ruling plan#3980), so it would close this one at
+        loan on its record (ruling#3980), so it would close this one at
         maturity with the balloon.
         """
         with app.app_context():

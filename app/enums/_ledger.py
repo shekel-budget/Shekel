@@ -109,7 +109,7 @@ class LedgerAccountKindEnum(enum.Enum):
                    account nets to zero once both have cleared.
 
     ``orphan``, a stored category row whose category was deleted, went with
-    the tables (plan task plan#4783): a chart key names a category that is
+    the tables (task#4783): a chart key names a category that is
     there, or the Uncategorized bucket.
     """
 

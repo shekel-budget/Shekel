@@ -37,8 +37,8 @@ checking -> savings transfer always has.  Ruled against: showing both sides
 member (hides a real planned act rather than a second view of one).
 
 **The set decides which ROWS a screen draws, not what its totals count**
-(developer ruling plan#2926, 2026-11-05, which amends ``R-CC16`` and
-``R-CC23`` for the grid's totals; plan task plan#2932).  The grid's Total
+(developer ruling#2926, 2026-11-05, which amends ``R-CC16`` and
+``R-CC23`` for the grid's totals; task#2932).  The grid's Total
 Income, Total Expenses and Net Cash Flow are the balance account's own -- what
 leaves it and what comes in -- so a bill on the card is drawn on the card's
 row, with its chip, and counted once, by the card's payment out of checking.
@@ -51,27 +51,27 @@ checking alone it is ``$665``, the ``$500`` grocery and the ``$165`` payment,
 and checking's balance moves by exactly that.  The far-leg query, the
 ``others`` view of the set and the seam's composed subtotal went together,
 having no reader left.  The dashboard's still-due totals follow the same rule
-(ruling plan#3524, plan task plan#3528), through
+(ruling#3524, task#3528), through
 :meth:`CashFlowSet.other_member`.  The analytics calendar's day, month and year
-totals (ruling plan#3526) count what each item MOVED on the balance account,
+totals (ruling#3526) count what each item MOVED on the balance account,
 whichever account its row is on
-(:func:`~app.services.balance_at.cash_moved_by_item`, ruling plan#4938), as the
+(:func:`~app.services.balance_at.cash_moved_by_item`, ruling#4938), as the
 grid's do; they asked :meth:`CashFlowSet.other_member` too, and added a
-checking row's whole worth though part of it was bought on the card, until plan
-task plan#4808.
+checking row's whole worth though part of it was bought on the card, until
+task#4808.
 
 The rule's subject -- the transfers with both endpoints in the set -- is
 spelled ONCE, by :func:`leg_accounts_shown`'s test of a transfer its caller
 already holds, which decides the LEGS every display reader draws (a reader
 draws a transfer's legs from the parent rather than loading its shadow rows,
 and asks this module which of its two sides the set shows).  It was spelled a
-second time, as a query the balance seam's composed subtotal read, until plan
-task plan#2932 deleted that subtotal.  Every display reader's rows are the
+second time, as a query the balance seam's composed subtotal read, until
+task#2932 deleted that subtotal.  Every display reader's rows are the
 set's OWN (:func:`own_rows_clause`) --
 every member's plan rows, less every shadow until plan step
 ``balance:X-bi-6-4d-2`` deleted them -- beside the LEGS of every
 transfer the set touches (:func:`touched_transfers_clause`, then
-:func:`set_transfer_legs`), one list since plan step **plan#2130** and two
+:func:`set_transfer_legs`), one list since **step#2130** and two
 halves of one value (``PlanItems``) until it: the grid since leaf
 ``X-bi-6-1``, the dashboard's bills, the calendar and the Spending report
 since leaf ``X-bi-6-1b``.  **The ROW spelling of the rule --
@@ -79,7 +79,7 @@ since leaf ``X-bi-6-1b``.  **The ROW spelling of the rule --
 ``far_leg_clause`` -- was DELETED at ``X-bi-6-1b`` with its last reader**: a
 fence with no reader is deleted, not kept.
 
-**A screen states its scope ONCE** (plan step **plan#2130**): it fills in a
+**A screen states its scope ONCE** (**step#2130**): it fills in a
 :class:`PlanScope` -- the set, the scenario, a :class:`Paychecks`,
 :class:`AttributionSpan` or :class:`DrawnSpan` window, a :class:`StatusBand`,
 expenses only, and whether a row filed outside the set joins it for the money it
@@ -140,7 +140,7 @@ class CashFlowSet:
 
     Built by :func:`app.services.account_resolver.resolve_cash_flow_set`; read
     by every plan-item reader; the balance seam reads only its
-    :attr:`balance`, through the route (plan task plan#2932).  Frozen and
+    :attr:`balance`, through the route (task#2932).  Frozen and
     total: :attr:`balance` is always a member of :attr:`members`, which is
     never empty.
 
@@ -204,8 +204,8 @@ class CashFlowSet:
         """Return the member *item* is on, or ``None`` when it is the balance account.
 
         Which account an item still to be paid is EXPECTED to move through
-        (developer rulings plan#2926, plan#3524 and plan#3526; plan tasks
-        plan#2932, plan#3528 and plan#3529).  Its readers are the
+        (developer ruling#2926, ruling#3524 and ruling#3526;
+        task#2932, task#3528 and task#3529).  Its readers are the
         dashboard's still due, over Projected rows alone, and the analytics
         calendar's ESTIMATED occurrences past the last saved paycheck, which
         have no row and no movement and so are on one account whole
@@ -224,9 +224,9 @@ class CashFlowSet:
         bought in part on the card is on checking here and on both accounts in
         its movements, which are the balance seam's to read: the grid's
         totals and the calendar's saved items take them from one producer
-        there (:func:`~app.services.balance_at.cash_moved_by_item`, ruling
-        plan#4938).  The calendar's folds asked this for every item until plan
-        task plan#4808.
+        there (:func:`~app.services.balance_at.cash_moved_by_item`,
+        ruling#4938).  The calendar's folds asked this for every item until
+        task#4808.
 
         Args:
             item: A row or a leg this set's loader selected
@@ -296,7 +296,7 @@ def leg_accounts_shown(
     line's side; one with a single endpoint in the set shows from that
     endpoint; one touching no member shows nowhere.  Stated over the two
     endpoint columns of a transfer the caller already holds; it is the
-    rule's only spelling since plan task plan#2932 deleted the query the
+    rule's only spelling since task#2932 deleted the query the
     balance seam's composed subtotal read.
 
     **The fourth arm is the rule's own gap, reproduced rather than decided
@@ -313,7 +313,7 @@ def leg_accounts_shown(
     has no side on -- a 500 on the grid).
 
     **A recurring transfer's DEFINITION is asked the same question** (plan
-    step ``pay_calendar:C9``, task plan#3945): past the last saved paycheck
+    step ``pay_calendar:C9``, task#3945): past the last saved paycheck
     the analytics calendar draws an estimated occurrence of a transfer
     template where its written transfer's leg would be drawn, and the two
     endpoint columns are the template's.
@@ -352,7 +352,7 @@ def touched_transfers_clause(cash_flow: CashFlowSet):
     set's plan items loads before :func:`leg_accounts_shown` decides which
     side -- if any -- it draws.  :func:`load_plan_items` puts THIS on its
     transfer query beside :func:`own_rows_clause` on its row query, with the
-    screen's window and status band on both (plan step **plan#2130**; every
+    screen's window and status band on both (**step#2130**; every
     display reader appended the two clauses and its own filters itself until
     then); the grid's loader spelled it inline until leaf ``X-bi-6-1b`` gave
     it three more readers.
@@ -380,9 +380,9 @@ def set_transfer_legs(
     transfer.  The leaf's loader takes the rule as a function so that it
     states no set of its own; this is where the set supplies it, ONCE, for
     every reader (leaf ``X-bi-6-1b``), through :func:`load_plan_items` since
-    plan step **plan#2130**.  A reader that reads the legs' records asks that
+    **step#2130**.  A reader that reads the legs' records asks that
     loader to pre-load them (``side_records``: the Spending report's settled
-    items, ruling **plan#2136**); the grid, the dashboard and the calendar
+    items, **ruling#2136**); the grid, the dashboard and the calendar
     read none.
 
     Args:
@@ -535,11 +535,11 @@ class AttributionSpan:
 class DrawnSpan:
     """A calendar span: the items that can be DRAWN on a day inside it.
 
-    The analytics calendar's window (plan task plan#2959).  An item is drawn on
+    The analytics calendar's window (task#2959).  An item is drawn on
     the day its account counts it from
     (:func:`~app.services.balance_at.plan_item_day`): its paycheck's attribution
     day, inside that paycheck, or, for an item a card counts from its own date
-    (ruling plan#2926), that date, which can fall outside it.  So the items that
+    (ruling#2926), that date, which can fall outside it.  So the items that
     can land in the span are those filed in a paycheck it touches and those dated
     inside it; the calendar's placement drops the rest.  Selected by paycheck
     alone (:class:`Paychecks`), $50.00 on the card dated Jan 31 with its row in
@@ -582,8 +582,8 @@ class DrawnSpan:
 class PlanScope:
     """WHICH plan items a screen draws: its scope, stated once for both tables.
 
-    The one value a reader of the set's plan items fills in (plan step
-    **plan#2130**, ruling **plan#2131**): the grid, the dashboard's bills, the
+    The one value a reader of the set's plan items fills in
+    (**step#2130**, **ruling#2131**): the grid, the dashboard's bills, the
     calendar and the Spending report each state their scope here and call
     :func:`load_plan_items`, which turns every part into a clause for each
     parent table in one place.  Until that step each wrote two queries, one
@@ -607,7 +607,7 @@ class PlanScope:
             (:func:`~app.services.cash_ledger.rows_moving_money_on`): a
             Savings bill marked Paid from checking.  The calendar's, whose
             totals count that money and so must draw the row it belongs to
-            (ruling plan#4938).  A transfer needs no such arm: a side of it on
+            (ruling#4938).  A transfer needs no such arm: a side of it on
             the balance account is a side the set touches.
     """
 
@@ -628,7 +628,7 @@ def load_plan_items(
 ) -> list[PlanItem]:
     """Load the plan items *scope* selects: bill rows, then transfer sides.
 
-    **The ONE loader of a screen's plan items** (plan step **plan#2130**).
+    **The ONE loader of a screen's plan items** (**step#2130**).
     Each part of the scope becomes a clause on both parent tables here --
     the scenario, the window, live (not deleted) and the status band through
     :func:`_scoped`; the set through :func:`own_rows_clause` and
@@ -641,7 +641,7 @@ def load_plan_items(
     row's alone; no screen's :class:`PlanScope` would change.
 
     **Each table's loads are the screen's, and only for a read of its own**
-    (task plan#4569, rulings plan#4121 and plan#4123).  What pricing reads is
+    (task#4569, ruling#4121 and ruling#4123).  What pricing reads is
     the amount model's to load: each of its set doors re-selects what the
     parents it is handed miss, so a load a screen applied for pricing's
     sake would be a second home of the door's.  Until that task this loader
@@ -652,7 +652,7 @@ def load_plan_items(
 
     **The list is in one order, a function of the data**: rows by id, then
     the sides in transfer id then side order -- exactly
-    :func:`~app.services.transfer_legs.key_order` (finding **plan#2186**).
+    :func:`~app.services.transfer_legs.key_order` (**finding#2186**).
     The row query carried no ``ORDER BY`` before, so a grid cell holding two
     rows drew them in whatever order the planner returned, which two copies of
     one state showed reversed (the X-bi-6-5 kit, 2026-10-29).
@@ -672,8 +672,8 @@ def load_plan_items(
         side_records: ``True`` for a screen whose readers read a side's
             RECORD (the Spending report's timeliness): every side's record is
             pre-loaded in one statement
-            (:func:`~app.services.transfer_legs.preload_side_records`, ruling
-            **plan#2136**: called by a reader that reads records, and by no
+            (:func:`~app.services.transfer_legs.preload_side_records`,
+            **ruling#2136**: called by a reader that reads records, and by no
             other).
 
     Returns:

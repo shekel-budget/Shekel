@@ -80,9 +80,9 @@ asserts that no template and no recurrence rule was persisted by any of them.
 **``VERIFY_WRITE=1`` adds two passes that write**: a third-Tuesday definition
 saved through each real form and read back from the rule, its rows, the
 Recurring page and the edit form, then deleted through the app's own
-permanent-delete doors (plan#2680, :func:`_drive_weekday_round_trip`); and a
+permanent-delete doors (task#2680, :func:`_drive_weekday_round_trip`); and a
 card's own payment saved as its edit form opened, its card, repeat and rows
-read back unchanged (plan#3317, :func:`_drive_card_destination`).  Both are
+read back unchanged (task#3317, :func:`_drive_card_destination`).  Both are
 refused against the shared ``shekel``, as the line form's write pass is.  Run
 against a clone either way.
 
@@ -102,7 +102,7 @@ Exit code 0 when every check passes, 1 on a failure, 2 when the preconditions
 are not met.  It is paced: the dev app runs the real Valkey limiter (30/minute
 on each page per signed-in browser, prod behaviour), and a burst meets 429s.
 
-**Its drives live in three sibling modules** since plan#2680 split this
+**Its drives live in three sibling modules** since task#2680 split this
 script at 1,000 lines: ``_recurrence_form_kit.py`` (the shared instrument:
 where the app answers, the check record and the ``FormData`` readers, which
 ``verify_line_cadence_form.py`` reads too), ``_recurrence_form_cadence.py``

@@ -51,7 +51,7 @@ that they have not answered for, are BARRED: no destination makes such a line
 legal, because the money it moved is already in the budget in another shape.
 The screen renders no create control for one, on EITHER of the two lists the
 pass files a barred line in (:attr:`~._reads.ReviewSet.parked` and
-``answered_never``, split at plan step ``bank_import:X-gj-4c``), and
+``add_shut``, split at plan step ``bank_import:X-gj-4c``), and
 :func:`~._bars.reject_barred_line` refuses it at this door, which is the half a
 crafted body or a stale page reaches.  **This door is blind to which list**,
 because it reads :meth:`~._bars.CreationBars.bar_for` rather than the screen's
@@ -77,10 +77,12 @@ from typing import TYPE_CHECKING
 from app.enums import MovementFigureSourceEnum, SettledDayBasisEnum
 from app.exceptions import ValidationError
 from app.extensions import db
+from app.models.account import Account
 from app.models.statement_import import BankStatementLine
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.services import entry_service
+from app.services.account_projection import is_revolving
 from app.services.cash_ledger import movement_figure_for
 from app.services.settle_day import SettleDay
 from app.services.stated_figure import StatedFigure
@@ -112,7 +114,7 @@ from ._subjects import CandidateRow, RowKind
 from ._outcome import FiledMerchant
 from ._reads import as_bank_line
 from ._naming import name_the_filed_definition
-from ._rules import LinePipeline, is_inflow, pipeline_for
+from ._rules import LinePipeline, is_inflow
 from ._scope import ReviewScope, reject_impossible_days
 from ._valuation import purchase_candidate
 
@@ -144,7 +146,7 @@ def _load_line(
 
     The third refusal IS this door's own, because it is about what THIS DOOR
     builds rather than about matching: the line must be one
-    :func:`~._rules.pipeline_for` routes to
+    :func:`~._bars.line_pipeline` routes to
     :attr:`~._rules.LinePipeline.PURCHASE`.
 
     **It was *the line must be money LEAVING*, and neither half of that is the
@@ -156,15 +158,19 @@ def _load_line(
     envelope its merchant rule names.  The TEST was the sign, and plan step
     ``bank_import:X-gj-2b-2`` built the act that files such a line, so the sign
     no longer decides: an inflow whose merchant carries a container answer is a
-    refund this door owns, and every other inflow is
+    refund this door owns, and on a bank account every other inflow is
     :func:`~._income.record_income_from_line`'s.  Asking the dispatcher is what
     keeps this refusal and the screen's own partition one answer.
 
-    **What is still refused, and why it is not a guess** -- an inflow the
-    owner has said NOTHING about.  Filing one against a budget line would name
-    a container they never gave, which is what ruling **R-HX** refused.  16 of
-    the developer's own unexplained lines are inflows, so this is the ordinary
-    shape rather than a crafted request.
+    **What is still refused on a bank account, and why it is not a guess** --
+    an inflow the owner has said NOTHING about.  Filing one against a budget
+    line would name a container they never gave, which is what ruling **R-HX**
+    refused.  16 of the developer's own unexplained lines are inflows, so this
+    is the ordinary shape rather than a crafted request.  **On a credit card
+    such a line IS this door's** (task#5052, ruling#5048): it is
+    a refund, and the envelope it goes back to is the one the owner picked on
+    the card, so nothing is guessed.  The card's cash back is the income
+    door's, and a payment to the card is refused by its bar.
 
     **What it SENDS the owner to changed at ruling bank_import:R-GW**, and the sentence
     with it.  It used to say *match it to the row it belongs to instead*,
@@ -200,16 +206,13 @@ def _load_line(
     # credit from a merchant whose SPENDING the owner has placed is a refund
     # back into that same container; a deposit nobody has claimed is not, and
     # filing one against a budget line would be the guess ruling **R-HX**
-    # refused.  Asked through :func:`~._rules.pipeline_for`, which is the SAME
+    # refused.  Asked through :func:`~._bars.line_pipeline`, which is the SAME
     # function :func:`~._leftovers.leftovers` routes by -- so this door refuses
     # exactly the lines the screen renders no create control for, and the two
     # cannot come to disagree.
-    rule = answers.view.rules.get(line.merchant_id)
-    pipeline = pipeline_for(
-        amount=line.amount,
-        answer=rule.answer if rule is not None else None,
-    )
-    if pipeline is not LinePipeline.PURCHASE:
+    # On a CARD the owner's pick on this line is claim enough for a refund, and
+    # what is turned away here is its cash back (task#5052).
+    if answers.pipeline_of(line) is not LinePipeline.PURCHASE:
         raise ValidationError(
             "That line is money coming IN, and you have not said where this "
             "merchant's spending goes -- so it is not a refund this app can "
@@ -308,10 +311,24 @@ def _born_purchase(
             own close needs the identical value and a second construction is the
             duplication :func:`_observed` exists to remove.
         scope: The pass, which is the ONE statement of whose account this is.
+            **The purchase names the STATEMENT's account whatever account its
+            envelope is on** (task#5051, design
+            ``docs/design/credit_card_from_scratch.md`` 3.2): the bank says
+            the money moved there, so a card's swipe filed into a Checking
+            envelope leaves the envelope and is owed on the card, and
+            Checking's cash does not move.  **A card other than the
+            envelope's own is named by the CC tick** (``on_card``, task#2930),
+            the one act that puts a purchase on a card: "Paid from"
+            (``account_id``) lists only the envelope's own account and the
+            accounts that hold cash, never a card (ruling#3227).
 
     Returns:
         The staged :class:`~app.models.transaction_entry.TransactionEntry`.
     """
+    on_a_card = (
+        scope.account_id != envelope.account_id
+        and is_revolving(db.session.get(Account, scope.account_id))
+    )
     return entry_service.create_entry(
         transaction_id=envelope.id,
         user_id=scope.owner_id,
@@ -353,6 +370,9 @@ def _born_purchase(
             )[:200],
             purchased_on=made_on,
             settle_day=observed,
+            account_id=None if on_a_card else scope.account_id,
+            on_card=on_a_card,
+            card_account_id=scope.account_id if on_a_card else None,
         ),
     )
 
@@ -554,6 +574,7 @@ def create_purchase_from_line(
         ActReads(
             scope=scope, minted=minted,
             placeable=answers.view.placeable_templates,
+            posted_on=line.posted_on,
         ),
     )
 

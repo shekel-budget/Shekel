@@ -1,7 +1,7 @@
 """
 Shekel Budget App -- migration ``f6d3a9c1e7b4``: the day a row came onto its card
 
-Task plan#4810, ruling **plan#4836**.  What is pinned, on this test's own clone:
+task#4810, **ruling#4836**.  What is pinned, on this test's own clone:
 
 * the UPGRADE saves, for a repeating row already on a card, the earlier of its due date
   and the day it was created in New York, so the row's date stands; and leaves NULL every

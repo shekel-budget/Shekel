@@ -456,9 +456,9 @@ class TestTheInterestChipAndTheBalanceAreOneWalk:
 
 
 class TestTheSubtotalsAreTheBalanceAccountsOwn:
-    """Plan task plan#2932: the grid's totals are what leaves the balance account.
+    """task#2932: the grid's totals are what leaves the balance account.
 
-    Developer ruling plan#2926 (2026-11-05): "the grid's totals show what
+    Developer ruling#2926 (2026-11-05): "the grid's totals show what
     leaves checking, so 'On other accounts' goes".  The grid still draws every
     row of the owner's cash-flow set; its Total Income, Total Expenses and Net
     Cash Flow are the balance account's OWN, so they are exactly
@@ -671,11 +671,11 @@ class TestTheSubtotalsAreTheBalanceAccountsOwn:
 
 
 class TestACardPurchaseCountsOnce:
-    """Plan task plan#2932's own case: a purchase on the card and the payment that pays it off.
+    """task#2932's own case: a purchase on the card and the payment that pays it off.
 
-    Rulings plan#2888 and plan#2910: a purchase on the card is the card's, and
+    ruling#2888 and ruling#2910: a purchase on the card is the card's, and
     the card's payment out of checking on the next payday after its date pays
-    it off.  Plan#2890's review measured the grid summing both into checking's
+    it off.  task#2890's review measured the grid summing both into checking's
     totals -- ``$800`` of groceries on the card dated Jan 3 in the Jan 2
     paycheck read Total Expenses ``$800`` on Jan 2 (with ``$800`` "On other
     accounts") and ``$800`` again on Jan 16 for the payment (its A2), and

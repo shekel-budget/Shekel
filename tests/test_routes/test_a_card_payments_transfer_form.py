@@ -1,8 +1,8 @@
 """
 Shekel Budget App -- the recurring transfer form and a card's payment (CC-6)
 
-Plan step **credit_card:CC-6**, task plan#4046.  A card's worked-out payment
-pays its card only and repeats as its card's page sets it (task plan#2679), so
+Plan step **credit_card:CC-6**, task#4046.  A card's worked-out payment
+pays its card only and repeats as its card's page sets it (task#2679), so
 its edit form on the generic recurring transfer form:
 
 * renders its destination DISABLED, with the update door's own sentence as its

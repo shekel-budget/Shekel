@@ -201,7 +201,7 @@ class TestAStep3RefusalRollsBack:
     def test_the_saved_file_holds_the_deploy_s_log_then_the_app_s(self, stack):
         """The migrate container's log, which names the refusal, comes first.
 
-        Since card plan#2166 the deploy runs in the migrate service, so its
+        Since card step#2166 the deploy runs in the migrate service, so its
         log, not the app's, says why step 3 failed.  Each log sits under a
         header naming its container, in the order they ran.
         """
@@ -283,7 +283,7 @@ _FAILURE_PATHS = pytest.mark.parametrize(
 
 
 class TestARunningDeployIsStoppedBeforeTheRead:
-    """Card plan#2166: the migrate container, where step 3 now runs, is stopped first.
+    """Card step#2166: the migrate container, where step 3 now runs, is stopped first.
 
     ``docker compose up -d app`` runs the migrate service and waits for it, so
     a ``up`` that fails with the deploy still running leaves that container
@@ -342,9 +342,9 @@ class TestARunningDeployIsStoppedBeforeTheRead:
 
 
 class TestAFailedNewAppIsStopped:
-    """Ruling plan#3539: a failed new app is stopped, so a failed release is never left serving.
+    """ruling#3539: a failed new app is stopped, so a failed release is never left serving.
 
-    Since card plan#2166 the app runs no migration: the deploy, step 3 with it,
+    Since card step#2166 the app runs no migration: the deploy, step 3 with it,
     runs in the migrate container, whose stop the stamp read's finality rests
     on (rulings R-BAL115 and R-BAL119, ``TestARunningDeployIsStoppedBeforeTheRead``).
     The app container running the TARGET image is still stopped on both
@@ -460,7 +460,7 @@ class TestAFailedNewAppIsStopped:
 
 
 class TestAPreviousImageThatCannotRunHereIsNotRePinned:
-    """Card plan#2166: a re-pin is a recovery only under compose files the image can run.
+    """Card step#2166: a re-pin is a recovery only under compose files the image can run.
 
     The migrate service runs ``scripts/owner_entrypoint.sh`` from the app's
     image, and an image built before the card has none, so re-pinning one
@@ -603,11 +603,11 @@ class TestTheRefusalSaysOnlyWhatTheStampShows:
 
 
 class TestTheRefusalRestoresThroughTheRestoreScript:
-    """Ruling plan#3675: the refusal names ``scripts/restore.sh``, and types no restore.
+    """ruling#3675: the refusal names ``scripts/restore.sh``, and types no restore.
 
     The typed ``pg_restore --clean`` it replaced drops only what the dump holds, so a
-    table the failed release's committed migration added made it refuse (finding
-    plan#3674).  The script drops the app's schemas and restores the dump into them in
+    table the failed release's committed migration added made it refuse
+    (finding#3674).  The script drops the app's schemas and restores the dump into them in
     one transaction, and ends by starting the app with docker compose, which runs the
     image ``.env`` pins: so the app is stopped first, the pin put back second, and the
     restore run third, never the pin after the restore.

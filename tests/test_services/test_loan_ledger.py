@@ -213,9 +213,9 @@ class TestFoldIsTotal:
         FIRST and the poison installed afterwards, around the fold alone: a
         poison installed before setup grades the fixture.  *A third binding,
         ``_posting_reconcile``'s by-name import that the stored ledger's anchor
-        writers called to file a correction, went at plan task plan#3132 with
-        the suite's last writer call, and the module itself at plan task
-        plan#3133.*
+        writers called to file a correction, went at task#3132 with
+        the suite's last writer call, and the module itself at
+        task#3133.*
 
         This is not every route to a calendar: ``recurrence._authoring``'s own
         ``calendar_for`` and ``pay_period_service.get_all_periods`` are two
@@ -257,8 +257,8 @@ class TestTheFoldTakesNoCalendarAndThePackageHoldsNone:
     ``resolve_anchor_pay_period`` had one consumer left between them -- the two
     anchor-posting writers -- and those filed through
     ``pay_calendar.PayCalendar.filing_period`` after it, as the worked-out
-    ledger's account and loan anchors do (the writers went at plan task
-    plan#3133).  The tests that pinned the
+    ledger's account and loan anchors do (the writers went at
+    task#3133).  The tests that pinned the
     locator's three branches went with it, because the branches themselves did:
     that chain is one clamp now, proven equal to it on every day of each shape
     ``test_pay_calendar_value/test_which_period_holds_a_day.py`` walks and
@@ -682,7 +682,7 @@ class TestTheSettledWalkChargesOncePerInstallment:
     and ``test_posting_ledger_loan_reconciliation.test_the_reader_against_hand_worked_figures`` 's
     ``test_biweekly_due_month_collision_charges_the_month_once`` (named
     ``test_biweekly_due_month_collision_reconciles_and_only_row_dates_differ`` in
-    ``test_the_reader_runs_beside_the_resolver`` until plan task plan#3384).
+    ``test_the_reader_runs_beside_the_resolver`` until task#3384).
     All four are re-anchored on the one-charge rule (developer, 2026-09-02).
     *The false sentence is recorded rather than deleted because of what it was:
     a claim a fix wrote about ITSELF, which its own tests could not grade, and a

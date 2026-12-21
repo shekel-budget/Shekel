@@ -87,7 +87,7 @@ class DailyView:  # pylint: disable=too-many-instance-attributes
     reconcile with the grid.  The ``elapsed_*`` / ``remaining_*`` figures are
     the MEASURED / PROJECTED in-out folds (from ``day_totals``): what each
     drawn item moves on the balance account, the figures the grid's subtotals
-    add (ruling plan#4938).  They COINCIDE with the balance's own movement in
+    add (ruling#4938).  They COINCIDE with the balance's own movement in
     ordinary data and part from it in two ways, neither a defect: the balance
     also takes the owner's true-ups and leaves out a card's row dated by the
     day its books opened (already in the opening, ruling R-HG), and it moves
@@ -145,7 +145,7 @@ class MonthSummary:  # pylint: disable=too-many-instance-attributes
     -- the analytics-audit cross-cutting fix).  Since plan step CC-4-3 the
     day cells draw the paycheck's rows across the owner's cash-flow set
     (ruling ``R-CC16``), and every figure here counts what moved on the
-    balance account alone (rulings plan#3526 and plan#4938): a row with money
+    balance account alone (ruling#3526 and ruling#4938): a row with money
     on another account is drawn at its whole figure with that account's chip,
     and only what it moved on the balance account is in a total, so the
     month's figures and its balance line are one account's.
@@ -198,14 +198,14 @@ def get_month_detail(  # pylint: disable=too-many-arguments
 
     Queries the items that can be drawn in the given month, assigns each to
     the day its own account counts it from (its due date clamped into its pay
-    period, or a card's own date, plan task plan#2959; see
+    period, or a card's own date, task#2959; see
     :func:`~app.services.calendar_items._drawn_days`), and computes
     income/expense totals, projected
     month-end balance, large/infrequent flags, and -- when ``today`` is
     supplied -- the daily running-balance projection (:class:`DailyView`).
 
     **Past the owner's last saved paycheck the entries are ESTIMATED**
-    (plan step ``pay_calendar:C9``, task plan#3945, closing ledger row
+    (plan step ``pay_calendar:C9``, task#3945, closing ledger row
     **N-394**): no row exists there, so each recurring definition's
     occurrence sits where its row would, read off the cash folds the balance
     line folds (:func:`~app.services.calendar_items.span_items`), and the
@@ -216,7 +216,7 @@ def get_month_detail(  # pylint: disable=too-many-arguments
     step ``credit_card:CC-4-3``** (ruling ``R-CC16``): the primary grid
     account plus its active cards, read through the one clause every
     plan-item reader appends, with the balance line still ONE member's.
-    **The totals are that member's alone** (rulings plan#3526 and plan#4938):
+    **The totals are that member's alone** (ruling#3526 and ruling#4938):
     every row is drawn, and the day, month and year figures add what each
     moved on that account (:func:`~app.services.calendar_day_flows
     .fold_income_expense`), so a row filed outside the set with money there is
@@ -402,10 +402,10 @@ def _assign_transactions_to_days(
     .query_transactions_for_range`, the one query whose rows and legs this
     folds, and past the last saved paycheck the estimated occurrences each
     member shows); how much of each the figures COUNT is carried on its entry
-    (``on_balance``, rulings plan#3526 and plan#4938).
+    (``on_balance``, ruling#3526 and ruling#4938).
     Every item was re-checked here against
-    :func:`~app.utils.balance_predicates.is_balance_contributing` until ruling
-    **plan#2262** deleted that -- the remediation's belt-and-suspenders, a
+    :func:`~app.utils.balance_predicates.is_balance_contributing` until
+    **ruling#2262** deleted that -- the remediation's belt-and-suspenders, a
     second statement of the predicate over items the SQL had already
     filtered.  It could drop only what the SQL dropped, so no figure moved;
     what it did was hide the SQL filter from every behaviour test (switching
@@ -446,7 +446,7 @@ def _assign_transactions_to_days(
         if key in seen:
             continue
         # The day its account counts it from, resolved once for the build
-        # (``calendar_items._drawn_days``, plan task plan#2959); indexed with
+        # (``calendar_items._drawn_days``, task#2959); indexed with
         # ``[]`` as its worth is, every item having one.
         display_day = _day_in_month(ctx.items.days[key], month, ctx.year)
         if display_day is None:
@@ -460,7 +460,7 @@ def _assign_transactions_to_days(
         day_map[display_day].append(entry)
 
     # Past the last saved paycheck, each estimated occurrence sits where its
-    # row would: its attribution day (a card's own date past it is plan#4574's).
+    # row would: its attribution day (a card's own date past it is task#4574's).
     # No row answers one, so nothing here can be counted twice.
     for flow in ctx.items.estimated:
         display_day = _day_in_month(flow.attributed_on, month, ctx.year)
@@ -503,7 +503,7 @@ class _MonthBuildContext:
     ``cash_flow`` is the set the items were selected across, and its
     :attr:`~app.services.cash_flow_set.CashFlowSet.balance` the member whose
     running balance, month-end figure and name the summaries carry.  It
-    carried that member alone, as ``account``, until plan task plan#3529:
+    carried that member alone, as ``account``, until task#3529:
     an estimated occurrence is asked which member it is on, and the set
     holds the balance line, so one field answers both.
     Bundling these into the context the build shares keeps
@@ -519,7 +519,7 @@ class _MonthBuildContext:
     exactly when nothing in this build repeats -- see
     :func:`~app.services.calendar_infrequency.badge_cadence`.
 
-    Seven fields, where it was nine until task plan#3945 moved three of them
+    Seven fields, where it was nine until task#3945 moved three of them
     (the periods, their rows and what each row is worth) into one record,
     :class:`~app.services.calendar_items.SpanItems`, beside the estimated
     occurrences it added.
@@ -573,7 +573,7 @@ def _build_month_summary(month: int, ctx: _MonthBuildContext) -> MonthSummary:
     # was a second implementation of what ``paycheck_calculator`` asks to
     # decide a 24-per-year deduction's cadence.  The paydays this card holds
     # money for (ruling **balance:R-IB**): saved, and projected past the last
-    # saved one since task plan#3945 gave those paychecks their estimated
+    # saved one since task#3945 gave those paychecks their estimated
     # entries, but never the rhythm before the first payday, where nothing is
     # estimated.  ``projection_paydays_in_month_through`` states it beside its
     # twin.
@@ -756,7 +756,7 @@ def _compute_month_end_balance(
     pure transaction running-balance of the BALANCE account, the one
     account whose money the month's totals count.  The cells draw the whole
     set's rows since plan step CC-4-3, and the totals add what each moved on
-    this account (rulings plan#3526 and plan#4938), as the grid's do.  What
+    this account (ruling#3526 and ruling#4938), as the grid's do.  What
     separates the net from this line's movement is what :class:`DailyView`
     names: the owner's true-ups, and the day a row
     is drawn on against the day its money moves

@@ -2,7 +2,7 @@
 reads a payment's claim through the movement.
 
 A payment goes on the card by a Credit press, and a "Paid from" correction
-re-points one onto Savings: since ruling plan#3227 "Paid from" names a cash
+re-points one onto Savings: since ruling#3227 "Paid from" names a cash
 account, never a card.
 """
 

@@ -57,7 +57,7 @@ def list_categories_for_edit(
     pick, so the create forms still read :func:`list_active_categories`.
 
     One producer for the two edit forms that offer it: the recurring bill's
-    (``templates.edit_template``, task plan#3267) and a placed row's popover
+    (``templates.edit_template``, task#3267) and a placed row's popover
     (``transactions.forms.render_full_edit``).
 
     Args:

@@ -109,10 +109,10 @@ class TransferSpec:  # pylint: disable=too-many-instance-attributes
             ``balance:X-ci-1``, ruling **R-BAL94**); ``None`` only for an
             ad-hoc transfer, which no definition placed.
         on_card_from: The day a repeating transfer came onto the card it pays
-            (ruling **plan#4836**), from the transfer recurrence engine;
+            (**ruling#4836**), from the transfer recurrence engine;
             ``None`` from every other caller.
-        first_due_on: The day the repeat writing this transfer gives it (ruling
-            **plan#5109**), from the transfer recurrence engine; ``None`` from every
+        first_due_on: The day the repeat writing this transfer gives it
+            (**ruling#5109**), from the transfer recurrence engine; ``None`` from every
             other caller.
     """
 

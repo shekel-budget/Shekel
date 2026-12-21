@@ -5,14 +5,14 @@ Which settled status a row of a given TYPE takes -- income is Received, an
 expense is Paid -- and the two things that follow from it: the refusal when a
 door asks for the other one, and the narrowed set a dropdown may OFFER.
 
-**The dropdown speaks the status a row is DRAWN as** (plan task plan#3054),
+**The dropdown speaks the status a row is DRAWN as** (task#3054),
 so this module also holds what a status POSTED from it means
 (:func:`requested_status_id`): a row put on the card is stored Paid and drawn
 Credit (``status_seam.drawn_status_id``), the dropdown selects Credit on it,
 and an untouched Save posts Credit back.  What it offers and what it posts are
 read through the same answer, so they cannot part, and a refusal of what it
-posts is said in that status too (:func:`verify_requested_status`, plan task
-plan#3057).
+posts is said in that status too (:func:`verify_requested_status`,
+task#3057).
 
 **It is a display convention with an enforced consequence**, which is why it is
 a leaf of its own rather than a line inside the settle.  Every reader of the
@@ -220,8 +220,8 @@ def offerable_status_ids(txn: Transaction) -> frozenset[int]:
     test cannot fail is not a guard (finding **N-184**), and this module's own
     seam deleted one for that reason at plan step X-f1c.
 
-    **Staying put is offered as the status the row is DRAWN as** (plan task
-    plan#3054).  A row on the card is stored Paid and drawn Credit, so its
+    **Staying put is offered as the status the row is DRAWN as**
+    (task#3054).  A row on the card is stored Paid and drawn Credit, so its
     identity move is offered as Credit and Paid is not offered at all ("Such
     a row offers no Paid", as an old Credit row offers none); every other move
     is the stored status's, which is the move the door makes
@@ -247,7 +247,7 @@ def offerable_status_ids(txn: Transaction) -> frozenset[int]:
 def requested_status_id(txn: Transaction, posted_status_id: int) -> int:
     """Return the status a door applies for a status POSTED from the popover.
 
-    The read-back half of :func:`offerable_status_ids` (plan task plan#3054):
+    The read-back half of :func:`offerable_status_ids` (task#3054):
     the dropdown offers staying put as the status the row is drawn as, so a
     posted status equal to that one means "as it is", the row's stored
     status.  On a row put on the card an untouched Save posts Credit, and the
@@ -256,7 +256,7 @@ def requested_status_id(txn: Transaction, posted_status_id: int) -> int:
     state machine refused every such Save (Paid moves only to Projected);
     admitting Paid -> Credit there instead would store status Credit holding
     the movement, which drops the $800 from the card's balance (review B of
-    plan#2890).  Every other posted status is the move it names, graded by
+    task#2890).  Every other posted status is the move it names, graded by
     the state machine on the stored status (:func:`verify_requested_status`).
 
     Args:
@@ -284,13 +284,13 @@ def verify_requested_status(txn: Transaction, requested: int) -> None:
     The state machine grades the move on the STORED status
     (``state_machine.verify_transition``), and its sentence names that status,
     so on a row put on the card it said "from Paid" in a cell labelled Credit
-    (review L4 of plan#3054).  Two refusals are therefore said here in plain
-    words, each with what to do instead (plan task plan#3057); every other
+    (review L4 of task#3054).  Two refusals are therefore said here in plain
+    words, each with what to do instead (task#3057); every other
     keeps the state machine's sentence, on a row whose drawn status is its
     stored one:
 
     * **Credit, for a row not in it.**  No row enters the Credit status
-      (``state_machine``, finding plan#2133): the Credit button puts a row on
+      (``state_machine``, finding#2133): the Credit button puts a row on
       the card, and a row tracking its purchases puts each purchase there by
       its CC tick, so the popover draws this option disabled and what posts
       it is a crafted request or a stale page;
@@ -336,7 +336,7 @@ def _how_it_goes_on_a_card(txn: Transaction) -> str:
     the popover offers on a Projected row only
     (``transaction_service.credit_offered``), so a paid or cancelled one is
     set back to Projected first.  A bill that lives on a card is put there
-    by Paid with its card picked (plan task plan#3234, ruling plan#3225), and
+    by Paid with its card picked (task#3234, ruling#3225), and
     Credit there means another card, drawn only when there is one, so its
     sentence names Paid.
 

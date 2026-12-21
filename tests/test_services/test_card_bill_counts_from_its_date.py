@@ -1,11 +1,11 @@
 """
 Shekel Budget App -- a bill on the card counts from its date, marked or not
 
-Plan step **credit_card:CC-6**, its task plan#2928 (ruling **plan#2926**, option A):
+Plan step **credit_card:CC-6**, its task#2928 (**ruling#2926**, option A):
 a dated row on a card keeps its date in the card's fold, where the standing rule
 R-G lands an overdue row tomorrow, and a true-up includes any unmarked row dated on
 or before it.  A purchase the bank has not been seen to take keeps its date too and
-counts on top of a true-up (ruling plan#5060, whose own tests are
+counts on top of a true-up (ruling#5060, whose own tests are
 ``test_a_card_purchase_waits_for_its_tick.py``).  Each figure is computed by hand in the
 test that asserts it.
 
@@ -126,7 +126,7 @@ def _swipe(seed_user, row, card, amount, on, *, name="Kroger"):
 
 
 class TestItCountsFromItsDate:
-    """Ruling plan#2926: "whichever day you look", marked or not."""
+    """ruling#2926: "whichever day you look", marked or not."""
 
     @pytest.mark.parametrize("read", [_JAN_1, _JAN_10, _JAN_20])
     def test_the_next_payday_pays_it_whichever_day_he_looks(
@@ -181,7 +181,7 @@ class TestItCountsFromItsDate:
     ):
         """Dated Jan 14 with the row in Jan 16's paycheck: Jan 16 $800.00, Jan 30 $0.00.
 
-        Ruling plan#2910.  Read at the row's paycheck's clamp (Jan 16) it would be
+        ruling#2910.  Read at the row's paycheck's clamp (Jan 16) it would be
         Jan 16 $0.00 and Jan 30 $800.00.
         """
         card = _card(seed_user)
@@ -302,7 +302,7 @@ class TestWhatKeepsTheStandingRule:
         """A $500 row on *card* in the old Credit shape, an undated payback there.
 
         Planted (``tests._legacy_credit``): the press puts a row on its card
-        since plan task plan#2929 and writes no payback, so only an old Credit
+        since task#2929 and writes no payback, so only an old Credit
         row holds one.
 
         The one undated row the schema can hold: a row naming a definition must
@@ -340,7 +340,7 @@ class TestWhatKeepsTheStandingRule:
         """Books open Jan 1, $60 swiped Jan 1 under a $60 envelope: $60.00 owed from Jan 2.
 
         Neither the opening nor the $0.00 stated Jan 2 is taken to hold a purchase nobody
-        has seen post (ruling plan#5060, which changed this test from $0.00 on Jan 10).
+        has seen post (ruling#5060, which changed this test from $0.00 on Jan 10).
         """
         card = _card(seed_user)
         row = _envelope(seed_user, seed_periods[0], "60.00", on_card=card)
@@ -394,7 +394,7 @@ class TestAnEnvelopeOnTheCard:
     ):
         """$60 stated Jan 5, read Jan 10: 60 + 60 = -$120.00 Jan 10, then -$560.00 Jan 11.
 
-        The swipe, not ticked, is on top of what was stated (ruling plan#5060, which
+        The swipe, not ticked, is on top of what was stated (ruling#5060, which
         changed this test from -$60.00 and -$500.00).  The 500 - 60 = $440.00 unspent is
         still to come, or the budget would vanish at each true-up.
         """
@@ -424,7 +424,7 @@ class TestAnEnvelopeOnTheCard:
 
 
 class TestATrueUpIncludesARowDatedByIt:
-    """Ruling plan#2926: the true-up restates the balance, so it holds an unmarked bill."""
+    """ruling#2926: the true-up restates the balance, so it holds an unmarked bill."""
 
     def test_typing_what_the_row_says_does_not_double_it(
         self, seed_user, seed_periods,
@@ -506,7 +506,7 @@ class TestATrueUpIncludesARowDatedByIt:
     def test_a_swipe_in_flight_is_on_top_of_it(self, seed_user, seed_periods):
         """$60 envelope on the card, swiped Jan 3, $60 stated Jan 5: 60 + 60 = -$120.00.
 
-        A swipe the $60.00 did hold is ticked to say so (ruling plan#5060, which changed
+        A swipe the $60.00 did hold is ticked to say so (ruling#5060, which changed
         this test from -$60.00).
         """
         card = _card(seed_user)
@@ -684,7 +684,7 @@ class TestATransferDatedBeforeATrueUp:
 
 
 class TestARefundInFlight:
-    """plan#2879's review: a refund counts from the day it was made, like any swipe."""
+    """task#2879's review: a refund counts from the day it was made, like any swipe."""
 
     @pytest.mark.parametrize(
         "posted_on,owed",
@@ -698,7 +698,7 @@ class TestARefundInFlight:
 
         Posted Jan 18 the $950.00 holds it: $950.00 owed, and Jan 27's row pays the Jan 5
         statement's 1,000 - 50 = $950.00.  In flight it is on top: 950 - 50 = $900.00
-        owed, which is as much as Jan 27's row may pay (ruling plan#5060, which changed
+        owed, which is as much as Jan 27's row may pay (ruling#5060, which changed
         that half of this test from $950.00).  Feb 27's row is $0.00 either way.
         """
         card = _card(seed_user)

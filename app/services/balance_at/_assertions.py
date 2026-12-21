@@ -21,9 +21,9 @@ running total it is a policy about, and each fold applies what its own kind
 needs: :mod:`._cash_fold` for PLAIN, :mod:`._asset_fold` for the modelled kinds.
 
 **The worked-out ledger reads this replay through the seam's public door**
-(``ledger_lines._worked_out._account_lines``, plan task plan#2648): each of
+(``ledger_lines._worked_out._account_lines``, task#2648): each of
 these corrections, measured as the account's balance is (a card's by its fold,
-with its unmarked rows in, :func:`~._card_books.card_books`, task plan#4583), is
+with its unmarked rows in, :func:`~._card_books.card_books`, task#4583), is
 what that ledger books as a balanced correction, and it could not reach them
 here: ``ledger_lines`` importing ``balance_at._assertions`` is a private-module
 import in every spelling (W9910,
@@ -31,12 +31,12 @@ import in every spelling (W9910,
 ``TYPE_CHECKING`` is not exempt).  The stored ledger's writer met the same wall,
 so it kept a replay of its own, ``walk_account_ledger``, over its own STORED
 postings: two statements of one running total, which rule 14 forbids however
-well they agreed.  The choice this paragraph left plan step X-d was made at plan
-task plan#2525 the one way that keeps a single replay --
+well they agreed.  The choice this paragraph left plan step X-d was made at
+task#2525 the one way that keeps a single replay --
 :mod:`app.services.balance_at` re-exports :func:`assertion_corrections` and
 :class:`CashAnchorCorrection`, and the account's corrections are the opening
 plus one correction per element of this list (the writer's door
-``walk_account_ledger`` framed them so until plan task plan#3155 deleted it).
+``walk_account_ledger`` framed them so until task#3155 deleted it).
 Moving the replay DOWN into ``cash_ledger`` was the other spelling of
 "reachable" and the fence refuses it: ``balance_before`` is a balance-at-T, and
 that leaf's producer set is empty and stays empty (W9909).  The RESIDUE the
@@ -90,8 +90,8 @@ class CashAnchorCorrection:
     correction: :func:`app.services.ledger_lines._account_walk.account_corrections`
     wraps each one in an
     :class:`~app.services.ledger_lines.AccountAnchorCorrection`
-    behind the account's ``account_opening`` (plan task plan#2648, as the
-    stored ledger's writer framed them from plan task plan#2525; the module
+    behind the account's ``account_opening`` (task#2648, as the
+    stored ledger's writer framed them from task#2525; the module
     docstring says why it is reached through the seam's door).
 
     Attributes:
@@ -101,7 +101,7 @@ class CashAnchorCorrection:
             resets it -- the account's OPENING EQUITY plus every source this
             assertion or an earlier one cleared, on top of the prior
             assertions.  A purchase on a card that no balance holds yet is not
-            in it (ruling plan#5060).  It starts from the stored opening rather
+            in it (ruling#5060).  It starts from the stored opening rather
             than from zero since plan step **X-f3c-2a**, which is what makes the FIRST
             assertion an ordinary correction: for an account whose books opened
             at the level its records imply, the opening's ``delta`` is
@@ -181,21 +181,21 @@ def _true_up_holding(
     out:
 
     * **ticked, it is inside the balance it was ticked on, that one exactly**
-      (rulings plan#5060 and plan#5061; its tick keeps the day it was bought,
-      plan#2958);
+      (ruling#5060 and ruling#5061; its tick keeps the day it was bought,
+      task#2958);
     * **a row Credit put on the card is inside none until then**, where a purchase
       with no tick is dated only by a posting day the owner typed, and goes by it.
 
     **A bank line matched to either states the day it posted, and it goes by that
-    day, ticked or not** (task plan#5094).  Bought Jan 18, $250.00 typed for Jan 20,
+    day, ticked or not** (task#5094).  Bought Jan 18, $250.00 typed for Jan 20,
     $305.00 for Jan 22 and ticked there: Jan 20 owes $305.00.  Matched to a line
     posted Jan 18, the $250.00 held it, and Jan 20 owes $250.00.  *The purchase's
     tick was read before its day's basis until then, so it stayed at $305.00 and the
     payment due on what Jan 20 owed asked $55.00 too much, where a Credit row in the
     same state read $250.00.*
 
-    A bill that lives on the card goes by its own date, ticked or not (ruling
-    plan#2926, "marked or not").  Every such line, recorded or planned, asks the one
+    A bill that lives on the card goes by its own date, ticked or not
+    (ruling#2926, "marked or not").  Every such line, recorded or planned, asks the one
     rule (:meth:`~app.services.cash_ledger.StatementCoverage.anchor_holding`), so
     marking a payment paid moves it into no balance and out of none.
 
@@ -241,13 +241,13 @@ class OnTop(NamedTuple):
 
     Attributes:
         purchases: The purchases on a card nobody had seen post by the day, a row
-            Credit put on it among them (rulings plan#5060 and plan#5061): negative,
+            Credit put on it among them (ruling#5060 and ruling#5061): negative,
             or positive where refunds outweigh them.
         payments: The payments into the card that came after its last balance by
-            the day (task plan#5093): positive.
+            the day (task#5093): positive.
         purchase_ids: The movements :attr:`purchases` sums, which the card's tick
             list offers (:func:`~._card_books.movements_on_top`), so the list and
-            the balance read one rule (task plan#5094).
+            the balance read one rule (task#5094).
     """
 
     purchases: Decimal
@@ -305,12 +305,12 @@ def on_top_by(
 ) -> OnTop:
     """Return what the books count by *day* that no balance typed by then holds.
 
-    The purchases on a card nobody has seen post by *day* (ruling plan#5060), and
-    the rows Credit put on it (ruling plan#5061): not ticked, or ticked on a later
+    The purchases on a card nobody has seen post by *day* (ruling#5060), and
+    the rows Credit put on it (ruling#5061): not ticked, or ticked on a later
     balance.  $250.00 typed Jan 20 with $55.00 bought
     Jan 18 and not ticked: ``-$55.00`` on Jan 20, and the card owes $305.00.
-    And the payments into it that came after the day's last balance (task
-    plan#5093): $800.00 typed Jan 17 and the $800.00 payment marked paid that day is
+    And the payments into it that came after the day's last balance
+    (task#5093): $800.00 typed Jan 17 and the $800.00 payment marked paid that day is
     ``$800.00``, and the card owes nothing.
     ``$0.00`` on every other account, whose assertion holds everything dated by it.
 
@@ -420,25 +420,25 @@ def assertion_corrections(
     what the user declared and what the records hold is the RESIDUAL it
     displays -- and simply does not book them as steps.
 
-    **A true-up includes a card's unmarked row dated on or before it** (ruling
-    plan#2926).  Such a row is a step on the running total from its own date, so
+    **A true-up includes a card's unmarked row dated on or before it**
+    (ruling#2926).  Such a row is a step on the running total from its own date, so
     the balance just before the reset holds it, and the reset then books the
     difference from THAT rather than laying the row on top: typed $800 over an
     unmarked $800 reads $800 and not $1,600.  The clearing rule is the same one a
     recorded movement takes.
 
-    **It does not include a purchase on the card nobody has seen post** (ruling
-    plan#5060; :attr:`~._cash_plan.OwnDatedItem.counts_on_top`).  A card company
+    **It does not include a purchase on the card nobody has seen post**
+    (ruling#5060; :attr:`~._cash_plan.OwnDatedItem.counts_on_top`).  A card company
     leaves a pending charge out of the balance it shows, so the balance typed is
     taken not to hold one until its tick or its posting day says so: typed $250
     with a $55 purchase bought by then, the card owes $305 from that day.  The
     purchase stays a step on its own date and no correction absorbs it.  Ticked, it
     is a recorded movement, and so is a row Credit put on the card, which counts on
-    top the same way until its own tick (ruling plan#5061;
+    top the same way until its own tick (ruling#5061;
     :func:`_true_up_holding`).
 
     **Every caller says whether the account is a card, and what it lays on the
-    records, and nothing is the default** (task plan#4583): the read fold hands a
+    records, and nothing is the default** (task#4583): the read fold hands a
     card's items (:func:`~._cash_fold._fold_walk`), and the worked-out ledger reads
     a card's corrections off that fold (:func:`~._card_books.card_books`) and asks
     this with ``None`` only of an account that is no card

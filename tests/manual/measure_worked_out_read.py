@@ -1,8 +1,8 @@
 """The worked-out read on one copy: the statements it issues, per owner and scenario.
 
-Plan task plan#2618's item 3 (plan step plan#2513).  It reads; it writes nothing.
+task#2618's item 3 (step#2513).  It reads; it writes nothing.
 
-**The read's statements** (ruling plan#2623: one load of the owner's records and pure folds, a
+**The read's statements** (ruling#2623: one load of the owner's records and pure folds, a
 fixed number of statements).  For every owner and scenario the read runs twice, each from an
 expired session so it loads everything it reads itself, under
 ``tests._test_helpers.capture_sql_statements``: the count each time, its lines, and each
@@ -10,11 +10,11 @@ statement by the tables it names.  The suite shows the count does not grow with 
 sources, accounts or loans
 (``tests/test_services/test_ledger_lines/test_the_worked_out_read/test_what_it_reads.py``);
 this says what it is on production's owners, and a table read once per account or per loan
-would show as that table named once for each.  A card's fold is read card by card (plan task
-plan#4583), so its tables are named once more for each card.
+would show as that table named once for each.  A card's fold is read card by card
+(task#4583), so its tables are named once more for each card.
 
-Its item 4, where the STORED ledger filed its corrections against today's calendar, went at plan
-task plan#3080 with the store's last writer, and with it the probe's runner,
+Its item 4, where the STORED ledger filed its corrections against today's calendar, went at
+task#3080 with the store's last writer, and with it the probe's runner,
 ``run_deploy_rewrites_on_dump.py``, which ran it on each copy that run deployed.
 
 Usage, on a copy nothing else uses::

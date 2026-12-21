@@ -6,7 +6,7 @@ CORRECTION on each confirmed loan payment's Step-2 cash entry that backs the
 interest / escrow / (payoff) refund off the loan, so the loan-linked ledger nets
 to the REAL principal paid.  The ledger worked out from the records books the
 same correction (``ledger_lines._loan_payments``), and is the one graded here
-since plan step plan#2913.  Balances flow through the ``balance_at`` seam, which
+since step#2913.  Balances flow through the ``balance_at`` seam, which
 folds the loan's walk (Step 4 changed no read path; the loan resolver has carried
 no balance since plan step D2a), so -- exactly as in Steps 2 / 3 -- the ledger is
 validated against the SOURCE (the payments' cash records and the anchor), never
@@ -22,8 +22,8 @@ Section 8.
      the contract's $1,498.88 P&I, no escrow) leaves $99,001.12, an extra or
      short one leaves exactly the balance its real principal does.  The ledger
      was run beside the old schedule replay (``rate_period_engine
-     .replay_schedule``, which discarded the cash) until plan task plan#3384
-     regraded it (ruling plan#3383), ahead of plan task plan#3385 deleting
+     .replay_schedule``, which discarded the cash) until task#3384
+     regraded it (ruling#3383), ahead of task#3385 deleting
      that replay with walk 3; a literal also sees a bug two producers would
      have shared.
   2. **Supersedes the cash per-account invariant for loans (plan 8.7).**  The
@@ -76,7 +76,7 @@ pinned by the first; the second pins the READERS:
     interest / principal, which the internal reconciliation identities
     (structural, see ``_assert_loan_reconciles``) cannot; and
   * **independent cross-table queries** -- the ledger side is the worked-out read
-    (``tests/_ledger_reads.py``, plan step plan#2913) and the source side
+    (``tests/_ledger_reads.py``, step#2913) and the source side
     (``_independent_settled_income_cash``) reads ``transfers`` and their loan-side
     records in ``transaction_entries``.  This pins the
     READ (a scenario-scope or chart-resolution bug in it is caught here), NOT the

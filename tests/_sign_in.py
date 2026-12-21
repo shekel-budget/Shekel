@@ -1,7 +1,7 @@
 """A stranger's sign-in, as a service test runs it outside a request; a known browser, its count.
 
 ``/login`` checks a stranger's password in two halves, with the account's
-owner lock taken between them on the way to signing in (ruling plan#3110):
+owner lock taken between them on the way to signing in (ruling#3110):
 :func:`~app.services.auth_service.check_strangers_password`, then
 :func:`~app.services.auth_service.confirm_strangers_password`.  The lock is the
 route's (:func:`app.db_transaction.bind_sign_in_owner`), and taking it outside
@@ -42,9 +42,9 @@ def stranger_signs_in(email, password) -> User:
 def make_known(client) -> None:
     """Make *client* a browser known to the seed user, signed out again.
 
-    A finished sign-in sets the browser's record and cookie (ruling
-    plan#2994); signing out keeps the cookie.  The seed user has two-factor
-    (plan#3600), so the sign-in finishes at the code form, with the user's own
+    A finished sign-in sets the browser's record and cookie
+    (ruling#2994); signing out keeps the cookie.  The seed user has two-factor
+    (task#3600), so the sign-in finishes at the code form, with the user's own
     code and without trusting the browser: it is known, and holds no trust.
     It types the current step's code, so a test that calls this types no
     other in that step.
@@ -84,9 +84,9 @@ def make_a_stranger(user_id) -> None:
     A signed-in browser stays known only while its record lives.  The record
     cannot age out while the session lives, since a session ends when its
     sign-in is thirty days old, the instant the record stops being known
-    (ruling plan#3069); only ten wrong guesses in a row on its cookie delete
+    (ruling#3069); only ten wrong guesses in a row on its cookie delete
     it, this browser's or those of a browser holding a copy of the cookie,
-    and then it is a stranger at every door (ruling plan#3034) and counts on
+    and then it is a stranger at every door (ruling#3034) and counts on
     the account.  Deleting the records here stands in for those guesses.
 
     Args:

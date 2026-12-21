@@ -69,7 +69,7 @@ class TestTransactionCardPreHint:
         It was written from PROJECTED, where ``Settled`` was the one disabled
         option.  Plan step **balance:X-am** deleted that status, which left a
         from-Projected card no refused move to assert (Credit is one again
-        since plan task plan#3057), and the case moved to the row state that
+        since task#3057), and the case moved to the row state that
         had one.  ``test_projected_offers_every_status_but_credit`` below is the other half.
         """
         with app.app_context():
@@ -106,7 +106,7 @@ class TestTransactionCardPreHint:
         Credit, so what is greyed on an EXPENSE card is ``Received`` -- which
         the state machine allows and ``transaction_service.offerable_status_ids``
         removes, because an expense settles as Paid -- and ``Credit``, which
-        no row enters since plan task plan#3057 (finding plan#2133: the
+        no row enters since task#3057 (finding#2133: the
         Credit button puts a row on the card).  Only Received until then.
 
         Asserting the whole set rather than one option is what catches a status
@@ -135,8 +135,8 @@ class TestTransactionCardPreHint:
     ):
         """A purchase-tracking row's Credit option is disabled.
 
-        Credit is per-entry on tracked rows, and the dropdown says so (plan
-        task plan#3057: no row enters Credit, so the option is disabled on
+        Credit is per-entry on tracked rows, and the dropdown says so (
+        task#3057: no row enters Credit, so the option is disabled on
         every row not drawn Credit; a projected expense's title points to the
         Credit button instead, and every other row's is the generic one).
         """

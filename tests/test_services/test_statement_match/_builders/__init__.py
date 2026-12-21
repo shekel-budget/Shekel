@@ -15,7 +15,7 @@ undated, owning a figure with ``is_override=False``.  The engine is not the
 code under test here; the settle still is, and it stays bare.
 
 The builders live in this package's three modules, one subject each,
-moved verbatim from the single module this package replaced (plan#3568).  This
+moved verbatim from the single module this package replaced (task#3568).  This
 module imports every name they define, so an import of a builder from this
 package reads it where it always did.
 """
@@ -40,9 +40,11 @@ from ._filing_and_the_pass import (
     a_later_period,
     a_payday_on,
     a_scope,
+    the_accounts,
     accepted_acts,
     a_bars,
     an_answers,
+    no_bars,
     a_purchase_in_a_minted_envelope,
     a_basis,
     a_submission,

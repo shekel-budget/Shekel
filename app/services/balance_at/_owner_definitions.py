@@ -1,12 +1,12 @@
 """Balance-at-T seam -- the OWNER's recurring definitions, loaded once and walked at once.
 
-Card plan#4524, ruling **plan#4626**.  Past the owner's last saved paycheck an
+Card step#4524, **ruling#4626**.  Past the owner's last saved paycheck an
 account's balance follows the recurring definitions on it
 (:mod:`._cash_estimate`).  Each account's tier loaded its own definitions and
 walked each of them alone, so a page that read many accounts ran statements in
 proportion to the owner's accounts and definitions both: measured 2026-12-15
-on a production copy (plan#4271), 57 of the 58 statements the savings Horizon
-added, 18 loading definitions (finding plan#4525) and 39 asking which
+on a production copy (task#4271), 57 of the 58 statements the savings Horizon
+added, 18 loading definitions (finding#4525) and 39 asking which
 occurrences a saved row already answers.
 
 **The read pass holds one answer for the OWNER, and each account reads its
@@ -22,14 +22,14 @@ definitions or accounts the owner has.  It grows with how often a pass's
 horizon rises: an ask past the day walked so far walks every definition again
 and asks their claims again, one statement per kind of definition (transaction
 and transfer), so each rise adds at most two and an ask at or before that day
-adds none (measured 2026-12-18, task plan#4801).  The walk places and
+adds none (measured 2026-12-18, task#4801).  The walk places and
 dates occurrences and prices none, so a definition that states no price still
 refuses only a read that reaches it; what the owner-wide walk adds is that a
 definition whose stored schedule cannot be read refuses any read past the
 last saved paycheck, and a schedule is checked before it is saved.
 
 **The owner's load also loads what pricing its definitions reads, once**
-(ruling plan#4826): it hands every definition it loaded to the amount model's
+(ruling#4826): it hands every definition it loaded to the amount model's
 load door (``cash_ledger.load_definition_inputs``), so each account's tier
 prices the ones on it with nothing missing.  Pricing itself stays per account
 and on demand.  Asked one account at a time instead, the amount model's
@@ -65,7 +65,7 @@ from ._definition_walk import (
 
 if TYPE_CHECKING:
     # Type-only: the read pass imports the seam, never the reverse
-    # (``_context``'s docstring, plan task plan#4520).
+    # (``_context``'s docstring, task#4520).
     from ._context import BalanceContext
 
 #: A definition's key within one owner: its class and its id, since an id is
@@ -142,7 +142,7 @@ def owner_definitions(ctx: BalanceContext) -> OwnerDefinitions:
 
     The first call loads the definitions and then what pricing them reads,
     for all of them in one ask of the amount model
-    (``cash_ledger.load_definition_inputs``, ruling plan#4826).
+    (``cash_ledger.load_definition_inputs``, ruling#4826).
 
     Args:
         ctx: The read pass.
@@ -224,14 +224,14 @@ def _recurring_transaction_templates(user_id: int) -> list[TransactionTemplate]:
     The definitions a generate pass writes transaction rows from: the owner's
     templates that :func:`~app.services.recurrence.definition_recurs` admits
     (active, and carrying a rule), the predicate the engine resolves a plan
-    by.  Loaded and asked rather than restated in SQL (ruling **R-IZ**, task
-    plan#4154); the rule is ``lazy="joined"`` on the template, so asking costs
+    by.  Loaded and asked rather than restated in SQL (ruling **R-IZ**,
+    task#4154); the rule is ``lazy="joined"`` on the template, so asking costs
     no statement.
 
     Nothing is loaded for pricing in this statement: pricing is the only
     reader of a template's price series and salary profiles, and
     :func:`owner_definitions` asks the amount model to load them for every
-    definition it holds, transfers too, in one ask (ruling plan#4826).
+    definition it holds, transfers too, in one ask (ruling#4826).
 
     Args:
         user_id: The pass's owner, scoping the query.

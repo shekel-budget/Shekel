@@ -1,9 +1,9 @@
 """
 Shekel Budget App -- the Statements count a card's bill on its date, marked or not
 
-Plan step **credit_card:CC-6**, its task plan#4583 (rulings **plan#4578** and
-**plan#4580**).  A card counts a dated plan item from its own day (ruling
-plan#2926), so the ledger books it there against what it was spent on, and a
+Plan step **credit_card:CC-6**, its task#4583 (**ruling#4578** and
+**ruling#4580**).  A card counts a dated plan item from its own day
+(ruling#2926), so the ledger books it there against what it was spent on, and a
 true-up of the card books only what those items leave unexplained.  Each
 statement stops at its reader's day.
 
@@ -96,14 +96,14 @@ _THE_BILL_COUNTED = {
 
 
 class TestTheWorkedExample:
-    """Ruling plan#4578's answer, option 1A, on its own figures."""
+    """ruling#4578's answer, option 1A, on its own figures."""
 
     @pytest.mark.usefixtures("card")
     @pytest.mark.parametrize("read_on", [_JAN_10, _JAN_25])
     def test_the_balance_sheet_holds_the_bill_from_its_date(self, seed_user, read_on):
         """As of Jan 10, whichever day it is read: 1,000 - 800 = $200.00 of equity.
 
-        Until plan#4583 the sheet held no Visa row that day.
+        Until task#4583 the sheet held no Visa row that day.
         """
         assert _sheet(seed_user, _JAN_10, read_on=read_on) == _THE_BILL_COUNTED
 
@@ -154,7 +154,7 @@ class TestTheWorkedExample:
 
 
 class TestEachStatementStopsAtItsReadersDay:
-    """Ruling plan#4580's answer B: the ledger holds the bill, the statement stops at today."""
+    """ruling#4580's answer B: the ledger holds the bill, the statement stops at today."""
 
     @pytest.fixture(autouse=True)
     def _a_bill_dated_ahead(self, seed_user, seed_periods):
@@ -269,7 +269,7 @@ class TestWhatDoesNotChange:
 
 
 class TestACardHoldingOnlyAnUnmarkedBill:
-    """The re-type refusal's question: such a card has history now (ruling plan#4578)."""
+    """The re-type refusal's question: such a card has history now (ruling#4578)."""
 
     def test_it_holds_a_line(self, seed_user, seed_periods):
         """The empty Visa holds none; with $60.00 dated ahead on it, it holds one.

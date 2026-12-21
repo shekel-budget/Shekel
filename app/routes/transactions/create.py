@@ -105,7 +105,7 @@ def _place_submitted_one_off(data, period, account):
 
     **Neither form offers a due date**, so a row these doors add carries the day
     :func:`~app.services.one_off.due_date_for` gives one with none stated, which
-    on a card is today once its paycheck has started (ruling **plan#2965**), but
+    on a card is today once its paycheck has started (**ruling#2965**), but
     for an envelope, whose date no card counts from.
 
     Args:

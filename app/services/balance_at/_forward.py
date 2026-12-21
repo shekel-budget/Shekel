@@ -16,19 +16,19 @@ boundary rule the seam exists to keep out of consumer hands
 (``docs/audits/balance_architecture/archive/followup_fence_loan_owed_at_dates.md``,
 a historical record of how the view came to be).
 
-**It is kind-blind and sign-blind** (plan task plan#4146, ruling plan#4141).
+**It is kind-blind and sign-blind** (task#4146, ruling#4141).
 It was ``_liability.liability_owed_at_dates`` until then: the same splice over
 the same dispatch, handed debts alone, with each figure crossed here to what the
 debt OWES.  The crossing is a consumer's.  What an account owes is
 :func:`app.services.liability_sign.owed` of the balance it holds, and the one
 net-worth reduction both ranges of the savings chart share
 (``savings_dashboard_service._net_worth._sum_composition_at``) applies it to a
-held figure; the Horizon's own liability band applied it until plan task
-plan#4147.  This module holds NO kind dispatch of its own (plan step
+held figure; the Horizon's own liability band applied it until
+task#4147.  This module holds NO kind dispatch of its own (plan step
 credit_card:CC-1, ruling R-CC14) and no sign of its own.
 
-**It refuses a missing baseline like every other seam entry** (ruling
-plan#4136).  The liability view held every debt flat at what it owed today when
+**It refuses a missing baseline like every other seam entry**
+(ruling#4136).  The liability view held every debt flat at what it owed today when
 the pass had no baseline, the one seam entry that skipped
 :func:`._inputs._require_scenario`.  No page reached that state, because the
 page's other balance reads refuse first.
@@ -37,8 +37,8 @@ Two rules are left here: the SPLICE (today reads the caller's figure, the future
 reads the dispatch, joined by date) and the FORWARD-ONLY domain (a past date is
 a ledger read, and is refused).
 
-**Its second entry, :func:`growth_line`, reads ONE investment account** (plan
-task plan#4846): the same replay at the same levers, with the return inside
+**Its second entry, :func:`growth_line`, reads ONE investment account** (
+task#4846): the same replay at the same levers, with the return inside
 each balance beside it, for the page that draws what was put in under what it
 grew to.
 """
@@ -61,7 +61,7 @@ from ._levers import ProjectionLevers
 
 if TYPE_CHECKING:
     # Type-only: the read pass imports the seam, never the reverse
-    # (``_context``'s docstring, plan task plan#4520).
+    # (``_context``'s docstring, task#4520).
     from ._context import BalanceContext
 
 
@@ -89,8 +89,8 @@ def _spliced_series(
     Both halves are HELD balances, in the one sign every seam balance takes
     (ruling R-CC47): negative when the account owes, positive when it holds
     money or a credit.  This crossed each projected figure to what a debt owes
-    until plan task plan#4146 moved the crossing to the consumer (ruling
-    plan#4141).
+    until task#4146 moved the crossing to the consumer
+    (ruling#4141).
 
     Args:
         sample_dates: The dates to build the series over (the output order).
@@ -144,7 +144,7 @@ def forward_balances(
       item and no modelled tier reads its opening flat, because that is what
       its fold says.
 
-    **The feeds load ONCE for the set** (plan task plan#4146).
+    **The feeds load ONCE for the set** (task#4146).
     :func:`._inputs._contribution_inputs_for_accounts` loads every account's
     modelled-contribution feed in one batch -- one investment-params query and
     one payroll-feed load for the whole set -- and each account's feed is
@@ -152,8 +152,8 @@ def forward_balances(
     for the period map.  Read through the single-account
     :func:`._kind_correct.balance_at_dates`, each account would load its own.
 
-    **It reads the stored plan, or the one a page asks about** (plan task
-    plan#4843, ruling plan#4198).  *levers* names, per account, the annual
+    **It reads the stored plan, or the one a page asks about**
+    (task#4843, ruling#4198).  *levers* names, per account, the annual
     return, the payroll raise set and the typed contribution to project on in
     place of what is stored; the replay and everything else it reads are the
     same.  **One call answers one lever set at every date asked**, so a search
@@ -164,12 +164,12 @@ def forward_balances(
 
     **Sign-blind**: the result is what each account HOLDS (ruling R-CC47),
     negative when it owes.  A consumer that wants what a debt OWES crosses the
-    figure through :func:`app.services.liability_sign.owed` itself (ruling
-    plan#4141); this view crossed it for its debts-only callers until plan task
-    plan#4146.
+    figure through :func:`app.services.liability_sign.owed` itself
+    (ruling#4141); this view crossed it for its debts-only callers until
+    task#4146.
 
-    **Each account arrives WITH its today figure, as one argument** (plan task
-    plan#4845, finding plan#4267).  The accounts and an
+    **Each account arrives WITH its today figure, as one argument**
+    (task#4845, finding#4267).  The accounts and an
     ``{account_id: balance}`` map were two until then, and an account the map
     lacked read ``$0.00`` today beside a real future.  A caller cannot name an
     account here without saying what it holds, so there is no missing figure to
@@ -220,8 +220,8 @@ def forward_balances(
         account in *held_today*, aligned with *sample_dates*.
 
     Raises:
-        BaselineMissingError: When ``ctx.scenario`` is None (ruling
-            plan#4136).  A ``ValueError`` subclass; ONE application-level
+        BaselineMissingError: When ``ctx.scenario`` is None
+            (ruling#4136).  A ``ValueError`` subclass; ONE application-level
             handler answers it (plan step X-v2, ruling R-BW), so no caller
             pre-checks.
         ValueError: When any sample date precedes ``ctx.as_of``.  A past
@@ -300,9 +300,9 @@ def growth_line(
 
     The balance is the one every page reads at that date, so a planned
     withdrawal, a transfer overdue or estimated, the year's limit and the
-    employer match are in it by the replay's own rules (ruling plan#4198).
+    employer match are in it by the replay's own rules (ruling#4198).
     Two calls that differ only in *levers* draw two lines that differ only by
-    the lever (ruling plan#4842).
+    the lever (ruling#4842).
 
     Args:
         account: The account, the pass owner's, holding an

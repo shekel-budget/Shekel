@@ -10,8 +10,8 @@ forward rather than being absorbed by the next balance assertion's reset, and
 an estimate or an installment owed by a day already gone lands tomorrow
 rather than in the past.
 
-**One function, called by every reader that places a plan** (task plan#4154,
-finding C-L2 of the review plan#3917).  The rule was written at six sites
+**One function, called by every reader that places a plan** (task#4154,
+finding C-L2 of the review task#3917).  The rule was written at six sites
 with three ``_ONE_DAY`` constants: the cash fold's planned rows and in-flight
 movements (``balance_at._cash_fold._cash_plan``), the cash estimate
 (``balance_at._cash_estimate.EstimatedCashTier.day_nets_through``), the
@@ -27,8 +27,8 @@ credit_card:CC-6) was written apart on its branch and calls this since the
 merge that met it.  What each site passes is its own day: a row's attribution
 day, a payment's due date, an installment's due date, a purchase's day.
 
-**Why a module of its own, below the seam** (ruling **plan#4805**).  Task
-plan#4154 placed the function in the seam (``balance_at._landing``), where
+**Why a module of its own, below the seam** (**ruling#4805**).
+task#4154 placed the function in the seam (``balance_at._landing``), where
 every caller then sat.  Plan step recurrence:R16-f gave it callers the seam
 cannot serve: the contract line, which the loan ledger builds, and which the
 cash ledger's pricer builds too for a loan's closing payment
@@ -60,7 +60,7 @@ def landing_day(day: date, as_of: date) -> date:
 
     **Only the day it COUNTS moves**, never the day the item is dated by.  A
     loan's projection keeps its due date as its contract-time date, so it
-    splits as its installment would (ruling plan#4029), unless a later
+    splits as its installment would (ruling#4029), unless a later
     recorded fact pushes it
     (:func:`app.services.loan_ledger.projection_boundary`); a cash
     row keeps its attribution day.

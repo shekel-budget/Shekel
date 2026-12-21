@@ -345,7 +345,7 @@ def _reprice_after(profile: SalaryProfile) -> None:
     it.  The regeneration's read pass is built here, after the write, rather
     than taken from the door, whose pass priced the profile before it.  The
     regeneration prices nothing since plan step X-bp, so whether it may take
-    the door's pass is finding plan#1589's question.
+    the door's pass is finding#1589's question.
 
     Args:
         profile: The stub's :class:`SalaryProfile`, its write staged.

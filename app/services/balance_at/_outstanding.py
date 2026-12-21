@@ -68,7 +68,7 @@ from ._inputs import _require_scenario
 
 if TYPE_CHECKING:
     # Type-only: the read pass imports the seam, never the reverse
-    # (``_context``'s docstring, plan task plan#4520).
+    # (``_context``'s docstring, task#4520).
     from ._context import BalanceContext
 
 
@@ -168,9 +168,9 @@ class CashOutstandingDifference:
             Cent-quantized.
         on_top: The purchases on a card nobody had seen post by that day, which
             the declared balance leaves out and :attr:`books` therefore does too
-            (ruling plan#5060): negative for purchases, ``0.00`` off a card.
+            (ruling#5060): negative for purchases, ``0.00`` off a card.
         paid_since: The payments into a card dated by that day and known to have
-            come after the declared balance (task plan#5093), left out of
+            come after the declared balance (task#5093), left out of
             :attr:`books` for the same reason: ``0.00`` off a card.
     """
 
@@ -272,7 +272,7 @@ def cash_outstanding_difference(
     :func:`_books_balance_at` seeds at the assembly's stored opening equity and
     samples the leaf's :func:`~app.services.cash_ledger.dated_deltas` through
     the shared :func:`~._fold.sample_cumulative` -- the same re-key the posting
-    writer consumed until plan task plan#3133 and the same sampling core every
+    writer consumed until task#3133 and the same sampling core every
     other balance in this package is read off.  Summing ``walk.source_facts``
     here instead would be a third statement of "which day does this event count
     from, and for how much", which is precisely how two balances drift apart.
@@ -378,9 +378,9 @@ def _books_balance_at(
     rather than an optimisation: the BOOKS are what the account has RECORDED,
     and what it is projected to hold is a different question this figure must
     not answer.  **A card's unmarked row counted from its date is in the books**
-    (ruling plan#2926): nothing further need be recorded for that bill, so a
+    (ruling#2926): nothing further need be recorded for that bill, so a
     declared balance holding it is no difference.  A purchase nobody has seen post
-    is in them too, and in no declared balance (ruling plan#5060), so the caller
+    is in them too, and in no declared balance (ruling#5060), so the caller
     takes it back out before comparing: $250.00 declared over $250.00 of posted
     records and a $55.00 purchase not ticked is no difference, where this alone
     reads $305.00.

@@ -194,8 +194,8 @@ class TestRegularTransactionUnaffected:
     ):
         """Mark-credit on regular expense transaction works normally.
 
-        Normally means on the card since plan task plan#2929 (rulings
-        plan#2887 / plan#2888): the row is Paid with its money moved on the
+        Normally means on the card since task#2929
+        (ruling#2887 / ruling#2888): the row is Paid with its money moved on the
         card, where it read status Credit with a payback until then.
         """
         with app.app_context():

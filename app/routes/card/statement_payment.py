@@ -1,8 +1,8 @@
 """
 Shekel Budget App -- Card route package: a payment toward a statement.
 
-Tasks plan#4119 and plan#4185 (rulings **plan#4116**, **plan#4117**,
-**plan#4118**, **plan#4159** and **plan#4195**).  The card's page warns of each
+task#4119 and task#4185 (**ruling#4116**, **ruling#4117**,
+**ruling#4118**, **ruling#4159** and **ruling#4195**).  The card's page warns of each
 statement the plan pays below its minimum, or in part, by its due date
 (:mod:`app.routes.card._page` builds the warning,
 ``accounts/_card_statements_due.html`` draws it), and offers what to pay by
@@ -59,7 +59,7 @@ def plan_statement_payment(account_id):
     Gated by :func:`~app.routes.card._helpers.load_card_or_404` (404 for
     not-found, not-yours and not-a-card alike), and a card with no payment is
     404 as well, as at the payment door: every door that brings a card into
-    being makes its payment (task plan#2933), and the planned payment comes out
+    being makes its payment (task#2933), and the planned payment comes out
     of that payment's account.
 
     **Two presses at once are one after the other on the owner's write lock**

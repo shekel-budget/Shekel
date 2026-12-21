@@ -645,7 +645,7 @@ class TestThePointBelievesARaiseSet:
         path: every run of four averages at most the window's, and the runs
         before it less.  This test walked
         :func:`~app.services.pension_calculator.project_profile_salaries`
-        itself until finding SAL-589 (plan#1592): that walk is the call the
+        itself until finding SAL-589 (finding#1592): that walk is the call the
         pension makes, not the pension, so it stayed green whatever set the
         pension was handed, and the pension was graded only by its monthly
         benefit falling.  A pension believing the probed raise one year
@@ -914,7 +914,7 @@ class TestThePointBelievesARaiseSet:
 
         The stored set is no override, so it prices nothing here: zero
         statements, zero ``ProfilePaychecks``.  The balance seam prices the
-        owner's rows for itself (plan task plan#4878).
+        owner's rows for itself (task#4878).
         A PROBED set is a pricer of its own: one construction, and no
         statement at all (measured here rather than quoted).  The construction
         issued three tax-series SELECTs until plan step salary:X-at-1 moved the

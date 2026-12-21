@@ -99,7 +99,7 @@ class TestEnvelopePostingLifecycle:
     # is unreachable now -- a settled row's purchases are closed on all three
     # doors -- so they grade the shape ruling **R-FM** is about: a PROJECTED
     # envelope whose purchases carry a recorded bank posting day.  The
-    # reconcile itself went at plan task plan#3097; what they grade is the
+    # reconcile itself went at task#3097; what they grade is the
     # worked-out ledger each entry change moves.  Every end figure is the one
     # the settled ordering produced.
     #
@@ -171,16 +171,16 @@ class TestEnvelopePostingLifecycle:
         """Ticking CC on a posted purchase moves it onto the card and reverses its checking outflow.
 
         Arithmetic: one $40 posted debit books -40 / +40.  Ticking CC says the
-        card paid, not the account (plan task plan#3142: the tick MOVES the
-        purchase; it flipped the old flag until then, which ruling plan#2888
+        card paid, not the account (task#3142: the tick MOVES the
+        purchase; it flipped the old flag until then, which ruling#2888
         changed).  Its posting day was checking's and goes with it
         (``entry_service._details.settle_day_after_move``), so it is in flight
         on the card.  The checking leg goes and checking returns to the
         $1,000.00 opening; the card's -40 and Groceries' +40 count from the day
-        it was bought, before the bank posts it (ruling plan#5044, task
-        plan#4583: an in-flight card purchase was in no line until then).  The
+        it was bought, before the bank posts it (ruling#5044,
+        task#4583: an in-flight card purchase was in no line until then).  The
         fixture's card states $0.00 owed after that day, and a purchase nobody
-        has seen post is owed on top of it (ruling plan#5060), so the card's net
+        has seen post is owed on top of it (ruling#5060), so the card's net
         is -$40.00.
         """
         with app.app_context():

@@ -1,7 +1,7 @@
 """
 Shekel Budget App -- which payments an answer about a moved date reaches
 
-Plan step **credit_card:CC-6**, its task plan#4963.  A change of a card's terms asks
+Plan step **credit_card:CC-6**, its task#4963.  A change of a card's terms asks
 about each payment its owner typed over on a date the change takes away.  The page's
 Apply takes the answers first, for the rows the save's one pass would hold back, and
 then runs that pass.  Pinned here, at the terms door:
@@ -145,7 +145,7 @@ class TestEveryRowAskedAboutIsAnswered:
         """Feb 14: Jan 27's payment, put in Feb 13's paycheck, drops its figure and stays.
 
         Its own paycheck ended Jan 29, so no pass writes that statement's payment
-        again and this row is it (ruling plan#4960).  It is dated the day it was
+        again and this row is it (ruling#4960).  It is dated the day it was
         moved, Feb 14: handed back without its hold, the pass would date it Jan 27,
         inside any true-up since.
         """

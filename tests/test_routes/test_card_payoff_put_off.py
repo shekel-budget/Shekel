@@ -1,7 +1,7 @@
 """
 Shekel Budget App -- a card's payment carried or moved to a later paycheck is put off
 
-Plan step **credit_card:CC-6**, its task plan#4807 (rulings **plan#4909** and **plan#4910**,
+Plan step **credit_card:CC-6**, its task#4807 (**ruling#4909** and **ruling#4910**,
 option A of each).  The payoff row asks for what the card owes when its paycheck starts, so
 its figure is the paycheck's and a later paycheck has a row of its own.  Carry Forward and
 the popup's Pay Period therefore cancel the row, and each unpaid one before the paycheck
@@ -192,7 +192,7 @@ def _captions(client, row):
 
 
 class TestCarryForward:
-    """Ruling plan#4909: the paycheck carried to holds one payoff row, its own."""
+    """ruling#4909: the paycheck carried to holds one payoff row, its own."""
 
     @pytest.mark.usefixtures("on_feb_1")
     @pytest.mark.parametrize("typed", [None, "300.00"], ids=["worked-out", "typed-over"])
@@ -427,7 +427,7 @@ class TestCarryForward:
 
 
 class TestThePopup:
-    """Ruling plan#4910: the Pay Period box puts the payment off until the paycheck picked."""
+    """ruling#4910: the Pay Period box puts the payment off until the paycheck picked."""
 
     @pytest.mark.usefixtures("on_jan_22")
     def test_two_paychecks_ahead_it_cancels_the_one_between(
@@ -688,7 +688,7 @@ class TestThePopupSaysItFirst:
 
     @pytest.mark.usefixtures("on_jan_22")
     def test_only_a_payoff_row_has_them(self, auth_client, seed_user, seed_periods):
-        """A fixed transfer into the card moves (ruling plan#2991), so its popup says nothing."""
+        """A fixed transfer into the card moves (ruling#2991), so its popup says nothing."""
         card, _payment = _owed(seed_user, seed_periods)
         standing = _standing(seed_user, card, _JAN_30)
 

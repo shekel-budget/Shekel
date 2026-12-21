@@ -269,9 +269,9 @@ def sync_entry_payback(
             owner's door that names none passes ``None``, which
             refuses a press that would free a line (ruling **R-CC127**) --
             and any edit whose new card total is exactly zero (a re-price of
-            an old flagged line: the add door writes no flag since plan task
-            plan#2930, and the edit door's tick moves a purchase since plan
-            task plan#3142), which no
+            an old flagged line: the add door writes no flag since
+            task#2930, and the edit door's tick moves a purchase since
+            task#3142), which no
             static caption can foresee: refused as "out of date" though the
             page was not, and again on every try (finding **CC-381**, filed
             at this step's tick, owned by plan step ``credit_card:CC-7``,
@@ -448,7 +448,7 @@ def sync_entry_payback(
                 entry.credit_payback_id = None
         # Its movements off the books through the ONE act (plan step
         # ``credit_card:CC-5-4a-3``, ruling **R-CC54**), which reversed their
-        # stored postings before it deleted them until plan task plan#3097.
+        # stored postings before it deleted them until task#3097.
         # A match
         # naming this payback stops being true when the row goes, so it is
         # withdrawn and its bank line is unexplained again (developer ruling
@@ -534,7 +534,7 @@ def _create_payback(
     """Create a new CC Payback transaction in the next pay period.
 
     Writes the payback through ``credit_workflow.create_cc_payback_transaction``,
-    the shape the row-level Credit press also wrote until plan task plan#2929:
+    the shape the row-level Credit press also wrote until task#2929:
     account_id, template_id (None), pay_period_id (next period),
     scenario_id, status_id (PROJECTED), name, category_id (CC Payback),
     transaction_type_id (EXPENSE), estimated_amount, and
@@ -554,7 +554,7 @@ def _create_payback(
     """
     # **The payday this counts FROM comes out of the same calendar** since
     # plan step ``pay_calendar:C13-b`` -- the transaction-level twin
-    # (the row-level Credit press, until plan task plan#2929) carried the same
+    # (the row-level Credit press, until task#2929) carried the same
     # argument.
     # It was ``txn.pay_period.start_date``, read off a relationship the entry
     # doors hydrated while walking it for their ownership check; those doors

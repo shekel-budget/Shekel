@@ -15,7 +15,7 @@ does it the way the whole arc turns on (Section 3):
 * re-key each event by the date it became VISIBLE
   (:func:`app.services.loan_ledger.dated_deltas` -- on the LEAF since plan step
   E1a, because the posting writer's checked-projection assert consumed the same
-  re-key until plan task plan#3093 and two copies of the one clock is how the
+  re-key until task#3093 and two copies of the one clock is how the
   fold and the ledger would drift), then
 * prefix-sum the paydowns and read each requested date off the running total
   (:func:`sample_cumulative`) -- ``0.00`` for a date before any event, the honest
@@ -23,8 +23,8 @@ does it the way the whole arc turns on (Section 3):
 
 **Why the fold is in the seam and the walk is not.**  Because it lives here, a
 consumer that legitimately holds a :class:`~app.services.loan_ledger.LoanLedgerWalk`
-(the worked-out ledger, the read pass; the posting writer too, until plan task
-plan#3133) cannot reach a balance from a public leaf name -- the
+(the worked-out ledger, the read pass; the posting writer too, until
+task#3133) cannot reach a balance from a public leaf name -- the
 only code that turns a walk into money is seam-private.  That is what lets the walk
 shed its fence entry (a walk one call from a balance had to be fenced; a walk that is
 not, does not).  It WAS the balance-side twin of a forward fold
@@ -264,7 +264,7 @@ def fold_loan_balances(
     whole point while the ledger was stored: the posted ledger was a PROJECTION of
     this fold, so an answer derived independently of it could prove the projection
     faithful, and where the two disagreed the ledger was a stale cache.  The
-    worked-out ledger projects the same walk when it is read (plan task plan#3133).
+    worked-out ledger projects the same walk when it is read (task#3133).
 
     **TOTAL over every DATE and every ACCOUNT.**  There is no date it refuses and
     no account it refuses: asked about a date before any event -- or about an

@@ -2,7 +2,7 @@
 
 Each case frames the account's records the way the worked-out read does
 (``account_corrections`` over the account's ``walk_cash_ledger``); the door that loaded the walk
-itself, ``walk_account_ledger``, went at plan task plan#3155 with its loan refusal and its
+itself, ``walk_account_ledger``, went at task#3155 with its loan refusal and its
 missing-account answer, and their two cases with it.
 """
 
@@ -17,7 +17,7 @@ from app.extensions import db as _db
 from app.models.transaction_entry import TransactionEntry
 from app.services import status_seam
 # The account walk's framing is package-private in the worked-out ledger, the
-# read's own composition over each account's walk (plan task plan#3155 deleted
+# read's own composition over each account's walk (task#3155 deleted
 # its account door); these cases reach it by name, as ``test_the_target_rules.py``
 # reaches the account half's rules, rather than asking for a re-export that would
 # exist only for a test.
@@ -150,8 +150,8 @@ class TestTheAccountWalk:
         plan step X-f1, and the pair no longer describes two inputs.**  Its own
         docstring already recorded that the two fed byte-identical values --
         ``_source_net_days`` aggregated a day's sources to one ``(day, net)``
-        pair before the partition ran (the walk reads the records since plan task
-        plan#2525) -- and once the settle stores a DAY
+        pair before the partition ran (the walk reads the records since
+        task#2525) -- and once the settle stores a DAY
         rather than an instant the two arms are literally the same fixture.
         Collapsed rather than left implying a discrimination the code cannot
         make; the regression insurance it was kept for is now carried by the
@@ -222,7 +222,7 @@ class TestTheAccountWalk:
     ):
         """A dayless movement is worth nothing to the walk.
 
-        Plan task **plan#2525**: the walk reads the RECORDS, where it read the
+        **task#2525**: the walk reads the RECORDS, where it read the
         account's STORED postings.  This is the state that told the two apart
         -- a covering movement (plan step **X-bi-3a**) whose day is nulled
         after it settled, money never seen to move.  The
@@ -230,7 +230,7 @@ class TestTheAccountWalk:
         with the task); the records value a dayless movement at nothing -- it
         is in flight, ruling **R-BAL77** -- so no correction is built on it.
         It was named ``..._whatever_is_posted`` and checked the stored leg
-        was still there until plan step plan#2914 deleted the store.
+        was still there until step#2914 deleted the store.
 
         Hand-computed, Savings opened at $500.00 with a $200.00 expense settled
         on the 2024 bootstrap period's first day, before the origination
@@ -348,8 +348,8 @@ class TestTheAccountWalk:
         supply: a still-PROJECTED envelope has no ``reconciled_by_id`` of its
         own, so a loader reading the parent would have answered ``None`` for
         every purchase and the record would have decided nothing here while
-        deciding on the read side.  The walk reads the records since plan task
-        plan#2525, each purchase as a movement of its own, and this pins that
+        deciding on the read side.  The walk reads the records since
+        task#2525, each purchase as a movement of its own, and this pins that
         it still reads the purchase's link.
 
         The shape that discriminates it is the one the reconcile panel writes --

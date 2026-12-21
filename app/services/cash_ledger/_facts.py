@@ -338,7 +338,7 @@ def reconciled_through(account_id: int) -> ReconciledThrough:
     (:meth:`~app.services.cash_ledger.ReconciledThrough.covers`), for the
     callers that do NOT already hold a walk: in ``app/``, the dashboard's pulse
     (``dashboard_service._pulse``) alone.  The posting self-heal's skip
-    predicate read it too until plan task plan#3133 deleted the self-heal, and
+    predicate read it too until task#3133 deleted the self-heal, and
     the entry list's indicator and the reconcile panel named here call it no
     longer.
     One indexed lookup (``idx_anchor_history_account`` leads on
@@ -471,7 +471,7 @@ def planned_cash_rows(
     its settled twin state "which rows exist at all" through one shared clause
     rather than two hand-written filters.
 
-    **It applies no loader option** (plan step plan#4541, ruling plan#4568):
+    **It applies no loader option** (task#4541, ruling#4568):
     the fold prices the whole plan through
     :func:`~app.services.cash_ledger.planned_deltas`, which loads what it
     reads itself, and no reader of the fold's plan reads a row's pay period
@@ -526,8 +526,8 @@ def _unwindowed_contributing_rows(
     exist at all" a single clause rather than a filter written per caller.
     ``selectinload(entries)`` was a third, a missing one being the seam that
     shipped two different balances for one row in CRIT-01 / F-009; the
-    reservation's input is the plan door's own load since plan step
-    plan#4541 (:data:`~._input_graph.PROJECTION`), so no
+    reservation's input is the plan door's own load since
+    task#4541 (:data:`~._input_graph.PROJECTION`), so no
     caller can forget it.
     PRIVATE, and out of the W9909 registry for the same reason as before:
     an implementation detail of the loader, not a leaf surface.
@@ -555,7 +555,7 @@ def _unwindowed_contributing_rows(
     of two, and is rejected: the Projected half is roughly two years of forward
     projection, so a post-filter would eager-load entries for the whole horizon to
     keep the ~130 settled rows the walk wants -- and the settled half has a
-    consumer (the walk, and from plan step X-d until plan task plan#3133 the
+    consumer (the walk, and from plan step X-d until task#3133 the
     posting writer) that never wants the plan at all.
 
     Args:

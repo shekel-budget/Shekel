@@ -76,12 +76,12 @@ def _query_unpaid_expense_rows(
     endpoint, as a checking -> savings transfer always has.
 
     **The due-soon list draws every item; the still-due totals count only
-    the balance account's** (ruling plan#3524, plan task plan#3528):
+    the balance account's** (ruling#3524, task#3528):
     :meth:`~app.services.cash_flow_set.CashFlowSet.other_member` answers the
     member a bill on the card is on, and the card's payment out of checking is
     what the totals count for it.
 
-    **The dashboard's scope, stated once** (plan step **plan#2130**): the
+    **The dashboard's scope, stated once** (**step#2130**): the
     set, the scenario, these paychecks, still projected, expenses only --
     which :func:`~app.services.cash_flow_set.load_plan_items` turns into the
     rows' query and the transfers' alike, the Projected filter through the
@@ -95,7 +95,7 @@ def _query_unpaid_expense_rows(
     entries-aware still-due / progress computation.  A transfer's one read of
     its own is the period a bill's ``period_start_date`` reads (a leg's is its
     transfer's, :func:`txn_to_bill_dict`), so its load is that period alone;
-    what its price reads the amount model's door loads (task plan#4569: the
+    what its price reads the amount model's door loads (task#4569: the
     loader applied a transfer's whole pricing chain to every screen until
     then, this period among it).
 
@@ -159,8 +159,8 @@ def txn_to_bill_dict(
     :func:`~app.services.transfer_legs.cell_key` (a row's id, a leg's
     ``(transfer id, account id)``).  No key says which shape the item is:
     ``is_transfer`` did, read by no template or app code, until plan step
-    ``balance:X-bi-6-5``'s fourth leaf deleted it (finding plan#2016,
-    ruling **plan#2094**).
+    ``balance:X-bi-6-5``'s fourth leaf deleted it (finding#2016,
+    **ruling#2094**).
 
     Expects txn.template and txn.entries to be accessible -- callers
     dealing with collections should eager-load them via selectinload

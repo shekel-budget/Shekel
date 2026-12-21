@@ -1,11 +1,11 @@
 """
 Shekel Budget App -- a purchase on a card is inside its typed balance only once ticked or posted
 
-Plan step **credit_card:CC-6**, its task plan#5063 (ruling **plan#5060**, answer A): a
+Plan step **credit_card:CC-6**, its task#5063 (**ruling#5060**, answer A): a
 card company leaves a pending charge out of the balance it shows, so a purchase ticked
 CC counts on top of every balance typed for the card until it is ticked on the card's
-list or its posting day is recorded.  Its own day never moves (rulings plan#2910 and
-plan#5044); what changed is what a typed balance holds.
+list or its posting day is recorded.  Its own day never moves (ruling#2910 and
+ruling#5044); what changed is what a typed balance holds.
 
 **The one example** is the ruling's: checking has $1,000.00 and a $500.00 groceries
 envelope in the Jan 16 paycheck, $55.00 of it bought on the card.  Pending, Capital One
@@ -249,7 +249,7 @@ class TestATickPutsItInsideThatBalance:
     ):
         """A $55.00 bill that lives on the card, dated Jan 18: its tick moves no day.
 
-        Ruling plan#2926, "marked or not": Jan 20's $250.00 holds it before and after it
+        ruling#2926, "marked or not": Jan 20's $250.00 holds it before and after it
         is ticked on Jan 22's $305.00.  By the purchase's rule the tick would raise Jan
         20 and 21 to $305.00.
         """

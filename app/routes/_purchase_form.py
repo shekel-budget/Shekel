@@ -5,7 +5,7 @@ The edit form posts an amount beside a Charge/Refund control, and a bare bank
 day; ``entry_service.update_entry`` takes one signed figure with who wrote it,
 and one day with how it is known.  These two turn the first into the second,
 and both read a value the form posted back unchanged as nothing stated.  Split
-out of ``routes/entries.py`` at plan task plan#4898, which that module's length
+out of ``routes/entries.py`` at task#4898, which that module's length
 limit asked for.
 
 They change the loaded payload in place and read no session.
@@ -36,8 +36,8 @@ def compose_the_amount(
     and guessing one either way writes money the owner did not state.  It is
     REFUSED rather than defaulted.
 
-    **An amount posted back UNCHANGED states nothing** (plan task
-    plan#4898), as :func:`pair_the_posting_day` reads an unchanged day: the
+    **An amount posted back UNCHANGED states nothing**
+    (task#4898), as :func:`pair_the_posting_day` reads an unchanged day: the
     box opens holding the stored amount, so a save that only re-dates or
     renames a purchase carries it too, and writing it would say a person
     typed a figure the bank stated.

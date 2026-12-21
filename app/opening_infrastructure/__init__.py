@@ -49,7 +49,7 @@ a reader to assume more:
 and every predicate below asks it.**  For a CONFIGURED LOAN -- an account whose
 type has ``has_amortization`` and that carries a ``budget.loan_params`` row,
 the two halves ``balance_at._resolution.configured_loan`` tests -- it is the
-loan's ``origination_date`` (ruling plan#3954): the loan's balance starts there
+loan's ``origination_date`` (ruling#3954): the loan's balance starts there
 (``loan_loaders._terms.synthesize_origination_anchor``), so its books do too,
 and its ``budget.account_openings`` row decides nothing.  For every other
 account it is the GOVERNING ``account_openings.opened_on``.  That loan rule is
@@ -142,7 +142,7 @@ stamps a statement's day onto ticked purchases with ``query.update()`` and has
 no ORM instance for the service rule to fire on.
 
 SIX files call these builders (a grep of the three builders' names under
-``migrations/`` and ``scripts/``, plan task plan#3960), exactly as
+``migrations/`` and ``scripts/``, task#3960), exactly as
 :mod:`app.audit_infrastructure` is used -- but they do **not** all produce
 identical infrastructure, and that difference is deliberate:
 
@@ -210,7 +210,7 @@ rows in the same transaction is the ordinary shape -- and it fails with
 :func:`app.services.cash_ledger.reject_movement_before_books_open` gives.
 Order the DDL first, or drain with ``SET CONSTRAINTS ALL IMMEDIATE``.  The
 stored ledger's deferred ``ck_account_postings_balanced`` had the same property
-until plan step plan#2915 dropped it.
+until step#2915 dropped it.
 
 **Caller contract: all EIGHT tables must already exist**, and that includes
 ``budget.bank_statement_lines`` -- ``apply_opening_functions`` creates a body

@@ -36,8 +36,8 @@ from tests.test_services.test_statement_match._builders import (
 def _savings(seed_user):
     """A Savings account, so the picker has a choice to offer (ruling R-CC34).
 
-    A card until plan task plan#3232: "Paid from" lists no card since ruling
-    plan#3227, so a card is no choice on a bill.
+    A card until task#3232: "Paid from" lists no card since
+    ruling#3227, so a card is no choice on a bill.
     """
     return create_account_of_type(
         seed_user, db.session, "Savings", "Rainy Day",

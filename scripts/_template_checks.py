@@ -75,7 +75,7 @@ def _trigger_family_check(module: str, attribute: str) -> tuple[str, int]:
     ``app.level_infrastructure.LEVEL_TRIGGERS`` (plan step ``balance:X-bj-1``),
     ``app.sighting_infrastructure.SIGHTING_TRIGGERS`` (plan step ``bank_import:X-f6b-1``),
     ``app.pay_stub_infrastructure.PAY_STUB_TRIGGERS`` (plan step ``salary:S11-a``),
-    ``app.pay_entry_infrastructure.PAY_ENTRY_TRIGGERS`` (task plan#3167) and
+    ``app.pay_entry_infrastructure.PAY_ENTRY_TRIGGERS`` (task#3167) and
     ``app.deleted_row_infrastructure.DELETED_ROW_TRIGGERS`` (plan step ``credit_card:CC-5-4a-4``)
     and ``app.side_band_infrastructure.SIDE_BAND_TRIGGERS`` (plan step ``balance:X-bi-6-4d-2``)
     and ``app.card_payment_infrastructure.CARD_PAYMENT_TRIGGERS`` (plan step ``credit_card:CC-6``).

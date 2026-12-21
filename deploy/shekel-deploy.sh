@@ -50,8 +50,8 @@
 # claiming "these are the same file" is exactly the claim that goes stale.
 # Since plan step balance:X-dm a working copy also needs
 # scripts/_container_lib.sh at ../scripts/ (ruling R-BAL254), and since
-# plan#4352 deploy/_shekel_deploy_lib.sh beside it, holding the run's helpers
-# but three (where it is loaded says which; ruling plan#3544), which the
+# step#4352 deploy/_shekel_deploy_lib.sh beside it, holding the run's helpers
+# but three (where it is loaded says which; ruling#3544), which the
 # symlink has by construction: a bare hand-copy refuses to start, naming
 # itself and the file it lacks, before this measurement could run.
 #
@@ -67,7 +67,7 @@
 # turns one dead container into two -- reproduced on revision d4a71f6e30bb as
 # `CommandError: Can't locate revision`.
 #
-# Since card plan#2166 the deploy runs in the MIGRATE service, a one-shot from
+# Since card step#2166 the deploy runs in the MIGRATE service, a one-shot from
 # the app's image that `docker compose up -d app` runs, and waits on, before it
 # starts the app: a deploy that fails fails the `up`, leaving the app's new
 # container created and not started.  The app's own entrypoint runs no
@@ -93,7 +93,7 @@
 # Since plan step balance:X-cv, the deploy's step 3 is ONE transaction: the
 # migrations, the reference seed and the audit-trigger check in
 # `scripts/init_database.py` commit together or not at all (the ledger hooks
-# did too, until plan task plan#3077).  So a failure INSIDE step 3 -- a failed
+# did too, until task#3077).  So a failure INSIDE step 3 -- a failed
 # migration or seed, a missing audit trigger -- leaves the stamp unmoved, and
 # this script re-pins the previous image even for a migration-bearing release.
 # Only a failure AFTER step 3 has committed (the deploy's step 4, the first
@@ -104,18 +104,18 @@
 # script ends
 # "rollback container also unhealthy" (docs/runbook/2_deployment.md s.2.3 names the repair).
 # The re-read stamp is still the only question; since X-cv it is read only
-# once nothing that could still commit is running -- since card plan#2166 the
+# once nothing that could still commit is running -- since card step#2166 the
 # migrate container, where step 3 runs, is STOPPED if it is -- and FOR SHARE,
 # so a step 3 still in flight cannot commit behind the read
 # (`stop_failed_container`, `db_stamped_revisions`).  The failed new app is
 # stopped too, so a failed release is never left serving, but it cannot move
-# the stamp, so a stop of it that fails only warns (ruling plan#3539).  Before
+# the stamp, so a stop of it that fails only warns (ruling#3539).  Before
 # re-pinning, the failed deploy's and app's logs are saved beside the dump,
 # because re-pinning recreates both containers and `docker logs` then shows
 # the previous image instead (`save_failed_container_log`).
 #
 # A re-pin is a recovery only when the previous image can run under the
-# compose files in place.  The first release of card plan#2166 is the case it
+# compose files in place.  The first release of card step#2166 is the case it
 # cannot: an image built before it has no scripts/owner_entrypoint.sh, which
 # the migrate service runs.  The pre-flight asks, and a failure then refuses
 # rather than re-pins (`image_runs_this_layout`, `refuse_layout`).  It asks
@@ -128,7 +128,7 @@
 #
 # ── The pin ────────────────────────────────────────────────────────
 # Shekel's prod image is pinned in /opt/docker/shekel/.env by its full
-# reference, SHEKEL_IMAGE=<address>@sha256:<digest> (ruling D11, plan#4352),
+# reference, SHEKEL_IMAGE=<address>@sha256:<digest> (ruling D11, step#4352),
 # which the compose override's app image line consumes
 # (`deploy/docker-compose.prod.yml`).  The pin carries its own address, so every
 # reference this script makes to the image production runs -- the pre-flight's
@@ -160,8 +160,8 @@ _cannot_load() {
 
 # "Is this container running?" has one home in the shell scripts, shared
 # with the backup scripts (plan step balance:X-dm, ruling R-BAL254), and so
-# has the dump's readback, shared with scripts/restore.sh (ruling
-# plan#3675), where scripts/_container_lib.sh sits beside deploy/.
+# has the dump's readback, shared with scripts/restore.sh
+# (ruling#3675), where scripts/_container_lib.sh sits beside deploy/.
 _container_lib="${_self%/*}/../scripts/_container_lib.sh"
 # shellcheck source=../scripts/_container_lib.sh
 source "$_container_lib" \
@@ -169,7 +169,7 @@ source "$_container_lib" \
         "scripts/_container_lib.sh at ../scripts/"
 
 # The helpers the run below calls, beside this file in deploy/: moved out
-# whole so neither file passes the 1,000-line rule (ruling plan#3544).  Three
+# whole so neither file passes the 1,000-line rule (ruling#3544).  Three
 # stay here, each beside what it serves: `_cannot_load` above, needed before
 # this load; `usage`, with the arguments; and `sweep_part_file`, with the
 # `trap ... EXIT` that runs it.
@@ -180,7 +180,7 @@ source "$_deploy_lib" \
         "_shekel_deploy_lib.sh beside it, in deploy/"
 
 # ── The repository, named once ─────────────────────────────────────
-# Shekel's home, and the one place this script names it (ruling D12, plan#4384
+# Shekel's home, and the one place this script names it (ruling D12, ruling#4384
 # point 2): the address a new target is pulled from and the identity its
 # signature must carry are both built from it below, so a move of the code is
 # this one line.  tests/test_deploy/test_image_supply_chain/test_image_signing.py
@@ -189,7 +189,7 @@ source "$_deploy_lib" \
 # Spelled as GitHub's API spells the repository's full name, its case included:
 # the earlier home's signatures name `saltyreformed-labs/Shekel` as its API
 # does, and cosign compares the case, refusing them for
-# `SaltyReformed-labs/Shekel` (measured 2026-12-14, plan#4393).
+# `SaltyReformed-labs/Shekel` (measured 2026-12-14, task#4393).
 REPOSITORY="shekel-budget/Shekel"
 
 # ── Configuration ──────────────────────────────────────────────────
@@ -392,7 +392,7 @@ old_ref=$(read_env_pin)
 if [ -z "$old_ref" ]; then
     if $holds_digest_pin; then
         die "$ENV_FILE pins the image by SHEKEL_IMAGE_DIGEST, the layout before
-   plan#4352, and holds no SHEKEL_IMAGE.  The pin is the image's full reference
+   step#4352, and holds no SHEKEL_IMAGE.  The pin is the image's full reference
    now: add SHEKEL_IMAGE=<address>@sha256:<digest> for the image production
    runs, as docker inspect ${CONTAINER_NAME} --format '{{.Config.Image}}'
    prints it."
@@ -403,13 +403,13 @@ fi
     || die "current SHEKEL_IMAGE is not <address>@sha256:<64 hex digits>, its address
    in lowercase (got '$old_ref')."
 # A deploy beside the old line is refused, since the compose override before
-# plan#4352 starts the image that line names: compose would leave the running
+# step#4352 starts the image that line names: compose would leave the running
 # image up, healthy, and this run would report a target it never started.  A
 # dry run and a dump read the pin alone, and the release's dry run runs while
-# both lines are there (plan#4384 point 6).
+# both lines are there (ruling#4384 point 6).
 if $holds_digest_pin && ! $dryrun && ! $dumponly; then
     die "$ENV_FILE still holds SHEKEL_IMAGE_DIGEST beside SHEKEL_IMAGE.  The
-   compose override before plan#4352 starts the image that line names, so this
+   compose override before step#4352 starts the image that line names, so this
    deploy would report a target it never started.  Finish the move to the full
    reference first: copy both compose files in, then remove SHEKEL_IMAGE_DIGEST."
 fi
@@ -538,7 +538,7 @@ EOF
     log "  signed by ${COSIGN_IDENTITY} ..."
     # Its stdout, the verified payload, is dropped and its stderr kept: on a
     # refusal it names the identity the signature does carry.  After a move
-    # the release's dry run is that identity's first read (plan#4384 point 6),
+    # the release's dry run is that identity's first read (ruling#4384 point 6),
     # and a bare "FAILED" would leave the operator to run cosign again by hand.
     if ! cosign_said=$(cosign verify \
         --certificate-identity "$COSIGN_IDENTITY" \

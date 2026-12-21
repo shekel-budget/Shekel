@@ -21,10 +21,12 @@ queries.
   CC-4-1): the primary grid account plus the owner's active revolving
   accounts, as one :class:`~app.services.cash_flow_set.CashFlowSet`
   whose balance line is the primary or an override within the set.
-  Read by the grid, the dashboard and the spending report.
+  Read by the grid, the dashboard and the spending report, and with no
+  override by a statement review's budget accounts
+  (``statement_match._accounts.PassAccounts``).
 
   What a payment or a purchase may NAME is not this set since plan task
-  ``credit_card:plan#3232`` (ruling plan#3227: every account that holds
+  ``credit_card:task#3232`` (ruling#3227: every account that holds
   cash, and the cards for Credit and the CC tick):
   ``movement_account.owner_accounts`` reads it, so the set's OWNER half,
   which those doors read with no override (``resolve_owner_and_view``,

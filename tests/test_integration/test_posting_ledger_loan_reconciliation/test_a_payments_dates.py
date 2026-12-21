@@ -330,7 +330,7 @@ class TestADueDateEditMovesTheLedger:
     resolver's replay) while the stored ledger kept the old numbers -- a silent
     ledger-vs-resolver divergence that would have persisted until some
     unrelated chokepoint happened to fire.  The set went with the stored
-    ledger's transfer doors at plan task plan#3075; since plan step plan#2913
+    ledger's transfer doors at task#3075; since step#2913
     the figures here are the worked-out read, which follows the due date
     itself, so this grades the ledger the edit leaves.
     """

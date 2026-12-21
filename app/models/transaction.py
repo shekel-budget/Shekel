@@ -401,7 +401,7 @@ class Transaction(
     # at all; a one-off's row is due on its paycheck's start unless the owner
     # states a day (ruling **R-BAL22**; the cutover at ``X-bi-7d-2`` dated
     # every bare row so), or on a card today once that paycheck has started
-    # (ruling **plan#2965**, ``one_off.due_date_for``).  Off a card no other rule
+    # (**ruling#2965**, ``one_off.due_date_for``).  Off a card no other rule
     # reads a transaction's own date: a credit payback is priced through its
     # parent (as a transfer shadow was until plan step ``balance:X-bi-6-4d-2``
     # deleted the shadows), so on one
@@ -454,7 +454,7 @@ class Transaction(
     # $26,000 where the correct answer is 11 / $5,500, at the unarchive
     # door on the developer's own data.
     occurs_on = db.Column(db.Date, nullable=True)
-    # The day a REPEATING row came onto the card it is on (ruling **plan#4836**).  A card
+    # The day a REPEATING row came onto the card it is on (**ruling#4836**).  A card
     # counts a row from its date, so such a row is due the later of this day and the one
     # its rule gives it (``recurrence.day_on_a_card``), and each regeneration works that
     # date out again from here.  The recurrence engine writes it
@@ -463,13 +463,13 @@ class Transaction(
     # NULL where no card counts the row from a date its rule gives it: off a card, on an
     # envelope, and on a row no rule dates (a one-off, whose date is its owner's).
     on_card_from = db.Column(db.Date, nullable=True)
-    # The day the row's repeat gave it when it was WRITTEN (ruling **plan#5109**), which
+    # The day the row's repeat gave it when it was WRITTEN (**ruling#5109**), which
     # nothing changes afterwards: not a move, not an edit of the repeat, not a card moving
     # ``due_date`` later.  It says which paycheck funded the row when it was written, the
     # one holding this day (``recurrence._row_day.date_row`` answers the occurrence inside
     # its paycheck, or that paycheck's payday).  An edit overwrites the repeat that placed
     # the row, so no later read of the repeat can answer that, and an edit must not delete
-    # a bill left over from an ended paycheck (ruling **plan#4960**): its pass asks this
+    # a bill left over from an ended paycheck (**ruling#4960**): its pass asks this
     # (``GenerationSchedule.is_left_over``).
     #
     # A DATE, not a ``pay_periods.id``: a schedule change deletes and re-creates paychecks.
@@ -516,8 +516,8 @@ class Transaction(
     # cannot express the rule.
     # version_id + its version_id_col mapper config: from OptimisticLockMixin.
 
-    # WHERE THIS ROW'S UNSPENT BUDGET WENT (plan#3985 under plan step
-    # ``balance:X-ax``, ruling plan#3973): the row a carry-forward rolled it
+    # WHERE THIS ROW'S UNSPENT BUDGET WENT (task#3985 under plan step
+    # ``balance:X-ax``, ruling#3973): the row a carry-forward rolled it
     # into, set on the SOURCE.  The link is the carry's only stored fact.  The
     # amount it carries is derived from this row each time it is read, so a
     # purchase added, removed or re-costed here later moves the target's figure
@@ -586,7 +586,7 @@ class Transaction(
     )
     # The rows whose carries rolled into THIS one: the reverse of
     # :attr:`rolled_into`, and an input of this row's price like its
-    # definition and its price history (ruling plan#4052): the amount model
+    # definition and its price history (ruling#4052): the amount model
     # adds each source's unspent budget to the row's own amount
     # (``cash_ledger.amounts_by_key``), whose declared graph
     # (``cash_ledger._input_graph``) loads it with the row's other pricing
@@ -749,7 +749,7 @@ class Transaction(
 
         The one test (:func:`app.ref_cache.transaction_type_is_income`) asked
         of the row's own type, which :attr:`TransactionTemplate.is_income`
-        asks of a definition's (task plan#4154).
+        asks of a definition's (task#4154).
         """
         return ref_cache.transaction_type_is_income(self.transaction_type_id)
 

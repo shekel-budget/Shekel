@@ -1,11 +1,11 @@
 """
 Shekel Budget App -- the words of the card page's warning, and which are drawn
 
-Plan step **credit_card:CC-6**, its task plan#4189, from plan#4119's review and
-plan#4185's: the warning names the payment that pays a statement after its due
+Plan step **credit_card:CC-6**, its task#4189, from task#4119's review and
+task#4185's: the warning names the payment that pays a statement after its due
 date (L3), the payments apart from a refund (L4), what more meets the minimum
 where less of the statement is owed now than is left of it (M1), and how much a
-choice is above what is left (plan#4185's L2); and of the statements paid in
+choice is above what is left (task#4185's L2); and of the statements paid in
 part only the nearest is drawn, every one below its minimum always (M3).  Every
 request goes through the doors a browser posts.
 
@@ -121,7 +121,7 @@ class TestTheLatePayment:
     def test_the_payoff_row_after_the_due_date(
         self, app, auth_client, seed_user, seed_periods,
     ):
-        """plan#4116's example: Jan 16 cancelled, so Jan 30's $800.00 is late."""
+        """ruling#4116's example: Jan 16 cancelled, so Jan 30's $800.00 is late."""
         with app.app_context():
             card, _payoff = _unpaid(seed_user, seed_periods)
 
@@ -155,8 +155,8 @@ class TestTheLatePayment:
 
         Nothing saved pays the card after Jan 27, to the last saved paycheck's
         end, May 21; the first projected payday, May 22, pays the $800.00 the
-        card owes at the end of May 21 (rulings plan#4546 and plan#4556).  This
-        case read "Anything paid after Jan 27 is late" until task plan#4551.
+        card owes at the end of May 21 (ruling#4546 and ruling#4556).  This
+        case read "Anything paid after Jan 27 is late" until task#4551.
         Each statement holds the one before it unpaid, so each is below its
         $25.00 minimum, and none below its minimum is folded away.
         """
@@ -182,11 +182,11 @@ class TestTheLatePayment:
         """Every saved payoff cancelled and an $800 refund Feb 1: no payment to name.
 
         The refund comes after Jan 27, so the Jan 5 statement is still $25.00
-        short by then; it is no payment (ruling plan#4258).  It leaves the card
+        short by then; it is no payment (ruling#4258).  It leaves the card
         owing nothing from Feb 1, so the first projected payday, May 22, pays
         the card at the end of May 21, ``800.00 - 800.00 = 0.00``, which is no
-        payment (ruling plan#3854), and the warning reads no further (ruling
-        plan#4556): the general sentence.  The Feb 5 statement holds nothing,
+        payment (ruling#3854), and the warning reads no further
+        (ruling#4556): the general sentence.  The Feb 5 statement holds nothing,
         so only Jan 27's is drawn.
         """
         with app.app_context():
@@ -213,9 +213,9 @@ class TestARefundIsNoPayment:
     ):
         """$300 typed over Jan 16's row and a $50 refund Jan 10: $300.00 paid, plus $50.00.
 
-        The note keeps plan#4118's words and names the refund apart, which
-        lowers what is owed but is no payment (ruling plan#4258), in the words
-        of ruling plan#4272.
+        The note keeps ruling#4118's words and names the refund apart, which
+        lowers what is owed but is no payment (ruling#4258), in the words
+        of ruling#4272.
         """
         with app.app_context():
             card = _card(seed_user)
@@ -239,8 +239,8 @@ class TestARefundIsNoPayment:
         """A $10 refund Jan 10: $0.00 of payments, and the refund no payment; $25.00 left.
 
         The refund lowers what is owed but is no payment toward the minimum
-        (ruling plan#4258), so all ``25.00`` of it is still to pay; the words
-        are ruling plan#4272's.
+        (ruling#4258), so all ``25.00`` of it is still to pay; the words
+        are ruling#4272's.
         """
         with app.app_context():
             card, _payoff = _unpaid(seed_user, seed_periods)
@@ -266,7 +266,7 @@ class TestAMinimumTheCardNowOwesLessThan:
     def test_a_true_up_to_10(self, app, auth_client, seed_user, seed_periods):
         """Trued up to $10 today: the $25.00 minimum stands, and $10.00 meets it.
 
-        Ruling plan#4159: the minimum is the statement's; what is still to pay
+        ruling#4159: the minimum is the statement's; what is still to pay
         of it is ``min(25.00 - 0.00, 10.00) = 10.00``, the minimum's choice, and
         Jan 30's row is the ``10.00`` owed.  Planned, ``min(25.00 - 10.00, 10.00
         - 10.00) = 0.00`` is left of the minimum and of the statement, so it is
@@ -298,7 +298,7 @@ class TestAMinimumTheCardNowOwesLessThan:
     def test_a_refund_after_the_close(self, app, auth_client, seed_user, seed_periods):
         """A $790 refund Jan 10: the $25.00 minimum stands, and $10.00 meets it.
 
-        Ruling plan#4258: the refund lowers what is owed but is no payment, so
+        ruling#4258: the refund lowers what is owed but is no payment, so
         what is still to pay of the minimum is ``min(25.00 - 0.00, 800.00 -
         790.00) = 10.00``, and Jan 30's row is the ``10.00`` owed.  Planned,
         ``min(25.00 - 10.00, 10.00 - 10.00) = 0.00`` is left of the minimum
@@ -442,10 +442,10 @@ class TestWhichNotesAreDrawn:
 
 
 class TestWhatAChoiceSaysAboveWhatIsLeft:
-    """Plan#4185's review (L2): a choice above what is left says by how much, and why."""
+    """task#4185's review (L2): a choice above what is left says by how much, and why."""
 
     def test_the_scheduled_minimum(self, app, auth_client, seed_user, seed_periods):
-        """Ruling plan#4195's example: $800.00 offered where $775.00 is left."""
+        """ruling#4195's example: $800.00 offered where $775.00 is left."""
         with app.app_context():
             card, _template = _scheduled_minimum(seed_user, seed_periods)
 
@@ -528,10 +528,10 @@ class TestTheFoldIsByStatement:
 
 
 class TestEachWarningPostsItsOwnForm:
-    """Plan#4119's review (L2): every warning's form posts to one door, each its own statement.
+    """task#4119's review (L2): every warning's form posts to one door, each its own statement.
 
     A browser posts the one form pressed, so each case names it by the warning
-    around it (ruling plan#4560) and checks the ``due_on`` it posts, then
+    around it (ruling#4560) and checks the ``due_on`` it posts, then
     presses a later one: a payload holding an earlier form's fields would be
     planned toward the earlier due date, as the door reads the first of each
     repeated field.
@@ -622,7 +622,7 @@ class TestEachWarningPostsItsOwnForm:
 
 
 class TestTypingAnAmountPicksAnotherAmount:
-    """Task plan#4562's drive: each amount box picks its own warning's "Another amount"."""
+    """task#4562's drive: each amount box picks its own warning's "Another amount"."""
 
     def test_each_box_names_the_radio_in_its_own_warning(
         self, app, auth_client, seed_user, seed_periods,

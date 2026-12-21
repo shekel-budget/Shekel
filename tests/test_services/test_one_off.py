@@ -375,7 +375,7 @@ class TestAMovedRowIsRePlaced:
 
 
 class TestAMovedRowOnACard:
-    """``due_date_after_move`` on a card: ruling plan#2976, its clauses one by one.
+    """``due_date_after_move`` on a card: ruling#2976, its clauses one by one.
 
     The paychecks start Jan 16 and Jan 30, and today is Jan 22.  The doors and the money
     are ``tests/test_routes/test_card_row_moved.py``.
@@ -560,7 +560,7 @@ class TestTheSeriesRowIsTheDefinitions:
 
 
 class TestTheDayARepeatingRowFollowsTo:
-    """``due_date_after_move`` with a rule's day (ruling plan#2991, plan#3026)."""
+    """``due_date_after_move`` with a rule's day (ruling#2991, task#3026)."""
 
     _PAYCHECK = DerivedPeriod(
         period_id=1, period_index=0, start_date=date(2026, 1, 30),

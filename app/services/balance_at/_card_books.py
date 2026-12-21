@@ -1,16 +1,16 @@
 """Balance-at-T seam -- a card's books beside its records: the ledger's, and the tick list's.
 
-Plan step ``credit_card:CC-6``, task plan#4582 (ruling plan#4578, from the
-root-cause check of plan#2960).  A card counts some of its plan from each item's
-own date, marked or not (ruling plan#2926; :mod:`._cash_plan`), so its books hold
+Plan step ``credit_card:CC-6``, task#4582 (ruling#4578, from the
+root-cause check of task#2960).  A card counts some of its plan from each item's
+own date, marked or not (ruling#2926; :mod:`._cash_plan`), so its books hold
 more than the movements recorded on it: those items, and the true-ups measured
-with them in, all but a purchase nobody has seen post, which counts on top (ruling
-plan#5060).  The worked-out ledger the Statements read books both, and reads
+with them in, all but a purchase nobody has seen post, which counts on top
+(ruling#5060).  The worked-out ledger the Statements read books both, and reads
 them here, off the fold every balance of the card is read from, so it neither
 prices an item nor replays a true-up a second time.
 
-The card's tick list reads the same fold (:func:`movements_on_top`, task
-plan#5094): what it offers is what that balance counts on top, so the list never
+The card's tick list reads the same fold (:func:`movements_on_top`,
+task#5094): what it offers is what that balance counts on top, so the list never
 states the rule itself.
 
 Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
@@ -30,7 +30,7 @@ from ._inputs import _require_scenario
 
 if TYPE_CHECKING:
     # Type-only: the read pass imports the seam, never the reverse
-    # (``_context``'s docstring, plan task plan#4520).
+    # (``_context``'s docstring, task#4520).
     from ._context import BalanceContext
 
 
@@ -42,7 +42,7 @@ class CardBooks:
         on_their_dates: Each plan item the card counts from its own date, with
             its parent, its day and its price, past or future: a day after the
             reader's is a date like any other here, and a reader stating what
-            has happened stops at its own day (ruling plan#4580).  Grouped by
+            has happened stops at its own day (ruling#4580).  Grouped by
             day, in no promised order.
         corrections: One :class:`~._assertions.CashAnchorCorrection` per true-up,
             by business date, each measured with the items dated by it in, but
@@ -91,11 +91,11 @@ def movements_on_top(
     """Return the movements a card owes on top of the balance typed for *day*.
 
     The purchases ticked CC and the rows Credit put there that no balance typed by
-    *day* holds (rulings plan#5060 and plan#5061), by their
+    *day* holds (ruling#5060 and ruling#5061), by their
     ``budget.transaction_entries`` ids: the rows behind the figure the balance form
     says counts on top (:attr:`~._records.RecordsBalance.on_top`).  The card's tick
     list offers them (``reconcile_service._purchases``).  *It spelled the rule for a
-    Credit row in SQL until task plan#5094, beside the balance's own in Python, and
+    Credit row in SQL until task#5094, beside the balance's own in Python, and
     dropping a condition from the SQL alone failed no test.*
 
     Empty off a card, whose balance holds everything dated by it.

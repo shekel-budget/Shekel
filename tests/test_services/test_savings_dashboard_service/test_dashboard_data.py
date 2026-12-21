@@ -178,7 +178,7 @@ class TestTheRecentAverageReadsATransferAsItsFromLeg:
 
     The recent-expenses operand of the emergency-fund denominator
     (``_metrics._recent_expenses_monthly``) adds what left each checking
-    account (``balance_at.expenses_paid_from``, task plan#4940), which reads a
+    account (``balance_at.expenses_paid_from``, task#4940), which reads a
     transfer as the leg it has on that account.  No test put a paid transfer
     through it (leaf ``balance:X-bi-6-4a``'s adversarial review, finding M3),
     so deleting the leg arm whole left the suite green.  This class grades the

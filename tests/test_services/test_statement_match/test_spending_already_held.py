@@ -24,7 +24,7 @@ accepted exact matches.
 * the bound is the day window the pass already pairs across, and NOT the
   amount -- the inflow value's proof is deliberately not copied;
 * a row that RECORDS money moving is found on a day the statements do not
-  reach, and a plan out there is not (ruling **plan#4889**);
+  reach, and a plan out there is not (**ruling#4889**);
 * a bill whose label does not name the merchant and no rule reaches is the
   known limit, pinned so it cannot be mistaken for a defect;
 * an envelope still planned is not money the books hold, and neither is a
@@ -277,7 +277,7 @@ class TestTheBoundIsTheDayWindow:
         **The row is asserted to be ON OFFER first**, so that this measures
         the window and not the row's absence from ``unmatched_rows`` (the
         trap ``test_income``'s twin case records).  A purchase is in that set
-        on any day since ruling **plan#4889**; the second line, in the
+        on any day since **ruling#4889**; the second line, in the
         bootstrap period, kept the recorded span wide before it.
         """
         later = a_later_period(seed_user)
@@ -326,7 +326,7 @@ class TestTheBoundIsTheDayWindow:
 
 
 class TestARecordCountsOnADayTheStatementsDoNotReach:
-    """Ruling **plan#4889**: written down is held, whatever its day; planned is not.
+    """**ruling#4889**: written down is held, whatever its day; planned is not.
 
     Each case has ONE recorded line, so the recorded span is that line's day
     alone and the row under test lies outside it.  Bounded by that span, a
@@ -495,7 +495,7 @@ class TestWhatIsNotSpendingTheBooksHold:
         no day, rather than the row, which is on Savings (ruling R-CC137).  It
         is still only planned, whichever of the two shapes it is offered in, so
         a $54.12 swipe at the store is not told the books may hold it.  The case
-        paid it from the card until ruling plan#5019 (no door pays an envelope
+        paid it from the card until ruling#5019 (no door pays an envelope
         from a card).
         """
         envelope = an_envelope(seed_user, name=MERCHANT)

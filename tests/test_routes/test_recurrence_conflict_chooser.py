@@ -82,7 +82,7 @@ class TestApplyConflictDecisions:
             })
 
         return RecurrenceConflictKind(
-            # No amount rule rides on a kind since plan step plan#4093: the
+            # No amount rule rides on a kind since step#4093: the
             # chooser prices its rows as one set through the amount model.
             model=None, regenerate_fn=None,
             preview_fn=None, resolve_fn=fake_resolve, update_endpoint="x",
@@ -130,7 +130,7 @@ class TestApplyConflictDecisions:
         which an assertion on a value could not tell from ``None``.  A resolver
         that grew the parameter back would fail here rather than silently
         re-storing a figure on every "use".  The one argument it does carry is
-        the bound of the pass that follows (task plan#4809), which says whether
+        the bound of the pass that follows (task#4809), which says whether
         a row its owner put somewhere stays held there.
         """
         calls = []

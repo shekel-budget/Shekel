@@ -4,7 +4,7 @@ Revision ID: e2b8c4f1a9d3
 Revises: d1f4a7c2b8e5
 Create Date: 2026-11-03
 
-Plan step **credit_card:CC-6**, its task plan#2673 (ruling plan#2671: "a
+Plan step **credit_card:CC-6**, its task#2673 (ruling#2671: "a
 card payment's dates are its repeat; a new repeat is each statement's due
 date")::
 
@@ -18,7 +18,7 @@ this table under ``RESTRICT``, so nothing on the rule table moves.  The row
 states no ``months_per_unit`` (migration ``c4e8a1f7d2b6``): the unit is not
 measured in months, so its generated ``has_day_of_month`` is false, and the
 rule table's CHECKs over the flag a rule carries (``9b3e6d1f4a27``) refuse a
-nominal day beside it (none, plan#2673) and a weekday reading (``897a6663d221``).
+nominal day beside it (none, task#2673) and a weekday reading (``897a6663d221``).
 
 **Inline seed rationale.**  The row is seeded here so ``ref_cache.init()``
 resolves :class:`~app.enums.RecurrenceUnitEnum`'s new member immediately

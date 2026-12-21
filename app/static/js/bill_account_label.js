@@ -1,7 +1,7 @@
 /**
  * Recurring bill form -- name the account box by the Type picked.
  *
- * Task plan#2931 (rulings plan#2926, plan#3225): the box says which account
+ * task#2931 (ruling#2926, ruling#3225): the box says which account
  * the bill is "Paid from", or for income "Paid into".  The server renders the
  * label for the type the form opens on, marks the income <option> with
  * ``data-pays-into`` and puts both wordings on the label as data attributes,

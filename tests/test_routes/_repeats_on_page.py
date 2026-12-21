@@ -91,7 +91,7 @@ def weekday_token(page, *, counts_from_end):
 
     The option is identified by what it reads, off its ``data-places``: in a
     31-day month the 31st is read only as the last such weekday (there is no
-    fifth, ruling plan#2670), and the 1st only as the first.
+    fifth, ruling#2670), and the 1st only as the first.
 
     Args:
         page: The rendered page.
@@ -114,7 +114,7 @@ def form_as_posted(client, page_url, action, **changes):
 
     Every enabled control at its rendered value (``form_fields``) of the one
     form whose action IS *action*, which ``form_fields`` asserts is exactly
-    one (ruling plan#4560) -- then each changed control set to what the
+    one (ruling#4560) -- then each changed control set to what the
     owner typed or chose.  A control the form does not post (a disabled one)
     cannot be changed here: a case crafting one adds it to the result itself,
     so the crafting is visible in the case.

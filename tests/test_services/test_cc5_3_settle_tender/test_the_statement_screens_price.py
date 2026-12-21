@@ -1,7 +1,7 @@
 """A statement screen prices a row where its money moved (R-CC40, half 1).
 
-The money moved on Savings, paid from under a Checking bill: since ruling
-plan#3227 "Paid from" names a cash account, never a card, and nothing priced
+The money moved on Savings, paid from under a Checking bill: since
+ruling#3227 "Paid from" names a cash account, never a card, and nothing priced
 here is a card's alone.  It moved on the card until then.
 """
 

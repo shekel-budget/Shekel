@@ -173,10 +173,10 @@ class _GridContext(NamedTuple):
             bank control are :attr:`account`'s.
         owner_accounts: The OWNER's accounts by the act that names them --
             what a payment or a purchase under any row on this page may be
-            paid from (every account of the owner's that holds cash, ruling
-            plan#3227) and the cards Credit and the CC tick may put it on
-            (:class:`~app.services.movement_account.OwnerAccounts`, plan task
-            plan#3232).  Read for the owner whatever the page's override: an
+            paid from (every account of the owner's that holds cash,
+            ruling#3227) and the cards Credit and the CC tick may put it on
+            (:class:`~app.services.movement_account.OwnerAccounts`,
+            task#3232).  Read for the owner whatever the page's override: an
             override outside the cash-flow set collapses the view to one
             account, while what a movement may name is the owner's whatever
             page it is recorded from, and the doors test against exactly
@@ -288,7 +288,7 @@ def _resolve_grid_context(user_id, request_args, settings):
     # account's single-account grid as it always was.
     #
     # What a payment or a purchase under any row may name is the OWNER's
-    # accounts (``owner_accounts`` below, plan task plan#3232), not this view:
+    # accounts (``owner_accounts`` below, task#3232), not this view:
     # an override outside the set has just collapsed the view to one account.
     cash_flow = resolve_cash_flow_set(
         user_id, settings, request_args.get("account_id", type=integer_arg),
@@ -431,7 +431,7 @@ def _drawn_items(
     """Return every item the page draws a cell for: the match index's values.
 
     The row set the cell's own maps are built over -- the due captions and
-    what the C key does (plan task plan#3114) -- rather than every loaded
+    what the C key does (task#3114) -- rather than every loaded
     item, which carries rows outside the visible window: a map built over
     the cells drawn covers each one the template indexes, and asks nothing of
     a row it never draws.
@@ -487,7 +487,7 @@ def _build_entry_maps(
 
     Args:
         transactions: Every item the page loaded, rows and transfer sides
-            alike (finding plan#2050) -- NOT the visible-window slice.  A
+            alike (finding#2050) -- NOT the visible-window slice.  A
             side holds no purchase and tracks none, so neither map holds one.
             The mobile card macro indexes these maps by ``txn.id``
             for any row it draws, and narrowing them to the rendered window
@@ -503,7 +503,7 @@ def _build_entry_maps(
             one function rather than being resolved apart.
         owner: ``ctx.owner_accounts`` -- the owner's accounts, from which
             each envelope's add-purchase picker and CC tick are derived (plan
-            step ``credit_card:CC-5-2``, plan task plan#3232).
+            step ``credit_card:CC-5-2``, task#3232).
 
     Returns:
         The :class:`_GridEntryMaps` for this render.
@@ -680,7 +680,7 @@ def _bank_control(account, calendar) -> "_BankControl | None":
         reasoned about.  A draft of plan step balance:X-f3c-2b-2b added one --
         ``awaiting_review_count`` reaches the RAISING loader
         (``cash_ledger.account_opening_fact``, through
-        ``cash_ledger.required_books_start`` since card plan#2436: an account
+        ``cash_ledger.required_books_start`` since card step#2436: an account
         this gate admits is never a configured loan), so the concern was that
         a broken invariant would take the app's hottest page down rather than
         one control on it.  Deleting every opening row for the seeded account and
@@ -840,7 +840,7 @@ def index():
     # top-up above commits BEFORE ``_resolve_grid_context`` opens the pass that
     # window comes from, which is what makes it hold the paydays just appended.
     # Over EVERY item, rows and transfer sides alike: a side holds no purchase
-    # and tracks none, so neither builder draws it (finding plan#2050; the
+    # and tracks none, so neither builder draws it (finding#2050; the
     # entry-list builder filters before it asks anything else), and the card
     # macro reads both maps with ``.get``.
     entry_maps = _build_entry_maps(
@@ -928,8 +928,8 @@ def index():
         entry_lists=entry_maps.entry_lists,
         matched_by_row_period=row_data.matched_by_row_period,
         due_captions=row_data.due_captions,
-        # What the C key and the palette's Credit do on each cell drawn (plan
-        # task plan#3114, ruling plan#3112): press at once, or open the
+        # What the C key and the palette's Credit do on each cell drawn (
+        # task#3114, ruling#3112): press at once, or open the
         # popover.  The producer the cell fragment asks too
         # (``_render_helpers.render_transaction_cell``), over the OWNER's
         # accounts, the ones ``credit_cards`` takes.
@@ -948,8 +948,8 @@ def create_baseline():
     Thin wrapper over
     :func:`app.services.baseline_service.create_baseline_scenario`, which owns
     the create-or-noop (and the recovery of both posting ledgers that had no
-    scenario to post into while the baseline was missing, until plan task
-    plan#3076).  ``None`` means the user already had one, so nothing was
+    scenario to post into while the baseline was missing, until
+    task#3076).  ``None`` means the user already had one, so nothing was
     created and nothing is logged.
     """
     scenario = baseline_service.create_baseline_scenario(current_user.id)

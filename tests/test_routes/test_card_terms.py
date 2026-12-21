@@ -3,7 +3,7 @@ Shekel Budget App -- the card's terms door and its card (plan step credit_card:C
 
 ``POST /accounts/<id>/card/terms`` (developer ruling **R-CC24**: one door,
 one schema) and the "Card terms" card the cash detail page shows a revolving
-account (**R-CC25**).  Since plan#2331 (developer ruling **plan#2333**) the
+account (**R-CC25**).  Since step#2331 (developer **ruling#2333**) the
 terms are a dated series: each submit states a whole version from the date
 it names.  What is pinned:
 
@@ -11,7 +11,7 @@ it names.  What is pinned:
   ACCOUNT's owner; a second submit on the SAME date corrects that version
   (same id, one row) -- the second time, because a producer right on the
   first write can be wrong on the repeat -- and one on a LATER date adds a
-  version and leaves the first as it was (the done-when of plan#2331 at the
+  version and leaves the first as it was (the done-when of step#2331 at the
   door: a change of terms leaves the terms before it standing);
 * a submit naming no effective date is refused and writes nothing;
 * a nullable term stated once and blanked next is CLEARED (the "clearable
@@ -29,7 +29,7 @@ it names.  What is pinned:
   force; and saving terms changes NOTHING on the page outside the card --
   dormancy and its end are one render apart, and the band, the reconcile
   panel, the difference card and the history are byte-identical across them;
-* the remove door (developer ruling **plan#2587**): this card's version is
+* the remove door (developer **ruling#2587**): this card's version is
   removed and the other stands; the card's only version is refused in plain
   words, kept, and offered no Remove button on the page, while each of two
   versions is offered one posting to its own row; another owner's card,
@@ -38,7 +38,7 @@ it names.  What is pinned:
   tabs each removing one of the card's two versions, raced as two real
   requests, leave one -- the second waits on the owner's write lock, counts
   after the first commits, and is refused in words;
-* the edit fragment (plan#2331's review, plan#2576): each version's Edit
+* the edit fragment (step#2331's review, task#2576): each version's Edit
   button fetches the form filled from THAT version and its date, so the
   review's worked example -- January's floor corrected while March's terms
   are in force today -- posted exactly as the fragment's form emits it,
@@ -175,7 +175,7 @@ class TestTheDoorWritesTheRow:
     ):
         """Mar 1's change is a second version; January's terms are untouched.
 
-        plan#2333's example at the door: the close moves to the 5th, the due
+        ruling#2333's example at the door: the close moves to the 5th, the due
         day to the 30th and cash back to 1.0% from Mar 1, and the version
         every statement before Mar 1 reads keeps its 20th, 15th and 1.5%.
         """
@@ -474,7 +474,7 @@ class TestThePageShowsTheCard:
             auth_client.get(f"/accounts/{account.id}/details").data.decode(),
         )
 
-        # The Card terms card's opening tag, its id since ruling plan#4641 set
+        # The Card terms card's opening tag, its id since ruling#4641 set
         # it in a column of its own and took off the single card's width class.
         marker = '<div class="card" id="card-terms">'
         assert dormant.count(marker) == 1

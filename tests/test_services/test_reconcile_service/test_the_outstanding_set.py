@@ -347,10 +347,10 @@ class TestTheOutstandingSet:
         and stamps it; checking's does neither, though the envelope row is
         checking's.  Graded from both doors, as every clause here is.
 
-        **Stamped on the day it was made, not the statement's** (plan#2958):
-        rulings plan#2888 and plan#2910 say a purchase's date decides its
+        **Stamped on the day it was made, not the statement's** (task#2958):
+        ruling#2888 and ruling#2910 say a purchase's date decides its
         statement, and the card counts a swipe from that day (decided under
-        R-BAL207 at plan#2928), so a tick moves nothing.  This asserted the
+        R-BAL207 at task#2928), so a tick moves nothing.  This asserted the
         statement's day, Jan 10, until then.
         """
         with app.app_context():

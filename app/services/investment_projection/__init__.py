@@ -10,13 +10,13 @@ Two values, and no database access:
 * :func:`employer_contribution_params` -- the employer rule an account states,
   in the one shape the formula takes.
 
-**Nothing here projects** (rulings plan#4198 and plan#4842).  This package held
-the growth engine's inputs until plan task plan#4847: an average of an account's
+**Nothing here projects** (ruling#4198 and ruling#4842).  This package held
+the growth engine's inputs until task#4847: an average of an account's
 past transfers, two year-to-date sums over them, and a timeline folding the
 average and the payroll into one figure per paycheck.  The balance seam reads
 each transfer itself, on its own day, so nothing averages one.  The average
 credited a $500.00 monthly transfer to all 26 paychecks of a year, $13,000.00
-where $6,000.00 moved (findings plan#1788 and plan#3923).
+where $6,000.00 moved (finding#1788 and finding#3923).
 """
 
 from app.services.investment_projection._employer import (

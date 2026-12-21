@@ -88,7 +88,7 @@ class TestConfirmedViewShapeMatrix:
         time, ruling D5 (see ``test_what_the_walk_reads.py``'s
         :class:`TestSplitInputsKeyOnTheDueDate`) -- and the installment due
         on the change day itself bills the old rate, since it covers the
-        month before (ruling plan#4832; it accrued at 9% until then).  So of
+        month before (ruling#4832; it accrued at 9% until then).  So of
         the three, due 02-01 / 03-01 / 04-01, the last two accrue at 9%:
 
           due 02-01 at 6%:  interest round(100000 x 0.005) = 500.00, principal

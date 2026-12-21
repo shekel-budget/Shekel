@@ -229,8 +229,8 @@ class TestCreditWorkflowEdgeCases:
         """A row in the LAST pay period goes on the card all the same.
 
         The old press refused it ("No next pay period"), because it wrote a
-        payback into the paycheck after.  Since plan task plan#2929 the press
-        puts the row on the card (rulings plan#2887, plan#2888) and writes no
+        payback into the paycheck after.  Since task#2929 the press
+        puts the row on the card (ruling#2887, ruling#2888) and writes no
         payback, so it needs no next paycheck: the $100.00 moves on the card.
         """
         with app.app_context():

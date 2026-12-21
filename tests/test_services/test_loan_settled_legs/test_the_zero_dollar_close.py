@@ -36,8 +36,8 @@ def _seen_by(loan, scenario_id, day):
     """The settled legs a read pass on *day* has seen: its walk's payments' sources.
 
     The pass's visibility bound (``loan_ledger.load_loan_record_as_of``), which
-    is the part of the loan's record whose ``visible_on`` has arrived since plan
-    task plan#4002 deleted ``confirmed_shadows_through``, the loader that
+    is the part of the loan's record whose ``visible_on`` has arrived since
+    task#4002 deleted ``confirmed_shadows_through``, the loader that
     applied the same bound to the legs as it read them.
     """
     return [

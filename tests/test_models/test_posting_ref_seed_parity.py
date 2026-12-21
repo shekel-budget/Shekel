@@ -1,7 +1,7 @@
 """Cross-migration inline-seed parity for the migration-seeded ref enums.
 
 Introduced for the stored posting ledger's four enums, whose ``ref`` tables went
-at plan task plan#4783, and extended before that -- the scan is enum-driven, so
+at task#4783, and extended before that -- the scan is enum-driven, so
 every ref enum that follows the dual-seed pattern is registered in the tuples
 below and needs no new harness.
 The recurrence redesign's two-axis vocabulary (``RecurrenceUnitEnum``,
@@ -97,7 +97,6 @@ from app.enums import (
     AmountSourceEnum,
     SettledDayBasisEnum,
     MovementFigureSourceEnum,
-    StatementBalanceEvidenceEnum,
     BusinessDayShiftEnum,
     CardPaymentModeEnum,
     InterestAccrualConventionEnum,
@@ -127,7 +126,6 @@ _INLINE_SEEDED_REF_ENUMS: tuple[tuple[type[Enum], str], ...] = (
     (StatementSourceEnum, "ref.statement_sources"),
     (SettledDayBasisEnum, "ref.settled_day_bases"),
     (MovementFigureSourceEnum, "ref.movement_figure_sources"),
-    (StatementBalanceEvidenceEnum, "ref.statement_balance_evidence"),
     (AccountOpeningSourceEnum, "ref.account_opening_sources"),
     (WithholdingKindEnum, "ref.withholding_kinds"),
     (CardPaymentModeEnum, "ref.card_payment_modes"),
@@ -147,7 +145,6 @@ _SEED_LIST_REF_ENUMS: tuple[tuple[type[Enum], str], ...] = (
     (StatementSourceEnum, "StatementSource"),
     (SettledDayBasisEnum, "SettledDayBasis"),
     (MovementFigureSourceEnum, "MovementFigureSource"),
-    (StatementBalanceEvidenceEnum, "StatementBalanceEvidence"),
     (AccountOpeningSourceEnum, "AccountOpeningSource"),
     (WithholdingKindEnum, "WithholdingKind"),
     (CardPaymentModeEnum, "CardPaymentMode"),

@@ -2,7 +2,7 @@
 
 The three ``ref`` tables a recurrence rule names -- its unit, its placement and
 its business-day shift -- and the two facts the unit's row states about itself
-(plan step plan#2302, ruling plan#2748).  Moved verbatim out of
+(step#2302, ruling#2748).  Moved verbatim out of
 :mod:`._accessors` when the merge of ``dev`` into plan step credit_card:CC-6
 took that module past pylint's 1,000-line ceiling: every function below stands
 exactly as it stood there, and :mod:`app.ref_cache` re-exports all of them, so
@@ -47,7 +47,7 @@ def recurrence_unit_months(member: RecurrenceUnitEnum) -> int | None:
     """Return how many months one *member* unit spans, or ``None``.
 
     The ONE statement of which recurrence units are measured in months, and
-    how many (plan step plan#2302, ruling plan#2748): the unit's
+    how many (step#2302, ruling#2748): the unit's
     ``ref.recurrence_units.months_per_unit``.  The occurrence engine's month
     stride reads it (``recurrence._months.months_per_step``).
 

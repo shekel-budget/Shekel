@@ -522,7 +522,7 @@ class TestEdgeCases:
 
         $10,000 at 24% over 3 months, billed $50, extra $0.  Monthly interest
         starts at $200, so the balance grows until the last installment, which
-        bills whatever is owed (ruling plan#3980).
+        bills whatever is owed (ruling#3980).
 
         Month 1: interest = $200.  Balance = $10200.  min = $50.
                   Balance = $10150.

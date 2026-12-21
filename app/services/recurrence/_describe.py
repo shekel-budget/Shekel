@@ -107,7 +107,7 @@ from app.utils.dates import WEEKDAY_NAMES, month_name, weekday_name
 #: read correctly the day plan step R8 allows it.  The named entries are
 #: verbatim the copy the old per-pattern branches carried, so no definition's
 #: cell changes wording for a reason unrelated to this step.  The card's due
-#: dates joined at plan step credit_card:CC-6 in the words ruling plan#2671
+#: dates joined at plan step credit_card:CC-6 in the words ruling#2671
 #: gave the repeat; the unit is authorable only every 1, so its stem is
 #: always the named one.
 _NAMED_STEMS: dict[tuple[RecurrenceUnitEnum, int], str] = {
@@ -148,7 +148,7 @@ _IMPLIED_DEFERRED_DAY = 1
 #: The words for a weekday's week number counted from the month's start,
 #: indexed by ``nth - 1``.  Exactly as long as the week numbers a rule can
 #: read (:data:`~._month_coordinate.LAST_WEEK_EVERY_MONTH_HOLDS`, no fifth by
-#: ruling plan#2670), which a test holds.
+#: ruling#2670), which a test holds.
 _WEEK_NUMBER_WORDS: tuple[str, ...] = ("first", "second", "third", "fourth")
 
 

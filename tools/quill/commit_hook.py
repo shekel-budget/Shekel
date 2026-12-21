@@ -1,11 +1,11 @@
 """The commit hook: each commit on a card's branch names the piece it builds, and none is made
-while no piece is begun (ruling plan#1872; plan#1861's spec, item 4).
+while no piece is begun (ruling#1872; step#1861's spec, item 4).
 
 **A commit on ``card/N`` names its task** by the trailer ``Task: plan#T``
 (:func:`_git.task_trailer`), T the task in progress on the branch by quill's one reading of it
 (:func:`_git.in_progress` at ``HEAD``, from local git and no network): the one the branch's
 file ``plan/doing/N`` names, which ``quill start`` wrote, while ``HEAD`` holds no done file
-for it (ruling plan#2009).  So the commit that adds T's file is T's, and the next is refused
+for it (ruling#2009).  So the commit that adds T's file is T's, and the next is refused
 until ``quill start`` begins the next piece.  As each commit's message is written, the hook
 (:func:`judge`):
 
@@ -25,7 +25,7 @@ is one whose editor is still to open: it is not stamped, since a stamp is text, 
 turn the empty message that aborts a commit into a commit (measured), and it is refused only
 while no task is in progress; ``commit-msg`` judges what the editor leaves.  So a commit made
 with both ``--no-verify`` and the editor is not stamped: that is left to CI's backstop at the
-pull request (``tools/quill/_stamps.py``, plan#1880).  An amend of the commit that finished a
+pull request (``tools/quill/_stamps.py``, task#1880).  An amend of the commit that finished a
 piece is refused, that piece's file being at the tip: ``git reset --soft HEAD~1``, then commit
 again.
 
@@ -36,7 +36,7 @@ refs and their commits are read (``HEAD``, ``MERGE_HEAD``, and ``dev``'s and ``m
 remote-tracking branches, as fetched last), and the message, never the index being committed.
 Nothing it imports reads the tracker or needs an installed package: its refusal and exit
 status are :mod:`_exits`'s, not ``_command``'s, whose reads of the tracker load ``requests``
-and ``cryptography`` (plan#1990), and its test runs it under ``python -S``.
+and ``cryptography`` (task#1990), and its test runs it under ``python -S``.
 
 Usage, as pre-commit runs it (its hook ``quill-task``, with the checkout's own interpreter)::
 
@@ -62,10 +62,11 @@ _CUT = re.compile(r"^\S+ -{24} >8 -{24}$", re.MULTILINE)
 
 
 def _listed(tasks: Iterable[int]) -> str:
-    """``tasks`` named in a sentence, in order: ``plan#2``, ``plan#2 and plan#3``, ``plan#2,
-    plan#3 and plan#4``."""
-    names = [f"plan#{number}" for number in sorted(tasks)]
-    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
+    """The trailer naming each of ``tasks``, two or more, listed in a sentence in order, the last
+    two joined by "and".  Each is quoted as a message spells it (:func:`_git.task_trailer`), since
+    git cannot say that the card one names is a task."""
+    *names, last = [f"`{_git.task_trailer(number)}`" for number in sorted(tasks)]
+    return f"{', '.join(names)} and {last}"
 
 
 def judge(branch: str, begun: int | None, values: list[str], has_text: bool) -> int | None:
@@ -79,23 +80,22 @@ def judge(branch: str, begun: int | None, values: list[str], has_text: bool) -> 
         Refused: When no task is in progress; and when a value names no task, two tasks are
             named, or the one named is not in progress.
     """
-    card = _git.claimed_card(branch)
     if begun is None:
-        raise Refused(f"no task of plan#{card} is in progress on {branch}, so this commit is no "
-                      f"piece's: begin the next with `quill start plan#T` (`quill show "
-                      f"plan#{card}` lists its tasks in order), then commit.  To amend the commit "
-                      "that finished a piece, whose file is at the tip: `git reset --soft "
-                      "HEAD~1`, then commit again")
+        raise Refused(f"no task is in progress on {branch}, so this commit is no piece's: begin "
+                      "the next with `quill start task#T` (`quill show "
+                      f"{_git.claimed_card(branch)}` lists its card's tasks in order), then "
+                      "commit.  To amend the commit that finished a piece, whose file is at the "
+                      "tip: `git reset --soft HEAD~1`, then commit again")
     if bad := [value for value in values if _git.task_named(value) is None]:
         raise Refused(f"its trailer `{_git.TASK_TRAILER}: {bad[0]}` names no task: a task is "
                       f"named `{_git.TASK_TRAILER}: plan#<number>`")
     named = {_git.task_named(value) for value in values}
     if len(named) > 1:
-        raise Refused(f"its message names {_listed(named)}: a commit is one piece's")
+        raise Refused(f"its message holds {_listed(named)}: a commit is one piece's")
     if named and (task := named.pop()) != begun:
-        raise Refused(f"its message names plan#{task}, which is not in progress on {branch}, "
-                      f"and plan#{begun} is: a commit is the piece's it builds, begun by `quill "
-                      "start` and not finished")
+        raise Refused(f"its trailer `{_git.task_trailer(task)}` names no task in progress on "
+                      f"{branch}, where task#{begun} is: a commit is the piece's it builds, begun "
+                      "by `quill start` and not finished")
     if values or not has_text:
         return None
     return begun

@@ -1,10 +1,10 @@
 """
 Shekel Budget App -- a payment into the card is dated once, planned or marked
 
-Plan step **credit_card:CC-6**, its task plan#4588 (ruling **plan#4823**, option A).  Any
+Plan step **credit_card:CC-6**, its task#4588 (**ruling#4823**, option A).  Any
 payment into the card that is moved takes the new paycheck's first day, or today once that
 paycheck has started, and a date typed stands; every screen reads that one date, planned or
-marked.  The payment a card sends each payday is never moved since ruling **plan#4909**: Carry
+marked.  The payment a card sends each payday is never moved since **ruling#4909**: Carry
 Forward cancels it and the next paycheck's own row asks (``test_card_payoff_put_off.py``).
 
 **The money unless a case says otherwise** (the ruling's example).  The card closes on the
@@ -113,7 +113,7 @@ def _read(seed_user, card, *rows):
 class TestACarriedPaymentIsDatedOnce:
     """Carried on Feb 1, a payment into the card pays the $800 once, typed over or not.
 
-    **The failing control.**  Before ruling plan#4823 a carried row kept its old date.  With
+    **The failing control.**  Before ruling#4823 a carried row kept its old date.  With
     $800 typed over Jan 16's payoff row, it counted from Jan 16, inside the Jan 20 true-up,
     so Jan 30's own row asked $800.00 too, checking read -$600.00 on Feb 2, and the Jan 20
     statement read $0.00 until the row was marked (measured on card/1033 at d1b87c76e).
@@ -124,7 +124,7 @@ class TestACarriedPaymentIsDatedOnce:
     def test_the_payoff_row_is_put_off_and_jan_30_pays_the_card(
         self, auth_client, seed_user, seed_periods, typed,
     ):
-        """The ruling's example, its row now cancelled by the press (ruling plan#4909).
+        """The ruling's example, its row now cancelled by the press (ruling#4909).
 
         Jan 30's own row pays what the card owes: checking 1,000 - 800 = $200.00, the
         statement still $800.00.
@@ -287,7 +287,7 @@ class TestAPaymentDatedOutsideItsPaycheckIsDatedOnce:
     The card closes on the 5th and falls due on the 27th (the module's terms aside), and its
     payment is each mode the card's page offers.  Unmarked, marked as moved after the close
     its date falls before or after (the example Jan 6, the mirror Feb 7), or marked on its
-    date as a tick on the card's panel records it (ruling plan#3046),
+    date as a tick on the card's panel records it (ruling#3046),
     the payment counts from its date, and every figure reads the same.
 
     **The failing control** (measured on card/1033 at d1b87c76e, the task's probe).  Marked,
@@ -319,11 +319,11 @@ class TestAPaymentDatedOutsideItsPaycheckIsDatedOnce:
         """The mirror read on Jan 21, inside the paycheck: still after the Feb 5 close.
 
         The card takes the $200 in on Feb 6, its date, and checking pays it on Jan 29, its
-        paycheck's last day, checking's rule for every row (ruling plan#2963's transfer
-        bullet, now dated by ruling plan#4823).  So the Feb 5 statement is $800.00 and the
+        paycheck's last day, checking's rule for every row (ruling#2963's transfer
+        bullet, now dated by ruling#4823).  So the Feb 5 statement is $800.00 and the
         minimum row on Feb 27 asks 25 - 200, floored at $0.00, as on Feb 8.  Checking reads
         1,000 - 200 = $800.00 from Jan 29; the card owes $800.00 on Jan 29 and 800 - 200 =
-        $600.00 on Feb 6.  Before task plan#4588 the card took it in at that paycheck's last
+        $600.00 on Feb 6.  Before task#4588 the card took it in at that paycheck's last
         day too, Jan 29, inside the Feb 5 statement: $600.00, and a $25.00 row, read Jan 21.
         """
         with _held_at(_JAN_21):
@@ -342,7 +342,7 @@ def _kept_past_its_paycheck(client, seed_user, seed_periods, card, due_on):
     """The card's payday payment and its row dated Feb 2 in Jan 2's paycheck.
 
     On Feb 2 the statement payment due *due_on* is moved into Jan 2's paycheck, which ended
-    Jan 15, so it is dated Feb 2 (ruling plan#4823).  The card's payment is then switched to
+    Jan 15, so it is dated Feb 2 (ruling#4823).  The card's payment is then switched to
     each payday, and the chooser is told to keep that row.  Jan 30's payoff row is cancelled,
     so the kept one is first to pay what the card owes.
 
@@ -373,7 +373,7 @@ def _kept_past_its_paycheck(client, seed_user, seed_periods, card, due_on):
 class TestAPayoffRowDatedAfterItsPaycheck:
     """A payoff row dated after its paycheck's last day counts money dated by its own day.
 
-    (``_card_payment_rule._payment_of``.)  No payoff row is moved there (ruling plan#4910);
+    (``_card_payment_rule._payment_of``.)  No payoff row is moved there (ruling#4910);
     a scheduled payment moved there and kept through a switch to paydays is one.
     """
 
@@ -415,7 +415,7 @@ class TestAPayoffRowDatedAfterItsPaycheck:
         after the Feb 1 close, the row leaves the statement the whole $800.00 and pays the
         $800 owed at the end of Feb 1.  Marked as paid that day, it counts from Feb 2, the
         earlier of its date and the day it moved, and the statement still reads $800.00.
-        Before task plan#4588 the marked row counted from its paycheck's clamp of its date,
+        Before task#4588 the marked row counted from its paycheck's clamp of its date,
         inside the Feb 1 statement, which then read $0.00.
         """
         card = _card(seed_user, close_day=1, due_day=20)

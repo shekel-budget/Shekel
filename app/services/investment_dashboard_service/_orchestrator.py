@@ -72,7 +72,7 @@ def compute_dashboard_data(user_id: int, account: Account) -> dict:
         "current_balance": ctx.current_balance,
         "anchor_as_of": ctx.anchor_as_of,
         # "you $X / employer $Y" per paycheck, and the year's limit used so
-        # far: one answer, the one /retirement shows (plan task plan#4846).
+        # far: one answer, the one /retirement shows (task#4846).
         "contribution": ctx.contribution,
         "limit_info": _compute_limit_info(
             params, ctx.contribution.year_to_date,

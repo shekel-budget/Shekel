@@ -24,8 +24,8 @@
    a second builder's keys over it would re-root that panel's POST target.
    ``is_card`` and ``card_terms`` (plan step credit_card:CC-2) gate and fill
    the Card terms card a revolving account shows in the Parameters slot, and
-   ``card_payment`` (task plan#2679) its Payment card beside it;
-   ``card_statements_due`` and ``card_plan_from`` (task plan#4119) its
+   ``card_payment`` (task#2679) its Payment card beside it;
+   ``card_statements_due`` and ``card_plan_from`` (task#4119) its
    statement warnings above the band. #}
 
 {% block content %}
@@ -60,7 +60,7 @@
 </div>
 {% endif %}
 
-{# ── A card's statements paid short by their due dates (task plan#4119):
+{# ── A card's statements paid short by their due dates (task#4119):
    above the band, because a minimum about to be missed is a late fee, the one
    real signal on this page that has a deadline.  Redrawn on balanceChanged for
    the reason the band below is: a true-up from the balance hero moves what is
@@ -94,7 +94,7 @@
    list unattended reads the projection LOW rather than wrong in the dangerous
    direction -- but it still wants somewhere to be resolved.  On a card it
    holds no budget back: it counts on top of the balance typed, so a posted
-   one left unticked is owed twice (ruling plan#5060), the same direction.
+   one left unticked is owed twice (ruling#5060), the same direction.
 
    It self-refreshes on ``balanceChanged`` for the same reason the band above
    does: a true-up moves the boundary the list is computed against, so a stale
@@ -198,17 +198,17 @@
    are mutually exclusive by CHECK (CC-1), so at most one Parameters card
    renders.  The partial handles the no-row (dormant) state itself.
 
-   Beside it, the card's payment (task plan#2679): payoff rows or a payment
+   Beside it, the card's payment (task#2679): payoff rows or a payment
    scheduled with the card company, and the one door that switches them.  The
    partial says why a dormant card offers payoff rows alone.
 
    The two sit side by side on a wide screen and stack full width on a phone
-   (ruling plan#4641), so the grid's columns are their measure: neither box
+   (ruling#4641), so the grid's columns are their measure: neither box
    takes ``acctd-params``, whose one job is the single Parameters card's
    26.25rem.  Each keeps its own height (``align-items-start``): the terms
    box grows with its versions and APRs, and the payment box need not stretch
    to it.  The only partial swap on either box is the terms form inside the
-   terms box, so the row is never swapped.  plan#1035 designs the card's page;
+   terms box, so the row is never swapped.  step#1035 designs the card's page;
    this is the layout until then. #}
 {% if is_card %}
 <div class="row g-3 align-items-start">

@@ -36,7 +36,7 @@ placing the row a rule-less envelope's leftover rolls into (**R-BAL44**).
   a date** (**R-BAL22**), balance-neutral by construction because
   ``DerivedPeriod.attribution_day`` already budgets an undated item to its
   paycheck's start.  **On a card it is due today once that paycheck has
-  started** (ruling **plan#2965**), because a card's row counts from its date.
+  started** (**ruling#2965**), because a card's row counts from its date.
   :func:`due_date_for` states both, and the one-time transfer
   (``routes/transfers/_instances._materialize_one_time_transfer``) dates its
   row through it too.  (The spec also named
@@ -53,7 +53,7 @@ placing the row a rule-less envelope's leftover rolls into (**R-BAL44**).
   position -- which is R-BAL22's default following the placement
   (:func:`due_date_after_move`).  Both doors that move a row take it:
   carry-forward's move-whole arm and the popover's period move.  **On a card
-  the date says whether the row was bought** (ruling **plan#2976**, amending
+  the date says whether the row was bought** (**ruling#2976**, amending
   R-BAL33): the same function states that too.
 * **A typed figure on a one-off's ONLY row is RESTATED on the definition,
   in place** (**R-BAL29**, leaf 7b-2): the version the row's due date reads
@@ -175,18 +175,18 @@ def due_date_for(
     card_today: "date | None" = None,
     rule_day: "date | None" = None,
 ) -> date:
-    """Return the day a row placed in *period* is due (**R-BAL22**, **plan#2965**).
+    """Return the day a row placed in *period* is due (**R-BAL22**, **ruling#2965**).
 
     The one statement of the rule: the day the owner stated; else, for a row the
     owner adds to a card or an extra payment into one, today once the paycheck has
-    started and otherwise its first day (ruling **plan#2965**); else the paycheck's
+    started and otherwise its first day (**ruling#2965**); else the paycheck's
     first day.  This is also the day amount rule 3 prices the row on.
 
     **Why a card differs.**  Off a card the default is balance-neutral:
     ``DerivedPeriod.attribution_day`` budgets a row to its paycheck either way, and
     an overdue one lands tomorrow (ruling R-G).  On a card a row counts from this
-    date (ruling plan#2926) and a true-up includes what is dated on or before it
-    (ruling plan#2963).  Trued up to $0 on Jan 20, with $100 added on Jan 22 to Jan
+    date (ruling#2926) and a true-up includes what is dated on or before it
+    (ruling#2963).  Trued up to $0 on Jan 20, with $100 added on Jan 22 to Jan
     16's paycheck: dated Jan 16 the true-up holds it and the card reads $0.00, and
     dated Jan 22 the card owes $100.00.  A paycheck that has ended still takes today:
     the ruling says "once its paycheck has started".
@@ -250,7 +250,7 @@ class RowToMove:
             counts from an envelope's date
             (``balance_at._cash_plan._day_it_counts_from``).
         is_extra_payment: Whether the row is a transfer rather than a bill, one-time or
-            standing (ruling plan#2991).  Read only beside *card_today*.
+            standing (ruling#2991).  Read only beside *card_today*.
         rule_day: For a repeating row, the day its rule dates its occurrence in the
             paycheck it is moving to; ``None`` for a one-time row.  Read only beside
             *card_today*.
@@ -280,9 +280,9 @@ def due_date_after_move(row: RowToMove, target: DerivedPeriod) -> date:
     honestly.  The balance is identical under either date: a one-off's series is
     flat (**R-BAL21**) and ``attribution_day`` budgets the row to its paycheck.
 
-    **On a card the date decides money, so position cannot** (ruling **plan#2976**,
-    amending both).  A row counts from its date (ruling plan#2926) and a true-up
-    includes what is dated on or before it (ruling plan#2963), so the date says
+    **On a card the date decides money, so position cannot** (**ruling#2976**,
+    amending both).  A row counts from its date (ruling#2926) and a true-up
+    includes what is dated on or before it (ruling#2963), so the date says
     whether the bill was bought, and three clauses read it in this order:
 
     * **A date typed in the same save stands.**  It differs from the one the row held,
@@ -292,7 +292,7 @@ def due_date_after_move(row: RowToMove, target: DerivedPeriod) -> date:
       it stays Jan 16, the true-up holds it, and checking is $900 on Feb 13.  Re-dated
       into its new paycheck it would count twice, $800.  **Today reads as passed**, so
       a bill added on payday moves as it would a day later.  The ruling's stated cost:
-      moving a bill already bought does not delay its payment (ruling plan#2910).
+      moving a bill already bought does not delay its payment (ruling#2910).
     * **Anything else follows its paycheck**, by :func:`due_date_for`: the new
       paycheck's first day, or today if that paycheck has started.  A bill dated ahead
       is still a plan: $100 dated Jan 30, $0 trued up Jan 20, moved on Jan 22 to Jan
@@ -304,10 +304,10 @@ def due_date_after_move(row: RowToMove, target: DerivedPeriod) -> date:
       a true-up is inside it**, as :func:`due_date_for` says: a row taking today on the
       day of a true-up is held by it.
 
-    **A repeating row on a card takes the same clauses** (ruling **plan#2991**), and the
+    **A repeating row on a card takes the same clauses** (**ruling#2991**), and the
     doors reach them through ``repeating_row_move``.  **Its own paycheck's day is the one
-    its rule gives it**, where that day falls inside the paycheck it is moving to (ruling
-    **plan#3038**): a one-time row's first day is its only default, and a repeating row
+    its rule gives it**, where that day falls inside the paycheck it is moving to
+    (**ruling#3038**): a one-time row's first day is its only default, and a repeating row
     has another.  So a move there and back leaves it as it was, while that day is still
     ahead; once it has passed the row takes today, as any row does.  A $100 bill due on the
     5th, its price going to $120 from Feb 1, sits in Jan 30's paycheck dated Feb 5.  Moved

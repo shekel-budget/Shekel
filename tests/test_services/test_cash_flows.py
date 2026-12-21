@@ -6,8 +6,8 @@ that function directly.  Its sibling :mod:`tests.test_services.test_cash_amounts
 grades what ONE row is worth; this grades which items move the plan at all,
 and in which direction.
 
-**These tests MOVED onto the door at plan step plan#4541** (ruling
-plan#4568): they graded ``sum_projected``, a Projected-only ``(income,
+**These tests MOVED onto the door at task#4541**
+(ruling#4568): they graded ``sum_projected``, a Projected-only ``(income,
 expense)`` reduction the fold asked once per landing day and once per pay
 period, which that step deleted, its per-item rule moving into the door.
 Each case now asserts every item's signed figure (money in positive, money
@@ -108,7 +108,7 @@ def _set_status(txn, status_enum):
     past the seam; :func:`~app.services.status_seam.apply_status_change`
     reaches the status the cases below need (Cancelled; the legacy Credit
     case writes its status as a column, since no door enters Credit after
-    plan task plan#3057).
+    task#3057).
     """
     status_seam.apply_status_change(txn, ref_cache.status_id(status_enum))
 
@@ -207,7 +207,7 @@ class TestOnlyProjectedRowsContribute:
         An entry-capable row should never reach Credit (OQ-10); this pins the
         legacy edge rather than endorsing it.  Figure: 0.00 (reduction: (0.00, 0.00)).
         (Was: the balance stayed at 5000.00.)  The status is written as a
-        column: no door enters Credit since plan task plan#3057, and
+        column: no door enters Credit since task#3057, and
         production holds no Credit row that tracks purchases (2026-11-09).
         """
         with app.app_context():
@@ -309,8 +309,8 @@ class TestEachItemIsPricedByItsOwnRule:
     The property the fold depends on structurally: the door answers ONE
     figure per item, so ``_cash_plan._planned_day_nets`` adds them up per
     DAY and ``_budget_legs`` adds the SAME figures up per pay period and the
-    two reconcile to the cent by construction (ruling plan#4568; until plan
-    step plan#4541 ``sum_projected`` priced each group apart, and its being
+    two reconcile to the cent by construction (ruling#4568; until
+    task#4541 ``sum_projected`` priced each group apart, and its being
     additive over disjoint groups was what made them agree).  Each case
     asserts every item's figure and their sum, the reduction's pair.
 

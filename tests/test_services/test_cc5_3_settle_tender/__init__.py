@@ -12,7 +12,7 @@ reader now prices a settled row at (**R-CC40**, half 1: what its movement
 moves ON THE ACCOUNT ASKED ABOUT, so a card-tendered bill leaves checking's
 offer).
 
-**Since ruling plan#3227 "Paid from" names the row's own account or one that
+**Since ruling#3227 "Paid from" names the row's own account or one that
 holds cash, never a card**: Credit puts a bill on a card, through the verb's
 other entry (``_settle.settle_onto_card``) and its own gate
 (``movement_account.the_card``).  So the tender is graded here with Savings,

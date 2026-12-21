@@ -81,7 +81,7 @@ class RenderAmounts:
     ``$245.32``.  It rides in this dataclass for the same reason the second one
     does: so no surface can publish two of the three.
 
-    **One dataclass for a row and a transfer side** (ruling **plan#1983**,
+    **One dataclass for a row and a transfer side** (**ruling#1983**,
     "price the parent, draw the side"): each map is keyed by the item's
     :func:`~app.services.transfer_legs.cell_key` -- a row's id, a side's
     ``(transfer id, account id)`` -- and valued by its parent, exactly as the
@@ -146,7 +146,7 @@ def fragment_amounts(item: PlanItem) -> RenderAmounts:
     money has already moved or is about to move at a different figure.  One call
     answers all three so no surface can take one and forget the others.
 
-    **A transfer side's fragment asks it too** (ruling **plan#1983**): the
+    **A transfer side's fragment asks it too** (**ruling#1983**): the
     same three producers over one item, keyed by the side and valued by its
     parent, with the read pass opened for the PARENT's owner -- for a row its
     own column (``fk_transactions_owner_account`` holds its owner equal to its
@@ -183,7 +183,7 @@ def fragment_basis(item: PlanItem) -> AmountBasis:
     row is worth, and what its own figure is), so one request derives one
     basis.  A render that reads more than its item opens the pass itself and
     asks :func:`amounts_against` for that pass's basis (the full-edit popover,
-    whose Undo CC line reads the card's balance, plan task plan#3095).
+    whose Undo CC line reads the card's balance, task#3095).
 
     Args:
         item: The row or transfer side the fragment renders.
@@ -206,7 +206,7 @@ def fragment_basis(item: PlanItem) -> AmountBasis:
     # It opens its own read pass: this is the one-row render path, reached by
     # an HTMX swap that loaded nothing else.  It needs a pass rather than a
     # bare basis because a card's worked-out payment is priced off the pass's
-    # fold (plan#2859), and it is opened here, after whatever the door wrote,
+    # fold (task#2859), and it is opened here, after whatever the door wrote,
     # so it reads that write.  A pass-shaped caller
     # (the grid, the fold, the reconcile panel) already builds one basis for
     # everything it loaded, which is what findings N-228 / N-268 / N-309 are
@@ -295,8 +295,8 @@ def transfer_budgets(xfer: Transfer) -> "dict[int, Decimal]":
     this asks; every parent-transfer render site here is a one-row HTMX
     swap.
 
-    **It asks that door with a set of one** (plan step plan#4093, ruling
-    plan#4123): pricing one transfer is private to the amount model, so the
+    **It asks that door with a set of one** (step#4093,
+    ruling#4123): pricing one transfer is private to the amount model, so the
     transfer is handed in as its plan item
     (:func:`~app.services.transfer_legs.item_of`, its from-side leg, which
     the door values as the transfer) and read back at that item's key, and
@@ -389,7 +389,7 @@ def transfer_settlement_amounts(
     page or from a side's grid cell, and that page's cell -- because a rule
     written at each is how one click shows a different figure from another.
 
-    **It asks the seam about the transfer** (ruling **plan#1983**, "price
+    **It asks the seam about the transfer** (**ruling#1983**, "price
     the parent, draw the side"; rule 14):
     :func:`~app.services.row_valuation.settled_figure` and
     :func:`~app.services.transaction_service.retained_amount`, the two
@@ -479,7 +479,7 @@ def settles_at_nothing(budget: Decimal, retained: "Decimal | None") -> bool:
 #: **R-BAL142**'s own wording: the bank showed it, you reconciled it, you typed
 #: it).  A ``borrowed`` side has no entry: its caption names what it borrows, or
 #: its day alone where it borrows none, as a card's side keeping the payment's own
-#: date does (ruling plan#4906).
+#: date does (ruling#4906).
 _KNOWN_AS = {
     SettledDayBasisEnum.OBSERVED: "bank-shown",
     SettledDayBasisEnum.ASSERTED: "reconciled",
@@ -522,8 +522,8 @@ def transfer_side_boxes(
     Each side's day is read off its leg's RECORD -- the payment record the
     status seam's Transfer arm writes for that side (plan step
     ``balance:X-bi-6-4d-2``), read off the transfer's list for that side
-    (:attr:`~app.services.transfer_legs.TransferLeg.record`, ruling
-    **plan#1984**), which the caller pre-loads in ONE statement for every
+    (:attr:`~app.services.transfer_legs.TransferLeg.record`,
+    **ruling#1984**), which the caller pre-loads in ONE statement for every
     reader of its request (``transfer_legs.preload_side_records``, ledger row
     **BAL-530**).  The ONE producer both the popover's render
     and the PATCH's grading read, so what a box was prefilled with and what
@@ -658,7 +658,7 @@ def fragment_balance_line(owner_id: int) -> Account | None:
     **It is the balance-line half of :func:`fragment_cash_flow`** since plan
     step ``credit_card:CC-5-2``; a fragment that also draws an envelope's
     add-purchase picker reads both halves there.  The other half is a read
-    of its own since plan task plan#3232, so a fragment drawing the balance
+    of its own since task#3232, so a fragment drawing the balance
     line alone reads only this.
 
     Args:
@@ -685,7 +685,7 @@ class FragmentCashFlow(NamedTuple):
         accounts: The OWNER's
             :class:`~app.services.movement_account.OwnerAccounts` -- what a
             payment or a purchase under the row may be paid from, and the
-            cards Credit and the CC tick may put it on (ruling plan#3227).
+            cards Credit and the CC tick may put it on (ruling#3227).
             Resolved for the row's owner whoever the requester is: a
             companion records the owner's purchase (ruling **R-CC11**).
         balance_line: :func:`fragment_balance_line`'s answer -- the page's
@@ -702,10 +702,10 @@ def fragment_cash_flow(owner_id: int) -> FragmentCashFlow:
     The mobile card draws an account chip (against the page's balance line)
     AND an add-purchase picker (from the owner's accounts), the HTMX entry
     list draws the picker alone, and the cell draws what its Credit press
-    does.  The two are different questions since plan task plan#3232 --
+    does.  The two are different questions since task#3232 --
     the balance line is the page's cash-flow view, and what "Paid from" may
-    name is every account of the owner's that holds cash (ruling
-    plan#3227), which that view does not hold -- so each is one read: the
+    name is every account of the owner's that holds cash
+    (ruling#3227), which that view does not hold -- so each is one read: the
     balance line by :func:`fragment_balance_line`, and the accounts by
     :func:`~app.services.movement_account.owner_accounts`.
 
@@ -793,7 +793,7 @@ def render_transaction_cell(item: PlanItem, **extra: Any) -> str:
     dict the progress indicator on tracked transactions needs, and the PAYDAY
     the due-date caption is compared against.
 
-    **One renderer for both shapes** (ruling **plan#1983**): the partial,
+    **One renderer for both shapes** (**ruling#1983**): the partial,
     ``grid/_transaction_cell.html``, draws a row and a transfer side and tells
     them apart by its ``transfer_leg`` test, the way the grid page draws them,
     and every map here is one call over the item, keyed by its ``cell_key``.
@@ -803,7 +803,7 @@ def render_transaction_cell(item: PlanItem, **extra: Any) -> str:
     :func:`~app.services.transfer_legs.leg_of` builds after the act, because
     the act may have just moved it
     (``routes/transfers/_helpers._render_leg_surface``); nothing here reads
-    its record (ruling **plan#2136**).
+    its record (**ruling#2136**).
     ``render_transfer_leg_cell`` was this function spelled again for a leg,
     with its own amounts producer and a hand-passed empty ``entry_sums``,
     until that ruling.
@@ -866,8 +866,8 @@ def render_transaction_cell(item: PlanItem, **extra: Any) -> str:
     the tree before CC-5-2 and after it), and a movement's account is an
     identity-map hit for a member of the owner's set.
 
-    **What the C key and the palette's Credit do is the sixth** (plan task
-    plan#3114, ruling plan#3112): ``credit_opens_popover``, the map the grid
+    **What the C key and the palette's Credit do is the sixth**
+    (task#3114, ruling#3112): ``credit_opens_popover``, the map the grid
     page publishes from the same producer
     (``transaction_service.credit_opens_the_popover_by_key``), read off the
     OWNER's set from that same walk, so the fragment a click swaps in stamps
@@ -894,7 +894,7 @@ def render_transaction_cell(item: PlanItem, **extra: Any) -> str:
         txn=item,
         account=cash_flow.balance_line,
         # What the C key and the palette's Credit do on this cell, from the
-        # producer the grid page asks (plan task plan#3114): read off the
+        # producer the grid page asks (task#3114): read off the
         # OWNER's accounts, the ones ``credit_cards`` takes.
         credit_opens_popover=credit_opens_the_popover_by_key(
             [item], cash_flow.accounts,
@@ -915,7 +915,7 @@ def render_carried_into_cells(target: Transaction | None) -> str:
 
     An envelope Carry Forward Unpaid settled is linked to the next paycheck's
     row, *target*, whose figure is worked out from what the envelope recorded
-    (plan step ``balance:X-ax``, ruling **plan#3973**).  So a door that changes
+    (plan step ``balance:X-ax``, **ruling#3973**).  So a door that changes
     that record moves a figure in ANOTHER paycheck's column, which neither its
     own cell nor the ``balanceChanged`` refreshes (the balance row, the
     subtotals) redraw.
@@ -930,7 +930,7 @@ def render_carried_into_cells(target: Transaction | None) -> str:
     (``entries._entry_mutation_response``) and the edit card's Save
     (``transactions.mutations._apply_regular_update``), whose Actual box states
     what an envelope with no purchases cost and whose Status sets one back,
-    undoing its carry (ruling **plan#3977**).  Mark Paid on a row
+    undoing its carry (**ruling#3977**).  Mark Paid on a row
     already paid changes nothing, a delete or a cancel reloads the page, and
     the bank-statement screens draw no grid cell.
 

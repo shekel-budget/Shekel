@@ -36,7 +36,7 @@ claim this package's cases asked of each shadow is asked of the transfer, or of
 its legs through the producers that price them, with its figures unchanged
 (ruling **R-BAL167** class 1).  The one case that planted a shadow -- a figure
 on it -- asserted the database refused it (class 2) until that step deleted it
-with the column (ruling plan#1850).  Three claims were not re-asked, and each
+with the column (ruling#1850).  Three claims were not re-asked, and each
 case says so:
 the two AD-HOC cases' ownership reads -- the retype case's and the
 owner-stated amount case's -- which the transfer's own CHECK makes infallible

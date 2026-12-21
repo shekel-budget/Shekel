@@ -22,14 +22,14 @@ reads the rate period's level payment, so a `$3,000` loan at 5% over three
 months read its payoff `2026-04-15` before the rows existed and `2026-05-15`
 after (finding **REC-517**).  Two spellings that agree today are still two
 spellings (``CLAUDE.md`` rule 14).  The copy is deleted, and the cent went
-with plan step ``recurrence:R16-f`` (ruling plan#3980): the derive arm bills
+with plan step ``recurrence:R16-f`` (ruling#3980): the derive arm bills
 a loan's last installment what closes the loan on its record, so the row and
 its estimate both bill the `$1,008.35` and the payoff reads `2026-04-15`
 either way.
 
 One arm per rule a transfer definition can take, chosen by the one reading
 of the definition the written row's classifier asks too
-(:func:`._amount_rule.transfer_definition_rule`, ruling plan#4548):
+(:func:`._amount_rule.transfer_definition_rule`, ruling#4548):
 
 * **rule 4** (:func:`_loan_payment_cash_from`) -- a loan payment, one arm per
   MODE: derive from the loan (:class:`._loan_pricing.LoanPricing`), or the
@@ -38,8 +38,8 @@ of the definition the written row's classifier asks too
   series as of the row's own due date;
 * **the card's rule** (:func:`_card_payment_refusal`) -- REFUSED here, by
   name.  A card works its payment out inside its own balance, each payment
-  priced off what the card owes after the ones before it (ruling
-  plan#4547), so a leaf pricing one occurrence at a time cannot state it:
+  priced off what the card owes after the ones before it
+  (ruling#4547), so a leaf pricing one occurrence at a time cannot state it:
   the card's balance is asked instead.
 
 Rule 1 -- a figure the owner typed onto the row -- has no analogue for a row
@@ -47,7 +47,7 @@ that does not exist, which is exactly why a written row's own figure always
 wins over the estimate once it is there.
 
 **A TRANSACTION template's occurrence is priced here too** (plan step
-``pay_calendar:C9``, task plan#3940; ruling plan#3930: past the last saved
+``pay_calendar:C9``, task#3940; ruling#3930: past the last saved
 paycheck, money comes from the recurring items, priced as their rows would
 be).  :func:`transaction_definition_cash_by_row` takes the arms
 :func:`._amount_rule.amount_rule` decides between for a written transaction:
@@ -281,7 +281,7 @@ def _loan_payment_cash_from(
 class DefinitionDay:
     """A definition and the day it is priced on, for :func:`stated_prices`.
 
-    Rule 3's two inputs when there is no row (ruling plan#4162): the
+    Rule 3's two inputs when there is no row (ruling#4162): the
     definition that states the price and the day asked about.  A value so a
     set of asks can key the answers; two equal asks are one question, since
     rule 3 is a function of these two alone.
@@ -301,8 +301,8 @@ def definition_cash_by_row(
 ) -> dict[DefinitionRow, Decimal]:
     """Return what each occurrence in *rows* would cost: rule 4 or rule 3.
 
-    **The set door for pricing a DEFINITION's occurrence** (plan step
-    plan#4093, ruling plan#4162): the loan page's next payments, the balance
+    **The set door for pricing a DEFINITION's occurrence**
+    (step#4093, ruling#4162): the loan page's next payments, the balance
     seam's estimated loan tier and the Recurring page's loan payments each
     hand over every occurrence they price at once.  Like the row doors
     (``amounts_by_key``), **it loads what it prices before it prices**: the
@@ -348,8 +348,8 @@ def stated_prices(
 ) -> dict[DefinitionDay, Decimal]:
     """Return what each definition in *asks* states for its day: rule 3 alone.
 
-    **The set door for a definition's STATED price** (plan step plan#4093,
-    ruling plan#4162), the series arm rule 3 and rule 4's manual arm share
+    **The set door for a definition's STATED price** (step#4093,
+    ruling#4162), the series arm rule 3 and rule 4's manual arm share
     (:func:`_stated_amount`), for a reader asking what a definition states on
     a day rather than what its row costs: the conflict chooser's new price
     (what an edit stated, from the day it stated it), carry-forward's price
@@ -357,7 +357,7 @@ def stated_prices(
     price of a definition no paycheck, loan or card prices
     (``obligations_aggregator.todays_price``, by the one reading of which
     rule prices a definition, :func:`._amount_rule.transfer_definition_rule`,
-    ruling plan#4548).  A different question from
+    ruling#4548).  A different question from
     :func:`definition_cash_by_row` on exactly one kind: a MANUAL loan
     payment's row costs its series plus the standing extra, and this answers
     the series.  Rule 3 needs no :class:`AmountBasis`, so this takes none.
@@ -402,15 +402,15 @@ def _occurrence_cash(
     and its estimate now share one function, so the two cannot part, and the
     cent that remained in that function's derive arm went with plan step
     ``recurrence:R16-f``: a loan's last installment bills what closes the
-    loan on its record (ruling plan#3980).
+    loan on its record (ruling#3980).
 
     **Which rule prices a generated transfer is the one reading the written
     row's classifier asks too** (:func:`._amount_rule.transfer_definition_rule`,
-    ruling plan#4548), dispatched through :data:`_DEFINITION_RULE_ANSWERS`: a
+    ruling#4548), dispatched through :data:`_DEFINITION_RULE_ANSWERS`: a
     definition with a loan-payment settings row is rule 4
     (:func:`_loan_payment_cash_from`, either mode), a card's worked-out
     payment is refused by name (:func:`_card_payment_refusal`: the card's
-    balance prices it, ruling plan#4547), and any other definition is rule 3
+    balance prices it, ruling#4547), and any other definition is rule 3
     (:func:`_series_cash`).  Rule 1 -- a figure the owner typed onto the row
     -- cannot apply to a row that does not exist, which is why a written row's
     OWN figure always wins over this estimate once it is there.
@@ -423,7 +423,7 @@ def _occurrence_cash(
     definition never gave.  Both live loan definitions state a price
     (measured on the 2026-09-11 production clone).
 
-    **Private since plan#4093** (ruling plan#4162): a caller prices a SET of
+    **Private since step#4093** (ruling#4162): a caller prices a SET of
     occurrences through :func:`definition_cash_by_row`, which loads what this
     reads first, so no caller outside the amount model prices one at a time
     in a loop.  It was the public door until then, and the rule above is
@@ -507,11 +507,11 @@ def _card_payment_refusal(
     """The card's rule, which this leaf cannot state, refused by name.
 
     A card's worked-out payment is ``max(0, min(A - X, B - Y))`` off the card's
-    own balance (rulings **R-CC22** and plan#2887), and each priced payment joins what the next
+    own balance (rulings **R-CC22** and ruling#2887), and each priced payment joins what the next
     one reads, so the payments are one walk in date order on the card's
-    balance (ruling plan#4547), never a function of one occurrence's four
+    balance (ruling#4547), never a function of one occurrence's four
     values.  The card's balance prices them (``balance_at._card_payment``),
-    and a reader of a card's payment asks it there.  Until ruling plan#4548
+    and a reader of a card's payment asks it there.  Until ruling#4548
     this leaf had no card arm at all, and a card's payment fell through to
     rule 3, whose refusal said only that the definition's amount is derived;
     this one names where the figure lives.
@@ -530,7 +530,7 @@ def _card_payment_refusal(
         f"{row.template.id}, into card account {row.to_account_id}), and "
         "this pricer cannot state the card's rule. The card works that "
         "payment out inside its own balance, each payment priced off what "
-        "the card owes after the ones before it (ruling plan#4547), so it "
+        "the card owes after the ones before it (ruling#4547), so it "
         "is never a function of one occurrence. Read it from the card's "
         "balance (balance_at._card_payment), which prices the card's "
         "worked-out payments in date order."
@@ -539,7 +539,7 @@ def _card_payment_refusal(
 
 # The estimate's dispatch: one arm per rule a transfer DEFINITION can take,
 # keyed by the rule :func:`._amount_rule.transfer_definition_rule` answers
-# (ruling plan#4548).  A mapping for the reason ``_amount_source``'s
+# (ruling#4548).  A mapping for the reason ``_amount_source``'s
 # ``_TRANSFER_RULE_ANSWERS`` is one: a rule added without an arm here raises at
 # the lookup instead of taking whichever branch an ``if`` chain ended on, which
 # is how this leaf came to send a card's payment to rule 3.  Rule 1 is absent
@@ -559,7 +559,7 @@ class TransactionDefinitionRow:
     """The values a TRANSACTION generation has not written yet would carry that price it.
 
     The transaction twin of :class:`DefinitionRow` (plan step
-    ``pay_calendar:C9``, task plan#3940), for an occurrence of a transaction
+    ``pay_calendar:C9``, task#3940), for an occurrence of a transaction
     template that no row answers yet.  Rule 3 is a function of the
     definition and the due date, rule 2 of the definition and the paycheck,
     and these are the three.
@@ -597,8 +597,8 @@ def transaction_definition_cash_by_row(
     """Return what each transaction occurrence in *rows* would cost: rule 2 or rule 3.
 
     **The set door for pricing a TRANSACTION definition's occurrence**, the
-    twin of :func:`definition_cash_by_row` (plan step plan#4093, ruling
-    plan#4162, over the arms plan step ``pay_calendar:C9`` added): the
+    twin of :func:`definition_cash_by_row` (step#4093,
+    ruling#4162, over the arms plan step ``pay_calendar:C9`` added): the
     balance seam's estimated cash tier hands over every occurrence a read
     pass prices at once.  **It loads what it prices before it prices**, as
     that door does: the definitions missing an input the rules read (the
@@ -647,7 +647,7 @@ def _transaction_occurrence_cash(
     """Return what an occurrence of a transaction template no row answers would be worth.
 
     **The estimate is the row's own rule** (plan step ``pay_calendar:C9``,
-    task plan#3940; ruling plan#3930: priced the way its real row would be),
+    task#3940; ruling#3930: priced the way its real row would be),
     the transaction twin of :func:`_occurrence_cash`.  Which rule prices it is
     decided the way :func:`._amount_rule.amount_rule` decides it for a
     written row that declares its definition, by the one salary refinement
@@ -678,7 +678,7 @@ def _transaction_occurrence_cash(
     nothing here can check it, and the caller hands the basis of the read
     pass that walked the definition.
 
-    **Private since plan#4093** (ruling plan#4162): a caller prices a SET of
+    **Private since step#4093** (ruling#4162): a caller prices a SET of
     occurrences through :func:`transaction_definition_cash_by_row`, which
     loads what this reads first, as :func:`_occurrence_cash` is reached
     through :func:`definition_cash_by_row`.

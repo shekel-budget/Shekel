@@ -238,8 +238,8 @@ class DerivedPeriod:
         reconcile panel's offer bound (``reconcile_service._rows.attributed_on``),
         so no two of them can come to disagree about which day such an item is
         BUDGETED to.  **An item a card counts from its own date is not placed
-        here** (ruling plan#2926): its own date can fall outside its paycheck,
-        and ``counted_day`` answers it instead (plan task plan#2959).  An item
+        here** (ruling#2926): its own date can fall outside its paycheck,
+        and ``counted_day`` answers it instead (task#2959).  An item
         lands on *preferred* -- its ``due_date`` -- falling back
         to this period's :attr:`start_date` when it has none; the result is
         then clamped into ``[start_date, end_date]``.

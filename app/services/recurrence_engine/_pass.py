@@ -105,7 +105,7 @@ class MaintainActs(NamedTuple):
     pair -- so a FIFTH act appearing here is the signal that something
     model-shaped has been pushed into the shared body.  WHICH table a
     definition's rows live in was a fifth until plan step ``pay_calendar:C9``
-    (task plan#3939): each engine passed its own ``_selector``, and the balance
+    (task#3939): each engine passed its own ``_selector``, and the balance
     seam's definition walk needed the same pairing for both kinds, so it is one
     table now (:func:`~app.services._template_rows.row_selector_for`) that the
     pass reads for itself.
@@ -140,8 +140,8 @@ class MaintainActs(NamedTuple):
 class DerivedRows(NamedTuple):
     """What a definition derives for every row one maintain pass writes.
 
-    **Kept rows by their id, added ones by the occurrence they answer** (task
-    plan#4810).  One ``{occurs_on: fields}`` map served both while a row's fields
+    **Kept rows by their id, added ones by the occurrence they answer**
+    (task#4810).  One ``{occurs_on: fields}`` map served both while a row's fields
     were its occurrence's alone.  On a card they are not: a row already there keeps
     the day it came onto it and one arriving takes today
     (:class:`~app.services.card_row_dates.RowDating`), so a row kept and a row added
@@ -179,7 +179,7 @@ def _named_by(plan, existing, schedule, effective_from) -> NamedOccurrences:
       payday has no paycheck of its own, so it is dated from the one it sits in;
     * **the row is left over** from a paycheck that has ended
       (:meth:`~app.services.generation_schedule.GenerationSchedule.is_left_over`),
-      whatever the rule names now (ruling **plan#4960**).
+      whatever the rule names now (**ruling#4960**).
 
     Args:
         plan: The pass's :class:`~._plan.GenerationPlan`, or ``None`` for a definition
@@ -287,7 +287,7 @@ class RegenerationPreview(NamedTuple):
     :func:`preview_regeneration`'s answer, read twice at an edit door.  The
     conflict chooser's Apply reads the rows the pass would hold back, to take
     the owner's answers for those alone BEFORE the pass runs
-    (``routes._recurrence_conflict_chooser``, finding plan#2849), and so does
+    (``routes._recurrence_conflict_chooser``, finding#2849), and so does
     the Apply of a card's terms and payment doors
     (``routes.card._payments_follow``, which refuse no stranded row).  Then the
     refusal to strand a planned row below the books reads the rest (plan step
@@ -444,7 +444,7 @@ def regenerate_definition(
 
       1. the rule names the occurrence and an auto-generated row answers it, or
          the row is left over from a paycheck that has ended
-         (``GenerationSchedule.is_left_over``, ruling **plan#4960**) --
+         (``GenerationSchedule.is_left_over``, **ruling#4960**) --
          the row is UPDATED in place from the definition's derived fields, a
          left-over one keeping its own date where the rule names it no more;
       2. the rule names it and nothing answers it -- a row is created;

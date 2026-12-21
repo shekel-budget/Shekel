@@ -197,7 +197,7 @@ class TestCreateEntry:
     ):
         """POST with the CC tick files the purchase ON the owner's card.
 
-        Plan task plan#2930, ruling plan#2888: the form's tick (posted as
+        task#2930, ruling#2888: the form's tick (posted as
         ``is_credit``, loaded as ``on_card``) files the purchase on the one
         card, the add door writes no CC flag, and the list chips the card.
         """
@@ -705,7 +705,7 @@ class TestTheAddFormNamesAnAccount:
     """POST ``account_id`` (plan step ``credit_card:CC-5-2``, ruling **R-CC15**).
 
     The form posts the control only when the owner has another cash account
-    to choose (rulings **R-CC34**, plan#3227), so the payloads above, which
+    to choose (rulings **R-CC34**, ruling#3227), so the payloads above, which
     post none, are the byte-identical case.  Here the field is posted: Savings
     is written, a foreign account answers the security response rule's 404 as
     a designed fragment, and the ``CC`` box beside the card is the door's
@@ -782,7 +782,7 @@ class TestTheAddFormNamesAnAccount:
     ):
         """The CC tick beside "Paid from" naming the card is refused: two controls, one fact.
 
-        Ruling **R-CC35** kept the box; plan task plan#2930 made it the tick
+        Ruling **R-CC35** kept the box; task#2930 made it the tick
         that files the purchase on the card, so it beside an account other than
         the row's is still refused, by the same sentence.
         """
@@ -803,7 +803,7 @@ class TestTheAddFormNamesAnAccount:
             assert resp.status_code == 400
             assert b"not both" in resp.data
             # The way out it names is one the form has: "Paid from" lists no
-            # card (ruling plan#3227; plan task plan#5095).
+            # card (ruling#3227; task#5095).
             assert "back to the first account in its list" in resp.get_data(as_text=True)
             assert db.session.query(TransactionEntry).filter_by(
                 transaction_id=txn.id,

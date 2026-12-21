@@ -48,7 +48,7 @@ class TestTheSettledOnEditPath:
         X-f3a-1) refuses a purchase that is BOTH flagged for a card and linked
         to a statement, and the edit door's flag flip once left the link
         standing, an ``IntegrityError`` no handler caught (reproduced on a
-        production clone against entry 87).  Since plan task plan#3142 the
+        production clone against entry 87).  Since task#3142 the
         tick MOVES the purchase onto the card instead of flagging it, and the
         link is a checking statement's, which never showed money on the card,
         so the move releases it (``movement_account.re_point_movement``,

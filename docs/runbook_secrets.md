@@ -4,9 +4,9 @@
 
 The Shekel application requires five secrets for production operation, plus one optional secret used
 only during a key rotation. All other environment variables have safe defaults or are non-sensitive.
-Each service is given only the secrets it uses (rulings plan#3412, plan#3413): the web server, the
-app service, holds the session key, the TOTP keys and the web login's password; the deploy, the
-migrate service, holds the owner's password alone; the database container holds the three database
+Each service is given only the secrets it uses (ruling#3412, ruling#3413): the web server, the app
+service, holds the session key, the TOTP keys and the web login's password; the deploy, the migrate
+service, holds the owner's password alone; the database container holds the three database
 passwords, the superuser's among them, which no other service is given.
 
 | Secret | Purpose | Generation Command | Rotation Impact |
@@ -151,7 +151,7 @@ Rotation Procedures).
    the old key are rejected even if an attacker captured them before the key was rotated.
 5. Impact: all active sessions are invalidated; users must re-authenticate.
 
-Measured 2026-12-16 in Posture 2, on a throwaway stack from card plan#2166's branch laid out as
+Measured 2026-12-16 in Posture 2, on a throwaway stack from card step#2166's branch laid out as
 production is: the restart left the app down about two seconds and ran no deploy, a page asked on
 the old session redirected to the sign-in, the session-invalidation script removed every sign-in's
 record, and the next sign-in, password and two-factor code, opened the dashboard.
@@ -274,7 +274,7 @@ The full rotation has four steps and one optional cleanup deploy:
 
      The copy and the rewrite keep the owner and the mode (0600) the app's user reads by. The new
      primary is never made with `sudo tee`: that file is root's, and the app crash-loops on
-     `exists but is not readable` (finding plan#4709). `exit=1` is a retired key already there, an
+     `exists but is not readable` (finding#4709). `exit=1` is a retired key already there, an
      earlier rotation still in progress: the paragraph on one, below.
 
      The `totp_encryption_key_old` file is NOT declared in the `secrets:` block of
@@ -435,11 +435,10 @@ user's sign-in working too.
 ### Rotating APP_ROLE_PASSWORD and OWNER_ROLE_PASSWORD
 
 A login's password is set in one place, the database container's provisioning script,
-`deploy/postgres/provision_roles.sh` (ruling plan#3413), which reads it where that container holds
-it: the file in Posture 2, the container's environment in Posture 1. So a rotation writes the new
-value there, runs the script, and then brings up the service that logs in with it. Run from the
-directory that holds the compose files, `/opt/docker/shekel` (Posture 2) or `/opt/shekel` (Posture
-1).
+`deploy/postgres/provision_roles.sh` (ruling#3413), which reads it where that container holds it:
+the file in Posture 2, the container's environment in Posture 1. So a rotation writes the new value
+there, runs the script, and then brings up the service that logs in with it. Run from the directory
+that holds the compose files, `/opt/docker/shekel` (Posture 2) or `/opt/shekel` (Posture 1).
 
 1. **Write the new value where the database container reads it.**
 
@@ -494,7 +493,7 @@ directory that holds the compose files, `/opt/docker/shekel` (Posture 2) or `/op
        'psql "$DATABASE_URL" -Atc "SELECT current_user"'         # → shekel_owner
    ```
 
-Measured 2026-11-13 in Posture 1 on a throwaway stack from card plan#2166's branch, both passwords
+Measured 2026-11-13 in Posture 1 on a throwaway stack from card step#2166's branch, both passwords
 at once: step 1 made the database container again and left the app's, step 2 ended as above, the
 app's `/health` answered 500 until step 3, and step 4 printed each login. Posture 2 was measured
 2026-11-12, the file written in place and step 3's restart.
@@ -503,8 +502,8 @@ app's `/health` answered 500 until step 3, and step 4 printed each login. Postur
 
 Nothing logs in with the superuser's password. Every command that acts as the superuser (the
 backups, the dump `shekel-deploy` takes, a restore, the provisioning script) runs in the database
-container over its own socket, which asks no password, and no other service is given it (ruling
-plan#3412). It matters only to a login over the network, an operator's break-glass session. So a
+container over its own socket, which asks no password, and no other service is given it
+(ruling#3412). It matters only to a login over the network, an operator's break-glass session. So a
 rotation changes it in the database and where it is kept, and restarts no service. The image reads
 `POSTGRES_PASSWORD` only when it makes a cluster on an empty volume, so the kept value and the
 database's can part unseen: change both together.

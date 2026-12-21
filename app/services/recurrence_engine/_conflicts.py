@@ -8,9 +8,9 @@ the chooser a :class:`~app.exceptions.RecurrenceConflict` raised.
 override / soft-delete flags and hands the row back to its definition, and
 "move" puts a row changed by hand on its definition's account and keeps
 everything else about it.  **The edit's regeneration runs next and treats a row
-handed back as any other of its definition's** (finding plan#2849): it takes the
+handed back as any other of its definition's** (finding#2849): it takes the
 new name, category and accounts, and one whose date the edit took away goes,
-since the new date has a row.  The answers ran after it until task plan#4809, so
+since the new date has a row.  The answers ran after it until task#4809, so
 the pass skipped the row while it was held and both dates stood.
 
 **"Use" un-deletes only what the definition's unarchive would restore** (ruling
@@ -19,14 +19,14 @@ deleted and untouched, and named
 (:func:`~app.services.use_the_template.restored_by_use`, the one rule the
 transfer twin asks too).
 
-**A row a move left on a card takes its figure back and keeps its hold** (ruling
-**plan#2991**; :attr:`~app.services.use_the_template.UseRestore.keep_their_hold`),
+**A row a move left on a card takes its figure back and keeps its hold**
+(**ruling#2991**; :attr:`~app.services.use_the_template.UseRestore.keep_their_hold`),
 **and so does a row the owner kept on another account than its definition's**
-(ruling **plan#3230**): "use" answers the price, and the row stays where he put
+(**ruling#3230**): "use" answers the price, and the row stays where he put
 it, so no later pass moves it unasked, while its date stands.
 
-**"Move" is the account half of a bill's edit** (ruling **plan#3230**, task
-plan#3237): a save that moves a bill to another account asks, for each unpaid
+**"Move" is the account half of a bill's edit** (**ruling#3230**,
+task#3237): a save that moves a bill to another account asks, for each unpaid
 row changed by hand, whether it moves too, and a row he moves takes the
 definition's account and keeps its hand change -- its figure, its paycheck,
 its hold.  The account is the DEFINITION's, read off the row's own template,
@@ -34,7 +34,7 @@ never a value from the form.  **A deleted row "use" brings back returns on its
 definition's account** for the same reason: it comes back as the definition's
 row, so it is asked the books question where it will sit (R-BAL253) and no
 later pass moves it.  Before this a row the chooser handed back kept the
-account it had, and took the new price on the old account (plan#2931's review,
+account it had, and took the new price on the old account (task#2931's review,
 L1).
 
 **"Use" WRITES NO FIGURE, and that is plan step X-au-e** (ruling **R-JD**).
@@ -181,7 +181,7 @@ def resolve_conflicts(
 
     Called by the route layer after the user responds to the conflict prompt,
     and BEFORE the edit's regeneration, which then takes each row as the answer
-    leaves it (finding plan#2849).
+    leaves it (finding#2849).
     Each transaction is ownership-checked against its own ``user_id`` column
     before any modification -- transactions the pass's owner does not own
     are silently skipped (defense-in-depth against IDOR).  It walked
@@ -211,7 +211,7 @@ def resolve_conflicts(
                          'keep' -- leave the transaction unchanged.
                          'move' -- put a live, unpaid row changed by hand on
                          its definition's account, keeping its hand change
-                         (ruling **plan#3230**, :func:`_move_to_their_definitions_account`).
+                         (**ruling#3230**, :func:`_move_to_their_definitions_account`).
         ctx:             The edit's read pass; its ``user_id`` is the
                          requesting owner's, and transactions it does not
                          own are skipped.
@@ -244,7 +244,7 @@ def resolve_conflicts(
     if action == "update":
         picked, skipped_count = _owned(transaction_ids, ctx)
         # **A deleted row brought back returns on its definition's account**
-        # (ruling **plan#3230**): it comes back as the definition's row, and
+        # (**ruling#3230**): it comes back as the definition's row, and
         # the books question below is asked where it will sit.  Moved and
         # flushed BEFORE that question, which reads the stored account; a row
         # the books then hold stays deleted on that account, which no balance
@@ -324,12 +324,12 @@ def _deleted_off_their_definitions_account(
     """Return the deleted rows among *rows* on another account than their definition's.
 
     Read by "use", which brings such a row back on its definition's account
-    (ruling **plan#3230**).  **A row re-priced and then deleted is one too**:
+    (**ruling#3230**).  **A row re-priced and then deleted is one too**:
     a delete keeps ``is_override``, so the regeneration files it under its
     overridden conflicts (``_recurrence_maintain.owner_hold_on``) and the
     account question, which asks nothing of a deleted row, never reaches it.
     Excluding it here brought it back on the account it was deleted from and
-    held it there for good (the adversarial review of task plan#3237, H1).
+    held it there for good (the adversarial review of task#3237, H1).
 
     Args:
         rows: The owner's picked rows.
@@ -347,13 +347,13 @@ def _put_on_its_definitions_account(txn: Transaction) -> None:
     """Put *txn* on the account its definition names now, column and relationship together.
 
     **The relationship is assigned, not only the column** (the adversarial
-    review of task plan#3237, M1): a reader of ``txn.account`` later in the
+    review of task#3237, M1): a reader of ``txn.account`` later in the
     same request -- the card-move hold in
     :func:`~app.services.use_the_template.restored_by_use` reads it -- would
     otherwise see the account the row left until the session expired it.  The
     account is read by the definition's COLUMN, which the edit set.
 
-    **Onto a card its dates move with it** (rulings plan#2965, **plan#4836**): no pass
+    **Onto a card its dates move with it** (ruling#2965, **ruling#4836**): no pass
     re-dates a row its owner holds, so it is dated here, today where its own date has
     passed (:meth:`~app.services.card_row_dates.RowDating.of_a_row_put_here`).  Left on
     Jan 16 under a Jan 20 true-up, the card would take it for money already counted and
@@ -373,8 +373,8 @@ def _move_to_their_definitions_account(
 ) -> None:
     """Put each live, unpaid row changed by hand on its definition's account.
 
-    **The account half of a bill's edit** (ruling **plan#3230**, task
-    plan#3237): the owner answered "Move to <account>" for these rows, so each
+    **The account half of a bill's edit** (**ruling#3230**,
+    task#3237): the owner answered "Move to <account>" for these rows, so each
     takes the account its definition names now and keeps everything else --
     its figure, its paycheck and its hold (``is_override`` stays), because the
     hand change is still his.  The account is read off the row's OWN
@@ -397,7 +397,7 @@ def _move_to_their_definitions_account(
     A purchase stays on the account it was paid from (ruling **R-CC36**):
     only the row's own account moves.  It reconciled the moved rows' stored
     postings after the flush, as the maintain pass did for a row it moves,
-    until the merge of ``dev`` that took in plan task plan#3097.
+    until the merge of ``dev`` that took in task#3097.
 
     Args:
         rows: The owner's picked rows (:func:`_owned`).

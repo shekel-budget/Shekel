@@ -1,7 +1,7 @@
 """
 Shekel Budget App -- a change of a card's terms moves its unpaid payments
 
-Plan step **credit_card:CC-6**, its task plan#2675 (ruling **plan#2671**: "When
+Plan step **credit_card:CC-6**, its task#2675 (**ruling#2671**: "When
 you change the card's terms, the unpaid payments move to the new dates.  If you
 had typed over one of them, the app asks you first.").  Pinned at both terms
 doors, through what the pages post:
@@ -317,7 +317,7 @@ class TestTheUnpaidPaymentsMove:
             assert stays.due_date == date(2026, 1, 27)
             assert stays.status_id == ref_cache.status_id(StatusEnum.DONE)
             # No row answers Jan 20, so the pass writes one beside the paid
-            # row: open finding plan#2850, pinned so its fix is seen.
+            # row: open finding#2850, pinned so its fix is seen.
             assert _live_dates(template) == sorted(
                 [*_DUE_ON_20, date(2026, 1, 27)],
             )

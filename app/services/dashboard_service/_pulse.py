@@ -236,8 +236,8 @@ def compute_pulse_section(
     # CC-4-3): the set's own ROWS and the expense LEGS of its transfers, read
     # off the parents (the loader's docstring).  The due-soon list draws them
     # all; the still-due totals count only the balance account's, as the
-    # hero, the chart and the trough above are (ruling plan#3524, plan task
-    # plan#3528), so a bill on the card is counted once, by the card's
+    # hero, the chart and the trough above are (ruling#3524,
+    # task#3528), so a bill on the card is counted once, by the card's
     # payment out of checking.
     period_ids = [current_period.period_id]
     if next_period is not None:
@@ -255,8 +255,8 @@ def compute_pulse_section(
     # salary half indeed answers nothing, but the legs are priced off their
     # parents (a loan payment's through rule 4), so the LOAN half is asked
     # and resolves its config map.  Each map is ONE call over every item,
-    # keyed by ``cell_key`` and valued by the item's parent (ruling
-    # plan#1983) -- an ``int`` and a tuple cannot collide, so one dict serves
+    # keyed by ``cell_key`` and valued by the item's parent
+    # (ruling#1983) -- an ``int`` and a tuple cannot collide, so one dict serves
     # both shapes (``routes/grid/_items.build_amount_maps``).
     contributions = cash_ledger.contributions_by_key(
         unpaid, balance_ctx.amounts(),
@@ -687,8 +687,8 @@ def _still_due(
         balance account -- and the loader carries each transfer in as the
         leg on the side its money leaves (leaf X-bi-6-1b; it was the
         transfer-out shadow row).
-      * Only the balance account's items count (ruling plan#3524, plan task
-        plan#3528): the caller hands in the items
+      * Only the balance account's items count (ruling#3524,
+        task#3528): the caller hands in the items
         :meth:`~app.services.cash_flow_set.CashFlowSet.other_member` answers
         ``None`` for.  A bill on the card is paid off by the card's payment
         out of checking, a leg this total counts, so adding the bill too
@@ -864,14 +864,14 @@ def _due_soon(
         other than the balance account, each drawn as an account chip: the one
         rule the grid's and the calendar's chips follow
         (:func:`~app.services.grid_view_service.other_accounts`).  A bill ON
-        another member is listed but not in the still-due totals (ruling
-        plan#3524, :meth:`~app.services.cash_flow_set.CashFlowSet.other_member`);
+        another member is listed but not in the still-due totals
+        (ruling#3524, :meth:`~app.services.cash_flow_set.CashFlowSet.other_member`);
         an envelope on this one with purchases on the card is in both.
 
     Only the current period's unpaid rows are returned (the audit's
     Tier-2 scope: overdue + rest of current period; prior-period unpaid
     rows stay out of scope, as they are for the live bills card), without a
-    card's payment that has nothing to pay (ruling plan#5174: a list of what
+    card's payment that has nothing to pay (ruling#5174: a list of what
     is due holds nothing due at ``$0.00``;
     :func:`~app.services.grid_view_service.draws_blank`).  Rows
     are sorted by ``due_date`` ascending (undated rows last, by name) so

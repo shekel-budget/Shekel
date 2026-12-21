@@ -25,7 +25,7 @@ class PaycheckLineKindEnum(enum.Enum):
 
     Sign and stage DERIVE from the kind, so a position no payroll has (a
     post-tax line that skips Social Security) is not storable.  The two
-    pre-tax kinds are plan step **salary:S11-e** (ruling **plan#2639**,
+    pre-tax kinds are plan step **salary:S11-e** (**ruling#2639**,
     **SAL-566**): "Pre-tax, all payroll taxes" (a Section 125 premium, a
     flexible spending account) and "Pre-tax, income tax only" (a retirement
     deferral, the one kind before it).  ``DeductionTimingEnum`` until R18-a.
@@ -80,7 +80,7 @@ class CalcMethodEnum(enum.Enum):
 class TaxTypeEnum(enum.Enum):
     """How a state taxes income, as the tax law states it; no ``ref`` table.
 
-    Compared as members; plan step salary:X-at-2 dropped ``ref.tax_types`` (plan#3211).
+    Compared as members; plan step salary:X-at-2 dropped ``ref.tax_types`` (ruling#3211).
     """
 
     FLAT = "flat"
@@ -111,8 +111,8 @@ class RaiseTypeEnum(enum.Enum):
     why the sentence says so.  No projection branches on it -- every engine
     applies every raise uniformly on the pay list's walk
     (``salary_raises.applications_between``, read by the basis since plan
-    step salary:X-av-3a, through ``PayrollBasis.pay_rate_on`` since task
-    plan#3100) and stops each one at its own stored ``terminal_year``.
+    step salary:X-av-3a, through ``PayrollBasis.pay_rate_on`` since
+    task#3100) and stops each one at its own stored ``terminal_year``.
     It is still LOGIC to the storage tier: ``raise_type_id`` is a member of
     ``uq_salary_raises_profile_type_date``, so the type decides whether
     a second raise on the same profile and start date can be written at all,

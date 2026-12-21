@@ -71,7 +71,7 @@ class TestUpdateEntry:
     ):
         """PATCH with is_credit=true moves a checking purchase onto the owner's card.
 
-        Plan task plan#3142, ruling plan#2888: the tick says where the money
+        task#3142, ruling#2888: the tick says where the money
         went, so it MOVES the purchase (``entry_service._details.tick_edit``)
         and writes no CC flag; it set the flag until then, which the ruling
         changed.

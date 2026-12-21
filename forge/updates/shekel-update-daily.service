@@ -1,0 +1,42 @@
+# The weekly update's daily run (step#4379; ruling#2449, ruling#2829, ruling#4995, ruling#5023):
+# each open pull request of Renovate's or of the Monday publish judged, and queued in dev's merge
+# queue at the head judged or told to the plan tracker (tools/update/gitea_queue.py), then a
+# release due told to the plan (tools/update/release_told.py), whatever the queue did. josh runs
+# it from dev's tip, holding the update account's token; it tells through the installed
+# `quill alert`, as the plan's local door admits josh alone (update.sh, `daily`).
+#
+# Its timer is off until Gitea runs a merge queue (29; step#4381): on 28.4.0 the queue's call
+# answers 404, so each pull request ready to land is a failure, each day.
+[Unit]
+Description=Shekel weekly update: the daily queue and the notice of a release due
+OnFailure=shekel-update-alert@%n.service
+After=network-online.target user@1000.service
+Wants=network-online.target user@1000.service
+RequiresMountsFor=/var/lib/shekel-update
+
+[Service]
+# oneshot: its start job ends when the command exits, so its result is the run's.
+Type=oneshot
+User=josh
+Group=josh
+EnvironmentFile=/etc/shekel-update/update.env
+WorkingDirectory=/var/lib/shekel-update/clone
+# The installed quill (~/.local/bin/quill), then git and uv, then docker for the export
+# (scripts/dockerfile_uv.sh) on josh's rootless daemon, whose socket linger keeps.
+Environment=PATH=/home/josh/.local/bin:/usr/local/bin:/usr/bin
+Environment=DOCKER_HOST=unix:///run/user/1000/docker.sock
+Environment=UV_CACHE_DIR=/var/lib/shekel-update/keyed/cache
+Environment=UV_PYTHON_INSTALL_DIR=/var/lib/shekel-update/keyed/python
+LoadCredential=gitea:/etc/shekel-update/gitea
+PrivateTmp=yes
+ExecStart=/usr/local/lib/shekel-update/update.sh daily
+# 5 minutes: twice the longest run, up to a whole 5 (ruling#2330). It took 7.7 s against a
+# throwaway Gitea, telling the plan of 17 pull requests (2026-12-20). Since then it also sleeps up
+# to a minute a run, however many they are, until Gitea has tried their merges
+# (tools/update/judge.py). It has not run as this unit, nor against a real queue (step#4381). A run
+# of another unit's that hangs holding the clone's lock is cut off at 5 minutes too, so it can fail
+# this one beside it, and each is told.
+TimeoutStartSec=5min
+Nice=10
+StandardOutput=journal
+StandardError=journal

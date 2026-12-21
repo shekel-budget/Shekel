@@ -8,7 +8,7 @@ its paycheck, its status and its date.  No pass ever regenerates such a row,
 so it is placed once, here, by every door that makes one: the transfer form
 (``routes/transfers/_instances._materialize_one_time_transfer``) and the card
 page's payment toward a statement (:mod:`app.services.card_statement_payment`,
-task plan#4119).  One act, so a refusal ``transfer_service`` holds reaches
+task#4119).  One act, so a refusal ``transfer_service`` holds reaches
 both and a rule this states cannot part between them.
 
 What it states, and the ruling each clause is:
@@ -20,7 +20,7 @@ What it states, and the ruling each clause is:
   definition later that names that day adopts it.
 * **Which day it is due is the caller's**: the transfer form's is
   :func:`app.services.one_off.due_date_for` (the chosen paycheck's start, or
-  today on a card once that paycheck has started, ruling **plan#2965**); a
+  today on a card once that paycheck has started, **ruling#2965**); a
   payment toward a statement's is that statement's due date.
 
 Boundary discipline (``CLAUDE.md``): no Flask import; the caller owns the
@@ -58,8 +58,8 @@ def place_one_time_transfer(
         ValidationError: From ``transfer_service`` when the row cannot be
             made: the same account on both sides, a loan or a card as its
             source, or a payment into a loan due by the loan's origination.
-            An archived account is not among them; ruling plan#4561 has every
-            door refuse one, by step plan#4559.
+            An archived account is not among them; ruling#4561 has every
+            door refuse one, by step#4559.
         NotFoundError: From ``transfer_service`` when an account, the
             paycheck, the scenario, the category or the definition it names
             is not the owner's.

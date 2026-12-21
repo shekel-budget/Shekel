@@ -222,7 +222,7 @@ class TestTheProjectionContinuesAnOldBalance:
 
         It was built as three engine runs from three candidate seeds, of which
         the modelled balance of the day before the window was the right one.
-        There is no seed since plan task plan#4844 (ruling plan#4198), and the
+        There is no seed since task#4844 (ruling#4198), and the
         projected figure did not move.  The two wrong answers it excluded are
         excluded below: growth restarted from the entered figure at the current
         payday, and the current paycheck grown twice.

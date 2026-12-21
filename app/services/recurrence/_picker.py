@@ -106,7 +106,7 @@ from app.utils.dates import DAYS_PER_WEEK
 #: plan step R8-b, the leaf that made the unit authorable by dating a weekly
 #: row from its occurrence; until then the offer set withheld it and this map
 #: was never asked for it.  The card's due dates joined at plan step
-#: credit_card:CC-6 (ruling plan#2671), the transfer form's alone: authorable
+#: credit_card:CC-6 (ruling#2671), the transfer form's alone: authorable
 #: every 1 alone, so the box beside it is fixed (:func:`~._offer.fixed_interval`).
 _UNIT_LABELS: dict[RecurrenceUnitEnum, tuple[str, str]] = {
     RecurrenceUnitEnum.PERIOD: ("paycheck", "paychecks"),
@@ -250,7 +250,7 @@ def cadence_options(
     kinds and both the create and edit forms, and for the salary page's
     payroll lines.
 
-    **It takes the offer set rather than reading one** (ruling plan#2591):
+    **It takes the offer set rather than reading one** (ruling#2591):
     the transfer form offers
     :func:`~app.services.recurrence.authorable_cadences`, the transaction form
     that set less a card's due dates
@@ -480,7 +480,7 @@ class WeekdayReadingOption:
     """One weekday reading the "repeating on" control offers, worded for every date.
 
     The weekday half of the control the nominal days share (plan step
-    recurrence:R8-c, rulings plan#2668 and plan#2670): ONE ``<select>``
+    recurrence:R8-c, ruling#2668 and ruling#2670): ONE ``<select>``
     offers the same day of the month, the clamped month-end days, and these,
     because a rule's first date is read exactly one of those ways and a form
     that posted two keys could state two.
@@ -705,8 +705,8 @@ def month_reading_choices(
     (:func:`~app.services.recurrence.offerable_nominal_days`), then the weekday
     readings it allows (:func:`weekday_reading_choices`).  Those two are what a
     rendered control enables its options from, and the schema refuses a choice
-    by its absence here and lists the rest of this in the sentence (ruling
-    plan#2909), so a refusal cannot name a choice the control lacks or omit one
+    by its absence here and lists the rest of this in the sentence
+    (ruling#2909), so a refusal cannot name a choice the control lacks or omit one
     it has.
 
     Every date a cadence measured in months can take has at least two entries,

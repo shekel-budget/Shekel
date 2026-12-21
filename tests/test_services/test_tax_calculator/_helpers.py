@@ -64,7 +64,7 @@ class FakeFederalRules:
 
         Mirrors
         :attr:`app.services.tax_config_service.FederalTaxRules.withholding_rules`,
-        which the withholding formula reads (ruling plan#3213).
+        which the withholding formula reads (ruling#3213).
         """
         return self
 

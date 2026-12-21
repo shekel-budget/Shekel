@@ -1,4 +1,4 @@
-"""Controls for ``docker-publish.yml``'s weekly rebuild (ruling plan#3724): the schedule, one
+"""Controls for ``docker-publish.yml``'s weekly rebuild (ruling#3724): the schedule, one
 build at a time, the build's refusal of a run that is no longer of ``main``'s tip, and the alert
 a failed scheduled run tells the plan tracker.
 
@@ -39,7 +39,7 @@ class TestTheWeeklyRebuild:
     def test_main_is_built_on_each_push_and_weekly_one_run_at_a_time(self):
         """A push to ``main``, and Mondays at 08:23 UTC, off the top of the hour when GitHub may
         drop queued scheduled runs; no dispatch, which would build a branch's copy of this file,
-        and no git tag (ruling plan#3741), whose build ``shekel-deploy`` refuses to deploy, so
+        and no git tag (ruling#3741), whose build ``shekel-deploy`` refuses to deploy, so
         no tag pattern either.  One run at a time, in one group, as every run is of ``main``
         and pushes ``latest``, and none cancelled: none in progress, and ``queue: max`` keeps
         every run waiting where GitHub's default keeps one and cancels it for the next."""
@@ -98,14 +98,14 @@ class TestTheWeeklyRebuild:
 
     def test_a_failed_scheduled_run_tells_the_plan_tracker(self):
         """The alert runs when a scheduled run's build failed, and on no other run: never for
-        the tax-law job's refusal, which skips the build (ruling plan#3742), and never for a
+        the tax-law job's refusal, which skips the build (ruling#3742), and never for a
         release, which watches its own build.  It holds the workflow's token reading the code
-        alone (no issue, ruling plan#4318), no variable, and the door's three secrets alone
+        alone (no issue, ruling#4318), no variable, and the door's three secrets alone
         (:data:`tools.ci.test_updates_workflow.DOOR_SECRETS`), the alerts' key the ``update``
         environment's, which it names, so it can publish nothing; in two steps, the checkout
         and the alert as the teller ``image-build``, so it installs nothing and runs on the
-        standard library alone (``-S``; plan#2481), handed each job's result (ruling
-        plan#3724)."""
+        standard library alone (``-S``; task#2481), handed each job's result
+        (ruling#3724)."""
         alert = _workflow()["jobs"]["alert"]
         assert set(alert) == {"needs", "if", "runs-on", "timeout-minutes", "environment",
                               "permissions", "steps"}

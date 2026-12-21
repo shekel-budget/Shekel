@@ -1,7 +1,7 @@
 """
 Shekel Budget App -- a statement's warning names the next payment, saved or estimated
 
-Plan step **credit_card:CC-6**, task plan#4551 (rulings plan#4546 and plan#4556):
+Plan step **credit_card:CC-6**, task#4551 (ruling#4546 and ruling#4556):
 the card's page warns of a statement paid below its minimum by its due date and
 names the first payment into the card after that date.  Past the last saved
 paycheck it read nothing until this task, so a statement falling due in the
@@ -108,7 +108,7 @@ def _monthly_credit_on(seed_user, card, amount, starts_on):
     """A credit of *amount* into *card* each month from *starts_on*, as a refund repeats.
 
     A transaction, not a transfer, so it lowers what the card owes but is no
-    payment toward a minimum (ruling plan#4258).  No row is generated: past
+    payment toward a minimum (ruling#4258).  No row is generated: past
     the last saved paycheck only the estimate holds it.
     """
     credit = TransactionTemplate(
@@ -127,7 +127,7 @@ def _monthly_credit_on(seed_user, card, amount, starts_on):
 
 
 class TestTheEstimatedPaydayIsNamed:
-    """Ruling plan#4546: the payment after the due date can be an estimated one."""
+    """ruling#4546: the payment after the due date can be an estimated one."""
 
     def test_the_rulings_example(self, app, auth_client, seed_user):
         """The estimated Jan 30 payday pays the $800.00 still owed, and is named.
@@ -159,7 +159,7 @@ class TestTheEstimatedPaydayIsNamed:
         The payoff counts money sent anywhere in its own paycheck, so it is
         ``800.00 - 100.00 = 700.00``; the $100 transfer is a payment the
         estimate holds beside it, dated the same day, so the day pays
-        ``700.00 + 100.00 = 800.00`` (ruling plan#3854's one payment a day).
+        ``700.00 + 100.00 = 800.00`` (ruling#3854's one payment a day).
         Read without the estimate's other transfers, it would name $700.00.
         """
         with app.app_context():
@@ -173,7 +173,7 @@ class TestTheEstimatedPaydayIsNamed:
 
 
 class TestTheMoneyThePaymentCounts:
-    """Ruling plan#4556: the estimate is read through the money its first payment counts."""
+    """ruling#4556: the estimate is read through the money its first payment counts."""
 
     def test_a_0_payoff_and_the_transfer_that_empties_it(
         self, app, auth_client, seed_user,
@@ -182,7 +182,7 @@ class TestTheMoneyThePaymentCounts:
 
         The ruling's first example.  Jan 30's payoff counts money sent in its
         own paycheck, Jan 30-Feb 12, so it is ``800.00 - 800.00 = 0.00``, which
-        pays nothing (ruling plan#3854); the $800 goes Feb 2.  Were that
+        pays nothing (ruling#3854); the $800 goes Feb 2.  Were that
         paycheck saved the page would name Feb 2 as well
         (``test_card_statement_words``' ``test_a_0_row_before_it_is_no_payment``).
         Read only to Jan 30's own day, it would say "Anything paid after".
@@ -231,7 +231,7 @@ class TestTheMoneyThePaymentCounts:
         Feb 5 statement's minimum: the card at the end of Feb 4 owes $800.00,
         so ``max(25.00, 0.02 x 800.00 = 16.00) = 25.00``, less the payments
         dated after Feb 4 and by Feb 27, none, the credit being no payment
-        (ruling plan#4258); what is left now, ``800.00 - 50.00 = 750.00``, is
+        (ruling#4258); what is left now, ``800.00 - 50.00 = 750.00``, is
         more.  So Feb 27's $25.00 is named, and not the $50.00 credit of Feb
         10, though it comes first.
         """

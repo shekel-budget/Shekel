@@ -196,7 +196,7 @@ class Transfer(
         # -- ``id`` is already the primary key -- and exist only because
         # PostgreSQL requires a UNIQUE over exactly the referenced columns
         # before a composite foreign key may target them: the construction
-        # ``uq_transactions_id_account`` uses one table over.
+        # ``uq_transactions_id_user`` uses one table over.
         db.UniqueConstraint(
             "id", "from_account_id", name="uq_transfers_id_from_account",
         ),
@@ -225,7 +225,7 @@ class Transfer(
             ondelete="RESTRICT",
         ),
         # **THE BALANCE A PAYMENT CAME AFTER IS ONE TYPED FOR THE ACCOUNT IT
-        # GOES INTO** (task plan#5093), in the form
+        # GOES INTO** (task#5093), in the form
         # ``fk_transaction_entries_reconciled_by`` has: keyed with
         # ``to_account_id``, so another account's balance is unstorable, and a
         # transfer moved to another account must let go of its own first
@@ -425,7 +425,7 @@ class Transfer(
     # Calendar date the transfer is due.  Nullable, matching
     # ``Transaction.due_date`` (ad-hoc transfers may omit it; a generated
     # transfer's is ``recurrence.compute_due_date``'s answer, until a move into a
-    # card re-dates it, ruling plan#2991).  Each side's leg reads
+    # card re-dates it, ruling#2991).  Each side's leg reads
     # it here (``TransferLeg.due_date``, :mod:`app.services.transfer_legs`).
     # Until plan step ``balance:X-bi-6-4d-2`` deleted the shadows, the
     # transfer service mirrored it to both shadow transactions, and the
@@ -440,7 +440,7 @@ class Transfer(
     # it therefore changes the loan's balance, which every reader works out
     # from the column as it stands, so a writer of it owes nothing after.  (It
     # was in ``transfer_service._POSTING_RELEVANT_FIELDS``, and a writer had to
-    # follow it with a posting reconcile, until plan task plan#3075 deleted
+    # follow it with a posting reconcile, until task#3075 deleted
     # the stored ledger's transfer doors.)
     due_date = db.Column(db.Date, nullable=True)
     # WHICH OCCURRENCE this transfer is.  A GENERATED transfer's is the date
@@ -467,16 +467,16 @@ class Transfer(
     # an occurrence had been written.
     occurs_on = db.Column(db.Date, nullable=True)
     # The day a repeating transfer came onto the CARD it pays, the parallel of
-    # ``Transaction.on_card_from``, which carries the full statement (ruling
-    # **plan#4836**).  NULL into any other account, and on a card's own worked-out
-    # payment, whose rows its repeat places (rulings plan#2669, plan#2671).
+    # ``Transaction.on_card_from``, which carries the full statement
+    # (**ruling#4836**).  NULL into any other account, and on a card's own worked-out
+    # payment, whose rows its repeat places (ruling#2669, ruling#2671).
     on_card_from = db.Column(db.Date, nullable=True)
     # The day the transfer's repeat gave it when it was written, the parallel of
-    # ``Transaction.first_due_on``, which carries the full statement (ruling
-    # **plan#5109**).  NULL on a transfer no repeat wrote or kept.
+    # ``Transaction.first_due_on``, which carries the full statement
+    # (**ruling#5109**).  NULL on a transfer no repeat wrote or kept.
     first_due_on = db.Column(db.Date, nullable=True)
-    # The last balance typed for the card that this payment is NOT in (task
-    # plan#5093): the mirror of a record's ``reconciled_by_id``, which names one
+    # The last balance typed for the card that this payment is NOT in
+    # (task#5093): the mirror of a record's ``reconciled_by_id``, which names one
     # that showed it.  A balance closes its own day, so a day cannot say that a
     # payment was made after the balance typed that same day; this does, and only
     # a later balance can then hold the payment (``StatementCoverage.first_after``).
@@ -598,7 +598,7 @@ class Transfer(
 
         What ``Transaction.purchases`` answers for a plan row -- what a person
         recorded against it, less the status seam's covering movement --
-        asked of the other parent (ruling **plan#1983**, "price the parent,
+        asked of the other parent (**ruling#1983**, "price the parent,
         draw the side").  A movement filed under a transfer is a side's
         RECORD (``ck_transaction_entries_side_link_is_a_record``), never a
         purchase, so the answer is the schema's.  It is asked by the rules

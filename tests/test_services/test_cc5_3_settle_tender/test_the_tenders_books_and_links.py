@@ -40,8 +40,8 @@ from ._helpers import (
 class TestTheBooksBoundaryIsTheTendersAccounts:
     """A payment is dated against the account it books on, at the settle and at a re-point.
 
-    The tender is Savings, whose books open after checking's: since ruling
-    plan#3227 "Paid from" names a cash account, never a card.  The card's
+    The tender is Savings, whose books open after checking's: since
+    ruling#3227 "Paid from" names a cash account, never a card.  The card's
     own boundary for a Credit press is ``test_credit_puts_the_row_on_the_card``'s.
     """
 
@@ -172,7 +172,7 @@ class TestTheRowsClearingLinkStaysOnTheRowsAccount:
     ):
         """The mirror's differing-day arm, on a kept movement elsewhere re-dated by a re-settle.
 
-        Re-expressed by ruling plan#3104 (developer 2026-11-09, CLAUDE.md rule
+        Re-expressed by ruling#3104 (developer 2026-11-09, CLAUDE.md rule
         5), whose option text moves these tests "to a second checking or
         savings account, where it still works": a revert takes a payment off
         the card now, so the kept movement on another account is a Savings
@@ -203,7 +203,7 @@ class TestTheRowsClearingLinkStaysOnTheRowsAccount:
         holds a link to the movement's account.  Under the copy this arm
         made through ``CC-5-2`` the flush would meet
         ``fk_transaction_entries_reconciled_by``.  The payment was on the
-        card until ruling plan#3227 took the card out of "Paid from".
+        card until ruling#3227 took the card out of "Paid from".
         """
         with app.app_context():
             checking = seed_user["account"]
@@ -240,7 +240,7 @@ class TestTheRowsClearingLinkStaysOnTheRowsAccount:
         ``ck_transaction_entries_cleared_needs_settle_day`` refuses at the
         flush (the review of this leaf).  The link is planted here as that
         writer plants it, on the tender's own assertion.  Re-expressed by
-        ruling plan#3104, as
+        ruling#3104, as
         :meth:`test_a_re_settle_does_not_copy_the_rows_link_onto_a_movement_elsewhere`
         is: a Savings bill paid from Checking, where it was a Checking bill
         paid from the card.  The card's own case, whose revert also moves
@@ -275,8 +275,8 @@ class TestTheRowsClearingLinkStaysOnTheRowsAccount:
         asked (ruling **R-CC42**: where the money moved is retained).  The
         first cut gated it and refused a tender nobody changed (the review of
         this leaf).  Naming the archived account for a row that does NOT
-        record it is still refused.  Re-expressed by ruling plan#3104 as a
-        refund received into the card, then by ruling plan#3227, which takes
+        record it is still refused.  Re-expressed by ruling#3104 as a
+        refund received into the card, then by ruling#3227, which takes
         the card out of "Paid from": a Checking bill paid from Savings, whose
         revert keeps its payment on Savings, Savings then archived.
         """
@@ -319,7 +319,7 @@ class TestTheRowsClearingLinkStaysOnTheRowsAccount:
         tender (ruling **R-CC15**) and re-pointing the kept card movement onto
         checking.  Same staging: the bill settled from the card, reverted, a
         checking line and now a card line beside it.  Re-expressed again by
-        ruling plan#3104 (developer 2026-11-09), whose option text moves these
+        ruling#3104 (developer 2026-11-09), whose option text moves these
         tests "to a second checking or savings account, where it still
         works": a revert takes a payment off the card now, so the bill is
         planned on Savings and settled from Checking, a Savings line and a
@@ -410,7 +410,7 @@ class TestTheRowsClearingLinkStaysOnTheRowsAccount:
         match on it unannounced (finding **CC-378**); the developer ruled
         that behaviour changed.  The row is the card's "Paid from this
         account" offer now, and a tick there books it where it is
-        (``test_reconcile_settlements``).  Re-expressed by ruling plan#3104, as
+        (``test_reconcile_settlements``).  Re-expressed by ruling#3104, as
         :meth:`test_the_matcher_never_moves_a_kept_payment` is: a Savings
         bill settled from Checking and reverted, ticked on Savings' panel.
         """

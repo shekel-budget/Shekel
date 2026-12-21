@@ -4,7 +4,7 @@ The analytics calendar builds a month card, or twelve of them for the year
 overview, from one span's items: the plan rows and transfer legs that can be
 drawn inside it, each one's two figures, the day each is drawn on, and, past the
 owner's last saved paycheck, the occurrences the cash fold estimates there
-(plan step ``pay_calendar:C9``, task plan#3945, closing ledger row
+(plan step ``pay_calendar:C9``, task#3945, closing ledger row
 **N-394**).  :func:`span_items` loads them once and :class:`SpanItems`
 carries them, so every month summary reads one answer.
 
@@ -52,7 +52,7 @@ class SpanItems:
     The year overview builds twelve summaries from one span, and the month
     view one, so these are loaded once and read by every summary.
 
-    **It carried the paychecks the span touches until plan task plan#2959**,
+    **It carried the paychecks the span touches until task#2959**,
     the window the rows were selected by and placed through (plan step C2-f1,
     which made it one resolution where the rows' load and the period strip had
     each asked, ledger row **P36**'s shape).  The rows are selected by a window
@@ -131,7 +131,7 @@ def _with_something_to_pay(
 ) -> list[PlanItem]:
     """Return *items* without the unpaid card payments that have nothing to pay.
 
-    **A day draws what will move or has moved** (ruling plan#5174), and a
+    **A day draws what will move or has moved** (ruling#5174), and a
     card's payment is made for every payday whether or not the card owes
     anything by then, so each paycheck it owed nothing in drew "Transfer to
     Visa $0".  The grid's rule for the cell it leaves blank
@@ -162,7 +162,7 @@ def _figures(
     """Return ``{cell_key: the item's two figures}`` over a build's items.
 
     **Two questions, so two producers, and neither is worked out from the
-    other** (ruling plan#4938): what an item comes to in all is a fact about
+    other** (ruling#4938): what an item comes to in all is a fact about
     the item (:func:`~app.services.cash_ledger.whole_amounts_by_key`), and what
     it moves on the balance account is a fact about its movements there
     (:func:`~app.services.balance_at.cash_moved_by_item`, the grid's subtotals
@@ -194,11 +194,11 @@ def _drawn_days(
 ) -> dict[int | tuple[int, int], date]:
     """Return ``{cell_key: the day the item is drawn on}`` over a build's items.
 
-    **The day its own account counts it from** (plan task plan#2959,
+    **The day its own account counts it from** (task#2959,
     :func:`~app.services.balance_at.plan_item_day`): its paycheck's attribution
-    day, or, for an item a card counts from its own date (ruling plan#2926),
-    that date, marked or not (ruling plan#4575), on checking's calendar as on
-    the card's (ruling plan#4576).  Asked of the account that counts it
+    day, or, for an item a card counts from its own date (ruling#2926),
+    that date, marked or not (ruling#4575), on checking's calendar as on
+    the card's (ruling#4576).  Asked of the account that counts it
     (:func:`_counted_on`: the card a row was put on, else the account it is
     filed on), through the pass whose calendar answered which
     paychecks the span touches, so an item is placed by the same derived spans
@@ -208,7 +208,7 @@ def _drawn_days(
     the card's balance line stepped on Jan 14.
 
     **Where it stops, and it is an open fork rather than a settled rule**
-    (finding **N-58**, plan#1194, the developer's to rule).  The balance line
+    (finding **N-58**, step#1194, the developer's to rule).  The balance line
     under the cells is the cash fold: it steps a SETTLED row on the day its
     money was recorded (``settled_on``, the display-timezone civil day since
     ruling R-DH (b)) and a still-projected one on its paycheck's day no earlier
@@ -240,7 +240,7 @@ def _counted_on(item: PlanItem) -> Account:
     """Return the account whose day *item* is drawn on: the card it was put on, else its own.
 
     **A row Credit put on the card is filed on checking and its money is on the
-    card** (plan task plan#5095), so the card counts it, from its own date.
+    card** (task#5095), so the card counts it, from its own date.
     Asked of the account it is filed on until that task, a checking bill dated
     Jan 14 in the Jan 16 paycheck, Credit pressed, was drawn Jan 16 on both
     calendars while the card owed it from Jan 14, and one dated Jan 31 in the
@@ -289,10 +289,10 @@ def query_transactions_for_range(
     paycheck-rows clause, which carried the near-side shadow in as a row.
 
     **And a row filed outside the set with money on the balance account**
-    (ruling plan#4938): a Savings bill marked Paid from checking, or Savings
+    (ruling#4938): a Savings bill marked Paid from checking, or Savings
     income received into checking.  The day totals count that money, as the
     grid's do, so the row it belongs to is drawn, with its own account's chip;
-    neither was until plan task plan#4808.
+    neither was until task#4808.
 
     **It TAKES the window rather than resolving one** (plan step C2-f1).  Its
     caller (:func:`span_items`) already holds the answer -- the calendar
@@ -303,7 +303,7 @@ def query_transactions_for_range(
     ruling R-Q and plan step C2-c answered it for the balance seam.
 
     **Fetches what can LAND in the span** (:class:`~app.services.cash_flow_set
-    .DrawnSpan`, plan task plan#2959): every balance-contributing item filed in
+    .DrawnSpan`, task#2959): every balance-contributing item filed in
     one of *periods* or dated inside the span.  An item is drawn on the day its
     account counts it from (:func:`_drawn_days`): its paycheck's clamped
     attribution day, inside the paycheck, or, for an item a card counts from its
@@ -315,7 +315,7 @@ def query_transactions_for_range(
     months splits its rows across them without double-counting, and an item
     dated in the span whose day is its paycheck's elsewhere is drawn there.
 
-    **The calendar's scope, stated once** (plan step **plan#2130**): the set,
+    **The calendar's scope, stated once** (**step#2130**): the set,
     the scenario, these paychecks, balance-contributing, every type -- which
     :func:`~app.services.cash_flow_set.load_plan_items` turns into the rows'
     query and the transfers' alike, the rows in id order then the sides.  The
@@ -328,7 +328,7 @@ def query_transactions_for_range(
     and entries (an item's figure, its drawn status and its chips read them)
     on the rows to prevent N+1 queries downstream.  A leg reads its
     transfer's own columns and ``lazy="joined"`` relationships alone, so the
-    transfers take no load (task plan#4569; they took the loader's pricing
+    transfers take no load (task#4569; they took the loader's pricing
     chain until then, which the amount model's door loads).
 
     Per F-3 / HIGH-02 / W-065, the item set is constrained by
@@ -365,7 +365,7 @@ def query_transactions_for_range(
         The plan items: the matching
         :class:`~app.models.transaction.Transaction` rows by id, then the
         legs of the matching transfers, their records not pre-loaded
-        (ruling **plan#2136**).
+        (**ruling#2136**).
     """
     return load_plan_items(
         PlanScope(
@@ -400,7 +400,7 @@ def _estimated_flows(
     """Return the set's estimated occurrences in the span, each from the side it shows.
 
     **The rows' twin past the last saved paycheck** (plan step
-    ``pay_calendar:C9``, task plan#3945, closing ledger row **N-394**).  No
+    ``pay_calendar:C9``, task#3945, closing ledger row **N-394**).  No
     row exists there for :func:`query_transactions_for_range` to load, and
     the balance line under the cells folds each member's ESTIMATED tier, so
     the cells read that same list

@@ -4,7 +4,7 @@ The seeded owner's credentials and :func:`build_seed_user` are here, beside ``se
 and the pay-period fixtures that reset that owner's schedule.  ``tests/conftest.py``
 registers each fixture here by importing it by name.
 
-**Each owner here is made with two-factor** (plan#3600), as every account past
+**Each owner here is made with two-factor** (task#3600), as every account past
 setup has it, and signs in through the one shared sign-in,
 :func:`tests._two_factor_sign_in.sign_in_from_a_trusted_browser`.
 """
@@ -61,9 +61,9 @@ def bare_user(app, db):
     clean user state with no pre-existing pay periods use this
     instead of ``seed_user``, which seeds a bootstrap period (it had to
     for the NOT NULL anchor columns ruling R-EH deleted, then for account
-    create's refusal of an owner with none, until ruling plan#3318).
+    create's refusal of an owner with none, until ruling#3318).
 
-    It has two-factor, as every account past setup does (plan#3600).
+    It has two-factor, as every account past setup does (task#3600).
 
     Returns:
         dict with keys: user, settings.
@@ -226,7 +226,7 @@ def build_seed_user(db):
     instead of two definitions that drift -- a world built from a copy of this
     would be a second answer to "what does a seeded owner look like".
 
-    The owner has two-factor, as every account past setup does (plan#3600);
+    The owner has two-factor, as every account past setup does (task#3600);
     its secret is the row's (:func:`tests._two_factor_sign_in.two_factor_secret_of`).
 
     Args:
@@ -250,7 +250,7 @@ def build_seed_user(db):
     # The owner's OPENING pay period, written by the door that owns the
     # table (plan step pay_calendar:C4-b-1).  It precedes the Checking
     # account below, as registration's does (``create_account`` refused an
-    # owner with none until ruling plan#3318).  This was a hand-built
+    # owner with none until ruling#3318).  This was a hand-built
     # ``PayPeriod(...)`` -- three columns set by the fixture, two of them
     # (``end_date``, ``period_index``) values the writer DERIVES -- and no
     # ``budget.pay_schedule`` row beside it, which is a state
@@ -278,8 +278,8 @@ def build_seed_user(db):
 
     # Baseline scenario before the account, as registration orders them.  The
     # order once mattered: ``create_account`` posted the opening's anchor
-    # correction into every scenario until plan task plan#3076 deleted that
-    # sync.  It reads no scenario now (plan task plan#3332), and the worked-out
+    # correction into every scenario until task#3076 deleted that
+    # sync.  It reads no scenario now (task#3332), and the worked-out
     # ledger reads the $1000.00 opening in whichever scenario it is asked for.
     scenario = Scenario(
         user_id=user.id,
@@ -320,7 +320,7 @@ def build_seed_user(db):
             # (finding N-133 / F1); this is N-132's shape one layer up.
             #
             # Supplied to the factory rather than re-stamped afterwards, as a
-            # door supplies it.  (Until plan task plan#3076 ``create_account``
+            # door supplies it.  (Until task#3076 ``create_account``
             # also posted the opening's anchor correction keyed on this day,
             # so a later re-stamp left the stored ledger holding a stale key
             # plus its reversal in every seeded database.)
@@ -401,7 +401,7 @@ def _reset_seed_calendar(owner, first_payday, num_periods, cadence_days):
     ``pay_period_admin.reset_pay_periods``, the settings-page correction that
     wipes every period and rebuilds the schedule from a new opening payday
     (re-syncing the loan genesis postings and the account anchor corrections
-    onto it, until plan task plan#3076).  It was not "exactly" the hand-rolled
+    onto it, until task#3076).  It was not "exactly" the hand-rolled
     sequence -- it did strictly MORE, and the extra was one of the three
     differences below.  Each difference was a defect in the hand-rolled version:
 

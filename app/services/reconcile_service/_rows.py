@@ -134,8 +134,8 @@ class Statement:
             tick writes into ``reconciled_by_id``, and its ``observed_on`` is the
             day a tick records -- as a BOUND, which :attr:`settle_day` is what
             says (plan step **X-az**) -- but on a card, where a tick records the
-            item's own day (:meth:`settle_day_of`; plan#2958, and ruling
-            plan#3046 for a payment into the card).
+            item's own day (:meth:`settle_day_of`; task#2958, and
+            ruling#3046 for a payment into the card).
     """
 
     calendar: PayCalendar
@@ -237,7 +237,7 @@ class Statement:
         The source-row arms bound the ROW's own landing day, so a period that
         starts after the statement can hold nothing they may offer -- but a
         card's row or payment dated before its paycheck (:meth:`own_day`), which
-        this set leaves out until that paycheck starts (plan#3042).  The
+        this set leaves out until that paycheck starts (finding#3042).  The
         purchase arm bounds the ENTRY's ``purchased_on`` instead and its
         parent's period is unbounded -- a purchase made today against next
         period's envelope is a state the app can express, and it is the
@@ -288,7 +288,7 @@ class Statement:
         builds**, for the reason :attr:`observed_on` is: three arms tick against
         one assertion, and three constructions of "what kind of day is this" is
         three chances for one of them to say something the other two do not.
-        The purchase arm's bulk ``UPDATE`` reads it too since plan#2958, where
+        The purchase arm's bulk ``UPDATE`` reads it too since task#2958, where
         it resolved the same member by name.  On a card a tick records the
         item's own day instead (:meth:`settle_day_of`).
 
@@ -337,19 +337,19 @@ class Statement:
         """Return the day this card dates *item* by itself, or ``None``.
 
         A row, a purchase or a payment's leg on this card is bounded, captioned
-        and ticked by its own date (``balance_at.tick_day_on_a_card``; plan#2958,
-        ruling plan#3046): ticked on the statement's day it moved off the
+        and ticked by its own date (``balance_at.tick_day_on_a_card``; task#2958,
+        ruling#3046): ticked on the statement's day it moved off the
         statement its date put it on, and a payment dated after the statement is
         not offered, as a bill is not.  A worked-out payment's own date is the
-        one it carries, as every other row's is (ruling plan#4823).  A row
+        one it carries, as every other row's is (ruling#4823).  A row
         dated before a paycheck that has not started is not offered yet
-        (:attr:`offerable_period_ids`, plan#3042).
+        (:attr:`offerable_period_ids`, finding#3042).
         ``None`` off a card, for a row planned on another account (the "Paid
         from this account" list), for an item with no date of its own (an
         envelope's unspent budget, an undated row), which the card holds forward
         by ruling R-G, and for a row or a payment dated by the card's books'
         opening, which already holds it.  A purchase dated by then has the day
-        after, the first the card counts it from (ruling plan#5060).
+        after, the first the card counts it from (ruling#5060).
 
         Args:
             item: A row, a purchase, or a leg on this account.
@@ -369,12 +369,12 @@ class Statement:
         tick writes says which statement showed it.  For a payment's leg it is
         the card's side's day, and checking's side borrows it unless it holds a
         day of its own (ruling **R-BAL142**), so the payment is dated by its own
-        date on both accounts (ruling plan#3046).  Where checking's books
+        date on both accounts (ruling#3046).  Where checking's books
         already hold that date the settle refuses it, naming the day: its one
         writer grades every side's day before it writes
         (``status_seam._side._reject_days_before_books``), whichever door states
         it, so ``settle_transfer`` stating the card's day from any door is
-        refused alike (finding plan#3050).
+        refused alike (finding#3050).
 
         Args:
             item: A row, a purchase, or a leg on this account.
@@ -604,12 +604,12 @@ def attributed_on(statement: Statement, txn: Transaction | TransferLeg) -> date:
     transfer loader's own clause on :attr:`Statement.offerable_period_ids`
     makes the refusal just as unconstructible there.  The shadow it was handed
     before carried the same period and due date by Transfer Invariant 3.  **The
-    arm hands the LEG since plan#3041**, where it handed the transfer: a leg is
+    arm hands the LEG since task#3041**, where it handed the transfer: a leg is
     what a card dates by its own date (:meth:`Statement.own_day`), and a
     transfer cannot say which side is on this account.
 
     **A row or a payment a card dates by itself lands on that date**
-    (:meth:`Statement.own_day`; plan#2958, ruling plan#3046), never its
+    (:meth:`Statement.own_day`; task#2958, ruling#3046), never its
     paycheck's clamp: the day the panel offers it by is the day a tick records,
     so no tick records a day after its statement's.
 
@@ -649,8 +649,8 @@ def lands_on_or_before(statement: Statement, txn: Transaction | TransferLeg) -> 
     whose attribution day has already passed is precisely one the projection is
     still holding forward.  Measured on production 2026-08-11, Checking at its
     latest assertion: the SQL superset admits 5 rows and this narrows them to 3.
-    A card's row or payment dated by itself is not held forward (rulings
-    plan#2926, plan#3046): it is offered once that date is on or before the
+    A card's row or payment dated by itself is not held forward
+    (ruling#2926, ruling#3046): it is offered once that date is on or before the
     statement's.
 
     Args:

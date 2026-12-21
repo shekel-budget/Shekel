@@ -1,11 +1,11 @@
 """
 Shekel Budget App -- The card's list: PAYMENTS ALREADY MARKED PAID
 
-A balance typed for a card holds every payment dated on or before it (ruling
-plan#2963).  A card's website can lag: a payment marked paid on Jan 16 may not be in
+A balance typed for a card holds every payment dated on or before it
+(ruling#2963).  A card's website can lag: a payment marked paid on Jan 16 may not be in
 the balance it shows on Jan 17, and nothing said so to the app.  So the "Has your bank
 taken these yet?" list that opens when a balance is typed for a card also shows the
-payments that balance is the first to hold, each already ticked (ruling **plan#5128**,
+payments that balance is the first to hold, each already ticked (**ruling#5128**,
 developer 2026-12-21):
 
     "If the website doesn't show the payment yet, you untick it: Jan 30 asks for $0
@@ -58,7 +58,7 @@ _NOT_LISTED = (
 class MarkedPayment:
     """A payment into a card, already marked paid, that the balance typed holds.
 
-    Ruling **plan#5128**: the card's list shows it ticked, and unticked it comes off
+    **ruling#5128**: the card's list shows it ticked, and unticked it comes off
     what the card owes after that balance.
 
     Attributes:

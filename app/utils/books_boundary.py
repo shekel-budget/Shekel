@@ -162,7 +162,7 @@ def row_books_day(due_on: date, period_end: date, *, is_envelope: bool) -> date:
     **A bill is compared on its DUE day** (ruling **R-PC86**): the day its
     money lands, so a bill due on or before the opening is already inside
     the opening balance.  On a card that day is never earlier than the day the
-    row came onto it (rulings plan#4836, plan#4837), which each reader has
+    row came onto it (ruling#4836, ruling#4837), which each reader has
     settled before it asks: the walk in ``ResolvedRecurrence.row_date``, a
     stored row in its own ``due_date``.  **An envelope is compared on its paycheck's LAST
     day** (ruling **R-PC89**): its row is dated on one day but its money is

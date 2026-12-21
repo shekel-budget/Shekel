@@ -87,7 +87,7 @@ class CashPeriodFigures:
         balance: The fold's balance at the period's ``end_date``, cent-quantized
             -- assertions replayed, settled cash counted from the day it moved,
             and the still-projected plan clamped forward (ruling R-G), but for a
-            card's row on its own date (ruling plan#2926).
+            card's row on its own date (ruling#2926).
         income: Every row ATTRIBUTED to this period whose type is income --
             settled at its confirmed cash leg, still-projected at its live or
             entries-aware amount.  A magnitude, cent-quantized.
@@ -346,19 +346,19 @@ def _budget_legs(
     (:func:`~._item_cash.item_cash`), settled money at the confirmed cash leg
     the walk already valued it at and still-projected money at the figure the
     plan carries for each (:attr:`~._cash_plan._CashPlan.assembled_deltas`, the
-    amount model's one answer for the whole plan, ruling plan#4568).  The fold's
+    amount model's one answer for the whole plan, ruling#4568).  The fold's
     day nets add up the very same figures on the other clock
     (:func:`~._cash_plan._planned_day_nets`, and a card's own-dated items and
     worked-out payments beside it), which is why the two groupings reconcile to
     the cent.  The analytics calendar sums the same figures by the day each item
-    is drawn on (ruling plan#4938).
+    is drawn on (ruling#4938).
 
-    **Every leg the account holds is its own** (plan task plan#2932).  From
+    **Every leg the account holds is its own** (task#2932).  From
     plan step CC-4-1 this took the far legs of a cash-flow set's intra-set
     transfers and left them out, because the grid then summed a card's legs
     into checking's subtotals and a checking -> card payment would have
     counted from both sides; the grid reads one account's subtotals now
-    (ruling plan#2926), so a transfer's leg on this account is this account's
+    (ruling#2926), so a transfer's leg on this account is this account's
     money and nothing is excluded.
 
     **A partially-spent envelope counts at its whole cost here** (ruling
@@ -412,7 +412,7 @@ def _cash_sums(
     by the day each one's money moves: a settled row on its ``settled_on``
     (a STORED civil day since plan step X-f1, read once onto the fact; it was
     ``paid_at``'s display-timezone day under ruling R-DH), a card's row on its own
-    date (ruling plan#2926), and a planned row on the day ruling R-G lands it.
+    date (ruling#2926), and a planned row on the day ruling R-G lands it.
     Assertions are NOT here -- they are :func:`_assertion_sums`, because an
     assertion is not a row.
 

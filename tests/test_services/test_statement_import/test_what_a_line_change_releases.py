@@ -1,7 +1,7 @@
 """A placed balance is withdrawn only by a change in the days it rests on.
 
-Rulings **plan#4869** (importing), **plan#4873** (deleting) and **plan#4890**
-(which days), Josh 2026-12-19; finding **plan#4871**.  A placement rests on the
+**ruling#4869** (importing), **ruling#4873** (deleting) and **ruling#4890**
+(which days), Josh 2026-12-19; **finding#4871**.  A placement rests on the
 unbroken stretch of days leading up to it that were imported when it was
 worked out.  Until the first two every placement on or after the earliest
 changed day went, so a March statement withdrew August's proven balance though
@@ -19,11 +19,11 @@ from decimal import Decimal
 
 import pytest
 
-from app.enums import StatementBalanceEvidenceEnum
 from app.models.account import AccountAnchorHistory
 from app.services.statement_import import (
     bank_levels,
     covered_runs,
+    bank_record,
     delete_import,
     fold_bank_balances,
     import_history,
@@ -47,7 +47,6 @@ from .test_worked_back_opening import (
     _upload,
 )
 
-_FILE_CHAIN = StatementBalanceEvidenceEnum.FILE_CHAIN
 
 #: August, which proves 2,000.00 - 10.00 - 5.00 = 1,985.00 on 08-21.
 _AUGUST = [
@@ -115,7 +114,7 @@ class TestTheDaysAPlacementWasWorkedOutOver:
     def test_each_reads_the_windows_up_to_and_including_its_own(
         self, app, db, seed_user,
     ):
-        """Four files in the order they ran, ruling **plan#4890**.
+        """Four files in the order they ran, **ruling#4890**.
 
         03-05..03-10 stands alone.  03-01..03-04 touches it, so the two are
         one stretch from 03-01.  03-20..03-25 is across a gap, and its figure
@@ -129,7 +128,7 @@ class TestTheDaysAPlacementWasWorkedOutOver:
             (_march(20, 25), 19), (_march(11, 19), 15),
         ):
             _seed_import(
-                db, account, stated="100.00", evidence=_FILE_CHAIN,
+                db, account, stated="100.00",
                 effective_on=date(2026, 3, placed_on), period=(first, last),
                 file_name=f"{first.day}.csv",
             )
@@ -200,7 +199,7 @@ class TestAnImportWithdrawsOnlyWhatItUndercuts:
     def test_a_LONGER_file_keeps_the_balance_it_was_worked_back_from(
         self, app, db, seed_user,
     ):
-        """Ruling **plan#4859**'s example: 03-01 and 03-12 are new and neither
+        """**ruling#4859**'s example: 03-01 and 03-12 are new and neither
         is in 03-05..03-10, so the 965.00 stands beside the 962.00 -- and the
         one run they now share checks one against the other, 962.00 + 3.00."""
         _upload(seed_user, [_MARCH_5, _MARCH_10], "965.00", "03/10/2026")
@@ -265,7 +264,7 @@ class TestAnImportWithdrawsOnlyWhatItUndercuts:
     def test_a_late_line_withdraws_only_balances_BUILT_over_its_day(
         self, app, db, seed_user, late_day, standing,
     ):
-        """Ruling **plan#4890**: the days imported when it was worked out.
+        """**ruling#4890**: the days imported when it was worked out.
 
         965.00 was proved over 03-05..03-10 alone; the longer file's 962.00
         over 03-01..03-12.  A third file then shows a -6.00 the first two
@@ -317,7 +316,9 @@ class TestADeleteWithdrawsByTheSameRule:
         )
         previewed = {
             row.import_id: row.removes.anchors
-            for row in import_history(user_id, account_id)
+            for row in import_history(
+                user_id, account_id, bank_record(account_id),
+            )
         }
 
         removal = delete_import(older.import_id, user_id, account_id)
@@ -349,7 +350,9 @@ class TestADeleteWithdrawsByTheSameRule:
         )
         previewed = {
             row.import_id: row.removes.anchors
-            for row in import_history(user_id, account_id)
+            for row in import_history(
+                user_id, account_id, bank_record(account_id),
+            )
         }
 
         removal = delete_import(earlier.import_id, user_id, account_id)
@@ -361,7 +364,7 @@ class TestADeleteWithdrawsByTheSameRule:
     def test_importing_a_file_and_DELETING_it_leaves_every_other_balance(
         self, app, db, seed_user,
     ):
-        """Ruling **plan#4890**'s example: 965.00 over 03-05..03-10, then a
+        """**ruling#4890**'s example: 965.00 over 03-05..03-10, then a
         longer 03-01..03-12 imported and deleted.  The record is the first
         file's again, and so is the balance it proved."""
         user_id, account_id = seed_user["user"].id, seed_user["account"].id
@@ -375,7 +378,9 @@ class TestADeleteWithdrawsByTheSameRule:
         )
         previewed = {
             row.import_id: row.removes.anchors
-            for row in import_history(user_id, account_id)
+            for row in import_history(
+                user_id, account_id, bank_record(account_id),
+            )
         }
 
         removal = delete_import(mistaken.import_id, user_id, account_id)
@@ -417,7 +422,9 @@ class TestADeleteWithdrawsByTheSameRule:
         assert (emptied.lines_removed, emptied.anchors_released) == (0, 0)
         previewed = {
             row.import_id: row.removes.anchors
-            for row in import_history(user_id, account_id)
+            for row in import_history(
+                user_id, account_id, bank_record(account_id),
+            )
         }
 
         removal = delete_import(third.import_id, user_id, account_id)

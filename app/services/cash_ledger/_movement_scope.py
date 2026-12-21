@@ -3,8 +3,8 @@
 A DATED movement is read by two readers.  The cash fold reads one account's
 at a time (:func:`~._events.settled_cash_facts`, beside its un-dated twin
 :func:`~._events.in_flight_movements`); the worked-out ledger reads every
-account one owner holds at once (:func:`~._walk.owner_cash_records`, plan
-tasks plan#2526 and plan#2648).  This module is the clause set both narrow by, stated once so
+account one owner holds at once (:func:`~._walk.owner_cash_records`,
+task#2526 and task#2648).  This module is the clause set both narrow by, stated once so
 neither can come to admit a movement the other does not: the plan-row arm's
 clauses (:func:`_movements_of`) and the transfer arm's (:func:`_dated_arms`),
 each taken over the caller's SCOPE -- one account's (:func:`_on_account`) or
@@ -50,7 +50,7 @@ def _on_account(account_id: int) -> ColumnElement[bool]:
     parent's; the ledger already attributes by the movement
     (``ledger_lines.purchase_target``), so the fold and the ledger read one
     predicate rather than agreeing by a key (and so did the stored ledger's
-    anchor self-heal, until plan task plan#3133 deleted it).
+    anchor self-heal, until task#3133 deleted it).
 
     Args:
         account_id: The account the movements are ON.
@@ -111,10 +111,10 @@ def on_the_owners_word(entry: TransactionEntry, parent: PlanItem) -> bool:
     on (a row Credit put on a card, or a refund planned on checking and Received
     into it), dated by the owner (``entered``) and not by a bank line
     (``observed``).  On a card its tick says which balance typed for the card holds
-    it (rulings **plan#5060** and **plan#5061**;
+    it (**ruling#5060** and **ruling#5061**;
     ``balance_at._assertions._true_up_holding``); a bank line's own day outranks
-    the tick.  A bill paid on the account it lives on is not one of these (ruling
-    **plan#2926**), nor is a transfer's side, whose leg is on its record's own
+    the tick.  A bill paid on the account it lives on is not one of these
+    (**ruling#2926**), nor is a transfer's side, whose leg is on its record's own
     account.
 
     True off a card too, for a bill planned on Savings and paid from checking,
@@ -142,7 +142,7 @@ def rows_moving_money_on(account_id: int) -> ColumnElement[bool]:
     in flight, by the clauses :func:`_movements_of` and its two tiers narrow
     by, WHATEVER account the row is filed on: a Savings bill marked Paid from
     checking has its money on checking.  The analytics calendar loads such a
-    row though it is on no member of the set (ruling plan#4938), so a figure
+    row though it is on no member of the set (ruling#4938), so a figure
     its totals count always has a line.  The scenario and the contributing
     gate are the loader's own (``cash_flow_set._scoped``).
 
@@ -174,7 +174,7 @@ def _movements_of(
 
     * *scope* -- WHOSE movements: one account's for the fold
       (:func:`_on_account`), or every account one owner holds for the
-      worked-out ledger (:func:`_of_owner`, plan task plan#2526), so the
+      worked-out ledger (:func:`_of_owner`, task#2526), so the
       fold and the ledger narrow a movement by every other clause here
       alike.  It was an ``account_id`` argument, the
       fold's alone, until that task.
@@ -258,7 +258,7 @@ def _dated_arms(
       Cancelled parent's movements are worth nothing, as they post nothing.
 
     These were :func:`~._events.settled_cash_facts`' own two queries until
-    plan task plan#2526 gave the worked-out ledger the same two.
+    task#2526 gave the worked-out ledger the same two.
 
     Args:
         scope: The clause over ``TransactionEntry`` naming whose movements
@@ -292,7 +292,7 @@ def _of_owner(owner_id: int) -> ColumnElement[bool]:
     transfer's by the side keys' chain (ruling **R-BAL107**).  So the owner's
     movements are exactly the union of :func:`_on_account`'s over the
     accounts the owner holds, which is what lets the owner's read file each
-    under its account (ruling **plan#2623**).
+    under its account (**ruling#2623**).
 
     Args:
         owner_id: The owner whose movements to scope to.
@@ -308,7 +308,7 @@ def _movement_pairs(
 ) -> list[tuple[TransactionEntry, PlanItem]]:
     """Return :func:`_dated_arms`' two arms as one list of movements and parents.
 
-    The worked-out ledger's movement stream (plan task plan#2526): each
+    The worked-out ledger's movement stream (task#2526): each
     dated movement beside the parent a reader books its lines from -- its
     plan row, or the :class:`~app.services.transfer_legs.TransferLeg` whose
     record it is.  The transfer arm states no contributing gate in SQL

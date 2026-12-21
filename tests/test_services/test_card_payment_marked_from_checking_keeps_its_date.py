@@ -1,8 +1,8 @@
 """
 Shekel Budget App -- a payment into the card marked from checking keeps its own date
 
-Plan step **credit_card:CC-6**, its task plan#4811 (finding plan#3053; ruling
-**plan#4906**, developer 2026-12-19): however a payment to the card is marked from
+Plan step **credit_card:CC-6**, its task#4811 (finding#3053;
+**ruling#4906**, developer 2026-12-19): however a payment to the card is marked from
 checking's side, the card keeps counting it from the payment's own date, and only a
 day the owner types moves it.
 
@@ -10,7 +10,7 @@ day the owner types moves it.
 open Jan 1, closing on the 5th and falling due on the 27th.  $200 is sent to it
 dated Jan 5.  On Jan 6 the card's website says $600 and the card is trued up to it.
 Then the $200 is marked.  The card owes 800 - 200 = $600.00 from Jan 5 whether the
-$200 is marked or not (ruling plan#2963), and the Jan 27 payment asks $600.00.
+$200 is marked or not (ruling#2963), and the Jan 27 payment asks $600.00.
 **Paydays are Jan 2, Jan 16, Jan 30, Feb 13 and Feb 27.**  Checking opens at
 $1,000.00.
 
@@ -200,8 +200,8 @@ class TestWhatStillMovesIt:
         """The ruling's cost and its remedy: trued up to $800.00, sent late, Paid Jan 8.
 
         The Jan 6 true-up states $800, so the card reads $800.00 on Jan 8, $200 high.
-        Typing Jan 8 in checking's box moves the card's side with it (ruling
-        plan#2889): 800 - 200 = $600.00.
+        Typing Jan 8 in checking's box moves the card's side with it
+        (ruling#2889): 800 - 200 = $600.00.
         """
         card, _, transfer = _example(seed_user, seed_periods, stated="800.00")
         freeze_today(monkeypatch, _JAN_8)
@@ -258,7 +258,7 @@ class TestWhatStillMovesIt:
         """Dated Jan 1, the day the card's books open: Jan 20, as on the card's own panel.
 
         Its own date would be refused as inside the opening.  Left as it was by the
-        ruling, with the rare dated cases (plan#4601).
+        ruling, with the rare dated cases (step#4601).
         """
         card = _card(seed_user)
         transfer = _one_off(seed_user, card, seed_periods[0], "200.00", _JAN_1)
@@ -381,8 +381,8 @@ class TestAPayoffRow:
         """$800 due Jan 27, $1,000 more bought Jan 10, trued up to $1,000 on Jan 30.
 
         The card company took the $800 on the date: 1,800 - 800 = $1,000.00 from Jan
-        27, which the true-up states, and the day Paid records for it too (ruling
-        plan#2889).  Ticked on checking's Feb 8 statement, it stays there.  The
+        27, which the true-up states, and the day Paid records for it too
+        (ruling#2889).  Ticked on checking's Feb 8 statement, it stays there.  The
         control: treated as a payoff sent by hand it lands Feb 8, after the true-up
         that held it, 1,000 - 800 = $200.00 owed.
         """

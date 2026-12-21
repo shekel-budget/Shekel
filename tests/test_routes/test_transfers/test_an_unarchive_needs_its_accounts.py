@@ -1,7 +1,7 @@
 """
 The transfer unarchive door refuses while an account the transfer names is archived.
 
-Task plan#3697: the unarchive became one act an account's unarchive calls
+task#3697: the unarchive became one act an account's unarchive calls
 too (``app/routes/_transfer_lifecycle.unarchive_transfer_definition``), and it
 asks first whether both of the transfer's accounts are active.  Measured on
 this branch before the refusal (2026-11-13, a scratch probe through this

@@ -1,14 +1,14 @@
 """
 Shekel Budget App -- a statement due today, its balance stated that day or not
 
-Plan step **credit_card:CC-6**, its task plan#4185: a payment dated by the
-card's last true-up is inside that figure (ruling **plan#2963**), so one
+Plan step **credit_card:CC-6**, its task#4185: a payment dated by the
+card's last true-up is inside that figure (**ruling#2963**), so one
 planned for a statement due on the day of a true-up would pay none of it:
 checking would send it while the card went on owing what was stated, and its
 next payment would pay that again.  So the page draws a sentence in place of
 the form, and the door refuses a page drawn before the true-up.
 
-With no true-up that day the form is drawn (task plan#4191, from plan#4119's
+With no true-up that day the form is drawn (task#4191, from task#4119's
 review, L2): a payment planned dated today lands tomorrow (ruling **R-G**), and
 still pays the statement by its due date, which counts what is dated by it.
 

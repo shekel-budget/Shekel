@@ -440,7 +440,7 @@ def remove_earlier():
     The catch is that class and not
     the generic ``ValidationError``: a refusal of anything else the door
     reaches is a defect to surface, not advice to flash (both ledger re-syncs
-    ran below it until plan task plan#3076).
+    ran below it until task#3076).
     The rollback here is for the page this redirects to, which reads the
     owner's schedule back.  There is no discard-confirm panel: the ruling
     refused one.
@@ -636,7 +636,7 @@ def reset():
         )
         # LAST, after the wipe and the rebuild -- see the extend route for
         # why the pass opens here.  (It ran after both posting re-syncs too,
-        # until plan task plan#3076; ``reset_pay_periods`` keeps why that
+        # until task#3076; ``reset_pay_periods`` keeps why that
         # order was the one R7d-c-2 needed.)
         populate_new_periods(current_user.id, new_periods)
     except (PayPeriodResetBlocked, ValidationError) as exc:

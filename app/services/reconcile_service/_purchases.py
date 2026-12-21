@@ -4,7 +4,7 @@ Shekel Budget App -- The PURCHASE arm of the outstanding set
 One of the package's three arms (see :mod:`app.services.reconcile_service` for
 what an arm is and why there are three): the entries recorded against an
 envelope that the bank has not been seen to have taken, and on a card the rows
-Credit put there (ruling plan#5061).  It owns the three
+Credit put there (ruling#5061).  It owns the three
 things an arm owns -- its SCOPE, its READ and its WRITE -- and they live in one
 module because the scope being literally shared between the read and the write
 is the security property, not a convenience.
@@ -21,7 +21,7 @@ into a shape those two can share until they exist.
 **A purchase whose posting day is recorded is a cash movement of its own**
 (ruling **R-FM**, plan step X-f3b), so stamping one moves its cash onto the
 statement's day in the worked-out ledger.  The arm posted it to the stored
-ledger too, per FAMILY after the bulk ``UPDATE``, until plan task plan#3097
+ledger too, per FAMILY after the bulk ``UPDATE``, until task#3097
 deleted that with the stored ledger's transaction doors.
 
 Architecture (``CLAUDE.md``):
@@ -62,10 +62,10 @@ def _counted_on_top(
 ) -> frozenset[int]:
     """Return the movements *statement*'s card counts on top of its balance, by id.
 
-    What puts a row Credit put on the card on this list (ruling plan#5061): its
+    What puts a row Credit put on the card on this list (ruling#5061): its
     payment, planned on another account, counts on top of the balance typed until its
     tick, and a refund planned elsewhere and Received into the card is one too.  The
-    balance says which they are (``balance_at.movements_on_top``, task plan#5094), so
+    balance says which they are (``balance_at.movements_on_top``, task#5094), so
     the list offers what it counts.  None off a card, whose fold is not read for it.
 
     Args:
@@ -344,7 +344,7 @@ def _refresh_stamped_purchases(
     is not hypothetical: measured 2026-11-09 over the 28 test files that reach
     this writer, 11 of 15 stamps found every stamped purchase already loaded.
     It also POSTED each stamped family's cash leg to the stored ledger until
-    plan task plan#3097 deleted that half (ruling **R-FM**'s posting).
+    task#3097 deleted that half (ruling **R-FM**'s posting).
 
     The filter re-derives WHICH rows landed from the database rather than from
     *entry_ids*: an id the scope rejected was never stamped.
@@ -400,7 +400,7 @@ def _scope_to_write(
     the balance asked what it counts on top: what is read here is what the ``UPDATE``
     writes over, so a purchase day edited, a bank line matched, or the purchase
     stamped by another save, in between would otherwise be written stale (the review
-    of plan#2958).  Read fresh (``populate_existing``), and by a read pass opened
+    of task#2958).  Read fresh (``populate_existing``), and by a read pass opened
     after the lock, since a pass is a memo for one read.  Off a card nothing is read
     before the write, whose own clauses decide.
 
@@ -437,10 +437,10 @@ def _stamp(
     Off a card every tick takes the statement's own day
     (:attr:`~._rows.Statement.settle_day`).  **On a card each purchase takes
     the day the card counts it from** (:meth:`~._rows.Statement.settle_day_of`,
-    plan#2958), ``entered``: the day it was made, or the day after the card's
-    books opened where it was made by then (ruling plan#5060).  **A row put on the
+    task#2958), ``entered``: the day it was made, or the day after the card's
+    books opened where it was made by then (ruling#5060).  **A row put on the
     card is stamped with the day it already records**, its own date being that day
-    (ruling **R-BAL39**), so its tick changes the link alone (ruling plan#5061).  Stamped with
+    (ruling **R-BAL39**), so its tick changes the link alone (ruling#5061).  Stamped with
     the statement's day, $800 bought Jan 3 and ticked on the Jan 20 statement
     left the Jan 5 one, so Jan 27 paid $0.00 and Feb 27 $800.00.  So the ticked
     purchases in scope are loaded to date each, locked already
@@ -486,7 +486,7 @@ def record_settled_days(
     one records WHICH statement showed it (``reconciled_by_id``, ruling
     **R-FL**) and takes that statement's day as its ``settled_on`` -- but on a
     card, where each takes the day the card already counts it from
-    (:func:`_stamp`, plan#2958), a row Credit put there the day it holds.
+    (:func:`_stamp`, task#2958), a row Credit put there the day it holds.
 
     **Three columns, three facts, and the second is why this step exists.**
     ``settled_on`` is an UPPER BOUND on the true posting day off a card (on a
@@ -576,7 +576,7 @@ def record_settled_days(
     # itself.  MEASURED, it has not: that arm reads an entry's ``amount`` and
     # the relationship's truthiness and never its ``settled_on``, and a probe
     # of the identity map at this statement in the POST counted **ZERO**
-    # ``TransactionEntry`` objects (before plan#2958, which on a card has
+    # ``TransactionEntry`` objects (before task#2958, which on a card has
     # ``_scope_to_write`` load the ticked purchases).  A service caller can
     # hold some too (measured 2026-11-09 in the suite), and
     # :func:`_refresh_stamped_purchases` re-reads exactly the rows this stamps

@@ -9,7 +9,7 @@ is near-identical parallel code; co-locating it keeps that intentional
 parallelism intra-file (R0801 is cross-file only) rather than re-surfacing the
 duplication the monolith hid.  Every URL and endpoint name is preserved
 verbatim from the pre-split ``app/routes/transfers.py``.  Three of the edit
-door's refusals are :mod:`._gates`'s (task plan#3699), which names the ones that
+door's refusals are :mod:`._gates`'s (task#3699), which names the ones that
 stay here.
 """
 
@@ -222,7 +222,7 @@ def update_transfer(xfer_id):
     # a figure with no companion is refused.
     amount_authored = figure_was_authored(data, "amount")
     # A typed amount asks whether the card's typed balance already includes the
-    # payment (ruling plan#5127): this says the page could answer, and did not.
+    # payment (ruling#5127): this says the page could answer, and did not.
     if amount_authored:
         data.setdefault("balance_answer", None)
     # The companion is popped HERE because it is not a field: ``update_transfer``
@@ -240,15 +240,15 @@ def update_transfer(xfer_id):
     # SUBMITTED; the service is handed what was MEANT.
     data.pop(as_rendered_field("amount"), None)
     # A card's payoff row takes no flag from a move: the service door cancels
-    # it where it is and drops the flag with the paycheck (ruling plan#4910).
+    # it where it is and drops the flag with the paycheck (ruling#4910).
     if recurs and (amount_authored or period_changed):
         data["is_override"] = True
 
     # The typed figure's bound, the settle-day grading, the finalised-row edit
     # lock (#26) and the service call share ONE error exit so none of them
     # pushes the handler past pylint's too-many-returns threshold.  ``or``
-    # preserves precedence: a typed $0.00 is the chain's first refusal (task
-    # plan#3699; while the schema held the bound it was refused even ahead of
+    # preserves precedence: a typed $0.00 is the chain's first refusal
+    # (task#3699; while the schema held the bound it was refused even ahead of
     # the stale-form and category checks above, so a stale form now hears its
     # 409 first); a settle day the schedule cannot hold is reported before the
     # lock speaks, because the day is not one of the fields the lock protects.
@@ -482,7 +482,7 @@ def mark_done(xfer_id):
         # The day is still recorded -- with none stated, both sides borrow the
         # service's fallback day, the user's today or a payment repeating on a
         # card's due dates its due date, and a card's side keeps the payment's
-        # own date (rulings **R-BAL142**, plan#2889 and plan#4906; F-048 /
+        # own date (rulings **R-BAL142**, ruling#2889 and ruling#4906; F-048 /
         # C-22's requirement, met by ``transfer_service`` rather than by this
         # call site).
         # Passing one HERE defeated that: the explicit-day branch wrote both

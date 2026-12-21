@@ -1,20 +1,20 @@
 """
 Shekel Budget App -- a repeating row moved on the card keeps or takes its date
 
-Plan step **credit_card:CC-6**, its task plan#3026 (ruling **plan#2991**, option A,
+Plan step **credit_card:CC-6**, its task#3026 (**ruling#2991**, option A,
 amending balance:X-au-e and balance:X-au-f for a card).  A repeating bill whose date has
 passed keeps it.  One dated ahead moves with its paycheck: the new paycheck's first day,
 or today if that paycheck has started.  A standing transfer always follows that way, unless
 a new date is typed in the same save.  The row keeps the occurrence it answers, so the
 repeat writes no second row, and its date box opens.  Unchanged: off a card and an envelope.
-**The card's worked-out payment on its due dates moves too since ruling plan#4823** (task
-plan#4588), which amended plan#2991's exclusion of it (:class:`TestTheCardsOwnPayment`).
-The payment a card sends each payday is never moved: a later paycheck cancels it (rulings
-plan#4909 and plan#4910), which is ``test_card_payoff_put_off.py``'s.
+**The card's worked-out payment on its due dates moves too since ruling#4823**
+(task#4588), which amended ruling#2991's exclusion of it (:class:`TestTheCardsOwnPayment`).
+The payment a card sends each payday is never moved: a later paycheck cancels it
+(ruling#4909 and ruling#4910), which is ``test_card_payoff_put_off.py``'s.
 
 **The failing control.**  Before this task every move left a repeating row's date alone, so
 each re-dating assertion below read the date its rule gave it, and the figures were the ones
-ruling plan#2991's option B states: Example 1 $1,000.00 on Jan 30, Example 4 $0.00.
+ruling#2991's option B states: Example 1 $1,000.00 on Jan 30, Example 4 $0.00.
 
 **The money unless a case says otherwise.**  The card closes on the 5th and falls due on the
 27th.  Paydays are Jan 2, Jan 16, Jan 30, Feb 13 and Feb 27, and the payoff row repeats on
@@ -500,14 +500,14 @@ class TestUnchanged:
         assert _date_box(auth_client, row) is False
 
 class TestTheCardsOwnPayment:
-    """Ruling plan#4823: a worked-out payment on due dates moves as a standing transfer does.
+    """ruling#4823: a worked-out payment on due dates moves as a standing transfer does.
 
     It pays its own statement, so it is its own money wherever it sits.  The payoff row, the
-    payment a card sends each payday, was this class's case too until rulings plan#4909 and
-    plan#4910: it is put off now, never moved (``test_card_payoff_put_off.py``).
+    payment a card sends each payday, was this class's case too until ruling#4909 and
+    ruling#4910: it is put off now, never moved (``test_card_payoff_put_off.py``).
 
-    **The failing control.**  Until ruling plan#4823 every move left it on its old date
-    (ruling plan#2991's exclusion), with its date box closed: each assertion of a new date
+    **The failing control.**  Until ruling#4823 every move left it on its old date
+    (ruling#2991's exclusion), with its date box closed: each assertion of a new date
     below read Jan 27.
     """
 
@@ -558,7 +558,7 @@ class TestTheCardsOwnPayment:
         """The minimum due Jan 27, moved Jan 22 to Jan 30's paycheck: dated Jan 30.
 
         Its repeat dates a row on the due date, and Jan 27 is not in Jan 30-Feb 12, so the
-        paycheck's first day stands (ruling plan#3038), Jan 22 having passed it.
+        paycheck's first day stands (ruling#3038), Jan 22 having passed it.
         """
         card = _card(seed_user)
         scheduled = _scheduled(seed_user, card, CardPaymentModeEnum.MINIMUM_PAYMENT)
@@ -662,7 +662,7 @@ class TestTheDateBox:
 
 
 class TestAMoveBackToItsOwnPaycheck:
-    """Ruling plan#3038: a round trip restores the row, its usual date while ahead."""
+    """ruling#3038: a round trip restores the row, its usual date while ahead."""
 
     @pytest.mark.usefixtures("on_jan_22")
     def test_there_and_back_it_reads_as_it_did(

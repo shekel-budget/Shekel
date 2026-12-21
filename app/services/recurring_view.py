@@ -116,8 +116,8 @@ returns ``None`` for rule-less / expired / missing-or-zero-amount templates, so
 those rows render with a blank equivalent and contribute nothing to any
 total (matching the retired /obligations kernel exactly).
 
-**A transfer into a card is listed and not totalled** (developer ruling
-plan#3527, plan task plan#3530).  The card's bills are in the Expenses section,
+**A transfer into a card is listed and not totalled** (developer
+ruling#3527, task#3530).  The card's bills are in the Expenses section,
 and the card's payment pays those bills off, so adding both counted each bill
 twice: a ``$100`` phone bill every paycheck on the card read Expenses
 ``$216.67`` and Transfers ``$216.67`` for a net of ``-$433.34``.  Such a row
@@ -127,10 +127,10 @@ out, and adds nothing to the Transfers subtotal or the band
 to the card is left out the same way, which is the ruling's stated cost.  A
 payment the card works out is the exception to the monthly figure: it has
 none, because no one figure of it repeats, and its Amount and Next date are its
-next payment's (plan tasks plan#3700 and plan#3894, ``obligations_aggregator``).
+next payment's (task#3700 and task#3894, ``obligations_aggregator``).
 
-**Each entry prices its definitions as ONE set** (plan#4236, ruling
-plan#4162): :func:`build_view` hands every section's definitions to
+**Each entry prices its definitions as ONE set** (task#4236,
+ruling#4162): :func:`build_view` hands every section's definitions to
 ``obligations_aggregator.todays_price`` at once, and :func:`build_archived_rows`
 its kind's, so the amount model's doors load what they price for the page in
 a handful of statements however many definitions it lists.  Each priced its
@@ -219,15 +219,15 @@ class RecurringRow:
             or after ``as_of``, or ``None`` when the definition has no
             future recurring occurrence (no rule, or expired).  For a card's
             worked-out payment, the day of the payment *amount* is, ``None``
-            with no row left (:func:`_next_date`, plan task plan#3894).
+            with no row left (:func:`_next_date`, task#3894).
         share_pct: This row's monthly equivalent as a percentage (0-100) of
             its section's committed monthly total, for the share bar; ``None``
             when the row does not contribute (non-recurring, or
             ``pays_a_card``) or the section total is zero.
         amount: What one occurrence commits on the read pass's day, for the
             Amount column and its sort key
-            (:func:`~app.services.obligations_aggregator.todays_price`, ruling
-            plan#2693): a salary profile's definition shows TODAY's priced
+            (:func:`~app.services.obligations_aggregator.todays_price`,
+            ruling#2693): a salary profile's definition shows TODAY's priced
             paycheck -- before the first saved payday, that first paycheck
             (**R-SAL79**) -- a loan payment amount rule 4's figure, its
             standing extra included, and every other definition its price
@@ -239,8 +239,8 @@ class RecurringRow:
         pays_a_card: True for a transfer definition whose money goes into a
             card (:func:`~app.services.account_projection.pays_a_card`): its
             Amount and monthly figure stand (a payment the card works out has
-            none, plan task plan#3700), and it is in no subtotal, share or band
-            figure, because the card's bills it pays are (ruling plan#3527).
+            none, task#3700), and it is in no subtotal, share or band
+            figure, because the card's bills it pays are (ruling#3527).
             False for every other row.
     """
 
@@ -258,7 +258,7 @@ class RecurringRow:
 
         :func:`~app.services.cash_ledger.is_card_payment_definition` asked of
         the row's own definition: such a payment is archived and deleted only
-        with its card (task plan#3757), so the page offers it no Archive.  A
+        with its card (task#3757), so the page offers it no Archive.  A
         fixed payment into a card is a plain transfer, and ``False``.
         """
         return is_card_payment_definition(self.template)
@@ -283,7 +283,7 @@ class ArchivedRow:
         amount: What one occurrence would commit on the read pass's day, by
             the rule that prices its rows
             (:func:`~app.services.obligations_aggregator.todays_price`,
-            ruling plan#2693) -- the same figure the active list's Amount
+            ruling#2693) -- the same figure the active list's Amount
             column shows, so a definition reads one price on either side of
             an archive.  The drawer read the stored ``default_amount`` until
             plan step X-bp.
@@ -298,8 +298,8 @@ class ArchivedRow:
         """Whether this row is a card's worked-out payment, deleted only with its card.
 
         :attr:`RecurringRow.goes_with_its_card`'s question, asked of an
-        archived definition, so the drawer offers it no Delete (task
-        plan#3757).
+        archived definition, so the drawer offers it no Delete
+        (task#3757).
         """
         return is_card_payment_definition(self.template)
 
@@ -315,9 +315,9 @@ class RecurringSection:
     once, over the rows that do not pay a card.  So it equals that aggregator
     for the income and expense sections by construction, and for the
     transfers section over the rows that do not pay a card, which this leaves
-    out (ruling plan#3527), as the emergency-fund floor on ``/savings`` does
-    before it calls the aggregator, counting the card's bills instead (plan
-    task plan#3700).
+    out (ruling#3527), as the emergency-fund floor on ``/savings`` does
+    before it calls the aggregator, counting the card's bills instead (
+    task#3700).
     """
 
     rows: tuple[RecurringRow, ...]
@@ -335,7 +335,7 @@ class SummaryBand:
         income: Committed recurring income, both units.
         expenses: Committed recurring expenses, both units.
         transfers_out: Committed recurring transfers, both units, less any
-            into a card (ruling plan#3527; :attr:`RecurringRow.pays_a_card`).
+            into a card (ruling#3527; :attr:`RecurringRow.pays_a_card`).
         net: ``income - expenses - transfers_out`` per unit, computed from
             the rounded section subtotals so the tile equals what the shown
             figures subtract to.
@@ -478,8 +478,8 @@ def _next_date(item: "_PreparedRow", as_of: date) -> date | None:
     A card's worked-out payment shows its next payment's day
     (:attr:`~app.services.obligations_aggregator.TodaysPrice.next_row_on`), the
     one answer its Amount comes from, so a cancelled, paid or moved row cannot
-    leave the Next date on its own day beside the figure of the row after (plan
-    task plan#3894: Jan 16's row cancelled read Next Jan 16 beside Jan 30's
+    leave the Next date on its own day beside the figure of the row after (
+    task#3894: Jan 16's row cancelled read Next Jan 16 beside Jan 30's
     $800.00).  Every other definition's figure is a price as of the day, and its
     Next date is its repeat's next occurrence (:func:`next_placement`).
 
@@ -627,7 +627,7 @@ def _build_section(
 ) -> RecurringSection:
     """Build one kind-grouped section: its rows and both-units subtotal.
 
-    **Its prices are handed in** (plan#4236): :func:`build_view` prices every
+    **Its prices are handed in** (task#4236): :func:`build_view` prices every
     section's definitions in one ask, so the amount model loads what it
     prices for the whole page at once, where each row priced itself until
     then.  *prices* holds every one of *templates*.
@@ -639,7 +639,7 @@ def _build_section(
     descending with non-recurring rows last (the locked default), preserving
     the caller's incoming order among equals.  The subtotal rounds the
     full-precision total once.  A transfer definition into a card is a row
-    with its monthly figure and adds nothing to that total (ruling plan#3527,
+    with its monthly figure and adds nothing to that total (ruling#3527,
     :attr:`RecurringRow.pays_a_card`), so the subtotal equals
     ``committed_monthly`` for the section less such rows, the set the
     emergency-fund floor hands it too (:class:`RecurringSection`).
@@ -727,7 +727,7 @@ def _build_section(
         # monthly figure is then derived from THAT reading, never from a
         # second resolution of the rule (plan step R7d-e).
         reading = None if rule is None else read_definition(template, ctx)
-        # Priced ONCE (plan step X-bp), in the page's one ask (plan#4236):
+        # Priced ONCE (plan step X-bp), in the page's one ask (task#4236):
         # the Amount column and the monthly figure are two questions about
         # one price, and for a salary definition it is the paycheck the
         # monthly figure converts from (rulings R-SAL71, R-SAL73), so the row
@@ -860,7 +860,7 @@ def build_view(
             payment is read for an owner with no baseline scenario; see
             :func:`_build_section`.
     """
-    # Every section's definitions priced in ONE ask (plan#4236), so the
+    # Every section's definitions priced in ONE ask (task#4236), so the
     # amount model loads what the page prices once, before any section reads
     # its rules.
     prices = todays_price(
@@ -902,7 +902,7 @@ def build_archived_rows(
     Only the description is resolved and the price read: an archived
     definition generates nothing, so its occurrences are never walked.  The
     price is :func:`~app.services.obligations_aggregator.todays_price`, the
-    one the active list's Amount column reads (ruling plan#2693, plan step
+    one the active list's Amount column reads (ruling#2693, plan step
     X-bp), so a definition shows one figure whichever side of an archive it
     is on; it converts nothing, so it reads no cadence.  It is the COMPOSED
     description
@@ -937,7 +937,7 @@ def build_archived_rows(
             is read for an owner with no baseline scenario; see
             :func:`_build_section`.
     """
-    # The drawer's definitions priced in ONE ask (plan#4236).
+    # The drawer's definitions priced in ONE ask (task#4236).
     prices = todays_price(templates, ctx)
     rows = []
     for template in templates:

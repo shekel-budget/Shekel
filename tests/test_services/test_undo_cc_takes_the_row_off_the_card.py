@@ -1,9 +1,9 @@
 """
-Shekel Budget App -- Undo CC takes the row off the card (plan task plan#3055)
+Shekel Budget App -- Undo CC takes the row off the card (task#3055)
 
-Ruling **plan#2887**, "Paid means paid": a Credit press puts the row on the card
-(plan#2929), stored Paid with its payment on the card and drawn Credit
-(plan#3054).  Undo CC says the money did not go on the card, so it sets the row
+**ruling#2887**, "Paid means paid": a Credit press puts the row on the card
+(task#2929), stored Paid with its payment on the card and drawn Credit
+(task#3054).  Undo CC says the money did not go on the card, so it sets the row
 back to Projected and the status seam moves the payment it keeps onto the row's
 own account (``status_seam._covering._move_home``); a later Paid leaves
 checking, and a later Credit puts it back on the card.  Setting Status back to
@@ -248,10 +248,10 @@ class TestABillThatLivesOnTheCard:
     def test_undo_cc_leaves_its_payment_on_the_card(self, seed_user, seed_periods):
         """Paid on the card (drawn Credit), Undo CC: Projected, the payment kept on the card.
 
-        The card is the account the bill names (ruling plan#2926), so nothing
+        The card is the account the bill names (ruling#2926), so nothing
         moves home, and a bill on the card counts from its date marked or not
-        (plan#2928): the card still reads 0 - 800 = -$800.00 on Jan 3.  Whether
-        a later Paid on such a row should leave checking instead is plan#2931's,
+        (task#2928): the card still reads 0 - 800 = -$800.00 on Jan 3.  Whether
+        a later Paid on such a row should leave checking instead is task#2931's,
         which stops offering Paid on it.
         """
         card = _card(seed_user)

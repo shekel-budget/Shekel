@@ -16,12 +16,12 @@ place, where the two cannot drift:
 **What a regenerate pass DECIDES about the rows already there** -- which are the
 rule's to rewrite, which it retires, which it holds back -- is
 :mod:`app.services._recurrence_maintain`'s, which both engines share as they share
-this module.  It was here until task plan#4809 split a file at pylint's 1,000-line
-ceiling (ruling plan#3544).
+this module.  It was here until task#4809 split a file at pylint's 1,000-line
+ceiling (ruling#3544).
 
 What a template's rows already CLAIM -- ``OccurrenceClaims``, the one query that
 reads it and the generate decision every reader shares -- is
-:mod:`app.services._occurrence_claims`, a module of its own since plan#4524 added
+:mod:`app.services._occurrence_claims`, a module of its own since step#4524 added
 its batch form with this one at pylint's 1,000-line ceiling.  The maintain pass's
 create arm reads its claims from there.
 

@@ -1,11 +1,11 @@
 """
 Shekel Budget App -- the Recurring page counts a bill on the card once
 
-Ruling plan#3527 (plan task plan#3530): the Recurring page's totals count a bill
+ruling#3527 (task#3530): the Recurring page's totals count a bill
 on a card and not a payment into a card.  The card's payment is listed with
-its Amount and monthly figure (one the card works out has none, plan task
-plan#3700), takes no share and adds nothing to the Transfers subtotal or the
-band.  Plan task plan#2932 measured the double count
+its Amount and monthly figure (one the card works out has none,
+task#3700), takes no share and adds nothing to the Transfers subtotal or the
+band.  task#2932 measured the double count
 on 2026-11-11: a $100 phone bill every paycheck on the card, paid off by the
 card's payment each payday, read Expenses $216.67, Transfers $216.67 and Net
 -$433.34, where $216.67 a month leaves checking.
@@ -60,7 +60,7 @@ def _payment_paying_jan_16s_phone(seed_user, card):
     The Jan 2 and Jan 16 rows work out $0.00 (the Jan 2 phone is inside the
     card's opening) and stay unmarked, as nobody pressed Paid on them.  Read
     Jan 20 they are dated before the day, so neither is next
-    (plan task plan#3700) and the definition's figure is Jan 30's row: the Jan 16
+    (task#3700) and the definition's figure is Jan 30's row: the Jan 16
     phone's $100 the card owes on Jan 29.  Until then the Jan 2 row answered,
     $0.00, and this fixture cancelled both rows to reach Jan 30's.
     """
@@ -96,8 +96,8 @@ def test_the_phone_counts_and_the_payment_that_pays_it_off_does_not(seed_user, m
     """Expenses $216.67, Transfers $0.00, Net -$216.67; per paycheck $100, $0, -$100.
 
     The payment is listed at $100.00, flagged, with no share and no monthly
-    figure, as the card works it out and no one figure of it repeats (plan task
-    plan#3700; it read 100 x 26 / 12 = $216.67 a month until then); the phone,
+    figure, as the card works it out and no one figure of it repeats
+    (task#3700; it read 100 x 26 / 12 = $216.67 a month until then); the phone,
     on the card, is the whole Expenses section.  It read Transfers $216.67 and
     Net -$433.34 before the ruling.
     """

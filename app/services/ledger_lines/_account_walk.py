@@ -10,9 +10,9 @@ corrections that drive the ledger's running total to each asserted balance at
 its assertion moment.
 What each correction books is the sibling rule's (:mod:`._account_anchors`),
 which the worked-out read sums; this module only computes (no query, no
-write).  It was ``account_posting_service._walk`` until plan task plan#2526
+write).  It was ``account_posting_service._walk`` until task#2526
 moved it beside that rule.  Its account door, ``walk_account_ledger``, which
-loaded the walk itself and refused a loan, was deleted at plan task plan#3155
+loaded the walk itself and refused a loan, was deleted at task#3155
 once the stored ledger's writer, its one caller, had gone: the read frames
 each account's walk from the owner's one load, and dispatches a loan to its
 loan walk first.
@@ -42,7 +42,7 @@ showed ``$2,746.58``, and it forced the rule to be stated twice by hand, as a
 date boundary here and as a sort position in the read fold.
 
 **The replay is the read fold's, reached through the seam's public door, and
-it reads the RECORDS** (plan task plan#2525, rule 14).  This walk summed its
+it reads the RECORDS** (task#2525, rule 14).  This walk summed its
 own sources from the account's STORED postings -- grouped per movement and per
 residue period off the linked ledger -- while the read fold replays the same
 assertions over :func:`app.services.cash_ledger.walk_cash_ledger`
@@ -52,8 +52,8 @@ having posted each movement's leg exactly as the walk values it: agreement by
 maintenance, which is what rule 14 forbids.  So the running total is the fold's
 and this module only frames it as the ledger books it -- the account's opening
 equity first, then one correction per assertion.  **It ran the replay itself,
-over the records alone, until task plan#4583**: a card's fold measures its
-true-ups with the items it counts from their dates too (ruling plan#2926), so
+over the records alone, until task#4583**: a card's fold measures its
+true-ups with the items it counts from their dates too (ruling#2926), so
 two replays of one card parted while a bill on it was unmarked, and the caller
 now hands the fold's own corrections in.  Deleted with the loaders:
 
@@ -62,8 +62,8 @@ now hands the fold's own corrections in.  Deleted with the loaders:
   linked total "even if the reverse-before-delete discipline is ever violated".
   A walk over records cannot see a posting whose row is gone, by construction,
   so a residue that does not net to zero is now a difference between the stored
-  ledger and the records -- which the parity run of plan step plan#2513 names
-  -- rather than one the corrections silently absorb (ruling **plan#2572**,
+  ledger and the records -- which the parity run of step#2513 names
+  -- rather than one the corrections silently absorb (**ruling#2572**,
   developer 2026-11-01: no guard and no re-read takes its place; the account's
   own row carries it on top of the asserted balance).  Measured on production
   2026-11-01: its four ``purchase`` residue entries (two reversal pairs) net
@@ -74,7 +74,7 @@ now hands the fold's own corrections in.  Deleted with the loaders:
   records value such a movement at nothing (it is in flight, ruling
   **R-BAL77**), so no correction can be built on the stray leg; the leg itself
   was the source sync's to reverse, whose target for a dayless movement was
-  empty, until plan task plan#3133 deleted the sync with the store's writers.
+  empty, until task#3133 deleted the sync with the store's writers.
 
 The loan analogue is :mod:`app.services.loan_ledger`; loans
 never walk here (their anchors are dated ``LoanAnchorEvent`` facts replayed
@@ -127,8 +127,8 @@ class AccountAnchorCorrection:
             :attr:`~app.services.balance_at.CashAnchorCorrection.balance_before`
             for an assertion: the opening equity plus every source this
             assertion or an earlier one cleared on top of the prior
-            assertions' resets (plan task plan#2525), and on a card the items it
-            counts from their dates with them (task plan#4583).
+            assertions' resets (task#2525), and on a card the items it
+            counts from their dates with them (task#4583).
             ``Decimal("0.00")`` for the opening, which by definition precedes
             every posting.
         opens_the_books: ``True`` for the ONE correction that books the
@@ -160,7 +160,7 @@ def account_corrections(
     that replay (:class:`~app.services.cash_ledger.StatementCoverage`, ruling
     R-FL).  Pure: no query.
 
-    **It frames a replay and runs none** (task plan#4583, ruling plan#4578).  The
+    **It frames a replay and runs none** (task#4583, ruling#4578).  The
     caller hands the corrections the account's balance is read with
     (:func:`._worked_out._account_lines`): a card's from its fold
     (:func:`app.services.balance_at.card_books`), measured with the items it

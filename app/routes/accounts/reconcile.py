@@ -166,8 +166,8 @@ def _submitted_balance_answers(
     """Return ``{transfer id: answer}`` for the answers the panel posted.
 
     Whether the balance typed for a card already includes a payment: on the paying
-    account's list one whose amount the owner typed over (ruling **plan#5127**), on the
-    card's each it shows already marked paid (ruling **plan#5128**).  A value that spells
+    account's list one whose amount the owner typed over (**ruling#5127**), on the
+    card's each it shows already marked paid (**ruling#5128**).  A value that spells
     no answer is dropped, and the save is then refused as unanswered where the question
     stands.
 
@@ -329,7 +329,7 @@ def _panel_after_the_save(
     The ONE place the POST reads the offer set, for a save that committed and
     for one that rolled back: the offers are priced from a pass opened here,
     after the write, so a card's worked-out payment reads the state the panel
-    now describes (plan#2859).
+    now describes (task#2859).
 
     Args:
         account: The owned, attached account.
@@ -499,7 +499,7 @@ def reconcile_context(
             of two answers inside one request -- with a write in between them,
             which is when two answers become a wrong one.  ``None`` for an
             account carrying no assertion at all.
-        ctx: The read pass the panel's offers are priced from (plan#2859).
+        ctx: The read pass the panel's offers are priced from (task#2859).
             **Unlike the statement, it does not cross a write**: a card's
             worked-out payment is priced off the pass's fold, and a fold
             memoized before a save would offer what the save just changed.  So
@@ -512,8 +512,8 @@ def reconcile_context(
         itself empty (the partial says so) for an account with nothing to
         reconcile or no assertion at all.  ``marked`` is the payments into a card
         already marked paid (:class:`~app.services.reconcile_service.MarkedPayments`,
-        ruling **plan#5128**), none off a card.  ``on_a_card`` and ``ticks_open_on``
-        choose the partial's words on a card (ruling plan#5060): an unticked
+        **ruling#5128**), none off a card.  ``on_a_card`` and ``ticks_open_on``
+        choose the partial's words on a card (ruling#5060): an unticked
         purchase counts on top of the balance, and nothing can be ticked on one
         dated by the day the card's books open
         (:attr:`~app.services.reconcile_service.Statement.ticks_open_on`).

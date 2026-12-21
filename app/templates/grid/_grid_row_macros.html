@@ -74,11 +74,11 @@
    Jinja globals consumed (registered in app/jinja_globals.py):
      STATUS_PROJECTED, STATUS_CREDIT; and `drawn_status`
      (app/jinja_filters.py), the status an item is DRAWN as -- Credit for a
-     row put on the card, which is stored Paid (plan task plan#3054) -- so
+     row put on the card, which is stored Paid (task#3054) -- so
      the mobile card's and the Plan row's badges and labels say what the
      desktop cell says; and `draws_blank` (`grid_view_service`), whether a
-     card's payoff row has nothing to pay and so draws no figure (plan task
-     plan#3698), which the three ask alike; and `other_accounts`
+     card's payoff row has nothing to pay and so draws no figure
+     (task#3698), which the three ask alike; and `other_accounts`
      (`grid_view_service`), the accounts an item's chips name.
 #}
 
@@ -159,7 +159,7 @@
 {#- The ONE spelling of the chip naming the account an item's money is on
     when that is not the balance line's: `account_chips` below draws it on
     the grid's surfaces, and the dashboard's due-soon street and the
-    analytics calendar draw it by the same rule (plan task plan#5096).  The shared
+    analytics calendar draw it by the same rule (task#5096).  The shared
     non-money marker's NEUTRAL variant (`.flag-chip--neutral`,
     components.css), told apart by its text, never by colour; it emits no
     whitespace of its own. -#}
@@ -216,8 +216,8 @@
     `t.pay_period.start_date`, until pay-calendar plan step C4-a-1 --
     a database query issued from inside the render.
 
-    `credit_opens_popover` is a fourth, threaded the same way (plan task
-    plan#3114): `{cell_key(item): none, true or false}` from
+    `credit_opens_popover` is a fourth, threaded the same way
+    (task#3114): `{cell_key(item): none, true or false}` from
     `transaction_service.credit_opens_the_popover_by_key`, which the cell
     partial INDEXES for what the C key and the palette's Credit do.
 
@@ -445,8 +445,8 @@
       is what a template cannot read half of. -#}
   {% set is_leg = txn is transfer_leg %}
   {% set key = cell_key(txn) %}
-  {#- The status the card DRAWS: Credit for a row put on the card (plan task
-      plan#3054), `drawn_status`, as the desktop cell draws it. -#}
+  {#- The status the card DRAWS: Credit for a row put on the card
+      (task#3054), `drawn_status`, as the desktop cell draws it. -#}
   {% set drawn = drawn_status(txn) %}
   {% set est_display = budgets[key] %}
   {# The row's RECORDED figure where its money has moved, else its plan
@@ -456,8 +456,8 @@
   {# What a tick WOULD book, where that is neither the plan nor a recorded
      figure (plan step X-au-c3).  ``none`` for every row without that gap. #}
   {% set will_book = retained[key] %}
-  {#- A card's payoff row with nothing to pay draws no figure (plan task
-      plan#3698, `draws_blank`, as the desktop cell asks); the card's
+  {#- A card's payoff row with nothing to pay draws no figure
+      (task#3698, `draws_blank`, as the desktop cell asks); the card's
       `aria-label` still says it. -#}
   {% set blank = draws_blank(txn, display_amount, will_book) %}
   {% set es = entry_sums.get(key) if entry_sums is defined else none %}
@@ -618,20 +618,20 @@
              is 0 SILENTLY, which would hide the picker on every initial render
              while the HTMX refresh drew it. #}
           {% set accounts = _entry_data.accounts %}
-          {# The cards the CC tick offers (plan task plan#2930).  The same trap:
+          {# The cards the CC tick offers (task#2930).  The same trap:
              an Undefined is falsy SILENTLY, which would hide the tick on every
              initial render while the HTMX refresh drew it. #}
           {% set tick_cards = _entry_data.tick_cards %}
           {# The card each purchase is on, which the edit form's pick is drawn
-             as (plan task plan#3142).  `cards_on[entry.id]` over an
+             as (task#3142).  `cards_on[entry.id]` over an
              Undefined raises, rather than drawing the pick unset. #}
           {% set cards_on = _entry_data.cards_on %}
           {# Whether each purchase is on a card, which the CC badge and the
-             tick read (plan task plan#3143).  `on_a_card[entry.id]` over an
+             tick read (task#3143).  `on_a_card[entry.id]` over an
              Undefined raises too. #}
           {% set on_a_card = _entry_data.on_a_card %}
           {# Whether each purchase's money moved on a card, which the posted
-             indicator's words read (ruling plan#5060); raises over an
+             indicator's words read (ruling#5060); raises over an
              Undefined too. #}
           {% set counts_on_a_card = _entry_data.counts_on_a_card %}
           {# What each purchase's X and CC un-tick would free, and whether the
@@ -642,7 +642,7 @@
              while the HTMX refresh drew them. #}
           {% set removals = _entry_data.removals %}
           {% set owner_viewing = _entry_data.owner_viewing %}
-          {# Why the row takes no purchase change, or none (ruling plan#4901).
+          {# Why the row takes no purchase change, or none (ruling#4901).
              The same trap: an Undefined is False SILENTLY, which would draw an
              add form the door refuses. #}
           {% set purchases_closed = _entry_data.purchases_closed %}
@@ -727,8 +727,8 @@
   {# What a tick WOULD book, where that is neither the plan nor a recorded
      figure (plan step X-au-c3).  ``none`` for every row without that gap. #}
   {% set will_book = retained[key] %}
-  {#- A card's payoff row with nothing to pay draws no figure (plan task
-      plan#3698, `draws_blank`), which a screen reader still reads, since
+  {#- A card's payoff row with nothing to pay draws no figure
+      (task#3698, `draws_blank`), which a screen reader still reads, since
       this row has no label of its own. -#}
   {% set blank = draws_blank(txn, display_amount, will_book) %}
   <li class="list-group-item d-flex justify-content-between align-items-center py-2 px-3">

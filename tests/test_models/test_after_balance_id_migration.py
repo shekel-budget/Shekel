@@ -1,7 +1,7 @@
 """
 Shekel Budget App -- migration ``a7c4e9b2d6f1``: the balance a card payment came after
 
-Task plan#5093.  What is pinned, on this test's own clone:
+task#5093.  What is pinned, on this test's own clone:
 
 * the DOWNGRADE drops the column with its key and index, and moves nothing else on the row;
 * the UPGRADE adds all three and names no balance on a payment already stored, so each goes

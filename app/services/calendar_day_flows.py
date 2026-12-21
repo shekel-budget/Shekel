@@ -28,13 +28,13 @@ negative EXPENSE, never an income; an expense that came back is not revenue,
 which is ruling **bank_import:R-II**'s own ground and the rule
 :mod:`~app.services.balance_at._cash_periods` states one surface over.
 
-**The two figures count what MOVED on the BALANCE account** (developer rulings
-plan#3526 and plan#4938).  A day draws every item of the owner's cash-flow
+**The two figures count what MOVED on the BALANCE account** (developer
+ruling#3526 and ruling#4938).  A day draws every item of the owner's cash-flow
 set, each at its whole figure (:attr:`DayEntry.amount`), and adds what that
 item moves on the balance account (:attr:`DayEntry.on_balance`): nothing for a
 purchase on the card seen from checking, where the card's payment out of
 checking is what counts for it, and $335.00 for a $500.00 grocery envelope with
-$165.00 bought on the card.  From plan task plan#3529 until plan task plan#4808
+$165.00 bought on the card.  From task#3529 until task#4808
 the folds asked which account the ROW was on and added the whole figure of each
 row on checking, so that envelope counted $500.00 and its $165.00 again inside
 the card's payment.
@@ -112,8 +112,8 @@ class DayEntry:  # pylint: disable=too-many-instance-attributes
     category fields are read as independent columns, never as a unit.
     Every field is an irreducible column of the row; splitting it would
     fragment one domain concept and break every consumer for no design
-    gain.  (It named a CSV month export among those consumers until plan
-    task plan#3529; plan step P-AN4 removed that export.)
+    gain.  (It named a CSV month export among those consumers until
+    task#3529; plan step P-AN4 removed that export.)
 
     Attributes:
         item_key: The item's identity, :func:`~app.services.transfer_legs
@@ -122,22 +122,22 @@ class DayEntry:  # pylint: disable=too-many-instance-attributes
             calendar draws a transfer as a leg of its parent rather than as
             the shadow row whose id this carried (as ``transaction_id``).
             An estimated occurrence past the last saved paycheck has no row,
-            and is an :class:`EstimateKey` (task plan#3945).
+            and is an :class:`EstimateKey` (task#3945).
         amount: What the item comes to in all, SIGNED: its line's figure.  **It
             can be negative for an expense** since ruling
             **bank_import:R-II**: a settled envelope is worth the sum of its
             entries, and a merchant refund is a negative one.  Every reader
             here states which way it takes that sign.
         on_balance: What the item moves on the balance account, on the same
-            sign: what its day's, month's and year's figures add (ruling
-            plan#4938).  ``0.00`` for a bill put on the card, seen from
+            sign: what its day's, month's and year's figures add
+            (ruling#4938).  ``0.00`` for a bill put on the card, seen from
             checking.
         status_name: The name of the status the item is DRAWN as, for display:
             Credit for a row put on the card, which is stored Paid
             (:func:`~app.services.grid_view_service.drawn_status`, the grid's
             answer too).
         is_paid: Whether that drawn status is a settled one, so a row on the
-            card carries no Paid tick (finding plan#3063).
+            card carries no Paid tick (finding#3063).
         other_accounts: The accounts the item's money is on other than the
             balance account, each drawn as a chip
             (:func:`~app.services.grid_view_service.other_accounts`, the
@@ -197,7 +197,7 @@ def build_day_entry(
         txn: The row or leg to convert, a row with its ``entries`` loaded.
         figures: The item's :class:`ItemFigures`, from the build's one
             valuation of its items (``calendar_items._figures``), a leg
-            valued by its parent transfer (ruling **plan#1983**).  It
+            valued by its parent transfer (**ruling#1983**).  It
             replaced ``txn.effective_amount`` at plan step X-au-c2: that
             model property could not answer for a row whose amount is DERIVED,
             because such a row stores no figure and resolving one needs a
@@ -239,7 +239,7 @@ def build_estimated_day_entry(
     """Create a DayEntry from an estimated occurrence past the last saved paycheck.
 
     The entry the row the occurrence would become would make (plan step
-    ``pay_calendar:C9``, task plan#3945; ruling plan#3930: priced as its row
+    ``pay_calendar:C9``, task#3945; ruling#3930: priced as its row
     would be).  A generated row takes its definition's name and category
     (``recurrence_engine._amounts``, ``transfer_recurrence``), and a
     transfer's is drawn as a leg named from its endpoints
@@ -257,7 +257,7 @@ def build_estimated_day_entry(
             (:meth:`~app.services.cash_flow_set.CashFlowSet.other_member`).
             An occurrence has no movement, so it is on one account whole: a
             card's estimated purchase is drawn with its chip and adds nothing
-            to the day's figures (ruling plan#3526).
+            to the day's figures (ruling#3526).
 
     Returns:
         A frozen DayEntry dataclass.
@@ -344,12 +344,12 @@ def fold_income_expense(
     calendar renders and the month total derive from one rule and cannot drift.
 
     **Each entry adds what it moves on the balance account**
-    (:attr:`DayEntry.on_balance`, developer rulings plan#3526 and plan#4938).
+    (:attr:`DayEntry.on_balance`, developer ruling#3526 and ruling#4938).
     ``$800`` of groceries on the card Jan 3, paid off by the card's payment out
     of checking Jan 16, is ``$0`` on Jan 3 and ``$800`` on Jan 16, as checking's
-    own balance falls.  From plan step CC-4-3 until plan task plan#3529 it
+    own balance falls.  From plan step CC-4-3 until task#3529 it
     folded every entry's whole figure, ``$1,600`` for that January, and until
-    plan task plan#4808 the whole figure of each entry whose ROW was on the
+    task#4808 the whole figure of each entry whose ROW was on the
     balance account: a ``$75`` bill put on the card with Credit and paid off
     the next payday read ``$150``, where checking fell ``$75``.
 

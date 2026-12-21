@@ -218,7 +218,7 @@ class TestEscrow:
         "New Tax" preserves escrow-per-date, so the split the history reads
         off the walk after the merge -- derived from the merged line -- is the
         SAME principal / interest / escrow.  A deploy backfill re-posted the
-        stored split before and after the merge until plan task plan#3077
+        stored split before and after the merge until task#3077
         deleted it; the history reads the walk, never that store.
         """
         from app.services.loan_walk_reads import (  # pylint: disable=import-outside-toplevel

@@ -139,11 +139,39 @@ _WORDS: "dict[Verb, tuple[str, str]]" = {
 #: seeded reference row, so an owner can hold one today.  What is missing is
 #: the model that makes a card PAYMENT one movement between two accounts
 #: instead of paybacks against the purchases it covers.
+#:
+#: **It is what a BANK ACCOUNT's lines are told, and no card's**: on a card's
+#: own statement a payment is matched to its transfer, so *still records it as
+#: paybacks* is false there (task#5115).  A card's lines get
+#: :data:`TRANSFER_WAITS_TO_BE_ADDED` or :data:`TRANSFER_WAITS_ON_A_CARD`.
+#: What is left of it on checking is finding#1292's.
 TRANSFER_WAITS = (
     "Nothing here can pair a bank line with another of your own accounts "
     "yet. A payment to a credit card is one movement between two accounts, "
     "and the app still records it as paybacks against the purchases it "
     "covers."
+)
+
+#: Why TRANSFER cannot be pressed yet on any other line of a CARD's statement
+#: (task#5115): a purchase, a refund, cash back, or a payment returned.  It
+#: names the one transfer a card can take, because the app refuses one going out
+#: of a card (``transfer_service``), so *add it yourself* may not be said of any
+#: other; and a payment the statement did not name as one is still a payment.
+TRANSFER_WAITS_ON_A_CARD = (
+    "Nothing here can turn a bank line into a transfer yet.  The only transfer "
+    "a card takes is a payment to it: if this line is one, add that transfer "
+    "yourself and then match this line to it."
+)
+
+#: Why TRANSFER cannot be pressed yet on a payment made TO this card
+#: (task#5052, ruling#5048).  :data:`TRANSFER_WAITS` is false of one: the
+#: app does pair such a line, with the transfer's card side.  What it cannot do
+#: is ADD the transfer, so the sentence says who does and what comes next; the
+#: button that adds it is step#5047, which deletes this.
+TRANSFER_WAITS_TO_BE_ADDED = (
+    "That line is a payment to this card, so it is a transfer from the "
+    "account that paid it.  Nothing here can add that transfer yet: if your "
+    "records have none, add it yourself and then match this line to it."
 )
 
 #: Why SKIP is shut for a line whose merchant a source files as paying an
@@ -270,7 +298,7 @@ class VerbOffer:
 
 def offers_for(
     *, add_waits: "str | None", has_rows_to_match: bool,
-    skip_waits: "str | None",
+    transfer_waits: str, skip_waits: "str | None",
 ) -> "tuple[VerbOffer, ...]":
     """Return all four verbs for one line, each with its door's state.
 
@@ -299,12 +327,17 @@ def offers_for(
             One fact about the pass that every line shares, so it is passed in
             rather than re-derived per line -- the redundant producer call
             this package treats as a DRY violation rather than a cost.
+        transfer_waits: Why TRANSFER may not be pressed for this line, which is
+            never ``None`` while no line has that door.  Stated by the caller
+            because the reason is the line's: :data:`TRANSFER_WAITS` on a bank
+            account; on a card :data:`TRANSFER_WAITS_TO_BE_ADDED` for a payment
+            to it and :data:`TRANSFER_WAITS_ON_A_CARD` for any other line.
         skip_waits: Why this line may not be recorded as explained by nothing,
             or ``None`` when it may.  **Stated by the caller for the same
             reason ``add_waits`` is**, and with a sharper edge: the ONE line
             class it is ever set for (ruling **bank_import:R-JI**) is not
             derivable from any of the pass's lists, which is argued once on
-            :attr:`~._reads.ReviewSet.account_payments`.
+            :attr:`~._reads.ReviewSet.bars`.
 
     Returns:
         One :class:`VerbOffer` per :class:`Verb`, in the enum's own order,
@@ -316,6 +349,6 @@ def offers_for(
             waiting_for=None if has_rows_to_match else MATCH_SHUT_NO_ROWS,
         ),
         VerbOffer(verb=Verb.ADD, waiting_for=add_waits),
-        VerbOffer(verb=Verb.TRANSFER, waiting_for=TRANSFER_WAITS),
+        VerbOffer(verb=Verb.TRANSFER, waiting_for=transfer_waits),
         VerbOffer(verb=Verb.SKIP, waiting_for=skip_waits),
     )

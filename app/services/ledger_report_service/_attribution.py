@@ -8,15 +8,15 @@ automatically (the income net over a window equals the equity delta between the
 bounding balance sheets, with no reconciliation code).
 
 **The ledger is the one worked out from the records** (balance:X-ew's second
-leaf, plan task plan#2771): every :class:`~app.services.ledger_lines.LedgerLine`
+leaf, task#2771): every :class:`~app.services.ledger_lines.LedgerLine`
 of the owner's baseline (:func:`app.services.ledger_lines.worked_out_lines`),
 each an amount on a chart account, dated by a civil day and carrying the
 paycheck its record names.  **Both statements stop at the read pass's day**
-(ruling plan#4580, :func:`read_statement_ledger`): the ledger holds a card's
+(ruling#4580, :func:`read_statement_ledger`): the ledger holds a card's
 plan items on their dates, past or future, and a statement says what has
 happened.  The stored journal (``budget.journal_entries``
-and its postings) was written no more after plan task plan#3133 deleted its
-writers, and X-ew's third leaf (plan#2915) dropped its tables.
+and its postings) was written no more after task#3133 deleted its
+writers, and X-ew's third leaf (step#2915) dropped its tables.
 
 **The reader contract (M3), restated over lines.**
 
@@ -30,10 +30,10 @@ writers, and X-ew's third leaf (plan#2915) dropped its tables.
   :meth:`~app.services.ledger_lines.LedgerLine.filed_period_id`): a
   movement's its parent's paycheck, a loan payment split's its payment's, an
   opening's or true-up's by its day on the owner's calendar as the window
-  asks (ruling plan#2519).  Only that window asks a calendar to file a line
-  (finding plan#2875), so the balance sheet reads an owner whose calendar
+  asks (ruling#2519).  Only that window asks a calendar to file a line
+  (finding#2875), so the balance sheet reads an owner whose calendar
   could file nothing, unless they hold a card: its books are its fold's,
-  which places its plan on the calendar (task plan#4583).
+  which places its plan on the calendar (task#4583).
 * **A calendar window and an as-of date take the lines by their day** (C-3):
   a movement's ``settled_on``, which IS the owner's civil day (the decided L9
   rule -- an 8:05pm-Eastern Dec-31 settle attributes to Dec 31, not the Jan 1
@@ -45,7 +45,7 @@ writers, and X-ew's third leaf (plan#2915) dropped its tables.
 * **Natural-balance presentation** (C-4, :func:`present_natural`) and the
   closing lines derived, never booked (C-5, :mod:`._balance_sheet`).
 
-**Sections and labels are the worked-out chart's** (ruling plan#2518): a line's
+**Sections and labels are the worked-out chart's** (ruling#2518): a line's
 class is its key's (:attr:`~app.services.ledger_lines.ChartKey.ledger_class`),
 and its label :func:`app.services.ledger_lines.chart_label` on the live record
 -- so a renamed account relabels its counter and loan lines, and a deleted
@@ -100,8 +100,8 @@ def read_statement_ledger(ctx: BalanceContext) -> StatementLedger:
     pass's day, then one load of the accounts and one of the categories their
     keys name, each scoped to the owner, to label them (:func:`_chart_labels`).
 
-    **Each statement stops at today, and this is where** (ruling plan#4580, task
-    plan#4583).  The ledger holds a card's plan items on their dates whatever
+    **Each statement stops at today, and this is where** (ruling#4580,
+    task#4583).  The ledger holds a card's plan items on their dates whatever
     the day, so a statement reading it whole would count a card bill dated next
     week as spent: $60.00 on the Visa dated Dec 20 is in no statement read on
     Dec 15, and in December's read on Dec 21.  Stated once, here, so neither

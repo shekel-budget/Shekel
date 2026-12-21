@@ -4,15 +4,15 @@ Shekel Budget App -- Card route package: what the card's page shows of it.
 The context of the two cards a revolving account shows below its balance band
 on the cash detail page (developer ruling **R-CC25**: the page that hosts
 every card form until CC-11's cockpit): the Card terms card with the APR
-(plan steps credit_card:CC-2 and CC-3) and the Payment card (task plan#2679).
+(plan steps credit_card:CC-2 and CC-3) and the Payment card (task#2679).
 The cash detail route composes it (:func:`card_page_context`), and the
 partials render it: ``accounts/_card_terms.html`` and
 ``accounts/_card_payment.html``.
 
-**And the warnings above the band** (task plan#4119): each statement the plan
+**And the warnings above the band** (task#4119): each statement the plan
 pays below its minimum by its due date, and the nearest it pays in part, with
-what it offers to pay (:func:`statements_due_context`; task plan#4185, ruling
-plan#4195: what pays each amount in full; task plan#4189: which are drawn),
+what it offers to pay (:func:`statements_due_context`; task#4185,
+ruling#4195: what pays each amount in full; task#4189: which are drawn),
 drawn by ``accounts/_card_statements_due.html`` on the page and by the
 fragment that redraws it (``card.statements_due``).
 
@@ -75,10 +75,10 @@ class StatementChoice:
             the radio posts.
         label: Its words.
         figure: What a payment dated the due date must be for it to be paid
-            in full by then (ruling plan#4195).
+            in full by then (ruling#4195).
         above_what_is_left: How much :attr:`figure` is above what is left of
-            the amount, the card's own payment then paying less (task
-            plan#4189); ``None`` where it is what is left.
+            the amount, the card's own payment then paying less
+            (task#4189); ``None`` where it is what is left.
     """
 
     token: str
@@ -101,7 +101,7 @@ class StatementWarning:
             door's own refusal
             (:data:`~app.services.card_statement_payment.DUE_DATE_STATED`), so
             the two say one thing.  ``None`` otherwise.
-        choices: The amounts it offers, in ruling plan#4117's order, each with
+        choices: The amounts it offers, in ruling#4117's order, each with
             something left to pay; the amount typed is always offered besides.
         shown: The hidden fields the form posts back, each choice's figure
             under its :data:`SHOWN_FIELDS` name.
@@ -171,7 +171,7 @@ def _drawn(
 ) -> list[tuple[StatementToFallDue, tuple[date, ...]]]:
     """Return the short statements drawn, each with the later ones folded into it.
 
-    Task plan#4189.  **Every statement below its minimum is drawn**: each is a
+    task#4189.  **Every statement below its minimum is drawn**: each is a
     missed minimum, a late fee, so none is folded away.  **Of those paid in
     part only the nearest is**, the later ones named in its note by their due
     dates.  A scheduled minimum pays every statement to the saved horizon in
@@ -217,12 +217,12 @@ def _drawn(
 def statements_due_context(account: Account, ctx: BalanceContext) -> dict:
     """The warnings' context: each statement short by its due date, and the door.
 
-    Rulings plan#4116 and plan#4118: a statement whose minimum is not all paid
+    ruling#4116 and ruling#4118: a statement whose minimum is not all paid
     by its due date is warned of, and one paid in part is noted more softly; a
     statement paid in full is not drawn, and of those paid in part only the
     nearest, the rest named in its note (:func:`_drawn`).  Nearest due date
     first, as the seam lists them, each named by the due date it is listed
-    under, with what can be planned toward it (ruling plan#4195): one whose due
+    under, with what can be planned toward it (ruling#4195): one whose due
     date's balance is already stated draws a sentence in place of the form.
 
     Args:
@@ -259,7 +259,7 @@ def _payment_on_page(account: Account) -> PaymentOnPage | None:
 
     Returns:
         The :class:`PaymentOnPage`, or ``None`` for a card with no payment,
-        which no door makes (task plan#2933) and whose card says so.
+        which no door makes (task#2933) and whose card says so.
     """
     settings = card_payoff.card_payment_on(account.id)
     if settings is None:
@@ -286,8 +286,8 @@ def card_page_context(
     credit_card:CC-3, developer ruling **R-CC28**); and the payment partial
     offers payoff rows alone, a scheduled payment's dates being the terms'.
     A configured card carries the terms and APR in force on the pass's own
-    day (``ctx.as_of``), both dated series newest first (plan#2331, ruling
-    **plan#2333**), and its payment.
+    day (``ctx.as_of``), both dated series newest first (step#2331,
+    **ruling#2333**), and its payment.
 
     A card with no terms is the opposite disposition to the interest-bearing
     account's params, and deliberately so (plan step credit_card:CC-2, design

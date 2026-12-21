@@ -1,7 +1,7 @@
-"""/investment's two forward lines are the account's own balance read further on (task plan#4846).
+"""/investment's two forward lines are the account's own balance read further on (task#4846).
 
-Rulings **plan#4198** (a real account's projection is the balance every other
-page reads) and **plan#4842** (the what-if is the same balance with the typed
+**ruling#4198** (a real account's projection is the balance every other
+page reads) and **ruling#4842** (the what-if is the same balance with the typed
 contribution in place of what recurs).
 
 **The schedule every pinned case reads**, the ``seed_periods`` fixture: ten
@@ -179,7 +179,7 @@ class TestTheTwoLinesDifferByTheTypedAmountAlone:
 
 
 class TestAFullLimitIsNotThePlan:
-    """Ruling plan#4915: the amount set, and what a yearly cap left of one paycheck."""
+    """ruling#4915: the amount set, and what a yearly cap left of one paycheck."""
 
     def test_both_pages_state_the_amount_set_beside_the_cut_paycheck(
         self, auth_client, db, seed_user, seed_periods_today,
@@ -285,7 +285,7 @@ class TestWhatCheckingPaysArrives:
         """$6,500.00 then $1,000.00 into a $7,000.00-limit Roth: 27,500.00.
 
         The engine capped the second at the $500.00 of room left, so $500.00
-        left checking and arrived nowhere (finding plan#4201).
+        left checking and arrived nowhere (finding#4201).
         """
         account = _account(
             seed_user, seed_periods, limit="7000.00", type_name="Roth IRA",
@@ -305,7 +305,7 @@ class TestWhatCheckingPaysArrives:
 
         The balance holds it from the day after today, so it is in the history
         line's last point and in every projected one.  The engine's line held
-        it in neither (finding plan#4202).
+        it in neither (finding#4202).
         """
         account = _account(seed_user, seed_periods)
         _planned(
@@ -319,7 +319,7 @@ class TestWhatCheckingPaysArrives:
 
 
 class TestARenderFoldsTheAccountOncePerLeverSet:
-    """The chart, its what-if and the cards sample the pass's folds (plan#4878)."""
+    """The chart, its what-if and the cards sample the pass's folds (task#4878)."""
 
     def test_the_typed_line_holds_one_fold_beside_the_committed_one(
         self, db, seed_user, seed_periods,

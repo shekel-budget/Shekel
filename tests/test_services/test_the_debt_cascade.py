@@ -1,8 +1,8 @@
 """What a debt strategy does with DATES: whose money is there when, and which bill takes it.
 
-Plan step **recurrence:R16-f**, rulings **plan#4930** (one whole loan at a
-time, in payoff order, each from its own contract line), **plan#4931** (money
-a paid-off loan frees waits for the next loan's next bill) and **plan#4932**
+Plan step **recurrence:R16-f**, **ruling#4930** (one whole loan at a
+time, in payoff order, each from its own contract line), **ruling#4931** (money
+a paid-off loan frees waits for the next loan's next bill) and **ruling#4932**
 (the reference is each loan paid only as billed).
 ``test_debt_strategy_service.py`` grades the strategies themselves on debts
 that all bill on one day, where none of this can show.
@@ -78,7 +78,7 @@ def _van_and_mortgage():
 
 
 class TestFreedMoneyWaitsForTheNextBill:
-    """Ruling plan#4931: it joins the next loan's first bill on or after the day it is there."""
+    """ruling#4931: it joins the next loan's first bill on or after the day it is there."""
 
     #: The van pays $200 on Feb 22 and its last $100 on Mar 22, so $100 is
     #: over that day and $200 comes free each 22nd after.  The mortgage:
@@ -175,7 +175,7 @@ class TestWhatTheLastBillLeavesOver:
     def test_money_for_the_last_bill_goes_on_with_what_it_did_not_need(self):
         """$3,000 at 5% over three months, two missed, read Mar 20, $100 extra.
 
-        Ruling plan#4029's loan: Feb 15's and Mar 15's $1,008.34 count the day
+        ruling#4029's loan: Feb 15's and Mar 15's $1,008.34 count the day
         after the read, and Apr 15's last bill is $1,008.35, $25.03 of
         interest in all.  Ready for it is 1,008.34 + 100.00, so 99.99 goes on
         that day: the other loan takes 50.00 + 99.99, $850.01 left, and on
@@ -326,7 +326,7 @@ class TestEachLoanIsItsOwnRecord:
 
 
 class TestTheReference:
-    """Ruling plan#4932: each loan paid only as billed, nothing passed on."""
+    """ruling#4932: each loan paid only as billed, nothing passed on."""
 
     def test_nothing_a_paid_off_loan_frees_is_passed_on(self):
         """The van clears on Mar 22 and the mortgage goes on at its own $500.

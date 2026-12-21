@@ -1,21 +1,21 @@
 """Balance-at-T seam -- the cash fold's ESTIMATED tier, past the last saved paycheck.
 
-Plan step ``pay_calendar:C9``, task plan#3941.  Past the owner's last saved
+Plan step ``pay_calendar:C9``, task#3941.  Past the owner's last saved
 paycheck no row exists for a generate pass to have written, so the PLANNED
 tier (:func:`~._cash_fold._cash_plan`) ends there and, until this tier, every
 account's balance froze on that day while the loans it paid kept amortizing.
 Three rulings say what replaces the freeze:
 
-* **plan#3930**: past the last saved paycheck, money comes from the RECURRING
+* **ruling#3930**: past the last saved paycheck, money comes from the RECURRING
   ITEMS, each occurrence priced the way its row would be -- a paycheck through
   its salary profile, a bill at its stated amount, a loan payment stopping
   when the loan is paid off.  Worked out on each read; nothing is saved.
-* **plan#3932**: only paychecks AFTER the last saved one are estimated
+* **ruling#3932**: only paychecks AFTER the last saved one are estimated
   (:attr:`~._definition_walk.WalkedPaychecks.PROJECTED`).  Inside the saved
   schedule the saved rows are the plan, so every balance step there stays
   explained by a row.  A loan payment's paying side follows the LOAN's own
   figures, so the loan and the account paying it agree.
-* **plan#4036**: the estimate runs as far as each read asks.  No date is
+* **ruling#4036**: the estimate runs as far as each read asks.  No date is
   refused and none freezes, and no page states a range up front: a reader of
   the fold names the last day it samples
   (:meth:`~._cash_fold.AssembledCashFold.through`) and the tier is
@@ -33,9 +33,9 @@ is worth: the amount model's own arms,
 transaction template and
 :func:`~app.services.cash_ledger.definition_cash_by_row` for a transfer
 template, each a set door asked once for every definition a reader walks
-(plan step plan#4093, ruling plan#4162).  What pricing them reads is loaded
+(step#4093, ruling#4162).  What pricing them reads is loaded
 before, once a pass for every definition the owner has
-(:mod:`._owner_definitions`, ruling plan#4826), so a door finds nothing to
+(:mod:`._owner_definitions`, ruling#4826), so a door finds nothing to
 load.  WHEN it lands: the
 day its row would land, the
 paycheck's :meth:`~app.services.pay_calendar.DerivedPeriod.attribution_day`
@@ -45,9 +45,9 @@ function :func:`~._cash_fold._cash_plan` lands the row by
 
 **A loan payment and a card's worked-out payment are the two definitions this
 tier does not price.**  A card's is priced off the card's own balance, each
-payment joining what the next one reads (ruling plan#4547), so the card's
+payment joining what the next one reads (ruling#4547), so the card's
 fold walks it on from its saved rows and adds it to the card's running total
-itself (:mod:`._card_estimate`, task plan#4526): on the card this tier leaves
+itself (:mod:`._card_estimate`, task#4526): on the card this tier leaves
 it out, and the account paying the card reads each occurrence's figure off
 the card's fold (:attr:`EstimatedCashTier.card_payments`), so the two read one
 figure from one walk.  The loan's
@@ -65,9 +65,9 @@ it stops at the payoff, where the loan's own plan carries later occurrences
 as excess.
 
 **The read pass loads and walks the OWNER's definitions, once, and each
-account's tier takes its part** (:mod:`._owner_definitions`, card plan#4524,
-ruling **plan#4626**), so loading the definitions and what pricing them
-reads (ruling plan#4826), and asking which of their occurrences a saved row
+account's tier takes its part** (:mod:`._owner_definitions`, card step#4524,
+**ruling#4626**), so loading the definitions and what pricing them
+reads (ruling#4826), and asking which of their occurrences a saved row
 answers, take the same statements however many definitions the owner has and
 however many accounts the page reads.
 
@@ -80,10 +80,10 @@ account and on demand: each account's tier prices the definitions it reads
 in one ask of the amount model's set doors, so one that states no price
 refuses only a read of an account it is on.  The modelled
 fold's contribution tier reads the same walk for the transfers into an
-investment account (:meth:`EstimatedCashTier.transfers_in_by_payday`, task
-plan#3943), so its annual limit and its employer match count the figure the
+investment account (:meth:`EstimatedCashTier.transfers_in_by_payday`,
+task#3943), so its annual limit and its employer match count the figure the
 account is credited.  The analytics month card reads each occurrence itself
-(:class:`EstimatedFlow`, task plan#3945), from the same list the day nets fold.
+(:class:`EstimatedFlow`, task#3945), from the same list the day nets fold.
 
 Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
 :class:`~decimal.Decimal`.  Seam-PRIVATE.
@@ -123,7 +123,7 @@ from ._resolution import resolved_loan
 
 if TYPE_CHECKING:
     # Type-only: the read pass imports the seam, never the reverse
-    # (``_context``'s docstring, plan task plan#4520).
+    # (``_context``'s docstring, task#4520).
     from ._context import BalanceContext
 
 _ZERO_MONEY = Decimal("0.00")
@@ -144,7 +144,7 @@ class PricedOccurrence(NamedTuple):
     cash: Decimal
 
 
-# What the tier asks for a card's worked-out payment (task plan#4526): the
+# What the tier asks for a card's worked-out payment (task#4526): the
 # definition and the last occurrence day, answered off the card's own fold,
 # which a function handed in where the fold is assembled reaches (``_cash_fold``
 # imports this module, so this one cannot import it).
@@ -157,7 +157,7 @@ class EstimatedFlow(NamedTuple):
     The record the tier's day nets fold (:meth:`EstimatedCashTier
     .day_nets_through`) and a reader showing the occurrences themselves reads
     (:func:`~app.services.balance_at.cash_estimated_flows`, the analytics month
-    card, task plan#3945), so the card's day entries and the balance beside
+    card, task#3945), so the card's day entries and the balance beside
     them are one list read twice.
 
     Attributes:
@@ -234,8 +234,8 @@ def priced_occurrences(
     through *through* are priced, however far that walk runs.
 
     **The definitions one ask prices are priced together**
-    (:func:`_priced_walks`, ruling plan#4162): one ask of each set door.
-    What pricing them reads is the owner's load's (ruling plan#4826), so the
+    (:func:`_priced_walks`, ruling#4162): one ask of each set door.
+    What pricing them reads is the owner's load's (ruling#4826), so the
     doors find nothing to load; a set missing an input would load it in one
     statement per input, never once per definition.
 
@@ -316,8 +316,8 @@ def _priced_walks(
     (:func:`~app.services.cash_ledger.transaction_definition_cash_by_row`), a
     transfer template's through rule 3 or rule 4
     (:func:`~app.services.cash_ledger.definition_cash_by_row`), which refuses a
-    card's worked-out payment by name: the card's balance prices it (ruling
-    plan#4547), and :meth:`EstimatedCashTier._occurrences` reads it there
+    card's worked-out payment by name: the card's balance prices it
+    (ruling#4547), and :meth:`EstimatedCashTier._occurrences` reads it there
     instead, so no occurrence of one is priced here.  Each door is asked once,
     for every occurrence of its kind, and loads what it prices first.  Two
     occurrences whose rows would carry the same values are priced once, since
@@ -386,7 +386,7 @@ def _loan_payments(
     The loan's forward plan holds every occurrence of every definition paying
     it, priced (:attr:`~._plan_records.PlannedPayment.unwritten`), so this
     reads the figure the loan folds rather than pricing the occurrence again
-    (ruling plan#3932).  It keeps the ones generation would write and the
+    (ruling#3932).  It keeps the ones generation would write and the
     cash tier estimates: on a PROJECTED paycheck, through *through*, and
     admitted by the stop the loan's closing date states, which is the stop
     generation applies (``loan_recurrence_sync.loan_payment_window``).
@@ -453,8 +453,8 @@ class EstimatedCashTier:
     the first ask that reaches past the last saved paycheck, so a read that
     stays inside the saved schedule issues no query for them.
 
-    **A card's own worked-out payments are left out** (task plan#4526, ruling
-    plan#4547): the card's fold prices them off its running total extended by
+    **A card's own worked-out payments are left out** (task#4526,
+    ruling#4547): the card's fold prices them off its running total extended by
     this tier, and adds them itself (:mod:`._card_estimate`), so this tier
     offers them only by name (:meth:`card_payment_definitions`).  The account
     paying a card reads each occurrence's figure off the card's fold
@@ -557,7 +557,7 @@ class EstimatedCashTier:
         """Return ``{payday: total}`` of the estimated transfers INTO the account.
 
         The estimated half of the contribution tier's base (ruling R-R
-        consequence (a), task plan#3943): what an investment account's annual
+        consequence (a), task#3943): what an investment account's annual
         limit and its employer match count as already contributed on a
         projected paycheck.  Each occurrence files under the payday of the
         paycheck its row would live in, as a written transfer files under its
@@ -637,7 +637,7 @@ class EstimatedCashTier:
         """Return each of *templates*' priced occurrences, off the balance that prices them.
 
         A card's worked-out payment is priced off the card's own balance
-        (ruling plan#4547), so its occurrences are read off the card's fold
+        (ruling#4547), so its occurrences are read off the card's fold
         (:attr:`card_payments`).  A transfer template paying a configured loan
         is one of that loan's definitions (ruling **R-R35**: every recurring
         transfer into a loan pays it), and its occurrences are read off the
@@ -744,7 +744,7 @@ class EstimatedCashTier:
 
 
 def _is_card_payment(template: _Definition) -> bool:
-    """Return whether *template* is a card's worked-out payment (ruling plan#4548).
+    """Return whether *template* is a card's worked-out payment (ruling#4548).
 
     Args:
         template: A recurring transaction or transfer template.

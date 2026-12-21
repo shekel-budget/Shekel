@@ -5,8 +5,8 @@ The purchase door took an account of its own in the first half of this step
 grades the SURFACE that writes it and the surfaces that read it:
 
 * the add-purchase form's **account picker** renders from the door's own
-  tuple (:func:`app.services.movement_account.paid_from_accounts`, ruling
-  plan#3227: the row's own account, then every cash account of the owner's,
+  tuple (:func:`app.services.movement_account.paid_from_accounts`,
+  ruling#3227: the row's own account, then every cash account of the owner's,
   never a card other than the row's own) on every surface that draws an
   envelope's entry list -- the grid's inline mobile card, the HTMX refresh,
   the companion page and the mobile-card fragment -- and only when there is
@@ -149,7 +149,7 @@ class TestPaidFromAccountsIsTheDoorsOwnTuple:
     ):
         """Checking row: (Checking, Rainy Day).  Card row: (Rewards Card, Checking, Rainy Day).
 
-        Ruling plan#3227: the row's own account, then every active account of
+        ruling#3227: the row's own account, then every active account of
         the owner's that holds cash, in account order; never a card other
         than the row's own, which is Credit's and the CC tick's
         (``OwnerAccounts.cards``).
@@ -221,11 +221,11 @@ class TestPaidFromAccountsIsTheDoorsOwnTuple:
         follows the leaf: one shared gate, both doors graded, no door spells
         the rule itself."
 
-        **It followed the leaf again at plan task plan#2930**: the purchase
+        **It followed the leaf again at task#2930**: the purchase
         door's call moved to ``entry_service/_details.py`` with the purchase's
-        content.  **And at plan task plan#3232** the tuple became
-        ``paid_from_accounts`` over the owner's ``owner_accounts`` (ruling
-        plan#3227), which the two pickers read too: the popover's
+        content.  **And at task#3232** the tuple became
+        ``paid_from_accounts`` over the owner's ``owner_accounts``
+        (ruling#3227), which the two pickers read too: the popover's
         (``routes/transactions/forms.py``) and the purchase forms'
         (``movement_account.purchase_choices``).  So the count is of the GATE
         FUNCTION's own body, the one place the predicate is asked.
@@ -254,7 +254,7 @@ class TestPaidFromAccountsIsTheDoorsOwnTuple:
             source = (services / door).read_text(encoding="utf-8")
             assert "admitted_movement_account_id(" in source, door
         # The purchase door's own module still writes the movement's account
-        # (the review of plan#2930, L4), so it is held to spelling none of
+        # (the review of task#2930, L4), so it is held to spelling none of
         # the rule beside the three that call the gate.
         for door in (*writers, "entry_service/_doors.py"):
             source = (services / door).read_text(encoding="utf-8")
@@ -315,7 +315,7 @@ class TestThePickerRendersOnEverySurface:
     ):
         """Ruling R-CC34: one choice, no control -- the door's ``None`` arm files it.
 
-        Checking and a card: the card is not "Paid from"'s (ruling plan#3227),
+        Checking and a card: the card is not "Paid from"'s (ruling#3227),
         so the one choice is checking.  Graded on the whole inline partial and
         on the HTMX refresh, so an owner with one cash account renders the
         form it always did, card or no card.

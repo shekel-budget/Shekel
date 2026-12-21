@@ -1,10 +1,10 @@
 """
 Shekel Budget App -- the dashboard draws a bill on the card, chipped, outside "still due"
 
-Ruling plan#3524 (plan task plan#3528): the due-soon street lists a bill on
+ruling#3524 (task#3528): the due-soon street lists a bill on
 the card with the card's account chip, the one the grid draws
 (``grid/_grid_row_macros.account_chip``) by the rule the grid draws it by
-(``grid_view_service.other_accounts``, plan task plan#5096), and the still-due
+(``grid_view_service.other_accounts``, task#5096), and the still-due
 figures count only what leaves the balance account.  The service-level figures are
 :mod:`tests.test_services.test_the_dashboard_counts_a_card_purchase_once`;
 this grades what the page renders.
@@ -81,7 +81,7 @@ def test_an_envelope_bought_in_part_on_the_card_is_chipped_as_the_grid_chips_it(
     """A $500.00 checking envelope, $165.00 of it on the Visa: chipped Visa, $335.00 still due.
 
     The grid and the calendar chip it, its money being on both accounts, and
-    the dashboard drew no chip until plan task plan#5096: it asked which account
+    the dashboard drew no chip until task#5096: it asked which account
     the ROW is on.  Still due is what checking still pays, 500 - 165 = 335.
     """
     world = money_moved.make_world(

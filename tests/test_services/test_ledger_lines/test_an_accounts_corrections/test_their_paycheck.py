@@ -59,7 +59,7 @@ class TestCorrectionPeriodAttribution:
     not chosen beside it") and what the grid's "Book vs bank" row
     already does (``balance_at._cash_periods._assertion_sums`` buckets on
     ``observed_on``).  A reader windowing the worked-out ledger by paycheck
-    files each correction by its day (ruling plan#2519,
+    files each correction by its day (ruling#2519,
     :meth:`~app.services.ledger_lines.LedgerLine.filed_period_id`), so the
     rule is the line's own.
     """
@@ -99,7 +99,7 @@ class TestCorrectionPeriodAttribution:
         ``test_the_stored_period_is_ignored_and_the_day_decides``, its second
         row filed against the next period by the row's own ``pay_period_id``,
         until ruling R-EO deleted that column; the fixture's period argument
-        went unread from then until plan task plan#3079 deleted it.
+        went unread from then until task#3079 deleted it.
 
         The ledger otherwise disagrees with the grid's "Book vs bank" row,
         which buckets the same corrections on ``observed_on``, by the whole
@@ -206,7 +206,7 @@ class TestCorrectionPeriodAttribution:
         ``seed_periods`` opens 2026-01-02, so a 2023-06-14 event precedes every
         payday and both halves must clamp into ``period_index`` 0.  It sat in
         the class grading the writers' shared filing door
-        (``_posting_reconcile.filing_calendar_for``) until plan step plan#2914
+        (``_posting_reconcile.filing_calendar_for``) until step#2914
         deleted the door with the store.
         """
         with app.app_context():
@@ -274,8 +274,8 @@ class TestCorrectionPeriodAttribution:
         (the ruling of 2026-08-10): a second refusal at the loader, naming the
         account, could never fire where ``filing_period`` would not, and its
         predicate had already drifted from the calendar's.  It reached the
-        stored ledger's reconcile until plan step plan#2914 deleted the store,
-        and the read until finding plan#2875 moved the filing to the reader
+        stored ledger's reconcile until step#2914 deleted the store,
+        and the read until finding#2875 moved the filing to the reader
         windowing by paycheck
         (:meth:`~app.services.ledger_lines.LedgerLine.filed_period_id`, through
         the same ``filing_period``).  So the read answers the account's opening

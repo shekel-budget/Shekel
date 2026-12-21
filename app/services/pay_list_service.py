@@ -85,8 +85,8 @@ class PayRow:
             times that count, shown and never stored (ruling **R-SAL59**).
             The rate is the pay in force on the last day the paycheck pays
             for, which is the entry's amount unless a forecast raise lands
-            inside that paycheck's pay period after the entry opens (task
-            plan#3100); never the paycheck's base, part of a raise times the
+            inside that paycheck's pay period after the entry opens
+            (task#3100); never the paycheck's base, part of a raise times the
             count.
     """
 
@@ -195,7 +195,7 @@ def entry_on(profile_id: int, payday: date) -> SalaryPayEntry | None:
 
     **The one read of "the entry a payday holds"**: the held-payday refusal
     (:func:`_payday_refusal`) and the Pay Stub page's offer, which fixes
-    that entry where a Record would be refused (ruling **plan#3962**), both
+    that entry where a Record would be refused (**ruling#3962**), both
     ask it.  At most one, by ``uq_pay_entries_profile_payday``.
 
     Args:
@@ -279,8 +279,8 @@ def record_entry(
     "'Record a pay change' adds one from a payday you pick (like the stub
     screen)."  The new entry prices its own paycheck and every one after it up
     to the next entry's; a forecast raise landing on or before the first day
-    its paycheck pays for is taken to be in *amount* already (ruling
-    **plan#3091**), and a later one still compounds on it (**R-SAL59**).  Of
+    its paycheck pays for is taken to be in *amount* already
+    (**ruling#3091**), and a later one still compounds on it (**R-SAL59**).  Of
     a profile's first entry, every paycheck before *payday* is priced from it
     too (R-SAL59: "Paychecks before the first entry use it").
 

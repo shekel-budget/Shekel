@@ -9,7 +9,7 @@ each:
   * **Envelope-tracked templates** (``template.is_envelope = True``) --
     settle the source row at ``sum(entries)`` and LINK it to the row its
     unspent budget rolls into (``Transaction.rolled_into``, plan step
-    ``balance:X-ax``, ruling **plan#3973**): an existing mutable row, the
+    ``balance:X-ax``, **ruling#3973**): an existing mutable row, the
     engine-generated canonical, or -- when neither exists (an inactive
     template like a yearly envelope, or a destination whose only row is
     finalised or soft-deleted) -- a freshly created ``is_override`` row of
@@ -17,11 +17,11 @@ each:
     amount model adds the source's unspent budget to it whenever it is
     priced (``cash_ledger.amounts_by_key``), so a purchase changed on the
     source afterwards moves both.  A fully spent envelope is linked too
-    (ruling **plan#3976**).  See ``docs/carry-forward-aftermath-design.md``
+    (**ruling#3976**).  See ``docs/carry-forward-aftermath-design.md``
     Option F for why the source settles rather than moves.  **One envelope
     does move: an EMPTY row**, stating `$0.00`, recording nothing and worth
-    `$0.00`, wherever the carry would otherwise create a row (ruling
-    **plan#4902**), so a spent envelope is followed by one empty row and not
+    `$0.00`, wherever the carry would otherwise create a row
+    (**ruling#4902**), so a spent envelope is followed by one empty row and not
     by one more each payday.
 
   * **Discrete rows** (everything that is not a recurring envelope) -- the

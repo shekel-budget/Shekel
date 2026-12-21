@@ -1,7 +1,7 @@
 """
 Shekel Budget App -- a card's screens say which purchases count on top of its typed balance
 
-Plan step **credit_card:CC-6**, its task plan#5064 (ruling **plan#5060**), and task#5065 for
+Plan step **credit_card:CC-6**, its task#5064 (**ruling#5060**), and task#5065 for
 a row Credit put on the card (ruling **ruling#5061**).  The balance form,
 the Outstanding difference card, the list a balance is ticked against and the purchase row in
 its envelope each say so of a purchase on a card.  Checking's words are held to what they were:

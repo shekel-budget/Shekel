@@ -1,6 +1,6 @@
 """The salary create form's two pay-period boxes, as a test fills them.
 
-Plan step salary plan#3048 (task plan#3099), ruling plan#3096: a new job asks
+Plan step salary step#3048 (task#3099), ruling#3096: a new job asks
 for one stub's Pay Date and Period End.  A test that creates a job through the
 form copies them off a stub of the developer's employer, whose periods end six
 days before payday, so every job a test creates states the gap the migration

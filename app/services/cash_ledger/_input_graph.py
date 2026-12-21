@@ -1,8 +1,8 @@
 """
 Shekel Budget App -- Cash ledger: WHICH RELATIONSHIPS pricing a row walks.
 
-**One declared graph, and both of its readings** (plan step plan#4093, rulings
-plan#4121, plan#4122, plan#4162 and plan#4568).  :data:`PRICING`,
+**One declared graph, and both of its readings** (step#4093,
+ruling#4121, ruling#4122, ruling#4162 and ruling#4568).  :data:`PRICING`,
 :data:`VALUATION`, :data:`SETTLEMENT` and :data:`PROJECTION` state, per
 table, the relationships each of the amount model's four questions about a
 row reads -- what a row's amount IS, what it is WORTH, what a settle would
@@ -15,25 +15,25 @@ them:
   amount model's loader re-selects with (``cash_ledger._inputs``);
 * :func:`_inputs_missing` turns the same graph into the test that loader
   asks: which object beneath a set of rows pricing would fetch something
-  for, and what (ruling plan#4594).
+  for, and what (ruling#4594).
 
 So the load and the test cannot name different relations, which is what made
-the two a design rather than a convention: until plan#4093 the graph was
+the two a design rather than a convention: until step#4093 the graph was
 published as option sets for loaders to apply, advice the amount model never
 applied itself; two loaders took it and the rest handed pricing what they had,
 and a priced row cost a statement per input whenever its caller forgot
 (finding BAL-511, three per row loaded bare).  **No loader applies pricing's
-load since task plan#4569**, when the last two that did (the grid's rows and
+load since task#4569**, when the last two that did (the grid's rows and
 the plan-item loader's transfers) came to load only what their own screens
-read (rulings plan#4121, plan#4123), and the published sets went with their
+read (ruling#4121, ruling#4123), and the published sets went with their
 last caller: ``pricing_load_options``, ``transfer_pricing_load_options``,
 ``valuation_load_options``, ``settlement_load_options`` and the rows'
 ``period_load_option``, which no amount rule read (finding BAL-477).
 
 A DEFINITION's half of the graph (:data:`DEFINITION`, what pricing one walks
 off the template) is the one the row-rooted graphs compose under the row's
-link to it, so it has one spelling whichever root is read (plan#2733).  It
-published two option sets of its own until plan#4236
+link to it, so it has one spelling whichever root is read (task#2733).  It
+published two option sets of its own until task#4236
 (``template_pricing_load_options`` and its transfer twin), applied by the
 Recurring and savings pages' loaders; those pages price their definitions as
 one set since then, the definition doors load what they price, and the two
@@ -43,15 +43,15 @@ the relationship graph those rules traverse, so a rule that starts reading a new
 relationship adds it here in the same edit, and the amount model's loader gets
 it.
 
-**It is a member of the cash-ledger package since task plan#4596** (ruling
-plan#4613), where it was the ``utils`` leaf ``app.utils.amount_relationships``
+**It is a member of the cash-ledger package since task#4596**
+(ruling#4613), where it was the ``utils`` leaf ``app.utils.amount_relationships``
 from plan step X-au-g-2c-2.  It sat below the package for one reader:
 ``app.services.loan_loaders``, a loan TERM primitive the cash ledger imports,
 added the graph's pay-period node to its own queries
 (:func:`~app.utils.amount_relationships.transfer_period_load_option`), and
 ``cyclic-import`` (R0401) forbids it asking the cash ledger for one, at module
 level or at call time.  Every other reader of the graph is in this package, so
-once no loader applied pricing's load (task plan#4569) that one option was
+once no loader applied pricing's load (task#4569) that one option was
 all the leaf held for anyone outside; it stays there, and the graph moved
 beside the rules whose questions it asks.  The option is no longer read off
 the graph's node: the two meet in no query, since nothing outside this
@@ -113,8 +113,8 @@ class PricingInput:
             declared BEFORE it in the same tuple, which is the order the
             rules' dispatch reads them in, and :func:`_nodes_missing` asks
             it only once it has found those loaded, so asking it fetches
-            nothing.  It is what keeps the test exact (ruling plan#4122,
-            "exactly as today"; ruling plan#4594): an object is missing
+            nothing.  It is what keeps the test exact (ruling#4122,
+            "exactly as today"; ruling#4594): an object is missing
             nothing the rules do not read for it.
         recurs: Whether the relationship leads to rows of its own table and
             is read again off each of them.  The one such input is the money
@@ -200,8 +200,8 @@ def _names_its_pricing_relation(row) -> bool:
     ``cash_ledger._amount_rule.amount_rule`` and its transfer twin): a row
     that owns its figure is answered by rule 1 off its own columns and reads
     no relationship, and a row that does not reads its definition's graph.
-    It read the column itself until task plan#4596, while this module was a
-    ``utils`` leaf beneath that service (ruling plan#4613).
+    It read the column itself until task#4596, while this module was a
+    ``utils`` leaf beneath that service (ruling#4613).
 
     Args:
         row: A :class:`~app.models.transaction.Transaction` or
@@ -220,8 +220,8 @@ def _priced_by_rule_4(xfer) -> bool:
     loan payment, in either mode, since ``_rule_answers._loan_payment_cash``
     dates the installment off ``xfer.pay_period.start_date`` before it picks
     the derive or the manual arm.  Rules 1 and 3 read no period, so a
-    transfer they price is missing nothing for want of one (ruling
-    plan#4594).
+    transfer they price is missing nothing for want of one
+    (ruling#4594).
 
     The dispatch reads the transfer's own column, then its definition and the
     definition's settings row: the ``template`` node declared before the
@@ -289,7 +289,7 @@ def _reserves_its_purchases(row) -> bool:
 # * ``card_payment_settings`` -- whether a card's worked-out payment's settings
 #   row hangs off a transfer definition: the card rule's refinement
 #   (``cash_ledger.is_card_payment_definition``), and ``owns_its_amount`` for
-#   that payment (plan step credit_card:CC-6, plan#2677).  JOINED rather
+#   that payment (plan step credit_card:CC-6, task#2677).  JOINED rather
 #   than selected in (``joined``), as it was in ``app.utils
 #   .amount_relationships`` before the graph moved here: the relationship is
 #   keyed on the definition's ``(id, to_account_id)`` superkey, so a
@@ -303,7 +303,7 @@ def _reserves_its_purchases(row) -> bool:
 #   .owns_its_amount``, the gate ``_definition_cash._stated_amount`` asks just
 #   before every read of a series): rule 3, and rule 4's manual arm.  A
 #   salary-linked transaction definition (rule 2) and a derive-mode loan
-#   payment (rule 4's derive arm) read none (ruling plan#4594).  The gate
+#   payment (rule 4's derive arm) read none (ruling#4594).  The gate
 #   reads the salary link or a settings row, so the series is declared after
 #   them.
 _TRANSACTION_DEFINITION_INPUTS = (
@@ -328,22 +328,22 @@ _ENTRIES = PricingInput(Transaction, "entries")
 
 #: What pricing a DEFINITION reads, with no row: what its row on a day would
 #: cost or what it states on a day (``cash_ledger.definition_cash_by_row``,
-#: ``cash_ledger.stated_prices``; ruling plan#4162).  The same nodes
+#: ``cash_ledger.stated_prices``; ruling#4162).  The same nodes
 #: :data:`PRICING` composes under a row's ``template``, so a definition's
 #: half of the graph has one spelling whichever root a loader selects
-#: (plan#2733).  The salary link and the settings rows are asked of every
+#: (task#2733).  The salary link and the settings rows are asked of every
 #: definition (whether it owns its price, whether it is a loan's or a card's
 #: payment), and
 #: the series of every one but a derive-mode loan payment and a salary-linked
 #: definition, which read none: the series' ``read_when`` asks the gate the
 #: rules ask, so a definition loaded but for a series it never reads is
-#: missing nothing (ruling plan#4594).
+#: missing nothing (ruling#4594).
 DEFINITION: Mapping[type, tuple[PricingInput, ...]] = {
     TransactionTemplate: _TRANSACTION_DEFINITION_INPUTS,
     TransferTemplate: _TRANSFER_DEFINITION_INPUTS,
 }
 
-# The money carried INTO a row (plan step balance:X-ax, ruling plan#4052): the
+# The money carried INTO a row (plan step balance:X-ax, ruling#4052): the
 # settled envelopes a carry-forward linked into it, whose unspent budgets the
 # row's amount adds (``_amount_source._resolve_transaction_amount``).  Read off
 # every row, since no column of the row says whether one was: the link is on
@@ -422,7 +422,7 @@ SETTLEMENT: Mapping[type, tuple[PricingInput, ...]] = {
 }
 
 #: What the PLAN reads: what each still-planned item moves its account by
-#: (``cash_ledger.planned_deltas``, ruling plan#4568), the pricing graph plus
+#: (``cash_ledger.planned_deltas``, ruling#4568), the pricing graph plus
 #: a still-Projected expense's entries, the reservation's input.  It is not
 #: :data:`VALUATION`, whose entries are a SETTLED row's record: a parent no
 #: longer projected moves the plan by nothing, so its record is never read
@@ -516,15 +516,15 @@ def _inputs_missing(
 ) -> list[_Missing]:
     """Return each object reading *graph* off *rows* would fetch for, with what it misses.
 
-    **The test the amount model's loader asks** (rulings plan#4122 and
-    plan#4594).  Every object the graph reaches is judged on its own -- a
+    **The test the amount model's loader asks** (ruling#4122 and
+    ruling#4594).  Every object the graph reaches is judged on its own -- a
     row, the definition it holds, and the salary profiles, settings row,
     price series and entries beneath -- and each one pricing would issue a
     statement for is reported with the inputs IT misses: one of its own
     columns expired, or a relationship the rules read off it not loaded and
     not answerable from the session's identity map.  So the loader re-selects
-    that object, from its own table, for exactly those inputs (finding
-    plan#4577): a row whose definition lacks its series is not re-selected
+    that object, from its own table, for exactly those inputs
+    (finding#4577): a row whose definition lacks its series is not re-selected
     at all, the definition is, for its series alone, and an input an object
     holds is never read again.  An object missing nothing is not reported,
     and a set missing nothing reports nothing: pricing it costs no statement
@@ -533,8 +533,8 @@ def _inputs_missing(
     Exact in the three ways a statement can be avoided:
 
     * **only what the rules read** -- a node's ``read_when`` asks the rules'
-      own question of the object (ruling plan#4594): a row that owns its
-      figure is missing nothing but its own expired columns (plan#4125's
+      own question of the object (ruling#4594): a row that owns its
+      figure is missing nothing but its own expired columns (task#4125's
       census: rule 1 reads only the columns), a transfer's pay period counts
       only for a loan payment (rule 4), and a definition's price series only
       for one that states its price (neither a salary-linked definition nor

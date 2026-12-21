@@ -271,7 +271,7 @@
             var cell = wrap ? wrap.closest('td') : td;
             revealCell(cellId, cell);
             // A bubbled click on the td (not on .txn-open) sets the
-            // app.js cell cursor without opening the card.
+            // grid_keyboard.js cell cursor without opening the card.
             cell.dispatchEvent(new MouseEvent('click', { bubbles: true }));
         };
     }
@@ -297,8 +297,8 @@
             revealCell(cellId, td);
             // Re-resolved at run time, as Pay and Open are: a swap before
             // Enter may have re-drawn the cell with other stamps, or with no
-            // Credit at all.  The shared helper (app.js) presses or opens
-            // the popover as the cell's stamps say (plan task plan#3114), so
+            // Credit at all.  The shared helper (grid_keyboard.js) presses or opens
+            // the popover as the cell's stamps say (task#3114), so
             // what Credit does lives in one place (JS-19).
             var openEl = freshControl(cellId, '.txn-open[data-can-credit]');
             if (openEl) creditFromShortcut(openEl);

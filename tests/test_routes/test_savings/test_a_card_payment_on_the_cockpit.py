@@ -1,7 +1,7 @@
 """
 Shekel Budget App -- the savings page draws a card's worked-out payment at its price
 
-Task plan#4586: the adversarial review of plan#2677 found no route test
+task#4586: the adversarial review of task#2677 found no route test
 rendering ``/savings`` with a worked-out card payment and asserting a figure.
 The grid's is ``tests/test_routes/test_grid/test_a_payoff_with_nothing_to_pay.py``
 and the Recurring page's ``tests/test_routes/test_a_scheduled_payment_paid_in_part.py``.
@@ -9,7 +9,7 @@ and the Recurring page's ``tests/test_routes/test_a_scheduled_payment_paid_in_pa
 **The example**: paydays every 14 days, today Mar 20 2026 in the Mar 16
 paycheck (this package's frozen day), checking holding $1,000.00 and nothing
 else planned on it.  A Visa is added through its door owing $500.00 today, so
-its payoff row is made with it (task plan#2933): the next payday, Mar 30, pays
+its payoff row is made with it (task#2933): the next payday, Mar 30, pays
 what the card owes at the end of Mar 29, $500.00, and every payday after it
 $0.00.  A year on (26 paychecks), checking holds 1,000 - 500 = $500.00 and the
 card owes $0.00.

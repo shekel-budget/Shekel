@@ -5,7 +5,7 @@ Plan step ``credit_card:CC-5-4a-3``, ruling **R-CC54** (developer
 off the books: it reverses its ledger, takes it out of any match (withdrawing
 a match left with nothing and saying which bank line that freed), then deletes
 it.  Every door calls it, including the popover's two paths."*  Its ledger
-half went at plan task plan#3097 (ruling plan#2516, option A: the saves stop
+half went at task#3097 (ruling#2911, option A: the saves stop
 writing the stored ledger), so the act is the match step and the delete.
 
 **Why it is one act.**  A movement -- a purchase, or the covering movement a
@@ -23,9 +23,9 @@ remembering it is a rule the next door forgets; one act every door calls is
 not.
 
 **The order, and why each step is where it is** -- the ruling's own: out of
-every match, then delete.  It reversed the stored ledger first, and by ruling
-**plan#2564** (developer 2026-11-01) re-checked the anchor corrections once
-after the deletes, until plan task plan#3097 deleted both: the row deletes,
+every match, then delete.  It reversed the stored ledger first, and by
+**ruling#2564** (developer 2026-11-01) re-checked the anchor corrections once
+after the deletes, until task#3097 deleted both: the row deletes,
 the payback teardowns and the transfer delete hand this act every movement
 their rows hold, and the worked-out ledger reads the records, so a movement
 deleted here is gone from it with nothing to reverse.
@@ -63,7 +63,7 @@ deleted here is gone from it with nothing to reverse.
    callers' ``no_autoflush`` blocks (the carry-forward batch), where a flush
    would write an intermediate state early.  Step 1 flushes only when a
    match named a movement.  The act flushed once more, after the deletes,
-   for its anchor re-check until plan task plan#3097; measured over the whole
+   for its anchor re-check until task#3097; measured over the whole
    suite at that task, a removal whose reversal had been its caller's first
    flush is next flushed by its caller, inside the caller's own nets (the
    carry-forward batch's at its closing flush, outside its ``no_autoflush``

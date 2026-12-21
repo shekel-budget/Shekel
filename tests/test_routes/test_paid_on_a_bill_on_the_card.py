@@ -1,7 +1,7 @@
 """
-Shekel Budget App -- every Paid door dates a bill on the card like Credit (plan task plan#3234)
+Shekel Budget App -- every Paid door dates a bill on the card like Credit (task#3234)
 
-Ruling **plan#3225**: on a bill that lives on the card, Paid with its card
+**ruling#3225**: on a bill that lives on the card, Paid with its card
 picked records the day ``transaction_service.credit_day`` gives -- the bill's
 date, or today while that date is still ahead -- at every Paid door: the
 popover's Paid, the cell's check (which the keyboard and the palette click),

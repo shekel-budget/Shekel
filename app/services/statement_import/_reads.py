@@ -14,8 +14,8 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
 
-from app import ref_cache
 from app.extensions import db
+from app.models.account import Account
 from app.models.merchant_rule import MerchantRule
 from app.models.ref import StatementSource
 from app.models.statement_import import (
@@ -27,101 +27,133 @@ from app.models.statement_line_skip import StatementLineSkip
 from app.models.statement_match import StatementMatchMember
 from app.services.statement_match import removals_by_match
 
-from ._adapters import supported_sources
+from ._adapters import (
+    adapter_for,
+    exact_balance_day_source_ids,
+    supported_sources,
+)
 from ._anchor import (
     ImportedBalance,
     LineChange,
     PlacementRelease,
+    dated_outside,
     resting_on,
 )
-from ._balance import bank_levels, file_names_of, placements_of
+from ._balance import (
+    BankRecord,
+    file_names_of,
+    placements_of,
+)
 
 
 @dataclass(frozen=True)
 class SourceOption:
-    """One adapter a user may actually import with.
+    """One adapter a user may import this account's files with.
 
     Attributes:
         value: The :class:`~app.enums.StatementSourceEnum` member's value --
             what the form submits and what
             :func:`~._adapters.parse_statement` resolves.
         label: The human-readable name, from ``ref.statement_sources``.
+        file_types: The files the form's picker shows
+            (:attr:`~._adapters.SourceAdapter.file_types`).
+        download_note: What to ask the bank for
+            (:attr:`~._adapters.SourceAdapter.download_note`).
     """
 
     value: str
     label: str
+    file_types: str
+    download_note: str
 
 
-def available_sources() -> "list[SourceOption]":
-    """Return the sources a user may choose, labelled.
+def available_sources(account: Account) -> "list[SourceOption]":
+    """Return the sources a user may choose for *account*, labelled.
 
-    The INTERSECTION of two facts, and it is an intersection deliberately: the
-    ref table says which sources the database knows about, and
-    :func:`~._adapters.supported_sources` says which ones have a parser.  A row
-    seeded ahead of its adapter -- which is exactly what happens when a later
-    leaf seeds a source before writing its reader -- must not be offerable, and
-    a parser whose ref row is missing must not be silently unlabelled.
+    The INTERSECTION of three facts, and it is an intersection deliberately: the
+    ref table says which sources the database knows about,
+    :func:`~._adapters.supported_sources` says which ones have a parser, and
+    :meth:`~._adapters.SourceAdapter.fits` says which are for this KIND of
+    account.  A row seeded ahead of its adapter -- which is exactly what happens
+    when a later leaf seeds a source before writing its reader -- must not be
+    offerable, a parser whose ref row is missing must not be silently
+    unlabelled, and a choice the door refuses every file of
+    (:func:`~._identity.verify_account_kind`, which asks the same method) is not
+    a choice.
+
+    Args:
+        account: The account whose statements page is being drawn.
 
     Returns:
         One :class:`SourceOption` per usable source, in enum declaration order.
+        EMPTY for a debt that is not a card: no reader answers for the sign its
+        bank would state a balance in.
     """
     labels = dict(
         db.session.query(StatementSource.name, StatementSource.display_name)
         .all()
     )
     return [
-        SourceOption(value=member.value, label=labels[member.value])
+        SourceOption(
+            value=member.value,
+            label=labels[member.value],
+            file_types=adapter_for(member).file_types,
+            download_note=adapter_for(member).download_note,
+        )
         for member in supported_sources()
-        if member.value in labels
+        if member.value in labels and adapter_for(member).fits(account)
     ]
 
 
 @dataclass(frozen=True)
 class RecordedSpan:
-    """What an account's recorded statement lines cover, in total.
+    """What an account's imports have recorded, in total.
 
     Attributes:
         line_count: How many lines are recorded.
-        first_day: The earliest day recorded, or ``None`` when none is.
-        last_day: The latest, or ``None``.
+        runs: The days the files DECLARE, as ``(first, last)`` for each unbroken
+            stretch, ascending.  Empty exactly when nothing is imported, which is
+            what a page may call *nothing recorded*: a file covering a quiet
+            month holds no line and still records its days.
         net_amount: The signed sum of every recorded line.  Shown because it is
-            the one figure that says at a glance whether a span is plausible;
-            it is NOT compared against any app balance here, because comparing
-            them is the next leaf's whole subject.
+            the one figure that says at a glance whether a record is plausible;
+            it is NOT compared against any app balance here, which is
+            :mod:`app.services.bank_agreement`'s subject.
     """
 
     line_count: int
-    first_day: date | None
-    last_day: date | None
+    runs: "list[tuple[date, date]]"
     net_amount: Decimal
 
 
-def recorded_span(account_id: int) -> RecordedSpan:
-    """Return what *account_id* has recorded, as one aggregate query.
+def recorded_span(account_id: int, record: BankRecord) -> RecordedSpan:
+    """Return what *account_id* has recorded, for the statements page to state.
+
+    **The days are the files', never the lines'** (task#5115): a first and last
+    LINE day leaves out the quiet days at either end, and claims as covered a
+    gap between two files that nobody imported -- finding#1516's reading, on
+    another page.
 
     Args:
         account_id: The account to summarise.
+        record: Its :func:`~._balance.bank_record`, taken from the caller
+            because :func:`import_history` needs the same one.
 
     Returns:
-        Its :class:`RecordedSpan`.  An account with nothing recorded gets a
-        zero-count span with ``None`` days and a ``$0.00`` net, which is the
-        honest answer rather than an absence the caller has to branch on.
+        Its :class:`RecordedSpan`.  An account with nothing recorded gets a zero
+        count, no run and a ``$0.00`` net, which is the honest answer rather
+        than an absence the caller has to branch on.
     """
-    row = (
-        db.session.query(
-            db.func.count(BankStatementLine.id),
-            db.func.min(BankStatementLine.posted_on),
-            db.func.max(BankStatementLine.posted_on),
-            db.func.coalesce(db.func.sum(BankStatementLine.amount), 0),
-        )
-        .filter(BankStatementLine.account_id == account_id)
-        .one()
-    )
     return RecordedSpan(
-        line_count=row[0],
-        first_day=row[1],
-        last_day=row[2],
-        net_amount=Decimal(str(row[3])),
+        line_count=(
+            db.session.query(db.func.count(BankStatementLine.id))
+            .filter(BankStatementLine.account_id == account_id)
+            .scalar()
+        ),
+        runs=[(run.first_day, run.last_day) for run in record.runs],
+        net_amount=(
+            record.cumulative[-1] if record.cumulative else Decimal("0.00")
+        ),
     )
 
 
@@ -506,11 +538,9 @@ class ImportRecord:  # pylint: disable=too-many-instance-attributes
         removes: What deleting this import would take back, and what stops it
             (:class:`ImportRemovalPreview`, ruling **R-GG**).
         balance: What the file said the account held and how firmly, or
-            ``None`` when it stated no balance.  A RECEIPT is transient and
-            this table is the record, so an anchor the import only ASSUMED has
-            to stay readable after the flash is gone -- otherwise the basis is
-            a fact written and never seen, which is the shape this arc keeps
-            finding.
+            ``None`` when it stated no balance.  How firmly is worked out from
+            the statements standing NOW, so deleting the one that confirmed it
+            changes this row too (**ruling#5086**).
     """
 
     import_id: int
@@ -526,7 +556,7 @@ class ImportRecord:  # pylint: disable=too-many-instance-attributes
 
 
 def import_history(
-    owner_id: int, account_id: int, limit: int = 20,
+    owner_id: int, account_id: int, record: BankRecord, limit: int = 20,
 ) -> "list[ImportRecord]":
     """Return *account_id*'s most recent imports, newest first.
 
@@ -537,6 +567,10 @@ def import_history(
             confirmation narrows by the same two columns the write door
             itself uses.
         account_id: The account whose imports to list.
+        record: The account's :func:`~._balance.bank_record`, for which figure
+            stands and how firmly, and which was withdrawn and why.  ONE read
+            for every import on the page (plan step ``balance:X-bj-1``), and the
+            caller's, because :func:`recorded_span` states its days from it.
         limit: How many to return.  Bounded rather than unbounded because this
             feeds a page section, and an account imported weekly for years
             would otherwise render thousands of rows.
@@ -598,24 +632,13 @@ def import_history(
     # import's lines post on; the merchants are one aggregate keyed by
     # import.  An import owning no line releases nothing and is absent from
     # ``owned``, which is the act's own reading of that absence.
-    # ONE read of the level relation for every import on the page (plan step
-    # ``balance:X-bj-1``): which figure stands, which was withdrawn and why.
     # Standing levels feed the same predicate the delete acts on; every level
     # feeds the badge.
-    levels = bank_levels(account_id)
     standing = placements_of(
-        account_id, [level for level, release in levels if release is None],
+        account_id,
+        [level for level, release in record.levels if release is None],
     )
-    # Keyed by import id, which ``uq_anchor_history_statement_import`` makes
-    # exact: an import owns at most one level.
-    placements = {
-        level.statement_import_id: (level, release) for level, release in levels
-    }
-    causes = file_names_of(
-        release.released_by_import_id
-        for _level, release in levels
-        if release is not None and release.released_by_import_id is not None
-    )
+    balances = _imported_balances(imports, record)
     owned = lines_by_import(account_id)
     orphans = orphan_merchants_by_import(account_id)
     return [
@@ -640,70 +663,66 @@ def import_history(
                 ),
                 merchants=len(orphans.get(row.id, ())),
             ),
-            balance=_imported_balance(row, placements.get(row.id), causes),
+            balance=balances[row.id],
         )
         for row in imports
     ]
 
 
-def _imported_balance(
-    row: StatementImport, placement: "tuple | None",
-    causes: "dict[int, str]",
-) -> "ImportedBalance | None":
-    """Return one import's balance facts as a value, or ``None``.
+def _imported_balances(
+    imports: "list[StatementImport]", record: BankRecord,
+) -> "dict[int, ImportedBalance | None]":
+    """Return each import's balance facts as a value, by import id.
 
     Args:
-        row: The :class:`~app.models.statement_import.StatementImport`.
-        placement: The import's ``(level, release)`` off
-            :func:`~._balance.bank_levels`, or ``None`` when it placed no
-            figure.
-        causes: ``{import_id: file_name}`` for every import a rendered
-            release names as its cause (:func:`~._balance.file_names_of`), TOTAL over
-            them, so this indexes rather than defaulting.
+        imports: The imports the page renders.
+        record: The account's whole :class:`~._balance.BankRecord`.
 
     Returns:
-        Its :class:`ImportedBalance`, or ``None`` when the file stated no
-        balance.  ``stated_balance`` alone is tested, and that is exact rather
-        than economical: ``ck_statement_imports_stated_balance_paired`` holds
-        it and its day NULL together.  A placed figure carries the level's
-        day and evidence; a withdrawn one carries neither and says why
-        (:class:`~._anchor.PlacementRelease`); a never-placed one carries
-        nothing.
+        ``{import_id: ImportedBalance}``, ``None`` for an import whose file
+        stated no balance.  ``stated_balance`` alone is tested, and that is
+        exact rather than economical:
+        ``ck_statement_imports_stated_balance_paired`` holds it and its day NULL
+        together.  A placed figure carries the level's day and how firmly the
+        record holds it; a withdrawn one carries neither and says why
+        (:class:`~._anchor.PlacementRelease`); a never-placed one says only
+        whether it is dated outside its file's days, which is a cause importing
+        the file again cannot change (:func:`~._anchor.dated_outside`).
     """
-    if row.stated_balance is None:
-        return None
-    if placement is None:
-        return ImportedBalance(
-            stated=row.stated_balance,
-            stated_on=row.stated_balance_on,
-            effective_on=None,
-            evidence=None,
-        )
-    level, release = placement
-    if release is None:
-        return ImportedBalance(
-            stated=row.stated_balance,
-            stated_on=row.stated_balance_on,
-            effective_on=level.observed_on,
-            evidence=ref_cache.statement_balance_evidence_member(
-                level.evidence_id,
-            ),
-        )
-    return ImportedBalance(
-        stated=row.stated_balance,
-        stated_on=row.stated_balance_on,
-        effective_on=None,
-        evidence=None,
-        release=PlacementRelease(
-            placed_on=level.observed_on,
-            by_file_name=(
-                None if release.released_by_import_id is None
-                else causes[release.released_by_import_id]
-            ),
-            lines_changed_from=release.lines_changed_from,
-            released_at=release.created_at,
-        ),
+    # Keyed by import id, which ``uq_anchor_history_statement_import`` makes
+    # exact: an import owns at most one level.
+    placements = {
+        level.statement_import_id: (level, release)
+        for level, release in record.levels
+    }
+    causes = file_names_of(
+        release.released_by_import_id
+        for _level, release in record.levels
+        if release is not None and release.released_by_import_id is not None
     )
+    exact = exact_balance_day_source_ids()
+    balances: "dict[int, ImportedBalance | None]" = {}
+    for row in imports:
+        level, release = placements.get(row.id, (None, None))
+        stands = level is not None and release is None
+        balances[row.id] = None if row.stated_balance is None else ImportedBalance(
+            stated=row.stated_balance,
+            stated_on=row.stated_balance_on,
+            effective_on=level.observed_on if stands else None,
+            finding=None if level is not None else dated_outside(
+                (row.declared_start, row.declared_end), row.stated_balance_on,
+                day_is_exact=row.source_id in exact,
+            ),
+            evidence=record.evidence[row.id] if stands else None,
+            release=None if release is None else PlacementRelease(
+                placed_on=level.observed_on,
+                # ``None`` once the import responsible is deleted.
+                by_file_name=causes.get(release.released_by_import_id),
+                lines_changed_from=release.lines_changed_from,
+                released_at=release.created_at,
+            ),
+        )
+    return balances
 
 
 def recent_lines(

@@ -3,8 +3,9 @@
 # install-tools.sh installs them by this list, and pins.py reads it, so that CI's sealed machines
 # are given the same files.  One to a line: its name, the download's sha256, the download's address.
 # Each sha256 is the digest GitHub recorded when the release's file was uploaded, and of the file
-# as downloaded (both read 2026-12-16).  To move a tool, take both from its new release; moving
-# gitleaks takes more (forge/gitea/README.md, "gitleaks's version").  Nothing watches for releases.
+# as downloaded (both read 2026-12-16).  Renovate proposes each new release by changing its address
+# alone (forge/updates/renovate.yaml), so a session writes the sha256, taken from that release;
+# moving gitleaks takes more (forge/gitea/README.md, "gitleaks's version").
 shellcheck 8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198 https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.linux.x86_64.tar.xz
 typos abcb3e257c7c2abeff4d903f7fe68071357637605bdb283ce2251f44bc70dc09 https://github.com/crate-ci/typos/releases/download/v1.50.2/typos-v1.50.2-x86_64-unknown-linux-musl.tar.gz
 shfmt 76e77641faa025814b77f153b29796b8e6fa2fca03e0c76a691608b86c7ea7bf https://github.com/mvdan/sh/releases/download/v3.14.1/shfmt_v3.14.1_linux_amd64

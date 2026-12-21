@@ -125,8 +125,8 @@ def _build_grid_view(cash_flow: CashFlowSet | None, balance_ctx):
     the two modelled tiers (the contribution and the accrual, rendered as their
     own conditional rows and labelled per kind by :func:`_accrual_row_label`).
 
-    **Every figure is the set's BALANCE account's** (developer ruling
-    plan#2926; plan task plan#2932): the balance, the anchor and the
+    **Every figure is the set's BALANCE account's** (developer
+    ruling#2926; task#2932): the balance, the anchor and the
     subtotals alike, so Total Expenses is what leaves that account and a bill
     on a card counts once, through the card's payment.  The set is what every
     caller holds, so it is what this takes; its other members decide which

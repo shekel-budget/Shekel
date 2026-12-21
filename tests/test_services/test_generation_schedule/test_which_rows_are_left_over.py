@@ -1,6 +1,6 @@
 """A row is left over by the paycheck that first funded it, whatever its dates are now.
 
-Task plan#5092 (rulings **plan#4960** and **plan#5109**).  What an edit's pass does with the
+task#5092 (**ruling#4960** and **ruling#5109**).  What an edit's pass does with the
 answer is ``tests/test_routes/test_which_row_is_left_over.py``'s; this grades the question,
 at the two ends of the owner's schedule no route reaches with such a row included.
 """

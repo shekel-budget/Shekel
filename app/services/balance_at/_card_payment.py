@@ -1,7 +1,7 @@
 """Balance-at-T seam -- a card's worked-out payment, priced inside its balance.
 
-Plan step ``credit_card:CC-6``, rulings **R-CC22** (the rule) and plan#2666 (the
-three amounts).  A worked-out payment stores no figure (plan#2667); this module
+Plan step ``credit_card:CC-6``, rulings **R-CC22** (the rule) and ruling#2666 (the
+three amounts).  A worked-out payment stores no figure (ruling#2667); this module
 works it out from the card's running total, so it is a balance producer and lives
 in a private module of the seam (W9910).  Every reader reaches this one answer:
 the amount model asks through :attr:`~app.services.cash_ledger.AmountBasis.card_payments`,
@@ -16,24 +16,24 @@ so checking's leg, the card's leg, the grid cell and the popover read one figure
   that close (:attr:`~app.enums.CardPaymentModeEnum.STATEMENT_BALANCE`), or that
   statement's minimum (:attr:`~app.enums.CardPaymentModeEnum.MINIMUM_PAYMENT`).
   Money dated by the rule's day and not yet held is on that statement all the
-  same (the date decides the statement, ruling plan#2910), so the minimum is
+  same (the date decides the statement, ruling#2910), so the minimum is
   worked out as if it were held.
 * **X** is every other transfer or credit into the card that the row counts,
   dated after the rule's day and not yet inside A: placed and unpaid, or paid
-  later.  For the minimum, payments alone (ruling plan#4258): a refund or a
+  later.  For the minimum, payments alone (ruling#4258): a refund or a
   redemption lowers what is owed, so it is inside A dated by the close and in
   the ceiling after it, but it is no payment, and a minimum is met by a
   payment.  So $800 owed at the close, a $25.00 minimum and a $50 refund
   after it ask $25.00; a refund that clears the card asks nothing.
-* **B - Y is the ceiling, what is left now of what this row pays** (ruling
-  plan#2887: "The scheduled payment always covers what the balance is now").
+* **B - Y is the ceiling, what is left now of what this row pays**
+  (ruling#2887: "The scheduled payment always covers what the balance is now").
   **B** is what the card owes on the rule's day, or at the last true-up before
   the row lands if that is later, because a true-up restates the balance.
   **Y** is the money the row counts, or dated by the day before it lands, that is
   not yet inside B.
 
 **A charge made after B's day is no part of the ceiling**: it is a later row's to
-pay, because each purchase has its own due date (ruling plan#2888).  So a later
+pay, because each purchase has its own due date (ruling#2888).  So a later
 charge cannot lift a row back up to its statement.
 
 **An unmarked row dated by that true-up is inside it, in the fold itself**, because
@@ -41,13 +41,13 @@ a balance read off the website already holds money sent and not yet marked
 (:func:`~._cash_plan._day_it_counts_from`), so A and B read one figure and the rule
 carries no exception for it.  A purchase nobody has seen post, in flight or put on
 the card by Credit and not ticked, is on top of it, in the
-fold itself too (rulings plan#5060 and plan#5061), so the row pays it: $250 trued up
+fold itself too (ruling#5060 and ruling#5061), so the row pays it: $250 trued up
 Jan 20 and $55 bought by then ask $305.  A row this rule has priced stays outside: its figure
 was worked out from that true-up, and the money is still to leave, so the next row
 reads it.
 
-**Past the last saved paycheck the walk goes on** (task plan#4526, ruling
-plan#4547): each occurrence the payment's definition owes there, which no row
+**Past the last saved paycheck the walk goes on** (task#4526,
+ruling#4547): each occurrence the payment's definition owes there, which no row
 answers, is priced by this rule after the plan's rows, in date order, off the
 running total extended by the card's estimated bills and credits
 (:meth:`CardPayments.priced_after_the_plan`, :mod:`._card_estimate`).  A row
@@ -64,7 +64,7 @@ whichever paycheck it is filed in.  So
 a payment on the close day counts and one after the due date does not; an earlier
 row paid late is not paid twice; and a purchase on the row's own day rolls to the
 next row.  In the everything-on-the-card amount, that makes the next payday after
-a purchase the one that pays it off (ruling plan#2910), whichever paycheck the
+a purchase the one that pays it off (ruling#2910), whichever paycheck the
 purchase's row sits in.  An each-payday row dated after its paycheck ends, which a
 scheduled payment moved there and kept through a switch to paydays is, counts money
 dated by its own day as well (:func:`~._card_payment_rule._payment_of`).
@@ -97,20 +97,20 @@ are ordered by date and then id, and the later sees the earlier as a credit.
 A row paid late still counts from its own date, so it is not paid twice, and a
 row paid early counts from the day the money arrived, for the same reason.  Its
 row's date is the one date the row carries, unclamped, planned or marked
-(:func:`~._cash_plan.dated_on_a_card`, ruling plan#4823), and a planned row's
+(:func:`~._cash_plan.dated_on_a_card`, ruling#4823), and a planned row's
 money never lands on the card before it, so a payment into the card dated outside
 its paycheck pays the same statement unmarked, typed over and marked.  A
 refund under an expense row is dated the day it was made, in flight or posted: the
 row it came back to was budgeted for something else, so that row's date says nothing
 about it.  In flight it joins the balance the day it was made, like any swipe on a
-card, and comes on top of a balance typed since (ruling plan#5060); posted, it joins
+card, and comes on top of a balance typed since (ruling#5060); posted, it joins
 the day it posted.  So a row reads it alike in flight and posted after a true-up,
 and differently only once it has posted by one, which then holds it (ruling R-FL).
 A refund planned as money coming in and Received into the card comes on top the same
-way until it is ticked (ruling plan#5061).
+way until it is ticked (ruling#5061).
 
 **A card's statements still to fall due are the rule asked of their due dates**
-(task plan#2681, rulings plan#4116, plan#4117 and plan#4118):
+(task#2681, ruling#4116, ruling#4117 and ruling#4118):
 :meth:`CardPayments.statements_to_fall_due` prices, for each due date from the
 pass's day on, the three amounts a payment dated that day would ask, by the rule
 above and nothing else, so a warning and a scheduled payment read one figure.
@@ -121,14 +121,14 @@ pass's own day it lands the next day and sees a true-up dated that day, as a
 scheduled row does.
 **The saved horizon bounds them**
 (:meth:`~app.services.pay_calendar.PayCalendar.horizon`), because each is a
-warning offering a payment to plan (ruling plan#4116), and a payment can be
+warning offering a payment to plan (ruling#4116), and a payment can be
 planned only into a saved paycheck (``card_statement_payment``): a statement
 falling due later would offer nothing, and the list has no last day of its own
-to read to (ruling plan#4036).  *The reason read "the plan holds no row past
-it" until task plan#4526*, which the card's payments past the last saved
+to read to (ruling#4036).  *The reason read "the plan holds no row past
+it" until task#4526*, which the card's payments past the last saved
 paycheck made untrue (:mod:`._card_estimate`).  Each names the first payment
-into the card after its due date, saved or estimated (rulings plan#4546 and
-plan#4556): the plan's to the last saved paycheck, then the card's walk past
+into the card after its due date, saved or estimated (ruling#4546 and
+ruling#4556): the plan's to the last saved paycheck, then the card's walk past
 it, which the card's fold holds and hands in
 (:meth:`~._card_estimate.CardEstimate.payments_after`).  Close order is not
 date order under a change of terms, so each
@@ -138,8 +138,8 @@ scheduled row's: close 20 due 19, then close 5 due 6 from Mar 1, and Mar 19 pays
 the Mar 5 statement, which holds all of Feb 20's, so that statement is listed
 under Mar 6 and Mar 19 both.
 
-**What a statement offers to pay is what pays it in full** (task plan#4185,
-ruling plan#4195): :meth:`CardPayments.choices_toward`.  A payment planned
+**What a statement offers to pay is what pays it in full** (task#4185,
+ruling#4195): :meth:`CardPayments.choices_toward`.  A payment planned
 toward a statement is money into the card like any other, so each worked-out
 row that counts it drops by as much (R-CC22), and a figure still to pay would
 plan less than its label says.  So each amount is offered at the least one-time
@@ -151,8 +151,8 @@ the statement balance is offered at $800.00.  Payoff rows each payday and $500
 sent dated Jan 28 in Jan 16's paycheck: Jan 16's row is $300.00 and $500.00 is
 left, but a payment dated Jan 27 is in that paycheck too, so that row drops,
 and the statement balance is offered at $800.00.  An offer above what is left
-says by how much, which only the card's own rows paying less can make (task
-plan#4189): $25.00 in the first example, $300.00 in the second.  And where
+says by how much, which only the card's own rows paying less can make
+(task#4189): $25.00 in the first example, $300.00 in the second.  And where
 less of a statement is owed now than is left of its minimum (a true-up or a
 refund after its close), the minimum's offer is what meets it.  **A second press cannot
 plan twice**: two payments
@@ -160,18 +160,18 @@ dated one day count as one of their sum, so planning any amount lowers each
 figure offered by as much, to $0.00 at the least, and a page
 drawn before it is stale (:mod:`app.services.card_statement_payment`).  **A
 due date whose balance is already stated offers nothing**: a payment dated by
-the card's last true-up is inside that figure (ruling plan#2963,
+the card's last true-up is inside that figure (ruling#2963,
 :func:`~._cash_plan._held_by_a_true_up`), so one planned for a statement due on
 the day of a true-up would pay none of it.
 
-**A true-up after a statement's balance was taken leaves its minimum** (ruling
-plan#4159): it restates what the card owes, which B reads, but not what the
+**A true-up after a statement's balance was taken leaves its minimum**
+(ruling#4159): it restates what the card owes, which B reads, but not what the
 statement held, which A reads, so a minimum stands until a payment is recorded,
 for a scheduled minimum row and this answer alike.  A drop the records do not
 explain could be a payment made on the card's website and not recorded, or a
 statement entered too high, and the app cannot tell which.  So each statement
 names what the true-ups the rule reads after its balance was taken lowered the
-card by, added up (ruling plan#4178), as of the latest: the fold's own
+card by, added up (ruling#4178), as of the latest: the fold's own
 corrections (:attr:`~._assertions.CashAnchorCorrection.delta`), never worked
 out again.  Added up, a typo a later true-up fixes, or a charge that posts
 after one, lowers nothing.  A payment recorded, or one planned at the owner's
@@ -189,7 +189,7 @@ own money taken out of A, B, X and Y, so a settled row's plan is what the card
 asked of it and not what is left after paying it.  It never lands, so its own
 date stands in for the day it would land.
 
-Nothing here reads or writes the stored ledger (plan#2516): the figures are the
+Nothing here reads or writes the stored ledger (step#2516): the figures are the
 fold's own.
 
 Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
@@ -348,8 +348,8 @@ class CardPayments:
     ) -> "list[_Credit]":
         """Return *payments*, dated after every row of the plan, priced in date order.
 
-        The card's payments past the last saved paycheck (task plan#4526,
-        ruling plan#4547, :mod:`._card_estimate`): the one walk on the card's
+        The card's payments past the last saved paycheck (task#4526,
+        ruling#4547, :mod:`._card_estimate`): the one walk on the card's
         balance goes on from the plan's own rows, each priced row joining what
         the next one reads, by the loop that prices those rows.
 
@@ -583,7 +583,7 @@ class CardPayments:
             estimated_after: The card's payments past the last saved paycheck
                 dated after a due date, as far as a statement's warning reads
                 them (:meth:`~._card_estimate.CardEstimate.payments_after`,
-                rulings plan#4546 and plan#4556).  Handed in, because the
+                ruling#4546 and ruling#4556).  Handed in, because the
                 walk that prices them is held by the card's fold and imports
                 this module.
 
@@ -654,7 +654,7 @@ class CardPayments:
     ) -> StatementChoices:
         """Return what the owner can plan toward *statement*.
 
-        Task plan#4185, ruling plan#4195 (the module docstring): each amount
+        task#4185, ruling#4195 (the module docstring): each amount
         left to pay is offered at the least one-time payment dated its due
         date that, once planned, leaves that amount's figure at ``0.00``
         (:func:`_least_payment_paying_it`), the card's own rows priced again
@@ -670,7 +670,7 @@ class CardPayments:
 
         Returns:
             The :class:`StatementChoices`: nothing offered on a due date whose
-            balance is already stated (ruling plan#2963, which no planned
+            balance is already stated (ruling#2963, which no planned
             payment can pay any of), nor for a statement the plan pays in
             full.
 
@@ -755,7 +755,7 @@ class CardPayments:
     ) -> "TrueUpDrop | None":
         """Return what the true-ups the rule reads after *valued_on* lowered the card, together.
 
-        Rulings plan#4159 and plan#4178 (the module docstring).  The window is
+        ruling#4159 and ruling#4178 (the module docstring).  The window is
         the rule's own: after the statement's balance was taken, and by the day
         before the asked payment lands, the last day ``_price`` reads a true-up
         for it.  The corrections in it are added up, so a typo a later true-up
@@ -828,21 +828,21 @@ class CardPayments:
         """Return a definition's next payment: its first day on or after *on*.
 
         **The one answer the Recurring page reads for both its Next and Amount
-        columns** (plan tasks plan#3700 and plan#3894), so the two cannot name
+        columns** (task#3700 and task#3894), so the two cannot name
         different rows: the first day one of the definition's rows still planned
         is dated on or after *on*, and what its rows dated that day ask together,
         each read as every reader reads it -- a worked-out row at the card's
         figure, a row typed over at its own.  Two rows on one day are one payment
         that day (two scheduled payments moved into one paycheck are each dated
-        its first day, or today once it has started: ruling plan#4823).
+        its first day, or today once it has started: ruling#4823).
 
         **A row dated before *on* and still unmarked is not next**, whatever it
         reads: its money is the grid's to show.  The earliest worked-out row in
-        the plan answered here until plan#3700, so an unmarked $0.00 row (none
+        the plan answered here until task#3700, so an unmarked $0.00 row (none
         can be marked Paid) held the figure at $0.00 while the next one asked
         $800, and a row typed over was passed by.  A cancelled or settled row is
         not in the plan, so the next is the row after it.  The page's Next date
-        came from the repeat's schedule until plan#3894 and named the cancelled
+        came from the repeat's schedule until task#3894 and named the cancelled
         row's day beside the row after's figure.
 
         Args:

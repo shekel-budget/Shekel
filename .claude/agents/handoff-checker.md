@@ -26,9 +26,9 @@ CHECKED, with why, and counts as a failed item.
 ## Inputs
 
 The prompt that spawns you gives: the note's file, the lane's worktree (an absolute path), its
-card (`plan#N`), each task the session finished (`plan#T`; it may be none), the list of every
+card (`step#N`), each task the session finished (`task#T`; it may be none), the list of every
 worktree, branch and database clone the session made, and two files the lane saved: the card as
-`quill show plan#N` prints it (its spec, its tasks in order, each saying whether git says it is
+`quill show step#N` prints it (its spec, its tasks in order, each saying whether git says it is
 done), and the note the session resumed from, as `quill show` of the task its prompt named prints
 it. Read both with Read. A session that resumed from no note (its card's first, claimed fresh)
 gives no second file, and what an earlier note left standing is then nothing. A card's file not
@@ -70,7 +70,7 @@ Each reads PASS, or what differs, quoting the line of the note and the output th
    it was removed and it is absent, checked the same way. Then list, as information and not a
    failure, every `.claude/worktrees/agent-*` worktree and `worktree-agent-*` branch the note
    does not name: a peer lane's may be among them, and the lane says which are its own.
-6. **Each finished task's file.** For each given task (`plan#T`), `git -C <worktree> ls-tree <the
+6. **Each finished task's file.** For each given task (`task#T`), `git -C <worktree> ls-tree <the
    sha check 2's ls-remote printed> -- plan/tasks/<T>` prints one entry, a `blob`: a task is done
    only once the pushed branch holds its file (R-BAL386), and the note goes on the first task git
    does not say is done. When HEAD is not pushed (the note says why), the same against HEAD, and

@@ -361,7 +361,7 @@ def _lands_inside_the_books(
     answer (:func:`~app.utils.books_boundary.row_books_day`): for a bill its
     cash day (R-PC86), :meth:`~._resolution.ResolvedRecurrence.row_date`, the
     day ``compute_due_date`` gives the occurrence, or the day the row came onto
-    its card where that is later (rulings plan#4836 and plan#4837) -- so a bill
+    its card where that is later (ruling#4836 and ruling#4837) -- so a bill
     scheduled before the books but due after them is kept, and one due ON the
     opening day is not; for an ENVELOPE its paycheck's last day (ruling
     **R-PC89**),

@@ -3,8 +3,8 @@ Shekel Budget App -- Transaction route package: mutation handlers.
 
 Every state-changing transaction route on a single row: the PATCH inline
 edit save, the DELETE soft/hard delete, and the status workflow
-(mark-done, cancel).  The two Credit doors are :mod:`.credit` since plan task
-plan#3056.  A transfer's LEG is not a row
+(mark-done, cancel).  The two Credit doors are :mod:`.credit` since
+task#3056.  A transfer's LEG is not a row
 these doors admit (leaf ``balance:X-bi-6-1``, ruling **R-BAL87**): the grid
 draws it off the parent and its cell calls the transfer's own routes, so the
 three shadow branches this package carried (``_shadow_mutations``, which
@@ -137,7 +137,7 @@ def _apply_regular_update(txn, txn_id, data, *, target_period, posted):
     # each returns ``None`` when it passes.
     #
     # Gate 1, ``_resolve_status_change``: the posted status read as the stored
-    # one (plan#3054), then the state-machine check, before any column moves.
+    # one (task#3054), then the state-machine check, before any column moves.
     # Gate 2, the finalised-row edit lock (#26): a Paid/Received/
     # Credit/Cancelled row's money/period/category/due-date fields cannot be
     # rewritten unless this same request reverts it to Projected.
@@ -239,7 +239,7 @@ def _apply_regular_update(txn, txn_id, data, *, target_period, posted):
     new_status_id = data.get("status_id", txn.status_id)
 
     # Where this envelope's unspent budget was carried, read BEFORE the status
-    # verb: setting the envelope back clears the link (ruling plan#3977), and
+    # verb: setting the envelope back clears the link (ruling#3977), and
     # that next paycheck's cell is the one the save has to redraw.
     carried_into = txn.rolled_into
 
@@ -258,8 +258,8 @@ def _apply_regular_update(txn, txn_id, data, *, target_period, posted):
     # definition said Rent, the row still said Groceries, and the next settle
     # posted `$50.00` to Groceries -- every one-off's shape after the cutover.
     #
-    # **The unlock order owed the row a second ledger reconcile until plan
-    # task plan#3097.**  The status verb reconciled the stored ledger at the
+    # **The unlock order owed the row a second ledger reconcile until
+    # task#3097.**  The status verb reconciled the stored ledger at the
     # transition, which in the unlock order read the PRE-edit row, so an edit
     # moving the period or the category of an envelope whose purchases were
     # posted re-filed nothing (found by 7c-1's adversarial review), and this
@@ -277,7 +277,7 @@ def _apply_regular_update(txn, txn_id, data, *, target_period, posted):
     # The status verb raises the designed ``ValidationError`` (a 400), and the
     # field write's autoflush (below) and the commit raise the concurrency
     # ``StaleDataError`` (a 409) and an ``IntegrityError``.  The verb's ledger
-    # reconcile flushed inside it too until plan task plan#3097 deleted it;
+    # reconcile flushed inside it too until task#3097 deleted it;
     # measured over the whole suite at that task, a PATCH whose reconcile had
     # been its first flush flushes next at the commit below, inside the net.
     # ``credit_workflow.delete_payback_on_credit_revert`` raises no
@@ -374,7 +374,7 @@ def _apply_status(txn, data, new_status_id, press: Press):
     figure or a tender goes through ``transaction_service.apply_requested_status``
     (the route layer's one status entry point, plan step X-ap); one naming
     none of them changes no status.  It reconciled the edited row's stored
-    ledger in that case too until plan task plan#3097 deleted the arm.  Every
+    ledger in that case too until task#3097 deleted the arm.  Every
     comment below is the arm's own, moved with it.
 
     Args:
@@ -636,7 +636,7 @@ def _mark_done_regular(txn, submitted, tender_account_id, posted, target):
     did.**  Reconstructing the pre-change route from git and running the new
     control against it shows the same 409 both ways: the settle's first flush
     sat inside the net under either topology.  That flush was the verb's
-    ledger reconcile until plan task plan#3097 deleted it; measured over the
+    ledger reconcile until task#3097 deleted it; measured over the
     whole suite at that task, a settle whose reconcile had been its first
     flush flushes next at the commit below, inside the net too.  Recorded at
     ``TestTransactionStaleFormPrevention.test_mark_done_catches_a_stale_settle_as_409``.
@@ -809,7 +809,7 @@ def cancel_transaction(txn_id):
     #
     # Every flush of the act, the commit's included, is inside the
     # StaleDataError net, so a concurrent commit surfaces here as a 409, not a
-    # 500.  The verb's ledger reconcile flushed first until plan task plan#3097
+    # 500.  The verb's ledger reconcile flushed first until task#3097
     # deleted it.
     try:
         transaction_service.apply_requested_status(txn, cancelled_id)

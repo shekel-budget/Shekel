@@ -1,7 +1,7 @@
 """
 Shekel Budget App -- the calendar draws a row on the card, chipped, in no total
 
-Ruling plan#3526 (plan task plan#3529): the analytics calendar's day, month and
+ruling#3526 (task#3529): the analytics calendar's day, month and
 year figures count what leaves the balance account, and a row on another
 member of the set is drawn with that account's chip, the one the grid and the
 dashboard draw (``grid/_grid_row_macros.account_chip``).  The service-level

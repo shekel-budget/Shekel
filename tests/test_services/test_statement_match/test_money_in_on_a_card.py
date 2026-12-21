@@ -1,0 +1,599 @@
+"""Money coming in on a credit card: a payment, a refund or cash back, never income.
+
+task#5052 of ``bank_import:X-hf`` (card step#1242), ruling#5048.
+Every unclaimed line of money coming in was offered as income, on a card as on
+Checking.  On a card that is wrong three ways: a payment is the transfer that
+paid it, a refund goes back into the envelope it was spent from, and cash back
+is a credit on the card.  What tells them apart is the card's own statement, by
+the names Capital One gives a payment and cash back.
+
+The figures and the store are made up; the payment and cash back names are the
+bank's own words.
+"""
+
+from datetime import timedelta
+from decimal import Decimal
+
+import pytest
+
+from app.enums import StatementSourceEnum, TxnTypeEnum
+from app import ref_cache
+from app.exceptions import ValidationError
+from app.extensions import db
+from app.models.merchant_rule import MerchantRule
+from app.models.transaction import Transaction
+from app.models.transaction_entry import TransactionEntry
+from app.services import balance_at, statement_match
+from app.services.balance_at import BalanceContext
+from app.services.entry_service import compute_remaining
+from app.services.statement_match import (
+    CreationBar,
+    IncomeCreation,
+    MintedEnvelopes,
+    PurchaseCreation,
+    RuleAnswer,
+    file_new_swipes,
+    merchant_directory,
+    record_income_from_line,
+    review_set,
+    skip_line,
+    state_rules,
+)
+from app.services.statement_match._card_sections import to_explain_sections
+from app.services.statement_match._panel import AddAct
+from app.services.statement_match._undisposed import awaiting_review_count
+from app.services.statement_match._verbs import (
+    TRANSFER_WAITS,
+    TRANSFER_WAITS_ON_A_CARD,
+    TRANSFER_WAITS_TO_BE_ADDED,
+    Verb,
+)
+from tests._test_helpers import create_account_of_type, create_transfer
+from tests.test_services.test_statement_match._builders import (
+    a_bank_line,
+    a_rule,
+    a_scope,
+    a_statement,
+    a_submission,
+    a_transaction,
+    an_answers,
+    an_import,
+)
+
+#: Capital One's own names, off the three real files.
+_PAYMENT = "CAPITAL ONE MOBILE PYMT"
+_CASH_BACK = ("CASH BACK", "CREDIT-CASH BACK REWARD")
+_STORE = "Corner Market"
+
+#: What the Groceries envelope plans, and what the card is opened owing.
+_BUDGET = Decimal("200.00")
+_OWED = Decimal("-800.00")
+
+
+@pytest.fixture(name="card")
+def _card(app, db, seed_user):  # pylint: disable=unused-argument
+    """The owner's one credit card, owing $800.00."""
+    card = create_account_of_type(
+        seed_user, db.session, "Credit Card", "Everyday Card",
+        anchor_balance=_OWED,
+    )
+    db.session.commit()
+    return card
+
+
+def _day(seed_user, offset=5):
+    """Return a day *offset* days into the seeded paycheck."""
+    return seed_user["bootstrap_period"].start_date + timedelta(days=offset)
+
+
+def _money_in(seed_user, card, merchant, amount, *, statement=None):
+    """Stage and commit one line of money coming in on *card*'s OFX statement."""
+    line = a_bank_line(
+        seed_user,
+        statement or an_import(
+            seed_user, card, source=StatementSourceEnum.CAPITAL_ONE_CARD_OFX,
+        ),
+        amount=amount, posted_on=_day(seed_user),
+        description=merchant, merchant=merchant,
+    )
+    db.session.commit()
+    return line
+
+
+def _paid(seed_user, card, amount="800.00"):
+    """Plan a payment of *amount* from Checking to *card*."""
+    transfer = create_transfer(
+        seed_user, seed_user["account"], card, seed_user["bootstrap_period"],
+        amount=Decimal(amount),
+    )
+    db.session.commit()
+    return transfer
+
+
+def _groceries(seed_user):
+    """The recurring Groceries envelope on Checking."""
+    envelope = a_transaction(
+        seed_user, name="Groceries", amount=str(_BUDGET), is_envelope=True,
+    )
+    db.session.commit()
+    return envelope
+
+
+def _balance(seed_user, account):
+    """Return what the books say *account* holds two days after the line."""
+    day = _day(seed_user, 7)
+    return balance_at.balance_at(
+        account,
+        BalanceContext(
+            user_id=seed_user["user"].id,
+            scenario=seed_user["scenario"], as_of=day,
+        ),
+        day,
+    )
+
+
+def _income_rows():
+    """Return every income row the app holds, on any account."""
+    return db.session.query(Transaction).filter(
+        Transaction.transaction_type_id
+        == ref_cache.txn_type_id(TxnTypeEnum.INCOME),
+    ).all()
+
+
+def _record_as_income(seed_user, card, line):
+    """Send *line* to the income door."""
+    return record_income_from_line(
+        IncomeCreation(line_id=line.id), a_scope(seed_user, card),
+        an_answers(seed_user, card),
+    )
+
+
+def _record_as_purchase(seed_user, card, line, **destination):
+    """Send *line* to the purchase door."""
+    return statement_match.create_purchase_from_line(
+        PurchaseCreation(line_id=line.id, **destination),
+        a_scope(seed_user, card), MintedEnvelopes.none_yet(),
+        an_answers(seed_user, card), applied_by_rule=False,
+    )
+
+
+def _one_card(seed_user, card):
+    """Return the inbox's only card, as the Reconcile page builds it."""
+    sections = to_explain_sections(review_set(a_scope(seed_user, card)))
+    (section,) = sections
+    (only,) = section.cards
+    return only
+
+
+def _words(card):
+    """Return a card's sentence as the page prints it."""
+    return " ".join(span.text for span in card.sentence)
+
+
+class TestAPaymentIsItsTransfer:
+    """An $800.00 payment, $800.00 owed."""
+
+    def test_it_is_proposed_and_the_match_settles_both_sides(
+        self, app, db, seed_user, card,
+    ):
+        """The card 800 -> 0, Checking down 800, and no income anywhere."""
+        checking = seed_user["account"]
+        transfer = _paid(seed_user, card)
+        line = _money_in(seed_user, card, _PAYMENT, "800.00")
+        held = _balance(seed_user, checking)
+        assert _balance(seed_user, card) == _OWED
+
+        only = _one_card(seed_user, card)
+        assert only.suggested is Verb.MATCH
+        assert only.offers_ok
+
+        scope = a_scope(seed_user, card)
+        statement_match.accept_match(
+            a_submission(scope, lines=[line], transfers=[transfer]), scope,
+        )
+        db.session.commit()
+
+        assert transfer.status.is_settled
+        assert _balance(seed_user, card) == Decimal("0.00")
+        assert _balance(seed_user, checking) == held - Decimal("800.00")
+        assert _income_rows() == []
+        assert review_set(a_scope(seed_user, card)).unmatched == ()
+
+    def test_with_NO_transfer_it_waits_and_says_to_add_one(
+        self, app, db, seed_user, card,
+    ):
+        """In the inbox, ADD shut, open on the tab that says what to add."""
+        line = _money_in(seed_user, card, _PAYMENT, "800.00")
+
+        review = review_set(a_scope(seed_user, card))
+        assert [item.line.line_id for item in review.add_shut] == [line.id]
+        assert review.recordable_inflows == ()
+        assert review.creatable == ()
+        assert review.parked == ()
+
+        only = _one_card(seed_user, card)
+        assert _words(only) == (
+            "Transfer to this card add it first, then match this line to it"
+        )
+        assert only.opens_on is Verb.TRANSFER
+        assert not only.offers_ok
+        assert only.panel.add is None
+        add = only.panel.offer_for(Verb.ADD)
+        assert not add.is_open
+        assert "add it first" in add.waiting_for
+        assert (
+            only.panel.offer_for(Verb.TRANSFER).waiting_for
+            == TRANSFER_WAITS_TO_BE_ADDED
+        )
+
+    def test_a_transfer_of_ANOTHER_amount_is_there_to_match_by_hand(
+        self, app, db, seed_user, card,
+    ):
+        """$750.00 planned and $800.00 paid: nothing proposed, MATCH opens."""
+        _paid(seed_user, card, "750.00")
+        _money_in(seed_user, card, _PAYMENT, "800.00")
+
+        only = _one_card(seed_user, card)
+
+        assert _words(only) == "Match the transfer that paid this card"
+        assert only.suggested is None
+        assert only.opens_on is Verb.MATCH
+
+    @pytest.mark.parametrize("income", (False, True))
+    def test_a_row_that_is_NOT_a_transfer_in_does_not_read_as_one(
+        self, app, db, seed_user, card, income,
+    ):
+        """A planned fee or redemption opens MATCH's door and not its words."""
+        a_transaction(
+            seed_user, name="Planned on the card", amount="95.00",
+            account=card, income=income,
+        )
+        _money_in(seed_user, card, _PAYMENT, "800.00")
+
+        only = _one_card(seed_user, card)
+
+        assert only.panel.offer_for(Verb.MATCH).is_open
+        assert only.opens_on is Verb.TRANSFER
+
+    @pytest.mark.parametrize("door", ("income", "purchase"))
+    def test_BOTH_create_doors_refuse_it_and_write_nothing(
+        self, app, db, seed_user, card, door,
+    ):
+        """A stale page or a crafted body is refused with the same sentence."""
+        envelope = _groceries(seed_user)
+        line = _money_in(seed_user, card, _PAYMENT, "800.00")
+
+        with pytest.raises(ValidationError, match="Match it to that transfer"):
+            if door == "income":
+                _record_as_income(seed_user, card, line)
+            else:
+                _record_as_purchase(
+                    seed_user, card, line, transaction_id=envelope.id,
+                )
+
+        assert _income_rows() == []
+        assert db.session.query(TransactionEntry).count() == 0
+
+    @pytest.mark.parametrize("answer", ("income", "envelope"))
+    def test_a_STORED_rule_files_nothing_for_one(
+        self, app, db, seed_user, card, answer,
+    ):
+        """No import files a payment, whatever a rule already says of it.
+
+        Neither answer can be stated for one (the case below), so the rules are
+        staged behind the door: a card imported before the words were known.
+        """
+        a_rule(
+            seed_user, _PAYMENT, account=card,
+            **(
+                {"income_category_id": seed_user["categories"]["Salary"].id}
+                if answer == "income"
+                else {"template_id": _groceries(seed_user).template_id}
+            ),
+        )
+        statement = an_import(
+            seed_user, card, source=StatementSourceEnum.CAPITAL_ONE_CARD_OFX,
+        )
+        _money_in(seed_user, card, _PAYMENT, "800.00", statement=statement)
+
+        filing = file_new_swipes(a_scope(seed_user, card), statement.id)
+
+        assert filing.filed_count == 0
+        assert _income_rows() == []
+        assert db.session.query(TransactionEntry).count() == 0
+
+    def test_NEVER_is_the_only_answer_one_takes(
+        self, app, db, seed_user, card,
+    ):
+        """The rule door refuses the rest, and the merchants list says why."""
+        envelope = _groceries(seed_user)
+        _money_in(seed_user, card, _PAYMENT, "800.00")
+        owner = seed_user["user"].id
+
+        refused = state_rules(
+            (a_statement(
+                seed_user, _PAYMENT, RuleAnswer.TEMPLATE, account=card,
+                template_id=envelope.template_id,
+            ),),
+            owner, card.id,
+        )
+        assert "matched to that transfer" in refused.refused[0]
+        assert db.session.query(MerchantRule).count() == 0
+
+        taken = state_rules(
+            (a_statement(seed_user, _PAYMENT, RuleAnswer.NEVER, account=card),),
+            owner, card.id,
+        )
+        db.session.commit()
+        assert taken.refused == ()
+        (entry,) = merchant_directory(
+            owner, card.id, {},
+        ).entries
+        assert entry.summary.pays_this_account
+        assert entry.summary.takes_only_never
+        assert not entry.summary.pays_an_account
+
+        # Answered, the line still says what to do rather than what was said.
+        (barred,) = review_set(a_scope(seed_user, card)).add_shut
+        assert barred.barred_by is CreationBar.PAYS_THIS_ACCOUNT
+        assert barred.answer_door is None
+
+    def test_it_is_COUNTED_and_may_be_skipped(self, app, db, seed_user, card):
+        """The badge asks about it, and Skip is a door the owner has.
+
+        R-JI shuts Skip for checking's end of a payment because the app cannot
+        pair that line; it pairs this one, so the reason does not hold here.
+        """
+        line = _money_in(seed_user, card, _PAYMENT, "800.00")
+        owner = seed_user["user"].id
+        opens = seed_user["bootstrap_period"].start_date
+
+        assert awaiting_review_count(owner, card.id, opens) == 1
+        assert _one_card(seed_user, card).panel.offer_for(Verb.SKIP).is_open
+
+        skip_line(line.id, owner, card.id)
+        db.session.commit()
+
+        assert awaiting_review_count(owner, card.id, opens) == 0
+
+    @pytest.mark.parametrize("name,is_payment", (
+        ("CAPITAL ONE ONLINE PYMT", True),
+        ("CAPITAL ONE AUTOPAY PYMT", True),
+        ("CAPITAL ONE CAFE", False),
+        ("PYMT RETURNED", False),
+    ))
+    def test_the_words_that_name_one(
+        self, app, db, seed_user, card, name, is_payment,
+    ):
+        """However it was made; a store with the bank's name is not one."""
+        line = _money_in(seed_user, card, name, "800.00")
+
+        bars = an_answers(seed_user, card).bars
+
+        assert bars.pays_this_account(line.merchant_id) is is_payment
+
+
+class TestMoneyOutUnderThePaymentsNameIsAPaymentReturned:
+    """$800.00 back out under the name a payment came in by (task#5115).
+
+    It bought nothing, so ADD stays shut.  It is not a payment either, and no
+    transfer to the card could match it: the app refuses one going out of a card
+    (``transfer_service``), so nothing here may tell the owner to add one.
+    """
+
+    def test_it_is_not_told_to_add_a_transfer(self, app, db, seed_user, card):
+        """In the inbox with ADD shut, and SKIP is the act it always has."""
+        _money_in(seed_user, card, _PAYMENT, "-800.00")
+
+        (barred,) = review_set(a_scope(seed_user, card)).add_shut
+        assert barred.barred_by is CreationBar.PAYMENT_RETURNED
+        assert barred.answer_door is None
+
+        only = _one_card(seed_user, card)
+        assert only.suggested is None
+        assert "Transfer to this card" not in _words(only)
+        add = only.panel.offer_for(Verb.ADD)
+        assert not add.is_open
+        assert "a payment that was returned" in add.waiting_for
+        assert "add it first" not in add.waiting_for
+        assert (
+            only.panel.offer_for(Verb.TRANSFER).waiting_for
+            == TRANSFER_WAITS_ON_A_CARD
+        )
+        assert only.panel.offer_for(Verb.SKIP).is_open
+
+    def test_a_planned_payment_does_not_make_it_read_as_one(
+        self, app, db, seed_user, card,
+    ):
+        """A transfer INTO the card is waiting, and this line is not it."""
+        _paid(seed_user, card)
+        _money_in(seed_user, card, _PAYMENT, "-800.00")
+
+        assert _words(_one_card(seed_user, card)) != (
+            "Match the transfer that paid this card"
+        )
+
+    @pytest.mark.parametrize("door,said", (
+        ("income", "ARRIVING"), ("purchase", "a payment that was returned"),
+    ))
+    def test_BOTH_create_doors_refuse_it_and_write_nothing(
+        self, app, db, seed_user, card, door, said,
+    ):
+        """Filed in Groceries it would be $800.00 of spending nobody did."""
+        envelope = _groceries(seed_user)
+        line = _money_in(seed_user, card, _PAYMENT, "-800.00")
+
+        with pytest.raises(ValidationError, match=said):
+            if door == "income":
+                _record_as_income(seed_user, card, line)
+            else:
+                _record_as_purchase(
+                    seed_user, card, line, transaction_id=envelope.id,
+                )
+
+        assert _income_rows() == []
+        assert db.session.query(TransactionEntry).count() == 0
+
+
+class TestTheTransferTabOfAnOrdinaryLine:
+    """What the shut TRANSFER tab says, which turns on whose statement it is."""
+
+    @pytest.mark.parametrize("amount", ("-35.00", "35.00"))
+    def test_on_a_CARD_it_does_not_say_payments_are_recorded_as_paybacks(
+        self, app, db, seed_user, card, amount,
+    ):
+        """A payment's own line on this page is matched to its transfer."""
+        _money_in(seed_user, card, _STORE, amount)
+
+        said = _one_card(seed_user, card).panel.offer_for(
+            Verb.TRANSFER,
+        ).waiting_for
+
+        assert said == TRANSFER_WAITS_ON_A_CARD
+        assert "payback" not in said
+
+    @pytest.mark.usefixtures("card")
+    def test_on_CHECKING_it_is_what_it_was(self, app, db, seed_user):
+        """The control, with a card beside it: finding#1292 holds this one."""
+        a_bank_line(
+            seed_user, an_import(seed_user), amount="-35.00",
+            posted_on=_day(seed_user), description=_STORE, merchant=_STORE,
+        )
+        db.session.commit()
+
+        assert _one_card(
+            seed_user, seed_user["account"],
+        ).panel.offer_for(Verb.TRANSFER).waiting_for == TRANSFER_WAITS
+
+
+class TestARefundGoesBackToAnEnvelope:
+    """$35.00 back from a store on a card owing $800.00."""
+
+    def test_the_owner_names_the_envelope_with_no_rule_stated(
+        self, app, db, seed_user, card,
+    ):
+        """Groceries 200 -> 235, the card -800 -> -765, Checking still."""
+        checking = seed_user["account"]
+        envelope = _groceries(seed_user)
+        line = _money_in(seed_user, card, _STORE, "35.00")
+        held = _balance(seed_user, checking)
+
+        only = _one_card(seed_user, card)
+        assert only.panel.add.act is AddAct.PURCHASE
+        assert only.panel.add.records_a_refund
+        assert [
+            one.transaction_id for one in only.panel.add.destinations
+        ] == [envelope.id]
+        # Nobody has said where it goes, so nothing is suggested.
+        assert only.suggested is None
+
+        created = _record_as_purchase(
+            seed_user, card, line, transaction_id=envelope.id,
+        )
+        db.session.commit()
+
+        db.session.expire_all()
+        entry = db.session.get(TransactionEntry, created.entry_id)
+        assert entry.amount == Decimal("-35.00")
+        assert entry.account_id == card.id
+        assert compute_remaining(
+            _BUDGET, db.session.get(Transaction, envelope.id).purchases,
+        ) == Decimal("235.00")
+        assert _balance(seed_user, card) == Decimal("-765.00")
+        assert _balance(seed_user, checking) == held
+        assert _income_rows() == []
+
+    def test_the_income_door_refuses_it(self, app, db, seed_user, card):
+        """The door that would have booked it as income sends it back."""
+        line = _money_in(seed_user, card, _STORE, "35.00")
+
+        with pytest.raises(ValidationError, match="REFUND"):
+            _record_as_income(seed_user, card, line)
+
+        assert _income_rows() == []
+
+    def test_an_INCOME_answer_the_owner_gave_still_holds(
+        self, app, db, seed_user, card,
+    ):
+        """*Never by default* is not *never*: a stated answer is an answer."""
+        category = seed_user["categories"]["Salary"]
+        a_rule(seed_user, _STORE, account=card, income_category_id=category.id)
+        line = _money_in(seed_user, card, _STORE, "35.00")
+
+        recorded = _record_as_income(seed_user, card, line)
+        db.session.commit()
+
+        row = db.session.get(Transaction, recorded.transaction_id)
+        assert row.account_id == card.id
+        assert row.category_id == category.id
+
+    def test_a_merchant_answered_NEVER_is_barred_there(
+        self, app, db, seed_user, card,
+    ):
+        """The owner's answer shuts ADD, and says where to change it."""
+        a_rule(seed_user, _STORE, account=card)
+        line = _money_in(seed_user, card, _STORE, "35.00")
+
+        (barred,) = review_set(a_scope(seed_user, card)).add_shut
+        assert barred.barred_by is CreationBar.NEVER_A_PURCHASE
+        assert barred.answer_door is not None
+        with pytest.raises(ValidationError, match="never a purchase"):
+            _record_as_income(seed_user, card, line)
+
+
+class TestCashBackIsACreditOnTheCard:
+    """$15.00 of cash back on a card owing $800.00."""
+
+    @pytest.mark.parametrize("name", _CASH_BACK)
+    def test_it_is_a_row_on_the_card(self, app, db, seed_user, card, name):
+        """The card -800 -> -785 and Checking still, by either of its names."""
+        checking = seed_user["account"]
+        line = _money_in(seed_user, card, name, "15.00")
+        held = _balance(seed_user, checking)
+
+        only = _one_card(seed_user, card)
+        assert only.panel.add.act is AddAct.CARD_CREDIT
+        assert only.panel.offer_for(Verb.ADD).is_open
+        assert only.suggested is None
+
+        recorded = _record_as_income(seed_user, card, line)
+        db.session.commit()
+
+        row = db.session.get(Transaction, recorded.transaction_id)
+        assert row.account_id == card.id
+        assert recorded.amount == Decimal("15.00")
+        assert _balance(seed_user, card) == Decimal("-785.00")
+        assert _balance(seed_user, checking) == held
+
+    def test_with_no_rule_the_purchase_door_does_not_take_it(
+        self, app, db, seed_user, card,
+    ):
+        """Cash back is not a refund of anything until the owner says so."""
+        envelope = _groceries(seed_user)
+        line = _money_in(seed_user, card, _CASH_BACK[0], "15.00")
+
+        with pytest.raises(ValidationError, match="not a refund"):
+            _record_as_purchase(
+                seed_user, card, line, transaction_id=envelope.id,
+            )
+
+        assert db.session.query(TransactionEntry).count() == 0
+
+
+class TestABankAccountIsUnchanged:
+    """The control: the same three names on Checking are what they were."""
+
+    @pytest.mark.parametrize("name", (_PAYMENT, _CASH_BACK[0], _STORE))
+    def test_money_in_is_offered_as_income(
+        self, app, db, seed_user, card, name,  # pylint: disable=unused-argument
+    ):
+        """A card beside it changes nothing about Checking's deposits."""
+        a_bank_line(
+            seed_user, an_import(seed_user), amount="35.00",
+            posted_on=_day(seed_user), description=name, merchant=name,
+        )
+        db.session.commit()
+
+        only = _one_card(seed_user, seed_user["account"])
+
+        assert only.panel.add.act is AddAct.INCOME

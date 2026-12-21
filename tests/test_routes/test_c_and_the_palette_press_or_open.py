@@ -1,13 +1,13 @@
 """
-Shekel Budget App -- C and the palette press Credit at once, or open the popover (plan task plan#3114)
+Shekel Budget App -- C and the palette press Credit at once, or open the popover (task#3114)
 
 The C key and the command palette's Credit post no card, no day and no bank
-line, so the door reads the row's own day and its one card (plan task
-plan#3056), and a press naming no line may free none (ruling R-CC127).  They
+line, so the door reads the row's own day and its one card
+(task#3056), and a press naming no line may free none (ruling R-CC127).  They
 press at once only where that is the press the popover would make: one card,
 and no bank line a match names that the press would free.  With no card the
 popover asks for one, with two or more it asks which, and where Credit would
-unmatch a bank line it names the line first (ruling plan#3112, Josh
+unmatch a bank line it names the line first (ruling#3112, Josh
 2026-11-09: "Open the popover"); there they open the popover instead.
 
 The cell says which, as the route decided it: ``data-can-credit`` where Credit
@@ -173,7 +173,7 @@ class TestTheCellSaysPressOrOpen:
         """$120 Hotel Paid, matched to HOTEL -$120.00, set back: one card, yet the popover opens.
 
         Credit would move the kept payment onto the Visa and unmatch the line
-        (ruling plan#3112's example), which the popover names beside Credit
+        (ruling#3112's example), which the popover names beside Credit
         before the press and the C key could not.
         """
         txn, _line, _visa = matched_and_reverted(seed_user)
@@ -219,7 +219,7 @@ class TestTheCellSaysPressOrOpen:
     ):
         """Two cards, the bill living on the Amex: one other card, so it presses onto the Visa.
 
-        Ruling plan#3225: Paid with the Amex picked records that it went on
+        ruling#3225: Paid with the Amex picked records that it went on
         the Amex, so Credit on it means another card.
         """
         visa = add_card(seed_user)
@@ -256,9 +256,9 @@ class TestTheCellSaysPressOrOpen:
     ):
         """$0.00 Groceries, the Visa alone: it presses, as the ruling says, and is refused in words.
 
-        Ruling plan#3112 opens the popover for no card, two or more, or a bank
+        ruling#3112 opens the popover for no card, two or more, or a bank
         line to free, and presses "on every other row".  The door refuses a
-        press that would put $0.00 on the card (plan task plan#3056), 400
+        press that would put $0.00 on the card (task#3056), 400
         with the sentence the popover prints beside its disabled Credit, and
         nothing is written.
         """

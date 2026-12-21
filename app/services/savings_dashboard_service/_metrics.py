@@ -289,7 +289,7 @@ def _recent_expenses_monthly(
     so understated the emergency fund they need).
 
     **What left is what each expense MOVED on checking, whichever account its
-    row is on** (ruling plan#4939, plan task plan#4940), read from the producer
+    row is on** (ruling#4939, task#4940), read from the producer
     the grid's and the calendar's totals read
     (:func:`~app.services.balance_at.expenses_paid_from`).  This loaded the
     settled rows filed on checking and added each one's whole figure, so a
@@ -360,8 +360,8 @@ def _committed_expense_floor(
     Recurring surface applies governs the emergency-fund baseline.
 
     **A bill on a card that checking pays counts, and no payment into a card**
-    (ruling plan#3896, plan tasks plan#3700 and plan#3898; the Recurring
-    page's rule, ruling plan#3527): the card's bills leave checking through
+    (ruling#3896, task#3700 and task#3898; the Recurring
+    page's rule, ruling#3527): the card's bills leave checking through
     the card's one payment, later than they are bought, and the payment
     carries nothing else that commits.  The ruling's cost: a card paid at its
     minimum still counts its bills in full, and a statement payment pays them
@@ -381,7 +381,7 @@ def _committed_expense_floor(
     checking does not bring a card's bills in, as no payment into a card is
     counted: a card paid off from savings with $100 a month more from checking
     counts none of its bills here, where any transfer from checking into it
-    counted them all until plan#3898.  An archived card's bills, whose payment
+    counted them all until task#3898.  An archived card's bills, whose payment
     is archived with it, are not counted.  The cost is the ruling's: a fixed
     amount sent to the card, or a balance carried and paid down, is not in
     this floor, while the operand
@@ -420,9 +420,9 @@ def _committed_expense_floor(
         return Decimal("0.00")
 
     # The aggregator prices both queries' definitions on the pass's day as
-    # one set (``obligations_aggregator.todays_price``, ruling plan#2693),
-    # which loads what pricing reads itself (plan#4236), so neither query
-    # applies the pricing options it took from plan#2733.  This floor reads
+    # one set (``obligations_aggregator.todays_price``, ruling#2693),
+    # which loads what pricing reads itself (task#4236), so neither query
+    # applies the pricing options it took from task#2733.  This floor reads
     # two facts of a transfer definition itself, before any pricing: the
     # destination ``pays_a_card`` reads, a joined load on the definition, and
     # the card-payment settings ``is_card_payment_definition`` reads, which

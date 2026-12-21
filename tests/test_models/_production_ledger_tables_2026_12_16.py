@@ -1,4 +1,4 @@
-"""What production's catalogue held for the stored ledger's seven tables, which plan#4783 drops.
+"""What production's catalogue held for the stored ledger's seven tables, which task#4783 drops.
 
 Read on production, read-only, on 2026-12-16 at revision ``d913d743c78c``: the
 oracle revision ``93610f087ad4``'s downgrade is graded against

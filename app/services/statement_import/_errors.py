@@ -1,9 +1,9 @@
 """The statement import's refusals: every exception the import door can raise.
 
-**Moved here verbatim from** :mod:`app.exceptions` (plan step plan#2232,
+**Moved here verbatim from** :mod:`app.exceptions` (step#2232,
 ruling **R-IR**: pylint's 1,000-line module ceiling stays, and the session
 that breaks a module is the one that splits it).  That module stood at 975
-lines, and the refusal plan#2232 adds would have taken it past the ceiling;
+lines, and the refusal step#2232 adds would have taken it past the ceiling;
 the import's family is the one cut that is a subject of its own -- raised
 only by this package, caught only by the statement routes through
 :class:`StatementImportError` -- so it lives beside the door that raises it,
@@ -118,6 +118,47 @@ class StatementBalanceUnexplained(StatementImportError):
         )
 
 
+class StatementAccountKindMismatch(StatementImportError):
+    """The source exports one KIND of account and this account is another.
+
+    A card's export chosen on an account that is not a card, or a bank
+    account's export chosen on a debt (plan step ``bank_import:X-hf``,
+    step#1242).  :class:`StatementAccountMismatch` cannot catch it: that one
+    compares the file's own account name with the one recorded before, and a
+    FIRST import has none recorded, so the wrong account would be learned as
+    the right one.
+
+    **It is also what keeps a debt's balance in the held sign**
+    (**finding#1512**, ruling **credit_card:R-CC47**).  A bank that states what is
+    OWED as a positive figure would otherwise have it recorded as money the
+    account holds, off by twice the debt; only a reader built for a card's
+    file has answered for that sign.
+
+    Attributes:
+        account_name: The Shekel account the file was offered to.
+        for_a_card: Whether the source exports a card's statement.
+    """
+
+    def __init__(self, account_name, *, for_a_card):
+        self.account_name = account_name
+        self.for_a_card = for_a_card
+        cause, remedy = (
+            (
+                f"This kind of file is a credit card's statement, and "
+                f"'{account_name}' is not a credit card.",
+                "Import it on the statements page of the card it is for.",
+            )
+            if for_a_card else
+            (
+                f"This kind of file is a bank account's statement, and "
+                f"'{account_name}' is an account you owe money on.",
+                "Import it on the statements page of the bank account it is "
+                "for.",
+            )
+        )
+        super().__init__(f"{cause}  Nothing was imported.  {remedy}")
+
+
 class StatementAccountMismatch(StatementImportError):
     """The file names an account other than the one it is being imported into.
 
@@ -174,12 +215,12 @@ class StatementAccountMismatch(StatementImportError):
 
 #: What frees a held line id, said once for both refusals that name one
 #: (:class:`StatementLineIdMoved`, :class:`StatementLineIdsShareALine`).
-#: **An id is held for as long as its LINE is recorded** (ruling
-#: **plan#2233**): ``budget.line_source_ids`` goes with its line and at no
+#: **An id is held for as long as its LINE is recorded**
+#: (**ruling#2233**): ``budget.line_source_ids`` goes with its line and at no
 #: other time, and a line goes when the last import showing it is deleted.
 #: So deleting the import that first showed the id is not enough while
 #: another import -- another source's, or a later one of this source's --
-#: still shows the line.  *Until plan step plan#2232 the sentence said "delete
+#: still shows the line.  *Until step#2232 the sentence said "delete
 #: the import that recorded it", which was true while an id was held only by
 #: its own source's sightings.*
 _HELD_ID_REMEDY = (
@@ -202,7 +243,7 @@ class StatementLineIdMoved(StatementImportError):
     record: the file means a second line under an id this source holds on
     one.  The door refuses it here, before the pairing
     (``_plan._refuse_moved_ids``); ``uq_line_source_ids_account_source_external``
-    (plan step plan#2232) refuses the same state to a writer outside the
+    (step#2232) refuses the same state to a writer outside the
     door and to two imports racing through it.
 
     Attributes:
@@ -230,7 +271,7 @@ class StatementLineIdMoved(StatementImportError):
 class StatementLineIdsShareALine(StatementImportError):
     """A file states two ids as two lines that this source holds on ONE line.
 
-    Plan step plan#2232.  A recorded line can hold two ids from one source:
+    step#2232.  A recorded line can hold two ids from one source:
     the reconciliation pairs by this source's id first and by its wording
     after (ruling **R-BI10**), so a file whose line carried a NEW id and the
     wording of a held line was paired to that line, and the line gained the

@@ -255,7 +255,7 @@ class TransactionEntry(
         # exists only because PostgreSQL requires a UNIQUE over exactly the
         # referenced columns before a composite foreign key may target them.
         # The same construction, for the same reason, as
-        # ``uq_transactions_id_account``.
+        # ``uq_transactions_id_user``.
         db.UniqueConstraint(
             "id", "account_id", name="uq_transaction_entries_id_account",
         ),
@@ -516,8 +516,8 @@ class TransactionEntry(
     # on this account by the fold (``cash_ledger._movement_scope._on_account``)
     # and the worked-out ledger (``ledger_lines.purchase_target``), whatever
     # account its parent row names.  (The stored ledger's anchor self-heal read
-    # it off the legs posted on this account's linked row from plan task
-    # plan#2613 until plan task plan#3133 deleted it.)
+    # it off the legs posted on this account's linked row from
+    # task#2613 until task#3133 deleted it.)
     # ``ON DELETE RESTRICT``, as ``transactions.account_id`` is: a record of
     # money that moved through an account does not vanish with
     # the account (ruling **R-CC32**), and this single-column key is the

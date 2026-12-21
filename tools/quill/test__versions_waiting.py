@@ -1,5 +1,5 @@
-"""What a release of ``dev`` would move (:func:`tools.quill._versions.versions_waiting`, rulings
-plan#2829, plan#2876): the one question the daily job's mention and ``quill next`` both ask, of
+"""What a release of ``dev`` would move (:func:`tools.quill._versions.versions_waiting`,
+ruling#2829, ruling#2876): the one question the daily job's mention and ``quill next`` both ask, of
 the remote-tracking ``main`` against ``dev``, over every file that pins versions.  Throwaway
 repositories; ``tools/release/test__changes.py`` grades the walk's every shape through the
 release tool's listing, which reads it too."""
@@ -63,7 +63,7 @@ def test_no_version_moved_leaves_nothing_waiting(code):
 
 
 def test_a_version_production_does_not_run_waits_too(code):
-    """Ruling plan#2876: a pin moved in a file production's image leaves out and no deploy reads
+    """ruling#2876: a pin moved in a file production's image leaves out and no deploy reads
     still waits, as ``main`` runs its own copy of a workflow: an action only ``updates.yml`` pins,
     and the dev compose file's image, each named by its file."""
     workflow = ".github/workflows/updates.yml"
@@ -80,7 +80,7 @@ def test_a_version_production_does_not_run_waits_too(code):
 
 
 def test_while_main_holds_no_lock_every_locked_package_waits(code):
-    """The window between plan#1183 landing and its release: ``main`` holds no lock, so each
+    """The window between step#1183 landing and its release: ``main`` holds no lock, so each
     package reads against none, which a release would bring."""
     _branches(code, {"app.py": "0"}, {LOCK: lock(("flask", "3.1.1"), ("zeta", "0.6.4"))})
     assert versions_waiting(code) == (Moved(LOCK, "flask", (), ("3.1.1",)),

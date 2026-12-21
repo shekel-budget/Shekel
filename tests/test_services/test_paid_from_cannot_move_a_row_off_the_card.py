@@ -1,9 +1,9 @@
 """
-Shekel Budget App -- "Paid from" cannot move a row off the card (plan task plan#3289)
+Shekel Budget App -- "Paid from" cannot move a row off the card (task#3289)
 
-Ruling **plan#3227**, with plan#3054's comment on plan task plan#2931: a row
+**ruling#3227**, with task#3054's comment on task#2931: a row
 Credit put on the card from another account is drawn Credit, and its way off
-the card is Undo CC (plan task plan#3055), after which Paid takes it from the
+the card is Undo CC (task#3055), after which Paid takes it from the
 account the owner picks.  So the full-edit popover draws no "Paid from" box on
 such a row, and the seam's one reading of a submitted account
 (``status_seam.tender_for_status``) refuses one other than the card in a
@@ -160,8 +160,8 @@ class TestWhatIsNotRefused:
         """$25.00 Received into the Visa, corrected to Savings: the $25.00 moves.
 
         Received, not Paid, so the row is not drawn Credit and Undo CC is not
-        its way off: "Received into" lists the cards and the cash (ruling
-        plan#3310).
+        its way off: "Received into" lists the cards and the cash
+        (ruling#3310).
         """
         card = _card(seed_user)
         savings = add_savings(seed_user, observed_on=_SAVINGS_OPENS)
@@ -187,7 +187,7 @@ class TestWhatIsNotRefused:
 
         Its payment is on its own account, so it is not a row put on the card
         from another account; "Paid from" lists its own card and the cash
-        (ruling plan#3227).
+        (ruling#3227).
         """
         card = _card(seed_user)
         db.session.commit()

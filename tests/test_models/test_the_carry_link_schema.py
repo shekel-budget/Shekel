@@ -1,9 +1,9 @@
 """A carry's link names a row of the same owner, definition and scenario, structurally.
 
-Task **plan#3985** under plan step **balance:X-ax**, ruling **plan#3973**:
+**task#3985** under plan step **balance:X-ax**, **ruling#3973**:
 migration ``0ec92ce1634b`` gives ``budget.transactions`` a ``rolled_into_id``,
 set on the SOURCE row, naming the row a carry-forward rolled its unspent budget
-into.  Carry-forward writes it, through the settle (plan#3989), and writes only
+into.  Carry-forward writes it, through the settle (task#3989), and writes only
 links these rules admit, so nothing in the suite reaches a refusal but this
 module.
 
@@ -210,7 +210,7 @@ class TestTheLegalShapeIsAdmitted:
         """A new target and its source's link flush together.
 
         The carry-forward's CREATE arm writes the next paycheck's row and the
-        link in one act (plan#3989), and the target has no id until it is
+        link in one act (task#3989), and the target has no id until it is
         inserted.  The mapped relationship is what orders the target's INSERT
         before the source's UPDATE.
         """

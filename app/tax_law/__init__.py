@@ -23,7 +23,7 @@ at plan step salary:X-at-2.
 
 **Adding a tax year** is a new ``_year_<YYYY>.py`` beside the others, listed
 in :data:`LAW` below.  Its federal rules must cover every filing status, it
-states its per-child credits once for all of them (ruling plan#3340), and it
+states its per-child credits once for all of them (ruling#3340), and it
 must cite its sources, or importing it fails (:mod:`app.tax_law._types`); the
 bracket ladders are checked for gaps and for rates that climb, a refundable
 child credit cap for staying within its credit, and the years for none

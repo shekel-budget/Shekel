@@ -37,7 +37,7 @@
    2026-08-17).
 #}
 {% set locked = txn.status and txn.status.is_immutable %}
-{#- **The status this card DRAWS** (plan task plan#3054): a row put on the card
+{#- **The status this card DRAWS** (task#3054): a row put on the card
     is stored Paid and drawn Credit (`drawn_status`, the one answer the grid's
     cell and cards draw too), so its context line says Credit, it offers Undo
     CC and no Paid, and its Status dropdown selects Credit -- whose untouched
@@ -61,19 +61,19 @@
    box below and the "Paid from" picker's predicate next. #}
 {% set correctable = amount_correctable if amount_correctable is defined else true %}
 {# **The "Paid from" picker's ONE render predicate** (plan step
-   credit_card:CC-5-3, ruling R-CC15; the list is ruling plan#3227's): WHICH
+   credit_card:CC-5-3, ruling R-CC15; the list is ruling#3227's): WHICH
    ACCOUNT a payment under this row moved through -- the row's own, then every
    account of the owner's that holds cash, then on money coming in ("Received
-   into") every card (ruling plan#3310) (`movement_account.paid_from_accounts`,
+   into") every card (ruling#3310) (`movement_account.paid_from_accounts`,
    the add-purchase form's tuple, the one every door gates on), PLUS the
    account the row RECORDS when that is no longer nameable (an account since
-   archived, or the card a Projected row's kept payment is still on, finding
-   plan#3105), so the preselected option always exists and an untouched Save is
+   archived, or the card a Projected row's kept payment is still on,
+   finding#3105), so the preselected option always exists and an untouched Save is
    the echo the door drops (`tender_accounts`, the route's `_tender_picker`).
    Drawn only when there is a choice (ruling R-CC34: a one-account owner's card
    is byte-identical), only where the row can settle or has settled (a
    Cancelled or old Credit row books no payment), never on a row put on the
-   card from another account, whose way off it is Undo CC (plan task plan#3289:
+   card from another account, whose way off it is Undo CC (task#3289:
    `put_on_the_card`, the route's `takes_off_the_card`, which the door's
    refusal asks too), and only where the settle verb would HONOUR it
    (`correctable`: a row whose record is its purchases has no ONE payment to
@@ -111,11 +111,11 @@
     and the status to Paid / Received in one press takes it off, on a row that
     settles at its plan -- no purchases, no retained figure outranking the
     estimate (`retained`), and nothing carried in, which a $0.00 of the row's
-    own would still record (`carried_in`, ruling plan#3978) -- so that one Save is named rather than refused as
+    own would still record (`carried_in`, ruling#3978) -- so that one Save is named rather than refused as
     out of date at every try (ruling R-CC129, "Warn in both places").
     `zero_caption`: a $0.00 typed in Actual takes it off, but on a row put on
-    the card, where the seam refuses one and names Undo CC (plan task
-    plan#5095).  `tender_caption`:
+    the card, where the seam refuses one and names Undo CC
+    (task#5095).  `tender_caption`:
     a different "Paid from" pick re-points it. -#}
 {% set withdraws_a_line = payment_withdraws and payment_withdraws.frees_a_line %}
 {% set paid_caption = withdraws_a_line and txn.status_id == STATUS_PROJECTED
@@ -136,12 +136,12 @@
 {% set payback_caption = payback_withdraws is defined and payback_withdraws
    and payback_withdraws.frees_a_line and txn.status_id == STATUS_CREDIT %}
 {#- **The card's sixth caption: what Undo CC does to a row put on the card**
-    (plan task plan#3055, ruling plan#3104: "the popover says so before you
+    (task#3055, ruling#3104: "the popover says so before you
     press").  Undo CC, and a Save setting Status back to Projected -- the
     unlock the settled row's notice below points to -- move its payment off
     the card onto the row's own account, so a later Paid takes it from that
     account and a later Credit puts it back on the card, said only where
-    Credit would be offered (`credit_returns_it`, plan task plan#5095: not
+    Credit would be offered (`credit_returns_it`, task#5095: not
     onto an archived card, nor on a row tracking its purchases); said on EVERY
     such row, matched or not, since the revert-to-edit case is where the owner
     would otherwise press Paid unwarned.  Where a match names the payment on
@@ -150,16 +150,16 @@
     `put_on_the_card` (set above; `status_seam.revert_moves_payment_home`)
     says whether the revert moves it; a bill that lives on the card does not.
     Where the card would then be in credit, its last sentence says by how
-    much (plan task plan#3095, ruling plan#3955): `left_in_credit`, the
+    much (task#3095, ruling#3955): `left_in_credit`, the
     route's read of the card's balance without the payment, so a payoff
     already marked Paid is shown as money the card keeps.  The figure alone:
     a refund can leave a card in credit too. -#}
 {% set off_card_frees = withdraws_a_line and put_on_the_card %}
-{#- **What Credit says before the press** (plan task plan#3056).  Credit is
+{#- **What Credit says before the press** (task#3056).  Credit is
     offered on a Projected expense whose purchases are not tracked (each
     purchase names its own account, so Credit is per purchase there):
     `credit_offered`, the route's answer (`transaction_service.credit_offered`,
-    which the cell's C key stamp reads too, plan task plan#3114).
+    which the cell's C key stamp reads too, task#3114).
     `credit_cards` are the cards it could mean (`movement_account.
     credit_cards`, the producer the press asks when nothing is named): with
     none the card asks the owner to add one, one is named, and two or more
@@ -228,8 +228,8 @@
 
     {#- Credit posts its day and card (`#credit-press-<id>`, below) and the
         lines the card named; with no card in the app, or nothing to put on
-        one, it is drawn disabled beside the sentence saying why (plan task
-        plan#3056). -#}
+        one, it is drawn disabled beside the sentence saying why
+        (task#3056). -#}
     {% if credit_offered %}
     <button type="button" class="btn btn-xs btn-warning flex-grow-1"
             hx-post="{{ url_for('transactions.mark_credit', txn_id=txn.id) }}"
@@ -246,9 +246,9 @@
       <i class="bi bi-credit-card"></i> Credit
     </button>
     {#- Undo CC on a row DRAWN as Credit: an old Credit row, whose press
-        deletes its payback, and a row on the card (plan task plan#3054),
+        deletes its payback, and a row on the card (task#3054),
         whose press sets it back to Projected with its payment on the row's
-        own account (plan task plan#3055). -#}
+        own account (task#3055). -#}
     {% elif drawn and drawn.id == STATUS_CREDIT %}
     <button type="button" class="btn btn-xs btn-outline-warning flex-grow-1"
             hx-delete="{{ url_for('transactions.unmark_credit', txn_id=txn.id) }}"
@@ -282,8 +282,8 @@
     </button>
     {% endif %}
   </div>
-  {#- **The Credit press's day and card, said before the press** (plan task
-      plan#3056, the trace's S10: 15 of the 21 Credit rows on the 2026-11-04
+  {#- **The Credit press's day and card, said before the press**
+      (task#3056, the trace's S10: 15 of the 21 Credit rows on the 2026-11-04
       dump were dated their paycheck's first day, not the day he bought it).
       The "Money moved on" box, the name and bounds the settled row's own box
       uses, shows the day the press puts the row on the card (`credit_on`,
@@ -406,7 +406,7 @@
         <label class="form-label mb-0 small">Estimated</label>
         {% if budget_editable %}
         {#- The row's OWN budget, and what is carried in on top of it said under
-            the box (ruling plan#3978): a figure typed here never states the
+            the box (ruling#3978): a figure typed here never states the
             carried money, which moves with the envelope it came from.  The
             cell shows the total. -#}
         {% set carried = carried_in[txn.id] %}
@@ -546,7 +546,7 @@
          -- the seam's one default, ruling R-CC42), so an untouched Save posts
          an echo the door drops, and a bill reverted out of a settle from
          another account shows that account (one put on the card is home
-         again, plan#3104).  On a Projected row the value rides the Paid /
+         again, ruling#3104).  On a Projected row the value rides the Paid /
          Received buttons (`hx-include`) and a Save that sets Status to Paid;
          on a settled row a different pick re-points the payment.  The render
          predicate is `tender_picker`, stated once at the top of this card. #}
@@ -629,18 +629,18 @@
          instead of failing as a 400 after Save.  The allowed_status_ids
          default keeps legacy render sites without the context permissive.
 
-         **It speaks the DRAWN status** (plan task plan#3054): a row put on
+         **It speaks the DRAWN status** (task#3054): a row put on
          the card selects Credit, offers Credit and Projected
          (`transaction_service.offerable_status_ids`), and an untouched Save
          posts Credit, which the door reads as the stored Paid.
 
-         **No Status pick enters Credit** (plan task plan#3057, finding
-         plan#2133): the state machine admits no move into it, so Credit is
+         **No Status pick enters Credit** (task#3057,
+         finding#2133): the state machine admits no move into it, so Credit is
          offered only on a row drawn Credit and is disabled elsewhere.  Its
          title names the Credit button above on a row that offers it
          (`credit_offered`) and the purchases on a row tracking them; on any
          other row it is the generic one.  (Paid puts a Projected row on a
-         card when it lives there or its kept payment is, finding plan#3105.) #}
+         card when it lives there or its kept payment is, finding#3105.) #}
       {% set allowed_ids = allowed_status_ids if allowed_status_ids is defined else none %}
       <div class="mb-2">
         <label class="form-label mb-0 small">Status</label>
@@ -660,8 +660,8 @@
           {% endfor %}
         </select>
         {#- **What setting a carried envelope back takes out of the next
-            paycheck** (ruling plan#4901), said before the Save: the link is
-            cleared (ruling plan#3977) and Mark Paid makes none.  Drawn where
+            paycheck** (ruling#4901), said before the Save: the link is
+            cleared (ruling#3977) and Mark Paid makes none.  Drawn where
             the money still sits in the row it rolled into, the one case the
             Save goes through: once that row is paid the seam refuses, and
             `carried_on` names a later one. -#}
@@ -738,8 +738,8 @@
          CC payback's date is its own optional note, priced through its
          parent, and stays clearable.
 
-         **On a card a move leaves a repeating row's date the owner's** (ruling
-         plan#2991; ``card_today.date_left_by_a_move``): its box opens, so a
+         **On a card a move leaves a repeating row's date the owner's**
+         (ruling#2991; ``card_today.date_left_by_a_move``): its box opens, so a
          real charge date can be typed, and its hold keeps every pass off it.  It may move
          but not clear, as a placed row's may not. #}
       <div class="mb-2">
@@ -931,6 +931,6 @@
   {% endif %}
 
   {#- The delete control, last on the card and outside the form:
-      ``grid/_transaction_full_edit_delete.html`` (plan task plan#3957). -#}
+      ``grid/_transaction_full_edit_delete.html`` (task#3957). -#}
   {% include "grid/_transaction_full_edit_delete.html" %}
 </div>

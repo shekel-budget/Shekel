@@ -1,14 +1,14 @@
 """One day of the bank comparison, opened: every line and every row behind it.
 
 The DRILL-DOWN half of :mod:`app.services.bank_agreement`, split from the
-agreement fold by plan step ``balance:X-bk-2`` (plan#1192, task plan#2363)
+agreement fold by plan step ``balance:X-bk-2`` (step#1192, task#2363)
 because the module stood at 988 lines and that step adds to the fold.  The two
 halves share no code: the fold prices every drawn day from the cash walk and
 the imported runs, and this lists what makes up ONE day -- the bank's lines
 posted on it and the app's settled movements on it, each with its match state
 -- for the agreement page's day view and for
 :func:`~app.services.outstanding_difference.disagreement_list`.  On a card the
-rows include its unmarked rows counted from their date (ruling plan#2926),
+rows include its unmarked rows counted from their date (ruling#2926),
 since the day's ``recorded`` holds them.  Callers reach
 both through the package, never this module (``shekel-private-module-import``).
 
@@ -41,7 +41,7 @@ class DayLine:
     Attributes:
         line_id: The ``budget.bank_statement_lines`` row, so a reader that
             must ACT on the line -- the one-time reconcile's act sheet (plan
-            step ``balance:X-bk-2``, plan#1192) -- names it rather than
+            step ``balance:X-bk-2``, step#1192) -- names it rather than
             re-finding it by day and figure, which two same-day lines of one
             amount would make ambiguous.
         amount: The signed figure the bank posted.
@@ -69,7 +69,7 @@ class DayRow:
             sheet cancels or matches exactly this movement, and a second walk
             of the ledger to recover its id would be a second statement of
             which movements are on the day.  ``None`` for a card's unmarked
-            row counted from its date (ruling plan#2926), which no movement
+            row counted from its date (ruling#2926), which no movement
             records yet: the day's ``recorded`` counts it from the plan.
         amount: The signed cash the row moved -- the same figure the fold
             counted, so the rows shown here sum to the day's ``recorded``.
@@ -226,7 +226,7 @@ def _rows_on(
     homes; migration ``2eabfa596ee0`` re-keyed those onto the movement.
 
     **A card's unmarked row counted from this day is listed too**, since the day's
-    ``recorded`` holds it (ruling plan#2926).  It names no movement and reads
+    ``recorded`` holds it (ruling#2926).  It names no movement and reads
     unmatched: accepting a match settles a row and dates a movement, so nothing
     in the plan is ever claimed.
     """

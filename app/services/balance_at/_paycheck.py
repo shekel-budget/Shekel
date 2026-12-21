@@ -4,12 +4,12 @@ Not a balance: the contribution tier's own record of a payday
 (:class:`~._asset_contributions.PaydayContribution`), published because a page
 states it beside the balance it built ("you $X / employer $Y") and a second
 resolution of the deduction, the year's limit or the employer match could
-disagree with the one the fold credits (plan task plan#4844).  Two reads of it:
+disagree with the one the fold credits (task#4844).  Two reads of it:
 the current paycheck (:func:`current_paycheck_contributions`), and every one
 through a date (:func:`contribution_schedules`).
 
 **What the deductions are SET to and what this paycheck TOOK are two facts**
-(task plan#4916, ruling plan#4915).  They part once the year's limit is full:
+(task#4916, ruling#4915).  They part once the year's limit is full:
 ``$1,400.00`` is still the amount the owner chose, and ``$0.00`` is what the
 paycheck put in.  A page that copied the second as the first offered ``$0.00``
 as the current amount of a plan paying ``$1,400.00`` again from January.
@@ -38,7 +38,7 @@ from ._levers import ProjectionLevers
 
 if TYPE_CHECKING:
     # Type-only: the read pass imports the seam, never the reverse
-    # (``_context``'s docstring, plan task plan#4520).
+    # (``_context``'s docstring, task#4520).
     from ._context import BalanceContext
 
 
@@ -105,7 +105,7 @@ def contribution_schedules(
 
     The schedule each account's balance was built from, so a page asking how
     much of a future year's limit the plan uses reads the plan's own answer for
-    that year rather than multiplying one paycheck's out (ruling plan#4915).
+    that year rather than multiplying one paycheck's out (ruling#4915).
 
     Args:
         accounts: The accounts to read, the pass owner's, each with its

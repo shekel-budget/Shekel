@@ -328,8 +328,8 @@ def test_each_one_home_header_is_sent_once(client, name):
 
     Production's ``/login`` carried each twice (measured 2026-11-14): once
     from the after-request hook and once from nginx, whose ``add_header``
-    sends its copy beside the app's rather than replacing it.  Ruling
-    plan#4210 made the hook their one home; this is the app's half, and
+    sends its copy beside the app's rather than replacing it.
+    ruling#4210 made the hook their one home; this is the app's half, and
     ``tests/test_deploy/test_proxy_trust_and_headers/`` holds nginx's, that
     no nginx file sets any of them.  ``headers.get`` and ``in`` answer the
     same for one copy as for two, so the copies are counted over the

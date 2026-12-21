@@ -62,10 +62,10 @@ class EntryCreateSchema(BaseSchema):
     and whether it may hold a purchase, is ``entry_service.create_entry``'s
     gate against the ROW's owner.  It is absent from :class:`EntryUpdateSchema`
     because the update door has no "Paid from": its CC tick moves a purchase
-    onto or off a card instead (plan task plan#3142).
+    onto or off a card instead (task#3142).
 
-    **``on_card`` is the CC tick and ``card_account_id`` its pick** (plan task
-    plan#2930, ruling plan#2888): ticked, the purchase goes on the owner's
+    **``on_card`` is the CC tick and ``card_account_id`` its pick**
+    (task#2930, ruling#2888): ticked, the purchase goes on the owner's
     card, and the form draws the pick only for two or more cards.  The add
     door wrote the CC flag from the tick until then; it writes none now
     (``entry_service.EntryDetails``).  Which card, and whose, is the door's.
@@ -73,7 +73,7 @@ class EntryCreateSchema(BaseSchema):
     drawn before the deploy, whose box posts ``is_credit=on``, puts its
     purchase on the card as the ruling says, rather than having the field
     dropped as unknown and the purchase filed on checking unasked (the
-    review of plan#2930, M3: grid pages stay open across a deploy).
+    review of task#2930, M3: grid pages stay open across a deploy).
     """
 
     @pre_load
@@ -154,8 +154,8 @@ class EntryUpdateSchema(BaseSchema):
     # ticked this as posted and the statement does not actually show it", which
     # must put the purchase back among the outstanding ones.
     settled_on = fields.Date(allow_none=True)
-    # **The CC tick and its "Which card" pick** (plan task plan#3142, ruling
-    # plan#2888): changing the tick MOVES the purchase, onto the card, back to
+    # **The CC tick and its "Which card" pick** (task#3142,
+    # ruling#2888): changing the tick MOVES the purchase, onto the card, back to
     # its row's account or to another card; on an old flagged line it keeps
     # or takes off the flag (``entry_service._details.tick_edit``).  It posts
     # as ``is_credit`` (``data_key``), the add form's name.  Absent asks
@@ -163,7 +163,7 @@ class EntryUpdateSchema(BaseSchema):
     on_card = fields.Boolean(data_key="is_credit")
     card_account_id = RowId()
     # **The edit form's word that it draws the tick as the purchase IS**
-    # (plan task plan#3142's review, M2): ticked where the purchase is on a
+    # (task#3142's review, M2): ticked where the purchase is on a
     # card.  The form drawn before that task ticked the box only for the old
     # CC flag, so its box left off over a purchase on a card, posted by a
     # Save that only re-described it, would read as an un-tick and move the
@@ -174,8 +174,8 @@ class EntryUpdateSchema(BaseSchema):
     tick_drawn = fields.Boolean()
     # The bank lines the edit form's CC caption NAMED (plan step
     # ``credit_card:CC-5-4a-5``, rulings **R-CC80** / **R-CC127**): what the
-    # tick frees by moving the purchase out of a match naming it (plan task
-    # plan#3142), or what un-ticking the envelope's last old flagged line frees
+    # tick frees by moving the purchase out of a match naming it
+    # (task#3142), or what un-ticking the envelope's last old flagged line frees
     # when it deletes a payback a match names.  Posted by the owner's edit
     # form, empty when it names none.  ``allow_none`` is presence:
     # :class:`~app.schemas.validation._helpers.ShownIds` says why.
@@ -186,7 +186,7 @@ class EntryUpdateSchema(BaseSchema):
 
     @validates_schema
     def refuse_a_tick_drawn_the_old_way(self, data, **kwargs):
-        """Refuse a CC tick posted by an edit form drawn before plan task plan#3142.
+        """Refuse a CC tick posted by an edit form drawn before task#3142.
 
         Raises:
             ValidationError: When the tick is posted without the form's

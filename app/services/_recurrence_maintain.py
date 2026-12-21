@@ -2,8 +2,8 @@
 Shekel Budget App -- What a regenerate pass DECIDES about the rows already there
 
 The half of the two recurrence engines' shared logic that a regeneration alone
-asks, split from :mod:`app.services._recurrence_common` (task plan#4809, ruling
-plan#3544): a transaction pass and a transfer pass classify their existing rows
+asks, split from :mod:`app.services._recurrence_common` (task#4809,
+ruling#3544): a transaction pass and a transfer pass classify their existing rows
 by these functions, so the two cannot drift.
 
   - the regenerate pass's whole DECISION -- which rows are the rule's to
@@ -17,7 +17,7 @@ It reads rows and writes none: each engine's own applier is the only thing that
 writes (``recurrence_engine._maintain``, ``transfer_recurrence``), and the pass that
 performs both is ``recurrence_engine._pass``.  What a template's rows CLAIM, which the
 create half asks, is :mod:`app.services._occurrence_claims`', with the generate path
-that shares it (plan#4524 moved it there from ``_recurrence_common``).
+that shares it (step#4524 moved it there from ``_recurrence_common``).
 
 **``partition_regeneration_rows`` is gone** (plan step R10-b).  It classified a
 row for the DELETE-and-recreate regenerate machine -- conflict, immutable, or
@@ -154,10 +154,10 @@ class PlacedRow(NamedTuple):
 class NamedOccurrences(NamedTuple):
     """What a maintain pass creates rows for, and which existing rows it keeps.
 
-    **Two answers, because the pass reads the rule from a date on** (finding
-    plan#3036, ruling **plan#4960**).  *The rule does not name this date in a
+    **Two answers, because the pass reads the rule from a date on**
+    (finding#3036, **ruling#4960**).  *The rule does not name this date in a
     paycheck from today on* is not *the rule dropped this date*, and the pass read
-    them as one until task plan#4809: an unpaid bill left over from a paycheck that
+    them as one until task#4809: an unpaid bill left over from a paycheck that
     had ended was hard-deleted by the next save of its definition, and checking read
     its amount too high.
 
@@ -332,7 +332,7 @@ def classify_maintain_work(
     maintained, a row it no longer names is retired, and either becomes a
     conflict the moment the owner's own records are in the way.  A row left over
     from a paycheck that has ended is maintained whatever the rule names now, and
-    when nothing repeats any more (ruling **plan#4960**, :class:`NamedOccurrences`).
+    when nothing repeats any more (**ruling#4960**, :class:`NamedOccurrences`).
     It READS --
     its own claimants among them -- and writes nothing, so what a regeneration
     decides can still be asserted without a database write.
@@ -351,7 +351,7 @@ def classify_maintain_work(
     2026-08-28 -- a row whose occurrence the rule has dropped is NOT named, so
     it retires when it carries nothing and is held back as a conflict when it
     carries the owner's records.  **Dropped means dropped from a paycheck this
-    pass could write into** (ruling **plan#4960**, 2026-12-20): a bill first funded by
+    pass could write into** (**ruling#4960**, 2026-12-20): a bill first funded by
     a paycheck that had ended was read as dropped too, though the pass had only not
     looked there.  A row is never silently re-pointed at whatever
     occurrence is left over in its paycheck: that is a deduction only if every

@@ -278,7 +278,7 @@ def counting_calls(*targets):
 def recording_folds():
     """Record every modelled fold the balance seam resolves while the block runs.
 
-    The instrument for "did this pass fold the account again" (task plan#4878),
+    The instrument for "did this pass fold the account again" (task#4878),
     which a bare count cannot answer: a fold resolved again to a LATER day is
     the memo growing, and one resolved again to a day already covered is the
     memo missing.  Patched on ``_asset_fold``, whose ``modelled_fold`` is the
@@ -496,7 +496,7 @@ def transfer_amount(xfer):
     the new figure, and a basis memoizes for the length of a read pass.  It is
     asked of ``cash_ledger.amounts_by_key`` with the transfer alone
     (``priced_alone``), since pricing one row is the amount model's own
-    (ruling plan#4123).
+    (ruling#4123).
 
     Args:
         xfer: The transfer to price.

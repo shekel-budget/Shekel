@@ -46,7 +46,7 @@ def _require_month_ceiling_pair(
     is how a value comes to be maintained by nobody and believed by someone.
 
     The actionable check in front of ``ck_recurrence_rules_max_per_month_unit``
-    (plan step plan#2302), which holds a writer that never reaches this one.
+    (step#2302), which holds a writer that never reaches this one.
 
     Membership is :func:`~app.services.recurrence.can_repeat_within_month`,
     and not a second list of units: that predicate is what the picker offers
@@ -158,7 +158,7 @@ class RecurrenceSpec:  # pylint: disable=too-many-instance-attributes
             third Tuesday" from the month's start, "the last Friday" from its
             end -- or ``None``, the default and every rule authored before
             plan step recurrence:R8-c, to read it by its day of the month
-            (rulings plan#2668, plan#2670).  The week number and the weekday
+            (ruling#2668, ruling#2670).  The week number and the weekday
             come from *starts_on*, so this is the whole of what a caller
             states about them.  Refused at construction beside a
             *nominal_day*, on a unit with no month coordinate, and where the

@@ -11,7 +11,7 @@ def capture_sql_statements(fn):
     The statement-capture idiom the advisory-lock suites grade against: it is
     the only way to assert, at the unit level, that a given path DOES or does
     NOT take a lock.  *It graded the ORDER too, the lock taken before the read
-    it protects, through ``advisory_lock_precedes``, which plan task plan#3084
+    it protects, through ``advisory_lock_precedes``, which task#3084
     deleted once no test called it.*
 
     It lived as a private ``_capture_statements`` in
@@ -27,8 +27,8 @@ def capture_sql_statements(fn):
     a per-scenario one, or a constant -- which is exactly what two independent
     adversarial reviews caught it doing.  See :func:`advisory_lock_keys`.
 
-    **It pauses Python's cycle collector while *fn* runs** (ruling
-    plan#4828), so a count measures what the code asks and not when the
+    **It pauses Python's cycle collector while *fn* runs**
+    (ruling#4828), so a count measures what the code asks and not when the
     collector last ran.  The session's identity map holds its rows by weak
     reference, and rows that refer to one another are freed only when the
     collector runs, so whether a reader late in a request finds a row an
@@ -44,7 +44,7 @@ def capture_sql_statements(fn):
     What a paused count cannot see is a statement production runs only after
     a collection: a later reader's load of rows an earlier reader let go,
     which then come back without what the earlier reader loaded onto them.
-    The ``/savings`` case above is such a statement, and card plan#4830
+    The ``/savings`` case above is such a statement, and card step#4830
     holds it.
 
     Args:

@@ -1,8 +1,8 @@
 """
 Shekel Budget App -- a card payment paid in part, or beside an extra one
 
-Plan step **credit_card:CC-6**, its task plan#4047 (rulings **R-CC22**,
-**plan#2888**, **plan#2889**; plan#2679's third bullet before its split).  The
+Plan step **credit_card:CC-6**, its task#4047 (rulings **R-CC22**,
+**ruling#2888**, **ruling#2889**; task#2679's third bullet before its split).  The
 card's payment is switched on its page to the statement balance on each
 statement's due date, and then, through the doors a browser posts:
 
@@ -14,14 +14,14 @@ statement's due date, and then, through the doors a browser posts:
   dated after the due date, even in the same paycheck, leaves that row whole and
   comes off the next statement;
 * **the Recurring page** names the payment by its next row: that row's day under
-  Next, and its figure, worked out or typed over, under Amount (plan#3894's
+  Next, and its figure, worked out or typed over, under Amount (task#3894's
   reader, ``balance_at.next_card_payment``).
 
 **The same two on payoff rows each payday**, the payment every card is made
 with, through the same doors.  Neither was driven so before: the partial's
 PATCH in ``tests/test_routes/test_transfers/test_a_worked_out_payment_at_each_door.py``
 posts the controls of the transfers page's quick edit, which no page draws now
-(``transfers/_transfer_cell.html``, task plan#3810), and the extra in
+(``transfers/_transfer_cell.html``, task#3810), and the extra in
 ``tests/test_routes/test_card_row_with_no_date.py`` is dated after a true-up
 that holds it, never subtracted from the row that counts it.
 
@@ -79,7 +79,7 @@ _ZERO = Decimal("0.00")
 
 #: The Recurring page's monthly cell for a payment into a card the card works
 #: out: no figure, as none of it repeats, and the note that it is not in the
-#: totals (ruling plan#3527, task plan#3700).
+#: totals (ruling#3527, task#3700).
 _NO_MONTHLY = "-- Not in the totals: it pays the card's bills, which the totals count"
 
 #: The Recurring page's words for a repeat on each statement's due date.
@@ -307,7 +307,7 @@ class TestTheExtraPayment:
         """$200 sent in the Jan 16 paycheck is dated Jan 16: Jan 27 pays $600.
 
         The Jan 16 paycheck has not started on Jan 8, so the transfer form
-        dates the extra its first day (ruling plan#2965).  Jan 16 is after the
+        dates the extra its first day (ruling#2965).  Jan 16 is after the
         Jan 5 close and on or before Jan 27, so it is not inside the $800.00
         statement and is subtracted: 800 - 200 = $600.00.  The Feb 5 statement
         holds all three: 800 - 200 - 600 = $0.00.  The Recurring page names
@@ -381,7 +381,7 @@ class TestPayoffRows:
     ):
         """$200 sent in the Jan 16 paycheck: Jan 16 pays $600, Jan 30 nothing.
 
-        Dated Jan 16 (ruling plan#2965), the extra is in the Jan 16 row's own
+        Dated Jan 16 (ruling#2965), the extra is in the Jan 16 row's own
         paycheck, which that row counts: 800 - 200 = $600.00.  Jan 30 pays what
         the card owed at the end of Jan 29: 800 - 200 - 600 = $0.00.
         """

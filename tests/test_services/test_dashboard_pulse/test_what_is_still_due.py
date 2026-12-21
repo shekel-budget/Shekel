@@ -326,7 +326,7 @@ class TestTheBillsAreThePaychecksAcrossTheSet:
     ):
         """Rent $300.00 on checking due 03-22, the phone $45.00 on the card due 03-25.
 
-        Still-due is checking's $300.00 alone (ruling plan#3524: the card's
+        Still-due is checking's $300.00 alone (ruling#3524: the card's
         payment counts the phone); the due-soon list holds both rows, the
         phone chipped to the card, and the hero is checking's.
         """

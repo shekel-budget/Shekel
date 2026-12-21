@@ -1,6 +1,6 @@
 """Every door that can price a card's worked-out payment holds a read pass.
 
-Plan step **credit_card:CC-6**, its task plan#2859.  A worked-out row stores no
+Plan step **credit_card:CC-6**, its task#2859.  A worked-out row stores no
 figure, so a basis held by no read pass refuses it (``AmountUnresolvable``), and
 until this task every door here did.  Each case drives the door a browser drives,
 on a row nobody has typed over.
@@ -126,7 +126,7 @@ def _body(response):
 
 @pytest.mark.usefixtures("read_on_jan_10")
 class TestTheTransferDoors:
-    """The six doors plan#2890's trace measured raising, each on an untyped row."""
+    """The six doors task#2890's trace measured raising, each on an untyped row."""
 
     def test_the_cell_draws_the_price(self, auth_client, template):
         """GET /transfers/cell answers the worked-out $500.00."""
@@ -227,7 +227,7 @@ class TestTheChooser:
         """It answers the worked-out $500.00 off the pass it is handed.
 
         Each kind supplied a one-row resolver (``resolve_amount``), opening a
-        pass per row, until plan step plan#4093 (ruling plan#4123) priced every
+        pass per row, until step#4093 (ruling#4123) priced every
         conflicted row through the set door on the edit's own read pass.
         """
         row = _row(template, _JAN_16)
@@ -316,7 +316,7 @@ class TestTheReconcilePanel:
 
         $700.00 charged, $300.00 typed on Jan 16 and $200.00 left as shown, so
         Feb 13's row asks 700 - 300 - 200 = $200.00.  The box's figure is recorded
-        as typed, which nobody did: finding plan#2952.
+        as typed, which nobody did: finding#2952.
         """
         _spent(
             seed_user, _row(template, _JAN_16).to_account,
@@ -417,8 +417,8 @@ class TestCarryForwardThroughTheBrowser:
     ):
         """Jan 16's paycheck carries into Jan 30's: the modal says $500.00, then it cancels.
 
-        A payoff row is cancelled where it is and the next paycheck's own asks (ruling
-        plan#4909).
+        A payoff row is cancelled where it is and the next paycheck's own asks
+        (ruling#4909).
         """
         row_id = _row(template, _JAN_16).id
         source_id = seed_periods[1].id

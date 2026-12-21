@@ -211,8 +211,8 @@ def new_transfer_template():
         # predicate the doors refuse with (plan step credit_card:CC-6).
         due_date_cards=configured_card_ids(accounts),
         # Which destinations are cards with a payment of their own, a transfer
-        # into which is an extra payment the form says so beside (task
-        # plan#4046); and no card payment's lock, which only its own edit form
+        # into which is an extra payment the form says so beside
+        # (task#4046); and no card payment's lock, which only its own edit form
         # carries.
         card_ids_with_a_payment=card_payoff.card_ids_with_a_payment(accounts),
         card_payment_lock=None,
@@ -462,7 +462,7 @@ def edit_transfer_template(template_id):
     # memo, the second for free, and a loan-tracking payment is priced by it.
     pass_ctx = BalanceContext.build(current_user.id)
     # The owner's day, once, for the history panel and the Amount box; see
-    # the transaction twin (plan#2732).
+    # the transaction twin (task#2732).
     today = display_today()
 
     return render_template(
@@ -486,7 +486,7 @@ def edit_transfer_template(template_id):
         due_date_cards=configured_card_ids(accounts),
         card_ids_with_a_payment=card_payoff.card_ids_with_a_payment(accounts),
         # A card's worked-out payment pays its card only and repeats as its
-        # card's page sets it (task plan#4046): the form shows its
+        # card's page sets it (task#4046): the form shows its
         # destination disabled and its repeat in words, with no control, and
         # the two values above go unread for it.  ``None`` for every other
         # definition.
@@ -613,8 +613,8 @@ def update_transfer_template(template_id):
     )
     #
     # Then a card's worked-out payment states no part of its repeat here: its
-    # card's page sets it, and its form renders no recurrence control (task
-    # plan#4046), so a submission stating one is refused as its destination's
+    # card's page sets it, and its form renders no recurrence control
+    # (task#4046), so a submission stating one is refused as its destination's
     # move is.
     refused = _first_template_fk_refusal(
         template, data, submission,
@@ -642,10 +642,10 @@ def update_transfer_template(template_id):
         series=template_amount_service.series_image(template),
         had_recurrence_rule=template.recurs,
         # A transfer names two accounts; the chooser asks no account question
-        # of one (task plan#3237).
+        # of one (task#3237).
         account_id=None,
         # What this save says of the rows it adds to a card, handed to the
-        # refusal and the regeneration alike (task plan#4849).
+        # refusal and the regeneration alike (task#4849).
         comes_on=rows_an_edit_adds(
             template, pass_ctx,
             submission.rows_come_on(template.recurrence_rule, display_today()),
@@ -667,7 +667,7 @@ def update_transfer_template(template_id):
     # (build + link) branches.
     #
     # Ahead of both, a typed amount on a derive-mode loan payment is refused:
-    # it states no price, and its form shows no Amount box (ruling plan#2694).
+    # it states no price, and its form shows no Amount box (ruling#2694).
     refusal = refuse_a_typed_worked_out_amount(template, data, edit_form)
     if refusal is None:
         settled = settle_destination_for_update(
@@ -796,7 +796,7 @@ def _regenerate_and_commit_template(
     occurrences the save would leave: graded before it, the refusal would
     read a rule the save does not keep.  AFTER the conflict chooser's answers
     too, which are part of the state the save leaves, so it is handed to the
-    regeneration to be asked between the two (task plan#4809).  A refusal
+    regeneration to be asked between the two (task#4809).  A refusal
     rolls the whole pending write back, the sync's and the answers included.
 
     Then re-runs ``transfer_recurrence.regenerate_for_template`` against the
@@ -897,7 +897,7 @@ def _regenerate_and_commit_template(
     # notice beside this one -- so the two sentences contradicted each other on
     # a single save.  This one now says what it can promise, and the retained
     # notice says which rows it did not reach.  **One left over from a paycheck
-    # that has ended stays too** (task plan#5092, ruling plan#4960): it is still
+    # that has ended stays too** (task#5092, ruling#4960): it is still
     # owed, whether or not the transfer goes on repeating.
     if before.had_recurrence_rule and not template.recurs:
         flash(

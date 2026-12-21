@@ -66,7 +66,7 @@ EVERY_PAYCHECK = "Every paycheck"
 #: cadence, the 1st of its month for a monthly one, January 1st of its year
 #: for a yearly one.
 #:
-#: **The KEYS are the set of units a line may repeat by** (ruling plan#2591,
+#: **The KEYS are the set of units a line may repeat by** (ruling#2591,
 #: amending R-SAL37's "the whole set"), read by :func:`picks_paychecks`, so
 #: the offer the salary page renders, the refusal its schema makes and this
 #: table cannot disagree about it.  A line's rule picks WHICH paychecks take
@@ -127,7 +127,7 @@ def first_occurrence(
             is a broken invariant rather than a state to paper over.
         KeyError: The canonical unit is not one a payroll line may repeat by
             -- the salary page offers the three above and its schema refuses
-            any other (:func:`picks_paychecks`, ruling plan#2591), so a unit
+            any other (:func:`picks_paychecks`, ruling#2591), so a unit
             reaching here came around both.
     """
     opening = calendar.opening_bound()
@@ -144,7 +144,7 @@ def first_occurrence(
 
 
 def picks_paychecks(unit: RecurrenceUnitEnum) -> bool:
-    """Whether a payroll line may repeat by *unit* (ruling plan#2591).
+    """Whether a payroll line may repeat by *unit* (ruling#2591).
 
     Read off :data:`_ZERO_AT_THE_OPENING`'s keys, the one statement of the
     set; see that table for why the ``WEEK`` unit is not in it.  The
@@ -165,7 +165,7 @@ def line_cadences() -> tuple[AuthorableCadence, ...]:
 
     The recurrence package's own offer set
     (:func:`~app.services.recurrence.authorable_cadences`) narrowed to the
-    units a line may repeat by (:func:`picks_paychecks`, ruling plan#2591),
+    units a line may repeat by (:func:`picks_paychecks`, ruling#2591),
     in that set's order.  Narrowed rather than restated, so a placement the
     package stops offering leaves this set too.
 

@@ -4,15 +4,15 @@ Revision ID: b3d7f1a9c5e2
 Revises: f6d3a9c1e7b4
 Create Date: 2026-12-21
 
-Plan step **credit_card:CC-6**, its task plan#5092 (ruling **plan#5109**: "Each
+Plan step **credit_card:CC-6**, its task#5092 (**ruling#5109**: "Each
 repeating bill and transfer saves the day its schedule first gave it, and later
 edits never change that")::
 
     budget.transactions    + first_due_on DATE NULL
     budget.transfers       + first_due_on DATE NULL
 
-An edit keeps an unpaid row left over from a paycheck that has ended (ruling
-plan#4960), so it has to know which paycheck funded the row when it was written.
+An edit keeps an unpaid row left over from a paycheck that has ended
+(ruling#4960), so it has to know which paycheck funded the row when it was written.
 The repeat that placed it is overwritten by the edit, and on a card ``due_date``
 moves with the row, so the day is kept on the row.  The models' comments say more.
 

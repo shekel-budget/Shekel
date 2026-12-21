@@ -1,6 +1,6 @@
 """A recurring transfer into a configured loan is bounded by the loan's start.
 
-Card plan#2436, task plan#4087, ruling **plan#3954**: the recurrence books
+Card step#2436, task#4087, **ruling#3954**: the recurrence books
 floor asks where an account's books START (:func:`app.services.cash_ledger
 .books_start`), so a configured loan bounds a recurring definition at its
 origination, as its balance and every movement into it are, and its opening

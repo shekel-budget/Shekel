@@ -7,7 +7,7 @@ declaration lives in :mod:`app.routes.card._bp` (cycle-break), and each
 per-concern module imports it from there and registers its routes against it
 -- the ``app/routes/loan/`` package's shape.  Born at plan step
 **credit_card:CC-2** with one door, the card's terms; CC-3 added the two APR
-doors (set by date, remove); plan#2331 the terms' remove door; CC-6 the
+doors (set by date, remove); step#2331 the terms' remove door; CC-6 the
 payment door; CC-11 adds the card cockpit.
 
 The card's PAGE is not here yet: until CC-11 a card renders on the shared cash
@@ -24,10 +24,10 @@ Module map:
   ``budget.credit_card_params``).
 * :mod:`app.routes.card.apr` -- the APR doors (``budget.rate_history``).
 * :mod:`app.routes.card.payment` -- the payment door: payoff rows or a payment
-  scheduled with the card company (``budget.card_payment_settings``, task
-  plan#2679).
+  scheduled with the card company (``budget.card_payment_settings``,
+  task#2679).
 * :mod:`app.routes.card.statement_payment` -- the payment toward a statement
-  the card page's warning offers, and the warning's refresh (task plan#4119).
+  the card page's warning offers, and the warning's refresh (task#4119).
 * :mod:`app.routes.card._payments_follow` -- the unpaid payments follow a
   change of their dates, the terms doors' and the payment door's.
 * :mod:`app.routes.card._page` -- what the card's page shows of it.

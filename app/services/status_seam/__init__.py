@@ -41,7 +41,7 @@ subjects**: :mod:`._seam` (the mechanics -- ``apply_status_change`` and the two
 form-submission readings), :mod:`._record` (WHAT a settle records: the
 ``Settlement`` value and the reads over it), and :mod:`._refusals` (the
 invariants stated as guards); :mod:`._covering` writes a row's covering
-movement (:mod:`._covering_reads`, since plan task plan#3055, holds what
+movement (:mod:`._covering_reads`, since task#3055, holds what
 readers ask of it; the read twin of its match withdrawals,
 ``pending_payment_withdrawals``, sits beside the writes instead, since it asks
 the session and those readers are pure) and, since plan step

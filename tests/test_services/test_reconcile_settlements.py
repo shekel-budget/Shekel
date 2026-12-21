@@ -25,7 +25,7 @@ graded here:
   every fact on X.
 
 The worked example was the rulings' own: Groceries `$120.00` planned on
-Checking, paid from the card, reopened.  **Ruling plan#3104 (developer
+Checking, paid from the card, reopened.  **ruling#3104 (developer
 2026-11-09) re-expressed it** under CLAUDE.md rule 5, its option text as
 picked: a revert of a row put on the card now takes its payment home
 (``status_seam._covering._move_home``), so "48 tests in 9 files that set
@@ -36,7 +36,7 @@ holds is now Groceries planned on SAVINGS, paid from CHECKING and reopened,
 read on Checking's panel; every assertion stands but the accounts.  The one
 card-only arm, the "paid from this card" wording, is a bill's, and is reached
 the one way left for a bill: one planned on the card, paid there, reopened, its
-definition then moved to Checking (finding plan#3105 owns whether that way
+definition then moved to Checking (finding#3105 owns whether that way
 should stay).  A refund received into the card is still listed there as before.
 """
 
@@ -155,7 +155,7 @@ def _savings_bill_reopened(seed_user, period, submitted=None, **row):
     """A bill planned on a new Savings account, paid from Checking, reopened.
 
     *row* is :func:`_row`'s keywords but ``account``.  The payment is kept
-    un-dated on Checking (ruling plan#3104, the module docstring).
+    un-dated on Checking (ruling#3104, the module docstring).
     """
     return _paid_from_and_reopened(
         _row(seed_user, period, account=add_savings(seed_user), **row),
@@ -232,7 +232,7 @@ class TestTheListOffersAReopenedPaymentFromHere:
     ):
         """The ruling's own case, offered under its own section and the ROW's tick form.
 
-        Re-expressed by ruling plan#3104: a Savings bill paid from Checking,
+        Re-expressed by ruling#3104: a Savings bill paid from Checking,
         offered on Checking, where it was a Checking bill paid from the card.
         """
         with app.app_context():
@@ -269,7 +269,7 @@ class TestTheListOffersAReopenedPaymentFromHere:
         Checking with no caption (finding CC-378).  The developer ruled the
         behaviour changed (R-CC126, 2026-09-30): "Checking's list leaves it
         out ... Each list offers only money that moved on its own account".
-        Re-expressed by ruling plan#3104: the row's own account is Savings
+        Re-expressed by ruling#3104: the row's own account is Savings
         and the payment's is Checking.
         """
         with app.app_context():
@@ -297,7 +297,7 @@ class TestTheListOffersAReopenedPaymentFromHere:
     ):
         """Paid from Checking: the card's statement cannot show it.
 
-        Re-expressed by ruling plan#3104: a Savings bill paid from Checking,
+        Re-expressed by ruling#3104: a Savings bill paid from Checking,
         where it was a Checking bill paid from card A, read on card B.
         """
         with app.app_context():
@@ -321,7 +321,7 @@ class TestTheListOffersAReopenedPaymentFromHere:
         A dated payment posts and folds on its own day, so it is not
         outstanding on this statement.  The seam keeps a covering movement's
         day in step with its row, so this state is PLANTED: the reopened row's
-        payment given back a day.  Re-expressed by ruling plan#3104 (module
+        payment given back a day.  Re-expressed by ruling#3104 (module
         docstring).
         """
         with app.app_context():
@@ -342,7 +342,7 @@ class TestTheListOffersAReopenedPaymentFromHere:
     ):
         """Ruling R-CC113 ("Hide it"): its purchases are its figure now.
 
-        Re-expressed by ruling plan#3104 (module docstring).
+        Re-expressed by ruling#3104 (module docstring).
         """
         with app.app_context():
             checking_id = seed_user["account"].id
@@ -366,7 +366,7 @@ class TestTheListOffersAReopenedPaymentFromHere:
     def test_a_CANCELLED_row_is_not_offered(self, app, seed_user, seed_periods):
         """Only a Projected row is money the projection still holds.
 
-        Re-expressed by ruling plan#3104 (module docstring).
+        Re-expressed by ruling#3104 (module docstring).
         """
         with app.app_context():
             checking_id = seed_user["account"].id
@@ -383,8 +383,8 @@ class TestTheListOffersAReopenedPaymentFromHere:
         """R-CC118 ("Once the bill is due"): the row's own landing day, as its own list asks.
 
         A bill due on the 14th of a paycheck that started on the 2nd: not on
-        the 10th's statement, and on the 14th's.  Re-expressed by ruling
-        plan#3104 (module docstring): Checking offers it, and Savings, the
+        the 10th's statement, and on the 14th's.  Re-expressed by
+        ruling#3104 (module docstring): Checking offers it, and Savings, the
         row's own account, does not.
         """
         with app.app_context():
@@ -407,7 +407,7 @@ class TestTheOffersWording:
     def test_a_card_reads_paid_from_this_card(self, app, seed_user, seed_periods):
         """R-CC111's row, verbatim in shape.
 
-        Re-expressed by ruling plan#3104: a Checking bill paid from the card
+        Re-expressed by ruling#3104: a Checking bill paid from the card
         and reopened takes its payment home now, so the state is reached the
         one way left (:func:`_card_bill_moved_to_checking`).
         """
@@ -469,7 +469,7 @@ class TestTheOffersWording:
     ):
         """R-CC119 ("Add 'Close'"): the tick closes the envelope, and the block says so.
 
-        Re-expressed by ruling plan#3104 (module docstring).
+        Re-expressed by ruling#3104 (module docstring).
         """
         with app.app_context():
             txn = _savings_bill_reopened(
@@ -497,7 +497,7 @@ class TestTheTick:
         The gap itself is graded on a real statement by
         :class:`TestTheGapClosesByThePayment`; this case presents
         Checking's governing assertion for an earlier day, so it grades the
-        writes and the cash facts only.  Re-expressed by ruling plan#3104
+        writes and the cash facts only.  Re-expressed by ruling#3104
         (module docstring): the row's own account, whose cash facts do not
         move, is Savings.
         """
@@ -539,7 +539,7 @@ class TestTheTick:
     ):
         """R-CC110: the amount box books what the statement shows.
 
-        Re-expressed by ruling plan#3104 (module docstring).
+        Re-expressed by ruling#3104 (module docstring).
         """
         with app.app_context():
             txn = _savings_bill_reopened(seed_user, seed_periods[0])
@@ -560,7 +560,7 @@ class TestTheTick:
     ):
         """R-CC110's worked case: offered at the re-priced $125, typed 120, paid $120.00.
 
-        Re-expressed by ruling plan#3104 (module docstring).
+        Re-expressed by ruling#3104 (module docstring).
         """
         with app.app_context():
             checking_id = seed_user["account"].id
@@ -583,7 +583,7 @@ class TestTheTick:
     ):
         """R-CC116: Checking's own bill and a Savings bill paid from it land in one submission.
 
-        Re-expressed by ruling plan#3104 (module docstring): the statement is
+        Re-expressed by ruling#3104 (module docstring): the statement is
         Checking's, where it was the card's.
         """
         with app.app_context():
@@ -619,7 +619,7 @@ class TestTheTick:
     ):
         """Whichever tick lands first leaves the other list nothing to settle.
 
-        Re-expressed by ruling plan#3104 (module docstring): ticked on
+        Re-expressed by ruling#3104 (module docstring): ticked on
         Checking, then absent from Savings, the row's own account.
         """
         with app.app_context():
@@ -664,7 +664,7 @@ class TestTheTick:
     ):
         """R-CC119's act: the tick closes the envelope at the kept typed $120, on Checking.
 
-        Re-expressed by ruling plan#3104 (module docstring).
+        Re-expressed by ruling#3104 (module docstring).
         """
         with app.app_context():
             checking_id = seed_user["account"].id
@@ -692,7 +692,7 @@ class TestTheTick:
         Until plan step credit_card:CC-5-4a-5c-1 a typed $0.00 settled the
         row with no payment at all.  The developer ruled the behaviour
         changed (R-CC125, 2026-09-30): "The panel refuses a $0.00 payment
-        today ... Nothing changes".  Re-expressed by ruling plan#3104 (module
+        today ... Nothing changes".  Re-expressed by ruling#3104 (module
         docstring).
         """
         with app.app_context():
@@ -728,7 +728,7 @@ class TestTheTwoRowScopesLogOneFieldsTicks:
         ROW field's whole posted set as ``requested_count`` -- the documented
         meaning since the field became shared; the route's own notice
         compares the submission with what landed across both.  Re-expressed
-        by ruling plan#3104 (module docstring): the statement is Checking's,
+        by ruling#3104 (module docstring): the statement is Checking's,
         where it was the card's, and the id no scope offers is a Savings bill
         with no payment, where it was a Checking bill.
         """
@@ -780,8 +780,8 @@ class TestAStatementLinksEveryFactOnItsOwnAccount:
         """The shape the old body got wrong: it linked the row, which the row's key refuses.
 
         The row is put on the card by a Credit press, today typed as its day
-        (the day the settle took when "Paid from" named the card, until plan
-        task plan#3232: ruling plan#3227 refuses a card there).
+        (the day the settle took when "Paid from" named the card, until
+        task#3232: ruling#3227 refuses a card there).
         """
         with app.app_context():
             card = _card(seed_user)
@@ -830,7 +830,7 @@ class TestTheGapClosesByThePayment:
         the tick, $0.00 after.  Savings' cash facts and posted ledger do not
         move -- the money was never Savings'.  (The per-day read is inline:
         ``linked_net_by_date`` would net the payment's own leg in.)
-        Re-expressed by ruling plan#3104 (module docstring): the statement is
+        Re-expressed by ruling#3104 (module docstring): the statement is
         Checking's and the row's account Savings, where they were the card's
         (asserted -$500 on 1/5 and -$620 on 1/10) and Checking.
         """

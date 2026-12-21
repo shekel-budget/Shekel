@@ -108,8 +108,8 @@ def credit_total_moves(
 
     The total the CC Payback repays: the envelope's purchases carrying the old
     flag (``app.utils.entry_partition``), and NOT the cell's "on CC" figure,
-    which counts a purchase on a card too (:func:`compute_entry_sums`, plan
-    task plan#3143) and which no payback repays.
+    which counts a purchase on a card too (:func:`compute_entry_sums`,
+    task#3143) and which no payback repays.
 
     Finding **N-323**: the payback sync refuses a settled payback's re-derive
     only for a write that moves the total.  Asked as the entry's own
@@ -124,7 +124,7 @@ def credit_total_moves(
     5c-2b) took that function past pylint's local-variable ceiling; a
     reduction over one purchase, so it lives with the others.
 
-    **The flag's after-state is an argument since plan task plan#3142**: no
+    **The flag's after-state is an argument since task#3142**: no
     submission names the flag any more.  The CC tick posts ``on_card``, which
     on an old flagged line un-ticked takes the flag off and otherwise moves
     the purchase (``_details.tick_edit``), so the door states what the flag
@@ -152,10 +152,10 @@ def compute_entry_sums(
 ) -> tuple[Decimal, Decimal]:
     """Compute (sum_debit, sum_credit) from a list of entries: off a card, and on one.
 
-    **The credit half is every purchase ON A CARD** (plan task plan#3143,
+    **The credit half is every purchase ON A CARD** (task#3143,
     :func:`~app.services.movement_account.on_a_card`): the old CC flag, or a
     purchase on a card other than its row's account, which is how the CC tick
-    files one since plan task plan#2930.  It split on the flag alone
+    files one since task#2930.  It split on the flag alone
     (``app.utils.entry_partition``) until then, so the cell's "includes $X on
     CC" missed every ticked purchase: a $120.00 tick in an $800.00 envelope
     said nothing on CC, and beside an old $100.00 flagged line a $50.00 tick
@@ -242,8 +242,8 @@ def build_entry_sums_dict(
         "total": Decimal, "count": int, "budget": Decimal,
         "remaining": Decimal, "over_budget": bool, "pct": Decimal}, the
         ``credit`` the purchases on a card, which the cell's title and the
-        phone card's label say are "on CC" (:func:`compute_entry_sums`, plan
-        task plan#3143).  Empty dict
+        phone card's label say are "on CC" (:func:`compute_entry_sums`,
+        task#3143).  Empty dict
         if no transactions have entries.  ``pct`` is the entries-to-estimate ratio clamped
         to [0, 100] via :func:`pct_complete`; it drives the mobile
         progress-bar's ``data-progress-pct`` attribute on the unified
@@ -297,7 +297,7 @@ def build_entry_lists_dict(
     transactions are silently skipped.
 
     **The filter comes FIRST, before any other question is asked of an item**
-    (finding plan#2050), so a caller hands this every item it draws, rows and
+    (finding#2050), so a caller hands this every item it draws, rows and
     transfer sides alike.  The controls read below asked its question of every
     item and the filter ran after it: a transfer side, which tracks no
     purchase and has no ``id`` of its own, could not be handed in, and a bill
@@ -334,9 +334,9 @@ def build_entry_lists_dict(
 
     **The OWNER's accounts arrive as an argument too** (plan step
     ``credit_card:CC-5-2``), for the add-purchase form's account picker and,
-    since plan task plan#2930, its CC tick: each row's choices are
+    since task#2930, its CC tick: each row's choices are
     :func:`~app.services.movement_account.purchase_choices` over them, the one
-    spelling the purchase door tests against (ruling plan#3227).
+    spelling the purchase door tests against (ruling#3227).
     An argument and NOT a default, so that a caller which forgets it fails
     loudly rather than rendering a form with no picker on the initial grid
     while the HTMX refresh renders one -- the exact two-callers shape
@@ -478,9 +478,9 @@ def entry_list_view(
             (:func:`~app.services.movement_account.purchase_choices` over the
             OWNER's accounts): the accounts a NEW purchase may name, in
             picker order with the row's own first (plan step
-            ``credit_card:CC-5-2``, ruling plan#3227; the purchase door admits
+            ``credit_card:CC-5-2``, ruling#3227; the purchase door admits
             exactly these, so the form offers what the door takes), and the
-            cards the CC tick offers (plan task plan#2930).  A fourth argument
+            cards the CC tick offers (task#2930).  A fourth argument
             the callers pair the way they pair *period*:
             :func:`build_entry_lists_dict` derives it per row from the one set
             it is handed, and ``routes.entries._render_entry_list`` from the
@@ -505,21 +505,21 @@ def entry_list_view(
             (ruling **R-CC34**: with one choice there is no control, and the
             door's ``None`` arm files the purchase on the row's account) --
             so an owner with no card is offered no "Paid from" picker (nor,
-            since plan task plan#2930, a CC tick: there is no card for it to
+            since task#2930, a CC tick: there is no card for it to
             mean).
           - ``tick_cards``: *choices*' cards.  The template draws the CC tick
             only when there is one, and a "Which card" pick beside it only
-            when there are two or more (ruling plan#2888); the tick posts
+            when there are two or more (ruling#2888); the tick posts
             ``is_credit`` (loaded as ``on_card``) and the pick
             ``card_account_id``.
           - ``cards_on`` (dict[int, Account | None]): the card each purchase
             is on (``movement_account.purchase_card``, which the edit door
-            reads too), for the edit form's tick and its pick (plan task
-            plan#3142): the pick naming that card, where it is on one, so an
+            reads too), for the edit form's tick and its pick
+            (task#3142): the pick naming that card, where it is on one, so an
             untouched Save posts back what the door reads and moves nothing.
           - ``on_a_card`` (dict[int, bool]): whether each purchase is on a
             card (:func:`~app.services.movement_account.on_a_card`, the
-            predicate the cell's "on CC" sum reads, plan task plan#3143):
+            predicate the cell's "on CC" sum reads, task#3143):
             the list's CC badge and the edit form's tick drawn ticked.  Not
             the posted indicator, which is every purchase's but an old
             flagged line's (the predicate's docstring says why).  A map rather than a set, so a
@@ -530,7 +530,7 @@ def entry_list_view(
             money moved on a credit card, which decides what the posted
             indicator SAYS: until it is ticked or its posting day recorded, a
             purchase on a card counts on top of the balance typed for the card
-            and holds no budget back (ruling plan#5060).  Not ``on_a_card``,
+            and holds no budget back (ruling#5060).  Not ``on_a_card``,
             which is ``False`` for a purchase under a row that itself lives on
             the card.  A map for that key's reason.
           - ``remaining`` (Decimal): the row's resolved budget minus the sum
@@ -559,7 +559,7 @@ def entry_list_view(
             owner's bank lines (rulings **R-CC130** / **R-CC132**).
           - ``purchases_closed`` (str | None): the purchase doors' own
             refusal, printed where the add form would stand, or ``None``
-            where they admit a change (ruling **plan#4901**).
+            where they admit a change (**ruling#4901**).
     """
     return {
         "removals": {

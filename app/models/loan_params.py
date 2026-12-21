@@ -97,7 +97,7 @@ class LoanParams(AccountScopedUniqueMixin, TimestampMixin, db.Model):
     # producer ``app.utils.money.accrued_interest``.  NOT NULL with no server
     # default because an FK id is not a static literal: the setup door states
     # it, and the R16-d migration backfilled every existing loan to
-    # ``monthly_1_12``, the list's one member (ruling plan#3354).
+    # ``monthly_1_12``, the list's one member (ruling#3354).
     interest_accrual_convention_id = db.Column(
         db.Integer,
         db.ForeignKey(

@@ -1,6 +1,6 @@
 """The kind vocabulary (:mod:`app.services.paycheck_line_kinds`) covers every kind.
 
-Plan step **salary:S11-e** (ruling **plan#2639**) split the pre-tax kind in
+Plan step **salary:S11-e** (**ruling#2639**) split the pre-tax kind in
 two.  Each kind needs a label and a group heading, or a page that words it
 raises ``KeyError``, and the new kind is a DEDUCTION, so it may fund an
 account and the contribution feed reads it.
@@ -22,7 +22,7 @@ class TestEveryKindIsWorded:
         assert set(paycheck_line_kinds.GROUP_LABELS) == set(PaycheckLineKindEnum)
 
     def test_the_two_pre_tax_kinds_carry_the_rulings_words(self):
-        """Ruling plan#2639's labels, word for word, as both label and heading."""
+        """ruling#2639's labels, word for word, as both label and heading."""
         for member, words in (
             (PaycheckLineKindEnum.PRE_FICA_DEDUCTION, "Pre-tax, all payroll taxes"),
             (PaycheckLineKindEnum.PRE_TAX_DEDUCTION, "Pre-tax, income tax only"),
@@ -54,7 +54,7 @@ class TestTheSideOfEachKind:
 
 
 class TestTheTwoPreTaxKinds:
-    """The one statement of which kinds are pre-tax, and its order (task plan#2715)."""
+    """The one statement of which kinds are pre-tax, and its order (task#2715)."""
 
     def test_the_all_payroll_taxes_kind_comes_first(self):
         """The engine prices a paycheck's pre-tax lines in this order, so it is pinned.

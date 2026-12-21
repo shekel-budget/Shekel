@@ -172,8 +172,8 @@
                       <strong>{{ money(plan.entries_sum) }}</strong>;
                       no leftover to roll forward
                       (estimate {{ money(plan.budget) }}).
-                      {# A fully spent envelope is carried too (ruling
-                         plan#3976), so what a later change does is said
+                      {# A fully spent envelope is carried too
+                         (ruling#3976), so what a later change does is said
                          here, and the row it needs is named when the batch
                          creates it. "Leaves some unspent", because removing
                          a purchase from an OVERSPENT one may not. #}
@@ -187,7 +187,7 @@
                       {% endif %}
                     {% endif %}
                   {% elif plan.kind == "empty_envelope" %}
-                    {# It holds nothing to settle or roll (ruling plan#4902),
+                    {# It holds nothing to settle or roll (ruling#4902),
                        so the one row goes along rather than closing here and
                        leaving another behind. #}
                     Move this empty envelope
@@ -202,8 +202,8 @@
                     ({{ money(plan.budget) }})
                     to {{ current_period.label }}.
                   {% elif plan.kind == "payoff" %}
-                    {# The transfer door's words for what it will do (ruling
-                       plan#4909); a blocked one's are its reason, below. #}
+                    {# The transfer door's words for what it will do
+                       (ruling#4909); a blocked one's are its reason, below. #}
                     {% if plan.blocked %}
                     Would move this payment
                     ({{ money(plan.budget) }})
@@ -216,7 +216,7 @@
                     {% endif %}
                   {% endif %}
                   {# One batch can hold rows keeping their dates and rows taking
-                     new ones (rulings R-BAL33, plan#2976). #}
+                     new ones (rulings R-BAL33, ruling#2976). #}
                   {% if plan.due_after is not none %}
                     {% if plan.keeps_its_date %}
                       It keeps its date, {{ plan.due_after.strftime('%b %d, %Y') }}.

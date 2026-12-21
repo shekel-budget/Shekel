@@ -1,28 +1,28 @@
 """
 Shekel Budget App -- the dates a pass writes on a repeating row, on a card and off it
 
-**Ruling plan#4836**: each row of a repeating bill, or of a standing transfer, saves the
+**ruling#4836**: each row of a repeating bill, or of a standing transfer, saves the
 day it came onto its card (``on_card_from``), and its due date is worked out from that
 day: the later of it and the day the rule gives the row
 (:func:`~app.services.recurrence.day_on_a_card`, which says what a row dated earlier
 costs).  A pass works every unheld row's date out again from the rule that names it, so a day kept
 nowhere is lost on the next rename: the rule names the paycheck's first day, or a day of
 the month already past, and a true-up made since holds the row.  A row left over from an
-ended paycheck, on a date its rule names no more, keeps its own (ruling plan#4960).
+ended paycheck, on a date its rule names no more, keeps its own (ruling#4960).
 
 :class:`RowDating` is which day that is, for one definition in one pass.  Both engines ask
 it of every row they write, so the two kinds cannot come to date one differently, and the
-read pass asks it for the walk the books bound (``balance_at.definition_card_days``, task
-plan#4849), so a row is dropped or kept by the day it is given.  What it answers for a row
+read pass asks it for the walk the books bound (``balance_at.definition_card_days``,
+task#4849), so a row is dropped or kept by the day it is given.  What it answers for a row
 a card counts from its date:
 
-* **A row the create form makes is on the card from the "Starts on" day typed** (ruling
-  **plan#4837**), which is today where the box was left alone.  Typed Jan 18 on Jan 22 it
+* **A row the create form makes is on the card from the "Starts on" day typed**
+  (**ruling#4837**), which is today where the box was left alone.  Typed Jan 18 on Jan 22 it
   is dated Jan 18, where a paycheck's repeat stores only the payday, Jan 16 (R-R16).
 * **A row already on the card keeps its day**, through a rename, a new price or a new
   repeat: "Later edits can't change it."
-* **A row an edit moves onto the card is on it from today** (rulings plan#2965,
-  plan#4598).
+* **A row an edit moves onto the card is on it from today** (ruling#2965,
+  ruling#4598).
 * **A row an edit adds is on it from the start typed in that edit**, or from today where
   the edit typed none.  Not where the definition named that occurrence already, and not in
   a paycheck over by then (:class:`~app.services.recurrence.RowsComeOn`): that charge was
@@ -34,8 +34,8 @@ a card counts from its date:
 
 **Off a card the day is ``None``** and the rule's day stands, as it does for an envelope,
 which no card counts from its date (``balance_at._cash_plan._day_it_counts_from``), and
-for the card's own worked-out payment, whose rows are placed by its repeat (rulings
-plan#2669, plan#2671).
+for the card's own worked-out payment, whose rows are placed by its repeat
+(ruling#2669, ruling#2671).
 
 It reads today's date through :func:`~app.services.card_today.today_on_a_card` and the
 definition's account by primary key; it writes nothing and imports no Flask.
@@ -65,7 +65,7 @@ class RowDates(NamedTuple):
         on_card_from: The day it came onto its card, ``None`` for a row no card counts
             from its date.
         first_due_on: The day its repeat first gave it, before any card moved that day
-            later (ruling **plan#5109**); ``None`` for a row no repeat wrote or kept.
+            later (**ruling#5109**); ``None`` for a row no repeat wrote or kept.
             Stated for a row a pass writes, or keeps holding none, and handed back as it
             is to every other.
     """
@@ -255,7 +255,7 @@ class RowDating:
 
         For a row changed by hand that its owner moves with its bill, a deleted one
         brought back with it, and a definition's that does not repeat.  Its own date
-        stands where no rule's does: one already past is today (ruling plan#2965), one
+        stands where no rule's does: one already past is today (ruling#2965), one
         ahead stays.
 
         Args:

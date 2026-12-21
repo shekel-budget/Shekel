@@ -2,8 +2,8 @@
 # The web server's entrypoint: the image's ENTRYPOINT, run before gunicorn
 # (or the dev compose's ``flask run``), which it execs.
 #
-# It holds the web server's credentials and no other (rulings plan#3412,
-# plan#3413): the secret key, the web login's password, the TOTP keys and the
+# It holds the web server's credentials and no other (ruling#3412,
+# ruling#3413): the secret key, the web login's password, the TOTP keys and the
 # rate-limit store's password.  It does no database work but wait for the
 # server.  The deploy -- the schemas, the grants, the migrations, the
 # reference rows and the first user's seed -- runs before this container
@@ -33,8 +33,8 @@ _refuse_database_credentials
 # The web server's five, each from /run/secrets/<name> when the file is
 # mounted, else its environment variable (scripts/_entrypoint_lib.sh).  The
 # rate-limit store's password is read from the file the valkey service's
-# deploy/valkey/start.sh reads first too, so the two read one source (ruling
-# plan#2633); the app's configuration refuses to build without it
+# deploy/valkey/start.sh reads first too, so the two read one source
+# (ruling#2633); the app's configuration refuses to build without it
 # (app/config.py, _ValkeyStore).
 _load_secret SECRET_KEY secret_key
 _load_secret APP_ROLE_PASSWORD app_role_password

@@ -562,7 +562,7 @@ class TestProjectionPaydaysInMonthThrough:
     """The card's twin: the paydays a FORWARD projection holds (**balance:R-IB**).
 
     The analytics month card reads this one, because it shows a payday only
-    where it holds money for it: the saved paydays, and since task plan#3945
+    where it holds money for it: the saved paydays, and since task#3945
     the rhythm continued past the horizon, where the cash tier estimates each
     paycheck, but never the rhythm stepped back below the first payday, where
     nothing is estimated.  It counted the SAVED paydays alone until that task.

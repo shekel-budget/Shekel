@@ -1,10 +1,10 @@
 """Template route tests: the recurring bill's form names the account that pays it.
 
-Task plan#2931 (rulings plan#2926, plan#3225): the form's account box says it is
+task#2931 (ruling#2926, ruling#3225): the form's account box says it is
 the account the bill is "Paid from" ("Paid into" for income), a new bill opens on
 the owner's primary account rather than whichever account sorts first, an edit
 says what a change of account moves, and a bill whose account was archived keeps
-it on an untouched save.  Task plan#3267 is the category's twin of that last
+it on an untouched save.  task#3267 is the category's twin of that last
 case: a bill whose category was archived keeps it, and so do its unpaid rows.
 """
 
@@ -75,7 +75,7 @@ class TestANewBillOpensOnThePrimary:
 
         ``list_active_accounts`` orders by ``sort_order`` then name, so an
         account placed first is the option a browser picks when nothing is
-        selected: before task plan#2931 a new bill opened on it.
+        selected: before task#2931 a new bill opened on it.
         """
         with app.app_context():
             checking = seed_user["account"].id
@@ -160,8 +160,8 @@ class TestTheEditFormSaysWhatAMoveDoes:
             html[html.index('id="account-help"'):].split("</div>", 1)[0].split()
         )
         # The middle clause names the page that asks before a row changed by
-        # hand moves (ruling plan#3230, task plan#3237; it said such rows
-        # stay where they are, silently, under task plan#2931).
+        # hand moves (ruling#3230, task#3237; it said such rows
+        # stay where they are, silently, under task#2931).
         assert (
             'Changing this moves the unpaid entries from the paycheck holding the '
             '"Amount effective from" date onward, or from today\'s paycheck if '
@@ -178,7 +178,7 @@ class TestTheEditFormSaysWhatAMoveDoes:
     ):
         """A salary profile's paycheck has no "Amount effective from" box to name.
 
-        Its amount is worked out (ruling plan#2694), so the form draws no date
+        Its amount is worked out (ruling#2694), so the form draws no date
         box and the update moves rows from today's paycheck; the note says
         that rather than pointing at a box that is not there.
         """
@@ -289,7 +289,7 @@ class TestTheMoveDoesWhatTheNoteSays:
         early, the one after re-priced by hand, then the bill moved to savings
         with the date left blank.  Both rows sit inside the moved range, so
         neither is left behind merely by its date.  The save stops on the
-        chooser (ruling plan#3230: under task plan#2931 it went through and
+        chooser (ruling#3230: under task#2931 it went through and
         left the re-priced row behind, unasked), and its Apply answering
         "Keep on Checking" leaves that row where it is.
         """
@@ -387,8 +387,8 @@ class TestAnArchivedCategoryIsKept:
         Family: Groceries, Home: Rent, Income: Salary, so with Rent archived
         and missing from the options a browser submits Car Payment, and an
         untouched Save re-filed the bill there and the regeneration
-        re-categorized every unpaid row from today's paycheck on (task
-        plan#3267).  The POST is the whole rendered form as a browser sends
+        re-categorized every unpaid row from today's paycheck on
+        (task#3267).  The POST is the whole rendered form as a browser sends
         it (``form_fields``: an unselected select sends its FIRST option), so
         the POST half fails with the GET half rather than posting a value
         the test chose.

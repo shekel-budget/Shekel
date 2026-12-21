@@ -1,14 +1,14 @@
 """
 Shekel Budget App -- which statement a card payment pays, and a credit's one date
 
-Plan step **credit_card:CC-6**, its task plan#2879: two defects a review of the
+Plan step **credit_card:CC-6**, its task#2879: two defects a review of the
 payment's rule measured.  A due-date row pays the statement falling due on its day,
 or one that closed later and has already fallen due, which the last close before it
 is not where a change of terms moves a due date or cuts a cycle
 (:func:`~app.services.card_statement.close_of_statement_paid_on`), and a refund is
 dated the day it was made whether or not the bank has been seen to give it.  A
 reward, income on the card, is dated by its row's date whether or not it is
-marked received (task plan#4586, which found no test reading it).  Each
+marked received (task#4586, which found no test reading it).  Each
 figure is computed by hand in the test that asserts it.  The rule itself is
 :mod:`tests.test_services.test_card_payment_price`.
 
@@ -180,10 +180,10 @@ class TestADueDateRowPaysItsOwnStatement:
     ):
         """Mar 6's row carried on Mar 15 to the Mar 13 paycheck, read then: still $1,000.
 
-        Carried, it is dated Mar 15, that paycheck having started (ruling plan#4823), and
+        Carried, it is dated Mar 15, that paycheck having started (ruling#4823), and
         on Mar 15 the statement falling due next is Feb 20's, due Mar 19, while the Mar 5
         statement closed later, has fallen due and holds it, so it pays that one: one
-        press reaches this with no edit.  Until plan#4823 it kept Mar 6 and the fold read
+        press reaches this with no edit.  Until ruling#4823 it kept Mar 6 and the fold read
         it at its paycheck's first day, Mar 13, to the same end.  The control: Mar 13 read
         Feb 20's $800, and the $200 waited for Apr 6.
         """
@@ -333,7 +333,7 @@ class TestARefundHasOneDate:
         The date decides the statement, so the refund is on Jan 5's whichever day it
         posts.  Dated the day it posted, Jan 7, it fell after the close: 2% of 2,000 =
         $40.00 less a $500.00 credit = $0.00, so posting it wiped out the payment.
-        Since ruling plan#4258 a refund after the close is no payment toward the
+        Since ruling#4258 a refund after the close is no payment toward the
         minimum, so that misdating would read the whole $40.00 instead.
         """
         card = _card(seed_user)
@@ -355,7 +355,7 @@ class TestARefundHasOneDate:
         """$10 refunded Jan 10, after the Jan 5 close: the whole 2% of 2,000 = $40.00.
 
         A refund lowers what is owed but is no payment toward the minimum
-        (ruling plan#4258, which changed this test from ``40.00 - 10.00 =
+        (ruling#4258, which changed this test from ``40.00 - 10.00 =
         30.00``): ``min(40.00 - 0.00, 2,000.00 - 10.00) = 40.00`` whichever day
         it posts.  The test below still reads the refund's one date, through a
         statement row, which counts it.
@@ -402,7 +402,7 @@ class TestARefundHasOneDate:
 
         Jan 16's row pays 500 - 50 = $450.00; the $100 bought in its own paycheck is
         Jan 30's.  Each-payday rows count their whole paycheck, so this one has read
-        the same both ways since plan#2927.
+        the same both ways since task#2927.
         """
         card = _card(seed_user)
         _bought_and_refunded(
@@ -432,7 +432,7 @@ class TestARefundHasOneDate:
 
 
 class TestARewardHasOneDate:
-    """A reward on the card counts from its row's date, marked or not (task plan#4586)."""
+    """A reward on the card counts from its row's date, marked or not (task#4586)."""
 
     @pytest.mark.parametrize(
         "received_on", [None, date(2026, 1, 7)],
@@ -444,7 +444,7 @@ class TestARewardHasOneDate:
         """$2,000 bought and a $500 reward dated Jan 3, closing Jan 5: 2% of 1,500 = $30.00.
 
         A reward is income on the card: it lowers what is owed and is no
-        payment toward the minimum (ruling plan#4258).  Received Jan 7, it is
+        payment toward the minimum (ruling#4258).  Received Jan 7, it is
         dated by the earlier of its row's date and the day it was received, as
         any money into the card is (``_card_credits._recorded_credit_date``),
         so it is on the Jan 5 statement whether or not it is marked.  Dated the

@@ -442,7 +442,7 @@ class TestTransferUpdateSchema:
     def test_an_echoed_zero_loads_and_a_negative_amount_is_refused(self):
         """$0.00 shown and posted back loads; a negative figure in either field is refused.
 
-        Task plan#3699 (finding plan#3028): a card's worked-out payment with
+        task#3699 (finding#3028): a card's worked-out payment with
         nothing to pay renders $0.00 in the popover's Amount box, and every Save
         posts that box back.  The exclusive minimum this schema held refused the
         echo, so no Save of such a row went through.  A $0.00 a person TYPES is

@@ -10,7 +10,7 @@ Each spelled the query itself until CC-3's review counted three; the loan
 side's :func:`~app.services.loan_loaders.load_loan_params` exists for the
 same reason.
 
-**The terms are a DATED SERIES** (plan#2331, developer ruling **plan#2333**,
+**The terms are a DATED SERIES** (step#2331, developer **ruling#2333**,
 2026-11-02): each row is the whole term set in force from its
 ``effective_date`` until the next row's, so a change governs from its day:
 every statement that closes before that day, and every reward on a day before
@@ -35,10 +35,10 @@ rewritten row could not:
    correction and a double submit cannot reach the key.
 3. **Which reader takes which version**: a statement reads the version in
    force at its CLOSE, a reward the one in force on its purchase's day (the
-   card's spec, plan#2331).  :mod:`app.services.card_statement` takes the
+   card's spec, step#2331).  :mod:`app.services.card_statement` takes the
    series and picks for itself, so no caller hands it one version's day.
-4. **How a version goes** (:func:`remove_terms`, developer ruling
-   **plan#2587**): any version but the card's only one, the fix for a
+4. **How a version goes** (:func:`remove_terms`, developer
+   **ruling#2587**): any version but the card's only one, the fix for a
    mistyped date, which a same-date save cannot correct.  Its days fall to
    the version rule 1 then names -- the one before it, or for the earliest
    the next, which then holds flat backwards over them -- so a removal
@@ -225,8 +225,8 @@ def remove_terms(versions: list[CreditCardParams], row_id: int) -> bool:
     :func:`app.services.card_apr.remove_apr`'s scope).  A dormant card holds
     no version, so every id is missing for it.
 
-    **The card's only version is refused, not deleted** (developer ruling
-    **plan#2587**; rule 4 in the module docstring).  The count and the delete
+    **The card's only version is refused, not deleted** (developer
+    **ruling#2587**; rule 4 in the module docstring).  The count and the delete
     are one read then one write, and nothing here locks: two tabs each
     removing one of a card's two versions are serialised by the owner's
     write lock every command transaction takes before it reads the owner's
@@ -236,7 +236,7 @@ def remove_terms(versions: list[CreditCardParams], row_id: int) -> bool:
     serialisation itself.
 
     **It takes the card's versions rather than reading them** (plan step
-    CC-6, plan#2675): the door has read them already, for the due dates its
+    CC-6, task#2675): the door has read them already, for the due dates its
     payments follow, so a read here would be the same rows twice in a request.
 
     Args:

@@ -349,18 +349,18 @@ def _loans(user_id, accounts):
     """The confirmed split table, per loan account.
 
     It dumped the loan context's prepared payment list beside it, as
-    ``loan_context_payments``, until plan task plan#3388 deleted that list
+    ``loan_context_payments``, until task#3388 deleted that list
     (ruling R-R93): a baseline taken before that task carries the key and one
     taken after does not.
 
     The table reads one pass pinned at 2026-08-12 for every account, as the
-    loan page reads its one pass (plan task plan#3081).  Until that task it
+    loan page reads its one pass (task#3081).  Until that task it
     took an id, a scenario and that date, walked every recorded fact and
     filtered to the date; the pass replays only the facts visible by it, so a
     run comparing a tree before that task with one after can differ where a
     fact recorded after 2026-08-12 sits before a visible payment in contract
     order, and reads ``[]`` where the older tree read ``None`` for an account
-    with no loan terms (ruling plan#2917).
+    with no loan terms (ruling#2917).
     """
     out = {}
     history_ctx = BalanceContext.build(user_id, as_of=date(2026, 8, 12))
@@ -409,15 +409,15 @@ def _transfer_settle(scenario_id):
     one producer twice.
 
     **It asked ``transaction_service.settle_amount(parent_of(leg), basis)``
-    from ruling plan#1983's settle fold** until plan step plan#4093; that fold
+    from ruling#1983's settle fold** until step#4093; that fold
     deleted ``leg_settle_amount``, the
     same three rules spelled over a leg; on a base before that fold the base's
     copy of this harness asks the deleted function, so the arm again compares
     the two.
 
     **It asks the settle's set door, ``transaction_service
-    .settle_amounts_by_key([leg], basis)``, since plan step plan#4093**
-    (ruling plan#4123: callers price a set), the leg a set of one, so one
+    .settle_amounts_by_key([leg], basis)``, since step#4093**
+    (ruling#4123: callers price a set), the leg a set of one, so one
     leg's refusal is still that leg's record; the door values a leg as its
     parent.  On a base before that step the base's copy of this harness asks
     ``settle_amount(parent_of(leg), basis)``, so the arm compares the two.
@@ -485,7 +485,7 @@ def _dump_user(user_id):
         "loans": _loans(user_id, accounts),
         "transfer_settle": _transfer_settle(scenario_id),
         # A LOAN's priced payment feed was dumped here as ``payment_history``
-        # until plan task plan#3388 deleted the feed (ruling R-R93): a
+        # until task#3388 deleted the feed (ruling R-R93): a
         # baseline taken before that task carries the key and one taken
         # after does not.
     }

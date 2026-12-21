@@ -20,8 +20,8 @@ the same commit rather than being left as a shape a later author would copy.
 The Reconcile page is scraped rather than spelled
 (:class:`ReconcileFormReader`), which is the stronger form of the same rule.
 
-**And a browser submits ONE form, the one pressed** (ruling **plan#4560**,
-task plan#4191): :func:`form_fields` reads exactly one, named by its whole
+**And a browser submits ONE form, the one pressed** (**ruling#4560**,
+task#4191): :func:`form_fields` reads exactly one, named by its whole
 action and, where several post to one door, by the element around it, and
 refuses a page where those name none or several.
 """
@@ -305,7 +305,7 @@ class _ScrapedForm:
 class _FormsReader(HTMLParser):
     """Split a page into its forms, each with the ids of the elements around it.
 
-    Ruling **plan#4560** (task plan#4191).  It replaced ``_OneFormReader``,
+    **ruling#4560** (task#4191).  It replaced ``_OneFormReader``,
     which collected from every form whose attribute merely CONTAINED the
     action into one list: the card's page draws a form per short statement,
     all posting to the one door, so two of them read as one payload no
@@ -385,7 +385,7 @@ class _FormsReader(HTMLParser):
 def form_fields(page, action, *, attribute="action", within=None):
     """Return what a browser would submit from ONE form on *page*.
 
-    Ruling **plan#4560**: a browser submits the one form pressed, so this
+    **ruling#4560**: a browser submits the one form pressed, so this
     reads exactly one, and refuses where the page holds none or several that
     the arguments name, rather than merging them or taking the first.  Where
     several forms post to one door (the card's page draws one per short

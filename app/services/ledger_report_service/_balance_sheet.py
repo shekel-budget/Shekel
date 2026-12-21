@@ -10,8 +10,8 @@ accounting identity (Assets == Liabilities + Equity) AND the mechanical
 double-entry self-check (every included debit-positive line nets to zero).
 
 This is the books' statement.  It reflects asserted anchor facts, settled
-activity and a card's plan items counted from their dates (ruling plan#2926,
-task plan#4583), each through the as-of date and no later than today; it
+activity and a card's plan items counted from their dates (ruling#2926,
+task#4583), each through the as-of date and no later than today; it
 excludes modeled growth / appreciation / interest between anchor true-ups --
 that projection is Net Worth's job, via the ``balance_at`` seam.  A
 future-dated opening (the rolling edge) is simply excluded from an as-of-today
@@ -56,13 +56,13 @@ def compute_balance_sheet(ctx: BalanceContext, as_of: date) -> BalanceSheetRepor
     earnings, and the accumulated change in value where there is one (ruling
     **R-FO**) -- and reports the two-part tie-out.
 
-    **It asks no pay calendar for an owner holding no card** (finding
-    plan#2875): it folds each line by its key, day and amount, never its
+    **It asks no pay calendar for an owner holding no card**
+    (finding#2875): it folds each line by its key, day and amount, never its
     paycheck, so such an owner holding a correction and no pay schedule gets a
     sheet.  Until that finding the read filed every correction in a paycheck
     and derived the owner's calendar to do it, so that owner got the
     pay-calendar recovery page here.  A card's books are its fold's, which
-    places its plan on the calendar (task plan#4583).
+    places its plan on the calendar (task#4583).
 
     Args:
         ctx: The read pass the route built on the owner's civil day; the

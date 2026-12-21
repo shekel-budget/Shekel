@@ -1,10 +1,10 @@
 """
 Shekel Budget App -- Transfer Service: IS A PAYOFF ALREADY IN THE BALANCE HE TYPED?
 
-A balance typed for a card holds every payment dated on or before it (ruling
-plan#2963), and a payoff sent at the figure the card worked out from that balance
-came after it (ruling plan#4906).  A payoff sent at ANOTHER amount is neither: the
-app cannot tell which happened first, so it asks (ruling **plan#5127**, developer
+A balance typed for a card holds every payment dated on or before it
+(ruling#2963), and a payoff sent at the figure the card worked out from that balance
+came after it (ruling#4906).  A payoff sent at ANOTHER amount is neither: the
+app cannot tell which happened first, so it asks (**ruling#5127**, developer
 2026-12-21):
 
     "Is this payment already in the $800.00 you typed for Jan 17?"
@@ -22,12 +22,12 @@ handing the answer in, ``None`` where the person gave none, and an unanswered on
 refused.  A door that hands in nothing -- a bank line, a press of Paid -- asks nothing,
 and the dates place the payment as they always did.
 
-**The card's own list says it of any payment already marked paid** (ruling
-**plan#5128**): one its last balance holds is drawn ticked, and unticked it is "not in
+**The card's own list says it of any payment already marked paid**
+(**ruling#5128**): one its last balance holds is drawn ticked, and unticked it is "not in
 it", whatever kind of payment it is (:func:`_paid_by`).
 
 **The answer is the stored key's** (:attr:`~app.models.transfer.Transfer.after_balance_id`,
-task plan#5093): "not in it" names that balance, and every reader, the plan before the
+task#5093): "not in it" names that balance, and every reader, the plan before the
 payment is marked included, already reads it.  "Already in it" names none, so the
 balance holds the payment by its date.  So nothing here is a second home of the answer,
 and a revert keeps it as it keeps the figure.
@@ -158,7 +158,7 @@ def balance_question(transfer: Transfer) -> BalanceQuestion | None:
 
     It is raised by a card's payoff row (:func:`~app.services.payoff_row.is_payoff_row`)
     whose card had a balance typed on or after the row's date.  Not by a payment on the
-    statement's due date, which its due date places (ruling plan#2889), nor by one the
+    statement's due date, which its due date places (ruling#2889), nor by one the
     app already knows to be after every balance: dated after the last one, or paid with
     a day after it.  Nor by one closed at ``$0.00``, which moved nothing.
 

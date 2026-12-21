@@ -1,7 +1,7 @@
 """
 Shekel Budget App -- what a card's typed balance is checked against leaves out what counts on top
 
-Plan step **credit_card:CC-6**, its task plan#5064 (ruling **plan#5060**): a purchase on a
+Plan step **credit_card:CC-6**, its task#5064 (**ruling#5060**): a purchase on a
 card counts on top of the balance typed until it is ticked or its posting day is recorded.
 Each reading that checks a typed balance therefore leaves it out: the balance form's
 preview, the Outstanding difference card and the balance history.
@@ -144,7 +144,7 @@ class TestTheFormChecksWhatTheSaveWill:
     def test_a_payment_sent_and_not_marked_is_in_it(self, seed_user, seed_periods):
         """$800.00 owed, $200.00 sent Jan 5 and not marked: 800 - 200 = $600.00 on Jan 10.
 
-        A balance typed from Jan 5 holds the payment, marked or not (ruling plan#2963),
+        A balance typed from Jan 5 holds the payment, marked or not (ruling#2963),
         so the save checks $600.00; the form printed $800.00.
         """
         card = _card(seed_user)
@@ -194,7 +194,7 @@ class TestTheFormChecksWhatTheSaveWill:
     ):
         """$1,000.00 typed Jan 20, $900.00 typed again, a $100.00 bill ticked there: $900.00.
 
-        Until task plan#5093 the records stopped at the day's first balance, which the bill
+        Until task#5093 the records stopped at the day's first balance, which the bill
         is not in: a third balance typed for Jan 20 was checked against $1,000.00, a $100.00
         bill he had just ticked read as spend not recorded.
         """

@@ -1,7 +1,7 @@
 """
 Shekel Budget App -- Transfer route package: three of the edit door's refusals.
 
-**Split out of :mod:`.mutations` at task plan#3699**, whose refusal of a typed
+**Split out of :mod:`.mutations` at task#3699**, whose refusal of a typed
 $0.00 would have pushed that module past ``max-module-lines``: the transfer twin
 of ``routes/transactions/_gates``, cut at the same seam.  Each refusal here
 reads the edit's schema-loaded payload and the loaded transfer, writes nothing
@@ -38,9 +38,9 @@ from app.routes.transfers._helpers import _error_transfer_response
 
 #: What a typed transfer amount of $0.00 is told, in the words the edit's
 #: schema used while its exclusive minimum graded every figure the popover
-#: posted (task plan#3699): ``Range``'s own sentence, under the field it names.
-#: Ruling plan#3854's words for it ("To pay nothing this paycheck, cancel it")
-#: are plan#3858's to give every single item's doors at once.
+#: posted (task#3699): ``Range``'s own sentence, under the field it names.
+#: ruling#3854's words for it ("To pay nothing this paycheck, cancel it")
+#: are step#3858's to give every single item's doors at once.
 TYPED_AMOUNT_MUST_BE_ABOVE_ZERO = flatten_schema_errors(
     {"amount": ["Must be greater than 0."]},
 )
@@ -101,14 +101,14 @@ def _reject_generated_due_date_edit(xfer, data):
     is, because moving the date re-prices the transfer against a different
     point in its definition's series, silently, and on a row carrying no hold
     the next regeneration puts it back.  **Except a repeating transfer into a
-    card a move re-dated**, a standing one (ruling **plan#2991**) or the card's
-    worked-out payment on its due dates (ruling **plan#4823**), as its twin says.
+    card a move re-dated**, a standing one (**ruling#2991**) or the card's
+    worked-out payment on its due dates (**ruling#4823**), as its twin says.
     The payment a card sends each payday is never re-dated: a move cancels it
-    (ruling **plan#4910**), so a date on one is refused with the rest.  A ONE-TIME
+    (**ruling#4910**), so a date on one is refused with the rest.  A ONE-TIME
     transfer -- a rule-less definition's placed
     transfer, or a cleared cadence's survivor: the date is the OWNER's to
     state (ruling **R-BAL93**: due on its placed paycheck's start, or into a
-    card today once that paycheck has started, ruling **plan#2965**, unless the
+    card today once that paycheck has started, **ruling#2965**, unless the
     owner says otherwise, re-placed by a period move), no cadence derives it
     and no pass rewrites it, so MOVING it is allowed and the price follows
     the date (amount rule 3 reads the definition's series as of the new
@@ -200,12 +200,12 @@ def _reject_a_typed_amount_of_nothing(
 ) -> ResponseReturnValue | None:
     """Refuse a transfer amount a person TYPED that is not above $0.00.
 
-    **Money that moves is never $0** (ruling plan#3854: "to skip one, cancel
+    **Money that moves is never $0** (ruling#3854: "to skip one, cancel
     it"), and a figure the app works out may be $0.00: a card's worked-out
     payment when nothing is owed.  The popovers post the Amount box on every
     Save, so an untouched one ECHOES that $0.00; the schema's exclusive minimum
     graded the echo as a figure and refused the row's notes, its status and its
-    untouched Save alike (finding plan#3028).  The bound is graded HERE, on the
+    untouched Save alike (finding#3028).  The bound is graded HERE, on the
     one answer to whether a person typed the figure
     (:func:`~app.routes._authored_figure.figure_was_authored`), which only the
     door has: an echo states nothing about the amount and is dropped

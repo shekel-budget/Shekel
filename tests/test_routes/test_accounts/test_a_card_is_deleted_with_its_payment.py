@@ -1,6 +1,6 @@
-"""A card's delete takes its one payment, so a card added by mistake is deleted (task plan#3754).
+"""A card's delete takes its one payment, so a card added by mistake is deleted (task#3754).
 
-Every card has one payment, made with the card (task plan#2933), so the
+Every card has one payment, made with the card (task#2933), so the
 account delete's refusal of an account any recurring transfer names held
 every card, and the history check counted the payment's own projected rows as
 history.  The payment is the card's plan now: the delete takes it through the

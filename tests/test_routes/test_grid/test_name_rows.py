@@ -483,8 +483,8 @@ class TestTransactionNameRows:
             )
 
             # Setup: a card owing $0.00 the day before the current period,
-            # added today with its payoff row each payday (plan task
-            # plan#2933); past expense, current income + 2 expenses.
+            # added today with its payoff row each payday
+            # (task#2933); past expense, current income + 2 expenses.
             add_card_by_its_door(
                 auth_client, seed_user,
                 owed_on=current.start_date - timedelta(days=1),
@@ -640,8 +640,8 @@ class TestTransactionNameRows:
     ):
         """The card's payoff row, which pays back a row put on the card, has its own grid row.
 
-        Credit wrote a CC Payback row here until plan task plan#2929; since
-        plan task plan#2933 the card is made with its payoff row, and that row
+        Credit wrote a CC Payback row here until task#2929; since
+        task#2933 the card is made with its payoff row, and that row
         pays it.  On checking's grid the payoff sits in a row named for the
         card it pays, "Visa", beside the Restaurant row: this paycheck's pays
         the $0.00 the card owed the day before the paycheck began, and the next

@@ -1,7 +1,7 @@
 """
-Shekel Budget App -- which days a paycheck pays for (plan#3048, task plan#3099).
+Shekel Budget App -- which days a paycheck pays for (step#3048, task#3099).
 
-Ruling **plan#3096**: a job keeps how many days each pay period ends before
+**ruling#3096**: a job keeps how many days each pay period ends before
 the payday payroll SCHEDULED, and a paycheck pays from the day after the
 previous paycheck's period end through its own.  These cases grade the pure
 producer, :mod:`app.services.pay_calendar._paid_days`, with no database:

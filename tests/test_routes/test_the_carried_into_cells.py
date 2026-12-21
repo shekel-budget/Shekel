@@ -1,8 +1,8 @@
 """A door that changes a carried envelope's record redraws the rows its budget reached.
 
-Plan step balance:X-ax, task plan#4033.  Carry Forward Unpaid links a settled envelope to
-the next paycheck's row, whose figure is worked out from what the envelope recorded (ruling
-plan#3973).  The purchase list and the edit card answer with a fragment, not a page, so the
+Plan step balance:X-ax, task#4033.  Carry Forward Unpaid links a settled envelope to
+the next paycheck's row, whose figure is worked out from what the envelope recorded
+(ruling#3973).  The purchase list and the edit card answer with a fragment, not a page, so the
 other paycheck's cell has to ride in that answer or the grid shows its old total beside a
 balance that has already moved.
 
@@ -133,8 +133,8 @@ class TestThePurchaseListRedrawsTheNextPaycheck:
     def test_a_purchase_edited(self, app, auth_client, seed_user, seed_periods):
         """`$65.00` corrected to `$75.00`: the target is ``100 + (100 - 75) = $125.00``.
 
-        The edit form posts the amount and its direction together (ruling
-        **plan#4901** lets it on a paid envelope).
+        The edit form posts the amount and its direction together
+        (**ruling#4901** lets it on a paid envelope).
         """
         with app.app_context():
             source, target, (purchase,) = _carried(
@@ -184,7 +184,7 @@ def _set_back(client, row):
 
 
 class TestTheEditCardRedrawsTheNextPaycheck:
-    """The Actual box, and the Status box that undoes a carry (ruling plan#3977)."""
+    """The Actual box, and the Status box that undoes a carry (ruling#3977)."""
 
     def test_an_actual_typed_on_a_carried_envelope(
         self, app, auth_client, seed_user, seed_periods,

@@ -18,7 +18,7 @@ forward, and hard-delete either destroys the unsettled rows with the
 template or -- where settled history stands, or a leg holds a payment (plan
 step ``credit_card:CC-5-4a-4``) -- falls back to the archive.  The archive
 and the unarchive are each ONE act, in :mod:`app.routes._transfer_lifecycle`
-since task plan#3697, because an account's archive and unarchive perform them
+since task#3697, because an account's archive and unarchive perform them
 too, for a card's one payment; the archive's two arms here have shared it
 since plan step R7d-g-2.  What the
 template IS (its CRUD routes, its form payload, its recurrence rule) stays in
@@ -76,10 +76,10 @@ logger = logging.getLogger(__name__)
 _LIST = RedirectTarget("transfers.list_transfer_templates")
 
 #: The refusal of this page's Archive or Delete of a card's worked-out payment
-#: (task plan#3757).  Every card has one payment (plan#1033's amendment of
-#: 2026-11-05, task plan#2933), so the payment stops and starts with its card:
-#: the card's own Archive, Unarchive and Delete take it with them (tasks
-#: plan#3697, plan#3754).  An archive by hand would leave an active card with
+#: (task#3757).  Every card has one payment (step#1033's amendment of
+#: 2026-11-05, task#2933), so the payment stops and starts with its card:
+#: the card's own Archive, Unarchive and Delete take it with them
+#: (task#3697, task#3754).  An archive by hand would leave an active card with
 #: no payment, and a delete by hand would leave an archived card none to
 #: bring back.  Formatted with the payment's name and its card's.  It names
 #: what an owner who pays less than the card works out can do today.
@@ -95,7 +95,7 @@ def _card_payment_refusal(template: TransferTemplate) -> Response | None:
 
     Asked first, before anything reads or writes: the act is never this
     page's, whatever the card's state or the payment's history.  A fixed
-    payment into a card is a plain transfer (ruling plan#2666) and passes.
+    payment into a card is a plain transfer (ruling#2666) and passes.
 
     Args:
         template: The owner-checked :class:`TransferTemplate`.
@@ -137,7 +137,7 @@ def archive_transfer_template(template_id):
     (:func:`~app.routes._transfer_lifecycle.archive_transfer_definition`).  Where the template
     was a loan's standing payment, the next-oldest transfer into that loan is
     promoted and its start re-derived (the same act, ruling **R-R85**).
-    **A card's worked-out payment is refused** (task plan#3757,
+    **A card's worked-out payment is refused** (task#3757,
     :data:`CARD_PAYMENT_GOES_WITH_ITS_CARD`): it is archived only with its
     card.
 
@@ -176,8 +176,8 @@ def unarchive_transfer_template(template_id):
     """Unarchive a transfer template.
 
     The act is :func:`~app.routes._transfer_lifecycle.unarchive_transfer_definition`,
-    the one an account's unarchive calls for its card's payment too (task
-    plan#3697): refused while either account is archived, then the transfers
+    the one an account's unarchive calls for its card's payment too
+    (task#3697): refused while either account is archived, then the transfers
     the archive hid restored, less any the books now drop (the flash names
     them), the loan's standing payment re-derived, and the rows maintained.
     **An unarchive of a template that is not archived restores nothing**: its
@@ -223,9 +223,9 @@ def hard_delete_transfer_template(template_id):
     this docstring listed five transfer invariants the deletion kept; all but
     the one above were about the shadows.
 
-    **A card's worked-out payment is refused first** (task plan#3757,
+    **A card's worked-out payment is refused first** (task#3757,
     :data:`CARD_PAYMENT_GOES_WITH_ITS_CARD`): it is deleted only with its
-    card, which takes it through the same act's writes (task plan#3754).
+    card, which takes it through the same act's writes (task#3754).
 
     Two-path logic:
       - History exists (Paid transfers, or a transfer whose leg holds a

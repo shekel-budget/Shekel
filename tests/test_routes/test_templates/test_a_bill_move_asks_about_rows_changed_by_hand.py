@@ -1,6 +1,6 @@
 """Template route tests: moving a bill to another account asks before moving a row changed by hand.
 
-Ruling plan#3230, task plan#3237.  Josh's words: "I don't think the hand edited
+ruling#3230, task#3237.  Josh's words: "I don't think the hand edited
 bills should move without alerting the end user first. A hand edit indicates
 something different about that particular bill."  A save that moves a bill
 stops on the conflict chooser, listing each unpaid row changed by hand with
@@ -8,7 +8,7 @@ stops on the conflict chooser, listing each unpaid row changed by hand with
 answers, and Apply re-runs the edit with his answers.  A kept row stays on its
 account with its hand change, a moved one takes the new account and keeps it,
 and paid rows never move.  An edit that changes the price and the account asks
-both on one page (plan#2931's review, L1: "use" used to take the new price on
+both on one page (task#2931's review, L1: "use" used to take the new price on
 the old account and drop the row's hold).
 """
 
@@ -337,7 +337,7 @@ class TestAPriceAndAnAccountAskBothOnOnePage:
     ):
         """Follow the price, Keep on Checking: $1,400.00 on Checking, still held.
 
-        plan#2931's review (L1): "use" cleared the row's hold, so it read the
+        task#2931's review (L1): "use" cleared the row's hold, so it read the
         new price on the old account and the next save moved it unasked.
         Here the next save (a rename, the account not moved) leaves it.
         """
@@ -392,7 +392,7 @@ class TestAPriceAndAnAccountAskBothOnOnePage:
     ):
         """"Follow the template" on a deleted row restores it on Savings, at $1,400.00.
 
-        Before ruling plan#3230 it came back on Checking, where the next save
+        Before ruling#3230 it came back on Checking, where the next save
         then moved it.
         """
         with app.app_context():
@@ -423,7 +423,7 @@ class TestAPriceAndAnAccountAskBothOnOnePage:
         A delete keeps the row's hold, so the save files it among the rows
         changed by hand, and the account question asks nothing of a deleted
         row.  It came back on Checking, held there for good (the review of
-        task plan#3237, H1).
+        task#3237, H1).
         """
         with app.app_context():
             bill = _a_bill(seed_user, seed_periods_today)
@@ -493,10 +493,10 @@ class TestARowLeavingACard:
     ):
         """Moved to Savings and handed back for its price, a row held by a card move is unheld.
 
-        The card's move door holds a bill it moved back a paycheck (ruling
-        plan#2991); off the card that reason is gone.  The row's account was
+        The card's move door holds a bill it moved back a paycheck
+        (ruling#2991); off the card that reason is gone.  The row's account was
         written as a column alone, so the card-move hold read the card it had
-        left and kept the hold (the review of task plan#3237, M1).
+        left and kept the hold (the review of task#3237, M1).
         """
         with app.app_context():
             card = create_account_of_type(
@@ -536,7 +536,7 @@ class TestTheNewAccountsBooks:
         """A card's bill moved back into today's paycheck is dated today; Savings opens today.
 
         The card's move door dates a bill moved back into a paycheck that has
-        started today (ruling plan#2991), so the row's own day is today while
+        started today (ruling#2991), so the row's own day is today while
         it still answers next paycheck's occurrence.  Savings' books open
         today, so moved there it would sit inside its opening and be counted
         twice (ruling R-PC99).  Nothing else the save leaves is inside them --

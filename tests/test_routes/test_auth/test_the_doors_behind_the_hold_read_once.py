@@ -1,15 +1,15 @@
 """The doors behind the two-factor hold use the row the login gate read, and ask nothing again.
 
 Every account past the login gate has two-factor on: the gate holds one
-without it at setup (``app/login_gate.py``, plan#3452), and to know it reads the
+without it at setup (``app/login_gate.py``, step#3452), and to know it reads the
 account's two-factor row, ``auth.mfa_configs`` (``User.has_two_factor``).  So
 "Regenerate backup codes" writes its new codes onto that row, and the
-re-confirm page checks its code against it, always (ruling plan#3826, built at
-plan#3775): neither reads the row a second time to ask again whether two-factor
+re-confirm page checks its code against it, always (ruling#3826, built at
+task#3775): neither reads the row a second time to ask again whether two-factor
 is on.  Each test counts the statements a door's request sends that read the
 table before its first commit, the door's own work: the gate's one, and none
 of the door's.  The page Regenerate draws after its commit asks the property
-again, for the welcome checklist's banner (``base.html``, plan#3777), in a
+again, for the welcome checklist's banner (``base.html``, task#3777), in a
 transaction of its own: that read is the layout's, not the door's.
 """
 
@@ -76,8 +76,8 @@ def _only_the_gate_read(reads: list[str]) -> str:
     return (
         f"before its first commit the request read auth.mfa_configs "
         f"{len(reads)} times; only the login "
-        f"gate's read is wanted, and the door uses the row it read (ruling "
-        f"plan#3826): {reads}"
+        f"gate's read is wanted, and the door uses the row it read "
+        f"(ruling#3826): {reads}"
     )
 
 

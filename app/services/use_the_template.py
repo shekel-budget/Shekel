@@ -5,10 +5,10 @@ Which of the rows its owner picked "use" for go back to their definition, which 
 deleted, and which keep their hold (:func:`restored_by_use`), asked by both engines'
 ``resolve_conflicts``; and whether a bill's row sits on another account than its bill
 (:func:`sits_off_its_definitions_account`), which every reader of the account half of a
-bill's edit asks (ruling **plan#3230**).
+bill's edit asks (**ruling#3230**).
 
 Split from :mod:`app.services.definition_unarchive` when that reached the 1,000-line
-ceiling (task plan#4809, ruling plan#3544), at the seam between the two acts: which hidden
+ceiling (task#4809, ruling#3544), at the seam between the two acts: which hidden
 rows a definition's unarchive restores is that module's, and "use" narrows its scope to
 the rows picked (ruling **R-BAL253**).
 
@@ -59,13 +59,13 @@ class UseRestore(NamedTuple):
         keep_their_hold: The ids of the handed-back rows that take back their figure
             and keep their hold, because the owner put them where they are and the page
             asked about an amount: a row a move left on a card
-            (:func:`~app.services.card_today.date_left_by_a_move`, ruling **plan#2991**)
+            (:func:`~app.services.card_today.date_left_by_a_move`, **ruling#2991**)
             and a bill's row on another account than its definition's
-            (:func:`sits_off_its_definitions_account`, ruling **plan#3230**).  Without the
+            (:func:`sits_off_its_definitions_account`, **ruling#3230**).  Without the
             hold the next pass re-dates the one and moves the other, unasked.  **Only
             while a pass would keep the row** (:func:`_keeps_its_place`): one whose date
             the edit took away loses its hold, and the pass that follows removes it
-            beside the new date's row (finding plan#2849).  Decided under R-BAL207.
+            beside the new date's row (finding#2849).  Decided under R-BAL207.
     """
 
     handed_back: tuple
@@ -201,8 +201,8 @@ def _keeps_its_place(
     * **A date the definition's books drop is still named.**  Such a row stays where it
       is because that is why the page offers it no move (ruling **R-PC99**).
     * **A row left over from an ended paycheck stays whatever the rule names**
-      (:meth:`~app.services.generation_schedule.GenerationSchedule.is_left_over`, ruling
-      **plan#4960**), so it stays where its owner put it.  Handed back without its hold,
+      (:meth:`~app.services.generation_schedule.GenerationSchedule.is_left_over`,
+      **ruling#4960**), so it stays where its owner put it.  Handed back without its hold,
       the pass would keep it and move it.
     * **A row answering no date** has none to lose.
 
@@ -228,7 +228,7 @@ def _keeps_its_place(
 def sits_off_its_definitions_account(row: Transaction | Transfer) -> bool:
     """Whether *row* is a bill's row on another account than its definition's.
 
-    **The one statement of it** (ruling **plan#3230**, task plan#3237), read by
+    **The one statement of it** (**ruling#3230**, task#3237), read by
     every reader of the account half of a bill's edit: the rows the chooser
     asks about (``routes._recurrence_account_question``), the rows the
     engine's "move" moves and the deleted rows its "use" brings back on the
@@ -238,7 +238,7 @@ def sits_off_its_definitions_account(row: Transaction | Transfer) -> bool:
     relationship is refreshed.
 
     **A transfer's row answers ``False``**: its definition names two accounts,
-    and task plan#3237 asks no account question of a transfer, so its "use"
+    and task#3237 asks no account question of a transfer, so its "use"
     is unchanged.
 
     Args:

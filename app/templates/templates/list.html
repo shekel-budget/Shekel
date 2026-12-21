@@ -163,7 +163,7 @@
                   </button>
                 </form>
                 {#- A card's worked-out payment is deleted only with its card
-                    (task plan#3757, ``ArchivedRow.goes_with_its_card``). #}
+                    (task#3757, ``ArchivedRow.goes_with_its_card``). #}
                 {%- if not row.goes_with_its_card %}
                 <form method="POST" action="{{ url_for('transfers.hard_delete_transfer_template', template_id=t.id) }}"
                       class="d-inline"

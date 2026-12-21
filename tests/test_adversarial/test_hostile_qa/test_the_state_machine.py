@@ -33,7 +33,7 @@ def _worth(txn):
     passes through Projected.  Every figure these cases assert is unchanged.
 
     It is asked of the set door, ``contributions_by_key``, with the row a set
-    of one since plan step plan#4093 (ruling plan#4123: callers price a set).
+    of one since step#4093 (ruling#4123: callers price a set).
     """
     return priced_alone(contributions_by_key, txn, amount_basis_for(txn))
 
@@ -282,7 +282,7 @@ class TestStateMachineViolations:
             db.session.commit()
 
             # The old Credit shape, a payback in the next period (no door
-            # writes it since plan task plan#2929).
+            # writes it since task#2929).
             plant_old_credit(txn)
             db.session.commit()
 

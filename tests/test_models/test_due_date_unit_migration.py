@@ -1,12 +1,12 @@
 """
 Shekel Budget App -- migration ``e2b8c4f1a9d3``: a repeat on each statement's due date
 
-Plan step **credit_card:CC-6**, its task plan#2673 (ruling plan#2671): one
+Plan step **credit_card:CC-6**, its task#2673 (ruling#2671): one
 ``ref.recurrence_units`` row, ``due_date``.  What is pinned, each on this
 test's own clone:
 
 * the write door stores a due-date repeat on it, its ``starts_on`` the first
-  day the repeat covers, as authored (plan#2673's reading);
+  day the repeat covers, as authored (task#2673's reading);
 * the DOWNGRADE deletes the row while no rule repeats by it, and the UPGRADE
   seeds it again, idempotently;
 * the downgrade REFUSES while a rule repeats by it, names the rule, and
@@ -72,7 +72,7 @@ class TestTheWriteDoorStoresTheStart:
         """Dec 4 is stored as Dec 4, on the ``due_date`` row.
 
         Not the first due date: that is the card's terms' to decide on every
-        read, so a corrected due day moves it (plan#2673).
+        read, so a corrected due day moves it (task#2673).
         """
         with app.app_context():
             rule = _due_date_payment(seed_user)

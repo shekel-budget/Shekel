@@ -60,7 +60,7 @@ shows it, flag or no flag.
 **Where ``gross`` comes from is the CALLER'S, and it must be.**  A projected
 row is worth what settling it would book, which is
 ``transaction_service.settle_amounts_by_key``'s answer for its parent -- the
-row, or a transfer leg's transfer (ruling **plan#1983**).  Asking this
+row, or a transfer leg's transfer (**ruling#1983**).  Asking this
 module to resolve it would put the settle verbs' own composition in a second
 place, and it cannot import it without a cycle.
 
@@ -198,7 +198,7 @@ def elsewhere_purchase_sum(txn: Transaction) -> Decimal:
     **A purchase carrying BOTH is written by no purchase door**: the add door
     refuses the CC tick beside another "Paid from"
     (``entry_service._refusals._reject_flag_beside_another_account``), and no
-    door writes the flag on since plan task plan#3142 (the edit tick moves
+    door writes the flag on since task#3142 (the edit tick moves
     the purchase); an old flagged line whose ROW moved accounts carries
     both (ruling **R-CC36**), and
     this arm still excludes the flag so that :func:`off_statement_sum`'s

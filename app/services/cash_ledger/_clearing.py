@@ -26,12 +26,12 @@ to another account's statement unrepresentable (migration ``d5b8e2c74a19``).
   did not show it, so it is genuinely outstanding.
 
 **The third state exists for one kind of line, a purchase on a card**, recorded in
-an envelope or put there by Credit (rulings plan#5060 and plan#5061): one nobody has
+an envelope or put there by Credit (ruling#5060 and ruling#5061): one nobody has
 seen post is NOT CLEARED by any balance typed for the card until it is ticked, and
 ticked it is cleared by the statement it names,
 that one exactly (:meth:`StatementCoverage.named_anchor_id`).  A posting day, the
 bank line's or for a purchase the owner's, ends the state, and the date rule answers
-(task plan#5094).  Which lines those
+(task#5094).  Which lines those
 are is the fold's to say (``balance_at._assertions``), because this package asks
 no account's kind (ruling **R-J**).
 
@@ -115,7 +115,7 @@ class ClearableLine(Protocol):
     :class:`~app.models.transaction.Transaction`,
     :class:`~app.models.transaction_entry.TransactionEntry` and
     :class:`~._events.CashSourceFact`, where the posted walk's own source record
-    was a fourth until plan task plan#2525 deleted that walk's loaders --
+    was a fourth until task#2525 deleted that walk's loaders --
     so the rule is asked of the row itself rather than of two loose arguments a
     caller could swap or forget (plan Section 8: an argument a caller can get
     wrong is a defect, not a contract).
@@ -138,7 +138,7 @@ class StatementCoverage:
     Built once per account from its assertion facts
     (:func:`statement_coverage`) and asked per line.  It is the ONE
     implementation of ruling R-FL's rule, for the cash walk (one walk since
-    plan task plan#2525, the posted ledger's corrections framing the read
+    task#2525, the posted ledger's corrections framing the read
     fold's replay), the entry reservation and the entry list's indicator --
     the same "one implementation rather than a convention" property
     :class:`~._amounts.ReconciledThrough` was built for, over the fact that
@@ -231,7 +231,7 @@ class StatementCoverage:
         """Return the first assertion after *anchor_id* closing on or after *settled_on*.
 
         The clearing rule of money known NOT to be in one assertion: a payment into
-        a card marked paid after the card's balance was typed (task plan#5093;
+        a card marked paid after the card's balance was typed (task#5093;
         :attr:`~app.models.transfer.Transfer.after_balance_id`).  An assertion closes
         its own day, so the date rule alone puts a payment made on that day inside
         it: $800.00 typed Jan 17 and the $800.00 payment marked paid that day, and
@@ -262,7 +262,7 @@ class StatementCoverage:
 
         The rule of every line whose day can answer, recorded or planned: the clearing
         rule (:meth:`clearing_anchor_id`), but a payment into a card that came after a
-        balance is held by none up to it (:meth:`first_after`, task plan#5093).  Asked
+        balance is held by none up to it (:meth:`first_after`, task#5093).  Asked
         by the fold's replay (``balance_at._assertions``) and by the card's list of
         payments already marked paid (``reconcile_service._marked``), so what the list
         shows ticked is what the balance holds.
@@ -311,9 +311,9 @@ class StatementCoverage:
         SHARING a day -- which is what the reconcile panel writes off a card,
         because it names the GOVERNING assertion while the date rule takes the
         first of that day, and production carries three such days on Checking.
-        On a card the panel dates a tick by the item's own day (plan#2958), so for
+        On a card the panel dates a tick by the item's own day (task#2958), so for
         a bill a true-up between that day and the linked one answers by the date
-        rule, as it did for the bill unticked (ruling plan#2926); a purchase there
+        rule, as it did for the bill unticked (ruling#2926); a purchase there
         is :meth:`named_anchor_id`'s.  That
         choice is real: it decides which correction the posted ledger books the
         line under.  It is invisible to every BALANCE, because the fold reads a
@@ -363,7 +363,7 @@ class StatementCoverage:
         """Return the assertion *line* names, whatever day it closes.
 
         The clearing rule of a line only a tick puts inside a balance: a purchase
-        on a card (rulings plan#5060 and plan#5061).  Bought Jan 20, $250.00 typed for that day
+        on a card (ruling#5060 and ruling#5061).  Bought Jan 20, $250.00 typed for that day
         and $305.00 typed Jan 22 and ticked there: the Jan 22 balance holds it, and
         Jan 20 and 21 read $250.00 plus the $55.00.  The date rule would put it in
         Jan 20's, and a tick would lower two days the owner had not ticked it on.

@@ -1,12 +1,12 @@
 {# The card's terms form (plan step credit_card:CC-2, developer ruling R-CC24:
-   one door, one schema), in a partial of its own since plan#2331's review
-   (plan#2576) so the Card terms card and the version-correcting fragment
+   one door, one schema), in a partial of its own since step#2331's review
+   (task#2576) so the Card terms card and the version-correcting fragment
    (card.edit_terms) render ONE form.
 
    Every control renders every time, so a submit is a WHOLE version, stated
    from the "Effective from" date; the door it posts to (card.save_terms)
    creates that version or corrects the one already on that date (developer
-   rulings plan#2333 and plan#2587).  So the version the controls start from
+   ruling#2333 and ruling#2587).  So the version the controls start from
    decides every term the owner does not retype, and this partial names it:
 
    * On the page (editing false) the controls start from the version in force
@@ -23,8 +23,8 @@
    divides, the template multiplies back through |to_percent.
 
    The controls sit two across from the small breakpoint up, one per line on a
-   phone: the Card terms card is half the page on a wide screen (ruling
-   plan#4641), too narrow for four.
+   phone: the Card terms card is half the page on a wide screen
+   (ruling#4641), too narrow for four.
 
    Context: account, form_terms (the CreditCardParams version the controls
    start from, or None for a dormant card), editing (true when the owner

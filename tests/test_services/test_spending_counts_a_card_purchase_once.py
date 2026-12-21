@@ -1,11 +1,11 @@
 """
 Shekel Budget App -- the Spending report counts a purchase on the card once
 
-Plan task plan#2932, developer ruling plan#2926 (2026-11-05): "the Spending
+task#2932, developer ruling#2926 (2026-11-05): "the Spending
 report counts a purchase once, as what was bought".  A purchase on the card is a
 settled row on the card, a member of the owner's cash-flow set, so the report
 reads it at what was bought and in its own category; the card's payment out of
-checking pays it off, and its expense leg is not spending.  Plan#2890's review
+checking pays it off, and its expense leg is not spending.  task#2890's review
 measured the report counting both, ``$1,600`` for ``$800`` of groceries (its R8);
 today's Credit-and-payback rows read ``$800`` as "Credit Card: Payback" (its R9).
 
@@ -109,7 +109,7 @@ class TestATransferToAnotherAccountReadsAsItDid:
         """$200 to savings beside the card's shape: 800.00 + 200.00 = 1,000.00.
 
         The savings transfer's far side is not revolving, so it reads as it
-        did before plan task plan#2932; the card payment beside it does not.
+        did before task#2932; the card payment beside it does not.
         """
         with app.app_context():
             _bought_and_paid_off(db, seed_user, seed_periods)

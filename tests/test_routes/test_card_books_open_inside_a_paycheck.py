@@ -1,8 +1,8 @@
 """
 Shekel Budget App -- a card whose books open inside a paycheck keeps that paycheck's row
 
-Plan step **credit_card:CC-6**, its task plan#4849 (finding plan#4848; rulings **plan#4879**
-and **plan#4880**, over plan#4836 and plan#4837).  A repeating row on a card is due the later
+Plan step **credit_card:CC-6**, its task#4849 (finding#4848; **ruling#4879**
+and **ruling#4880**, over ruling#4836 and ruling#4837).  A repeating row on a card is due the later
 of its repeat's day and the day it came onto the card, and the books compare the day the row
 is due (ruling R-PC86).  The walk that decides which occurrences the books drop read the
 repeat's day alone, so a card added on any day but a payday lost the row of the paycheck it
@@ -370,7 +370,7 @@ class TestAChargeTheOpeningAlreadyHolds:
 
 
 class TestTheBooksOpenToday:
-    """Ruling plan#4879: the day the books open stays inside them."""
+    """ruling#4879: the day the books open stays inside them."""
 
     @pytest.fixture(name="opened_today")
     def _opened_today(self, on_jan_22, seed_user, seed_periods):
@@ -665,7 +665,7 @@ class TestAStandingTransferIntoTheCard:
     def test_sent_there_the_day_the_books_open_it_is_refused_until_tomorrow(
         self, on_jan_22, auth_client, seed_user, seed_periods,
     ):
-        """Ruling plan#4879, at the transfer door."""
+        """ruling#4879, at the transfer door."""
         del on_jan_22, seed_periods
         card = _card_opened(seed_user, _JAN_22)
         extra = _send(auth_client, seed_user, _savings(seed_user), _EVERY_PAYCHECK)

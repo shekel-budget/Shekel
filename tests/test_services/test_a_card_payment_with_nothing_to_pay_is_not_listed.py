@@ -1,7 +1,7 @@
 """
 Shekel Budget App -- a card payment with nothing to pay is left off the lists of what is due
 
-Ruling plan#5174 (plan task plan#5095): the dashboard's due list and the calendar
+ruling#5174 (task#5095): the dashboard's due list and the calendar
 are lists of money that will move, so a card's payment that comes to $0.00 is on
 neither.  A card has one payment each payday whether or not it owes anything by
 then, and the two screens drew "Transfer to Visa $0.00, overdue" and "Transfer to

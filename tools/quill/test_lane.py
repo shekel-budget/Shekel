@@ -111,7 +111,7 @@ def test_a_lane_is_a_worktree_detached_at_the_dev_a_fetch_just_brought(checkout,
 # -- the venv ----------------------------------------------------------------------------------
 
 def test_a_lane_builds_a_venv_of_its_own_from_its_own_lock(checkout, launched, uv, capsys):
-    """Ruling plan#2828: ``uv sync --locked`` runs once, in the new worktree, ``VIRTUAL_ENV``
+    """ruling#2828: ``uv sync --locked`` runs once, in the new worktree, ``VIRTUAL_ENV``
     naming that worktree's venv; the ``.venv`` is a directory and no link, and the main
     checkout's is left as it was.  The session starts only after it."""
     main, _ = checkout
@@ -299,32 +299,36 @@ def test_a_name_that_is_not_lowercase_words_joined_by_hyphens_is_refused(name, c
 
 
 def test_a_step_that_is_not_a_card_is_refused(checkout, launched, capsys):
-    """The step is named as quill names a card (``plan#N``, ``#N`` or ``N``); anything else
+    """The step is named as quill names a card (``step#N``, or an older name); anything else
     is refused by the command line, exit 2, with nothing made."""
     main, _ = checkout
 
     with pytest.raises(SystemExit) as ended:
-        _start(main, launched, "retire", "plan#x")
+        _start(main, launched, "retire", "step#x")
 
     assert ended.value.code == 2
-    assert "is not a card" in capsys.readouterr().err
+    assert "'step#x' is not a card: write step#<number>" in capsys.readouterr().err
     assert not list(main.parent.glob(f"{lane.PREFIX}*"))
     assert launched == []
 
 
 # -- the session ---------------------------------------------------------------------------
 
-@pytest.mark.parametrize("card", ["plan#1823", "#1823", "1823"])
-def test_a_step_named_is_the_one_the_session_claims_first(card, checkout, launched):
+@pytest.mark.parametrize(("named", "claimed"), [
+    ("step#1823", "step#1823"), ("finding#1823", "finding#1823"), ("plan#1823", "1823"),
+    ("#1823", "1823"), ("1823", "1823")])
+def test_a_step_named_is_the_one_the_session_claims_first(named, claimed, checkout, launched):
     """Named, however quill lets a card be written, the step is the one the first prompt
-    claims, by quill's own command; ``quill next`` is not asked; ``/charter`` follows."""
+    claims, by quill's own command; ``quill next`` is not asked; ``/charter`` follows.  The
+    kind stated goes on to the claim, which holds it to the card's (ruling#5033); a name stating
+    none goes on as its number, which claims to know no kind."""
     main, _ = checkout
 
-    assert _start(main, launched, "xbi6-4d-c", card) == 0
+    assert _start(main, launched, "xbi6-4d-c", named) == 0
 
     [(worktree, (program, prompt))] = launched
     assert (worktree, program) == (main.parent / "shekel-xbi6-4d-c", "claude")
-    assert "Claim plan#1823: `quill claim plan#1823`." in prompt
+    assert f"Claim the step named: `quill claim {claimed}`." in prompt
     assert "quill next" not in prompt
     assert prompt.endswith("Then run /charter for that step.")
 
@@ -337,7 +341,7 @@ def test_with_no_step_named_the_session_claims_the_one_next_hands_out(checkout, 
     assert _start(main, launched, "retire") == 0
 
     [(_, (_, prompt))] = launched
-    assert "Run `quill next` and claim the step it names: `quill claim plan#N`." in prompt
+    assert "Run `quill next` and claim the step it names: `quill claim step#N`." in prompt
     assert prompt.endswith("Then run /charter for that step.")
 
 

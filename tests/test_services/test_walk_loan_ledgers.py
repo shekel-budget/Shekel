@@ -1,4 +1,4 @@
-"""Tests for the owner's loan load (plan task plan#2649, ruling plan#2623).
+"""Tests for the owner's loan load (task#2649, ruling#2623).
 
 :func:`app.services.loan_ledger.walk_loan_ledgers` walks many loans at once:
 each loan's terms are loaded by the loans' ids in one statement

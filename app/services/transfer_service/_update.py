@@ -14,7 +14,7 @@ were no longer kept from ``X-bi-6-4d-2``: nothing read them.
 
 Its tail was the posting reconcile (``_posting_sync._reconcile_postings_after_
 update``), which brought the stored double-entry ledger back in step after the
-kwargs landed, until plan task plan#3075 deleted it with the stored ledger's
+kwargs landed, until task#3075 deleted it with the stored ledger's
 transfer doors: the worked-out ledger reads the transfer and its sides' records
 as they stand, so nothing follows a write.
 
@@ -142,8 +142,8 @@ def _grade_submitted_figure(
     settle day.  A figure the user CHANGED is a different thing and is refused.
 
     The record is the transfer's one settled figure, read off the transfer
-    itself (``row_valuation.settled_figure`` of the parent, ruling
-    **plan#1983**): both legs would answer it, so neither is asked.
+    itself (``row_valuation.settled_figure`` of the parent,
+    **ruling#1983**): both legs would answer it, so neither is asked.
 
     Args:
         transfer: The transfer, at its pre-update status.
@@ -308,7 +308,7 @@ def _apply_remaining_fields(
     # (``ck_transaction_entries_side_record_states_no_figure``).
     new_status_id = updates.get("status_id", transfer.status_id)
     # The transfer's one settled figure, read off the transfer itself
-    # (ruling plan#1983): both legs would answer it, so neither is asked.
+    # (ruling#1983): both legs would answer it, so neither is asked.
     # A figure only ever reaches here as a CORRECTION -- a settling one is the
     # settle's (:data:`_SETTLE_OWNED_FIELDS`), and one on an unsettled pair was
     # refused before any field was written (:func:`_grade_submitted_figure`).
@@ -381,13 +381,13 @@ def _apply_remaining_fields(
 
     # ── on_card_from ───────────────────────────────────────────────
     # The day a repeating transfer came onto its card, worked out with its date
-    # (ruling plan#4836).  ``None`` is a value here: it left the card.
+    # (ruling#4836).  ``None`` is a value here: it left the card.
     if "on_card_from" in updates:
         transfer.on_card_from = updates["on_card_from"]
 
     # ── first_due_on ───────────────────────────────────────────────
     # Sent only for a one-time transfer a new repeat's pass keeps, which held none
-    # (``card_row_dates.RowDating.of_a_kept_row``, ruling plan#5109).
+    # (``card_row_dates.RowDating.of_a_kept_row``, ruling#5109).
     if "first_due_on" in updates:
         transfer.first_due_on = updates["first_due_on"]
 
@@ -503,7 +503,7 @@ def _apply_transfer_updates(transfer_id, user_id, updates, *, settle_only=False,
         else None
     )
 
-    # A card's PAYOFF ROW does not move (rulings **plan#4909**, **plan#4910**):
+    # A card's PAYOFF ROW does not move (**ruling#4909**, **ruling#4910**):
     # a later paycheck's save cancels it where it is, and *updates* says so from
     # here on, its paycheck dropped.  So the two gates below, each keyed on a
     # move or a moved date, find neither.  The rows between are cancelled with
@@ -586,7 +586,7 @@ def _apply_transfer_updates(transfer_id, user_id, updates, *, settle_only=False,
     # is left pointing AT.  See :func:`_apply_endpoint_move`.  A loan payment
     # moved OFF a loan owes that loan nothing: the loan's walk reads its
     # payment set as the transfers INTO it, as they stand.  (Its stored ledger
-    # was re-synced after the move until plan task plan#3075 deleted that.)
+    # was re-synced after the move until task#3075 deleted that.)
     _apply_endpoint_move(transfer, endpoints, press)
 
     # ── WHO OWNS the transfer's figure ─────────────────────────────
@@ -638,7 +638,7 @@ def _apply_transfer_updates(transfer_id, user_id, updates, *, settle_only=False,
     # Transfer arm's (``status_seam._side``) since plan step
     # ``balance:X-bi-6-4d-2``: it compared the twin rows' counters here
     # until then.  **The flush is the door's own**, and it outlived the
-    # posting reconcile it once preceded (plan task plan#3075): the module's
+    # posting reconcile it once preceded (task#3075): the module's
     # contract is that the update flushes, so its version check and its
     # constraints raise inside this call rather than at whichever later
     # statement or commit happens to flush it.
@@ -789,10 +789,10 @@ def update_transfer(transfer_id, user_id, *, press=None, **kwargs):
         pay_period_id  -- New period for the transfer.  **A card's payoff
                           row does not move**: a later paycheck cancels it and
                           each unpaid payoff row before that paycheck, and an
-                          earlier one is refused (rulings **plan#4909**,
-                          **plan#4910**; :mod:`._payoff_move`).  A standing
-                          transfer into a card is re-dated by ruling
-                          **plan#2991**, its occurrence staying.  On a
+                          earlier one is refused (**ruling#4909**,
+                          **ruling#4910**; :mod:`._payoff_move`).  A standing
+                          transfer into a card is re-dated by
+                          **ruling#2991**, its occurrence staying.  On a
                           PLACED transfer (a rule-less definition's one-time
                           transfer) the move RE-PLACES its due date as well
                           (ruling **R-BAL93**, plan step X-ci-1): the target
@@ -800,7 +800,7 @@ def update_transfer(transfer_id, user_id, *, press=None, **kwargs):
                           paycheck's start -- an owner-stated day, read by
                           position -- or a ``due_date`` arrives beside the
                           move, which is the owner's.  Into a card it follows
-                          its paycheck by ruling **plan#2976** unless a date
+                          its paycheck by **ruling#2976** unless a date
                           other than its own arrives beside the move.  See
                           :mod:`._placed`.
         from_account_id -- New SOURCE account for the transfer: its expense
@@ -838,10 +838,10 @@ def update_transfer(transfer_id, user_id, *, press=None, **kwargs):
                           answers is refused (the occurrence index's rule,
                           as a designed ``ValidationError``).
         on_card_from   -- The day a repeating transfer came onto the card it
-                          pays, or None off one (ruling **plan#4836**).  The
+                          pays, or None off one (**ruling#4836**).  The
                           maintain pass's alone: no form states it.
         first_due_on   -- The day a repeating transfer's repeat first gave it
-                          (ruling **plan#5109**).  The maintain pass's alone,
+                          (**ruling#5109**).  The maintain pass's alone,
                           and only onto a transfer holding none.
         side_days      -- The day the money moved on an ACCOUNT, per side (a
                           tuple of :class:`~._side_days.SideDay`, at most one
@@ -852,12 +852,12 @@ def update_transfer(transfer_id, user_id, *, press=None, **kwargs):
                           step ``balance:X-bi-6-4c-3``), now ignored.
         balance_answer -- What a person said of whether the last balance typed
                           for the card already includes this payment
-                          (:class:`~._balance_question.BalanceAnswer`, ruling
-                          **plan#5127**), or ``None`` for a figure typed over a
+                          (:class:`~._balance_question.BalanceAnswer`,
+                          **ruling#5127**), or ``None`` for a figure typed over a
                           payoff with no answer, which is refused where the
                           question stands.  OMITTED by a door that asks nobody.
                           The card's own list sends it of any payment already paid
-                          (ruling **plan#5128**).
+                          (**ruling#5128**).
         is_override    -- Override flag on the transfer.  It no
                           longer says anything about who owns the amount; since
                           plan step X-au-h it means exactly *this row is the

@@ -22,7 +22,7 @@ Three rulings, graded through the panel's own route as a browser drives it
   1 accepted match, so 1 bank line is unexplained again on your statement
   screen: ..."*.
 
-**Ruling plan#3104 (developer 2026-11-09) re-expressed the bill paid
+**ruling#3104 (developer 2026-11-09) re-expressed the bill paid
 elsewhere** under CLAUDE.md rule 5, its option text as picked: a revert of a
 row put on the card now takes its payment home, so "48 tests in 9 files that
 set that state up move to a second checking or savings account, where it
@@ -419,7 +419,7 @@ class TestTheRowsOwnListLeavesOutAPaymentElsewhere:
     ):
         """Paid from Checking, matched there, reopened: Savings neither offers nor moves it.
 
-        Re-expressed by ruling plan#3104 (module docstring): planned on
+        Re-expressed by ruling#3104 (module docstring): planned on
         Savings and paid from Checking, where it was planned on Checking and
         paid from the card.
         """
@@ -616,8 +616,8 @@ class TestTheEnvelopeCloseNamesWhatItFrees:
         purchase and names no tender.  That ``purchases`` record takes the
         kept payment on the other account, so the caption on the envelope's
         own panel names that account's line, and the act grades it on that
-        account (the movement it takes is there).  Re-expressed by ruling
-        plan#3104 (module docstring): the envelope is planned on Savings and
+        account (the movement it takes is there).  Re-expressed by
+        ruling#3104 (module docstring): the envelope is planned on Savings and
         closed from Checking, where it was planned on Checking and closed
         from the card.
         """
@@ -703,7 +703,7 @@ class TestEachListBooksOnTheStatementsAccount:
         pins the outcome it used to force for Checking's own list (a fresh
         bill, and a bill reopened over its checking payment) and the "Paid
         from this account" list (a bill planned on Checking, paid from the
-        card).  Re-expressed by ruling plan#3104 (module docstring): the
+        card).  Re-expressed by ruling#3104 (module docstring): the
         second list's bill is planned on Savings and paid from Checking, so
         both lists are Checking's, each ticked in a press of its own, and the
         Savings bill books on Checking, not on Savings, its own account.

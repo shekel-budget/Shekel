@@ -176,8 +176,8 @@ class TestAccountCreate:
 
         The route surfaces the service's own message and returns the user to
         the form.  *It sent the other shape that raised the same exception type
-        -- an owner with no pay periods -- to /pay-periods/generate until ruling
-        plan#3318 deleted that refusal.*
+        -- an owner with no pay periods -- to /pay-periods/generate until
+        ruling#3318 deleted that refusal.*
         """
         with app.app_context():
             savings_type = (
@@ -298,11 +298,11 @@ class TestAccountCreate:
     def test_an_owner_with_no_pay_periods_can_create_an_account(
         self, app, auth_client, seed_user,
     ):
-        """No pay-period schedule is asked for (ruling plan#3318).
+        """No pay-period schedule is asked for (ruling#3318).
 
         ``account_service`` refused this owner until then, for the opening
-        correction a reader once filed by paycheck (finding **N-192**).  Finding
-        plan#3283 measured every read of an account answering without a
+        correction a reader once filed by paycheck (finding **N-192**).
+        finding#3283 measured every read of an account answering without a
         calendar, so the refusal went, and this case grades the door it left:
         the account is created, its books open today (with no schedule the day
         bound floors at today), and its balance and the cockpit answer.  It

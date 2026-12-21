@@ -1,7 +1,7 @@
 """Shared definitions for the rule that a card payment's card is a credit card.
 
 **Only a revolving account can be a worked-out payment's card** (plan step
-``credit_card:CC-6``, design 3.5; plan#1033's design-loop comment of
+``credit_card:CC-6``, design 3.5; step#1033's design-loop comment of
 2026-11-02).  ``budget.card_payment_settings`` names its card, and what makes
 an account a card is its type's ``has_revolving_credit`` flag
 (:func:`app.services.account_projection.is_revolving`).  The doors refuse the

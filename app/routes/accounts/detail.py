@@ -554,7 +554,7 @@ def cash_detail(account_id):
         # ``balanceChanged`` and carries neither card.
         books_difference=outstanding_context(account, ctx),
         # The Card terms and Payment cards (plan step credit_card:CC-2, ruling
-        # R-CC25; task plan#2679), composed here for the reason the two above
+        # R-CC25; task#2679), composed here for the reason the two above
         # are: the band fragment ``_cash_detail_context`` also serves never
         # renders them.  Gated by the ONE card predicate (CC-1); the terms are
         # read only for a card, and ``None`` is the dormant state the partial

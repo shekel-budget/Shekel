@@ -152,7 +152,7 @@ class TestTheTransferArm:
         record that the savings statement showed the money too.
 
         This is also what makes the account walk's per-account read of a leg's
-        statement link meaningful (the posted walk's until plan task plan#2525
+        statement link meaningful (the posted walk's until task#2525
         moved the walk onto the records) -- see
         ``test_an_accounts_corrections/test_the_walk.py``'s
         ``TestTheAccountWalk`` case, which

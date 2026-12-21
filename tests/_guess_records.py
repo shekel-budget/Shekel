@@ -1,7 +1,7 @@
 """The count and lock on a guess record, as the tests read and set them.
 
-A stranger's wrong guesses count on the record of the email typed (plan#2772,
-ruling plan#3110), not on ``auth.users``.  A test that read
+A stranger's wrong guesses count on the record of the email typed (step#2772,
+ruling#3110), not on ``auth.users``.  A test that read
 ``user.failed_login_count`` or ``user.locked_until`` reads :func:`count_of` or
 :func:`locked_until_of` of the account's email, and one that set them to stage
 a state sets the record with :func:`set_record`.  Each read is fresh from the

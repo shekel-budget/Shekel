@@ -14,8 +14,8 @@ own rows and no shadow, since leaf ``balance:X-bi-6-1b`` the only row clause
 -- R-CC23's far leg is the LEG spelling's, ``leg_accounts_shown``, graded in
 ``test_transfer_legs/test_the_grids_legs.py``), and the orthogonal
 ``revolving`` filter the set is built on.
-The set decides which rows the grid draws, not what its totals count (ruling
-plan#2926, plan task plan#2932): the grid's totals, the balance account's own,
+The set decides which rows the grid draws, not what its totals count
+(ruling#2926, task#2932): the grid's totals, the balance account's own,
 are graded in ``test_balance_at/test_cash_flow.py``
 (``TestTheSubtotalsAreTheBalanceAccountsOwn``, ``TestACardPurchaseCountsOnce``);
 the grid's render in ``test_routes/test_grid/test_accounts_and_cards.py``.
@@ -365,7 +365,7 @@ class TestOwnRowsClause:
 class TestOtherMember:
     """``CashFlowSet.other_member``: which drawn items a screen's totals leave out.
 
-    Ruling plan#3524 (plan task plan#3528): a screen draws every member's
+    ruling#3524 (task#3528): a screen draws every member's
     items behind one account's balance line and counts that account's own, so
     a bill on the card is counted once, by the card's payment out of checking.
     """

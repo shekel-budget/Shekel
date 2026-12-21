@@ -1,8 +1,8 @@
 """
 Shekel Budget App -- the card payment's figure follows what the card owes now
 
-Plan step **credit_card:CC-6**, its task plan#2927: ruling plan#2887 ("The
-scheduled payment always covers what the balance is now"), ruling plan#2910 (the
+Plan step **credit_card:CC-6**, its task#2927: ruling#2887 ("The
+scheduled payment always covers what the balance is now"), ruling#2910 (the
 next payday after a purchase pays it off) and **R-CC22** where they leave it
 standing.  Each figure is computed by hand in the test that asserts it.
 
@@ -380,7 +380,7 @@ class TestCappedAtWhatIsOwed:
 
         Its plan is what the card asked of it: its own $800 is no money it counts
         against itself, so min($800, $800) = $800.00, never $0.00.
-        Settled through the door while still worked out (plan#2859).
+        Settled through the door while still worked out (task#2859).
         """
         card = _card(seed_user)
         _on_the_card(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
@@ -511,8 +511,8 @@ class TestAnEachPaydayRowCountsItsPaycheck:
 class TestALaterPurchaseIsALaterRowsToPay:
     """A charge after the row's own day does not lift the ceiling back up.
 
-    Each purchase has its own due date (ruling plan#2888) and the next payday
-    after it pays it off (ruling plan#2910), so what is owed now is not all this
+    Each purchase has its own due date (ruling#2888) and the next payday
+    after it pays it off (ruling#2910), so what is owed now is not all this
     row's to pay.
     """
 
@@ -595,7 +595,7 @@ class TestALaterPurchaseIsALaterRowsToPay:
         """Trued up to $300 Jan 20, $100 bought Jan 21, read Jan 22.
 
         Jan 16's row is the $300 restated, and the next payday after Jan 21 pays
-        the $100 (ruling plan#2910): Jan 30 is 300 + 100 - 300 = $100.00.
+        the $100 (ruling#2910): Jan 30 is 300 + 100 - 300 = $100.00.
         """
         card = _card(seed_user)
         _on_the_card(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
@@ -792,7 +792,7 @@ class TestPricedRowsCount:
 
 
 class TestTheNextPaydayPaysItOff:
-    """Ruling plan#2910: the next payday after the purchase, wherever its row sits."""
+    """ruling#2910: the next payday after the purchase, wherever its row sits."""
 
     def test_bought_before_its_rows_paycheck(self, seed_user, seed_periods):
         """Bought Jan 14, row in Jan 16's paycheck: Jan 16 $800.00, Jan 30 $0.00.

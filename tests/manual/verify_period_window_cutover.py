@@ -57,7 +57,7 @@ database can express a disagreement at all.
     diff before.json after.json
 
 ``VALKEY_PASSWORD``: ``create_app("production")`` refuses to build without the
-rate-limit store's password from plan#2634 on, and a tree before it reads none; this
+rate-limit store's password from task#2634 on, and a tree before it reads none; this
 harness reaches no store, so any value serves both sides.
 
 For the HEAD side use ``git worktree add`` -- never ``git checkout``, which

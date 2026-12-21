@@ -1,11 +1,11 @@
-"""Dev runs Valkey as production does (ruling plan#2619): ``docker-compose.dev.yml``'s valkey
+"""Dev runs Valkey as production does (ruling#2619): ``docker-compose.dev.yml``'s valkey
 service and app meet over the socket volume exactly as ``docker-compose.yml``'s do, so a change
 to how production reaches its store meets dev first.
 
 An interim fence, as ``test_image_supply_chain/test_compose_pins.py``'s class holding the two
-files' images is (ruling plan#2560): each file still spells how the two meet, finding
-plan#2635, which its owner
-step plan#2561 (one home for what the two files share) answers, deleting this module; a
+files' images is (ruling#2560): each file still spells how the two meet,
+finding#2635, which its owner
+step#2561 (one home for what the two files share) answers, deleting this module; a
 service file both extend cannot carry the top-level volume, so that step must find the
 volume's home too.  The socket itself, its volume and its permissions are graded against a
 running server in ``test_valkey_store.py``.
@@ -54,8 +54,8 @@ _SOCKET_SCHEME = "valkey+unix://"
 def _meeting(parsed: dict) -> dict:
     """How a file's valkey service and app meet: Valkey's network, its published ports, its
     socket mount and healthcheck; the app's socket mount, whether it is handed Valkey's own
-    password, and the store its configuration (its ``FLASK_ENV``'s) names in code (ruling
-    plan#2633); and the socket volume's options."""
+    password, and the store its configuration (its ``FLASK_ENV``'s) names in code
+    (ruling#2633); and the socket volume's options."""
     valkey, app = parsed["services"]["valkey"], parsed["services"]["app"]
     return {
         "valkey network": valkey.get("network_mode"),

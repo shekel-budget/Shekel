@@ -4,10 +4,10 @@ The figure behind the balance form's preview, asked BEFORE the save: what the
 account's records come to on the day the form names, and what the balance typed
 there would leave out.
 
-**It replays the books as if the balance were already typed** (task plan#5064).
+**It replays the books as if the balance were already typed** (task#5064).
 What a typed balance holds is decided by its being typed: a card's balance leaves
-out a purchase nobody has seen post (ruling plan#5060), and takes in a payment to
-the card dated by its day, marked or not (ruling plan#2963).  So the account's
+out a purchase nobody has seen post (ruling#5060), and takes in a payment to
+the card dated by its day, marked or not (ruling#2963).  So the account's
 balance the moment before the save is not what the save is measured against.
 *It answered that balance until then*, and on a card the form said one figure and
 the history card, once saved, another: $250.00 of posted records and a $55.00
@@ -45,7 +45,7 @@ from ._inputs import _require_scenario
 
 if TYPE_CHECKING:
     # Type-only: the read pass imports the seam, never the reverse
-    # (``_context``'s docstring, plan task plan#4520).
+    # (``_context``'s docstring, task#4520).
     from ._context import BalanceContext
 
 #: The id of an assertion nobody has saved.  Every stored one is a serial from 1.
@@ -63,7 +63,7 @@ class RecordsBalance:
         on_top: The purchases on a card nobody had seen post by the day, a row
             Credit put there among them, which
             :attr:`balance` does not hold and the card owes on top of whatever is
-            typed (rulings plan#5060 and plan#5061; :func:`~._assertions.on_top_by`).  Negative
+            typed (ruling#5060 and ruling#5061; :func:`~._assertions.on_top_by`).  Negative
             for purchases, positive where refunds outweigh them, ``0.00`` off a
             card.
     """
@@ -142,12 +142,12 @@ def records_balance_at(
     history card prints once the balance is saved
     (:func:`~._cash_flow.cash_anchor_history`).
 
-    **One rule for every day** (task plan#5064): the ``balance_before`` of the
+    **One rule for every day** (task#5064): the ``balance_before`` of the
     FIRST assertion dated *as_of*, whether it is stored or is the one the form is
     about to save (:func:`_typed_for`).  First, not last: a later assertion on the
     same day carries the earlier one's reset inside it, so only the first sees the
-    records alone.  **And what each later one of the day takes in besides** (task
-    plan#5093), which the first cannot hold: a payment into a card that came after
+    records alone.  **And what each later one of the day takes in besides**
+    (task#5093), which the first cannot hold: a payment into a card that came after
     it, or a line ticked on the later one.  $800.00 typed Jan 17, the $800.00
     payment marked paid that day, and $0.00 typed: the records come to $0.00.  A
     day with none answered the account's balance until then, which off a card is the
@@ -173,7 +173,7 @@ def records_balance_at(
 
     Returns:
         The :class:`RecordsBalance` (on a card its unmarked rows counted from
-        their dates too, ruling plan#2926), or ``None`` when the account models a
+        their dates too, ruling#2926), or ``None`` when the account models a
         return and the question does not apply.
 
     Raises:

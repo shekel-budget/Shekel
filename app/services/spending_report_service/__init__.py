@@ -159,7 +159,7 @@ def compute_spending_report(
     where they got the empty state.
 
     Args:
-        ctx: The route's read pass (plan#2859).  Its owner scopes every query,
+        ctx: The route's read pass (task#2859).  Its owner scopes every query,
             and its scenario, its calendar and its basis are this report's.
         window: The chosen :class:`SpendingWindow`.
         user_settings: The owner's ``UserSettings`` row, or ``None`` when

@@ -16,7 +16,7 @@ own :class:`~app.routes._recurrence_conflict_chooser.RecurrenceConflictKind`):
 The chooser itself -- the page, and reading and acting on its per-row price
 and account answers -- is :mod:`app.routes._recurrence_conflict_chooser`'s;
 this module asks it and acts on what it reads.  Split out of that module when
-the merge of ``dev`` at task plan#5011 took it past the 1,000-line ceiling.
+the merge of ``dev`` at task#5011 took it past the 1,000-line ceiling.
 The seam is the one that module's docstring already drew between its entry
 point and the chooser's helpers, so the dependency runs one way: the chooser
 names nothing here.
@@ -101,9 +101,9 @@ class PreEditTemplateState:
             it.
         account_id: The account a TRANSACTION definition was paid from or
             into before the edit, which the account question compares with
-            the one the edit leaves (ruling **plan#3230**,
+            the one the edit leaves (**ruling#3230**,
             :func:`account_question`).  ``None`` at the transfer doors: a
-            transfer definition names two accounts, and task plan#3237 asks
+            transfer definition names two accounts, and task#3237 asks
             no account question of one.
         comes_on: What the save says of the rows it adds to a card
             (:func:`~app.services.recurring_definition.rows_an_edit_adds`), or
@@ -193,7 +193,7 @@ def _stated_from(template, effective_from: date) -> Decimal:
     scheduled price holds.  The series changed, which only the write door
     does and only for a definition owning its amount, so rule 3 answers
     rather than refusing.  Asked of the amount model's set door for a stated
-    price (``cash_ledger.stated_prices``, ruling plan#4162), a set of the one
+    price (``cash_ledger.stated_prices``, ruling#4162), a set of the one
     definition the edit changed: it is the series the edit wrote, not the
     cash a row of a manual loan payment would cost with its standing extra.
 
@@ -235,7 +235,7 @@ def regenerate_or_conflict_chooser(
     (``kind.regenerate_fn``), over the baseline scenario and the owner's whole
     pay-period schedule.
 
-    **The answers go FIRST** (task plan#4809, finding plan#2849).  They ran after
+    **The answers go FIRST** (task#4809, finding#2849).  They ran after
     the pass, which had skipped each row while its owner held it, and nothing
     asked again what the definition gives a row handed back.  Measured: a $200.00
     transfer on the 3rd, Mar 3 typed over, re-dated to the 10th at $250.00 and
@@ -248,8 +248,8 @@ def regenerate_or_conflict_chooser(
     When the edit collides with
     hand-edited (override / soft-deleted) upcoming instances the regeneration
     raises; the branch then depends on the submit and on whether this edit
-    changed the definition's PRICE HISTORY, or moved a bill's ACCOUNT (ruling
-    **plan#3230**, :func:`~app.routes._recurrence_account_question.account_question`):
+    changed the definition's PRICE HISTORY, or moved a bill's ACCOUNT
+    (**ruling#3230**, :func:`~app.routes._recurrence_account_question.account_question`):
     the chooser asks a keep-vs-use AMOUNT question of every conflicted row
     when the price changed, and a move-vs-keep ACCOUNT question of each live
     row changed by hand that the move would leave behind, one page for both:
@@ -261,7 +261,7 @@ def regenerate_or_conflict_chooser(
         and priced from the series on its own due date (ruling **R-JD**), and
         the pass then keeps, moves or removes it as any other of its rows; a
         bill's row kept on another account keeps its hold while its date stands
-        (ruling **plan#3230**, ``use_the_template.UseRestore``).
+        (**ruling#3230**, ``use_the_template.UseRestore``).
       * First submit of an edit that changed the price history (the template
         STILL recurs, and its series differs from ``before.series``) or moved
         a bill with rows changed by hand to ask about: render the chooser,
@@ -300,8 +300,8 @@ def regenerate_or_conflict_chooser(
     IS or WAS recurring", and on a cleared recurrence the regeneration deletes
     the untouched projected DATED rows from ``effective_from`` forward and
     generates nothing, because there is no rule left to generate from.  **A row
-    left over from an ended paycheck survives that sweep** (ruling
-    **plan#4960**, task plan#5092): it is still owed, and it takes the rest of
+    left over from an ended paycheck survives that sweep**
+    (**ruling#4960**, task#5092): it is still owed, and it takes the rest of
     the edit.  **An untouched projected UNDATED row survives it** since finding
     **REC-516**: it answers no occurrence, so no rule ever named it and none
     dropped it, and it is retained as a conflict rather than deleted.  Settled rows are
@@ -383,7 +383,7 @@ def regenerate_or_conflict_chooser(
             template, schedule, ctx.scenario_id, effective_from=effective_from,
         )
     except RecurrenceConflict as conflict:
-        # The account half (ruling plan#3230), asked of the rows the pass
+        # The account half (ruling#3230), asked of the rows the pass
         # held back.  An Apply has its answers, so it asks nothing.
         question = None if decisions is not None else account_question(
             template, before.account_id, conflict.overridden, kind.model, ctx,

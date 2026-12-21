@@ -29,8 +29,8 @@ Architecture:
   - Does NOT flush or commit -- the caller owns the transaction
     boundary so the helper can safely participate in larger atomic
     operations (e.g. the carry-forward batch in Phase 4).  The ledger
-    reconcile :func:`settle_transaction` ran flushed until plan task
-    plan#3097 deleted it.
+    reconcile :func:`settle_transaction` ran flushed until
+    task#3097 deleted it.
 """
 
 from collections.abc import Callable, Iterable, Mapping
@@ -110,7 +110,7 @@ def fixed_settle_amount(parent: PlanParent) -> "Decimal | None":
     caller loads the entries once.
 
     Args:
-        parent: The row or transfer being priced (ruling **plan#1983**).
+        parent: The row or transfer being priced (**ruling#1983**).
 
     Returns:
         The figure the parent's own records answer, or ``None`` when they do
@@ -138,7 +138,7 @@ def retained_amounts_by_key(
     panel's own prefill was fixed for and which the grid and the full-edit
     popover still had.
 
-    **Keyed by the side and valued by its parent** (ruling **plan#1983**,
+    **Keyed by the side and valued by its parent** (**ruling#1983**,
     "price the parent, draw the side"): a row by its id and its own record, a
     transfer leg by its ``(transfer id, account id)`` and its transfer's one
     stored figure, which the transfer's re-settle honours
@@ -188,7 +188,7 @@ def retained_amount(parent: PlanParent) -> "Decimal | None":
     (:func:`~app.services.status_seam.honoured_correction`), ``None`` when
     it states none.
 
-    **Public since ruling plan#1983's route fold** for the one surface whose
+    **Public since ruling#1983's route fold** for the one surface whose
     subject is a PARENT rather than a side: the transfer popover and the
     transfers page's cell (``routes._render_helpers
     .transfer_settlement_amounts``) ask it of the transfer, beside
@@ -219,20 +219,20 @@ def settle_amounts_by_key(
     asks this rather than re-branching, so there is no shape in which the
     displayed figure and the booked one can drift.
 
-    **A set door, one parent being a set of one** (plan step plan#4093,
-    ruling plan#4123: callers price a set).  ``settle_amount`` was its
+    **A set door, one parent being a set of one** (step#4093,
+    ruling#4123: callers price a set).  ``settle_amount`` was its
     one-parent form until that step moved its last caller onto this; the
     verbs ask a set of one and the reconcile panel its whole offer list, and
     the statement matcher asks :func:`settle_amounts_by_key_or_none`, the
     same composition answering ``None`` for an item the amount model cannot
-    price (ruling plan#4557).  It is keyed by the side and valued by its
+    price (ruling#4557).  It is keyed by the side and valued by its
     parent like the amount model's own set doors
     (``cash_ledger.amounts_by_key``), so both legs of one transfer read one
     figure, and it loads what it prices before it prices, as they do
-    (ruling plan#4121; :func:`_settle_figures` says how).
+    (ruling#4121; :func:`_settle_figures` says how).
 
-    **A transfer is priced here too, by the same three rules** (ruling
-    **plan#1983**, "price the parent, draw the side"): refuse a deleted one,
+    **A transfer is priced here too, by the same three rules**
+    (**ruling#1983**, "price the parent, draw the side"): refuse a deleted one,
     honour a retained correction, else what it is worth.
     ``transfer_service._settle.settle`` books this for the pair, and the
     reconcile panel and the statement matcher offer each leg at its
@@ -306,7 +306,7 @@ def settle_amounts_by_key_or_none(
 ) -> "dict[int | tuple[int, int], Decimal | None]":
     """Return :func:`settle_amounts_by_key`'s map, ``None`` for an item it cannot price.
 
-    **Its per-item form** (ruling plan#4557): the same composition over
+    **Its per-item form** (ruling#4557): the same composition over
     ``cash_ledger.contributions_by_key_or_none``, so a parent the amount
     model cannot price answers ``None`` alone, for the statement matcher,
     which counts such an item unpriceable.  A parent no door may settle
@@ -332,7 +332,7 @@ def _settle_figures(
 ) -> "dict[int | tuple[int, int], Decimal | None]":
     """Return what settling each item's parent would book, its worth asked of *worth_of*.
 
-    The settle composition's ONE body (ruling plan#4557): its two forms
+    The settle composition's ONE body (ruling#4557): its two forms
     differ only in the amount model door asked for what a parent is WORTH.
     ``cash_ledger.load_settlement_inputs`` refuses every parent no door may
     settle (:func:`reject_unsettleable`) before anything could flush, so a
@@ -389,7 +389,7 @@ def is_correction(
     the count was a second answer to a question the write had already decided.
     :func:`settle_transaction` RETURNS that answer now -- the shape
     ``transfer_service._settle.settle`` already had -- so no writer asks it.
-    It is published again, for a different caller, by ruling **plan#1983**'s
+    It is published again, for a different caller, by **ruling#1983**'s
     settle fold: ``transfer_service._settle.settle`` asked the same echo rule
     in its own words (``submitted.amount != booked``), one rule spelled once
     per table, and asks this now with the figure it already resolved.
@@ -501,9 +501,9 @@ def settle_transaction(
        purchases already are (``status_seam._covering``).  Balance-neutral by
        ruling **R-FM**'s identity.
 
-    **A third act reconciled the stored ledger until plan task plan#3097**,
+    **A third act reconciled the stored ledger until task#3097**,
     LAST, so it read the final amount: the task deleted it with the stored
-    ledger's transaction doors (ruling plan#2516, option A), which also closes
+    ledger's transaction doors (ruling#2911, option A), which also closes
     finding **N-221** -- a reconcile tick looped this verb, so it reconciled
     the ledger once per ticked row.  ``carry_forward_service`` still calls
     :func:`~._envelope_close.settle_from_entries` directly rather than this verb, because it
@@ -558,8 +558,8 @@ def settle_transaction(
             it -- the reconcile tick's statement date on the ``asserted``
             basis, the matcher's bank day on ``observed``.  ``None`` derives it:
             the row's own date where the payment lands on a card, as Credit
-            dates one (``._card_day.settle_day_on_a_card``, plan task
-            plan#3234), else the seam's rule.  A day in the future or one
+            dates one (``._card_day.settle_day_on_a_card``,
+            task#3234), else the seam's rule.  A day in the future or one
             supplied for a non-settled status is refused there (rulings
             **R-EJ** / finding **N-183**);
             the tick cannot reach either, because an assertion's own
@@ -587,8 +587,8 @@ def settle_transaction(
             the one echo rule, shared with the identity arm); anything else
             is gated here against the ROW's owner and "Paid from"'s list by
             the one gate the purchase door uses
-            (``movement_account.admitted_movement_account_id``, ruling
-            plan#3227), so a payment on a 401(k) or a loan is unwritable, a
+            (``movement_account.admitted_movement_account_id``,
+            ruling#3227), so a payment on a 401(k) or a loan is unwritable, a
             bill's payment on a card is Credit's and refused here, and a
             foreign account is a 404, before any mutation.  ``None`` means
             nobody named one, and the seam books on its one default -- the
@@ -626,7 +626,7 @@ def settle_transaction(
             tender gate (an archived account, a credit card other than the
             row's own, or one that holds no cash) and the tender's reading
             before it (a row put on the card, whose way off it is Undo CC,
-            plan task plan#3289).  All are 400s at the route.
+            task#3289).  All are 400s at the route.
         NotFoundError: When *tender_account_id* names no account of the ROW's
             owner (the security response rule: one answer for "not found"
             and "not yours").  A 404 at the route.
@@ -669,7 +669,7 @@ def settle_transaction(
     # The status handed to the reading is the one this verb settles INTO, so
     # its non-settled refusal cannot fire here.
     #
-    # **The gate is "Paid from"'s** (plan task plan#3232, ruling plan#3227):
+    # **The gate is "Paid from"'s** (task#3232, ruling#3227):
     # every door that reaches this verb names the account a bill was PAID
     # from -- the popover's picker, a Mark Paid, the matcher and the reconcile
     # tick naming none -- so it admits what that box lists.  Credit puts a row
@@ -695,10 +695,10 @@ def settle_onto_card(
 ) -> None:
     """Settle *txn* with its money moved on *card*: what a Credit press books.
 
-    :func:`settle_transaction` with the card as its tender (plan task
-    plan#2929, rulings plan#2887 and plan#2888), entered here rather than
+    :func:`settle_transaction` with the card as its tender
+    (task#2929, ruling#2887 and ruling#2888), entered here rather than
     through that verb's tender because the two acts admit different accounts
-    (plan task plan#3232, ruling plan#3227): "Paid from" lists the cash a
+    (task#3232, ruling#3227): "Paid from" lists the cash a
     bill was paid with and refuses a card, and Credit names the card it went
     on, gated by ``movement_account.the_card`` -- the one gate of the two
     acts that put money on a card, asked by the press before its day so its
@@ -738,7 +738,7 @@ def _settle(
     """Settle *txn* on a tender its entry has read and gated: the verb's two acts.
 
     The body of :func:`settle_transaction` and :func:`settle_onto_card`
-    below each one's tender gate (plan task plan#3232): the identity no-op,
+    below each one's tender gate (task#3232): the identity no-op,
     then the amount and the status in one seam pass.  Its arguments are
     :func:`settle_transaction`'s, the tender already admitted by the entry
     that read it, or ``None`` for the seam's default.
@@ -823,7 +823,7 @@ def _settle(
         # this verb no longer performs -- a derived row holds no cache.
         basis = derived_amount_basis(txn.account.user_id, txn.scenario_id)
         # A payment landing on a card is dated as Credit dates one: the row's
-        # own date, not today (plan task plan#3234, ruling plan#3225).
+        # own date, not today (task#3234, ruling#3225).
         if settle_day is None:
             settle_day = settle_day_on_a_card(txn, tender)
         # What this settle BOOKS, read from the same published rule the
@@ -838,8 +838,8 @@ def _settle(
         # consult :func:`fixed_settle_amount`.  It does now, and that
         # function's second arm IS the retained correction (plan step
         # X-au-c3), so the conditional could only ever choose between a value
-        # and itself.  One rule, asked once, of the row as a set of one (plan
-        # step plan#4093, ruling plan#4123: callers price a set).
+        # and itself.  One rule, asked once, of the row as a set of one (
+        # step#4093, ruling#4123: callers price a set).
         booked = settle_amounts_by_key([txn], basis)[txn.id]
         correction = submitted if is_correction(txn, submitted, booked) else None
         # Acts 1 and 2 in ONE call: what moved, who wrote it, and the day.

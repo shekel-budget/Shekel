@@ -3,7 +3,7 @@ Shekel Budget App -- A Recurring Transfer's ARCHIVE and UNARCHIVE, One Act Each
 
 The acts that take a transfer definition out of the owner's active set, bring
 it back, or delete it for good, each ONE function every door performing it
-calls (task plan#3697, plan step ``credit_card:CC-6``):
+calls (task#3697, plan step ``credit_card:CC-6``):
 
 * :func:`archive_transfer_definition` -- the transfer archive door, the
   transfer hard-delete's history arm, an account's archive, which takes a
@@ -15,7 +15,7 @@ calls (task plan#3697, plan step ``credit_card:CC-6``):
   no-history arm, moved here beside the other two because the three share
   their ending: the loan's standing payment re-derived, then the commit.
   Its writes are :func:`remove_transfer_definition`, which an account's
-  delete calls for a card's one payment (task plan#3754).
+  delete calls for a card's one payment (task#3754).
 
 They lived in :mod:`app.routes.transfers.lifecycle` (the archive as its
 private ``_archive`` since plan step R7d-g-2, the unarchive written out in
@@ -69,7 +69,7 @@ from app.utils.balance_predicates import is_projected_clause
 from app.utils.dates import display_today
 
 #: The refusal of an unarchive while an account the transfer moves money
-#: between is archived (task plan#3697).  Formatted with the transfer's name,
+#: between is archived (task#3697).  Formatted with the transfer's name,
 #: its two accounts, the archived one(s), and the verb that agrees with them.
 #: Until then the transfer door answered a 500 when a row was to come back
 #: (``transfer_service.restore_transfer`` refuses one onto an archived
@@ -89,7 +89,7 @@ def archive_transfer_definition(
     """Archive *template*: stop generation, retire its projected rows, promote the next.
 
     The one spelling of a transfer definition's archive (plan step R7d-g-2
-    first made it one for the transfer doors' two arms; task plan#3697 for an
+    first made it one for the transfer doors' two arms; task#3697 for an
     account's archive too).  Three steps, in the one order they can run in:
 
     1. ``is_active = False``, FLUSHED under the stale guard: the
@@ -209,7 +209,7 @@ def unarchive_transfer_definition(
 ) -> tuple[int, str | None] | Response:
     """Unarchive *template*: restore the rows the archive hid, then maintain its rows.
 
-    The one spelling of a transfer definition's unarchive (task plan#3697:
+    The one spelling of a transfer definition's unarchive (task#3697:
     the transfer door's body until then, now the account unarchive's too).
 
     **Refused first while either account is archived**
@@ -320,7 +320,7 @@ def remove_transfer_definition(
     The writes of :func:`destroy_transfer_definition`, which the transfer
     hard-delete's no-history arm performs and then commits, and which an
     account's delete performs for a card's one payment BEFORE its own writes
-    (task plan#3754): the card's ``DELETE`` must flush after the template's,
+    (task#3754): the card's ``DELETE`` must flush after the template's,
     whose ``to_account_id`` keys onto it (``RESTRICT``), so the account door
     commits once its own writes are made.
 
@@ -391,7 +391,7 @@ def destroy_transfer_definition(
 
     The transfer hard-delete's no-history arm, moved here from
     ``routes/transfers/lifecycle._destroy`` beside the archive and the
-    unarchive (task plan#3697): the three acts of a transfer definition's
+    unarchive (task#3697): the three acts of a transfer definition's
     lifecycle, each ending with the loan's standing payment re-derived and
     the door's commit.  The writes are :func:`remove_transfer_definition`'s.
 

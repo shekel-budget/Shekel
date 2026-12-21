@@ -1,12 +1,12 @@
 """
 Shekel Budget App -- a one-time payment toward a card's statement
 
-Tasks plan#4119 and plan#4185 (rulings **plan#4116**, **plan#4117**,
-**plan#4118**, **plan#4195**): the card's page warns of a statement the plan pays
+task#4119 and task#4185 (**ruling#4116**, **ruling#4117**,
+**ruling#4118**, **ruling#4195**): the card's page warns of a statement the plan pays
 below its minimum, or in part, by its due date, and offers what to pay by then:
 the minimum, the statement balance, everything on the card, each at what pays
 it in full by then, or an amount typed.  The owner picks one and the app picks
-none ("The app shouldn't make decisions against the user", plan#4116).  This
+none ("The app shouldn't make decisions against the user", ruling#4116).  This
 plans the one picked: a one-time payment from the card payment's account into
 the card, dated the statement's due date, in the paycheck holding it, which the
 card's own payment then counts (rule **R-CC22**).
@@ -17,7 +17,7 @@ has exactly one definition; the card design,
 is a second, rule-less definition ... and an extra payment").  It is the
 transfer form's one-time shape, its row placed by the one act both doors take
 (:func:`app.services.one_time_transfer.place_one_time_transfer`), and it is
-dated the due date, never plan#2965's day: the due date is what the payment is
+dated the due date, never ruling#2965's day: the due date is what the payment is
 for.
 
 **Its name says what it is for**: ``Pay <card> by <due date>``.  A definition's
@@ -30,7 +30,7 @@ statements still to fall due (:func:`app.services.balance_at.statements_to_fall_
 and what can be planned toward the one named
 (:func:`app.services.balance_at.statement_choices`), and plans the figure the
 pass reads now: what pays that amount in full by the due date, counting what the
-card's own payment then drops by (ruling **plan#4195**).  **The page sends back
+card's own payment then drops by (**ruling#4195**).  **The page sends back
 the figures it drew**, the shape rulings **R-CC81** and **R-CC127** gave a
 withdrawal's captions: what the door does is compared with what the page said,
 and refused where they differ, so a page drawn before another change, and a
@@ -44,8 +44,8 @@ transaction takes before it reads any of the owner's data
 **R-CC114**), so the second reads what the first planned.
 
 **A statement due on a day whose balance is already stated takes no payment.**
-A payment dated by the card's last true-up is inside that figure (ruling
-**plan#2963**), so one planned for that day pays none of the statement: checking
+A payment dated by the card's last true-up is inside that figure
+(**ruling#2963**), so one planned for that day pays none of the statement: checking
 would send it while the card went on owing what was stated, which its next
 payment would then pay again.
 
@@ -78,7 +78,7 @@ from app.utils.money import ZERO
 DAY_IN_WORDS = "%b %-d, %Y"
 
 #: A payment toward a statement's name: the card's and the due date's, in plain
-#: words (plan#2933's rule for the card's own payment).
+#: words (task#2933's rule for the card's own payment).
 STATEMENT_PAYMENT_NAME = "Pay {card} by {due}"
 
 #: The name of a second, third ... payment toward one statement.
@@ -86,7 +86,7 @@ _ANOTHER_PAYMENT_NAME = "{name} ({count})"
 
 #: What the card's page posts for each choice: one of the three amounts the
 #: card works out, by its figure still to pay, or ``None`` for an amount typed.
-#: In the order ruling plan#4117 names them.
+#: In the order ruling#4117 names them.
 CHOICES: "dict[str, CardPaymentModeEnum | None]" = {
     "minimum": CardPaymentModeEnum.MINIMUM_PAYMENT,
     "statement": CardPaymentModeEnum.STATEMENT_BALANCE,
@@ -257,7 +257,7 @@ def plan_statement_payment(
         ValidationError: From ``transfer_service`` when the row cannot be made
             (:func:`~app.services.one_time_transfer.place_one_time_transfer`).
             An archived account the payment comes out of is not refused;
-            ruling plan#4561 has every door refuse one, by step plan#4559.
+            ruling#4561 has every door refuse one, by step#4559.
         RuntimeError: *due_on* falls in no saved paycheck, which no listed
             statement's due date can.
     """

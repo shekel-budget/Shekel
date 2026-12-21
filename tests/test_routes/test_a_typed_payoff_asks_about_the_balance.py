@@ -1,7 +1,7 @@
 """
 Shekel Budget App -- another amount typed over a payoff asks whether the balance includes it
 
-Ruling **plan#5127** (developer 2026-12-21), task plan#5129.  A payoff sent at another amount
+**ruling#5127** (developer 2026-12-21), task#5129.  A payoff sent at another amount
 could have been sent before or after the balance typed for the card, and the app cannot tell,
 so it asks: "Is this payment already in the $800.00 you typed for Jan 17?"
 
@@ -281,14 +281,14 @@ class TestItAsksOnlyWhereItCannotTell:
         self._saves_without_asking(client, _row_of(payoff, _JAN_30))
 
     def test_a_payment_on_the_due_date(self, client, seed_user, card):
-        """Due Jan 27 and $800.00 typed that day: its due date places it (plan#2889)."""
+        """Due Jan 27 and $800.00 typed that day: its due date places it (ruling#2889)."""
         row = _row_of(_scheduled(seed_user, card), _JAN_27)
         with _held_at(_JAN_27):
             _typed(card, "800.00", _JAN_27)
         self._saves_without_asking(client, row)
 
     def test_a_one_time_payment(self, client, seed_user, seed_periods, card):
-        """$200.00 dated Jan 17: the balance typed that day holds it (plan#2963)."""
+        """$200.00 dated Jan 17: the balance typed that day holds it (ruling#2963)."""
         extra = _one_off(seed_user, card, seed_periods[1], "200.00", _JAN_17)
         _typed(card, "800.00")
         self._saves_without_asking(client, extra)
@@ -368,7 +368,7 @@ class TestTheAnswerAfterwards:
         assert _chosen(client, row) == _said(balance, not first)
 
     def test_paid_at_the_figure_asked_it_shows_not_in_it(self, client, card, payoff):
-        """$800.00 paid the day $800.00 was typed: the app took it as after (plan#4906)."""
+        """$800.00 paid the day $800.00 was typed: the app took it as after (ruling#4906)."""
         balance = _typed(card, "800.00")
         row = _row_of(payoff, _JAN_16)
         _press_paid(client, row)
@@ -569,7 +569,7 @@ class TestThePayersListAsks:
         assert not is_projected(db.session.get(Transfer, extra.id))
 
     def test_the_cards_own_list_asks_nothing(self, client, seed_user, card, payoff):
-        """The card's balance showed the payment and he ticks it there (plan#3046)."""
+        """The card's balance showed the payment and he ticks it there (ruling#3046)."""
         _typed(card, "800.00")
         row = _row_of(payoff, _JAN_16)
         listed = _List(client, card)

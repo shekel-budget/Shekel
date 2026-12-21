@@ -3,7 +3,7 @@ what the plan says of its cards (rulings ``balance:R-BAL287`` - ``R-BAL289``, an
 coordinator's rulings under ``R-BAL207``): over throwaway repositories under tmp_path and the
 plan server's read as a test's plan answers it (``conftest.FakePlan``).  A plan only the
 GitHub tracker could hold (a filing mark, a person's close as completed, a finding blocked by
-two cards) is no test here since plan#4309: the plan server holds none.  No network, no
+two cards) is no test here since step#4309: the plan server holds none.  No network, no
 docker, never a real checkout."""
 from __future__ import annotations
 
@@ -38,11 +38,11 @@ def test_a_group_shipped_in_part_is_refused_naming_the_missing_leaf(repo):
     verdict = judge(repo, base, cut, planned).verdict
     (group,) = verdict.carried.groups
     assert (group.key, group.carried, group.released, group.missing, group.undone) == (
-        "plan#50", ("plan#51",), (), ("plan#52",), ())
+        "step#50", ("step#51",), (), ("step#52",), ())
     assert verdict.refusals == (
-        "it carries part of the deploy-together group plan#50 (plan#51) without plan#52; "
+        "it carries part of the deploy-together group step#50 (step#51) without step#52; "
         "the group ships whole",)
-    assert verdict.carried.steps[0].groups == ("plan#50",)
+    assert verdict.carried.steps[0].groups == ("step#50",)
 
 
 def test_a_group_shipped_whole_with_a_released_leaf_is_clean(repo):
@@ -53,7 +53,7 @@ def test_a_group_shipped_whole_with_a_released_leaf_is_clean(repo):
     planned = FakePlan()
     deploy_group(planned)
     verdict = judge(repo, base, cut, planned).verdict
-    assert verdict.carried.groups[0].released == ("plan#51",)
+    assert verdict.carried.groups[0].released == ("step#51",)
     assert verdict.status == CLEAN
 
 
@@ -65,8 +65,8 @@ def test_undoing_one_leaf_of_a_released_group_is_refused(repo):
     planned = FakePlan()
     deploy_group(planned)
     assert judge(repo, base, cut, planned).verdict.refusals == (
-        "it leaves plan#51 of the deploy-together group plan#50 out of production (its "
-        "marker deleted) and keeps plan#52; the group ships whole",)
+        "it leaves step#51 of the deploy-together group step#50 out of production (its "
+        "marker deleted) and keeps step#52; the group ships whole",)
 
 
 def test_undoing_a_whole_group_is_clean(repo):
@@ -77,7 +77,7 @@ def test_undoing_a_whole_group_is_clean(repo):
     planned = FakePlan()
     deploy_group(planned)
     verdict = judge(repo, base, cut, planned).verdict
-    assert verdict.carried.groups[0].undone == ("plan#51", "plan#52")
+    assert verdict.carried.groups[0].undone == ("step#51", "step#52")
     assert verdict.status == CLEAN
 
 
@@ -119,12 +119,12 @@ def test_a_leaf_of_nested_groups_is_held_to_each(repo):
     planned.add(45, under=40, group=True)
     replan(planned, 45, (46, 47))
     verdict = judge(repo, base, cut, planned).verdict
-    assert verdict.carried.steps[0].groups == ("plan#45", "plan#40")
+    assert verdict.carried.steps[0].groups == ("step#45", "step#40")
     assert [(group.key, group.missing) for group in verdict.carried.groups] == [
-        ("plan#40", ("plan#41",)), ("plan#45", ())]
+        ("step#40", ("step#41",)), ("step#45", ())]
     assert verdict.refusals == (
-        "it carries part of the deploy-together group plan#40 (plan#46, plan#47) without "
-        "plan#41; the group ships whole",)
+        "it carries part of the deploy-together group step#40 (step#46, step#47) without "
+        "step#41; the group ships whole",)
 
 
 def test_an_undo_of_a_marker_production_never_held_names_no_card(repo):
@@ -149,7 +149,7 @@ def test_an_undo_of_a_marker_production_never_held_names_no_card(repo):
     assert (verdict.carried.steps, verdict.carried.groups, verdict.status) == ((), (), CLEAN)
     verdict = judge(repo, base, fix, planned).verdict
     assert {step.key: step.groups for step in verdict.carried.steps} == {
-        "plan#51": ("plan#50",)}
+        "step#51": ("step#50",)}
     assert verdict.status == CLEAN
 
 
@@ -189,7 +189,7 @@ def test_a_leaf_split_again_counts_as_its_own_leaves(repo):
     planned = FakePlan()
     deploy_group(planned)
     replan(planned, 52, (521, 522))
-    assert judge(repo, base, cut, planned).verdict.carried.groups[0].missing == ("plan#522",)
+    assert judge(repo, base, cut, planned).verdict.carried.groups[0].missing == ("step#522",)
 
 
 def test_a_group_leaf_reverted_and_split_since_is_held_to_its_group(repo):
@@ -204,16 +204,16 @@ def test_a_group_leaf_reverted_and_split_since_is_held_to_its_group(repo):
     deploy_group(planned)
     replan(planned, 51, (511, 512))
     verdict = judge(repo, base, cut, planned).verdict
-    assert verdict.carried.steps[0].groups == ("plan#50",)
+    assert verdict.carried.steps[0].groups == ("step#50",)
     assert verdict.status == REFUSED
     assert verdict.refusals == (
-        "it leaves production holding plan#52 of the deploy-together group plan#50 without "
-        "plan#511, plan#512 (it names plan#51, under the group but no leaf of it); the group "
+        "it leaves production holding step#52 of the deploy-together group step#50 without "
+        "step#511, step#512 (it names step#51, under the group but no leaf of it); the group "
         "ships whole",)
 
 
 def test_a_step_below_a_leaf_reverted_and_split_since_names_each_step_it_is_under(repo):
-    """The same one level down (plan#4309's review, its 4): #511, the leaf #51 was split into,
+    """The same one level down (step#4309's review, its 4): #511, the leaf #51 was split into,
     shipped with #52, is undone and re-planned as #5111, not shipped.  #511 is no leaf now and
     production holds it at neither cut nor will it never ship, so it is no member, and the
     group's line names its way up: under #51, a step, never ``owned by`` it, which a finding's
@@ -229,7 +229,7 @@ def test_a_step_below_a_leaf_reverted_and_split_since_names_each_step_it_is_unde
     assert verdict.status == REFUSED
     (group,) = verdict.carried.groups
     assert (group.released, group.missing, group.undone, group.through) == (
-        ("plan#52",), ("plan#5111",), (), ("plan#511 under plan#51",))
+        ("step#52",), ("step#5111",), (), ("step#511 under step#51",))
 
 
 def test_a_group_leaf_reverted_and_split_since_is_whole_once_its_new_leaves_ship(repo):
@@ -247,7 +247,7 @@ def test_a_group_leaf_reverted_and_split_since_is_whole_once_its_new_leaves_ship
     assert verdict.status == CLEAN
     (group,) = verdict.carried.groups
     assert (group.carried, group.released, group.missing, group.undone, group.through) == (
-        ("plan#511", "plan#512"), ("plan#52",), (), (), ("plan#51",))
+        ("step#511", "step#512"), ("step#52",), (), (), ("step#51",))
 
 
 def test_a_group_card_reverted_and_split_since_is_judged_by_its_new_leaves(repo):
@@ -265,7 +265,7 @@ def test_a_group_card_reverted_and_split_since_is_judged_by_its_new_leaves(repo)
     assert verdict.status == CLEAN
     (group,) = verdict.carried.groups
     assert (group.key, group.carried, group.through) == (
-        "plan#70", ("plan#701", "plan#702"), ("plan#70",))
+        "step#70", ("step#701", "step#702"), ("step#70",))
 
 
 def test_a_card_split_since_into_a_group_below_it_touches_no_group_itself(repo):
@@ -283,7 +283,7 @@ def test_a_card_split_since_into_a_group_below_it_touches_no_group_itself(repo):
     verdict = judge(repo, base, cut, planned).verdict
     assert verdict.status == CLEAN
     assert {step.key: step.groups for step in verdict.carried.steps} == {
-        "plan#80": (), "plan#811": ("plan#81",), "plan#812": ("plan#81",)}
+        "step#80": (), "step#811": ("step#81",), "step#812": ("step#81",)}
 
 
 def test_leaves_under_a_dropped_split_step_are_no_members(repo):
@@ -300,7 +300,7 @@ def test_leaves_under_a_dropped_split_step_are_no_members(repo):
     planned.never |= {52, 521, 522}
     verdict = judge(repo, base, cut, planned).verdict
     assert verdict.status == CLEAN
-    assert verdict.carried.groups[0].carried == ("plan#51",)
+    assert verdict.carried.groups[0].carried == ("step#51",)
     assert verdict.carried.groups[0].missing == ()
 
 
@@ -315,10 +315,10 @@ def test_a_finding_under_a_group_touches_it_and_is_held_to_its_leaves(repo):
     deploy_group(planned)
     planned.add(55, "finding", under=51)
     verdict = judge(repo, base, cut, planned).verdict
-    assert verdict.carried.steps[0].groups == ("plan#50",)
+    assert verdict.carried.steps[0].groups == ("step#50",)
     assert verdict.refusals == (
-        "it leaves production holding plan#51 of the deploy-together group plan#50 without "
-        "plan#52 (it names plan#55 owned by plan#51, under the group but no leaf of it); the "
+        "it leaves production holding step#51 of the deploy-together group step#50 without "
+        "step#52 (it names finding#55 owned by step#51, under the group but no leaf of it); the "
         "group ships whole",)
 
 
@@ -357,7 +357,7 @@ def test_a_finding_the_group_card_itself_owns_is_no_member(repo):
     verdict = judge(repo, base, cut, planned).verdict
     assert verdict.status == CLEAN
     (group,) = verdict.carried.groups
-    assert (group.released, group.through) == (("plan#51", "plan#52"), ("plan#57",))
+    assert (group.released, group.through) == (("step#51", "step#52"), ("finding#57",))
 
 
 def test_a_ruling_a_group_leaf_owns_named_by_a_marker_is_no_work_and_touches_nothing(repo):
@@ -370,8 +370,8 @@ def test_a_ruling_a_group_leaf_owns_named_by_a_marker_is_no_work_and_touches_not
     verdict = judge(repo, base, cut, planned).verdict
     assert (verdict.carried.steps, verdict.carried.groups) == ((), ())
     (refusal,) = verdict.refusals
-    assert refusal.startswith("plan#58 (its marker changed at ")
-    assert ") is a ruling, which no commit ships, so it names no work whose flag can " in refusal
+    assert refusal.startswith("plan/ships/58 (changed at ")
+    assert ") names ruling#58, which no commit ships, so it names no work whose " in refusal
 
 
 def test_a_finding_owned_by_a_step_below_a_leaf_names_its_owner_then_each_step(repo):
@@ -385,7 +385,7 @@ def test_a_finding_owned_by_a_step_below_a_leaf_names_its_owner_then_each_step(r
     replan(planned, 51, (511, 512))
     planned.add(55, "finding", under=511)
     (group,) = judge(repo, base, cut, planned).verdict.carried.groups
-    assert group.through == ("plan#55 owned by plan#511 under plan#51",)
+    assert group.through == ("finding#55 owned by step#511 under step#51",)
 
 
 def test_a_finding_shipped_into_a_group_production_holds_none_of_is_clean(repo):
@@ -400,7 +400,7 @@ def test_a_finding_shipped_into_a_group_production_holds_none_of_is_clean(repo):
     assert verdict.status == CLEAN
     (group,) = verdict.carried.groups
     assert (group.carried, group.missing, group.through) == (
-        (), ("plan#51", "plan#52"), ("plan#55 owned by plan#51",))
+        (), ("step#51", "step#52"), ("finding#55 owned by step#51",))
 
 
 # -- a step that will never ship, while production holds it ----------------------------------
@@ -415,13 +415,13 @@ def test_a_group_leaf_undone_replanned_and_dropped_is_still_a_member(repo):
     verdict = judge(repo, base, cut, planned).verdict
     (group,) = verdict.carried.groups
     assert (group.released, group.undone, group.missing, group.through, group.dead) == (
-        ("plan#52",), ("plan#51",), (), (), ("plan#51",))
+        ("step#52",), ("step#51",), (), (), ("step#51",))
     assert verdict.refusals == (
-        "it leaves plan#51 of the deploy-together group plan#50 out of production (its "
-        "marker deleted) and keeps plan#52; a step the plan will never ship (plan#51) is "
+        "it leaves step#51 of the deploy-together group step#50 out of production (its "
+        "marker deleted) and keeps step#52; a step the plan will never ship (step#51) is "
         "a member while production holds it, at the base or the cut: a release that leaves "
         "production holding none of the group is whole (reverting the merge that landed each of "
-        "plan#52); the group ships whole",)
+        "step#52); the group ships whole",)
 
 
 def test_a_group_with_a_step_that_will_never_ship_is_whole_once_taken_out(repo):
@@ -436,7 +436,7 @@ def test_a_group_with_a_step_that_will_never_ship_is_whole_once_taken_out(repo):
     verdict = judge(repo, out, back, planned).verdict
     assert verdict.status == CLEAN
     (group,) = verdict.carried.groups
-    assert (group.carried, group.dead) == (("plan#52",), ())
+    assert (group.carried, group.dead) == (("step#52",), ())
 
 
 def test_a_shipped_step_split_on_the_web_and_abandoned_stays_a_member(repo):
@@ -450,11 +450,11 @@ def test_a_shipped_step_split_on_the_web_and_abandoned_stays_a_member(repo):
     planned.never |= {51, 511}
     cut = pull_request(repo, base, undo(52))
     assert judge(repo, base, cut, planned).verdict.refusals == (
-        "it leaves plan#52 of the deploy-together group plan#50 out of production (its "
-        "marker deleted) and keeps plan#51; a step the plan will never ship (plan#51) is "
+        "it leaves step#52 of the deploy-together group step#50 out of production (its "
+        "marker deleted) and keeps step#51; a step the plan will never ship (step#51) is "
         "a member while production holds it, at the base or the cut: a release that leaves "
         "production holding none of the group is whole (reverting the merge that landed each of "
-        "plan#51); the group ships whole",)
+        "step#51); the group ships whole",)
     out = pull_request(repo, base, undo(52), undo(51))
     assert judge(repo, base, out, planned).verdict.status == CLEAN
 
@@ -487,8 +487,8 @@ def test_a_finding_under_a_group_undone_and_dropped_is_no_member(repo):
     planned.never.add(55)
     verdict = judge(repo, base, cut, planned).verdict
     assert verdict.status == CLEAN
-    assert verdict.carried.steps[0].groups == ("plan#50",)
-    assert verdict.carried.groups[0].through == ("plan#55 owned by plan#51",)
+    assert verdict.carried.steps[0].groups == ("step#50",)
+    assert verdict.carried.groups[0].through == ("finding#55 owned by step#51",)
 
 
 def test_production_after_a_release_is_the_merge_not_the_cut(repo):
@@ -505,8 +505,8 @@ def test_production_after_a_release_is_the_merge_not_the_cut(repo):
     deploy_group(planned)
     planned.add(55, "finding", under=51)
     assert judge(repo, base, cut, planned).verdict.refusals == (
-        "it leaves production holding plan#51 of the deploy-together group plan#50 without "
-        "plan#52 (it names plan#55 owned by plan#51, under the group but no leaf of it); the "
+        "it leaves production holding step#51 of the deploy-together group step#50 without "
+        "step#52 (it names finding#55 owned by step#51, under the group but no leaf of it); the "
         "group ships whole",)
 
 
@@ -524,7 +524,7 @@ def test_production_after_a_release_holds_a_member_a_hotfix_shipped(repo):
     planned.add(55, "finding", under=51)
     verdict = judge(repo, base, cut, planned).verdict
     assert [(group.key, group.released, group.missing) for group in verdict.carried.groups] == [
-        ("plan#50", ("plan#51", "plan#52"), ())]
+        ("step#50", ("step#51", "step#52"), ())]
     assert verdict.status == CLEAN
 
 
@@ -535,7 +535,7 @@ def _way_out(verdict):
     markers (:func:`undo`): one delete per member it keeps, for the same release to make."""
     (refusal,) = verdict.refusals
     named = refusal.split("(reverting the merge that landed each of ", 1)[1].split(")", 1)[0]
-    return tuple(undo(int(key.removeprefix("plan#"))) for key in named.split(", "))
+    return tuple(undo(int(key.removeprefix("step#"))) for key in named.split(", "))
 
 
 def test_a_shipped_step_split_on_the_web_into_a_live_leaf_is_a_member_while_held(repo):
@@ -548,10 +548,10 @@ def test_a_shipped_step_split_on_the_web_into_a_live_leaf_is_a_member_while_held
     verdict = judge(repo, base, cut, planned).verdict
     (group,) = verdict.carried.groups
     assert (group.released, group.missing, group.undone, group.dead) == (
-        ("plan#51",), ("plan#511",), ("plan#52",), ())
+        ("step#51",), ("step#511",), ("step#52",), ())
     assert verdict.refusals == (
-        "it leaves plan#52 of the deploy-together group plan#50 out of production (its "
-        "marker deleted) and keeps plan#51, without plan#511; the group ships whole",)
+        "it leaves step#52 of the deploy-together group step#50 out of production (its "
+        "marker deleted) and keeps step#51, without step#511; the group ships whole",)
     out = pull_request(repo, base, undo(52), undo(51))
     assert judge(repo, base, out, planned).verdict.status == CLEAN
 
@@ -572,18 +572,18 @@ def test_the_way_out_a_refusal_names_is_whole_in_one_round(repo):
     cut = pull_request(repo, base, undo(52))
     verdict = judge(repo, base, cut, planned).verdict
     assert verdict.refusals == (
-        "it leaves plan#52 of the deploy-together group plan#50 out of production (its "
-        "marker deleted) and keeps plan#51, plan#511; a step the plan will never ship "
-        "(plan#52) is a member while production holds it, at the base or the cut: a release "
+        "it leaves step#52 of the deploy-together group step#50 out of production (its "
+        "marker deleted) and keeps step#51, step#511; a step the plan will never ship "
+        "(step#52) is a member while production holds it, at the base or the cut: a release "
         "that leaves production holding none of the group is whole (reverting the merge "
-        "that landed each of plan#51, plan#511); the group ships whole",)
+        "that landed each of step#51, step#511); the group ships whole",)
     out = pull_request(repo, cut, *_way_out(verdict))
     # Taken out, #511 ships no more, so its drop counts, and #51, every leaf dropped, is
     # dropped too (R-BAL187): the plan's answer with what production holds after ``out``.
     planned.never |= {51, 511}
     verdict = judge(repo, base, out, planned).verdict
     assert verdict.status == CLEAN
-    assert verdict.carried.groups[0].dead == ("plan#51", "plan#52", "plan#511")
+    assert verdict.carried.groups[0].dead == ("step#51", "step#52", "step#511")
 
 
 @pytest.mark.parametrize("depth", [2, 3])
@@ -606,7 +606,7 @@ def test_a_step_that_will_never_ship_deep_below_the_group_is_a_member(repo, dept
     verdict = judge(repo, base, cut, planned).verdict
     (group,) = verdict.carried.groups
     assert (group.released, group.undone, group.dead) == (
-        ("plan#52", f"plan#{kept}"), (f"plan#{undone}",), (f"plan#{undone}",))
+        ("step#52", f"step#{kept}"), (f"step#{undone}",), (f"step#{undone}",))
     assert _way_out(verdict) == (undo(52), undo(kept))
 
 
@@ -624,11 +624,11 @@ def test_a_dead_member_production_keeps_is_named_beside_a_missing_one(repo):
     cut = pull_request(repo, base, ship(55))
     verdict = judge(repo, base, cut, planned).verdict
     assert verdict.refusals == (
-        "it leaves production holding plan#51 of the deploy-together group plan#50 without "
-        "plan#52 (it names plan#55 owned by plan#51, under the group but no leaf of it); a step "
-        "the plan will never ship (plan#51) is a member while production holds it, at the "
+        "it leaves production holding step#51 of the deploy-together group step#50 without "
+        "step#52 (it names finding#55 owned by step#51, under the group but no leaf of it); a "
+        "step the plan will never ship (step#51) is a member while production holds it, at the "
         "base or the cut: a release that leaves production holding none of the group is "
-        "whole (reverting the merge that landed each of plan#51); the group ships whole",)
+        "whole (reverting the merge that landed each of step#51); the group ships whole",)
     assert judge(repo, base, pull_request(repo, cut, *_way_out(verdict)),
                   planned).verdict.status == CLEAN
 
@@ -644,10 +644,10 @@ def test_a_step_that_will_never_ship_carried_in_by_the_release_is_a_member(repo)
     planned.never |= {51, 511}
     verdict = judge(repo, base, cut, planned).verdict
     assert verdict.refusals == (
-        "it carries part of the deploy-together group plan#50 (plan#51) without plan#52; a "
-        "step the plan will never ship (plan#51) is a member while production holds it, at "
+        "it carries part of the deploy-together group step#50 (step#51) without step#52; a "
+        "step the plan will never ship (step#51) is a member while production holds it, at "
         "the base or the cut: a release that leaves production holding none of the group is "
-        "whole (reverting the merge that landed each of plan#51); the group ships whole",)
+        "whole (reverting the merge that landed each of step#51); the group ships whole",)
     assert judge(repo, base, pull_request(repo, cut, *_way_out(verdict)),
                   planned).verdict.status == CLEAN
 
@@ -664,10 +664,10 @@ def test_the_way_out_names_every_member_kept_carried_or_released(repo):
     planned.never |= {51, 511}
     verdict = judge(repo, base, cut, planned).verdict
     assert verdict.refusals == (
-        "it carries part of the deploy-together group plan#50 (plan#53) without plan#54; a "
-        "step the plan will never ship (plan#51) is a member while production holds it, at "
+        "it carries part of the deploy-together group step#50 (step#53) without step#54; a "
+        "step the plan will never ship (step#51) is a member while production holds it, at "
         "the base or the cut: a release that leaves production holding none of the group is "
-        "whole (reverting the merge that landed each of plan#53, plan#51, plan#52); the "
+        "whole (reverting the merge that landed each of step#53, step#51, step#52); the "
         "group ships whole",)
     assert judge(repo, base, pull_request(repo, cut, *_way_out(verdict)),
                  planned).verdict.status == CLEAN
@@ -688,7 +688,7 @@ def test_a_held_split_step_under_a_dropped_step_is_a_member(repo):
     verdict = judge(repo, base, cut, planned).verdict
     (group,) = verdict.carried.groups
     assert (group.released, group.undone, group.dead) == (
-        ("plan#511",), ("plan#52",), ("plan#511",))
+        ("step#511",), ("step#52",), ("step#511",))
     assert _way_out(verdict) == (undo(511),)
 
 
@@ -703,8 +703,8 @@ def test_plan_prints_each_card_named_under_a_group_that_is_no_leaf_of_it(repo, c
     planned.add(55, "finding", under=51)
     assert release.main(["plan", "--base", base, "--cut", cut], root=repo.root,
                         readers=Readers(cards=planned, journal=fresh)) == CLEAN
-    assert ("group plan#50: carried none; released none; missing plan#51, plan#52; named "
-            "under it plan#55 owned by plan#51") in capsys.readouterr().out.splitlines()
+    assert ("group step#50: carried none; released none; missing step#51, step#52; named "
+            "under it finding#55 owned by step#51") in capsys.readouterr().out.splitlines()
 
 
 def test_plan_prints_each_member_the_plan_will_never_ship(repo, capsys):
@@ -715,5 +715,5 @@ def test_plan_prints_each_member_the_plan_will_never_ship(repo, capsys):
     replanned_and_dropped(planned)
     assert release.main(["plan", "--base", base, "--cut", cut], root=repo.root,
                         readers=Readers(cards=planned, journal=fresh)) == REFUSED
-    assert ("group plan#50: carried none; released plan#52; missing none; undone plan#51; "
-            "the plan will never ship plan#51") in capsys.readouterr().out.splitlines()
+    assert ("group step#50: carried none; released step#52; missing none; undone step#51; "
+            "the plan will never ship step#51") in capsys.readouterr().out.splitlines()

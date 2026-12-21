@@ -3,14 +3,14 @@ Shekel Budget App -- Card Payment Settings Model (budget schema)
 
 WHICH AMOUNT a card works out for its payment (plan step
 **credit_card:CC-6**, design ``docs/design/credit_card_from_scratch.md`` 3.5;
-rulings plan#2666, plan#2667 and plan#2671).
+ruling#2666, ruling#2667 and ruling#2671).
 
 A recurring transfer into a credit card is the card's worked-out payment when
 it carries one of these rows, and an ordinary transfer -- a fixed payment, an
 extra one -- when it does not.  The row says HOW MUCH, as one of the three
 amounts :class:`app.enums.CardPaymentModeEnum` names; the transfer's own repeat
-says WHEN (plan#2671), so nothing here names a day.  **No figure is stored**
-(plan#2667): the amount is worked out fresh on every read, so the row has no
+says WHEN (ruling#2671), so nothing here names a day.  **No figure is stored**
+(ruling#2667): the amount is worked out fresh on every read, so the row has no
 column a stale price could live in.
 
 **The card is named ONCE.**  ``card_account_id`` sits beside the definition's

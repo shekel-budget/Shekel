@@ -93,8 +93,8 @@ def _xfer(status_id):
 class TestLegalTransitionsFromProjected:
     """Projected is the workflow's entry point; every active state is
     reachable from it, plus the identity edge for idempotent resubmits.
-    Credit is not active: the old rows keep it, and nothing enters it (plan
-    task plan#3057)."""
+    Credit is not active: the old rows keep it, and nothing enters it (
+    task#3057)."""
 
     def test_projected_to_done(self, app):
         """Mark expense paid -- the most common transition."""
@@ -111,11 +111,11 @@ class TestLegalTransitionsFromProjected:
     def test_projected_to_credit_rejected(self, app):
         """No row enters Credit: the Credit press settles it as Paid on the card.
 
-        Plan task plan#3057, finding plan#2133: this edge was legal and the
+        task#3057, finding#2133: this edge was legal and the
         popover's Status dropdown offered it, so a Save picking Credit set the
         bare status, with no payback and no movement, and the row's money left
         checking's projection.  Credit puts a row on the card as Paid since
-        plan task plan#2929 (rulings plan#2887, plan#2888), so nothing is left
+        task#2929 (ruling#2887, ruling#2888), so nothing is left
         to enter the stored status, which the old rows keep.  It was
         ``test_projected_to_credit``, asserting the edge legal.
         """
@@ -159,7 +159,7 @@ class TestProjectedReachesEveryStatus:
     def test_projected_reaches_every_seeded_status(self, app):
         """The successor set is every status but Credit, identity included.
 
-        Every status until plan task plan#3057, which decided that Projected
+        Every status until task#3057, which decided that Projected
         may not reach Credit (:meth:`TestLegalTransitionsFromProjected.
         test_projected_to_credit_rejected` says why): the decision this
         class's docstring asks each status to have.

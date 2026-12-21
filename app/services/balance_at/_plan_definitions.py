@@ -51,7 +51,7 @@ from ._resolution import ResolvedLoan
 
 if TYPE_CHECKING:
     # Type-only: the read pass imports the seam, never the reverse
-    # (``_context``'s docstring, plan task plan#4520).
+    # (``_context``'s docstring, task#4520).
     from ._context import BalanceContext
 
 
@@ -73,7 +73,7 @@ def estimated_from_definitions(
 
     1. walk it through the seam's one definition walk
        (:func:`~._definition_walk.unwritten_occurrences_each`, every one of
-       the loan's definitions in one batch, ruling plan#4624) on every paycheck,
+       the loan's definitions in one batch, ruling#4624) on every paycheck,
        saved or projected (:attr:`~._definition_walk.WalkedPaychecks.SAVED_OR_PROJECTED`):
        its occurrences under its AUTHORED closing alone, each placed on the
        paycheck its row would live in, less any a row of the definition
@@ -87,7 +87,7 @@ def estimated_from_definitions(
     2. price each occurrence through the amount model's own arm
        (:func:`~app.services.cash_ledger.definition_cash_by_row`, ruling
        **R-R67**): every definition's occurrences in ONE ask of that set door
-       (ruling plan#4162), which loads what it reads first, so a definition
+       (ruling#4162), which loads what it reads first, so a definition
        loaded bare costs the walk a handful of statements rather than its
        inputs once per definition.
 

@@ -1,8 +1,8 @@
 """
 Shekel Budget App -- the card page's warning, and the payment it plans
 
-Plan step **credit_card:CC-6**, its task plan#4119 (rulings **plan#4116**,
-**plan#4117**, **plan#4118**, **plan#4159** and **plan#4178**): the card's page warns of a
+Plan step **credit_card:CC-6**, its task#4119 (**ruling#4116**,
+**ruling#4117**, **ruling#4118**, **ruling#4159** and **ruling#4178**): the card's page warns of a
 statement the plan pays below its minimum, or in part, by its due date, and
 offers what to pay by then; the one door plans the owner's choice as a
 one-time payment from the card payment's account into the card, dated the
@@ -10,7 +10,7 @@ due date, which the card's next payoff row then subtracts.  Every request goes
 through the doors a browser posts, the form's payload scraped from the page
 the owner saw, the owner adding only the radio they pick and the amount they
 type.  Every warning's form posts to the one door, so a case names the one it
-presses by the warning around it (ruling **plan#4560**, :func:`_form`).
+presses by the warning around it (**ruling#4560**, :func:`_form`).
 
 **The calendar** is ``seed_periods``': paychecks from Fri Jan 2 2026, so Jan
 16's covers Jan 16-29 and Jan 30's Jan 30-Feb 12.  **The card** is
@@ -18,7 +18,7 @@ presses by the warning around it (ruling **plan#4560**, :func:`_form`).
 the 5th and falls due on the 27th, its minimum 2% with a $25.00 floor, its books
 open Jan 1.  **$800 goes on it Jan 3**, on the statement closing Jan 5, due Jan
 27, and its payment is payoff rows each payday from Checking.  **Jan 16's
-payoff row is cancelled**, as plan#4116's example has it ("you cancel the Jan
+payoff row is cancelled**, as ruling#4116's example has it ("you cancel the Jan
 16 card payment, planning to pay it all Jan 30"), so nothing pays the statement
 by its due date: $25.00, $800.00 and $800.00 are still to pay of it, the
 minimum, the statement balance and everything on the card.  **Today is held at
@@ -110,7 +110,7 @@ def _form(page, card_id, due_on=_JAN_27):
 
     The form is named by the warning around it, never by the due date it
     posts, so that it posts its own statement's ``due_on`` is a fact a case
-    can check (ruling plan#4560).
+    can check (ruling#4560).
 
     Returns:
         Its ``(name, value)`` pairs, in document order.
@@ -221,7 +221,7 @@ class TestTheWarning:
     def test_below_the_minimum_names_what_is_planned_and_why(
         self, app, auth_client, seed_user, seed_periods,
     ):
-        """plan#4116's warning: $25.00 needed by Jan 27, $0.00 planned by then.
+        """ruling#4116's warning: $25.00 needed by Jan 27, $0.00 planned by then.
 
         The minimum is ``max(25.00, 0.02 x 800.00 = 16.00) = 25.00``, and
         nothing is dated from the close to Jan 27 to pay it.  The choices are
@@ -235,7 +235,7 @@ class TestTheWarning:
             assert "The statement closing Jan 5 needs at least" in page
             assert "$25.00</span> by Jan 27." in page
             assert "Your payments by then come to <span class=\"font-mono\">$0.00</span>." in page
-            # Task plan#4189 (L3): the payment that pays it after the due date
+            # task#4189 (L3): the payment that pays it after the due date
             # is named, Jan 30's payoff row, the $800.00 owed at the end of Jan 29.
             assert "on Jan 30, is after Jan 27: the minimum is missed" in page
             assert "The minimum, <span class=\"font-mono\">$25.00</span>" in page
@@ -293,9 +293,9 @@ class TestTheWarning:
     ):
         """$300 owed stated today: still below the minimum, and the $500.00 drop named.
 
-        Ruling plan#4159: the minimum ``25.00`` stands; the true-up's
+        ruling#4159: the minimum ``25.00`` stands; the true-up's
         correction is ``-300.00 - (-800.00) = +500.00``, what is owed lower by
-        ``500.00`` by Jan 8, with no payment recorded (ruling plan#4178).
+        ``500.00`` by Jan 8, with no payment recorded (ruling#4178).
         """
         with app.app_context():
             card, _payoff = _unpaid(seed_user, seed_periods)
@@ -305,7 +305,7 @@ class TestTheWarning:
 
             assert "needs at least" in page
             # A true-up dated before the due date leaves a payment dated Jan 27
-            # after it, so the form is drawn (plan#4185's review, L1).
+            # after it, so the form is drawn (task#4185's review, L1).
             assert _door(card.id) in page
             assert 'id="card-statement-2026-01-27-stated"' not in page
             assert (
@@ -366,7 +366,7 @@ class TestEachChoicePlansAPayment:
     ):
         """One definition, one row due Jan 27 in Jan 16's paycheck, from Checking.
 
-        Dated the due date, not plan#2965's day (today, Jan 8, would be a row in
+        Dated the due date, not ruling#2965's day (today, Jan 8, would be a row in
         the Jan 2 paycheck), and priced at the figure the pass reads.
         """
         with app.app_context():
@@ -464,7 +464,7 @@ class TestASecondPressPlansNothing:
     ):
         """Typed twice where the card's own row drops: what is left stays, the offer moves.
 
-        Plan#4185's H1: what is still to pay comes back unchanged after the
+        task#4185's H1: what is still to pay comes back unchanged after the
         press, so a comparison of it would pass the second press.  The page
         posts what it offered, and each offer falls by the amount pressed.
         """
@@ -491,7 +491,7 @@ class TestASecondPressPlansNothing:
 
 
 class TestEachChoicePaysItInFull:
-    """Ruling plan#4195: a choice counts what the card's own payment then drops by."""
+    """ruling#4195: a choice counts what the card's own payment then drops by."""
 
     def test_the_scheduled_minimum_offers_the_statement_at_800(
         self, app, auth_client, seed_user, seed_periods,
@@ -551,7 +551,7 @@ class TestEachChoicePaysItInFull:
     def test_the_help_says_the_card_payment_can_then_pay_less(
         self, app, auth_client, seed_user, seed_periods,
     ):
-        """Plan#4185's M4: the help no longer says the next payment covers what is left."""
+        """task#4185's M4: the help no longer says the next payment covers what is left."""
         with app.app_context():
             card, _template = _scheduled_minimum(seed_user, seed_periods)
 

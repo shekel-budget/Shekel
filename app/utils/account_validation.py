@@ -22,7 +22,7 @@ The helpers fall into two groups:
   so the route owns the flash + redirect composition while this
   module owns the business validation.
 
-* **The loan-boundary type guard** (ruling plan#2785).  A re-type of an
+* **The loan-boundary type guard** (ruling#2785).  A re-type of an
   account (``_validate_account_type_change``) or an in-place edit of a custom
   type's ``has_amortization`` (``_validate_account_type_boundary_edit``) that
   crosses between a loan type and a non-loan type is refused while the
@@ -30,7 +30,7 @@ The helpers fall into two groups:
   ``_crosses_amortizing_boundary`` for why.  Crossing between an asset and a
   liability is not refused: a line is classed by its account's current type,
   as it is labeled by its current name, and an account's past true-ups are
-  re-read under that type too, past income included (ruling plan#2880).  Both
+  re-read under that type too, past income included (ruling#2880).  Both
   also refuse moving an account between savings and debt while an active
   savings goal is on it, or between a loan type and a card-style debt (plan
   step credit_card:CC-5-5d, rulings R-CC87 and R-CC91):
@@ -105,7 +105,7 @@ INVALID_COLLATERAL_LINK = ("Invalid linked account.", "danger")
 #: card's balance, statement and minimum exist to work its payment out from.
 #: Formatted with the card's name and the payment's.  It names two ways out:
 #: a new account, always open, and for a card added by mistake the card's
-#: delete, which takes its payment with it (task plan#3754) or, where the card
+#: delete, which takes its payment with it (task#3754) or, where the card
 #: holds history, archives the two, the settings staying.
 CARD_PAYMENT_KEEPS_ITS_CARD = (
     "'{card}' has a card payment, '{payment}', that works out what to pay "
@@ -240,7 +240,7 @@ def _crosses_amortizing_boundary(old_type: AccountType, new_amortization: bool) 
     The kind decides which records an account's history is worked out from: a
     plain account's balance records, or a loan's terms and statements, so
     re-typing Checking to a loan type with no loan terms would drop its openings
-    and true-ups from every statement (ruling plan#2785).  Step plan#2786 makes
+    and true-ups from every statement (ruling#2785).  step#2786 makes
     that re-type the loan's setup, and deletes the refusal this feeds.
 
     Args:
@@ -332,8 +332,8 @@ def _validate_account_type_change(account, new_type_id, balance_ctx):
 
     An ``account_type_id`` change between a loan type and a non-loan type
     (:func:`_crosses_amortizing_boundary`) is refused while the account holds
-    a line of the worked-out ledger (:func:`accounts_hold_lines`, ruling
-    plan#2785).  Any other change passes, an Asset/Liability crossing with
+    a line of the worked-out ledger (:func:`accounts_hold_lines`,
+    ruling#2785).  Any other change passes, an Asset/Liability crossing with
     history included, and so does a crossing on an account holding no line (a
     $0-anchor account), and the worked-out ledger re-reads the account under
     its new type.
@@ -361,7 +361,7 @@ def _validate_account_type_change(account, new_type_id, balance_ctx):
             it resolves.
         balance_ctx: The route's read pass, the account's owner's, which the
             history question reads the ledger with (a card's books are its
-            fold's, task plan#4583).
+            fold's, task#4583).
 
     Returns:
         ``None`` when the change is allowed; otherwise a
@@ -458,7 +458,7 @@ def _validate_account_type_boundary_edit(account_type, data, balance_ctx):
         ``None`` when the edit is allowed; otherwise a
         ``(message, category)`` tuple ready for :func:`flask.flash`.
 
-    **The account sweep is the type's owner's accounts** (task plan#4583).  It
+    **The account sweep is the type's owner's accounts** (task#4583).  It
     was unscoped, as defense-in-depth against a legacy row of another owner on
     this type, each account asked in its own owner's ledger.  A read pass is
     one owner's, so a card's books (its fold's, on the pass) can be read only in
@@ -605,7 +605,7 @@ def _validate_update_account(account, form, balance_ctx):
         balance_ctx: The route's read pass, the current owner's (passed
             explicitly so this helper does not depend on Flask request
             globals): its ``user_id`` is the owner every gate scopes by, and
-            the re-type check reads the ledger with it (task plan#4583, a
+            the re-type check reads the ledger with it (task#4583, a
             card's books being its fold's on the pass).
 
     Returns:

@@ -276,7 +276,7 @@ class TestARuleFilesANewSwipeByItself:
     def test_a_purchase_dated_AFTER_the_newest_line_withholds(
         self, app, db, seed_user,
     ):
-        """Ruling **plan#4889**'s example: `$50.00` logged two days after the
+        """**ruling#4889**'s example: `$50.00` logged two days after the
         bank's only line, `$54.12`.  Filed, Groceries would hold `$104.12` for
         one purchase; withheld, it holds the `$50.00` the owner wrote."""
         with app.app_context():

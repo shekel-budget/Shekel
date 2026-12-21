@@ -474,7 +474,7 @@ class PayPeriodRemovalRefused(ValidationError):
 
     **Its own class, for the reason** :class:`PayPeriodUnresolved` **gives**:
     the route must catch the door's refusals and nothing else.  The door ran
-    both ledger re-syncs below that catch until plan task plan#3076, and a
+    both ledger re-syncs below that catch until task#3076, and a
     catch on the generic :class:`ValidationError` would have flashed any
     refusal they raised as advice about paychecks instead of surfacing it
     (review 2 of C21); a refusal of anything else the door reaches is no
@@ -706,7 +706,7 @@ class PageOutOfDate(ValidationError):
 class CardTermsRemovalRefused(ValidationError):
     """A Remove of a card's ONLY terms version was refused.
 
-    Plan#2331, developer ruling **plan#2587** (2026-11-02): *"The one
+    step#2331, developer **ruling#2587** (2026-11-02): *"The one
     remaining entry cannot be removed, so a card never loses its terms by a
     click."*  Raised by :func:`app.services.card_terms.remove_terms` before it
     writes anything.  The page offers no Remove while a card holds one

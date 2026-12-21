@@ -133,14 +133,14 @@ class DerivedRowFields(NamedTuple):
             binds ``ck_transactions_template_row_needs_due_date`` (a row of a
             definition is dated) and tightened the type to the fact the
             producer had always stated (ruling **R-BAL17**).  **On a card it is no
-            earlier than *on_card_from*** (ruling **plan#4836**,
+            earlier than *on_card_from*** (**ruling#4836**,
             :class:`~app.services.card_row_dates.RowDating`).
         on_card_from: The day the row came onto its card, or ``None`` off one.  It
             is derived although it is also what a kept row already holds: the pass
             hands a row back the day it has, writes the edit's on one arriving, and
             clears one leaving, so an account move is one write and not two.
         first_due_on: The day the repeat that WROTE the row gave it, or ``None`` for a
-            row no repeat wrote (ruling **plan#5109**).  Carried for a new row's sake:
+            row no repeat wrote (**ruling#5109**).  Carried for a new row's sake:
             on an existing one the pass hands back what the row holds, so no edit
             changes it.
     """
@@ -164,7 +164,7 @@ def _derive_row_fields(template, dates: RowDates) -> DerivedRowFields:
     of it is what lets a regeneration UPDATE a row instead of destroying and rebuilding
     it.
 
-    **The dates are handed in** (task plan#4810).  It took the rule, the occurrence and
+    **The dates are handed in** (task#4810).  It took the rule, the occurrence and
     the paycheck and dated the row itself, from the rule alone.  On a card the date also
     turns on the day the row came onto it, which is a fact about the ROW and not the
     occurrence, so the pass settles it
@@ -218,8 +218,8 @@ def _derive_unruled_fields(template, row) -> DerivedRowFields:
     :func:`unruled_row_fields` for a row that already exists: the maintain twin's
     spelling, which leaves the row's own dates where they are.
 
-    **A row it moves onto a card keeps its date, and no screen makes such a move** (task
-    plan#4810): a bill's form refuses a one-off's definition, and the popover renders no
+    **A row it moves onto a card keeps its date, and no screen makes such a move**
+    (task#4810): a bill's form refuses a one-off's definition, and the popover renders no
     account box.  Re-dating one here would also have to carry the occurrence it answers,
     which is ``one_off.state_due_date``'s to write.
 

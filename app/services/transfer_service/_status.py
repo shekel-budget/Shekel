@@ -114,7 +114,7 @@ def _resolved_days(
 
     **On a card the days are resolved by the payment's dates first**, because those
     are what say whether it needs a balance named to be told apart from one
-    (:func:`~._card_dates.balance_it_came_after`, task plan#5093), and again once one
+    (:func:`~._card_dates.balance_it_came_after`, task#5093), and again once one
     is.
 
     Args:
@@ -202,8 +202,8 @@ def _fallback_day(transfer: Transfer) -> date:
     the two below, each its transfer's DUE DATE but **never a day after
     today** (ruling R-EJ: a day ahead is refused):
 
-    * **A transfer repeating on each statement's due date** (task plan#4044,
-      ruling **plan#2889**: "Marking it Paid records the scheduled date by
+    * **A transfer repeating on each statement's due date** (task#4044,
+      **ruling#2889**: "Marking it Paid records the scheduled date by
       default; a later real day goes under 'Money moved on', and a day after
       the due date means interest").  The card company takes it on that day,
       so a press after it does not move it: the $800.00 statement payment due
@@ -215,7 +215,7 @@ def _fallback_day(transfer: Transfer) -> date:
       (:func:`~._card_dates.repeats_on_due_dates`).  Any other payment into a
       card, sent by hand, leaves the paying account on the click day, and the
       card keeps the payment's own date (:func:`~._side_days.borrowed_day`,
-      ruling **plan#4906**).
+      **ruling#4906**).
       No door shows the day before the press: the popover's day boxes render
       for a settled transfer alone.
     * **A pair ALREADY settled with no day on either side is a ``$0.00``
@@ -232,7 +232,7 @@ def _fallback_day(transfer: Transfer) -> date:
     naming the day and the books' opening, so the owner restates the date or
     the opening.  A repeating row's own dates start above its accounts' books
     (ruling **R-PC85**); a date typed on a moved one has no such floor yet
-    (finding plan#3037), and Paid on it is refused so.  Read before the act
+    (finding#3037), and Paid on it is refused so.  Read before the act
     writes the transfer's status, so "already settled" is the status the act
     is leaving.
 
@@ -428,8 +428,8 @@ def apply_status_to_all_three(
     # **R-PC97**).
     reject_revert_below_the_books(transfer, new_status_id)
     reject_stated_days_without_settle(new_status_id, stated)
-    # Both sides' records in ONE statement (ruling plan#2136), each read LIVE
-    # off the transfer's list for its side (ruling plan#1984), so a record an
+    # Both sides' records in ONE statement (ruling#2136), each read LIVE
+    # off the transfer's list for its side (ruling#1984), so a record an
     # earlier write of the same request appended is what this act reads --
     # and only for a move that reads them: one with neither end in the band
     # (a cancel) moves no record, and the arm returns before its first read.

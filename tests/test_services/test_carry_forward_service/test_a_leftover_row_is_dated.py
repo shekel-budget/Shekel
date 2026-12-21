@@ -444,7 +444,7 @@ class TestACarriedForwardLeftoverRowIsDated:
             # date it carries prices the row.  `$100.00` of the definition's
             # price, and the source's whole unspent `$100.00` still on top:
             # handing the row back replaces its OWN figure and never the
-            # carried money (ruling plan#3978).  It read `$100.00` while the
+            # carried money (ruling#3978).  It read `$100.00` while the
             # carry was folded into the figure the hand-back replaced.
             assert resolved_amount(handed_back) == Decimal("200.00")
             assert handed_back.due_date is not None
@@ -550,5 +550,5 @@ class TestACarriedForwardLeftoverRowIsDated:
             handed_back = db.session.get(Transaction, fresh.id)
             assert handed_back.estimated_amount is None
             # `$100.00` of its definition's, plus the `$100.00` carried, which
-            # the hand-back keeps (ruling plan#3978).
+            # the hand-back keeps (ruling#3978).
             assert resolved_amount(handed_back) == Decimal("200.00")

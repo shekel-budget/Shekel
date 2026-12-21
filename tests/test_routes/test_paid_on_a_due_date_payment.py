@@ -1,7 +1,7 @@
 """
 Shekel Budget App -- Paid on a payment due on each statement's due date records its due date
 
-Plan step **credit_card:CC-6**, its task plan#4044 (ruling **plan#2889**: "Marking
+Plan step **credit_card:CC-6**, its task#4044 (**ruling#2889**: "Marking
 it Paid records the scheduled date by default; a later real day goes under 'Money
 moved on', and a day after the due date means interest").  A transfer entering the
 settled band with no day typed borrows the day ``transfer_service._status.
@@ -10,7 +10,7 @@ transfer whose definition repeats on each statement's due date that day is its d
 date, never after today (ruling R-EJ).  Decided under R-BAL207: the card's
 worked-out scheduled payment and a fixed one set up as a plain recurring transfer
 alike.  A payoff row each payday, sent by hand, leaves checking on the click
-day, and the card keeps its own date (ruling plan#4906).  Pinned through two doors
+day, and the card keeps its own date (ruling#4906).  Pinned through two doors
 a browser posts: the grid's Paid (which the popover's Paid, the keyboard and the
 palette post too) and the popover's Status dropdown.
 
@@ -204,7 +204,7 @@ class TestAPayoffRowLeavesCheckingOnTheClickDay:
     ):
         """Checking on Feb 2, the press; the card on Jan 16, the payment's own date.
 
-        **Re-expressed by ruling plan#4906** (developer 2026-12-19: the card keeps a
+        **Re-expressed by ruling#4906** (developer 2026-12-19: the card keeps a
         payment's own date "however it's marked"): the card's side read Feb 2 too
         while it copied checking's day, so the card owed the $800.00 for the 17 days
         between.  No true-up falls between, so either day leaves it owing nothing now.

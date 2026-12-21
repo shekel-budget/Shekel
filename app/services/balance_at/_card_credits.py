@@ -1,20 +1,20 @@
 """Balance-at-T seam -- the money into a card that its payment rule reads.
 
-Plan step ``credit_card:CC-6``, rulings **R-CC22** (the rule) and plan#2666.
+Plan step ``credit_card:CC-6``, rulings **R-CC22** (the rule) and ruling#2666.
 Each movement into the card, recorded or planned, as the two days the rule
 reads of it (:class:`_Credit`), which of it is a payment
-(:func:`_payments_apart`, ruling plan#4258), the sums the rule takes over them
+(:func:`_payments_apart`, ruling#4258), the sums the rule takes over them
 (:func:`_money_coming`, :func:`_counted_after`), and the first payment after a
-statement's due date (:func:`_first_paid_after`, task plan#4189).  The rule
+statement's due date (:func:`_first_paid_after`, task#4189).  The rule
 itself, and why each day is the one it reads, is :mod:`._card_payment`'s module
 docstring.
 
-**A module of its own since task plan#4185**, a pure move: :mod:`._card_payment`
+**A module of its own since task#4185**, a pure move: :mod:`._card_payment`
 stood at 944 lines against the 1,000-line ceiling, and the statements' choices
 priced there needed the room.  The dependency runs one way: :mod:`._card_payment`
 imports this and this imports nothing of it.
 
-Nothing here reads or writes the stored ledger (plan#2516).
+Nothing here reads or writes the stored ledger (step#2516).
 
 Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
 :class:`~decimal.Decimal`.
@@ -51,14 +51,14 @@ class _Credit:
             rule reads, it is not yet inside that day's balance.  Never before
             :attr:`dated_on`, so no balance holds money dated after its day.
             A transfer dated past its paycheck landed at that paycheck's clamp
-            until task plan#4588, before its date.
+            until task#4588, before its date.
         amount: What it brings in, positive.
         transfer_id: The transfer it is a side of, ``None`` for a plan row's: a
             row's own money is never a credit against itself.
         is_payment: Whether it is a payment: a transfer into the card, or one
             planned beside the plan, which has no row.  A refund or a
             redemption is none: it lowers what is owed, but a minimum counts
-            payments alone (ruling plan#4258).
+            payments alone (ruling#4258).
     """
 
     dated_on: date
@@ -132,7 +132,7 @@ def _payments_apart(
 ) -> "tuple[list[_Credit], list[_Credit]]":
     """Return *money_in* split into the payments and the rest, each in its order.
 
-    The one reading of :attr:`_Credit.is_payment` (ruling plan#4258): the
+    The one reading of :attr:`_Credit.is_payment` (ruling#4258): the
     minimum's X counts the payments alone, and a statement's warning names
     the rest, a refund or a redemption, apart from them.
 
@@ -176,11 +176,11 @@ def _first_paid_after(
 ) -> "NextCardPayment | None":
     """Return the first payment into the card dated after *day*.
 
-    Task plan#4189: the payment that pays a statement short by its due date,
-    late, saved or estimated (rulings plan#4546 and plan#4556).  Each day's
+    task#4189: the payment that pays a statement short by its due date,
+    late, saved or estimated (ruling#4546 and ruling#4556).  Each day's
     payments are one payment that day, as the Recurring page's Next reads two
     rows on one day (:func:`_first_day_of`); and a $0.00 row pays nothing, so
-    it is none (ruling plan#3854), where the Recurring page names a payoff row
+    it is none (ruling#3854), where the Recurring page names a payoff row
     with nothing to pay as its next.
 
     Args:
@@ -221,10 +221,10 @@ def _recorded_credit_date(fact: CashSourceFact, calendar: PayCalendar) -> date:
     The earlier of the two (:mod:`._card_payment`'s module docstring): paid
     late, it counts from its row's date, so it is not paid twice; paid early,
     from the day it moved.  Its row's date is the one a planned credit is
-    dated by (:func:`~._cash_plan.dated_on_a_card`, ruling plan#4823): the
+    dated by (:func:`~._cash_plan.dated_on_a_card`, ruling#4823): the
     parent's own ``due_date``, unclamped, or its paycheck's day with none.  So
     a payment into the card marked as moved on its date reads as it did
-    unmarked.  It read the paycheck's clamp of that date until task plan#4588,
+    unmarked.  It read the paycheck's clamp of that date until task#4588,
     and a payment dated outside its paycheck moved onto another statement when
     marked: $200 dated Jan 3 in the Jan 16 paycheck, marked as moved Jan 6,
     counted from Jan 6, after a Jan 5 close it was dated before.

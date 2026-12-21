@@ -1,4 +1,4 @@
-"""Whether an account holds a worked-out line (ruling plan#2785, task plan#2778).
+"""Whether an account holds a worked-out line (ruling#2785, task#2778).
 
 :func:`app.services.ledger_lines.accounts_hold_lines` is the one question the re-type
 refusal asks at both of its doors.  What these cases pin: each kind of record makes a

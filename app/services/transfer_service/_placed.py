@@ -18,12 +18,12 @@ reused as they are:
   unless its date was not its old paycheck's start -- an owner-stated day,
   read by position -- which is :func:`one_off.due_date_after_move`, taking
   plain dates and the target :class:`~app.services.pay_calendar.DerivedPeriod`.
-  **Into a card it follows its paycheck** (ruling **plan#2976**): an extra
+  **Into a card it follows its paycheck** (**ruling#2976**): an extra
   payment is not sent until marked, so its date always moves, unless a new
   date is typed in the same save (:func:`date_after_move`).  **A standing
-  transfer into a card moves the same way** (ruling **plan#2991**), its
+  transfer into a card moves the same way** (**ruling#2991**), its
   occurrence staying (``repeating_row_move``), and so does the card's
-  worked-out payment on its due dates (ruling **plan#4823**).  The payment a
+  worked-out payment on its due dates (**ruling#4823**).  The payment a
   card sends each payday does not move at all (:mod:`._payoff_move`).
   For a one-time payment INTO A LOAN the due date is the installment it
   satisfies, so the re-placed date is graded by the loan-installment guard
@@ -78,7 +78,7 @@ reused as they are:
   **R-BAL24**'s one-row-per-paycheck rule for a bank-born envelope's
   definition, which no transfer definition is; the paycheck-keyed indexes on
   this table cover rows answering no occurrence (``..._undated``), which a
-  placed transfer is only until ``X-ci-3`` backfills it (finding plan#2992), and
+  placed transfer is only until ``X-ci-3`` backfills it (finding#2992), and
   template-less rows (``uq_transfers_adhoc_dedupe``), which it never is.
 
 Flask-isolated like the rest of the package: ORM rows and plain data in,
@@ -112,7 +112,7 @@ def date_after_move(
     The one assembly of what ``one_off.due_date_after_move`` reads for a placed
     transfer (a standing one's is ``repeating_row_move``), for this door and for
     the preview that says what the door will do.  Into a card
-    the row is an extra payment (ruling **plan#2976**), asked of the account the
+    the row is an extra payment (**ruling#2976**), asked of the account the
     update leaves it pointing at, as a one-time transfer's first date is
     (``routes/transfers/_instances``).
 
@@ -149,8 +149,8 @@ def re_place_and_grade_the_day(
     one-time payment into a loan is graded on the installment the move
     leaves it with.  Two acts and one answer:
 
-    * a period move RE-PLACES the due date (**R-BAL93**, and into a card ruling
-      **plan#2976**): a no-op unless *updates* moves *xfer* to ANOTHER paycheck
+    * a period move RE-PLACES the due date (**R-BAL93**, and into a card
+      **ruling#2976**): a no-op unless *updates* moves *xfer* to ANOTHER paycheck
       -- the popover posts its period select on every save -- and the date
       re-placed is the owner's typed one when the same edit carries a
       ``due_date`` (a day typed beside the move is the owner's, the twin's
@@ -178,7 +178,7 @@ def re_place_and_grade_the_day(
             caller before any write.  A transfer that is not answers
             ``False``: its occurrence is its cadence's, so a date this writes
             leaves the occurrence where it is, and only a standing transfer into a
-            card moved to another paycheck gets one (ruling **plan#2991**).
+            card moved to another paycheck gets one (**ruling#2991**).
         to_account: The account the update leaves it paying into, resolved by
             the caller: an endpoint move in the same update changes it.
 

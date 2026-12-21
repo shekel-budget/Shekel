@@ -1,12 +1,12 @@
 """With no TOTP key, setup says so in place instead of looping a held user.
 
-Plan#2407, task plan#3514.  With ``TOTP_ENCRYPTION_KEY`` unset the app boots
+step#2407, task#3514.  With ``TOTP_ENCRYPTION_KEY`` unset the app boots
 with a warning (``app/__init__.py``) and no two-factor key can be made or read.
 Setup and its confirmation once answered that by redirecting to the Security
 page, which the login gate refuses a user it holds at setup, so it sent her
 straight back: her page, setup, Security, setup, round and round, the
 operator's flash never shown and the flashes piling up in her cookie.  The
-hold was a companion's then; it is every account's since plan#3452, so an
+hold was a companion's then; it is every account's since step#3452, so an
 owner without two-factor is held there too.
 
 Now ``/mfa/setup`` says so in place, a 200 with no key, QR code or form, for
@@ -135,7 +135,7 @@ class TestWithTheKeyUnset:
     def test_an_owners_page_sends_him_to_setup_once_which_says_the_same(
         self, no_two_factor_client, seed_user, monkeypatch, holds,
     ):
-        """An owner without two-factor is held too (plan#3452): one hop, the same answer.
+        """An owner without two-factor is held too (step#3452): one hop, the same answer.
 
         His dashboard sends him to setup, which says why he is there and that
         the key is missing, in place: no loop, no flash.  Nothing is written:

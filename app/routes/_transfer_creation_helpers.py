@@ -245,7 +245,7 @@ def flush_template_or_namedup_redirect(
 #:
 #: What a conflicted transfer is worth is not the kind's to say: the chooser
 #: prices its rows as one set through the amount model, against the edit's
-#: read pass (plan step plan#4093), where a per-row resolver here built a
+#: read pass (step#4093), where a per-row resolver here built a
 #: basis per row and resolved a conflicted loan payment's loan once each.
 TRANSFER_TEMPLATE_KIND = RecurrenceConflictKind(
     model=Transfer,

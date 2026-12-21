@@ -154,7 +154,7 @@ def render_full_edit(xfer, leg_account_id, *, page_refusal):
     # The sides' records, loaded ONCE for both of their readers below -- the
     # two day boxes and the withdrawal caption (ledger row **BAL-530**: the
     # figures and the caption each loaded them) -- into the transfer's own
-    # lists, which each side's record is read off (ruling **plan#1984**).
+    # lists, which each side's record is read off (**ruling#1984**).
     # The figures read none since plan step ``balance:X-bi-6-4d-2``: both are
     # the transfer's.
     transfer_legs.preload_side_records((xfer,))
@@ -166,17 +166,17 @@ def render_full_edit(xfer, leg_account_id, *, page_refusal):
     return render_template(
         "transfers/_transfer_full_edit.html",
         card_id=full_edit_dom_id(xfer.id),
-        # A date a move left on a card opens its box (ruling plan#2991).
+        # A date a move left on a card opens its box (ruling#2991).
         date_left_by_a_move=date_left_by_a_move(xfer, calendar),
         page_refusal=page_refusal,
         xfer=xfer, statuses=statuses, categories=categories, periods=periods,
         # What picking each paycheck does to a card's payoff row, which a move
-        # cancels (ruling plan#4910): empty for every other transfer.
+        # cancels (ruling#4910): empty for every other transfer.
         payoff_moves=transfer_service.payoff_moves(xfer, periods),
         leg_account_id=leg_account_id,
         budgets=transfer_budgets(xfer),
         # Whether the card's typed balance already includes this payment, asked
-        # where another amount is typed (ruling plan#5127).
+        # where another amount is typed (ruling#5127).
         balance_question=transfer_service.balance_question(xfer),
         settled=amounts.settled, retained=amounts.retained,
         # One date box per side (ruling **R-BAL108**), each prefilled with

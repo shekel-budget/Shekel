@@ -287,8 +287,8 @@ class TestFullBudgetWorkflow:
         mark credit → carry forward. Verifies final state of all
         transactions across both periods with exact Decimal amounts.
 
-        The owner has a card, added on Jan 2 with its one payment (plan task
-        plan#2933): a payoff row each payday, paying what the card owes the
+        The owner has a card, added on Jan 2 with its one payment
+        (task#2933): a payoff row each payday, paying what the card owes the
         day before.
 
         Steps:
@@ -296,7 +296,7 @@ class TestFullBudgetWorkflow:
           2. Mark first as 'done' with actual_amount different from estimated.
           3. Mark second as 'credit': it goes on the card on Jan 2, its
              paycheck's first day, and the card's payoff row pays it in
-             period 1 (where the press wrote a payback until plan#2929).
+             period 1 (where the press wrote a payback until task#2929).
           4. Leave third as 'projected'.
           5. Carry forward from period 0 → period 1: the projected item moves,
              and the card's payoff row of Jan 2 is cancelled where it is.
@@ -367,7 +367,7 @@ class TestFullBudgetWorkflow:
                 )
                 db.session.commit()
             # Gas Station (projected) moves, and the card's payoff row of Jan 2,
-            # which nothing marked, is cancelled where it is (ruling plan#4909):
+            # which nothing marked, is cancelled where it is (ruling#4909):
             # each is one item carried.
             assert count == 2
 
@@ -405,7 +405,7 @@ class TestFullBudgetWorkflow:
 
             # And the card's one payoff row there, projected, paying the $75.00
             # the payback did: what the card owes at the end of Jan 15.  Jan 2's
-            # stays in period 0, cancelled (ruling plan#4909); until then it was
+            # stays in period 0, cancelled (ruling#4909); until then it was
             # carried beside Jan 16's, and the two split the $75.00.
             assert _payoff_rows_in(
                 db, card, seed_periods[1], as_of=seed_periods[0].start_date,

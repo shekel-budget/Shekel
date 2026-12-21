@@ -170,10 +170,10 @@ class TestTheDefinitionPriceIsTheRowsOwnRule:
     def test_a_cards_worked_out_payment_is_refused_by_name(self, seed_user):
         """The card's rule is never a function of one occurrence, so the leaf says where it lives.
 
-        Ruling plan#4548: this pricer has an arm for every rule a transfer
+        ruling#4548: this pricer has an arm for every rule a transfer
         definition can take, and the card's REFUSES, because the card's
         balance prices its payments, each off what the card owes after the
-        ones before it (ruling plan#4547).  Before the ruling a card's payment
+        ones before it (ruling#4547).  Before the ruling a card's payment
         fell through to rule 3, whose refusal named a derived amount and no
         card.  This forces the named message to fire and reads each part a
         reader acts on: what was priced, which definition and card, and where
@@ -197,7 +197,7 @@ class TestTheDefinitionPriceIsTheRowsOwnRule:
             "template 7's occurrence 2026-01-16 is a card's worked-out payment"
         )
         assert f"template {template.id}, into card account {card.id}" in message
-        assert "ruling plan#4547" in message
+        assert "ruling#4547" in message
         assert "balance_at._card_payment" in message
 
 
@@ -384,8 +384,8 @@ class TestABudgetIsNotAContribution:
         answers, and the pairing this docstring named until that step deleted it
         (finding **BAL-462**).  The contribution half is unchanged, and so are
         both figures: what the pair separates was never the accessor's doing.
-        *The plan half is asked of the set door alone since plan step
-        plan#4093* (ruling plan#4123: pricing one row is the amount model's
+        *The plan half is asked of the set door alone since
+        step#4093* (ruling#4123: pricing one row is the amount model's
         own), and the resolver's separate assertion beside it went, being the
         same ask of the same door.
 
@@ -423,7 +423,7 @@ class TestABudgetIsNotAContribution:
         asking the amount model -- and NOT the refusal, which survives inside
         the amount model's own arms.  *Plan step X-bx moved that refusal into
         ``cash_ledger._amount_source`` as the private ``_own_figure`` (in
-        ``cash_ledger._rule_answers`` since task plan#5011), so it is
+        ``cash_ledger._rule_answers`` since task#5011), so it is
         no longer reachable by a caller that spells the column read itself:
         ``shekel-private-module-import`` blocks the spelling and the module
         defines no public one.  This paragraph said it WAS reachable, which was

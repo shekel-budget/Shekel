@@ -1,7 +1,7 @@
 """
 Shekel Budget App -- a day another row answers refuses a move on the card
 
-Plan step **credit_card:CC-6**, its task plan#2977 (ruling **plan#2976**), split from
+Plan step **credit_card:CC-6**, its task#2977 (**ruling#2976**), split from
 ``test_card_row_moved.py``, whose docstring states the rule, the money and the clock.  A
 row moved on the card can take today or a first day, and the occurrence index refuses a
 day a sibling already answers, so each door refuses it in words, and Carry Forward's modal

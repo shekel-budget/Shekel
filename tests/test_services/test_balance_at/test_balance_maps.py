@@ -359,7 +359,7 @@ class TestBalanceAt:
         back to the schedule walk would fire here.  Until plan step
         recurrence:R16-f the loan had no recurring payment and its plan billed
         no missed installment; such a loan is planned as its contract line
-        now (rulings plan#3982, plan#3983), which credits each installment as
+        now (ruling#3982, ruling#3983), which credits each installment as
         the schedule walk does, so it cannot tell the two apart.
 
         The scalar reports what the loan HOLDS, negative when owed (ruling
@@ -386,7 +386,7 @@ class TestBalanceAt:
             # Independent oracle: the retired forward walk credited EVERY
             # unconfirmed installment due by as_of, overdue ones included --
             # the contract line's installments, each split as if paid on its
-            # due date (ruling plan#4029; ``state.schedule``'s unconfirmed rows
+            # due date (ruling#4029; ``state.schedule``'s unconfirmed rows
             # until plan step recurrence:R16-f deleted them).
             forward_rows = balance_at.loan_contract_installments(mortgage, bctx)
             due_by = [r for r in forward_rows if r.due_date <= as_of]

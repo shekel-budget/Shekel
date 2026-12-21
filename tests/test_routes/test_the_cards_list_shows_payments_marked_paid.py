@@ -1,7 +1,7 @@
 """
 Shekel Budget App -- the card's list shows the payments its typed balance already holds, ticked
 
-Ruling **plan#5128** (developer 2026-12-21), task plan#5130.  A balance typed for a card holds
+**ruling#5128** (developer 2026-12-21), task#5130.  A balance typed for a card holds
 every payment dated on or before it.  The card's website can lag, so the "Has your bank taken
 these yet?" list that opens as the balance is saved shows those payments, each ticked, and
 unticking one says that balance did not have it.
@@ -461,7 +461,7 @@ class TestWhatIsNotListed:
     def test_ticked_on_this_list_before_it_was_marked(
         self, client, seed_user, card, payoff,
     ):
-        """The card's balance showed it: he said so by the tick (plan#3046)."""
+        """The card's balance showed it: he said so by the tick (ruling#3046)."""
         _typed(card, "800.00")
         row = _row_of(payoff, _JAN_16)
         assert _tick(_statement(seed_user, card), transfers={row.id}) == 1

@@ -1,13 +1,13 @@
-"""Plan task plan#2930: the CC tick on a new purchase puts it on the card.
+"""task#2930: the CC tick on a new purchase puts it on the card.
 
-Ruling plan#2888 (developer 2026-11-04) and the card's re-plan: "the tick stays
+ruling#2888 (developer 2026-11-04) and the card's re-plan: "the tick stays
 the one control, with a pick only for two or more cards".  Ticked, the add door
 files the purchase ON the owner's card (``entry_service._details.
 purchase_account_id``, through ``movement_account.the_card``, the answer the
 row's Credit press asks too), dated the day it was bought as every swipe in
 flight is, and writes no CC Payback: checking pays the card through the card's
 payoff row, so a payback would pay it twice.  The add door writes no CC flag
-(the edit door's tick is plan#3142).
+(the edit door's tick is task#3142).
 
 Each case posts what the add form draws (``grid/_transaction_entries.html``):
 the tick posts ``is_credit=true`` (loaded as ``on_card``) and the pick
@@ -189,7 +189,7 @@ class TestTheTickFilesThePurchaseOnTheCard:
     ):
         """The Amex picked and the box left off says two things: refused, nothing written.
 
-        The review of plan#2930 (M4): filed on checking, the purchase would
+        The review of task#2930 (M4): filed on checking, the purchase would
         ignore the card the owner chose.
         """
         with app.app_context():
@@ -226,7 +226,7 @@ class TestTheTickFilesThePurchaseOnTheCard:
     ):
         """The old box posted ``is_credit=on`` with no value: it is the tick, so the card takes it.
 
-        The review of plan#2930 (M3): had the field been renamed on the wire,
+        The review of task#2930 (M3): had the field been renamed on the wire,
         the old page's tick would be dropped as unknown and the purchase filed
         on checking unasked.
         """

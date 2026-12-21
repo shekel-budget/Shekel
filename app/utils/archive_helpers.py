@@ -414,7 +414,7 @@ def template_has_standing_rule(template_id: int) -> bool:
     **The template twin of :func:`category_has_usage`'s merchant-rule clause**,
     and it exists for the same reason and closes the same defect on the other
     of the two cascading subject keys (plan step ``bank_import:X-gd-2``).
-    ``fk_merchant_rules_template_account`` is ``ON DELETE CASCADE``, so
+    ``fk_merchant_rules_template_owner`` is ``ON DELETE CASCADE``, so
     permanently deleting a template destroys every rule that names it -- and
     ``hard_delete_template`` gated only on settled TRANSACTIONS, which knows
     nothing about rules.
@@ -440,10 +440,13 @@ def template_has_standing_rule(template_id: int) -> bool:
     Returns:
         True if any :class:`~app.models.merchant_rule.MerchantRule` names it.
         **Not scoped**, for the reason ``category_has_usage``'s own clause is
-        not: ``fk_merchant_rules_template_account`` is composite over
-        ``(template_id, account_id)``, and ``transaction_templates.id`` is a
-        primary key -- so a rule naming this template can only be on this
-        template's account, and its owner is that account's.
+        not: ``fk_merchant_rules_template_owner`` is composite over
+        ``(template_id, user_id)``, and ``transaction_templates.id`` is a
+        primary key -- so a rule naming this template is this template's
+        owner's.  **It may be another account's rule** (task#5051):
+        a card's merchant files into an envelope on Checking, and deleting that
+        envelope would take the card's answer with it, so a clause on the
+        template's own account would miss it.
     """
 
     return db.session.query(
@@ -549,8 +552,8 @@ def account_has_history(account_id: int) -> bool:
     on the 2026-09-30 00:11 production dump.
 
     **A card's own payment is asked the transfer delete's question instead**
-    (task plan#3754, plan step ``credit_card:CC-6``).  Every card has one
-    payment, made with the card (task plan#2933), so its projected rows made
+    (task#3754, plan step ``credit_card:CC-6``).  Every card has one
+    payment, made with the card (task#2933), so its projected rows made
     every card read as history and its delete archive.  Those rows are the
     payment's PLAN, which goes with the card; what is history is what the
     Recurring page's own delete keeps: a settled transfer, soft-deleted or

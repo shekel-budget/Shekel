@@ -117,8 +117,8 @@ class TestTheActualHalfAsksTheAmountModel:
     :meth:`TestATransferIsALegOfItsParent.test_a_leg_reads_its_record_when_settled_else_its_plan`
     grades that arm (an unsettled leg's actual is its plan, ``$75.00``).
 
-    **Since plan step plan#4093 the kernel reads the plan its caller priced**
-    (ruling plan#4123: pricing one row is private to the amount model), so
+    **Since step#4093 the kernel reads the plan its caller priced**
+    (ruling#4123: pricing one row is private to the amount model), so
     each case hands it the set door's answer for the row, a set of one, as
     ``_build_surprises`` hands it its one map's entry.
     """
@@ -214,7 +214,7 @@ class TestTheActualHalfAsksTheAmountModel:
         The property the re-point buys, and the reason it is worth more than a
         second producer that happens to agree: the surprises list's two terms
         for an unsettled row are one entry of the map the amount model's set
-        door answers for the window's items (plan step plan#4093), read as the
+        door answers for the window's items (step#4093), read as the
         estimate and handed to ``resolved_actual_amount`` as the plan, so the
         delta cannot be non-zero.  From X-bu until then they were
         ``resolved_actual_amount`` and ``resolve_transaction_amount`` over the

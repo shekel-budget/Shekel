@@ -157,13 +157,13 @@ def _drive_add_form(page, profile_id: int) -> None:
     page.wait_for_selector("#recurrence_unit", state="attached")
     _open_add_form(page)
     units = _unit_ids(page)
-    # The EXACT set since ruling plan#2591, which amends R-SAL37's "the whole
+    # The EXACT set since ruling#2591, which amends R-SAL37's "the whole
     # set" to "the cadences that pick paychecks": a payroll line's rule picks
     # WHICH paychecks take it, and a weekly item is a per-paycheck amount, so
     # weeks stay off this form.  The subset check this replaces passed with
     # weeks offered -- it asked only that the three be present.
     _check("A: the form offers paychecks, months and years, and NOT weeks "
-           "(R-SAL37 as plan#2591 amends it)",
+           "(R-SAL37 as ruling#2591 amends it)",
            set(units) == {"paychecks", "months", "years"}, str(sorted(units)))
     _check("A: the #recurrence-fields container holds the span rows (R18-c)",
            page.evaluate(
@@ -603,7 +603,7 @@ def _drive_delete(page, line_id: str) -> None:
     is only its fallback), so the Yes button is what a user clicks.  The
     first run of this drive accepted a native dialog that never opened and
     reported the row surviving a delete that was never sent.  Split out of
-    :func:`_drive_write_pass` when plan#2680 gave that pass a weekday step.
+    :func:`_drive_write_pass` when task#2680 gave that pass a weekday step.
 
     Args:
         page: The Playwright page, on the salary edit page.

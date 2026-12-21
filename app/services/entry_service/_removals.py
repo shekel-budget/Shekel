@@ -50,7 +50,7 @@ class PurchaseRemoval:
             companion's list withholds the X where this frees a line (ruling
             **R-CC132**): the line is the purchase's own, so the list can say
             so before the press.  It is also what the CC tick's MOVE frees
-            (plan task plan#3142: ``movement_account.re_point_movement``
+            (task#3142: ``movement_account.re_point_movement``
             takes the purchase alone out of its matches), so the owner's edit
             form names these lines under the tick and posts them back.
         delete: What the X frees -- the purchase's own matches and, where it
@@ -88,7 +88,7 @@ class PurchaseControls:
             (:func:`~app.services.entry_service._refusals.closed_purchases_refusal`,
             the doors' own answer): the list prints it where the add form
             would stand, so the screen offers exactly what the doors admit
-            (ruling **plan#4901**).
+            (**ruling#4901**).
     """
 
     removals: "dict[int, PurchaseRemoval]"

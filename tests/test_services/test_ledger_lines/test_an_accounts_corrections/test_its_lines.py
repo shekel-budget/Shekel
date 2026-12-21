@@ -18,7 +18,7 @@ from app.services.ledger_lines import (
     loan_key,
 )
 # The account walk's framing is package-private in the worked-out ledger, the
-# read's own composition over each account's walk (plan task plan#3155 deleted
+# read's own composition over each account's walk (task#3155 deleted
 # its account door); these cases reach it by name, as ``test_the_target_rules.py``
 # reaches the account half's rules, rather than asking for a re-export that would
 # exist only for a test.
@@ -168,8 +168,8 @@ class TestTheCorrectionsBookTheAssertedBalance:
                     = 250.00 == anchor 350 + post-assertion -100
 
         It was ``test_trueup_self_heals_when_pre_assertion_source_changes``,
-        the stored ledger's re-sync appending the balancing delta, until plan
-        step plan#2914 deleted the store; the read has nothing to heal.
+        the stored ledger's re-sync appending the balancing delta, until
+        step#2914 deleted the store; the read has nothing to heal.
         """
         with app.app_context():
             scenario_id = seed_user["scenario"].id
@@ -216,7 +216,7 @@ class TestTheCorrectionsBookTheAssertedBalance:
 
         It was ``test_trueup_retired_by_matching_balance_reverses_to_zero``,
         the stored ledger reversing its posted true-up through the key's empty
-        target, until plan step plan#2914 deleted the store.
+        target, until step#2914 deleted the store.
         """
         with app.app_context():
             scenario_id = seed_user["scenario"].id
@@ -257,8 +257,8 @@ class TestTheCorrectionsBookTheAssertedBalance:
 
         Both assertions sit on ONE future civil day, an hour apart: $600.00
         then $550.00 on a $500.00-anchored account.  Each books its own jump,
-        600.00 - 500.00 = +100.00 and 550.00 - 600.00 = -50.00 (ruling
-        plan#4779); the account lands on 550.00.
+        600.00 - 500.00 = +100.00 and 550.00 - 600.00 = -50.00
+        (ruling#4779); the account lands on 550.00.
 
         Noon UTC plus an hour is provably one ``America/New_York`` day (08:00
         and 09:00 EDT), which is the property the case is about -- the pair
@@ -308,10 +308,10 @@ class TestTheCorrectionsBookTheAssertedBalance:
 
 
 class TestASettleDayMoveAcrossAnAssertion:
-    """Finding **N-310** (plan#1310): what a settled row's day move owes the corrections.
+    """Finding **N-310** (finding#1310): what a settled row's day move owes the corrections.
 
     The review that raised it could not say whether moving a settled row's day
-    re-derives the anchor corrections.  Since plan task plan#2525 the walk
+    re-derives the anchor corrections.  Since task#2525 the walk
     reads the RECORDS, so what the corrections owe a moved day is what the
     records now say -- by construction, which the walk's half of the case
     shows; the read's half is what the worked-out ledger files in the
@@ -483,7 +483,7 @@ class TestEachScenarioAndALoan:
         could re-elect the whole figure.
 
         It was ``test_wired_self_heal_absorbs_pre_assertion_settle``, the
-        settle's sync re-deriving the stored opening, until plan step plan#2914
+        settle's sync re-deriving the stored opening, until step#2914
         deleted the store.
         """
         with app.app_context():

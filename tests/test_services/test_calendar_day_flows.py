@@ -223,12 +223,12 @@ class TestTheDISPLAYORDERKeepsItsMagnitude:
 
 
 class TestAnEntryOnAnotherMemberIsDrawnAndNotCounted:
-    """Rulings plan#3526 and plan#4938: the figures are what moved on the balance account.
+    """ruling#3526 and ruling#4938: the figures are what moved on the balance account.
 
     A day draws every member's items, and one all on another member -- a
     purchase on the card seen from checking -- adds nothing to either figure:
-    the card's payment out of checking is what counts for it.  Before plan task
-    plan#3529 the fold added every entry, so one purchase was counted on its
+    the card's payment out of checking is what counts for it.  Before
+    task#3529 the fold added every entry, so one purchase was counted on its
     own day and again on the payment's.
     """
 
@@ -247,7 +247,7 @@ class TestAnEntryOnAnotherMemberIsDrawnAndNotCounted:
         ]) == (Decimal("0"), Decimal("300.00"))
 
     def test_a_day_of_the_cards_alone_folds_to_zero(self):
-        """The Jan 3 cell of plan#2932's fixture: $800.00 on the card and nothing else."""
+        """The Jan 3 cell of task#2932's fixture: $800.00 on the card and nothing else."""
         assert fold_income_expense([
             _entry("800.00", name="Groceries", on_card=self._VISA),
         ]) == (Decimal("0"), Decimal("0"))

@@ -30,7 +30,7 @@ class TestATransferIsBornOwningItsFigure:
     case asserted a twin carrying a figure refused (class 2), until plan step
     balance:X-bi-6-5 dropped the column a twin named its transfer by: no
     statement can write a twin now, so that refusal and that case went with
-    it (ruling plan#1850).
+    it (ruling#1850).
     """
 
     def test_the_transfer_is_born_owning_its_figure(
@@ -53,7 +53,7 @@ class TestATransferIsBornOwningItsFigure:
         (the cp2c review's L-4; the AD-HOC retype case asserts that CHECK's
         refusal).  **Renamed again at plan step balance:X-bi-6-5** (it was
         ``test_the_transfer_owns_its_figure_and_neither_twin_can_be_stored``):
-        its refusal of either twin went with the column (ruling plan#1850).
+        its refusal of either twin went with the column (ruling#1850).
         """
         with app.app_context():
             xfer = _plain_transfer(seed_user, seed_periods)
@@ -72,7 +72,7 @@ class TestTheAmountModelsOwnEagerLoad:
     so the row set is the legs :func:`~app.services.transfer_legs.planned_transfer_legs`
     loads -- the cash fold's plan-half loader -- with and without the options
     of the transfer's pricing graph (``PRICING[Transfer]``, published as
-    ``transfer_pricing_load_options`` until task plan#4569 deleted the
+    ``transfer_pricing_load_options`` until task#4569 deleted the
     published sets with their last caller), priced by
     :func:`~app.services.cash_ledger.amounts_by_key`, the batch the grid
     publishes.  ``pricing_load_options`` composed that same tuple under
@@ -84,7 +84,7 @@ class TestTheAmountModelsOwnEagerLoad:
     shadow-row pair priced rows loaded with ``pricing_load_options``, which
     composed this same tuple then, and
     ``test_loan_installments.test_the_priced_feed_reads_every_pricing_table``
-    pinned it by a statement count until plan task plan#3388 deleted the
+    pinned it by a statement count until task#3388 deleted the
     priced feed it read (ruling R-R93).  What is new here is narrower: the old
     warm-up priced one leg, which loaded the one definition's ``settings``
     before the capture opened, and this warm-up pays the LOAN resolve and
@@ -171,7 +171,7 @@ class TestTheAmountModelsOwnEagerLoad:
         measures nothing takes.  So the same legs loaded with NO options
         must reach the database for their parents' inputs.
 
-        **Restated for a door that loads** (plan#4093, ruling plan#4124; it
+        **Restated for a door that loads** (step#4093, ruling#4124; it
         was ``test_without_the_options_the_same_row_set_DOES_query``, which
         asserted the statements alone).  Those statements are the set door's
         own load now, a re-select of the parents with the graph's options, so

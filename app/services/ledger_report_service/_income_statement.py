@@ -19,13 +19,13 @@ in that paycheck (reader-contract C-2): a movement's in its parent's, a loan
 payment split's in its payment's, an opening's or true-up's by its day on the
 caller's calendar
 (:meth:`~app.services.ledger_lines.LedgerLine.filed_period_id`), the one
-reader that asks a calendar of the ledger (finding plan#2875).  A
+reader that asks a calendar of the ledger (finding#2875).  A
 ``"month"`` / ``"year"`` window takes the lines by their civil day (C-3), so
 an early-settled movement appears in its actual paid month even when its
 parent's paycheck sits elsewhere -- both are honest answers to different
 questions.
 
-**Every window stops at today** (ruling plan#4580): a window, by paycheck or by
+**Every window stops at today** (ruling#4580): a window, by paycheck or by
 day, takes only the lines dated on or before the read pass's day, so a card's
 bill dated after today is in no statement until its day comes
 (:func:`._attribution.read_statement_ledger`).
@@ -71,8 +71,8 @@ def compute_income_statement(
     BELOW that line, the Unrealized section and ``comprehensive_income =
     net_income + unrealized.total`` (ruling **R-FO**).
 
-    **The window takes only what has happened by the pass's day** (ruling
-    plan#4580, task plan#4583): a card's bill on the Visa dated Dec 20 is in
+    **The window takes only what has happened by the pass's day**
+    (ruling#4580, task#4583): a card's bill on the Visa dated Dec 20 is in
     December's statement read on Dec 21 and not in the one read on Dec 15,
     whichever window holds it, a paycheck, a month or a year
     (:func:`._attribution.read_statement_ledger`).
@@ -82,12 +82,12 @@ def compute_income_statement(
     too (ruling **R-PC19**), so the heading and the option the reader picked
     it from are one read.  **A ``"pay_period"`` window files its corrections
     on that same calendar** (:func:`_window_test`; the read filed them on it,
-    as plan task plan#2771 built, until finding plan#2875 moved the filing
+    as task#2771 built, until finding#2875 moved the filing
     here), and a card's fold places its plan on it, so the render derives the
     owner's schedule once (``tests/test_arch/test_one_read_pass_per_render/``).
     **Another owner's calendar cannot reach it**: the pass derives its own
     owner's (:meth:`~app.services.balance_at.BalanceContext.calendar`).  The
-    calendar was an argument beside the owner's id until task plan#4583, and
+    calendar was an argument beside the owner's id until task#4583, and
     this refused a pairing of the two.
 
     **And it closed a hole the route had to guard.**  This was

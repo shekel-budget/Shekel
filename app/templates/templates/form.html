@@ -45,8 +45,8 @@
             {% endfor %}
           </select>
         </div>
-        {#- **The account the bill is paid from, or paid into** (task plan#2931,
-            rulings plan#2926 and plan#3225): every active account is a
+        {#- **The account the bill is paid from, or paid into** (task#2931,
+            ruling#2926 and ruling#3225): every active account is a
             choice, and a new bill opens on the owner's primary, the account
             the grid opens on (`default_account_id`, the route's, never the
             list's first). The
@@ -59,7 +59,7 @@
             and cancelled rows are immutable; a row whose amount or paycheck was
             changed by hand (`is_override`, which a typed note does not set) is
             listed on the conflict chooser before anything saves, to move or
-            keep (ruling plan#3230, `_recurrence_account_question`); and a
+            keep (ruling#3230, `_recurrence_account_question`); and a
             moved row leaves its purchases where their money moved (ruling
             R-CC36). -#}
         {%- set pays_into = (template.transaction_type_id if template else default_txn_type_id) == TXN_TYPE_INCOME %}

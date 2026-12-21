@@ -14,7 +14,6 @@ from app.utils.dates import display_today
 from app.models.statement_match import StatementMatchMember
 from app.services.statement_match import (
     Consent,
-    RuleView,
     IncomeCreation,
     MatchSubmission,
     ReviewedBatch,
@@ -29,6 +28,7 @@ from tests.test_services.test_statement_match._builders import (
     a_rule,
     a_scope,
     a_transaction,
+    an_answers,
     an_import,
 )
 from tests._test_helpers import last_covered_day
@@ -109,10 +109,9 @@ class TestWhatItRefuses:
         )
 
         with pytest.raises(ValidationError):
-            scope = a_scope(seed_user)
             record_income_from_line(
-                IncomeCreation(line_id=theirs.id), scope,
-                RuleView.build(scope.owner_id, scope.account_id),
+                IncomeCreation(line_id=theirs.id), a_scope(seed_user),
+                an_answers(seed_user),
             )
 
         assert _rows(seed_user) == []
@@ -391,7 +390,7 @@ class TestTheSafeguardAgainstRecordingWhatTheBooksHold:
     def test_a_deposit_marked_RECEIVED_after_the_newest_line_warns(
         self, app, db, seed_user,
     ):
-        """Ruling **plan#4889**, on the side of money arriving.
+        """**ruling#4889**, on the side of money arriving.
 
         The salary is marked received two days after the only recorded line,
         in the same paycheck.  Its window is the day it settled, which the

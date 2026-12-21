@@ -1,7 +1,7 @@
 -- Shekel Budget App -- the web login's privileges
 --
 -- Two-role policy (audit finding F-081 / remediation Commit C-13; the
--- owner split from the superuser by plan#2166):
+-- owner split from the superuser by step#2166):
 --   * shekel_owner (owner)           -- owns the database, its schemas
 --     and every object in them, and runs the deploy: DDL, migrations,
 --     the deployment scripts.  Not a superuser.  Its URL is
@@ -13,7 +13,7 @@
 --     Its URL is DATABASE_URL_APP.
 --
 -- Both logins, and their passwords, are made in the database container
--- (deploy/postgres/provision_roles.sh; rulings plan#3412, plan#3413).
+-- (deploy/postgres/provision_roles.sh; ruling#3412, ruling#3413).
 -- This file only grants: scripts/deploy.sh runs it as shekel_owner after
 -- init_db.sql, on every deploy, as one transaction, before the migrations.
 -- A database without shekel_app stops here, at the first GRANT, naming
@@ -53,7 +53,7 @@ GRANT USAGE
 -- shekel_owner creates in the named schema -- so when Alembic
 -- creates a new table in budget/salary/auth, the runtime app role
 -- immediately has DML on it without a manual GRANT after every
--- migration.  (A database deployed before plan#2166 also holds the
+-- migration.  (A database deployed before step#2166 also holds the
 -- same defaults for shekel_user, the superuser that ran its deploys;
 -- they cover only what that role creates, which is no longer the
 -- migrations.)

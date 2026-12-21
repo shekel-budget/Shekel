@@ -107,7 +107,7 @@ class TestCreditWorkflow:
     # a settle and this row's money has not moved.
     # ``mark_as_credit`` refuses any status but Projected, so the column arm it
     # graded was unreachable the moment that CHECK landed and was deleted with
-    # it.  Since plan task plan#2929 the press writes no payback at all: it
+    # it.  Since task#2929 the press writes no payback at all: it
     # puts the row on the card, graded in
     # ``tests/test_services/test_credit_puts_the_row_on_the_card.py``, with the
     # payback's tests (its figure, its next paycheck, its idempotency, the
@@ -120,7 +120,7 @@ class TestCreditWorkflow:
 
         Planted (``tests._legacy_credit``), as the old press wrote it; the
         envelope's credit purchases still write a payback through the same
-        ``get_or_create_cc_category`` (plan task plan#2929 stopped the row's).
+        ``get_or_create_cc_category`` (task#2929 stopped the row's).
         """
         with app.app_context():
             # Delete the pre-seeded CC Payback category by ID (re-fetch to

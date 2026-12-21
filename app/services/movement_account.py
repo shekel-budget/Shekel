@@ -19,7 +19,7 @@ The gate lived inside the purchase door through ``CC-5-2``; ``CC-5-3`` moved
 the leaf rather than copying it (rule 14: where a layer puts the shared leaf
 out of reach, move the leaf).
 
-**What "Paid from" may name is the picker's predicate** (ruling plan#3227,
+**What "Paid from" may name is the picker's predicate** (ruling#3227,
 developer 2026-11-10, which replaces rulings **R-CC37** and **R-CC39**): the
 row's own account, then every active account of the ROW OWNER's that holds
 cash -- the types ``ref.account_types.is_liquid`` marks (Checking, Savings,
@@ -32,13 +32,13 @@ would drop the row's hold on checking by its figure and land where no screen
 reads it; a row that LIVES on such an account keeps its movements there, its
 own account being the tuple's first member.  Every account the list adds
 folds its movements on its own account (ruling **R-BAL75**): measured for
-Savings and an HYSA at plan task plan#3232
+Savings and an HYSA at task#3232
 (``test_a_payment_from_cash_counts_once``).  The list was the row's own
 account plus the owner's cash-flow set (checking and its cards) until that
 task.
 
 **On money coming in the box is "Received into", and it lists the cards too**
-(ruling plan#3310, developer 2026-11-10, answer A): after the cash, every
+(ruling#3310, developer 2026-11-10, answer A): after the cash, every
 active card of the owner's, because Credit refuses money coming in
 (``transaction_service._credit``) and the box is then the only way to say a
 refund landed on a card.  Checking $1,000.00, the Visa owing $800.00, and a
@@ -61,7 +61,7 @@ The refusals below the 404 are the predicate's consequences, each given the
 sentence that names its remedy: an ARCHIVED account is not an active one (the
 row doors admit an archived account, a pre-existing admission ruling
 **R-CC31**'s review named and a new door does not copy); a CARD is named by
-Credit or the CC tick, not "Paid from" (ruling plan#3225: Paid means the bill
+Credit or the CC tick, not "Paid from" (ruling#3225: Paid means the bill
 was paid, Credit that it went on a card), so a hand-built post naming one is
 refused rather than settled on the card; an account that is neither the
 row's nor one holding cash -- a loan, a 401(k) -- is not one money can be
@@ -69,7 +69,7 @@ recorded as paid from, nor, on money coming in, received into unless it is a
 card.
 
 **The two acts that put money on a card gate their card themselves**
-(:func:`the_card`, plan task plan#3232): Credit settles through the same
+(:func:`the_card`, task#3232): Credit settles through the same
 verb as Paid (``transaction_service._settle``), so the card refusal cannot
 sit in that verb for every caller; the verb forks at its tender gate, Paid's
 entry asking this gate and Credit's (``settle_onto_card``) taking the card
@@ -77,11 +77,11 @@ entry asking this gate and Credit's (``settle_onto_card``) taking the card
 once per request: the cash "Paid from" lists and the cards Credit and the
 tick offer.
 
-**Which card "on the card" means is answered here too** (plan task plan#2930,
-ruling plan#2888): the row's Credit press and the purchase list's CC tick say
+**Which card "on the card" means is answered here too** (task#2930,
+ruling#2888): the row's Credit press and the purchase list's CC tick say
 the same thing, that this money went on a card, and neither names an account
 unless the owner has two or more cards to pick from.  The tick on a RECORDED
-purchase moves it (plan task plan#3142): onto the card, back to its row's
+purchase moves it (task#3142): onto the card, back to its row's
 account, or between cards, a fourth writer of a movement onto another
 account than its row's, through :func:`re_point_movement`.  :func:`credit_cards` is
 the cards either could mean and :func:`the_card` the one it does, each moved
@@ -99,7 +99,7 @@ construction: the day a movement takes is written by
 whatever account its row names.  A movement MOVED to another account keeping
 its day writes none, so :func:`re_point_movement` asks it itself.
 
-**And the one write of a movement's account is here** (plan task plan#3142):
+**And the one write of a movement's account is here** (task#3142):
 :func:`re_point_movement`, which a settled row's payment takes when its tender
 changes (``status_seam._covering._re_point``) and a recorded purchase takes
 when its CC tick changes (``entry_service._doors.update_entry``).  It was the
@@ -108,7 +108,7 @@ entry doors cannot reach that package's private module, and a second spelling
 of "out of its matches, unlinked, on the new account" would part the first
 time one of them learned a consequence the other did not (rule 14: move the
 leaf).  :func:`purchase_card` is what the tick reads a purchase as, and
-:func:`on_a_card` what every screen marks CC (plan task plan#3143).
+:func:`on_a_card` what every screen marks CC (task#3143).
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): no Flask imports;
 the gate and the card answers read the named account and the owner's accounts
@@ -147,11 +147,11 @@ class OwnerAccounts:
         cash: The owner's ACTIVE accounts that hold cash, the types
             ``ref.account_types.is_liquid`` marks, in account order
             (``sort_order``, then ``id``): what "Paid from" lists after the
-            row's own account (ruling plan#3227).  Never a card.
+            row's own account (ruling#3227).  Never a card.
         cards: The owner's ACTIVE credit cards, in the same order: what
             Credit and the CC tick may put money on (:func:`credit_cards`),
             and what "Received into" lists after the cash on money coming in
-            (ruling plan#3310).
+            (ruling#3310).
     """
 
     cash: tuple[Account, ...]
@@ -195,11 +195,11 @@ def paid_from_accounts(txn: Transaction, owner: OwnerAccounts) -> tuple[Account,
     """Return the accounts "Paid from" lists for *txn*, in picker order.
 
     **The ONE spelling of "which accounts may this row's money have moved
-    through"** (ruling plan#3227, plan task plan#3232): the row's own account,
+    through"** (ruling#3227, task#3232): the row's own account,
     then every account of the owner's that holds cash, never a card other
     than the row's own; and on money coming in, where the box reads
     "Received into", every other active card of the owner's after the cash
-    (ruling plan#3310).  Read by the full-edit popover's box
+    (ruling#3310).  Read by the full-edit popover's box
     (``routes.transactions.forms._tender_picker``), the add-purchase form's
     (:func:`purchase_choices`), and the gate both doors ask
     (:func:`admitted_movement_account_id`), so the box and the gate cannot
@@ -284,7 +284,7 @@ def re_point_movement(
 ) -> bool:
     """Move *movement* onto *account_id* if it is not there; say whether it moved.
 
-    **The one write of a movement's account** (plan task plan#3142; module
+    **The one write of a movement's account** (task#3142; module
     docstring), for its two callers: a settled row's payment when its tender
     changes (``status_seam._covering._re_point``, plan step
     ``credit_card:CC-5-3``: a re-settle naming another account, a "Paid
@@ -360,23 +360,23 @@ def re_point_movement(
 def credit_cards(txn: Transaction, owner: OwnerAccounts) -> tuple[Account, ...]:
     """Return the cards a Credit press or a CC tick naming none could put *txn*'s money on.
 
-    **The one answer to "which card does 'on the card' mean"** (plan tasks
-    plan#3056 and plan#2930): the Credit press asks it when nothing is named
+    **The one answer to "which card does 'on the card' mean"**
+    (task#3056 and task#2930): the Credit press asks it when nothing is named
     (:func:`the_card`), and so does a purchase ticked CC under *txn*; the
     popover draws from it (one card named, two or more to pick from, none and
     an ask to add one), the C key and the palette press at once only when it
-    holds one (plan task plan#3114), and the purchase list's tick is drawn
+    holds one (task#3114), and the purchase list's tick is drawn
     from it (:func:`tick_cards`).  The owner's active cards
-    (:attr:`OwnerAccounts.cards`), **less the row's own account** (plan task
-    plan#3234, ruling plan#3225): on a bill that lives on a card, Paid with
+    (:attr:`OwnerAccounts.cards`), **less the row's own account**
+    (task#3234, ruling#3225): on a bill that lives on a card, Paid with
     its card picked records that it went on that card, so Credit there means
     another card.  With the Visa and the Amex, a bill living on the Amex
     offers the Visa alone; on the owner's only card it offers none, and
     Credit is not drawn (``transaction_service.credit_offered``).  It
     answered the row's own card alone there until that task (decided under
-    R-BAL207 at plan task plan#2929), and read the cards among the "Paid
-    from" list until plan task plan#3232, when that list stopped holding
-    cards (ruling plan#3227).
+    R-BAL207 at task#2929), and read the cards among the "Paid
+    from" list until task#3232, when that list stopped holding
+    cards (ruling#3227).
 
     Args:
         txn: The row.
@@ -392,17 +392,17 @@ def credit_cards(txn: Transaction, owner: OwnerAccounts) -> tuple[Account, ...]:
 def tick_cards(txn: Transaction, owner: OwnerAccounts) -> tuple[Account, ...]:
     """Return the cards the CC tick on a purchase under *txn* offers; none where it moves nothing.
 
-    The purchase list draws its tick from this (plan task plan#2930, ruling
-    plan#2888: "the tick stays the one control, with a pick only for two or
+    The purchase list draws its tick from this (task#2930,
+    ruling#2888: "the tick stays the one control, with a pick only for two or
     more cards"): no tick where it is empty, the tick alone for one card, and
     the tick with a pick for two or more.  :func:`credit_cards` less one
     case: a row that lives on a card files every purchase on that card
     already, so its tick is not drawn.  It was drawn nowhere there because it
     could only name the account the purchase is on, and a control that can
     change nothing is not drawn (ruling **R-CC34**'s reason for the "Paid
-    from" picker); since plan task plan#3234 :func:`credit_cards` leaves out
-    the row's own card there, so the tick could name another, and ruling
-    plan#3411 draws it so, as Credit is, which step plan#4602 builds.  With
+    from" picker); since task#3234 :func:`credit_cards` leaves out
+    the row's own card there, so the tick could name another, and
+    ruling#3411 draws it so, as Credit is, which step#4602 builds.  With
     no card the tick is not drawn either: the door would refuse it in words
     (:func:`the_card`), after the owner had typed the purchase.
 
@@ -422,11 +422,11 @@ def purchase_card(entry: TransactionEntry) -> Account | None:
     """Return the card a recorded purchase is ON, or ``None``: what its CC tick reads.
 
     The one answer to "is this purchase on a card" for the edit form's tick
-    (plan task plan#3142): ticked, and its "Which card" pick naming this
+    (task#3142): ticked, and its "Which card" pick naming this
     card, when the purchase's money moved on a card other than the account
     its row lives on -- a swipe ticked CC, or one picked under "Paid from" on
-    the add form before plan task plan#3232, when that list stopped offering
-    a card (ruling plan#3227).  The edit door reads it too, so an untouched Save posts back
+    the add form before task#3232, when that list stopped offering
+    a card (ruling#3227).  The edit door reads it too, so an untouched Save posts back
     what this said and moves nothing.  A purchase on the row's own account is
     on no card here even where that account IS a card: a row that lives on a
     card files every purchase there, and the tick is not drawn on it
@@ -448,19 +448,19 @@ def purchase_card(entry: TransactionEntry) -> Account | None:
 def on_a_card(entry: TransactionEntry) -> bool:
     """Return whether a recorded purchase's money went on a credit card: what the screen marks CC.
 
-    **The one predicate the screens mark a purchase CC by** (plan task
-    plan#3143): the grid cell's and the phone card's "includes $X on CC"
+    **The one predicate the screens mark a purchase CC by**
+    (task#3143): the grid cell's and the phone card's "includes $X on CC"
     (``entry_service.compute_entry_sums``), and the purchase list's CC badge
     and its edit tick's checked state (``entry_service.entry_list_view``),
     so the cell's figure is the sum of the purchases the list badges.  Until
     then the screen had two spellings: the sum and the badge read the old
-    flag alone, so a purchase the CC tick put on the card (plan tasks
-    plan#2930, plan#3142), which carries no flag, read as a checking
+    flag alone, so a purchase the CC tick put on the card
+    (task#2930, task#3142), which carries no flag, read as a checking
     purchase beside an edit tick drawn ticked.
 
     Two arms, as the edit tick reads a purchase (``entry_service._details.
     tick_edit``): the old CC flag, the cheat's spelling for the lines that
-    carry it until plan#1034's re-plan converts them, or the card the
+    carry it until step#1034's re-plan converts them, or the card the
     purchase is on (:func:`purchase_card`).
 
     "On a card" is the tick's question, and the tick reads
@@ -470,13 +470,13 @@ def on_a_card(entry: TransactionEntry) -> bool:
       (``cash_ledger._cash_leg._moves_elsewhere``, the flag or an account
       other than the row's) by every purchase on an account other than its
       row's that is not a card: one paid from Checking under a row that
-      lives on a card, or under a row on Savings (ruling plan#3227: every
+      lives on a card, or under a row on Savings (ruling#3227: every
       row's "Paid from" offers its own account and every account that holds
       cash).  It is on no card, and badging it CC would say the opposite of its account
       chip.  The reconcile panel's cash figure partitions on
       ``_moves_elsewhere`` and not on this, rightly: it says what the
       panel's own statement will not show, wherever the rest went (its
-      caption calls all of that "on a card", which plan#3150 rewords);
+      caption calls all of that "on a card", which task#3150 rewords);
     * **and it is not "on a revolving account"**, which would add a purchase
       on the card a row lives on.  That purchase is on its row's account,
       which ``_moves_elsewhere`` does not count either: the row is the
@@ -511,7 +511,7 @@ def has_money_on_a_card(txn: Transaction) -> bool:
     """Return whether any of *txn*'s money is on a credit card, moved or planned.
 
     What tells the delete dialog its money did not all leave "your account"
-    (plan task plan#5095): a bill that lives on a card, a row Credit put on
+    (task#5095): a bill that lives on a card, a row Credit put on
     one, a refund received into one, or an envelope holding a purchase ticked
     CC (:func:`on_a_card`).  A bill that lives on a card and was paid from
     Checking answers ``True`` too: the dialog's words for it, "spent on it",
@@ -534,24 +534,24 @@ def the_card(
 ) -> Account:
     """Return the card a Credit press on *txn*, or a CC tick on a purchase under it, puts money on.
 
-    **The gate of the two acts that put money on a card** (plan task
-    plan#3232): a NAMED card is :func:`_named_card`'s, a gate of its own
+    **The gate of the two acts that put money on a card**
+    (task#3232): a NAMED card is :func:`_named_card`'s, a gate of its own
     rather than "Paid from"'s (:func:`admitted_movement_account_id`), because
-    the two acts admit different accounts (ruling plan#3227: "Paid from"
+    the two acts admit different accounts (ruling#3227: "Paid from"
     lists the cash a bill was paid with, and Credit and the CC tick name the
     card it went on).  With none named, the choices are :func:`credit_cards`:
     the one card when there is one; with none there is nothing to put it on,
     and with two or more the owner must say which.  Moved here from
-    ``transaction_service._credit`` at plan task plan#2930, when the purchase
+    ``transaction_service._credit`` at task#2930, when the purchase
     doors became its second caller.
 
-    **On a row that lives on a card the choices are the OTHER cards** (plan
-    task plan#3234, ruling plan#3225), so its refusals say so: on the
+    **On a row that lives on a card the choices are the OTHER cards** (
+    task#3234, ruling#3225), so its refusals say so: on the
     owner's only card there is no other to put it on (Credit is not drawn
     there, ``transaction_service.credit_offered``), and with two or more
     others the count is of those.  No screen's tick there reaches this: the
-    add form draws none (:func:`tick_cards`, until step plan#4602 builds
-    ruling plan#3411), and the edit form draws one only on a purchase
+    add form draws none (:func:`tick_cards`, until step#4602 builds
+    ruling#3411), and the edit form draws one only on a purchase
     already on another card or an old flagged line, which
     ``entry_service._details.tick_edit`` answers before asking it.  Posted by
     hand, a tick there reads the same choices.
@@ -605,7 +605,7 @@ def _named_card(txn: Transaction, card_account_id: int, *, what: str) -> Account
 
     :func:`the_card`'s named arm, the cards those two acts admit: the row's
     own account when it is a card, archived or not (the money is on it: no
-    screen names it since plan task plan#3234, :func:`credit_cards` leaving
+    screen names it since task#3234, :func:`credit_cards` leaving
     it out, and a Credit naming it anyway records what Paid with that card
     picked records, on the same day unless the press posts a day of its
     own), or an ACTIVE card of the ROW's
@@ -613,8 +613,8 @@ def _named_card(txn: Transaction, card_account_id: int, *, what: str) -> Account
     ruling **R-CC11**).  The refusals are "Paid from"'s, in its order: one
     answer for "no such account" and "not the owner's", raised before the
     account's name is read (the security response rule), then an archived
-    account in words; then an account that is not a card.  Until plan task
-    plan#3232 this asked :func:`admitted_movement_account_id` and then
+    account in words; then an account that is not a card.  Until
+    task#3232 this asked :func:`admitted_movement_account_id` and then
     whether the account was a card, which admitted the same cards while
     "Paid from" offered every card too.
 

@@ -1,7 +1,7 @@
 """
-Shekel Budget App -- Undo CC says what the card keeps (plan task plan#3095)
+Shekel Budget App -- Undo CC says what the card keeps (task#3095)
 
-Ruling **plan#3955**: Undo CC takes a row off the card (plan task plan#3055),
+**ruling#3955**: Undo CC takes a row off the card (task#3055),
 and where the card's payoff already sent the money, the card keeps it.  The
 popover says so before the press: a read that changes nothing works out the
 card's balance as if the row's payment were back on checking, through the one
@@ -9,7 +9,7 @@ fold the card's balance always is (``balance_at.cash_balance_without_movement``)
 and the line shows when that is above $0.00
 (``transaction_service.undo_credit_leaves_in_credit``).
 
-**The one example** (plan#3095's): checking opens at $1,000.00; $800 of
+**The one example** (task#3095's): checking opens at $1,000.00; $800 of
 groceries dated Jan 3, in the Jan 2 paycheck, put on the Visa by Credit; the
 Visa's payoff row each payday works out what it owes, so Jan 16's is $800.
 Each pass is read on Jan 20.  Each of the three worked cases checks the read
@@ -88,7 +88,7 @@ class TestTheLineSaysWhatTheCardKeeps:
         $800.00 on Jan 20 and still on Jan 31, Jan 30's payoff working out
         $0.00 against a card owing nothing, and checking reads 1,000 - 800 -
         800 = -$600.00 from Jan 21, the groceries unpaid on it again
-        (plan#3095's figures).
+        (task#3095's figures).
         """
         card, template, row = _on_the_visa(seed_user, seed_periods)
         _settle(_row(template, _JAN_16), _JAN_16)
@@ -114,7 +114,7 @@ class TestTheLineSaysWhatTheCardKeeps:
         Without the payment the card holds 0 + 800 = $800.00 until Jan 18,
         and the true-up says $0.00 from then, so Jan 20 reads $0.00.  Today's
         balance plus the purchase would say 0 + 800 = $800.00 in credit
-        where the card reads $0.00 (ruling plan#3955's option C).  Not ticked, the
+        where the card reads $0.00 (ruling#3955's option C).  Not ticked, the
         groceries count on top of the $0.00 (ruling ruling#5061), and leave with the
         press: $800.00 owed before it and the same $0.00 after.
         """

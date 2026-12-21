@@ -147,7 +147,7 @@ class TransactionUpdateSchema(BaseSchema):
     # never the ``setattr`` loop (``_SEAM_OWNED_FIELDS``).  The row's OWNER
     # gates it, never the caller (ruling **R-CC11**); a foreign id is the
     # door's 404.  Rendered only when "Paid from" offers a choice
-    # (``movement_account.paid_from_accounts``, ruling plan#3227; drawn
+    # (``movement_account.paid_from_accounts``, ruling#3227; drawn
     # only for two or more, ruling **R-CC34**), so a one-account form posts nothing here
     # and ``_normalize_empty_inputs`` drops an empty select.
     tender_account_id = RowId()
@@ -379,7 +379,7 @@ class MarkDoneSchema(BaseSchema):
 class CreditPressSchema(BaseSchema):
     """What the popover's Credit press posts: the day, the card, the lines it named.
 
-    Plan task plan#3056.  The day it puts the row on the card, typed or left
+    task#3056.  The day it puts the row on the card, typed or left
     as the popover showed it (``transaction_service.credit_day``); the card,
     when the owner has two or more to pick from; and the bank lines its
     caption named (ruling **R-CC127**).  Each is absent from a press that

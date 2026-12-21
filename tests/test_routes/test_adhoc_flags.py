@@ -170,7 +170,7 @@ class TestOneOffPurchaseTracking:
         """Setting Credit status on a one-off envelope row is rejected (400).
 
         Credit is per-entry on tracked rows, never per-transaction, and the
-        refusal says so in the status door's words since plan task plan#3057
+        refusal says so in the status door's words since task#3057
         (``transaction_service.verify_requested_status``).
         """
         with app.app_context():

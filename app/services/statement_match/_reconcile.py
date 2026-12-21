@@ -28,7 +28,7 @@ tab                  source
 ===================  ==========================================================
 To explain           the pass: :attr:`~._reads.ReviewSet.proposals`,
                      ``creatable``, ``recordable_inflows`` and
-                     ``answered_never``, in three sections by what SUGGESTED
+                     ``add_shut``, in three sections by what SUGGESTED
                      the verb (**R-HP**)
 Explained            :func:`~._accepted_view.accepted_register`, acts a person
                      ticked
@@ -80,7 +80,7 @@ performs takes the owner and account the route proved, exactly as
 from __future__ import annotations
 
 import enum
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
@@ -101,6 +101,7 @@ from ._opened import (
 )
 from ._reads import review_set
 from ._skipping import skipped_acts, skipped_count
+from ._submission import as_reviewed_line
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from datetime import date
@@ -592,9 +593,21 @@ def _opened_pane(
             # unopened card's hidden fields carry: a first render priced at
             # `$0.00` over a proposal stating a correction would report a
             # different act from the one the card is offering.
+            #
+            # **THE LINE IS THIS PAGE'S AND NEVER THE FORM'S** (task#5106):
+            # the header drawn with this pane prints the day the pass holds
+            # and submits it with the next press, so the pane is priced on
+            # that day.  The form states the day the page it was pressed on
+            # had shown, and a press refused because the bank moved it came
+            # back telling the owner to reload the page over the header that
+            # already showed the new day.  The live fragment does not redraw
+            # the header, so it keeps the form's day (task#5055).
             submitted=(
                 proposed_submission(subject) if opened.submitted is None
-                else opened.submitted
+                else replace(
+                    opened.submitted,
+                    lines=frozenset({as_reviewed_line(subject.line)}),
+                )
             ),
             query="",
             reach=MatchReach.EVERY_ROW,
@@ -636,7 +649,7 @@ def reconcile_page(
             is the rule every read pass in this project is held to; a producer
             below the route takes one and never derives its own.
         agreement: The account's :class:`~app.services.bank_agreement
-            .BankAgreement`, or ``None`` when it holds no recorded line.
+            .BankAgreement`, or ``None`` when no statement is imported.
             Passed in for the same reason: it needs a
             :class:`~app.services.balance_at.BalanceContext`, and only a route
             builds one of those either.

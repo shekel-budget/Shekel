@@ -1,8 +1,8 @@
 """
 Shekel Budget App -- a card's payoff row is put off by Cancel, and a $0.00 one's popover saves
 
-Plan task plan#3699, finding plan#3028, under rulings plan#3854 ("Money that moves
-is never $0 ... to skip one, cancel it") and plan#3851 (a card payment not paid
+task#3699, finding#3028, under ruling#3854 ("Money that moves
+is never $0 ... to skip one, cancel it") and ruling#3851 (a card payment not paid
 stays due the next pay period).  The example in each test is
 :func:`tests._cards.payoffs_around_a_charge`'s: a Visa added owing $0.00 the day
 before this paycheck, and a $75.00 Restaurant row put on it this paycheck by
@@ -16,7 +16,7 @@ $0.00, in the Amount box and post it back beside the figure they showed
 its status or nothing at all goes through, and only a figure a person TYPED must
 be above $0.00.  Every Save here posts what the popover's form renders, as a
 browser posts it (``_statement_forms.form_fields``).  The quick edit is reached
-by its own URL: no page draws the cell that opens it (task plan#3810), so the
+by its own URL: no page draws the cell that opens it (task#3810), so the
 browser drive of this task reached the full edit alone.
 
 **Cancel puts the payment off.**  Only Projected rows are in the plan
@@ -43,8 +43,8 @@ _ZERO = Decimal("0.00")
 _OWED = Decimal("75.00")
 
 #: The refusal a typed $0.00 meets today, the one the door's schema spoke
-#: before the bound moved to the figure a person types.  Ruling plan#3854's
-#: own words for it are plan#3858's to give every single item at once.
+#: before the bound moved to the figure a person types.  ruling#3854's
+#: own words for it are step#3858's to give every single item at once.
 _TYPED_NOTHING_REFUSED = "amount: Must be greater than 0."
 
 
@@ -123,7 +123,7 @@ def test_a_payoff_with_nothing_to_pay_renders_a_box_its_own_figure_satisfies(
 
     A number box whose value is under its ``min`` fails the browser's own check
     and its form is never sent; the box read ``min="0.01"`` over its $0.00
-    (finding plan#3028).
+    (finding#3028).
     """
     with app.app_context():
         _card, (now, *_) = payoffs_around_a_charge(
@@ -146,7 +146,7 @@ def test_an_untouched_save_of_a_payoff_with_nothing_to_pay_goes_through(
     """Saved as it was opened, the $0.00 row answers 200 and is still the card's to price.
 
     The quick edit's Enter is how it is dismissed; the full edit's Save with
-    nothing changed is the same echo.  Each was refused 422 (finding plan#3028).
+    nothing changed is the same echo.  Each was refused 422 (finding#3028).
     """
     with app.app_context():
         _card, (now, *_) = payoffs_around_a_charge(
@@ -233,7 +233,7 @@ def test_a_typed_zero_over_a_payoff_is_still_refused(
 ):
     """$0.00 typed over the $75.00 row is refused, and the row still pays $75.00.
 
-    Money that moves is never $0 (ruling plan#3854): to pay nothing this
+    Money that moves is never $0 (ruling#3854): to pay nothing this
     paycheck, the row is cancelled.  The box lets the figure through to the
     door, which answers it with the cell and its refusal.
     """
@@ -260,7 +260,7 @@ def test_cancelled_the_payoff_is_paid_the_next_paycheck(
 ):
     """Cancelled, the $75.00 is paid by the next paycheck's row; Paid there, nothing is owed.
 
-    Ruling plan#3854's example, at this card's figures: checking $1,000, $800
+    ruling#3854's example, at this card's figures: checking $1,000, $800
     owed, cancel Jan 16's row and Jan 30's row reads $800.  Here the next
     paycheck's row is cancelled and the one after it reads the $75.00 it read
     $0.00 for before; marked Paid it records $75.00, and the paycheck after

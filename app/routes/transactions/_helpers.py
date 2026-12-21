@@ -5,7 +5,7 @@ The Marshmallow schema singletons, the credit-payback unique-index name
 constant, and the private render / ownership / FK helpers shared across the
 transaction route sub-modules.  The response-surface bundle and the phone
 card they answer with are shared with the transfer routes
-(:mod:`app.routes._mobile_card`, ruling **plan#1983**).  Schema
+(:mod:`app.routes._mobile_card`, **ruling#1983**).  Schema
 instances are constructed once at import time so every handler reuses the
 same instance (Marshmallow contract), preserving the pre-split monolith's
 behaviour.
@@ -108,7 +108,7 @@ _mark_done_schema = MarkDoneSchema()
 # **R-CC127** / **R-CC131**).
 _delete_dialog_schema = TransactionDeleteSchema()
 
-# The Credit press's form (plan task plan#3056): the day and the card the
+# The Credit press's form (task#3056): the day and the card the
 # popover shows, and the bank lines its caption named for a kept payment the
 # press puts on the card (ruling **R-CC127**).
 _credit_press_schema = CreditPressSchema()
@@ -116,7 +116,7 @@ _credit_press_schema = CreditPressSchema()
 # Undo CC's: the bank lines the page named for what it frees -- the payback an
 # old Credit row's Undo CC deletes, or the payment one put on the card takes off
 # it -- a DELETE's query string (plan step ``credit_card:CC-5-4a-5``, ruling
-# **R-CC80**; plan task plan#3055).
+# **R-CC80**; task#3055).
 _undo_credit_schema = ShownLinesSchema()
 
 

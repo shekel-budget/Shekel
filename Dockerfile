@@ -9,7 +9,7 @@
 # digest, not by floating tag: the digest is the immutable identity, and
 # the tag names the Python minor ``.python-version`` holds.  The FROM lines
 # are the one home of what the image pins, so no comment restates it: an
-# update moves them with nothing else to re-measure (ruling plan#2443),
+# update moves them with nothing else to re-measure (ruling#2443),
 # and both move in one change, the builder and the runtime in lockstep
 # (tests/test_deploy/test_image_supply_chain/test_dockerfile.py holds them
 # to one digest).
@@ -28,7 +28,7 @@
 # ---------------------------------------------------------------
 # CI's own job machines reach no internet: every download goes through the
 # server of CI's inputs, which ends TLS with an authority of its own
-# (forge/ci-inputs/; ruling plan#4457).  So each step that downloads mounts
+# (forge/ci-inputs/; ruling#4457).  So each step that downloads mounts
 # the machine's settings as optional BuildKit secrets, which
 # .github/actions/build-image passes where the machine holds them
 # (forge/ci-runner/init.sh): ``inputs-proxy``, the server's address, as apt's
@@ -92,7 +92,7 @@ COPY pyproject.toml uv.lock .python-version ./
 # bytecode as pip did, since the read-only runtime cannot write it.  uv
 # builds psycopg-c in an environment of its own, from the build requirement
 # its own source declares, with only the build tools pyproject.toml's
-# ``build-constraint-dependencies`` trust by hash (ruling plan#2494); its
+# ``build-constraint-dependencies`` trust by hash (ruling#2494); its
 # ``require-build-hashes`` refuses a tool no hash there covers.  The venv
 # so holds what runs and nothing that only built it.
 RUN --mount=type=secret,id=inputs-proxy,env=https_proxy \
@@ -118,12 +118,12 @@ RUN --mount=type=secret,id=inputs-proxy,env=http_proxy \
         libpq5 postgresql-client \
     && rm -rf /var/lib/apt/lists/*
 
-# NO PIP IN THE RUNTIME IMAGE (ruling plan#2443; audit finding F-120).  The
+# NO PIP IN THE RUNTIME IMAGE (ruling#2443; audit finding F-120).  The
 # base image ships pip for its own interpreter: installed, as its commands,
 # and as the wheel ensurepip installs it from.  Nothing here runs it -- the
 # venv below holds every package, from the lock, and no installer -- so it
 # is deleted rather than kept past each pip CVE.  ``rm`` deletes it, so no
-# pip runs (ruling plan#2446); each path is read from this stage's own
+# pip runs (ruling#2446); each path is read from this stage's own
 # interpreter, before the venv's comes first on PATH, and with no ``-f`` a
 # path the base image stops holding fails the build rather than leaving a
 # pip behind.  CI's ``image`` job checks the built image holds none.
@@ -172,7 +172,7 @@ ENV PSYCOPG_IMPL=c
 # C.UTF-8 is the one UTF-8 locale this image can adopt.
 ENV LC_ALL=C.UTF-8
 
-# THE PROCESS TIMEZONE IS PINNED HERE (rulings plan#3807, plan#3811; parity
+# THE PROCESS TIMEZONE IS PINNED HERE (ruling#3807, ruling#3811; parity
 # audit 2026-06-12, finding M01 in shekel-audits/dev-prod-parity/findings.md).
 # The app still reads the process clock as its civil day in places
 # (``date.today()``), so the process timezone is the app's there, and the base
@@ -184,10 +184,10 @@ ENV LC_ALL=C.UTF-8
 # tests/test_deploy/test_image_supply_chain/test_dockerfile.py holds this line
 # to; tzdata ships in python:3.14-slim (/usr/share/zoneinfo/America/New_York),
 # and ci.yml's ``image`` job reads the built image's clock against the zone
-# (ruling plan#3852).  No compose file sets TZ: this line is the zone's one
+# (ruling#3852).  No compose file sets TZ: this line is the zone's one
 # home, and the rehearsal kit reads it from here (tools/rehearsal/sides.py).
-# The clock rework, plan#1068, deletes this line once each user's own zone
-# answers every civil-day read (ruling plan#3857).
+# The clock rework, step#1068, deletes this line once each user's own zone
+# answers every civil-day read (ruling#3857).
 ENV TZ=America/New_York
 
 # Copy application code.  entrypoint.sh ships in the build context (see

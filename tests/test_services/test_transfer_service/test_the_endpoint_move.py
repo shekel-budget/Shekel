@@ -41,7 +41,7 @@ class TestMovingATransferBetweenAccounts:
     re-creating every one of them, and a NON-repeating transfer refused the same
     edit outright because nothing could carry it.  The arm moves the transfer,
     and the worked-out ledger follows it to both sides of the move (the arm
-    reconciled the stored ledger too until plan task plan#3075).  Until plan step
+    reconciled the stored ledger too until task#3075).  Until plan step
     ``balance:X-bi-6-4d-2`` its two legs were two shadow rows, which the arm
     re-pointed and re-named (that upkeep is deleted at the step's leaf 3b);
     each is derived from the transfer's endpoints now.  So a case that grades
@@ -67,7 +67,7 @@ class TestMovingATransferBetweenAccounts:
         insert, because that factory is the real door: it stages the account's
         origination assertion and its books' opening, the bound the transfer
         arm reads (below).  *It also PAIRED the account with its
-        chart-of-accounts row until plan task plan#3133, and a hand-rolled row
+        chart-of-accounts row until task#3133, and a hand-rolled row
         failed a move with a missing-pairing ``PostingError`` rather than
         exercising it.*
 
@@ -254,7 +254,7 @@ class TestMovingATransferBetweenAccounts:
         ``_reject_installment_move_before_loan`` states the discipline against.
         It also made the vacated-SOURCE arm of ``_resync_vacated_loan``
         unreachable, so that function's stated reason for taking both endpoints
-        was false (plan task plan#3075 deleted the function).
+        was false (task#3075 deleted the function).
 
         The legacy state is PLANTED, because the create door no longer produces
         it -- which is the point: the row exists on data written before the
@@ -292,7 +292,7 @@ class TestMovingATransferBetweenAccounts:
 
             # And moving that source OFF the loan is the edit the narrowing
             # makes reachable at all -- it was the vacated-SOURCE arm of
-            # ``_resync_vacated_loan`` (deleted at plan task plan#3075), whose
+            # ``_resync_vacated_loan`` (deleted at task#3075), whose
             # stated reason for taking both endpoints was false while the
             # guard refused every such row.
             transfer_service.update_transfer(
@@ -439,9 +439,9 @@ class TestMovingATransferBetweenAccounts:
         worked out from the loan's walk and no record, so it is not among the
         transfer's lines.  What this case pinned besides, the vacated loan's
         STORED re-sync after the move (``_loan_posting._resync_vacated_loan``),
-        was graded by an idempotence oracle on the stored journal until plan
-        step plan#2914 took the store's grading off the suite, and plan task
-        plan#3075 deleted the re-sync.
+        was graded by an idempotence oracle on the stored journal until
+        step#2914 took the store's grading off the suite, and
+        task#3075 deleted the re-sync.
         """
         with app.app_context():
             td = transfer_data
@@ -501,7 +501,7 @@ class TestMovingATransferBetweenAccounts:
         **The firing control for assigning the RELATIONSHIP rather than the
         foreign key.**  The settle's auto-derived loan freeze asks which account
         the transfer's destination IS (and ``_sync_loan_postings_if_loan`` did,
-        until plan task plan#3075 deleted it), and SQLAlchemy does not refresh
+        until task#3075 deleted it), and SQLAlchemy does not refresh
         ``Transfer.to_account`` when only ``to_account_id`` moves -- not even
         across the following flush.  Measured before the fix: after re-pointing
         a Mortgage payment at savings, ``xfer.to_account.name`` still answered
@@ -510,9 +510,9 @@ class TestMovingATransferBetweenAccounts:
         loan's genesis ledger without the payment it had just received.
 
         The relationship read below is the control.  The stored re-sync it led
-        to was graded by an idempotence oracle on the stored journal until plan
-        step plan#2914 took the store's grading off the suite, and plan task
-        plan#3075 deleted it.
+        to was graded by an idempotence oracle on the stored journal until
+        step#2914 took the store's grading off the suite, and
+        task#3075 deleted it.
         """
         with app.app_context():
             td = transfer_data
@@ -546,9 +546,9 @@ class TestMovingATransferBetweenAccounts:
         settles it, so its $250.00 leaves Checking and arrives on the LOAN's
         line, not the Savings it left, and the loan's walk splits it.  That
         the loan's STORED split was written during the call was graded by an
-        idempotence oracle on the stored journal until plan step plan#2914
+        idempotence oracle on the stored journal until step#2914
         took the store's grading off the suite; the walk's payment is its
-        place on the read (plan task plan#3394).  The split's own arithmetic
+        place on the read (task#3394).  The split's own arithmetic
         is ``test_ledger_lines/test_a_loans_lines``'s, graded by hand there.
 
         **It does not pin the ORDER of the endpoint apply against the settle

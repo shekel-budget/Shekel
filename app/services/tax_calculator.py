@@ -121,7 +121,7 @@ def calculate_federal_withholding(gross_pay, pay_periods, bracket_set, w4=W4Inpu
     All monetary values must be Decimal.  Returns a Decimal rounded
     HALF_UP to two decimal places.
 
-    **It prices on the year's WITHHOLDING figures** (ruling plan#3213, plan
+    **It prices on the year's WITHHOLDING figures** (ruling#3213, plan
     step salary:X-at-7): ``bracket_set.withholding_rules``, which carries
     Pub 15-T's standard deduction and the W-4's credits where the year states
     figures other than the return's (:class:`app.tax_law.FederalRules` says
@@ -245,11 +245,11 @@ def _dependent_credits(bracket_set, qualifying_children, other_dependents):
 
     **Read with no default, so rules that state no credits raise
     ``AttributeError``** rather than price as a filer owed none.  The law's
-    per-status :class:`app.tax_law.FederalRules` states none since plan step
-    plan#3206 (the year states them once, ruling plan#3340), and a default of
+    per-status :class:`app.tax_law.FederalRules` states none since
+    step#3206 (the year states them once, ruling#3340), and a default of
     zero priced it with no credit at all: a 2027 head of household earning
     $80,000 with two children owed $6,244.00 on it where the law says
-    $1,644.00 (measured 2026-11-11, plan#3206's review).  The resolver's
+    $1,644.00 (measured 2026-11-11, step#3206's review).  The resolver's
     slice, :class:`app.services.tax_config_service.FederalTaxRules`, carries
     them.  The withholding formula refuses the same rules the same way, on
     ``withholding_rules``.
@@ -401,7 +401,7 @@ def calculate_annual_federal_liability(annual_wage_income, bracket_set, w4=W4Inp
     :func:`_dependent_credits` primitives, so there is a single bracket
     implementation.  It reads the RETURN's standard deduction and credits off
     ``bracket_set`` itself, where the withholding formula reads the year's
-    withholding figures (``bracket_set.withholding_rules``, ruling plan#3213):
+    withholding figures (``bracket_set.withholding_rules``, ruling#3213):
     in a year whose withholding documents print other figures than the
     return's, the two parting is the refund or balance due those documents
     leave.

@@ -1,4 +1,4 @@
-"""A card's worked-out payment past the last saved paycheck (task plan#4526, ruling plan#4547).
+"""A card's worked-out payment past the last saved paycheck (task#4526, ruling#4547).
 
 Past the last saved paycheck no row exists, so the card's fold goes on pricing
 its payment's occurrences by the card's rule, in date order after its saved
@@ -266,7 +266,7 @@ class TestAPassDatedPastTheHorizon:
 
 @pytest.mark.usefixtures("seed_periods")
 class TestADueDateRepeatPaysOnTheCardsDueDates:
-    """The statement balance on each statement's due date (plan#2787)."""
+    """The statement balance on each statement's due date (task#2787)."""
 
     def test_each_estimated_payment_falls_on_a_due_date_and_pays_its_statement(
         self, seed_user,
@@ -277,7 +277,7 @@ class TestADueDateRepeatPaysOnTheCardsDueDates:
         Apr 10 bill, Apr 27 having paid the Apr 5 statement's Mar 10 bill, so
         $100.00.  Jun 27 pays Jun 5's, the May 10 bill, and Jul 27 Jul 5's, the
         Jun 10 bill: $100.00 each.  The occurrences are the card's due dates as
-        the pass attaches them to the repeat (plan#2787), each in the projected
+        the pass attaches them to the repeat (task#2787), each in the projected
         paycheck holding it.
         """
         card = _card(seed_user)
@@ -307,7 +307,7 @@ class TestAWhatIfCardPricesItsOwn:
     def test_the_card_without_a_swipe_pays_less_and_still_owes_nothing_after(
         self, seed_user, seed_periods, monkeypatch,
     ):
-        """Ruling plan#4547's example: $300.00 owed at the horizon, $50.00 of it a swipe.
+        """ruling#4547's example: $300.00 owed at the horizon, $50.00 of it a swipe.
 
         A $250.00 purchase dated May 12 counts from its date, and $50.00 of
         groceries dated May 12 is put on the card by Credit on May 15, inside

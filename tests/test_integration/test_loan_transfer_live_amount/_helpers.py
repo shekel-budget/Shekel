@@ -101,7 +101,7 @@ def _build_derived_loan_transfer(
     The loan is built by the shared :func:`create_loan_account` factory, which
     writes the rows every production loan-write path writes
     (``routes/loan/params.py``).  *It also opened the loan's genesis postings in
-    the stored ledger until plan task plan#3132, which a hand-rolled
+    the stored ledger until task#3132, which a hand-rolled
     ``LoanParams`` insert did not.*
     """
     user = seed_user["user"]
@@ -186,8 +186,8 @@ def _side_leg(transfer_id, account_id):
     record hangs off the TRANSFER and nothing keeps a twin's status or figure,
     so a settled side is the transfer's status and the side's record, where
     these cases read the twin row until then.  ``test_transfer_settle_freeze/``
-    imports it.  The leg reads its record off the transfer's list since ruling
-    **plan#1984** and can no longer be handed one, so the independent SQL over
+    imports it.  The leg reads its record off the transfer's list since
+    **ruling#1984** and can no longer be handed one, so the independent SQL over
     the side links (``transfer_side_record``, never ``transfer_legs``' own
     read) stays as a check on that read rather than as its source.
     """

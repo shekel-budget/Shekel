@@ -38,7 +38,7 @@ is a real occurrence by construction rather than by a second function agreeing
 with the walk.
 
 **The card's due dates are the one unit whose ``starts_on`` is a BOUND**
-(plan step credit_card:CC-6, ruling plan#2671): the first day the repeat
+(plan step credit_card:CC-6, ruling#2671): the first day the repeat
 covers, stored as authored, its first occurrence the first due date on or after
 it and worked out on every read.  Not the first due date itself, because that
 is a day worked out from terms the owner can restate, so storing it would be
@@ -64,8 +64,8 @@ Plan step R2e-3 deleted it: "does not recur" is NO RULE naming the definition,
 on either template kind, which never reaches this module at all.
 
 No Flask, no ORM, no clock, and no database read: what a unit's reference row
-states comes from the reference cache, loaded once per process (ruling
-plan#2748).  Its two inputs are the
+states comes from the reference cache, loaded once per process
+(ruling#2748).  Its two inputs are the
 authored spec and the owner's
 :class:`~app.services.pay_calendar.PayCalendar`, so every derivation below can
 be exercised at exact dates.
@@ -184,8 +184,8 @@ class ResolvedRecurrence:  # pylint: disable=too-many-instance-attributes
     the flag by :meth:`books_day`.  The thirteenth, ``due_dates``, is a fact
     about the definition's DESTINATION the read pass attaches the same way
     (plan step credit_card:CC-6), read by the walk alone; the fourteenth,
-    ``card_days``, is a fact about its ROWS attached beside it (task
-    plan#4849), read by :meth:`row_date` alone.  Pairing
+    ``card_days``, is a fact about its ROWS attached beside it
+    (task#4849), read by :meth:`row_date` alone.  Pairing
     ``starts_on`` with ``nominal_day`` was weighed and rejected: it would make
     every consumer unwrap a two-field object to ask for a date, and since this
     step the pair cannot disagree, so there is nothing for a wrapper to police.
@@ -271,7 +271,7 @@ class ResolvedRecurrence:  # pylint: disable=too-many-instance-attributes
         weekday_reading: How *starts_on* is read by its WEEKDAY -- "the
             third Tuesday" from the month's start, "the last Friday" from its
             end -- or ``None`` to read it by its day of the month (plan step
-            recurrence:R8-c, rulings plan#2668, plan#2670).  The week number
+            recurrence:R8-c, ruling#2668, ruling#2670).  The week number
             and the weekday come from *starts_on*, so this is the whole of
             what a rule states about them.  Exclusive with *nominal_day* and
             refused at construction where the date does not fit it
@@ -319,19 +319,19 @@ class ResolvedRecurrence:  # pylint: disable=too-many-instance-attributes
             DEFINITION, not the rule.  A transfer is never one.
         due_dates: The card's :class:`~app.services.card_statement.
             DueDateSchedule` for a repeat on each statement's due date, which
-            the walk yields from (plan step credit_card:CC-6, ruling
-            plan#2671); ``None`` for every other unit.  **:func:`resolve`
+            the walk yields from (plan step credit_card:CC-6,
+            ruling#2671); ``None`` for every other unit.  **:func:`resolve`
             leaves it ``None``** for the reason it leaves the books floor:
             the dates are the card's terms, read from the database
             (``balance_at.definition_due_dates``) and attached beside the
             books floor by the same composition
-            (``balance_at.resolved_with_books``, plan#2787), so the pure
+            (``balance_at.resolved_with_books``, task#2787), so the pure
             package never loads them.  A due-date repeat walked without them
             is refused by the walk (``_occurrence``) rather than answered
             with no dates, which would read as a payment that never falls
             due.
         card_days: The days the definition's rows came onto the card it is
-            on (:class:`~app.services.recurrence.CardDays`, task plan#4849),
+            on (:class:`~app.services.recurrence.CardDays`, task#4849),
             which :meth:`row_date` dates a row no earlier than; ``None``
             where no card counts its rows from their dates (off a card, an
             envelope, the card's own worked-out payment) and where no books
@@ -466,8 +466,8 @@ class ResolvedRecurrence:  # pylint: disable=too-many-instance-attributes
         **R-R94** / **R-R95**).  Then, on a card, no earlier than the day the
         row came onto it (:func:`~app.services.recurrence.day_on_a_card` over
         :attr:`card_days`), as ``card_row_dates.RowDating`` dates the row it
-        writes (task plan#4849; until then this read the first step alone, and
-        finding plan#4848 is the rows that dropped).
+        writes (task#4849; until then this read the first step alone, and
+        finding#4848 is the rows that dropped).
 
         **Asked for the books' comparison and nothing else**
         (:meth:`books_day`): :attr:`card_days` holds no row answering an

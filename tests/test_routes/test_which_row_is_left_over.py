@@ -1,8 +1,8 @@
 """
 Shekel Budget App -- which row is left over is read off the row, never off the edited repeat
 
-Plan step **credit_card:CC-6**, its task plan#5092 (rulings **plan#4960** and
-**plan#5109**).  An edit keeps an unpaid row left over from a paycheck that has ended and
+Plan step **credit_card:CC-6**, its task#5092 (**ruling#4960** and
+**ruling#5109**).  An edit keeps an unpaid row left over from a paycheck that has ended and
 replaces one whose paycheck is still open.  Which of the two a row is, is where its repeat
 FIRST funded it, the day saved on the row (``first_due_on``).
 

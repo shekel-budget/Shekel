@@ -1,9 +1,9 @@
 """
 Shekel Budget App -- the read pass hands a due-date repeat its card's due dates
 
-Plan step **credit_card:CC-6**, its task plan#2787 (ruling plan#2671: a card
+Plan step **credit_card:CC-6**, its task#2787 (ruling#2671: a card
 payment's dates are its repeat, and a new repeat is each statement's due
-date, worked out from the card's dated terms).  plan#2673 taught the walk to
+date, worked out from the card's dated terms).  task#2673 taught the walk to
 yield a card's due dates and to refuse a value without them; this is where
 they come from: :meth:`~app.services.balance_at.BalanceContext.resolved_for`
 reads the destination card's terms and attaches its

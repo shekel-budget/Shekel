@@ -1,7 +1,7 @@
 """WHICH DAY EACH OF A DEFINITION'S ROWS CAME ONTO ITS CARD -- what the books compare.
 
-Plan step ``credit_card:CC-6``, its task plan#4849 (finding plan#4848; rulings
-**plan#4836**, **plan#4837** and **plan#4879**).  A repeating row on a card is due the
+Plan step ``credit_card:CC-6``, its task#4849 (finding#4848;
+**ruling#4836**, **ruling#4837** and **ruling#4879**).  A repeating row on a card is due the
 later of its repeat's day and the day it came onto the card, and the books compare the day
 a row is due (ruling **R-PC86**).  The recurrence walk decides which occurrences the books
 drop and reads no row, so this module reads those days for it:

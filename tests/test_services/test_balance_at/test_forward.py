@@ -1,11 +1,11 @@
 """Balance-at seam tests: the forward view, what every account holds at forward dates.
 
-Moved from ``test_liability.py`` at plan task plan#4146, when the debts-only
+Moved from ``test_liability.py`` at task#4146, when the debts-only
 ``liability_owed_at_dates`` became the kind-blind and sign-blind
-:func:`~app.services.balance_at.forward_balances` (ruling plan#4141).  Every
+:func:`~app.services.balance_at.forward_balances` (ruling#4141).  Every
 moved case asserts the dollars it asserted there, stated as the balance the
 account HOLDS rather than what it OWES, and the two no-baseline cases expect
-the refusal (ruling plan#4136).
+the refusal (ruling#4136).
 """
 
 from datetime import date, timedelta
@@ -41,8 +41,8 @@ class TestForwardBalances:
     non-amortizing flat carry) itself.  Since plan step credit_card:CC-1 (ruling
     R-CC14) the view is kind-blind -- every account's future is the
     kind-correct read, a loan's schedule or any other account's replay -- and
-    since plan task plan#4146 it is sign-blind (ruling plan#4141), answering
-    what each account HOLDS, and refuses a missing baseline (ruling plan#4136).
+    since task#4146 it is sign-blind (ruling#4141), answering
+    what each account HOLDS, and refuses a missing baseline (ruling#4136).
     These tests pin both arms of that read, the one-read-per-account shape, the
     one feed load for the set, the today-point source, the held sign, and the
     forward-only domain.
@@ -139,7 +139,7 @@ class TestForwardBalances:
         the old flat hold gave -- which is exactly why this case alone cannot
         tell the two rules apart, and the sibling with planned rows can.  Also
         pins the sign convention: a card owing $500 HOLDS ``-500.00``, and the
-        view returns that held figure (ruling plan#4141); a consumer wanting
+        view returns that held figure (ruling#4141); a consumer wanting
         what it owes crosses it through ``liability_sign.owed``.
         """
         with app.app_context():
@@ -180,7 +180,7 @@ class TestForwardBalances:
         in period 6 and a ``$200.00`` payment (an income row on the card) in
         period 8; the samples are today, the START of period 7 (after the
         purchase, before the payment) and the year end after next (after
-        both).  Hand-computed, the card HOLDS the fold (ruling plan#4141)::
+        both).  Hand-computed, the card HOLDS the fold (ruling#4141)::
 
             today                 caller's -500.00
             period 7 start        -500.00 - 120.00 = -620.00
@@ -245,8 +245,8 @@ class TestForwardBalances:
     ):
         """A checking account's planned expense moves its held balance by date.
 
-        The view is kind-blind and sign-blind since plan task plan#4146 (ruling
-        plan#4141), so an asset reads its replay in the one held sign, positive
+        The view is kind-blind and sign-blind since task#4146
+        (ruling#4141), so an asset reads its replay in the one held sign, positive
         while it holds money.  A checking account asserted at ``1,000.00``
         plans a ``$120.00`` expense in period 6; hand-computed::
 
@@ -293,9 +293,9 @@ class TestForwardBalances:
     ):
         """With no baseline scenario the view refuses, even for a card with rows planned.
 
-        Ruling plan#4136: the view refuses a missing baseline like every other
+        ruling#4136: the view refuses a missing baseline like every other
         seam read, raising into ruling R-BW's one handler.  It held the card
-        flat at what it owed today until plan task plan#4146.  Pinned on a card
+        flat at what it owed today until task#4146.  Pinned on a card
         carrying planned rows so that the case is not vacuous -- under a
         baseline those rows move the view (the sibling above), so a flat answer
         here would be a wrong figure, not a degenerate right one.
@@ -402,7 +402,7 @@ class TestForwardBalances:
     ):
         """Every account's contribution feed loads in ONE batch, and answers as the scalar does.
 
-        Plan task plan#4146: the view loads the whole set's modelled-contribution
+        task#4146: the view loads the whole set's modelled-contribution
         feeds through ``_inputs._contribution_inputs_for_accounts`` once, as
         ``build_maps`` does for the period map, where a read through the
         single-account ``balance_at_dates`` loads one per account.  Counted at
@@ -462,7 +462,7 @@ class TestForwardBalances:
                 _inputs, "load_investment_params_for_accounts", counting_loader,
             )
             # A pass of its own: the one above has read every account already,
-            # and a pass keeps what it read (plan task plan#4844).
+            # and a pass keeps what it read (task#4844).
             held = balance_at.forward_balances(
                 current, BalanceContext.build(user_id, as_of=today),
                 [today, *future],
@@ -486,10 +486,10 @@ class TestForwardBalances:
     ):
         """``scenario=None`` is refused, an amortizing mortgage included.
 
-        Ruling plan#4136: with no baseline no loan is resolvable and no plan can
+        ruling#4136: with no baseline no loan is resolvable and no plan can
         be folded, and the view answers that the way every other seam read
         does, by raising into ruling R-BW's one handler.  It was the one public
-        seam entry that did NOT raise until plan task plan#4146, holding every
+        seam entry that did NOT raise until task#4146, holding every
         liability flat at what it owed today; no page reached that state,
         because the page's other balance reads refuse first.
         """
@@ -516,10 +516,10 @@ class TestForwardBalances:
         """A no-baseline read of today alone is refused too: the view's own guard.
 
         The two cases above would raise without the view's guard, from the
-        producers beneath it (measured at plan task plan#4146 by deleting the
+        producers beneath it (measured at task#4146 by deleting the
         guard: both still passed).  A read whose only sample is today asks the
         producers nothing, so only the guard at the view's door can refuse it,
-        and ruling plan#4136 says a missing baseline is refused like every other
+        and ruling#4136 says a missing baseline is refused like every other
         seam read, whatever the read would have computed.
         """
         with app.app_context():
@@ -663,7 +663,7 @@ class TestForwardBalances:
         so its forward point owes STRICTLY MORE than the contractual walk.  Until
         plan step recurrence:R16-f the loan had no recurring payment and its plan
         billed no missed installment; such a loan is planned as its contract line
-        now (rulings plan#3982, plan#3983), crediting each installment as the
+        now (ruling#3982, ruling#3983), crediting each installment as the
         walk does, so it cannot tell the two apart.
 
         **And the skipped year is CHARGED** (plan step R16-b-2, ruling R-R71,
@@ -714,7 +714,7 @@ class TestForwardBalances:
             assert held[acct.id][0] == Decimal("-200000.00")
 
             # The contract line's installments, each split as if paid on its
-            # due date (ruling plan#4029; ``state.schedule``'s unconfirmed rows
+            # due date (ruling#4029; ``state.schedule``'s unconfirmed rows
             # until plan step recurrence:R16-f deleted them).
             forward_rows = balance_at.loan_contract_installments(acct, bctx)
             # The fixture really is in the hazardous state: a year of overdue
@@ -766,7 +766,7 @@ class TestForwardBalances:
             confirmed = Decimal("200000.00")
 
             # The contract line's installments, each split as if paid on its
-            # due date (ruling plan#4029; ``state.schedule``'s unconfirmed rows
+            # due date (ruling#4029; ``state.schedule``'s unconfirmed rows
             # until plan step recurrence:R16-f deleted them).
             forward_rows = balance_at.loan_contract_installments(acct, bctx)
             overdue = [row for row in forward_rows if row.due_date <= today]

@@ -23,7 +23,7 @@ a rule.  The profile is typed loosely on purpose (see the class).
 The package
 -----------
 
-**A package since task plan#3576** (rulings **R-IR** and **plan#3544**: a
+**A package since task#3576** (rulings **R-IR** and **ruling#3544**: a
 module an edit would take past pylint's 1,000-line ceiling is split by the
 card making the edit).  The module stood at 990 lines, and that task's shared
 paid-before rule and public read of the walk's raises took it past.

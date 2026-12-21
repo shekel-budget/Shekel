@@ -1,7 +1,7 @@
 """
 Shekel Budget App -- a card's statement due dates, walked in date order
 
-Plan step **credit_card:CC-6**, its task plan#2673 (ruling plan#2671: a card
+Plan step **credit_card:CC-6**, its task#2673 (ruling#2671: a card
 payment's dates are its repeat, and a new repeat is each statement's due
 date).  :class:`~app.services.card_statement.DueDateSchedule` is what that
 repeat walks; these cases pin what it yields:
@@ -17,7 +17,7 @@ repeat walks; these cases pin what it yields:
   walk's start (``_LONGEST_DUE_AFTER_CLOSE``) and its holding of dates;
 * stopping at the calendar's last day, and refusing an empty schedule;
 * which statement a payment dated on a day pays
-  (:func:`~app.services.card_statement.close_of_statement_paid_on`, plan#2879),
+  (:func:`~app.services.card_statement.close_of_statement_paid_on`, task#2879),
   each case by hand and then against a brute-force reading of the same terms.
 
 Pure: the versions are plain namespaces, as the module's own tests build them.
@@ -121,7 +121,7 @@ class TestTheDueDatesInDateOrder:
     def test_a_corrected_due_day_moves_every_due_date_from_the_start(self):
         """Due day 25 corrected to 15: from Dec 4 the first due date is Dec 15.
 
-        The case plan#2673's ``starts_on`` reading was measured on: the
+        The case task#2673's ``starts_on`` reading was measured on: the
         schedule is read again from the corrected terms, so the statement
         closing Nov 20 falls due Dec 15 and a walk from Dec 4 keeps it.
         """

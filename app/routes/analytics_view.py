@@ -578,8 +578,8 @@ def build_calendar_weeks(year, month, data, today):
     Each week is a list of 7 day dicts with keys: number, entries,
     is_paycheck, is_today, is_modeled, daily_balance, overflow.  The day's
     (income, expense) fold is not one of them: no template draws it, and its
-    ``income_total`` / ``expense_total`` copies went at plan task plan#3529,
-    which made that fold the balance account's alone (ruling plan#3526).
+    ``income_total`` / ``expense_total`` copies went at task#3529,
+    which made that fold the balance account's alone (ruling#3526).
     ``daily_balance`` is the day's projected
     end-of-day running balance (``None`` before the pay-period horizon or
     when no daily view was computed); ``overflow`` is the day's "+N more"

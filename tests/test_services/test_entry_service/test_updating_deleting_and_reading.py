@@ -43,7 +43,7 @@ class TestUpdateEntry:
     ):
         """Ticking CC on a checking purchase moves it onto the owner's card, unflagged.
 
-        Plan task plan#3142, ruling plan#2888: the tick says where the money
+        task#3142, ruling#2888: the tick says where the money
         went (``entry_service._details.tick_edit``); it flipped the old CC
         flag until then, which the ruling changed.
         """

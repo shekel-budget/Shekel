@@ -8,11 +8,12 @@
 # read-only drive and names that drive on the kernel command line,
 # shekel.runner=/dev/vdX (slot.sh).  A machine booted without one, by hand or
 # by a test, gives the serial console a shell instead.  The command line also
-# names the server of CI's inputs, shekel.inputs=http://ADDRESS:PORT (network.sh
-# machine-config), through which every download goes.  When the runner or the
-# shell ends, or any step fails, it powers the machine off, and the host
-# deletes the scratch disk, so nothing a job writes outlives its machine
-# (ruling plan#4430).
+# names the server of CI's inputs, shekel.inputs=http://ADDRESS:PORT, through
+# which every download goes, and the plan tracker's CI door,
+# shekel.plan_door=http://ADDRESS:PORT, which the jobs are told (network.sh
+# machine-config).  When the runner or the shell ends, or any step fails, it
+# powers the machine off, and the host deletes the scratch disk, so nothing a
+# job writes outlives its machine (ruling plan#4430).
 #
 # Bash as the first process reaps the orphans the kernel hands it, both while
 # it waits on a child and while one runs in the foreground (measured
@@ -83,11 +84,13 @@ mount --bind /scratch/runner /home/runner
 
 runner_drive=''
 inputs=''
+plan_door=''
 read -r -a boot_args </proc/cmdline
 for arg in "${boot_args[@]}"; do
     case ${arg} in
         shekel.runner=*) runner_drive=${arg#*=} ;;
         shekel.inputs=*) inputs=${arg#*=} ;;
+        shekel.plan_door=*) plan_door=${arg#*=} ;;
         *) ;;
     esac
 done
@@ -102,19 +105,31 @@ done
 # image build's steps get it as a secret, whose whole content a step's
 # variable takes, so its file has no line end.  uv's settings and the trust
 # bundle are the machine's own, so a build's uv trusts what a job's does.
+job_vars=()
 docker_proxy=()
 if [[ -n ${inputs} ]]; then
     ci_address=${inputs#http://}
     ci_address=${ci_address%:*}
     direct="localhost,127.0.0.1,::1,${ci_address}"
     install -d -m 0755 "${build_secrets}"
-    printf '%s\n' "HTTPS_PROXY=${inputs}" "https_proxy=${inputs}" \
-        "NO_PROXY=${direct}" "no_proxy=${direct}" \
-        "SHEKEL_CI_BUILD_SECRETS=${build_secrets}" >"${job_env}"
+    job_vars+=("HTTPS_PROXY=${inputs}" "https_proxy=${inputs}"
+        "NO_PROXY=${direct}" "no_proxy=${direct}"
+        "SHEKEL_CI_BUILD_SECRETS=${build_secrets}")
     printf '%s' "${inputs}" >"${build_secrets}/inputs-proxy"
     ln -s /etc/uv/uv.toml "${build_secrets}/uv-settings"
     ln -s /etc/ssl/certs/ca-certificates.crt "${build_secrets}/certificates"
     docker_proxy=(--https-proxy "${inputs}")
+fi
+
+# Where a job asks the plan tracker's CI door, told by the machine, so the
+# door's client never guesses which forge runs it (tools/ci/plan_door.py; ruling
+# plan#4982).  It stands whether or not the machine is told of CI's inputs.
+if [[ -n ${plan_door} ]]; then
+    job_vars+=("SHEKEL_CI_PLAN_DOOR=${plan_door}")
+fi
+if ((${#job_vars[@]} > 0)); then
+    install -d -m 0755 "${job_env%/*}"
+    printf '%s\n' "${job_vars[@]}" >"${job_env}"
 fi
 
 # dockerd runs its own containerd, under /var/lib/docker, and logs warnings

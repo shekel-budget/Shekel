@@ -5,7 +5,7 @@ Shekel Budget App -- the read pass's LOAN memos, inherited by the context.
 record and replay its walk once per read pass, and
 :class:`~app.services.balance_at._context.BalanceContext` inherits them, so every
 caller still asks ``ctx.loan_walk(...)``.  They moved here verbatim when the
-merge of ``dev`` at task plan#5011 took ``_context.py`` past the 1,000-line
+merge of ``dev`` at task#5011 took ``_context.py`` past the 1,000-line
 ceiling, which coding-standards ruling **balance:R-IR** answers with a split,
 never an exemption, in the shape ruling **R-BAL146** chose for
 :mod:`._recurrence_memos`.
@@ -109,7 +109,7 @@ class LoanMemosMixin:
         .loan_timeline`) -- its balance, payoff and projected interest all read
         it in a single ``/savings`` render, and the loan page's payment table
         and drift scorecard read it beside them (:mod:`app.services
-        .loan_walk_reads`, since plan task plan#3081).  The LOAD
+        .loan_walk_reads`, since task#3081).  The LOAD
         (:meth:`loan_record`) is the expensive
         part -- the loan's params, anchors, rate periods, escrow lines and
         settled shadows -- so re-loading per producer is exactly the redundant

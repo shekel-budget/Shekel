@@ -1,12 +1,12 @@
 """
-Shekel Budget App -- ``budget.card_payment_settings`` (plan step credit_card:CC-6, plan#2672)
+Shekel Budget App -- ``budget.card_payment_settings`` (plan step credit_card:CC-6, task#2672)
 
 The settings of a card's worked-out payment: which of three amounts the card
-works out (rulings plan#2666, plan#2667), held to one definition and one card.
+works out (ruling#2666, ruling#2667), held to one definition and one card.
 These tests pin the schema half:
 
 * the catalogue holds exactly the enum's three members, each resolved by the
-  cache (no ``fixed``: plan#2666);
+  cache (no ``fixed``: ruling#2666);
 * assigning the definition states the card (the relationship joins on both
   columns of the payment key, so ``card_account_id`` is copied, never typed);
 * the card is named ONCE: a row naming a card its definition does not pay is
@@ -75,8 +75,8 @@ class TestTheCatalogue:
         """``ref.card_payment_modes`` holds one row per member, and nothing else.
 
         The seed-parity test grades the seed LISTS against the enum; this
-        grades what the template database holds, and that ``fixed`` (ruling
-        plan#2666) is in neither.
+        grades what the template database holds, and that ``fixed``
+        (ruling#2666) is in neither.
         """
         with app.app_context():
             names = {row.name for row in db.session.query(CardPaymentMode)}
@@ -171,7 +171,7 @@ class TestOnePerDefinitionAndOnePerCard:
 
         Two worked-out payments on one day would each subtract the other, so
         the card has one.  The second definition itself is legal: it is a
-        fixed or extra payment, a plain transfer (ruling plan#2666).
+        fixed or extra payment, a plain transfer (ruling#2666).
         """
         with app.app_context():
             card = _card(seed_user)

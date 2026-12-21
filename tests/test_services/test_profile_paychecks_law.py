@@ -3,7 +3,7 @@
 ``ProfilePaychecks.law`` resolves each tax year once and remembers it beside
 the per-payday memo, and ``over`` prices every paycheck on that same set, so
 the Taxes tab's liability -- which takes the pricer -- carries the very law
-the profile's paychecks were priced on (plan#3364, following ruling R-IZ).
+the profile's paychecks were priced on (task#3364, following ruling R-IZ).
 
 Since plan step X-at-6 each paycheck's tax lines carry the basis of the law
 they were priced on as their ``rules`` (ruling R-SAL75), so a salary page

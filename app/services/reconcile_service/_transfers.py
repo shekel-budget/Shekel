@@ -28,7 +28,7 @@ shadows): a
 ``transfer_legs.offerable_transfer_legs``, keyed by
 ``transfer_legs.cell_key`` -- ``(transfer id, account id)``, ruling
 **R-BAL87** -- priced at its transfer's answer from
-``transaction_service.settle_amounts_by_key`` (ruling **plan#1983**: a leg
+``transaction_service.settle_amounts_by_key`` (**ruling#1983**: a leg
 is offered at its parent's answer) and cleared
 through the leg-shaped door ``transfer_service.record_leg_clearing``, and
 ticked under its own form fields (ruling **R-BAL145**, :class:`~._offers.TickForm`).
@@ -64,7 +64,7 @@ whether a submitted figure is a CORRECTION.**  All three are the transfer
 service's.  What a tick will book is the leg's transfer's answer from
 ``transaction_service.settle_amounts_by_key``, the one composition the
 transfer's settle books through
-(ruling **plan#1983**), so the panel can render it; whether a figure was a
+(**ruling#1983**), so the panel can render it; whether a figure was a
 human's is the VERB's own answer, returned by the settle rather than
 asked of a predicate beforehand.  The loan-payment FREEZE the step
 specification names is inside both: an auto-derived loan payment books its live
@@ -132,21 +132,21 @@ def _settle_one(
         statement: The statement being reconciled; THIS leg records the money
             as having moved on :meth:`~._rows.Statement.settle_day_of` the leg.
             On a card that is the payment's own date, ``entered``, where the
-            card's books hold it (ruling **plan#3046**; a worked-out payment's
+            card's books hold it (**ruling#3046**; a worked-out payment's
             is the day its fold dates it): $200 dated Jan 5 and ticked on the
             Jan 20 true-up is dated Jan 5, and the card owes what it owed
             before the tick.  Elsewhere it is the statement's
             day on the ``asserted`` basis -- the owner asserted a BALANCE for
             that day, so the day bounds the movement from above rather than
             naming it (plan step **X-az**).  The leg on the other account
-            borrows it, or on a card keeps the payment's own date (ruling
-            **plan#4906**), unless it holds evidence of its own (ruling
+            borrows it, or on a card keeps the payment's own date
+            (**ruling#4906**), unless it holds evidence of its own (ruling
             **R-BAL142**; it was stated for both legs until plan step
             ``balance:X-bi-6-4c-3``, like the link below never was), so a
             payment into a card is dated by its own date on checking too, and
             the settle refuses it, naming the day, where checking's books
             already hold that date (:meth:`~._rows.Statement.settle_day_of`).
-            It recorded the statement's day on both accounts until plan#3041,
+            It recorded the statement's day on both accounts until task#3041,
             which put the card owing $200 more Jan 5-19 once ticked.
         press: The panel save's press (``_assemble.record_reconciliation``,
             ruling **R-CC135**), over the lines named under the ROWS ticked:
@@ -176,7 +176,7 @@ def _settle_one(
     Raises:
         PageOutOfDate: A person's amount was booked over a payoff whose card had a
             balance typed since, and nobody said whether that balance includes it
-            (ruling **plan#5127**), or the answer is about another balance.
+            (**ruling#5127**), or the answer is about another balance.
 
     Returns:
         Whether the verb booked *submitted* as a human's correction -- the
@@ -226,7 +226,7 @@ def _load(
     :attr:`~._rows.Statement.offerable_period_ids` -- the scope the
     transaction arm's rows take), narrowed by the shared landing-day bound
     over each leg (:func:`~._rows.lands_on_or_before`: a leg is filed by its
-    parent, and on a card is dated by its own date, ruling plan#3046).  Keyed by
+    parent, and on a card is dated by its own date, ruling#3046).  Keyed by
     the id a transfer's tick posts -- its own -- and ordered by landing day,
     then transfer id.
 
@@ -240,13 +240,13 @@ def _load(
     The loads are what the arm reads beside pricing: both endpoints, which
     :attr:`~app.services.transfer_legs.TransferLeg.name` composes the block's
     heading from.  What pricing a leg reads is the settle composition's to
-    load (``transaction_service.settle_amounts_by_key``, plan step plan#4093,
-    ruling plan#4121): the reader's one set ask loads it for every offered
+    load (``transaction_service.settle_amounts_by_key``, step#4093,
+    ruling#4121): the reader's one set ask loads it for every offered
     leg, and each settle the writer runs loads its own transfer's.  This
     loader applied the transfer pricing options until that step.  **The
     writer's narrowing also loads every ticked leg's
     records**, both sides of every transfer in ONE statement
-    (``transfer_legs.preload_side_records``, ruling **plan#2136**): each
+    (``transfer_legs.preload_side_records``, **ruling#2136**): each
     settle reads its pair's (``transfer_legs.transfer_sides``, behind
     ``settle_transfer``), which then finds both lists loaded, where each
     settle fetched its own pair, one statement per ticked transfer.  The
@@ -318,7 +318,7 @@ def outstanding_transfers(
     was asserted -- a savings sweep the statement shows leaving, a loan payment
     it shows going out, or money arriving from another account.  Ticking one
     records that the bank moved it by that day, or on its own date for a
-    payment into a card (:func:`_settle_one`, ruling plan#3046;
+    payment into a card (:func:`_settle_one`, ruling#3046;
     :func:`app.services.reconcile_service._rows.record_settled`).
 
     **It returns BLOCKS, not a map for the assembler to key**, since leaf
@@ -369,13 +369,13 @@ def outstanding_transfers(
     **Every leg worth something is offered** (ruling **R-BAL235**, developer
     2026-10-08, "Offer and settle it", retiring **R-BAL148**'s warning): a leg
     is priced off its transfer (``transaction_service.settle_amounts_by_key``
-    values a leg as ``transfer_legs.parent_of(leg)``, ruling **plan#1983**),
+    values a leg as ``transfer_legs.parent_of(leg)``, **ruling#1983**),
     never its twin rows, so a transfer whose twin was
     deleted behind the app's back is priced and ticked like any other.  The
     warning the panel printed for one went with the refusal it caught (plan
     step ``balance:X-bi-6-4d-2``).
 
-    **A leg worth ``$0.00`` is not offered** (plan#2859), as the statement
+    **A leg worth ``$0.00`` is not offered** (task#2859), as the statement
     review offers none (``statement_match._leg_valuation.leg_candidate``).  Only
     a card's worked-out payment with nothing owed prices there, and it has no
     money for a bank to have taken: its tick would be refused, whole save and
@@ -387,8 +387,8 @@ def outstanding_transfers(
         id)``; empty for an account holding no overdue transfer.
     """
     legs = list(ARM.load(statement, None).values())
-    # Every offered leg priced as ONE set (plan step plan#4093, ruling
-    # plan#4123: callers price a set), which loads what pricing the legs'
+    # Every offered leg priced as ONE set (step#4093,
+    # ruling#4123: callers price a set), which loads what pricing the legs'
     # transfers reads before it prices.
     booked = transaction_service.settle_amounts_by_key(legs, basis)
     groups = []

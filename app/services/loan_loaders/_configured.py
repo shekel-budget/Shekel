@@ -1,6 +1,6 @@
 """Whether an account is a CONFIGURED loan: the one Python statement of it.
 
-Card plan#2436, task plan#3964, ruling **plan#3954**.  A configured loan is an
+Card step#2436, task#3964, **ruling#3954**.  A configured loan is an
 account whose KIND amortizes and that CARRIES loan terms; its balance comes
 from an amortization schedule and its books start on its origination.  Two
 readers ask that question in two tiers that cannot import each other's
@@ -13,15 +13,15 @@ answer:
 
 The seam's answer is private to :mod:`app.services.balance_at`, and the
 boundary sits below it, so until this module the boundary could not ask it
-and read the opening record instead: the second home ruling plan#3954
+and read the opening record instead: the second home ruling#3954
 deleted.  The question lives HERE, in the loan leaf both tiers already
 import, and the seam's function is built on it (``CLAUDE.md`` rule 14, the
 placement clause).  The database tier states it once more, in SQL
 (``app.opening_infrastructure._base._CONFIGURED_LOAN_ORIGINATION_SQL``), which is
 that tier's one statement and reads the same two halves.
 
-**The boundary also needs to know WHICH half answered no** (task
-plan#4207): an account whose kind amortizes but whose terms were never
+**The boundary also needs to know WHICH half answered no**
+(task#4207): an account whose kind amortizes but whose terms were never
 entered starts its books on an opening record that no restatement may move,
 so its refusal names the loan's setup instead.  :func:`loan_dispatch` answers both halves from one
 read of the kind, and :func:`when_configured_loan` is its terms.

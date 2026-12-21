@@ -29,7 +29,7 @@ here, and models no return, so it is its cash fold -- the same degrade the
 seam's scalar makes.
 
 The cockpit's forward net-worth trend reads investment and retirement accounts
-off this same replay, run forward (plan task plan#4845, ruling plan#4198).
+off this same replay, run forward (task#4845, ruling#4198).
 The loan SCHEDULE bundle (``DebtSchedule``, with ``generate_debt_schedules`` and the rows accessor
 ``debt_schedule_rows``) lived here for that trend's history gate until plan
 step recurrence:R16-c-2, where ruling R-R112 gates every loan from its
@@ -63,7 +63,7 @@ from . import _asset_fold
 
 if TYPE_CHECKING:
     # Type-only: the read pass imports the seam, never the reverse
-    # (``_context``'s docstring, plan task plan#4520).
+    # (``_context``'s docstring, task#4520).
     from ._context import BalanceContext
 
 

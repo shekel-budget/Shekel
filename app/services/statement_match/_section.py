@@ -125,6 +125,10 @@ class MerchantSummary:
             keeps that refusal from being the first the owner hears of it --
             the *chooser whose submission can never succeed* shape this package
             has now closed four times.
+        pays_this_account: Whether a source calls this merchant's lines
+            payments made TO this account, a credit card (task#5052).
+            It is refused the same answers, for a reason of its own: each line
+            is the transfer that paid the card.
     """
 
     merchant_id: int
@@ -132,6 +136,18 @@ class MerchantSummary:
     rule: StandingRule | None
     unofferable: Unofferable = Unofferable()
     pays_an_account: bool = False
+    pays_this_account: bool = False
+
+    @property
+    def takes_only_never(self) -> bool:
+        """Return whether *never a purchase* is the one answer this one takes.
+
+        Returns:
+            Whether a source says this merchant's lines are payments, to an
+            account the owner holds or to this card, which is what
+            :func:`~._stating.state_rules` refuses every other answer for.
+        """
+        return self.pays_an_account or self.pays_this_account
 
 
 @dataclass(frozen=True)
@@ -300,8 +316,8 @@ def merchant_summary(
     **The label is derived from "is it offerable", not from "is it in
     :attr:`~._rules.RuleView.stale_templates`", and the difference is what
     makes the option TOTAL** (plan step ``bank_import:X-gd-2``).  The two sets
-    agree on every row the database can hold -- a rule's template is on this
-    account by ``fk_merchant_rules_template_account``, and the stale read is
+    agree on every row the database can hold -- a rule's template is this
+    owner's by ``fk_merchant_rules_template_owner``, and the stale read is
     over exactly the non-offerable ids -- but they are two reads, so a template
     hard-deleted between them is offerable in neither and named by neither.
     A select with no option carrying its stored value displays and submits its
@@ -343,18 +359,21 @@ def merchant_summary(
             ),
         ),
         pays_an_account=bars.pays_an_account(merchant_id),
+        pays_this_account=bars.pays_this_account(merchant_id),
     )
 
 
 def merchant_section(
-    outflows: "list[BankLine]", view: RuleView, bars: CreationBars,
+    lines: "list[BankLine]", view: RuleView, bars: CreationBars,
 ) -> MerchantSection:
     """Return the QUEUE's rule control: the merchants with no answer yet.
 
     Args:
-        outflows: This pass's offerable unexplained outflows -- the ones with a
+        lines: This pass's offerable unexplained spending -- the lines with a
             create arm AND the ones ruling **R-GJ** parks -- which is what each
-            row counts and totals.  **The parked half is load-bearing**: a
+            row counts and totals.  On a card that includes a refund nobody has
+            answered for, which is asked about like the charge it gives back.
+            **The parked half is load-bearing**: a
             merchant a source files as an account payment is parked precisely
             because it has no answer, and dropping its lines would remove the
             row where the answer is given.
@@ -370,7 +389,7 @@ def merchant_section(
     """
     waiting: "dict[int, _Waiting]" = {}
     names: "dict[int, str]" = {}
-    for line in outflows:
+    for line in lines:
         merchant_id = line.merchant_id
         if merchant_id is None:
             # A source naming no merchant keys no rule, so there is nothing

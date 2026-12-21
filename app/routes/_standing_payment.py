@@ -187,16 +187,16 @@ def regenerate_or_refuse(
     the door asks nothing of a source's kind, so an edit moving a recurring
     transfer's source onto a loan or a credit card meets the refusal here,
     where the pass moves a row's endpoints or creates one (measured at
-    plan#4235).  The service's other row refusal, a loan payment whose
+    task#4235).  The service's other row refusal, a loan payment whose
     installment falls on or before its loan's origination (ruling **R-C**),
     is not reached through this pass for a configured loan: a recurring
     row's installment is its due date (``loan_loaders.installment_for``),
-    a configured loan's books open on its origination (ruling plan#3954),
+    a configured loan's books open on its origination (ruling#3954),
     and the walk drops every occurrence whose row would land on or before
     the books of an account it moves money in (ruling **R-PC85**), so it
     never writes such a row.  An every-paycheck rule's start typed the day
     after origination, whose first paycheck starts before it, now saves
-    from the next paycheck instead (ruling plan#4233).
+    from the next paycheck instead (ruling#4233).
 
     Args:
         template: The transfer template whose rows follow its definition.

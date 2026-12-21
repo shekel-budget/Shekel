@@ -48,9 +48,9 @@ exists at all:
 * it is **due on its paycheck's start** (**R-BAL22**): the bank stated the
   day the money POSTED, which is the row's settle day below, and no day it
   was DUE -- so the row takes the rule a one-off with no stated day takes.  **On
-  a card it is due the day it posted**: a card's row counts from its date (ruling
-  **plan#2926**), so reverted to Projected and dated its paycheck's start it
-  would fall inside a true-up that never saw it.  Ruling **plan#2965**'s today is
+  a card it is due the day it posted**: a card's row counts from its date
+  (**ruling#2926**), so reverted to Projected and dated its paycheck's start it
+  would fall inside a true-up that never saw it.  **ruling#2965**'s today is
   for a row the owner adds; a line can be weeks old.  ``occurs_on`` records the
   day as the occurrence it answers (**R-BAL25**);
 * it is the **BASELINE scenario**, unconditionally: a what-if scenario is a

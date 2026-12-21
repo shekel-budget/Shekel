@@ -1,6 +1,6 @@
 """A loan's terms name the contract's LAST installment: the term-th from origination.
 
-Plan step recurrence:R16-f (the root-cause check on plan#1249).  The loan's
+Plan step recurrence:R16-f (the root-cause check on step#1249).  The loan's
 :class:`~app.services.loan_ledger.LoanCalendar` carries the note's term,
 built from ``LoanParams`` by the one builder
 (``loan_ledger._calendars.build_loan_calendar``), so the contract's last

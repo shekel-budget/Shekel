@@ -10,10 +10,10 @@ keeps that day.  A side with none BORROWS its other side's day, so it follows
 when that day is corrected (``borrowed``); when neither side has one, both
 borrow the writer's fallback day (``_status._fallback_day``): the day Paid was
 pressed, or for a transfer repeating on each statement's due date its due date
-(ruling plan#2889).
+(ruling#2889).
 
-**A credit card's side with none keeps the payment's own date** (ruling
-**plan#4906**): the other side's day says when the money left that account, and
+**A credit card's side with none keeps the payment's own date**
+(**ruling#4906**): the other side's day says when the money left that account, and
 the card already counts the payment from its own date.  :class:`CardDate` is that
 date, read by :mod:`._card_dates`, and :func:`borrowed_day` is the rule.
 
@@ -114,7 +114,7 @@ NO_DAYS = PairDays(expense=None, income=None)
 
 @dataclass(frozen=True)
 class CardDate:
-    """The date a credit card keeps a payment on (ruling **plan#4906**).
+    """The date a credit card keeps a payment on (**ruling#4906**).
 
     Attributes:
         own: The payment's own date, one the card's books can hold, or ``None``
@@ -137,7 +137,7 @@ class CardDate:
         closed that date: it is then the day the money left.  Never before that
         balance's day, whichever day the other account shows.
 
-        **Nor after a balance typed since that already holds it** (task plan#5129).
+        **Nor after a balance typed since that already holds it** (task#5129).
         The plan has it inside that one from its own date or the day of the balance
         it came after, the later (``balance_at._cash_plan._day_it_counts_from``), and
         marking it moves nothing: $300.00 not in the $800.00 typed Jan 17, $500.00
@@ -179,12 +179,12 @@ def borrowed_day(
     reaches it through :func:`resolve_pair_days`, so a rule over it has one
     place to go.
 
-    **On a card it is the payment's own date** (ruling **plan#4906**), never
+    **On a card it is the payment's own date** (**ruling#4906**), never
     after that day: the money had left the other account by then, whichever way
     that is known (a bank line, a balance stated over it, or the day Paid was
     pressed).  :meth:`CardDate.keeps` is that rule, and what a payment known to have
     come after a balance does instead.  A day the owner TYPED for the other side is
-    taken itself, the real day of a payment sent late or early (ruling plan#2889, "a
+    taken itself, the real day of a payment sent late or early (ruling#2889, "a
     later real day goes under 'Money moved on'").
 
     Args:
@@ -296,7 +296,7 @@ def resolve_pair_days(
        applies to its side; the VERB decides which stated days reach here.
     2. Both own: each keeps its own.  One own: the other borrows it.  Neither:
        both borrow *fallback*.  A card's side borrows no later than the
-       payment's own date (:func:`borrowed_day`, ruling **plan#4906**).
+       payment's own date (:func:`borrowed_day`, **ruling#4906**).
 
     So a figure correction or an untouched Save states nothing and moves no
     side that has evidence (finding **N-304**), a statement on one side

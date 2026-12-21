@@ -81,7 +81,7 @@ logger = logging.getLogger(__name__)
 #: opening is ``LoanParams.original_principal`` and nothing reads its
 #: ``budget.account_openings`` row while the loan is configured: its books
 #: start on its origination, the answer every reader of a books start asks
-#: ``cash_ledger.books_start`` for (card plan#2436).  So a door here would
+#: ``cash_ledger.books_start`` for (card step#2436).  So a door here would
 #: report success and move no figure -- the twin of
 #: ``_door_meaning.LOAN_ANCHOR_REFUSAL`` one fact over.
 LOAN_OPENING_REFUSAL = (

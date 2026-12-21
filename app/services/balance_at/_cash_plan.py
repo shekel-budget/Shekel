@@ -6,13 +6,13 @@ worth (:func:`_planned_day_nets`).  :mod:`._cash_fold` merges those nets into
 its one running total and :mod:`._cash_periods` regroups the same rows by the
 period each was budgeted to, so both read one load and one price per item.
 
-**A module of its own since plan step credit_card:CC-6** (plan#2677), a pure
+**A module of its own since plan step credit_card:CC-6** (task#2677), a pure
 move: :mod:`._cash_fold` stood at 997 lines against the 1,000-line ceiling, and
 the card's worked-out payment is priced beside this tier.  A plan is a job of
 its own, sharing one record with the fold's readers, and the dependency runs
 one way: :mod:`._cash_fold` imports this and this imports nothing of it.
 
-**A bill on a card counts from its date, marked or not** (ruling plan#2926).  The
+**A bill on a card counts from its date, marked or not** (ruling#2926).  The
 standing rule R-G lands an overdue row tomorrow because a plan cannot have already
 happened, which is right for checking, where the owner still has to pay it, and
 wrong for a card that pays the bill by itself.  So on an account whose type is
@@ -21,7 +21,7 @@ its own date, whichever day the reader looks, and :func:`_day_it_counts_from` na
 what keeps R-G and why.  Checking and every other account land exactly as they did.
 
 **Counting from a date and being inside a balance typed after it are two answers**
-(ruling plan#5060).  A bill is inside the first balance typed from its date; a
+(ruling#5060).  A bill is inside the first balance typed from its date; a
 purchase the bank has not been seen to take is inside none until it is ticked or
 its posting day recorded (:attr:`OwnDatedItem.counts_on_top`).
 
@@ -103,7 +103,7 @@ class OwnDatedItem:
         What a recorded movement's ledger lines take as their parent
         (``ledger_lines.purchase_target``), so the item's counter is the one its
         movement takes once recorded: a row's category, a leg's Transfers in
-        transit, a purchase's envelope's category (task plan#4583).
+        transit, a purchase's envelope's category (task#4583).
         """
         if isinstance(self.item, InFlightMovement):
             return self.item.parent
@@ -116,13 +116,13 @@ class OwnDatedItem:
 
     @property
     def counts_on_top(self) -> bool:
-        """Whether it counts on top of a balance typed after its day (ruling plan#5060).
+        """Whether it counts on top of a balance typed after its day (ruling#5060).
 
         True for a purchase or a refund the bank has not been seen to take, which no
         balance typed for the card is taken to hold until it is ticked or its
         posting day recorded; it is then a recorded movement and no plan item.
         False for a bill on the card and a payment into it, which a balance typed
-        on or after their day holds, marked or not (rulings plan#2926, plan#2963).
+        on or after their day holds, marked or not (ruling#2926, ruling#2963).
         """
         return isinstance(self.item, InFlightMovement)
 
@@ -167,7 +167,7 @@ class _CashPlan:
             them with the rest would have the assembly ask itself.  **Nor are
             the rows in** :attr:`on_their_dates`.
         on_their_dates: A card's rows that count from their own dates, keyed by
-            that date (ruling plan#2926; :func:`_day_it_counts_from`).  Apart
+            that date (ruling#2926; :func:`_day_it_counts_from`).  Apart
             from :attr:`by_day` because they are what the books hold rather than
             what is still to happen: they join the recorded steps
             (:func:`~._cash_fold._recorded_steps`), and a true-up includes them
@@ -187,14 +187,14 @@ class _CashPlan:
             (:attr:`priced_on_their_dates`), by pay period
             (:func:`~._item_cash.item_cash`) and the card's credits
             (:func:`~._card_credits._planned_credits`) -- adds up the same
-            figures (ruling plan#4568).  Every item of :attr:`rows` but the
+            figures (ruling#4568).  Every item of :attr:`rows` but the
             card's worked-out payments, whose price is worked out off this
             very running total.
         card: The two days a card dates its items by (:class:`CardDates`), read
             off this account's walk once, or ``None`` off a card.  Carried so a
             reader drawing a card's item, settled or not, asks the same days the
-            fold asked (:func:`~._plan_item_day.plan_item_day`, plan task
-            plan#2959) rather than deriving them a second time.
+            fold asked (:func:`~._plan_item_day.plan_item_day`,
+            task#2959) rather than deriving them a second time.
         basis: The READ PASS's
             :class:`~app.services.cash_ledger.AmountBasis` -- what every row is
             priced through -- carried here and threaded into every reduction so
@@ -224,15 +224,15 @@ class _CashPlan:
     def priced_on_their_dates(self) -> "tuple[OwnDatedItem, ...]":
         """Each of :attr:`on_their_dates` with its day and its price, worked out once per plan.
 
-        **What each is worth on its own date, stated once** (plan task
-        plan#4582): what a day's items net to (:attr:`nets_on_their_dates`),
+        **What each is worth on its own date, stated once**
+        (task#4582): what a day's items net to (:attr:`nets_on_their_dates`),
         which of them are named on a day (:func:`_rows_on_their_date`), the
         money they bring into the card
         (:func:`~._card_credits._planned_credits`) and the card's books
         (:func:`~._card_books.card_books`) all read this.  The first priced a
         day's group and the next two each item again until then, agreeing only
         because ``sum_projected`` was additive over groups.  Each price is the
-        plan's one answer for the item (:attr:`deltas`, ruling plan#4568), which
+        plan's one answer for the item (:attr:`deltas`, ruling#4568), which
         the budget clock files by paycheck instead
         (:func:`~._item_cash.item_cash`).
         """
@@ -303,7 +303,7 @@ def _cash_plan(
     (ruling R-G), exactly as the loan plan's is (plan step C6a).
 
     **Where a planned row lands.**  Its nominal day is :func:`counted_day`'s, the
-    day the analytics calendar draws it on too (plan task plan#2959): the shared
+    day the analytics calendar draws it on too (task#2959): the shared
     :meth:`~app.services.pay_calendar.DerivedPeriod.attribution_day` -- its
     ``due_date``, falling back to its pay period's ``start_date``, clamped into
     that period's span -- or, on a card, the item's own date, which can fall
@@ -316,7 +316,7 @@ def _cash_plan(
     assertion's reset.
     Rejected at the ruling: landing it on its nominal date, which on real data
     (one re-anchor every 2.3 days on Checking) silently deletes nearly every
-    unpaid past-due bill within days of its being entered.  Ruling plan#2926 takes
+    unpaid past-due bill within days of its being entered.  ruling#2926 takes
     that landing for a card, where a true-up is taken to hold what is dated by it.
 
     **A movement IN FLIGHT lands on ``max(the day it happened, as_of + 1)``**
@@ -487,7 +487,7 @@ class CountedDay:
 
     Attributes:
         day: On a card, the day the item is dated (:func:`dated_on_a_card`,
-            rulings plan#2926 and plan#4823); off a card, its paycheck's
+            ruling#2926 and ruling#4823); off a card, its paycheck's
             attribution day (:func:`_planned_day`).
         own: The :class:`OwnDay` where a card counts the item from its own date
             whatever day is read, which ruling R-G never floors, and whose day is
@@ -505,7 +505,7 @@ def counted_day(
 ) -> CountedDay:
     """Return the day *item* counts from on its own account, before ruling R-G's floor.
 
-    **The one answer to "which day is this item on"** (plan task plan#2959), for
+    **The one answer to "which day is this item on"** (task#2959), for
     the fold's plan load (:func:`_cash_plan`), which steps the balance there, and
     the analytics calendar (:func:`~._plan_item_day.plan_item_day`), which draws
     the item there.  The calendar placed every item on its paycheck's clamp, so a
@@ -514,8 +514,8 @@ def counted_day(
     paycheck was drawn Jan 16 with the card owing it from Jan 14.
 
     On a card (*card* given) every item is on the day it is dated
-    (:func:`dated_on_a_card`), the card's worked-out payment among them (ruling
-    plan#4823), and the card counts some from that day whatever day is read
+    (:func:`dated_on_a_card`), the card's worked-out payment among them
+    (ruling#4823), and the card counts some from that day whatever day is read
     (:func:`own_day_on_a_card`); every item off a card is on its paycheck's
     attribution day.  So a transfer into the card dated outside its paycheck is on
     its own date on the card and inside its paycheck on checking, whose clamp is
@@ -527,7 +527,7 @@ def counted_day(
     reader drawing a settled row asks it too.  A settled row's money is replayed
     on the day it was recorded, which can differ (a bill on the card marked
     before its date records today); the calendar draws it on this day
-    nonetheless (ruling plan#4575), and that gap is finding N-58's, as it is on
+    nonetheless (ruling#4575), and that gap is finding N-58's, as it is on
     every account.
 
     Args:
@@ -574,7 +574,7 @@ def dated_on_a_card(item: _PlanItem, calendar: PayCalendar) -> date:
     """Return the day a plan item on a card is dated: its own date, or its paycheck's.
 
     **The one answer to which day money on a card counts from by its row**
-    (task plan#4588, ruling plan#4823: one date, read everywhere, planned or
+    (task#4588, ruling#4823: one date, read everywhere, planned or
     marked): the fold's plan load and the analytics calendar
     (:func:`counted_day`), the card rule's planned credits
     (:func:`~._card_credits._planned_credits`) and its worked-out payments, in
@@ -588,7 +588,7 @@ def dated_on_a_card(item: _PlanItem, calendar: PayCalendar) -> date:
     on the day it was dated moves nothing.
 
     The rule read its worked-out payments, and a recorded credit, at its
-    paycheck's clamp until task plan#4588, and its other planned credits at
+    paycheck's clamp until task#4588, and its other planned credits at
     their own dates: $800 bought Jan 3, close 5 due 27, the minimum on each due
     date, and $200 into the card dated Jan 3 in the Jan 16 paycheck.
     Unmarked, the Jan 5 statement held $600.00 and Jan 27's row asked $25.00;
@@ -615,17 +615,17 @@ def _day_it_counts_from(
 ) -> "date | None":
     """Return the day a plan item on a card counts from, or ``None`` for R-G's.
 
-    Ruling plan#2926, item by item:
+    ruling#2926, item by item:
 
     * **A dated row counts from its own date**, never its paycheck's clamp
       (:meth:`~app.services.pay_calendar.DerivedPeriod.attribution_day`), because
-      the date decides the statement, the due date and the interest (ruling
-      plan#2910).  Bought Jan 14 with the row in Jan 16's paycheck, the clamp would
+      the date decides the statement, the due date and the interest
+      (ruling#2910).  Bought Jan 14 with the row in Jan 16's paycheck, the clamp would
       read Jan 16 and pay it a paycheck late.  The grid's two clocks already carry
       a row whose money falls outside its column (``period_timing``).
-    * **A swipe or a refund in flight counts from the day it happened** (rulings
-      plan#2910 and plan#5044), and no balance typed since is taken to hold it
-      (ruling plan#5060; :attr:`OwnDatedItem.counts_on_top`): a card company's
+    * **A swipe or a refund in flight counts from the day it happened**
+      (ruling#2910 and ruling#5044), and no balance typed since is taken to hold it
+      (ruling#5060; :attr:`OwnDatedItem.counts_on_top`): a card company's
       balance leaves a pending charge out.  $250 typed Jan 20 and $55 bought by
       then owes $305 from Jan 20.  A tick on the card's reconcile panel puts it
       inside the balance ticked, that one alone, and keeps this day
@@ -642,25 +642,25 @@ def _day_it_counts_from(
     * **An undated row keeps R-G**: it has no date to count from, and its
       ``due_date`` of ``None`` says so.
     * **A transfer keeps R-G until a true-up is dated on or after its own date**,
-      then counts from that date, so that true-up holds it (ruling plan#2963).
+      then counts from that date, so that true-up holds it (ruling#2963).
       Until then it lands on its own date floored to tomorrow
-      (:func:`dated_on_a_card`, ruling plan#4823), and checking's leg on its
+      (:func:`dated_on_a_card`, ruling#4823), and checking's leg on its
       paycheck's clamp of that date floored to tomorrow, checking's rule for
       every row: so the two land together where it is dated inside its
       paycheck, and apart where it is dated outside it, until both days have
       passed.  $200 dated Jan 3 in the Jan 16 paycheck, read Jan 7, reaches the
       card on Jan 8 and leaves checking on Jan 16.  Once a balance
       read off the card's website is stated, that balance holds money sent by then,
-      marked or not (ruling plan#2887), so landing the leg again would take it off
+      marked or not (ruling#2887), so landing the leg again would take it off
       twice: $800 owed, $200 sent Jan 5, $600 stated Jan 10, and the next payment is
       $600 rather than $400.  Checking's leg still lands tomorrow.  The cost: if the $200
       had not really gone, the owner states $800, the row reads $800 and checking
       reads $200 low until he marks the transfer with a later day than the true-up;
       a true-up closes its own day, so money moved later that same day is inside it.
-      A tick on the card's reconcile panel records that date on both legs (ruling
-      plan#3046), so ticking such a transfer leaves the card as it was.
+      A tick on the card's reconcile panel records that date on both legs
+      (ruling#3046), so ticking such a transfer leaves the card as it was.
     * **A transfer known to have come after a balance is held by none up to it**
-      (task plan#5093; :attr:`~app.models.transfer.Transfer.after_balance_id`), so
+      (task#5093; :attr:`~app.models.transfer.Transfer.after_balance_id`), so
       it keeps R-G until a later one is typed, and then counts from its own date or
       that balance's day, the later.  Reached by a payment marked paid after the
       balance and then reverted, which keeps what it says.
@@ -687,7 +687,7 @@ def _day_it_counts_from(
 def _held_by_a_true_up(dated_on: date, stated_through: date) -> bool:
     """Return whether a transfer into a card dated *dated_on* is inside its stated balance.
 
-    Ruling plan#2963, the transfer bullet of :func:`_day_it_counts_from`: a
+    ruling#2963, the transfer bullet of :func:`_day_it_counts_from`: a
     balance read off the card's website holds money sent by its day, marked or
     not, so a transfer dated by the card's last true-up counts from its own
     date, inside that figure, and one dated later lands by ruling R-G.  The one
@@ -708,7 +708,7 @@ def _held_by_a_true_up(dated_on: date, stated_through: date) -> bool:
 
 @dataclass(frozen=True)
 class OwnDay:
-    """The day a card dates a plan item by itself (ruling plan#2926).
+    """The day a card dates a plan item by itself (ruling#2926).
 
     Attributes:
         day: That day (:func:`own_day_on_a_card`).
@@ -730,7 +730,7 @@ class OwnDay:
         """Return *day* as books opening on *opened_on* count *item* from it, or ``None``.
 
         **A purchase nobody has seen post counts from the books' first day where it
-        was made by their opening** (ruling plan#5060): the opening balance is one
+        was made by their opening** (ruling#5060): the opening balance is one
         its owner typed, so it is taken to leave the purchase out as every later one
         is, and the day after is the first the books can hold it.  A card added Jan
         20 owing $250 with $55 bought that day owes $250 on Jan 20 and $305 from Jan
@@ -758,7 +758,7 @@ def own_day_on_a_card(
 
     The fold's answer (:func:`counted_day`).  A tick on the card's reconcile panel
     records the same day for everything the fold counts so
-    (:func:`tick_day_on_a_card`), so ticking it moves nothing (ruling plan#2926,
+    (:func:`tick_day_on_a_card`), so ticking it moves nothing (ruling#2926,
     "marked or not").  It recorded the statement's day before, which moved $800
     dated Jan 3 off the Jan 5 statement once it was ticked on the Jan 20 one.
 
@@ -797,9 +797,9 @@ def tick_day_on_a_card(
     """Return the day a card dates *item* by itself, or ``None`` where it has none.
 
     What the card's reconcile panel offers *item* by and a tick on it records
-    (plan#2958; ruling plan#3046 for a payment into the card, on both accounts),
+    (task#2958; ruling#3046 for a payment into the card, on both accounts),
     and the day a payment into the card marked from its paying account keeps on
-    the card (ruling plan#4906; ``transfer_service._card_dates``).
+    the card (ruling#4906; ``transfer_service._card_dates``).
     The item's own date (:func:`_own_date`), so the panel offers nothing a
     statement before that date could not show, and records for each item the
     fold counts from its own date the day it counts it from: a payment it offers is
@@ -810,14 +810,14 @@ def tick_day_on_a_card(
     offered it and the tick recorded Jan 18.
 
     **A worked-out payment is dated by its own date too** (:func:`dated_on_a_card`,
-    ruling plan#4823), the day that prices it: its row always has one
+    ruling#4823), the day that prices it: its row always has one
     (``ck_transfers_template_row_needs_due_date``).  The fold holds one outside the
     true-up that priced it and lands it by R-G (:mod:`._card_payment`), so its tick
     does move the card, as the statement's day did: $800 owed from Jan 3, the
     bank taking $500 of the Jan 16 payoff row, the card trued up to $300 on Jan
     20; ticked with $500 typed, the card owes $300 from Jan 16, where the
     statement's day left it owing $800 Jan 16-19.  It was dated by its paycheck's
-    clamp of that date until task plan#4588, which a tick then recorded, so a row
+    clamp of that date until task#4588, which a tick then recorded, so a row
     dated outside its paycheck moved when ticked.
 
     Args:
@@ -893,8 +893,8 @@ def _planned_day_nets(plan: _CashPlan) -> "dict[date, Decimal]":
     the entries-aware reservation for an envelope expense.  The same figures
     are what :func:`~._item_cash.item_cash` adds up by pay period, so the two
     groupings reconcile to the cent by construction: each item is priced once
-    (ruling plan#4568), where ``sum_projected`` priced every group apart, once
-    per day here and again per period there, until plan step plan#4541.
+    (ruling#4568), where ``sum_projected`` priced every group apart, once
+    per day here and again per period there, until task#4541.
 
     **The reservation reads no clock, and that is the whole of finding N-39's
     resolution.**  This reduction once passed *as_of* as the reservation's

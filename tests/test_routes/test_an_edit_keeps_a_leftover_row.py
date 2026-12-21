@@ -1,8 +1,8 @@
 """
 Shekel Budget App -- an edit keeps an unpaid row left over from a paycheck that has ended
 
-Plan step **credit_card:CC-6**, its task plan#4809, part 1 (finding plan#3036, ruling
-**plan#4960**: "editing a bill only removes unpaid ones from paychecks it can still fill,
+Plan step **credit_card:CC-6**, its task#4809, part 1 (finding#3036,
+**ruling#4960**: "editing a bill only removes unpaid ones from paychecks it can still fill,
 never one left over from a paycheck that has ended").
 
 **The failing control.**  A save's regeneration reads the rule from today on, and read "not
@@ -181,7 +181,7 @@ class TestTheLeftoverRowStays:
         assert _checking(seed_user, _FEB_26) == Decimal("900.00")
 
     def test_followed_then_renamed(self, auth_client, seed_user, seed_periods):
-        """Finding plan#3036: moved, followed, then the bill is renamed.
+        """finding#3036: moved, followed, then the bill is renamed.
 
         The rename names no date, and it was the save that deleted the row.  It takes the
         new name, as every row of the bill does.
@@ -198,7 +198,7 @@ class TestTheLeftoverRowStays:
         )
 
     def test_the_dates_moved_too(self, auth_client, seed_user, seed_periods):
-        """Ruling plan#4960's example: $100.00 due Jan 30, the bill goes to $120.00 on the 10th.
+        """ruling#4960's example: $100.00 due Jan 30, the bill goes to $120.00 on the 10th.
 
         The rule no longer names Jan 30 at all.  The row stays at $100.00, the price on its
         own due date, beside Mar 10 at $120.00, and a later rename leaves it too.
@@ -369,7 +369,7 @@ class TestTheBooksStillBoundIt:
     def test_a_bill_of_an_open_paycheck_moved_to_another_date_is_no_leftover(
         self, auth_client, seed_user,
     ):
-        """Ruling plan#5108: the same edit, and the bill's dates start on Mar 10 as well.
+        """ruling#5108: the same edit, and the bill's dates start on Mar 10 as well.
 
         Feb 13's paycheck funded Feb 5's bill and is still open, so the edit replaces it:
         nothing is left for the new account's opening to hold, and the save goes through.

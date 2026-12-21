@@ -227,8 +227,8 @@ class TestADeletedRowIsNotFound:
     ):
         """The control: the same press on the live $80.00 row puts it on the card.
 
-        It created one payback until plan task plan#2929; the press writes
-        none now (rulings plan#2887 / plan#2888), and the $80.00 moves on the
+        It created one payback until task#2929; the press writes
+        none now (ruling#2887 / ruling#2888), and the $80.00 moves on the
         card instead.
         """
         with app.app_context():

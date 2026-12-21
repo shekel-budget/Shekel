@@ -159,7 +159,7 @@ def _posted_groceries(seed_user):
     """Groceries ($300.00) holding a DATED $40.00 KROGER purchase; returns its id.
 
     Dated so its stored postings existed for the delete to reverse inside the
-    measured statements, until plan task plan#3097 deleted that reversal.
+    measured statements, until task#3097 deleted that reversal.
     """
     _template, row_id = _groceries(seed_user)
     day = seed_user["bootstrap_period"].start_date + timedelta(days=1)
@@ -529,7 +529,7 @@ class TestTheOwnersLockComesFirst:
     def test_mark_credit(self, app, db, seed_user, seed_periods):
         """Mark Credit on an $80.00 Dinner locks the owner before it reads the row.
 
-        The press puts the row on the owner's card since plan task plan#2929,
+        The press puts the row on the owner's card since task#2929,
         so the fixture adds one.
         """
         with app.app_context():

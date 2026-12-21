@@ -1,7 +1,7 @@
 """
 Shekel Budget App -- the day a repeating row's repeat first gave it, and what never changes it
 
-Plan step **credit_card:CC-6**, its task plan#5092 (ruling **plan#5109**: "Each repeating
+Plan step **credit_card:CC-6**, its task#5092 (**ruling#5109**: "Each repeating
 bill and transfer saves the day its schedule first gave it, and later edits never change
 that").  An edit overwrites the repeat that placed a row and a card moves its due date, so
 the day that says which paycheck first funded it is saved on the row.

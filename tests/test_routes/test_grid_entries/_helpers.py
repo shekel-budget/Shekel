@@ -80,7 +80,7 @@ def _lists(rows):
         )
         periods[period.period_id] = period
     # The OWNER's accounts, as every route passes them (plan step
-    # credit_card:CC-5-2, plan task plan#3232): every row here is one
+    # credit_card:CC-5-2, task#3232): every row here is one
     # owner's, and an empty list has no owner (the builder never reads them
     # for it).
     return build_entry_lists_dict(

@@ -3,7 +3,7 @@
 the one builder of a definition with no price of its own (:func:`_bare_template`) and of a
 salary profile's definition (:func:`_salary_linked_template`).  The reader of what an edit
 form posts with its disabled controls left out moved to ``tests/_form_controls.py``
-(``enabled_form_controls``) when a second package came to read it (task plan#4046).
+(``enabled_form_controls``) when a second package came to read it (task#4046).
 """
 
 from datetime import date

@@ -1,15 +1,15 @@
 """Balance-at-T seam -- what a card's payment rule reads of a payment and of each amount.
 
-Plan step ``credit_card:CC-6``, rulings **R-CC22** (the rule) and plan#2666
+Plan step ``credit_card:CC-6``, rulings **R-CC22** (the rule) and ruling#2666
 (the three amounts).  A payment as the rule reads it (:class:`_Payment`),
 built one way for a worked-out row and for an occurrence past the last saved
-paycheck that no row answers (:func:`_payment_of`, task plan#4526), or asked
+paycheck that no row answers (:func:`_payment_of`, task#4526), or asked
 of a statement's due date (:func:`_asked_of`); the card's terms, read only if
 an amount asks (:class:`_CardTerms`); and what each amount reads, the rule's
 day and A off what was owed on it (:data:`_MODE_RULES`).  The rule itself, and
 why each day is the one it reads, is :mod:`._card_payment`'s module docstring.
 
-**A module of its own since task plan#4526**, a pure move but for
+**A module of its own since task#4526**, a pure move but for
 :func:`_payment_of`, the builder that task lifted out of the row's: the card's
 payments past the last saved paycheck took :mod:`._card_payment` to 1,051
 lines against the 1,000-line ceiling.  The dependency runs one way:
@@ -118,7 +118,7 @@ def _payment_of(
 ) -> _Payment:
     """Return the payment one of *definition*'s rows or occurrences is, as the rule reads it.
 
-    **The one builder for a row and an occurrence** (task plan#4526): a
+    **The one builder for a row and an occurrence** (task#4526): a
     worked-out row in the plan or outside it, and an occurrence past the last
     saved paycheck that no row answers (:mod:`._card_estimate`), so the two
     cannot read their mode, their repeat or the last day money counts
@@ -139,7 +139,7 @@ def _payment_of(
         shrink it is *dated_on* for a payment on deadlines, and for one
         repeating on paydays the later of *dated_on* and *paycheck*'s last day
         (:mod:`._card_payment`'s docstring).  A payoff row is never moved
-        (ruling plan#4910), but one can be dated after its paycheck ends: a
+        (ruling#4910), but one can be dated after its paycheck ends: a
         scheduled payment moved there, which the chooser's Keep leaves as it is
         when the card's payment is switched to paydays.  Money dated by its own
         day is still its to count.  Its paycheck's last day alone falls before
@@ -199,8 +199,8 @@ class _ModeRule:
             the card's terms to the rule's day.
         figure: What was owed on that day, that day and the terms, to A.
         payments_only: Whether X counts payments alone: a minimum is met by
-            a payment, and a refund lowers what is owed but is none (ruling
-            plan#4258), so it shrinks A, and the ceiling, but not X.
+            a payment, and a refund lowers what is owed but is none
+            (ruling#4258), so it shrinks A, and the ceiling, but not X.
     """
 
     valued_on: "Callable[[bool, date, _CardTerms], date]"

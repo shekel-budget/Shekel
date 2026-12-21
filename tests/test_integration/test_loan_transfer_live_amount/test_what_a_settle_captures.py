@@ -407,7 +407,7 @@ def test_each_payments_cash_is_its_own_installments_pi(
 
     Finding **N-40**, closed structurally at plan step X-au-g-2b.  The
     derivation resolved ONE ``loan_resolver.compute_monthly_payment_baseline(...,
-    as_of)`` (deleted at plan task plan#3498) per loan per read pass and added
+    as_of)`` (deleted at task#3498) per loan per read pass and added
     it to every shadow alike, while the escrow
     in the same sum already resolved on each shadow's own due date.  So a loan
     whose payment recasts mid-horizon priced every projected installment at the
@@ -423,8 +423,8 @@ def test_each_payments_cash_is_its_own_installments_pi(
         installment on/before 2026-04-01 -> 1,199.10 + 300.00 = 1,499.10
         installment after it             -> 1,500.00 + 300.00 = 1,800.00
 
-    The installment due ON the recast date bills the old payment (ruling
-    plan#4832: it covers the month before the change); it billed the new one
+    The installment due ON the recast date bills the old payment
+    (ruling#4832: it covers the month before the change); it billed the new one
     until then.  Both figures must appear, and the split must fall on the
     recast date.  A
     fixture whose payments all landed on one side of the boundary would assert

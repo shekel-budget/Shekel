@@ -271,8 +271,8 @@ def test_live_cash_and_split_agree_on_a_mid_window_escrow_change(
     refusal (ruling R-C) was what kept out the February occurrence, which
     falls on it.  The walk drops that occurrence now, as it drops each one
     on or before the loan's books, which open on its origination (rulings
-    R-PC85, plan#3954): this case passes with the window removed (measured
-    at plan#4235).
+    R-PC85, ruling#3954): this case passes with the window removed (measured
+    at task#4235).
 
     The settled payment is read as the transfer and its loan side's record,
     where it was read off the loan-side twin row (ruling R-BAL167 class 1,
@@ -361,8 +361,8 @@ def test_an_off_day_payment_is_priced_on_its_intervals_installment(
     drawn while the payment door's refusal of an occurrence at or before it
     (ruling R-C) was what kept such an occurrence out; the walk drops it now,
     on or before the loan's books, which open on its origination (rulings
-    R-PC85, plan#3954), and this case passes with the window removed
-    (measured at plan#4235).  The 02-10 row it writes is an early extra and
+    R-PC85, ruling#3954), and this case passes with the window removed
+    (measured at task#4235).  The 02-10 row it writes is an early extra and
     stays projected.
 
     The settled payment is read as the transfer and its loan side's record,

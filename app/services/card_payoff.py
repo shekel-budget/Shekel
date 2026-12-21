@@ -1,15 +1,15 @@
 """
 Shekel Budget App -- a card's one payment, made with the card
 
-Plan step **credit_card:CC-6**, task plan#2933 (rulings plan#2888, plan#2926,
-plan#2669): **every card has one payment**, a payoff row each payday from the
+Plan step **credit_card:CC-6**, task#2933 (ruling#2888, ruling#2926,
+ruling#2669): **every card has one payment**, a payoff row each payday from the
 owner's primary account covering everything on the card, made by the door that
 brings the card into being.  The amount is the card's to work out
 (:attr:`~app.enums.CardPaymentModeEnum.CARD_BALANCE`, which reads no terms, so
 a card with none works): the rows store no figure, and a row reads $0.00 when
 nothing is owed.
 
-**It stops and starts with the card** (task plan#3697): the account's archive
+**It stops and starts with the card** (task#3697): the account's archive
 and unarchive doors (:mod:`app.routes.accounts.lifecycle`) archive and restore
 it through the transfers' own acts, and an archived account re-typed into a
 card has the payment made here archived at once.
@@ -25,17 +25,17 @@ else, so the two cannot come to disagree about what a card's payment is.
 
 **The payer is the primary**, the account the grid opens on
 (:func:`app.services.account_resolver.resolve_grid_account` with no override,
-the bill form's default payer for the same reason, plan#2931): the caller
+the bill form's default payer for the same reason, task#2931): the caller
 resolves it before the card's write and hands it in, as the read pass is the
 caller's.  It must be able to pay a card, so an account that holds no cash (a
 card, or with no active checking account the 401(k), brokerage account or
-property the grid falls back to, plan task plan#5095) is refused rather than
+property the grid falls back to, task#5095) is refused rather than
 replaced by a guess, by the fact "Paid from" lists accounts by
 (``ref.account_types.is_liquid``, ``movement_account.paid_from_accounts``), and
 so is the account a re-type would make a card while the grid opens on it: the
 owner picks the grid's account, not the re-type.
 
-**It starts in the current paycheck** (plan#2669): the repeat starts on the
+**It starts in the current paycheck** (ruling#2669): the repeat starts on the
 pass's day, and a pay-period repeat normalises that onto the paycheck holding
 it, so its first occurrence is that paycheck's payday.  No row lands on or
 before an account's books opening (rulings R-PC85, R-PC86), so the first row
@@ -48,7 +48,7 @@ before that payday, as a payment set up by hand is, and from the next when they
 opened later.
 
 **It switches to a payment scheduled with the card company and back**
-(task plan#2679; rulings plan#2888, plan#2889): the same payment, its
+(task#2679; ruling#2888, ruling#2889): the same payment, its
 settings' mode changed and its repeat rewritten when the repeat's kind changes
 (:func:`switch_payment`), so the one-per-card key that held the payoff row's
 place holds the scheduled payment's.  A card has one of four payments
@@ -82,7 +82,7 @@ from app.services.recurrence import (
 )
 
 #: The payment's name: plain words with the card's own name in them, never an
-#: id (plan#2933).
+#: id (task#2933).
 PAYOFF_NAME = "Pay off {card}"
 
 #: The refusal when the owner has no account the grid can open on.
@@ -123,7 +123,7 @@ SCHEDULED_NEEDS_TERMS = (
 )
 
 #: The refusal of a change to an archived card's payment, archived with it
-#: (task plan#3697).
+#: (task#3697).
 ARCHIVED_CARD_PAYMENT = (
     "'{card}' is archived, and its payment with it. Restore the card to "
     "change its payment."
@@ -153,14 +153,14 @@ class PaymentShape:
         return follows_card_due_dates(self.unit)
 
 
-#: Payoff rows: everything on the card, each payday (rulings plan#2888,
-#: plan#2910), the payment a card is made with.
+#: Payoff rows: everything on the card, each payday (ruling#2888,
+#: ruling#2910), the payment a card is made with.
 PAYOFF_ROWS = PaymentShape(CardPaymentModeEnum.CARD_BALANCE, RecurrenceUnitEnum.PERIOD)
 
 #: The four payments a card can have, by the token the card's page posts:
 #: payoff rows, or one of the three amounts on each statement's due date, as
-#: the owner scheduled it with the card company (rulings plan#2888,
-#: plan#2889).
+#: the owner scheduled it with the card company (ruling#2888,
+#: ruling#2889).
 PAYMENT_CHOICES: dict[str, PaymentShape] = {
     "payoff": PAYOFF_ROWS,
     "statement": PaymentShape(
@@ -225,11 +225,11 @@ def card_payment_on(card_id: int) -> CardPaymentSettings | None:
 def card_ids_with_a_payment(accounts: list[Account]) -> frozenset[int]:
     """Return the ids of *accounts* that are cards with a payment of their own.
 
-    What the transfer forms say beside a destination (task plan#4046): a
+    What the transfer forms say beside a destination (task#4046): a
     transfer into such a card is an extra payment, which the card's own
     payment works out what is left after (ruling R-CC22).  Read off the
     settings rows, the fact the sentence states, in one query; every active
-    card has one (task plan#2933), and an archived card's payment keeps its
+    card has one (task#2933), and an archived card's payment keeps its
     row (:func:`card_payment_on`).
 
     Args:
@@ -301,8 +301,8 @@ def make_payoff(
 ) -> TransferTemplate:
     """Write *card*'s payment: its definition, its settings, its repeat, its rows.
 
-    Each payday from the paycheck holding the pass's day (plan#2669), the
-    whole balance worked out, no figure stated (plan#2667).  Built in the
+    Each payday from the paycheck holding the pass's day (ruling#2669), the
+    whole balance worked out, no figure stated (ruling#2667).  Built in the
     order the doors build a definition: the template and its settings, then
     the repeat authored onto it, then the rows ``transfer_recurrence`` writes
     through ``transfer_service``.
@@ -349,7 +349,7 @@ def _repeat_from_this_paycheck(
 ) -> RecurrenceSpec:
     """Return a card payment's repeat, starting in the current paycheck.
 
-    Ruling plan#2669: a passed payday or due date in the paycheck holding the
+    ruling#2669: a passed payday or due date in the paycheck holding the
     pass's day is placed now.  A payday repeat states the day itself, which
     the repeat normalises onto that paycheck's payday.  A due-date repeat's
     first date is a bound, the first day it covers (``recurrence``'s
@@ -433,7 +433,7 @@ def switch_payment(
     The rows are not touched here: they follow through the maintain pass,
     which the door runs so that rows the owner typed over can be asked about
     first.  A change of amount alone moves no row, because no row stores a
-    worked-out figure (ruling plan#2667), so it needs no pass.
+    worked-out figure (ruling#2667), so it needs no pass.
 
     The repeat is re-authored in place (``recurrence.reauthor_rule``), so the
     rule keeps its id and every row its lineage.  *ctx* may be the pass the

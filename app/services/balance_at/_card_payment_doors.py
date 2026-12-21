@@ -69,7 +69,7 @@ def next_card_payment(
     """Return a card's worked-out payment's next payment: its day and its figure.
 
     What the Recurring page shows for the definition, its Next column and its
-    Amount from this one answer (plan tasks plan#3700 and plan#3894), and the
+    Amount from this one answer (task#3700 and task#3894), and the
     figure the Archived drawer and the definition's edit form show.  **Its next
     rows, never a row imagined on the pass's day**: such a row reads ``0.00`` in
     statement mode from each due date until the next close, which says nothing
@@ -103,17 +103,17 @@ def statements_to_fall_due(
 ) -> "list[StatementToFallDue]":
     """Return a card's statements still to fall due, each against the plan.
 
-    What the card's page warns from (tasks plan#2681 and plan#4119, rulings
-    plan#4116, plan#4117, plan#4118 and plan#4159): every statement falling due
+    What the card's page warns from (task#2681 and task#4119,
+    ruling#4116, ruling#4117, ruling#4118 and ruling#4159): every statement falling due
     from the pass's day to the saved horizon, nearest first, with its balance,
     what is still to pay of it by its due date three ways, each the figure the
     card would work out for a payment dated that day, and what the true-ups
     since its balance was taken lowered the card by, added up
     (:class:`~._statements_due.TrueUpDrop`;
     :meth:`~._card_payment.CardPayments.statements_to_fall_due`).  Each
-    names the first payment after its due date, saved or estimated (rulings
-    plan#4546 and plan#4556), the estimate read off the card's own fold
-    (:meth:`~._card_estimate.CardEstimate.payments_after`, ruling plan#4547).
+    names the first payment after its due date, saved or estimated
+    (ruling#4546 and ruling#4556), the estimate read off the card's own fold
+    (:meth:`~._card_estimate.CardEstimate.payments_after`, ruling#4547).
     What planning a payment toward one takes is :func:`statement_choices`'.
 
     **Only a revolving account has statements**, asked first, as every reader
@@ -151,7 +151,7 @@ def statement_choices(
     """Return what the owner can plan toward one of a card's statements.
 
     What the card's page offers beside a statement it warns of, and what the
-    door plans from (task plan#4185, ruling plan#4195): each amount left to pay
+    door plans from (task#4185, ruling#4195): each amount left to pay
     at what a one-time payment dated its due date must be for it to be paid in
     full by then, counting what the card's own payment then drops by
     (:meth:`~._card_payment.CardPayments.choices_toward`).  It takes the

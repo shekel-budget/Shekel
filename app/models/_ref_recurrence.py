@@ -28,8 +28,8 @@ class RecurrenceUnit(db.Model):
     invariant.  See :class:`~app.enums.RecurrenceUnitEnum` for the per-value
     semantics.
 
-    **Which units are measured in months lives HERE, and only here** (plan
-    step plan#2302, ruling plan#2748): ``months_per_unit`` is the stride the
+    **Which units are measured in months lives HERE, and only here** (
+    step#2302, ruling#2748): ``months_per_unit`` is the stride the
     occurrence engine walks (``recurrence._months.months_per_step``, read
     through ``ref_cache``), and ``has_day_of_month`` is GENERATED from it, so
     the flag a rule's CHECKs read and the stride the engine walks are one fact

@@ -12,15 +12,17 @@ from tools.ci.scratch import run
 from tools.quill.door import GitHubError
 from tools.release import release
 from tools.release._census import COMPOSE, MANIFEST
+from tools.release._journal import command
 from tools.release._plan import Readers
-from tools.release._scans import READ
-from tools.release._updates import WORKFLOW
+from tools.release._scans import SCAN
+from tools.release._updates import HOST, WORKFLOW
 from tools.release.conftest import (
     FakePlan,
     Runs,
     answering,
     daily,
     fresh,
+    host_ended,
     lock,
     migration,
     monday,
@@ -46,25 +48,29 @@ def _two_movers(repo):
 
 
 def test_plan_prints_what_refuses_the_release_and_the_cut_to_offer_and_exits_1(repo, capsys):
-    """The report names each carried step, the image scan it read, the rule, the cut
-    offered, and the verdict."""
+    """The report names each carried step, the Monday update's run on this host (the base
+    lacks the workflow) and the image scan's that it read, the rule, the cut offered, and the
+    verdict."""
     base, first, second, planned = _two_movers(repo)
     ran = (datetime.now(UTC) - timedelta(hours=1)).replace(second=0, microsecond=0)
+    published = (datetime.now(UTC) - timedelta(days=1)).replace(second=0, microsecond=0)
     assert release.main(["plan", "--base", base, "--cut", second], root=repo.root,
                         readers=Readers(cards=planned,
-                                        journal=answering(scan_ended(ran)))) == 1
+                                        journal=answering(scan_ended(ran),
+                                                          *host_ended(published)))) == 1
     out = capsys.readouterr().out.splitlines()
     assert out[0] == f"release plan: base {base}"
     assert out[1] == f"cut {second} 'Merge pull request'"
-    assert out[2] == "steps carried (2):"
-    assert out[3].startswith("  plan#40  moves money: yes  (claimed at ")
-    assert out[4].startswith("  plan#41  moves money: yes  (claimed at ")
+    assert out[2] == "cards carried (2):"
+    assert out[3].startswith("  step#40  moves money: yes  (claimed at ")
+    assert out[4].startswith("  step#41  moves money: yes  (claimed at ")
     assert out[5:] == [
         "migrations (0):",
+        f"publish of the Monday update: newest run ended {published:%Y-%m-%d %H:%M} UTC, done",
         f"image scan: newest run ended {ran:%Y-%m-%d %H:%M} UTC, done",
-        "REFUSED -- it carries 2 steps that move money (plan#40, plan#41); a release "
+        "REFUSED -- it carries 2 cards that move money (step#40, step#41); a release "
         "carries one at most",
-        f"newest earlier cut that passes: {first} 'Merge pull request' (carries plan#40 "
+        f"newest earlier cut that passes: {first} 'Merge pull request' (carries step#40 "
         "[moves money]; exit 0)",
         "verdict: refused (exit 1)",
     ]
@@ -155,6 +161,22 @@ def test_plan_names_when_the_monday_update_s_lock_was_refreshed(repo, capsys):
         "verdict: clean (exit 0)"]
 
 
+def test_plan_refuses_a_release_whose_monday_update_on_this_host_stopped(repo, capsys):
+    """The base lacks the workflow and the journal holds no run of the update: refused
+    whatever the cut, so no earlier cut is offered, and no line of the update's beside the
+    refusal."""
+    base, first, _, planned = _two_movers(repo)
+    scanned = answering(scan_ended(datetime.now(UTC) - timedelta(hours=1)))
+    assert release.main(["plan", "--base", base, "--cut", first], root=repo.root,
+                        readers=Readers(cards=planned, journal=scanned)) == 1
+    out = capsys.readouterr().out.splitlines()
+    assert out[-2] == (f"REFUSED -- no run of the {HOST[0].name} ({HOST[0].unit}) is in "
+                       "the journal this user reads, so its timer is not installed or has "
+                       f"never run: `{HOST[0].start}` starts one")
+    assert out[-1] == "verdict: refused (exit 1)"
+    assert not [line for line in out if "newest earlier cut" in line or "Monday update: " in line]
+
+
 def test_plan_exits_2_and_judges_nothing_when_the_runs_cannot_be_read(repo, capsys):
     """GitHub refusing the read of the runs judges nothing, never a release read as fresh."""
     base, cut, planned = _one_mover_on_the_workflow(repo)
@@ -190,15 +212,28 @@ def test_plan_refuses_a_release_whose_image_scan_failed_and_offers_no_cut(repo, 
 
 def test_plan_given_no_way_to_read_the_journal_exits_2(repo, capsys):
     """Only the command line reads this host's journal; a caller giving no reader judges
-    nothing, never a release read as freshly scanned."""
+    nothing, never a release read as freshly updated or scanned.  The base lacks the
+    workflow, so the Monday update's read is the first to need it."""
     base, first, _, planned = _two_movers(repo)
     assert release.main(["plan", "--base", base, "--cut", first], root=repo.root,
                         readers=Readers(cards=planned)) == 2
     captured = capsys.readouterr()
     assert captured.out == ""
-    assert captured.err == ("release plan: nothing was judged: a release reads the image "
-                            "scan's runs from this host's journal (ruling plan#4027), and no "
-                            "way to read it was given\n")
+    assert captured.err == ("release plan: nothing was judged: a release reads the runs of "
+                            "the preparation of the Monday update from this host's journal, "
+                            "and no way to read it was given\n")
+
+
+def test_plan_reading_github_s_update_given_no_way_to_read_the_journal_exits_2(repo, capsys):
+    """The base holds the workflow, so the update is read on GitHub, and the image scan's read
+    is the one to need the journal: still nothing judged."""
+    base, cut, planned = _one_mover_on_the_workflow(repo)
+    runs = Runs(monday(1, datetime.now(UTC) - timedelta(days=2)))
+    assert release.main(["plan", "--base", base, "--cut", cut], root=repo.root,
+                        readers=Readers(cards=planned, actions=runs.actions)) == 2
+    assert capsys.readouterr().err == ("release plan: nothing was judged: a release reads the "
+                                       f"runs of the {SCAN.name} from this host's journal, and "
+                                       "no way to read it was given\n")
 
 
 def test_plan_exits_2_when_journalctl_fails(repo, capsys):
@@ -206,8 +241,8 @@ def test_plan_exits_2_when_journalctl_fails(repo, capsys):
     one."""
     base, first, _, planned = _two_movers(repo)
 
-    def failing() -> str:
-        raise subprocess.CalledProcessError(1, list(READ))
+    def failing(unit: str) -> str:
+        raise subprocess.CalledProcessError(1, list(command(unit)))
 
     assert release.main(["plan", "--base", base, "--cut", first], root=repo.root,
                         readers=Readers(cards=planned, journal=failing)) == 2

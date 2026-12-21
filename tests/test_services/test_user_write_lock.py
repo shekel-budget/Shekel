@@ -4,7 +4,7 @@ Shekel Budget App -- The per-user write lock, graded where it is taken (plan ste
 Grades the lock that serialises every anchor and opening compare-then-append
 and every structural pay-period mutation for one owner
 (:mod:`app.services.user_write_lock`), as it serialised every posting-ledger
-reconcile until plan step plan#2914 stopped the doors and the deploy calling them.
+reconcile until step#2914 stopped the doors and the deploy calling them.
 
 **What broke without it, measured.**  A reconcile was a read-modify-write: it
 read what the ledger had posted, subtracted it from what the account's facts
@@ -50,7 +50,7 @@ door production uses, and the same five properties survive the move:
 5. **It is keyed on the OWNER**: one distinct key per request however much it
    writes, and a companion's request takes its linked owner's key.  The
    deploy's every-owner form, graded here for acquiring ascending, went at
-   plan task plan#3077 with the deploy's ledger reconciles, its only callers,
+   task#3077 with the deploy's ledger reconciles, its only callers,
    and with it the one transaction that took the lock twice, which a case
    here graded as re-entrant.
 """
@@ -84,8 +84,8 @@ from tests._test_helpers import (
 #: What a statement issued BEFORE the owner's lock may touch, all of it read to
 #: sign the request in: the signed-in user's row (and the role row joined to
 #: it), and whether the session's sign-in record is live, asked as one EXISTS
-#: so no record is loaded (``app.services.sign_in_service.is_live``, ruling
-#: plan#4068).  The lock is keyed on the signed-in user's owner, so neither can
+#: so no record is loaded (``app.services.sign_in_service.is_live``,
+#: ruling#4068).  The lock is keyed on the signed-in user's owner, so neither can
 #: follow it.  Anything else before the lock is a read the lock does not cover.
 _READABLE_BEFORE_THE_LOCK = ("auth.users", "ref.user_roles", "auth.sign_ins")
 
@@ -157,7 +157,7 @@ def _checking_account(seed_user, name="Lock Probe Checking", balance="1500.00"):
     reads the governing assertion and appends (ruling R-EQ), so the save under
     test does real read-modify-write work rather than short-circuiting.  (Its
     non-zero opening correction gave the stored ledger's reconcile real work
-    too, until plan task plan#3076.)
+    too, until task#3076.)
     Built through the service, outside any request, so it takes no lock --
     which is the design: only a request's command transaction takes it.
 
@@ -205,7 +205,7 @@ class TestASaveLocksBeforeItReadsTheOwnersData:
         name no table but the three a sign-in reads (the user's row, the role
         row joined to it and the sign-in's record).  *The reconcile it reached,
         the stored ledger's account anchor sync, was the second
-        read-modify-write named here until plan task plan#3076 deleted it.*
+        read-modify-write named here until task#3076 deleted it.*
         """
         assert seed_periods_today
         with app.app_context():
@@ -275,7 +275,7 @@ class TestASaveLocksBeforeItReadsTheOwnersData:
         serialised its reads between Commit 16 and plan step X-f1c3c, not even
         the accidental serialisation the cash side lost at ruling R-EN.  *Its
         reconcile, the stored ledger's loan sync, was graded here too until
-        plan task plan#3076 deleted it.*
+        task#3076 deleted it.*
         """
         assert seed_periods_today
         with app.app_context():

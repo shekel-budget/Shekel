@@ -1,5 +1,5 @@
 """
-Shekel Budget App -- what the delete dialog says of money on a card (plan task plan#5095)
+Shekel Budget App -- what the delete dialog says of money on a card (task#5095)
 
 The dialog said "Your books record $800.00 as having left your account" of a row
 on the card, whose money left no account of the owner's: the card owes it.  A row

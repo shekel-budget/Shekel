@@ -55,8 +55,13 @@
      verdict        -- which of ``verdicts``' three names the sign means.
      verdicts       -- the three DIFF_* names, so the branches below compare
                        against THEM and not against re-typed literals.
-     reconciliation -- SpanAgreement, or None when the account holds no
-                       recorded bank line at all.
+     reconciliation -- SpanAgreement, or None when no statement has been
+                       imported for the account at all.
+     owes           -- True for a debt, whose balance is negative while money
+                       is owed.  The figures keep that sign, as the page around
+                       the card does (ruling R-CC57); the sentences say what is
+                       OWED, because "more than the account holds" reads
+                       backwards beside a negative balance.
      panel_id       -- the page region's DOM id.
      account_id     -- for the link to the day-by-day comparison.
 #}
@@ -97,7 +102,7 @@
         <dd class="font-mono mb-0">{{ money(d.books) }}</dd>
       </div>
       {# The books figure above leaves these out, so "every transaction" is untrue
-         without this line (ruling plan#5060): a card's purchases nobody has seen
+         without this line (ruling#5060): a card's purchases nobody has seen
          post, which the recorded balance does not hold either. #}
       {% if d.leaves_purchases_out %}
       <div class="text-body-secondary fs-xs">
@@ -106,7 +111,7 @@
       </div>
       {% endif %}
       {# So does a payment to the card marked paid after that balance was typed
-         (task plan#5093): in the books, and not in the balance. #}
+         (task#5093): in the books, and not in the balance. #}
       {% if d.leaves_payments_out %}
       <div class="text-body-secondary fs-xs">
         Leaves out {{ money(d.paid_since) }} paid to the card after you recorded
@@ -141,8 +146,20 @@
       {% if books_difference.verdict == books_difference.verdicts.DIFF_AGREES %}
         Everything you have recorded adds up to the balance you declared.
       {% elif books_difference.verdict == books_difference.verdicts.DIFF_UNRECORDED_SPEND %}
+        {# Books HIGHER than the declaration, so what is missing went OUT.  The
+           asset sentence named the two causes of the opposite sign until
+           task#5053: spend recorded twice, or income not recorded, each leave
+           the books LOWER. #}
+        {% if books_difference.owes %}
+        You say you owe more than your records account for: a charge Shekel has
+        not recorded, or a payment or refund it recorded that never arrived.
+        {% else %}
         Your records account for more than you say the account holds: spend
-        Shekel has recorded twice, or income it has not.
+        Shekel has not recorded, or income it recorded that never arrived.
+        {% endif %}
+      {% elif books_difference.owes %}
+        You say you owe less than your records account for: a payment or refund
+        Shekel has not recorded, or a charge it recorded that has not posted.
       {% else %}
         Your records do not account for what you say the account holds: money
         Shekel has not recorded, or spend it recorded that never left.
@@ -165,15 +182,14 @@
      step the two counts overlapped and each was phrased as its own fact
      about the whole span.*
 
-     "YOUR STATEMENTS' LINES" REFUSES MORE THAN IT MUST, NEVER LESS.  An import
-     stores the window it DECLARES (``declared_start`` / ``declared_end``,
-     plan step bank_import:X-f6b-1, which closed finding N-434), and the SECU
-     CSV, the only adapter today, declares its own first..last line day.  So a
-     March statement whose first transaction is the 5th does not vouch for
-     the 1st here even though it read it -- the safe direction for the gate
-     X-f3c-4 hangs on it.  A source declaring a wider window would be covered, and
-     drawing the comparison over such a window's quiet edges is finding
-     bank_import:BI-513's. #}
+     "YOUR STATEMENTS COVER" IS EACH FILE'S OWN CLAIM.  An import stores the
+     days it DECLARES (``declared_start`` / ``declared_end``, plan step
+     bank_import:X-f6b-1, which closed finding N-434), and the comparison takes
+     every one of them, quiet or not (finding#1516).  The SECU CSV states
+     no range, so it declares its own first..last line day: a March statement
+     whose first transaction is the 5th does not vouch for the 1st here even
+     though it read it, which is the safe direction for the gate X-f3c-4 hangs
+     on it.  The card's OFX states its range and is held to it. #}
   <div class="card-footer text-muted small">
     {% if d.span.is_empty %}
       Your books open on {{ d.opened_on.strftime('%b %-d, %Y') }}, on or after
@@ -184,7 +200,7 @@
       checked these days.
       <a href="{{ url_for('accounts.statements', account_id=books_difference.account_id) }}">Import one</a>.
     {% elif r.reconciles %}
-      Your statements' lines span all {{ r.day_count }} days from
+      Your statements cover all {{ r.day_count }} days from
       {{ r.first_day.strftime('%b %-d, %Y') }} to
       {{ r.last_day.strftime('%b %-d, %Y') }}, and on every one of them what
       your bank moved and what you recorded come to the same total.
@@ -194,8 +210,8 @@
       {{ r.first_day.strftime('%b %-d, %Y') }} to
       {{ r.last_day.strftime('%b %-d, %Y') }}.
       {% if r.unimported %}
-      {{ r.unimported }} of them fall outside the lines of every statement you
-      have imported, so they could not be compared.
+      {{ r.unimported }} of them fall outside every statement you have
+      imported, so they could not be compared.
       {% endif %}
       {% if r.imported_unchecked %}
       {{ r.imported_unchecked }} of them fall inside an imported statement but

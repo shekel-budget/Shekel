@@ -1,6 +1,6 @@
 """WHERE A DUE-DATE REPEAT'S DATES COME FROM -- the card it pays into.
 
-Plan step ``credit_card:CC-6``, its task plan#2787 (ruling plan#2671: a card
+Plan step ``credit_card:CC-6``, its task#2787 (ruling#2671: a card
 payment's dates are its repeat, and a new repeat is each statement's due
 date, worked out from the card's dated terms).  The recurrence package walks
 such a repeat over a :class:`~app.services.card_statement.DueDateSchedule`
@@ -20,14 +20,14 @@ copy of it on the rule would be a second home with no reconciler
 (``CLAUDE.md`` rule 14) -- the ruling's own words were that nothing should
 remember a day.  Read here on every pass, a terms change moves the walk on
 the next one with nothing to keep in step (re-placing the rows a pass already
-stored is plan#2675's).
+stored is task#2675's).
 
 **A due-date repeat whose destination is not a configured card is refused**,
 with :class:`~app.services.recurrence.RecurrenceResolutionError` naming the
 account: no destination at all (a transaction template, a payroll line's
 rule), an account that is not revolving, or a card with no terms (dormant,
 design 3.4, so it has no statement to fall due).  Each is a state the write
-doors refuse (plan#2788), so here it is a broken invariant, and the read side
+doors refuse (task#2788), so here it is a broken invariant, and the read side
 fails loudly on one rather than walking it as no dates -- the disposition the
 resolver takes for a stored cadence it cannot model.
 

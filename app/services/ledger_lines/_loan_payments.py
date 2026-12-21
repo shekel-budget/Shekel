@@ -32,9 +32,9 @@ the payment: not its covering movement, which a ``$0.00`` payment does not
 have (the seam writes no movement for a figure of nothing, and the walk still
 charges the installment).  WHICH payment paid what is the walk's answer
 (``loan_walk_reads``), never the ledger's.  Two payments on one day in one
-paycheck book a split each (ruling plan#4779, :mod:`._line`).
+paycheck book a split each (ruling#4779, :mod:`._line`).
 
-It was ``loan_posting_service._payments`` until plan task plan#2526 moved it
+It was ``loan_posting_service._payments`` until task#2526 moved it
 beside the worked-out read, which sums it.
 
 **Flask-isolated**: plain data in, plain values out; never imports
@@ -57,7 +57,7 @@ _ZERO_MONEY = Decimal("0.00")
 # attribute holding its amount (its flat read-through properties).  The
 # loan-linked leg is handled separately -- it books onto the loan's existing
 # Asset/Liability account mirror (the ``linked`` line), not a per-loan account
-# -- and is summed from the legs this table emits (finding plan#2972), so this
+# -- and is summed from the legs this table emits (finding#2972), so this
 # table is the one list of what a split moves off the loan: adding a component
 # is a one-line change, and dropping one cannot unbalance the booking.
 _LOAN_CORRECTION_COMPONENTS = (
@@ -89,7 +89,7 @@ def payment_split_lines(
     escrow (plan step X-au-g-2c-3b-2).
 
     **The legs sum to zero by construction, because the loan's leg is summed
-    from the component legs as built** (finding plan#2972).  It was a second
+    from the component legs as built** (finding#2972).  It was a second
     spelling of them, ``-(outcome.interest + outcome.escrow +
     outcome.excess)`` beside the component table, so a component dropped from
     one and not the other left the booking unbalanced.  Now a dropped

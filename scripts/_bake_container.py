@@ -2,9 +2,9 @@
 
 :mod:`scripts.build_test_db_image` starts it, builds the template in its cluster, shuts the
 cluster down and commits the container; HOW it runs is this module's.  Split out of that
-script by plan#4640, which took it past pylint's 1000 lines.
+script by step#4640, which took it past pylint's 1000 lines.
 
-Its cluster runs as every throwaway test cluster does (ruling plan#4660): in memory and
+Its cluster runs as every throwaway test cluster does (ruling#4660): in memory and
 non-durable, by the same mount and settings :mod:`scripts.private_cluster` gives a run's.  A
 tmpfs goes with its container, and ``docker commit`` would not capture one anyway, so the
 container itself copies the stopped cluster to where the image keeps it (:data:`_SCRIPT`).

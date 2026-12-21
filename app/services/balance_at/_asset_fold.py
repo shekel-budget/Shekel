@@ -104,7 +104,7 @@ convenience entries over it, for the readers that want only the
 modelled answer.
 
 **A read pass resolves an account once per lever set, however many readers
-ask** (plan task plan#4878).  :func:`modelled_fold` is the pass's one door to a
+ask** (task#4878).  :func:`modelled_fold` is the pass's one door to a
 resolved fold: it keeps each one on the pass and samples it again, because a
 sample does not move when the read runs further (:func:`resolve`).  Each reader
 folded the account from its first payday for itself until then, and
@@ -148,7 +148,7 @@ from ._levers import LeversInForce
 
 if TYPE_CHECKING:
     # Type-only: the read pass imports the seam, never the reverse
-    # (``_context``'s docstring, plan task plan#4520).
+    # (``_context``'s docstring, task#4520).
     from ._context import BalanceContext
 
 _ZERO = Decimal("0")
@@ -219,7 +219,7 @@ class ModelledFold:
             put in, the employee's amount and the employer's apart, and how
             much of the year's limit it left used, every payday from the
             owner's first through the read's end.  It was
-            ``contribution_by_day``, one sum a day, until plan task plan#4843;
+            ``contribution_by_day``, one sum a day, until task#4843;
             that map is the tier's own reading now
             (:attr:`~._asset_contributions.ContributionTier.credited_by_day`).
         through: The last day these steps cover.  Sampling a later one would
@@ -465,7 +465,7 @@ def resolve(
     the mis-pairing is unrepresentable rather than refused.  Since plan step
     **C9** (superseding ruling R-AG) the tier walks its projection axis through
     *horizon_end*, past the saved schedule as far as the accrual runs (**P7**),
-    and since task plan#3943 it takes the whole fold and derives that axis
+    and since task#3943 it takes the whole fold and derives that axis
     itself: its limit and match base read the fold's estimated transfers into
     the account.
 
@@ -484,7 +484,7 @@ def resolve(
             :class:`~app.services.balance_at._asset_contributions.ContributionInputs`
             -- its ``absent()`` constructor for a reader that cannot have a
             contribution feed.  **It carries the projection's levers too**
-            (plan task plan#4843, :class:`~._levers.ProjectionLevers`): the
+            (task#4843, :class:`~._levers.ProjectionLevers`): the
             annual return, the payroll feed and the typed contribution a page
             asked about, each in place of what the account stores for the days
             after the read's now.
@@ -546,7 +546,7 @@ def modelled_fold(
     account are readings of ONE resolved step list rather than producers a test
     keeps in step.
 
-    **Kept on the pass per account and per INPUTS** (plan task plan#4878).  The
+    **Kept on the pass per account and per INPUTS** (task#4878).  The
     levers are part of the inputs, so a page's what-if holds a fold of its own
     and can never answer the stored plan's reader.  The key compares a typed
     return or contribution by its amount and a payroll feed by its resolvers,

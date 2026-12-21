@@ -301,8 +301,8 @@ class TestPaydayWorkflowRegression:
         """Marking an expense as credit puts it on the card, with no payback.
 
         Covers Step 6: the user indicates an expense was charged to a
-        credit card rather than paid from checking.  Since plan task
-        plan#2929 (rulings plan#2887 / plan#2888) the row settles with its
+        credit card rather than paid from checking.  Since
+        task#2929 (ruling#2887 / ruling#2888) the row settles with its
         $75.00 moved on the card and no CC Payback row is written; until then
         it took status Credit and a payback in the next pay period.
         """
@@ -428,7 +428,7 @@ class TestPaydayWorkflowRegression:
           - Current period: 1 income ($2,000) + 2 expenses ($500, $300)
           - Anchor:         $1,000 at period 0 (from seed_periods_today)
           - A card owing $0.00 the day before the current period, added today
-            with its one payment (plan task plan#2933): a payoff row each
+            with its one payment (task#2933): a payoff row each
             payday from the current paycheck, paying what the card owes the
             day before it
 
@@ -439,7 +439,7 @@ class TestPaydayWorkflowRegression:
           4. Mark $500 expense as done
           5. Mark $300 expense as credit (on the card from the current
              period's first day; the card's payoff row pays it in the future
-             period, where the press wrote a payback until plan task plan#2929)
+             period, where the press wrote a payback until task#2929)
 
         Hand-calculated balances after all steps (the FOLD, ruling R-DH (a)):
 

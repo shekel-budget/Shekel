@@ -1,13 +1,13 @@
 """
 Shekel Budget App -- the analytics calendar counts each payment on the account it left
 
-Ruling plan#4938 (task plan#4808): the calendar's day, month and year figures
+ruling#4938 (task#4808): the calendar's day, month and year figures
 add what each item MOVED on the balance account, as the grid's totals do,
 whichever account its row is on.  They added a checking row's whole figure, so
 money bought on the card counted there and again in the card's payment, and a
 Savings bill paid from checking counted nowhere.  And an item is drawn as the
 grid draws it: Credit for a row put on the card, where the calendar said Paid
-(finding plan#3063).
+(finding#3063).
 
 **The setting** is :mod:`tests._money_moved`'s, whose shapes these are, every act
 made through its door on Jan 10.
@@ -222,7 +222,7 @@ def test_the_year_counts_a_savings_bill_paid_from_checking(world):
 
 
 def test_the_page_reads_one_january_with_both_shapes(world):
-    """Ruling plan#4938's example: $815.00 out until it, $575.00 since.
+    """ruling#4938's example: $815.00 out until it, $575.00 since.
 
     A $500.00 Groceries envelope with $165.00 bought on the Visa, and the
     $75.00 Dining bill put on it.  Through Jan 10: 500 - 165 = $335.00, the

@@ -1,6 +1,6 @@
 """Proxy trust tests (C-33, F-015/F-156): the bundled and shared nginx configs' real-IP
 trust, ``server_tokens``, forwarded address and the security headers they leave to the app
-(ruling plan#4210), and the shared vhost's flood brake (ruling plan#4215), read as text, and
+(ruling#4210), and the shared vhost's flood brake (ruling#4215), read as text, and
 the shared config parsed by ``nginx -t`` in a container.
 """
 
@@ -137,11 +137,11 @@ class TestSharedNginxRealIpAndTokens:
     def test_set_real_ip_from_cloudflared_alone(self) -> None:
         """The shared Nginx believes ``CF-Connecting-IP`` from one peer:
         cloudflared's pinned address on ``edge-tunnel``, the bridge it
-        shares with Nginx and Alloy and nothing else (rulings plan#3942,
-        plan#4066).  Any other trusted entry lets its peers choose the
+        shares with Nginx and Alloy and nothing else (ruling#3942,
+        ruling#4066).  Any other trusted entry lets its peers choose the
         client address: with the whole ``shekel-frontend`` /24 trusted, a
         forged LAN address from that bridge passed ``_lan-only.inc``
-        (measured 2026-11-13, plan#2181).
+        (measured 2026-11-13, step#2181).
 
         Every ``set_real_ip_from`` in ``nginx.conf`` and in each file of
         ``conf.d/`` (where a server-level entry would override the http
@@ -183,7 +183,7 @@ class TestSharedNginxRealIpAndTokens:
 
 class TestForwardedForIsTheAddressNginxVerified:
     """Each nginx deployment sends ``X-Forwarded-For`` as the address it
-    verified, alone (ruling plan#4213).  An appended header
+    verified, alone (ruling#4213).  An appended header
     (``$proxy_add_x_forwarded_for``) keeps whatever the client sent in front
     of it, and that leftmost entry is the one Flask-Login's session check
     read before the app removed the header.
@@ -213,7 +213,7 @@ class TestForwardedForIsTheAddressNginxVerified:
 
 class TestNoNginxFileSetsTheSecurityHeaders:
     """No nginx file sets any of the four security headers, whose one home
-    is the app's after-request hook (ruling plan#4210).  nginx's
+    is the app's after-request hook (ruling#4210).  nginx's
     ``add_header`` sends its copy beside the app's rather than replacing
     it, so production's ``/login`` carried each twice (measured
     2026-11-14).  The app's half, that it sends each once, is
@@ -245,7 +245,7 @@ class TestNoNginxFileSetsTheSecurityHeaders:
 
 class TestSharedVhostTakesTheFloodBrake:
     """``shekel.conf``'s HTTPS server takes the shared per-address flood
-    brake, as the host's other public vhosts do (ruling plan#4215): nginx
+    brake, as the host's other public vhosts do (ruling#4215): nginx
     drops a one-address flood before it ties up Gunicorn's two sync
     workers.  ``nginx.conf`` defines ``zone=public``, and
     ``TestSharedVhostNginxParse``'s ``nginx -t`` refuses a limit naming a

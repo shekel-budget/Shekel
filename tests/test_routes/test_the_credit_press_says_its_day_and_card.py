@@ -1,5 +1,5 @@
 """
-Shekel Budget App -- the Credit press says its day and asks which card (plan task plan#3056)
+Shekel Budget App -- the Credit press says its day and asks which card (task#3056)
 
 The popover's Credit press shows the day it puts the row on the card and lets
 the owner type the real one, using a "Money moved on" box; with no card in the

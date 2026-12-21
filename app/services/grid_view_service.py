@@ -30,12 +30,12 @@ Architecture (per CLAUDE.md "Architecture" and
   * No Flask imports.  Takes plain SQLAlchemy collections and the
     ``RowKey`` shape; returns plain ``list[RowKey]`` and ``dict``.  One
     read of the session: :func:`drawn_status` takes the status row it draws
-    by primary key, from the identity map once loaded (plan task plan#3054).
+    by primary key, from the identity map once loaded (task#3054).
     :func:`draws_blank` asks a transfer's definition for its card-payment
     settings, which pricing the row has already loaded: ``GET /grid`` issued
-    60 statements with it and without it (measured 2026-11-13, plan task
-    plan#3698).  The dashboard's due list and the calendar ask it too, and
-    leave out what it answers for (ruling plan#5174).
+    60 statements with it and without it (measured 2026-11-13,
+    task#3698).  The dashboard's due list and the calendar ask it too, and
+    leave out what it answers for (ruling#5174).
   * No monetary arithmetic.  Status / category / income-vs-expense
     filtering only; every displayed dollar amount still flows through
     ``balance_resolver`` per mobile-first v3 plan Section 1 rule 2.
@@ -182,7 +182,7 @@ def drawn_status(item: GridItem) -> Status | None:
     """Return the status row *item* is DRAWN as: what the grid shows of it.
 
     ``status_seam.drawn_status_id``'s answer as the ``ref.statuses`` row the
-    templates read (plan task plan#3054), a Jinja global of the same name: the
+    templates read (task#3054), a Jinja global of the same name: the
     cell's chip and badge, the mobile card's and the Plan row's badge, the
     status's name in their labels and on the popover's context line, and the
     popover's Credit / Undo CC choice and its Status dropdown's selection.  A
@@ -227,10 +227,10 @@ def other_accounts(item: GridItem, balance: Account) -> tuple[Account, ...]:
     own account or nothing.
 
     A Jinja global of the same name, read by the grid's ``account_chips``
-    macro, which spelled this walk itself until plan task plan#4808 gave it a
+    macro, which spelled this walk itself until task#4808 gave it a
     second reader, the analytics calendar's entries
     (:func:`~app.services.calendar_day_flows.build_day_entry`); the dashboard's
-    street is its third (plan task plan#5096), which chipped only a bill filed
+    street is its third (task#5096), which chipped only a bill filed
     on another account until then.
 
     Accounts are compared by id and an :class:`Account` is loaded only for a
@@ -262,7 +262,7 @@ def pays_nothing(
 
     :func:`draws_blank`'s question of a payment with no row yet: the calendar's
     estimated occurrences past the last saved paycheck, which are never paid
-    and keep no figure from a close (ruling plan#5174).
+    and keep no figure from a close (ruling#5174).
 
     Args:
         definition: The definition the payment is an occurrence of, or ``None``.
@@ -280,8 +280,8 @@ def draws_blank(
     """Return whether *item*'s cell draws no figure: a card's payoff row with nothing to pay.
 
     Every card has one payment, a payoff row each payday made with the card,
-    blank when nothing is owed (the card's amendment of 2026-11-05, plan task
-    plan#3698).  So a paycheck where the card owes nothing draws no ``$0``,
+    blank when nothing is owed (the card's amendment of 2026-11-05,
+    task#3698).  So a paycheck where the card owes nothing draws no ``$0``,
     where every paycheck drew one before.  True for a transfer side, Projected,
     whose definition is the card's worked-out payment
     (:func:`~app.services.cash_ledger.is_card_payment_definition`), showing
@@ -289,7 +289,7 @@ def draws_blank(
     mobile card and the Plan row ask it, each drawing the figure a screen
     reader still reads and the click the cell still takes.
 
-    **A list of what will move leaves such an item out** (ruling plan#5174):
+    **A list of what will move leaves such an item out** (ruling#5174):
     the dashboard's due list (``dashboard_service._pulse``) and the calendar
     (``calendar_items``), which drew it "overdue, $0.00" and "$0".  The grid
     keeps its cell because the payment's line is there whichever paycheck owes.

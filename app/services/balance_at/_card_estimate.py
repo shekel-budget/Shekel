@@ -1,7 +1,7 @@
 """Balance-at-T seam -- a card's worked-out payments past the last saved paycheck.
 
-Task plan#4526, rulings plan#3930 (past the last saved paycheck each
-occurrence is priced the way its row would be) and plan#4547 (a card's
+task#4526, ruling#3930 (past the last saved paycheck each
+occurrence is priced the way its row would be) and ruling#4547 (a card's
 payments are one walk on its own balance).  A card's worked-out payment is
 priced off what the card owes, and each priced payment joins what the next
 one reads (:mod:`._card_payment`), so no leaf can price one occurrence of it
@@ -17,7 +17,7 @@ next one reads.  An occurrence is placed and dated by the pass's one walk of
 every definition the owner has
 (:func:`~._owner_definitions.owed_past_the_schedule`), a repeat
 on each statement's due date through the card's due dates the pass attaches
-(plan#2787), and it is the payment one builder makes of a row too
+(task#2787), and it is the payment one builder makes of a row too
 (:func:`~._card_payment_rule._payment_of`).  It reads the card's running
 total extended by the card's own ESTIMATED tier (:mod:`._cash_estimate`): a
 bill on the card past the last saved paycheck is owed from the day it lands,
@@ -43,8 +43,8 @@ assembly hands its estimated tier), so the payer and the card cannot read two
 figures, and a what-if fold of the card (Undo CC's credit line) holds a walk
 of its own, priced off its own balance.
 
-**A statement's warning reads the walk too** (rulings plan#4546 and
-plan#4556): it names the first payment into the card after the statement's
+**A statement's warning reads the walk too** (ruling#4546 and
+ruling#4556): it names the first payment into the card after the statement's
 due date, saved or estimated, at the figure the card's balance takes in
 (:meth:`CardEstimate.payments_after`).  Past the last saved paycheck it reads
 as far as the payment's first day there and the money that payment counts,
@@ -181,11 +181,11 @@ class CardEstimate:
     def payments_after(self, day: date) -> "list[_Credit]":
         """Return the estimate's payments into the card after *day*, as far as a warning reads.
 
-        A statement's next payment, saved or estimated (rulings plan#4546 and
-        plan#4556, the module docstring): the card's own payments and the
+        A statement's next payment, saved or estimated (ruling#4546 and
+        ruling#4556, the module docstring): the card's own payments and the
         estimate's other transfers into it, each at the figure the card's
-        running total takes in, a refund or a credit being no payment (ruling
-        plan#4258).  Read through the first payment past the last saved
+        running total takes in, a refund or a credit being no payment
+        (ruling#4258).  Read through the first payment past the last saved
         paycheck and the money that payment counts
         (:attr:`_EstimatedPayment.counts_to`), and no further, whatever
         *day* is: the caller reads its saved payments to the last saved
@@ -448,13 +448,13 @@ def _dated_on(unwritten: UnwrittenOccurrence) -> date:
     """Return the day an occurrence's row would be dated: the due date it would carry.
 
     The day a saved row of the card's is dated by, its own date
-    (:func:`~._cash_plan.dated_on_a_card`, ruling plan#4823), so an occurrence
+    (:func:`~._cash_plan.dated_on_a_card`, ruling#4823), so an occurrence
     and a saved row read one day.  Its paycheck always holds it
     (:func:`~app.services.recurrence._row_day.date_row`: a cadence funded by
     the paycheck containing its date is due on it, every other on its
     paycheck's payday), so the payer's debit, attributed to its paycheck's
     clamp of it (:attr:`~._cash_estimate.EstimatedFlow.attributed_on`), reads
-    that day too.  It read that clamp until task plan#4588, the saved row's
+    that day too.  It read that clamp until task#4588, the saved row's
     old dating, which never moved one.
     """
     return unwritten.due_date
@@ -468,7 +468,7 @@ def _the_rest(
     Money into the card is a credit, held from the day it lands and counted
     by its own date, as :func:`~._card_credits._planned_credits` reads the
     plan's: a payment when a transfer brings it, a refund or a credit when a
-    transaction does (ruling plan#4258).  Money out of the card is owed from
+    transaction does (ruling#4258).  Money out of the card is owed from
     the day it lands.  Each lands where the tier lands it
     (:meth:`~._cash_estimate.EstimatedCashTier.day_nets_through`).
 

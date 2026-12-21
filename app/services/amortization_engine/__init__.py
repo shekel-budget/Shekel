@@ -38,9 +38,9 @@ step recurrence:R16-f deleted both with the raw target-date search.*
 
 *A payment's three dates (``PaymentDates``, in ``_dates``) and the
 schedule-slot helpers (``schedule_dates``, ``slotted_dates``) lived here too,
-for the payment feeds and the schedule replay, until plan task plan#3389
+for the payment feeds and the schedule replay, until task#3389
 deleted them with the date feed (plan step recurrence:R16-e): the replay went
-at plan task plan#3385 and the priced feed at plan task plan#3388, which left
+at task#3385 and the priced feed at task#3388, which left
 the date feed the chain's one reader.*
 """
 

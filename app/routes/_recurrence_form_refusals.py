@@ -342,8 +342,8 @@ def is_loan_payment(template: Any) -> bool:
     **ONE reading of the settings-row test**: the amount model's
     :func:`~app.services.cash_ledger.is_loan_payment_definition`, which the
     one reading of which rule prices a transfer definition composes
-    (:func:`~app.services.cash_ledger.transfer_definition_rule`, ruling
-    plan#4548), so a written row, the balance seam's estimate and this form
+    (:func:`~app.services.cash_ledger.transfer_definition_rule`,
+    ruling#4548), so a written row, the balance seam's estimate and this form
     decide what a loan payment is the same way.  A third spelling here was
     what R16-b-2's adversarial review found; the kind-agnostic ``getattr``
     lives there now, so a transaction template still answers ``False``
@@ -691,10 +691,10 @@ class StrandingCheck:
     ARCHIVED definition the rows its unarchive would restore (rulings
     **R-PC93**, **R-PC95**), which read after the edit would already leave out
     every row the edit moves below the books; which occurrences the definition
-    named, whose rows the save does not date (task plan#4849); the account
-    its money went to, which says whether the save is a move (ruling
-    **plan#4879**); and whether it repeated, which says whether a save leaving
-    no rule cleared one (task plan#5092).  One value, built by
+    named, whose rows the save does not date (task#4849); the account
+    its money went to, which says whether the save is a move
+    (**ruling#4879**); and whether it repeated, which says whether a save leaving
+    no rule cleared one (task#5092).  One value, built by
     :meth:`before_the_edit` where each
     edit door captures its before-image, so no door can ask the refusal
     without having asked first.  Everything else the refusal reads is the
@@ -773,7 +773,7 @@ def refuse_stranding_save(
     rules above, because it reads what the save would LEAVE -- the conflict
     chooser's answers included, which is why the doors hand it to
     ``_recurrence_regenerate.regenerate_or_conflict_chooser`` to ask
-    between the answers and the pass (task plan#4809).  So the session
+    between the answers and the pass (task#4809).  So the session
     holds the edit, and a refusal ROLLS IT BACK before it flashes.  **It
     reads a pass built HERE, after every write the door makes before
     regenerating** (the round-8 review's L1), exactly as the regeneration

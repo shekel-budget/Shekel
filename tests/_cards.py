@@ -1,9 +1,9 @@
-"""A credit card for a test to put a row on (plan task plan#2929).
+"""A credit card for a test to put a row on (task#2929).
 
 A Credit press puts the row on the owner's card, so every test of the press
 needs one.  Many files build their own (``_card`` in a dozen of them); this is
 the one the Credit press's tests share.  A card with its one payment, as the
-create door makes it (plan task plan#2933): through the door itself
+create door makes it (task#2933): through the door itself
 (:func:`add_card_by_its_door`), or by its acts on a calendar fixed in the past
 (:func:`add_card_with_its_payoff`).
 And the one way left to keep a BILL's payment on a card under a row that is
@@ -63,11 +63,11 @@ def add_card_by_its_door(
 ) -> Account:
     """POST the create form for a card owing nothing on *owed_on*; return the card it made.
 
-    The door makes the card's one payment with it (plan task plan#2933) on its
+    The door makes the card's one payment with it (task#2933) on its
     read pass for today, so the payment repeats from the paycheck holding
     today.  *owed_on* is the day the $0.00 owed is true, which is the day its
     books open too: a purchase put on the card is owed on top of it whatever
-    its day (ruling plan#5060), from its own day after *owed_on*, and from the
+    its day (ruling#5060), from its own day after *owed_on*, and from the
     day after *owed_on* when it is dated by then.
 
     Args:
@@ -100,7 +100,7 @@ def add_card_with_its_payoff(
     """Return a new card of the owner's, owing nothing, with its one payment made as of *added_on*.
 
     **The create door's three acts, in its order** (``routes/accounts/crud.
-    create_account``, plan task plan#2933): the payment settled against the
+    create_account``, task#2933): the payment settled against the
     owner's primary before the card is written
     (``card_payoff.plan_payoff``), the card, then the payment made on a read
     pass (``card_payoff.make_payoff``).  The pass is held at *added_on*
@@ -115,7 +115,7 @@ def add_card_with_its_payoff(
             the primary that pays the card.
         name: The card's name.
         added_on: The day the card is added: its payment repeats from the
-            paycheck holding it (ruling plan#2669).
+            paycheck holding it (ruling#2669).
 
     Returns:
         The card :class:`~app.models.account.Account`, its payment and rows
@@ -142,7 +142,7 @@ def payoffs_around_a_charge(
     """Add the Visa owing $0.00 and put $75.00 on it this paycheck; return it and its payoff rows.
 
     Moved out of ``tests/test_routes/test_grid/test_a_payoff_with_nothing_to_pay.py``
-    (task plan#3699), whose example it is: the Visa is added by its door owing
+    (task#3699), whose example it is: the Visa is added by its door owing
     $0.00 the day before this paycheck began, and a $75.00 Restaurant row in
     this paycheck goes on it by Credit.  So this paycheck's payoff pays the
     $0.00 owed the day before it began, the next paycheck's the $75.00, and
@@ -228,11 +228,11 @@ def add_savings(seed_user, name: str = "Savings", *, observed_on=None) -> Accoun
     """Return a new active Savings account of the owner's: where a bill paid from Checking lives.
 
     **Why a test of a payment kept elsewhere plans its bill on Savings**
-    (ruling plan#3104, developer 2026-11-09, whose option text moved those
+    (ruling#3104, developer 2026-11-09, whose option text moved those
     tests "to a second checking or savings account, where it still works"):
     a revert of a row put on the card takes its payment home now, and "Paid
     from" names the row's own account or another account of the owner's
-    that holds cash, never a card (ruling plan#3227,
+    that holds cash, never a card (ruling#3227,
     ``movement_account.admitted_movement_account_id``).  So a bill reopened
     with its payment on another account is paid from one cash account and
     planned on another: here, planned on Savings and paid from Checking.
@@ -256,7 +256,7 @@ def move_definition_to_checking(seed_user, txn: Transaction) -> None:
     """Move *txn*'s definition onto the owner's Checking through the maintain pass, and commit.
 
     **The one way left to keep a bill's payment on a card under a row that is
-    not the card's** (ruling plan#3104, finding plan#3105).  A refund received
+    not the card's** (ruling#3104, finding#3105).  A refund received
     into the card and reopened keeps its money there too, but it is income and
     never drawn Credit.  A revert of a row put on the card takes its payment
     home (``status_seam._covering._move_home``), but

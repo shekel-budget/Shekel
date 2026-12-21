@@ -220,7 +220,7 @@ def calendar_tab():
     except CalendarAccountNotResolvableError:
         # F-2: 404 matches the project security rule ("404 for both 'not
         # found' and 'not yours'", app/utils/auth_helpers.py).  It named a
-        # CSV branch above as sharing it until plan task plan#3529; plan step
+        # CSV branch above as sharing it until task#3529; plan step
         # P-AN4 had removed that export.
         abort(404)
 
@@ -477,7 +477,7 @@ def income_statement_tab():
     today = display_today()
     # One read pass, on the owner's day: its calendar is the ``<select>``'s and
     # the statement's, a card's books are its fold's, and the statement stops
-    # at its day (ruling plan#4580, task plan#4583).
+    # at its day (ruling#4580, task#4583).
     balance_ctx = BalanceContext.build(current_user.id, as_of=today)
     calendar = balance_ctx.calendar()
 
@@ -532,8 +532,8 @@ def balance_sheet_tab():
         return shell
 
     # The owner's civil day (ruling R-M), not the process clock this read until
-    # task plan#4583: the as-of picker stops at it, and so does the ledger the
-    # sheet folds (ruling plan#4580).
+    # task#4583: the as-of picker stops at it, and so does the ledger the
+    # sheet folds (ruling#4580).
     today = display_today()
     as_of = _resolve_as_of_param(request.args.get("as_of"), today)
     report = ledger_report_service.compute_balance_sheet(

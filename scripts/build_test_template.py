@@ -31,7 +31,7 @@ Four steps, in order:
    migration that cannot run inside the deploy's transaction fails the
    next template rebuild), refuses any table, column, constraint or index
    the chain builds differently from the models
-   (:func:`scripts.schema_parity.refuse_schema_drift`, finding plan#1858;
+   (:func:`scripts.schema_parity.refuse_schema_drift`, finding#1858;
    its module says what it does not compare),
    applies the audit infrastructure idempotently (so the LATEST
    in-code trigger definitions win over any migration-frozen state),
@@ -55,7 +55,7 @@ Four steps, in order:
 4. **Close** the template to connections (``ALTER DATABASE ...
    ALLOW_CONNECTIONS false``), so no one can connect to it and write
    to what every clone copies; ``CREATE DATABASE ... TEMPLATE`` still
-   copies it (ruling plan#3870).  Last, because the verify connects.
+   copies it (ruling#3870).  Last, because the verify connects.
 
 Environment variables (read at module load before app import):
 
@@ -322,8 +322,8 @@ def _populate_template(app) -> None:
        instead of at a release.  Then
        :func:`scripts.schema_parity.refuse_schema_drift` builds the
        models beside the migrated schemas and refuses the template when
-       the two disagree on any table, column, constraint or index (finding
-       plan#1858): ``scripts/init_database.py`` builds a fresh database
+       the two disagree on any table, column, constraint or index
+       (finding#1858): ``scripts/init_database.py`` builds a fresh database
        from the models, so a difference is a schema a fresh install holds
        and production does not.  It runs BEFORE step 3 so it compares the
        chain with the models and nothing else; the infrastructure the
@@ -359,7 +359,7 @@ def _populate_template(app) -> None:
     8. ``apply_pay_stub_infrastructure``: a transcribed pay stub is never
        deleted and never moved (plan step salary:S11-a), and
        ``apply_pay_entry_infrastructure``: a salary profile holds at least
-       one pay entry (task plan#3167), the same contract.
+       one pay entry (task#3167), the same contract.
     9. ``apply_deleted_row_infrastructure``: a deleted row takes no money
        (plan step credit_card:CC-5-4a-4), and
        ``apply_side_band_infrastructure``: a transfer side's record is dated
@@ -468,7 +468,7 @@ def _populate_template(app) -> None:
         )
         db.session.commit()
 
-        # A salary profile holds at least one pay entry (task plan#3167,
+        # A salary profile holds at least one pay entry (task#3167,
         # ruling R-SAL68): idempotent re-application, same contract, and a
         # refusal a FIXTURE can trip -- one that commits a profile with no
         # entry is building a state production cannot hold.
@@ -579,7 +579,7 @@ def _verify_template_state() -> None:
 def _close_template_to_connections() -> None:
     """Switch connections to the template off, so no one can write to a seed.
 
-    Ruling plan#3870: every test's database is a copy of this one, so a
+    ruling#3870: every test's database is a copy of this one, so a
     connection that wrote to it would change every later test's start
     state.  PostgreSQL then refuses every connection to it, a superuser's
     included, and ``CREATE DATABASE ... TEMPLATE`` still copies it

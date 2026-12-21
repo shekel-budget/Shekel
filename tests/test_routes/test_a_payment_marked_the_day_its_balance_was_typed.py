@@ -1,7 +1,7 @@
 """
 Shekel Budget App -- a payment marked paid on the day the card's balance was typed stays paid
 
-Plan step **credit_card:CC-6**, its task plan#5093.  A balance typed for the card closes its
+Plan step **credit_card:CC-6**, its task#5093.  A balance typed for the card closes its
 own day, so the dates alone put a payment sent after it, that same day, inside it: the card
 went on owing the money and the next payment asked for it again.  The payment now names the
 last balance it is not in (``Transfer.after_balance_id``).
@@ -189,7 +189,7 @@ class TestThePayoffStaysPaid:
     def test_a_balance_typed_before_its_date_needs_no_name(
         self, client, seed_user, card, payoff,
     ):
-        """$800.00 typed Jan 10: the dates say it, and the card keeps Jan 16 (plan#4906)."""
+        """$800.00 typed Jan 10: the dates say it, and the card keeps Jan 16 (ruling#4906)."""
         row = _row_of(payoff, _JAN_16)
         _true_up(card, "800.00", _JAN_10)
         _paid(client, row)
@@ -300,7 +300,7 @@ class TestALaterChangeKeepsIt:
     ):
         """$500.00 over the unpaid row, $300.00 typed Jan 24, Paid Jan 27: still $300.00 owed.
 
-        Marking it moves nothing on the card (task plan#5129), so it counts from Jan 17, the
+        Marking it moves nothing on the card (task#5129), so it counts from Jan 17, the
         day it did unmarked.  Checking: 1,000 - 500 - 300 = $200.00 on Jan 30.  The control,
         measured at 1acc8d187, dated it Jan 27: 300 - 500 = -$200.00 owed, and Jan 30 asked
         $0.00, so checking read $500.00.
@@ -353,7 +353,7 @@ class TestALaterChangeKeepsIt:
     def test_a_day_typed_before_the_balance_puts_it_inside(
         self, client, seed_user, card, payoff,
     ):
-        """He types that the money left Jan 16: the Jan 17 balance held it (plan#2963).
+        """He types that the money left Jan 16: the Jan 17 balance held it (ruling#2963).
 
         The card owes the $800.00 he typed and Jan 30 asks it, as for any payment made
         before a balance was typed.
@@ -413,7 +413,7 @@ class TestThePlanSaysWhichPaymentsComeAfter:
 
         Paid Jan 20 the plan had it a week ahead: $0.00 owed and Feb 27 asks $0.00, where the
         control read $800.00 for both.  Paid Jan 27 it keeps that date, which that day's
-        balance closes (ruling plan#2889), as before.
+        balance closes (ruling#2889), as before.
         """
         due = _scheduled(seed_user, card)
         row = _row_of(due, _JAN_27)
@@ -427,7 +427,7 @@ class TestThePlanSaysWhichPaymentsComeAfter:
 
     @pytest.mark.parametrize("on", [_JAN_16, _JAN_17])
     def test_a_tick_on_the_cards_own_list_names_none(self, seed_user, card, payoff, on):
-        """The card's balance showed it and he ticks it there: it is inside (plan#3046).
+        """The card's balance showed it and he ticks it there: it is inside (ruling#3046).
 
         Typed for Jan 16 too, the payment's own date, which the tick records.
         """

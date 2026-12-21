@@ -95,7 +95,7 @@ class SecurityEventKind(str, enum.Enum):
     PASSWORD_CHANGED = "password_changed"
     MFA_ENABLED = "mfa_enabled"
     #: Written by ``/mfa/disable`` until no account could turn two-factor
-    #: off (ruling plan#3604); nothing writes it now.  It stays so a row
+    #: off (ruling#3604); nothing writes it now.  It stays so a row
     #: that recorded it before still shows its banner, and
     #: ``ck_users_security_event_kind`` still names it.
     MFA_DISABLED = "mfa_disabled"

@@ -9,7 +9,7 @@ the caller loads the card's terms
 through the seam, and every function here takes plain values and returns
 plain data -- the :mod:`app.services.rate_period_engine` discipline.
 
-**The terms are a DATED SERIES** (plan#2331, developer ruling **plan#2333**):
+**The terms are a DATED SERIES** (step#2331, developer **ruling#2333**):
 each :class:`~app.models.credit_card_params.CreditCardParams` version is in
 force from its ``effective_date`` until the next one's, and before the
 earliest the earliest (:func:`terms_in_effect`, the ONE walk every reader of
@@ -22,7 +22,7 @@ rule, and picks the version itself:
   TRANSITIONAL cycle, from the last close under the old day to the first under
   the new one -- short or long by the date the owner enters, as Regulation Z
   allows (official interpretation comment 2(a)(4)-3 exempts it from the
-  equal-cycle rule).  plan#2333's example: close 20 through February, close 5
+  equal-cycle rule).  ruling#2333's example: close 20 through February, close 5
   from Mar 1, so the Feb 20 statement is ``[Jan 20, Feb 20)`` and the next
   ``[Feb 20, Mar 5)``.  A month that holds a change can hold two closes, which
   is why nothing here is keyed by month.
@@ -78,7 +78,7 @@ step credit_card:CC-5-5a moved it into the balance seam (ruling **R-CC47**),
 and plan step CC-5-5b moved it out again beside the balance doors that read
 it, so the net-worth surfaces, the doors and the statement read ONE flip.  The statement
 balance is the card payment rule's (**R-CC22**), stated by
-:func:`app.services.balance_at.statements_to_fall_due` (task plan#2681): the flip
+:func:`app.services.balance_at.statements_to_fall_due` (task#2681): the flip
 of the fold at the end of :attr:`CycleWindow.valuation_date`, less any money
 dated by then that the fold does not hold yet, since the date decides the
 statement.  A payday row's base under R-CC22 is the same flip at the end of the
@@ -92,13 +92,13 @@ month otherwise (closes Sep 20, due Oct 15).  Issuers state both days and this
 reads them as stated.
 
 **A payment that repeats on each statement's due date** (plan step CC-6,
-ruling plan#2671) walks :class:`DueDateSchedule`: the slice of the dated terms
+ruling#2671) walks :class:`DueDateSchedule`: the slice of the dated terms
 the due dates read, held as plain values so the recurrence walk that takes it
 can key a memo on it, and its :meth:`DueDateSchedule.on_or_after`, every due
 date in date order.  Close order is not date order: a short transitional cycle
 can fall due before the long one ahead of it.  So the statement a payment on one
 of those dates pays is asked by its due date
-(:func:`close_of_statement_paid_on`, plan#2879), never read off the last close.
+(:func:`close_of_statement_paid_on`, task#2879), never read off the last close.
 
 All arithmetic is :class:`~decimal.Decimal`; :func:`~app.utils.money.round_money`
 is applied at the one boundary where a fraction of a cent can arise (the
@@ -514,8 +514,8 @@ class DueDateTerms:
 class DueDateSchedule:
     """A card's statement due dates, as the dated terms that decide them.
 
-    What a repeat on each statement's due date walks (plan step CC-6, ruling
-    plan#2671): the read pass builds one from the card's versions
+    What a repeat on each statement's due date walks (plan step CC-6,
+    ruling#2671): the read pass builds one from the card's versions
     (:meth:`of`) and hands it to the recurrence walk, which never loads terms
     itself.  Hashable and compared by value, so two reads of unchanged terms
     are equal and a change of terms is a different value.

@@ -2,10 +2,10 @@
 
 The surface half of the settle-with-tender door: the full-edit popover
 renders a ``<select name="tender_account_id">`` over the accounts a payment
-under the row may have moved through (ruling plan#3227, which replaced
+under the row may have moved through (ruling#3227, which replaced
 **R-CC39**: the row's own first, then every account of the owner's that holds
 cash, never a card; on money coming in, "Received into", the cards after the
-cash, ruling plan#3310; drawn only when there is a choice, **R-CC34**),
+cash, ruling#3310; drawn only when there is a choice, **R-CC34**),
 preselected from what the row RECORDS (**R-CC42**); its Paid / Received
 buttons carry the picker into ``mark_done`` by ``hx-include``, and its Save
 carries it through the PATCH door.  What is graded here is what the template
@@ -15,7 +15,7 @@ correction that re-points the payment, the refusals (a foreign account's 404,
 a card's and an account holding no cash's 400), and the surfaces that must
 stay byte-identical for an owner with no other account to pick.
 
-Rewritten to plan#3227's list at plan task plan#3232 under the developer's OK
+Rewritten to ruling#3227's list at task#3232 under the developer's OK
 of 2026-11-10: where a card was planted only so the picker had a choice, a
 Savings account is (:func:`tests._cards.add_savings`), because a card is no
 choice on a bill any more.
@@ -126,7 +126,7 @@ def _movement(txn_id):
 
 
 class TestThePickerRendersOnlyWhereThereIsAChoice:
-    """Rulings plan#3227 / plan#3310 / R-CC34: the list, drawn only when it holds more than one."""
+    """ruling#3227 / ruling#3310 / R-CC34: the list, drawn only when it holds more than one."""
 
     def test_no_card_means_no_picker_and_no_hx_include(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -142,7 +142,7 @@ class TestThePickerRendersOnlyWhereThereIsAChoice:
     def test_a_card_alone_draws_no_picker_on_a_bill(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """Ruling plan#3227: a card is no "Paid from" choice, so checking and a card draw none."""
+        """ruling#3227: a card is no "Paid from" choice, so checking and a card draw none."""
         with app.app_context():
             _card(seed_user)
             txn = _bill(seed_user, seed_periods_today[4])
@@ -170,7 +170,7 @@ class TestThePickerRendersOnlyWhereThereIsAChoice:
     def test_money_coming_in_offers_the_cash_then_the_cards(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """Ruling plan#3310: a refund's "Received into" lists Checking, Savings, then the card."""
+        """ruling#3310: a refund's "Received into" lists Checking, Savings, then the card."""
         with app.app_context():
             checking = seed_user["account"]
             card = _card(seed_user)
@@ -206,7 +206,7 @@ class TestThePickerRendersOnlyWhereThereIsAChoice:
     ):
         """The kept record's account, on a Projected row, so an untouched re-settle keeps it.
 
-        Re-expressed by ruling plan#3104 (:func:`tests._cards.add_savings`): a Savings bill
+        Re-expressed by ruling#3104 (:func:`tests._cards.add_savings`): a Savings bill
         paid from Checking, where it was a Checking bill paid from the card.
         """
         with app.app_context():
@@ -241,8 +241,8 @@ class TestThePickerRendersOnlyWhereThereIsAChoice:
         Paid button on the reverted row, which posts the echo the picker
         shows and keeps the payment on the archived account (ruling R-CC42:
         where the money moved survives a revert).  The account was a card
-        until plan task plan#3232, which re-expressed it on Savings (ruling
-        plan#3227: "Paid from" names no card; ruling plan#3104 takes a
+        until task#3232, which re-expressed it on Savings
+        (ruling#3227: "Paid from" names no card; ruling#3104 takes a
         revert off a card, which a Savings payment is not).
         """
         with app.app_context():
@@ -342,10 +342,10 @@ class TestMarkDoneTakesTheTender:
     def test_a_card_posted_to_paid_is_a_400_fragment_and_settles_nothing(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """A hand-built Paid naming the card is refused in words (plan#3057's review, MEDIUM-2).
+        """A hand-built Paid naming the card is refused in words (task#3057's review, MEDIUM-2).
 
         Credit puts a bill on a card, so Paid naming one is refused rather than
-        settled on the card dated today (ruling plan#3227).
+        settled on the card dated today (ruling#3227).
         """
         with app.app_context():
             card = _card(seed_user)
@@ -364,7 +364,7 @@ class TestMarkDoneTakesTheTender:
     def test_a_refund_posted_into_the_card_is_received_on_the_card(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """Ruling plan#3310: Received into the card, its `$25.00` movement on the card."""
+        """ruling#3310: Received into the card, its `$25.00` movement on the card."""
         with app.app_context():
             card = _card(seed_user)
             txn = _refund(seed_user, seed_periods_today[4])
@@ -416,7 +416,7 @@ class TestMarkDoneTakesTheTender:
     def test_an_account_that_holds_no_cash_is_a_400_fragment(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """A 401(k) is not cash: refused, nothing settled (ruling plan#3227)."""
+        """A 401(k) is not cash: refused, nothing settled (ruling#3227)."""
         with app.app_context():
             add_savings(seed_user)
             retirement = create_account_of_type(
@@ -517,7 +517,7 @@ class TestThePatchDoorTakesTheTender:
     def test_changing_received_into_on_a_received_refund_moves_it_onto_the_card(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """Ruling plan#3310 at the correction door: a refund on checking corrected onto the card."""
+        """ruling#3310 at the correction door: a refund on checking corrected onto the card."""
         with app.app_context():
             checking = seed_user["account"]
             card = _card(seed_user)
@@ -559,7 +559,7 @@ class TestThePatchDoorTakesTheTender:
     ):
         """The documented unlock path: Status = Projected, the picker echoing the tender.
 
-        Re-expressed by ruling plan#3104 (:func:`tests._cards.add_savings`): a Savings bill
+        Re-expressed by ruling#3104 (:func:`tests._cards.add_savings`): a Savings bill
         paid from Checking, where it was a Checking bill paid from the card,
         whose revert now takes the payment home
         (``test_undo_cc_on_the_card``'s Save with Status on Projected).

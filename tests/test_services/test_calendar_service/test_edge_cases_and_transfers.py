@@ -104,7 +104,7 @@ class TestATransferIsALegOfItsParent:
 
     ``query_transactions_for_range`` answers the set's OWN rows -- no
     shadow -- then one leg per transfer the set touches, on the side the
-    set shows, as one list (plan step plan#2130), and the day fold prices a
+    set shows, as one list (step#2130), and the day fold prices a
     leg through ``contributions_by_key`` keyed by ``cell_key``.  The money
     cases of ``test_cash_flow_set_and_month_end.py``'s
     ``TestTheCalendarReadsTheCashFlowSet`` (R-CC23, the far leg) already grade
@@ -122,7 +122,7 @@ class TestATransferIsALegOfItsParent:
         checking -> savings transfer; savings holds no row of its own.
         Checking's load answers the Rent row alone and one EXPENSE leg on
         checking; savings' answers no row and one INCOME leg on savings.
-        Each is one list, checked by ``cell_key`` (ruling plan#2218, where it
+        Each is one list, checked by ``cell_key`` (ruling#2218, where it
         read the two halves of ``PlanItems``): the same items, in the same
         order, rows then legs.
         Until plan step ``balance:X-bi-6-4d-2`` the case also read that no row
@@ -211,7 +211,7 @@ class TestATransferIsALegOfItsParent:
     ):
         """A $300.00 savings -> card transfer on checking's calendar (set
         ``(checking, card)``): one INCOME cell, the card's leg, 300.00 in and
-        in no total, being the card's (ruling plan#3526) -- R-CC23's
+        in no total, being the card's (ruling#3526) -- R-CC23's
         one-endpoint arm end to end, the reader-level twin of
         ``test_transfer_legs/test_the_grids_legs.py``'s case (X-bi-6-1b)."""
         with app.app_context():
@@ -244,7 +244,7 @@ class TestATransferIsALegOfItsParent:
         """A $250.00 checking -> savings transfer due 01-06, then cancelled: no cell on the 6th.
 
         The calendar loads the balance-contributing band
-        (``StatusBand.BALANCE_CONTRIBUTING``), and since ruling plan#2262
+        (``StatusBand.BALANCE_CONTRIBUTING``), and since ruling#2262
         deleted the Python re-check in ``_assign_transactions_to_days`` the
         band's clause over ``Transfer`` is the one thing that keeps a
         cancelled transfer's leg off the calendar.  This is the calendar's

@@ -23,8 +23,8 @@ along.
   a refusal leaves nothing behind -- which is what makes "nothing was changed",
   the phrase every refusal message here ends with, true rather than reassuring;
 * a DOMAIN refusal is the user's own sentence, flashed as it was written --
-  and LOGGED at WARNING with its class through :func:`log_refusal` (finding
-  plan#1464), so an operator reading the log after the fact has the trail a
+  and LOGGED at WARNING with its class through :func:`log_refusal`
+  (finding#1464), so an operator reading the log after the fact has the trail a
   screen alone never left;
 * a DATABASE error is not, so it goes to
   :func:`~app.routes._commit_helpers.handle_db_error`, which logs the detail
@@ -142,7 +142,7 @@ def run_statement_door(
 
 
 def log_refusal(logger: logging.Logger, exc: Exception) -> None:
-    """Log a designed refusal at WARNING with its class (finding plan#1464).
+    """Log a designed refusal at WARNING with its class (finding#1464).
 
     A refusal used to be flashed and never logged, so an operator reading the
     app log after the fact had no trail of it.  Both door helpers

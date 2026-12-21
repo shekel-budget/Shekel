@@ -1,4 +1,4 @@
-"""A card is made with its one payment (task plan#2933; rulings plan#2888, plan#2926, plan#2669).
+"""A card is made with its one payment (task#2933; ruling#2888, ruling#2926, ruling#2669).
 
 Adding a card through the create door, or re-typing an account into a card,
 makes its payoff row each payday: from the owner's primary account, the one the
@@ -72,10 +72,10 @@ class TestACardIsMadeWithItsPayment:
         Its payment comes out of checking, the account the grid opens on, into
         the card, named in plain words, in the mode that works out everything on
         the card, and no row stores a figure.  Its repeat starts in the current
-        paycheck (plan#2669), but the card's books open today, and no row lands
+        paycheck (ruling#2669), but the card's books open today, and no row lands
         on or before an account's books opening (rulings R-PC85, R-PC86): the
         $500.00 owed is dated today, so the first payday after it pays it
-        (plan#2910).  That row pays what the card owes the day before it,
+        (ruling#2910).  That row pays what the card owes the day before it,
         $500.00, and the next pays what is left: $500.00 - $500.00 = $0.00.
         """
         with app.app_context():
@@ -179,7 +179,7 @@ class TestACardNothingCanPayIsRefused:
         """Checking archived, the grid falls back to an account that holds no cash: refused.
 
         The card was made, its payment leaving that account each payday
-        (plan task plan#5095).
+        (task#5095).
         """
         with app.app_context():
             create_account_of_type(
@@ -239,7 +239,7 @@ class TestARetypeIntoACardMakesItsPayment:
         """Savings held at -$500.00, re-typed into a card and renamed: $500.00 now, then $0.00.
 
         The account opened before today, so the repeat's first row is the
-        current paycheck's, dated its payday (ruling plan#2669), as for a
+        current paycheck's, dated its payday (ruling#2669), as for a
         payment set up by hand.  Re-typed, the -$500.00 it held reads as
         $500.00 owed from its opening, so that row pays what the card owes
         the day before it, $500.00, and the next pays what is left:

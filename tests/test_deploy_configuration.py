@@ -2,11 +2,11 @@
 Shekel Budget App -- The Deploy's Configuration
 
 Tests for :class:`app.config.DeployConfig`, the configuration the deploy builds
-(``FLASK_ENV=deploy``, ruling plan#3451): the migrations, the reference rows,
+(``FLASK_ENV=deploy``, ruling#3451): the migrations, the reference rows,
 the first user's seed and the owner-login maintenance scripts.  It connects by
 the owner's ``DATABASE_URL`` alone, never ``DATABASE_URL_APP``, and asks for no
 web secret, so the deploy container can hold one password, the owner's
-(rulings plan#3413, plan#3450).
+(ruling#3413, ruling#3450).
 
 Kept out of ``tests/test_config.py``, which is past the 1,000-line ceiling.
 Every app built here is built with ``init_ref_cache=False``, as

@@ -267,8 +267,8 @@ class OutstandingTransaction:  # pylint: disable=too-many-instance-attributes
     :attr:`closes_envelope` (ruling **R-CC119**), the ninth
     :attr:`withdraws` (plan step ``credit_card:CC-5-4a-5``, ruling
     **R-CC76**), the tenth :attr:`shared` (leaf 5c-2c-1, ruling
-    **R-CC135**) and the eleventh :attr:`balance_question` (ruling
-    **plan#5127**), and these ARE one tick: what it names, when it lands,
+    **R-CC135**) and the eleventh :attr:`balance_question`
+    (**ruling#5127**), and these ARE one tick: what it names, when it lands,
     what it books and what the statement shows, whether a figure may be
     typed and what typing one asks, which tally and section it counts in, and
     what the tick DOES --
@@ -301,8 +301,8 @@ class OutstandingTransaction:  # pylint: disable=too-many-instance-attributes
             :attr:`tick_id`), and the arm's writer re-scopes that rather than
             trusting it, so publishing it grants nothing.
         attributed_on: The day the PROJECTION lands this row on -- on a card
-            the row's or the payment's own date where it has one (plan#2958,
-            ruling plan#3046; ``_rows.attributed_on``), else its
+            the row's or the payment's own date where it has one (task#2958,
+            ruling#3046; ``_rows.attributed_on``), else its
             ``due_date``, falling back to its pay period's start and clamped
             into that period
             (:meth:`~app.services.pay_calendar.DerivedPeriod.attribution_day`,
@@ -380,8 +380,8 @@ class OutstandingTransaction:  # pylint: disable=too-many-instance-attributes
             for every leg.
 
         balance_question: Whether the balance typed for the card already includes
-            this payment, asked where another amount is typed in the box (ruling
-            **plan#5127**, ``transfer_service.balance_question``).  ``None`` for
+            this payment, asked where another amount is typed in the box
+            (**ruling#5127**, ``transfer_service.balance_question``).  ``None`` for
             every offer but a payoff's on the account that pays it.
 
     :attr:`withdraws` and :attr:`shared` DEFAULT to a tick that frees
@@ -471,7 +471,7 @@ class OutstandingTransaction:  # pylint: disable=too-many-instance-attributes
 class OutstandingPurchase:
     """One purchase the account has not been seen to have paid for.
 
-    **On a card, a row Credit put there is one too** (ruling plan#5061): the
+    **On a card, a row Credit put there is one too** (ruling#5061): the
     row's own payment, which counts on top of the balance typed until its tick as a
     purchase in an envelope does.  :attr:`kind` tells the two apart.
 
@@ -740,7 +740,7 @@ class OutstandingSet:
         purchase_count: How many PURCHASES the set offers -- entries whose
             posting day has not been recorded.  Ticking one moves no money on
             its own; it releases that much of its envelope's reservation.  On a
-            card a row Credit put there is one (ruling plan#5061), and a tick
+            card a row Credit put there is one (ruling#5061), and a tick
             puts either inside the balance.
             **A refund is one of them** (ruling **bank_import:R-II**), which is
             that ruling's own vocabulary rather than a widening: a refund IS a
@@ -749,7 +749,7 @@ class OutstandingSet:
         purchase_total: The sum of those purchases, SIGNED and NETTED.  Two
             offers of `$120.00` and `-$45.00` come to `$75.00`, and the panel's
             *N purchase(s) (X) still held back* (on a card, *counting on top of
-            that balance*, ruling plan#5060) reads on that net -- which is
+            that balance*, ruling#5060) reads on that net -- which is
             what the envelope's reservation is really holding, since `$120.00`
             is expected to leave and `$45.00` to arrive.  The count stays a
             count of ROWS: it says how many ticks the owner has to make.

@@ -226,10 +226,10 @@ def reject_tender_without_settled_status(
 def reject_tender_off_the_card(row: Transaction) -> None:
     """Refuse a submitted TENDER on a row put on the card from another account.
 
-    Plan task plan#3289 (ruling plan#3227, with plan#3054's comment on plan
-    task plan#2931): "Paid from" names the account a bill was paid with, and
+    task#3289 (ruling#3227, with task#3054's comment on
+    task#2931): "Paid from" names the account a bill was paid with, and
     a row Credit put on the card is drawn Credit, its way off the card being
-    Undo CC (plan task plan#3055), after which Paid takes it from the
+    Undo CC (task#3055), after which Paid takes it from the
     account the owner picks.  So the full-edit popover draws no "Paid from"
     box on such a row, and a submission naming another account than the card
     is refused here rather than re-pointing the payment off the card under
@@ -263,7 +263,7 @@ def reject_nothing_moved_on_the_card(
 ) -> None:
     """Refuse a record of $0.00 on a row put on the card from another account.
 
-    Plan task plan#5095, :func:`reject_tender_off_the_card`'s twin for the
+    task#5095, :func:`reject_tender_off_the_card`'s twin for the
     figure.  A $0.00 record books no payment (ruling **R-CC54**), and on a row
     Credit put on the card that payment is the one record of the card: with it
     gone the row's money is its own account's again.  Worked, checking at
@@ -443,7 +443,7 @@ def reject_revert_of_a_spent_carry(
 ) -> None:
     """Refuse setting a carried envelope back once the row it rolled into is paid.
 
-    Plan step ``balance:X-ax``, ruling **plan#3977**.  Setting a carried
+    Plan step ``balance:X-ax``, **ruling#3977**.  Setting a carried
     envelope back to Projected undoes its carry: the seam clears the link, so
     the next paycheck's envelope drops by the carried amount and this one holds
     its whole budget again.  Once that next envelope is settled the money was
@@ -457,11 +457,11 @@ def reject_revert_of_a_spent_carry(
     the row its own budget rolled into, so the owner unwinds from the latest
     paycheck back.
 
-    **A cancelled or deleted target refuses nothing** (ruling **plan#3979**).
+    **A cancelled or deleted target refuses nothing** (**ruling#3979**).
     The carried money left the plan with it, so nothing was spent there.
 
-    **Nor does an envelope that carried nothing** (plan task plan#4895).  Ruling
-    **plan#3976** links one that was spent whole, so the link alone does not say
+    **Nor does an envelope that carried nothing** (task#4895).
+    **ruling#3976** links one that was spent whole, so the link alone does not say
     money was carried; what the envelope left unspent does, and it is asked as
     it stands now (:func:`app.services.cash_ledger.unspent_budget`).  Worked:
     `$100.00` spent of `$100.00` leaves nothing for the next envelope to have

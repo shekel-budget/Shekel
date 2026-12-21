@@ -1,6 +1,6 @@
 """A paid envelope's purchases are corrected in place, and the next paycheck follows.
 
-Plan step balance:X-ax, task plan#4898 (ruling plan#4901).  An envelope paid from its purchases
+Plan step balance:X-ax, task#4898 (ruling#4901).  An envelope paid from its purchases
 is worth their sum, so its purchase list offers what an unpaid one's does: add, correct, delete.
 One paid at a typed Actual is closed, and its list says why and what to do instead, in the
 purchase doors' own sentence (``entry_service.closed_purchases_refusal``).
@@ -97,8 +97,8 @@ def _save(client, row, purchase, **changed):
     """Open *purchase*'s edit form, change the named fields, and press Save.
 
     The form is named by its whole ``hx-patch``, as the list renders it for the popover
-    (``?host=`` and no prefix), and the Save goes there, as a browser's does (ruling
-    plan#4560: a part of an address names no form).
+    (``?host=`` and no prefix), and the Save goes there, as a browser's does
+    (ruling#4560: a part of an address names no form).
     """
     door = f"/transactions/{row.id}/entries/{purchase.id}?host="
     held = form_fields(
@@ -304,7 +304,7 @@ class TestAnEnvelopePaidAtATypedActual:
 
 
 class TestTheStatusBoxSaysWhatSettingItBackUndoes:
-    """The edit card, before the Save that clears the carry (ruling plan#3977)."""
+    """The edit card, before the Save that clears the carry (ruling#3977)."""
 
     @staticmethod
     def _card(client, row):

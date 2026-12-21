@@ -1,6 +1,6 @@
 """Revision ``4d4eb9cd3850``'s two steps down, for a case of an OLDER revision.
 
-Plan step ``balance:X-bp`` (card plan#1045) dropped ``default_amount`` from
+Plan step ``balance:X-bp`` (card step#1045) dropped ``default_amount`` from
 ``budget.transaction_templates`` and ``budget.transfer_templates``.  An older
 revision's shipped SQL names that column -- ``a9d3c15e7f42``'s backfill reads
 it, ``596408fab6f1``'s mint and residue re-sync write it -- so a test driving
@@ -31,12 +31,12 @@ def step_down_through_the_default_amount_drop(db_session, figures=()):
     For a case whose definitions all state their price, or whose older
     statement writes the column itself (``596408fab6f1``'s mint): each copy
     comes back as its series' newest version, ``NOT NULL`` with its CHECK, as
-    ruling plan#2695 restores it.  It REFUSES, changing nothing, while a
+    ruling#2695 restores it.  It REFUSES, changing nothing, while a
     definition holds no copy any stored fact gives back -- a loan payment that
     follows its loan, a paycheck no Received row records, a definition with no
     series -- which is why a case whose subject is such a definition takes
     :func:`readd_the_default_amount_columns` instead -- or states each such
-    copy in *figures*, as ruling plan#2749's re-run does.
+    copy in *figures*, as ruling#2749's re-run does.
 
     **It runs inside an Alembic environment, as ``flask db downgrade`` does.**
     The downgrade reads its ``-x`` arguments through ``alembic.context``,

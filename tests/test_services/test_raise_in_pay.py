@@ -1,20 +1,20 @@
-"""What recorded pay already holds of a raise, and whether any paycheck gets it (task plan#3169).
+"""What recorded pay already holds of a raise, and whether any paycheck gets it (task#3169).
 
 :meth:`~app.services.payroll_basis.PayrollBasis.raise_in_pay`, the ONE producer
 the raise doors' refusal and the Raises card's label read (ruling **R-SAL95**,
-on the day an entry opens since ruling **plan#3091**; the words of rulings
-**plan#3374** and **plan#3375**), each rule pinned on a made-up case
+on the day an entry opens since **ruling#3091**; the words of
+**ruling#3374** and **ruling#3375**), each rule pinned on a made-up case
 (R-BAL132):
 
 * an application is HELD by the first entry whose paycheck opens on or after
   the day it lands, and one before the first entry by that entry (R-SAL59);
 * it REACHES pay when it lands after the day the entry in force opens and some
-  paycheck pays a weekday of it before the entry holding it opens (ruling
-  plan#3089: a paycheck pays its pay period's weekdays);
+  paycheck pays a weekday of it before the entry holding it opens
+  (ruling#3089: a paycheck pays its pay period's weekdays);
 * a raise none of whose applications reaches pay is refused in the shorter
   words, naming the entry holding its last application, and on the
   Retirement page's end-year Save in that page's words, naming the year saved
-  and the same entry (ruling **plan#3492**);
+  and the same entry (**ruling#3492**);
 * a yearly raise is saved while any year still reaches pay, and labelled with
   each run of years an entry holds.
 
@@ -110,7 +110,7 @@ class TestAOneTimeRaise:
     def test_a_raise_dated_the_day_the_entry_opens_is_refused(self):
         """03-25's entry opens 03-06, so a raise from 03-06 is in it and no paycheck gets it.
 
-        The words are ruling plan#3374's, the shorter option, with 03-06 for
+        The words are ruling#3374's, the shorter option, with 03-06 for
         "the day that paycheck opens" and 03-25 for "its payday".
         """
         in_pay = _basis(_MAR_25).raise_in_pay(_once(_MAR_6))
@@ -190,7 +190,7 @@ class TestAOneTimeRaise:
 
 
 class TestAWeekendDay:
-    """A weekend day is not a day paid (ruling plan#3089).
+    """A weekend day is not a day paid (ruling#3089).
 
     Periods ending five days before a Thursday payday run Sunday to Saturday:
     02-25's entry opens Sunday 02-07, 03-11's paycheck pays 02-21..03-06, and
@@ -225,7 +225,7 @@ class TestAWeekendDay:
 class TestAYearlyRaise:
     """A yearly raise is saved while any year reaches pay, its held years labelled.
 
-    Ruling plan#3375: the card names each run of years an entry holds.
+    ruling#3375: the card names each run of years an entry holds.
     """
 
     def test_the_years_an_entry_holds_are_labelled_and_the_raise_saved(self):
@@ -240,7 +240,7 @@ class TestAYearlyRaise:
         assert in_pay.labels == ("2026-2027 in your pay from 2027-03-25",)
 
     def test_one_held_year_is_named_alone(self):
-        """3% every 03-01 from 2027: only 2027 lands by 03-06, ruling plan#3375's own shape."""
+        """3% every 03-01 from 2027: only 2027 lands by 03-06, ruling#3375's own shape."""
         in_pay = _basis(_MAR_25).raise_in_pay(_yearly(date(2027, 3, 1)))
 
         assert in_pay.labels == ("2027 in your pay from 2027-03-25",)
@@ -269,7 +269,7 @@ class TestAYearlyRaise:
         assert in_pay.labels == ("2026-2027 in your pay from 2027-03-25",)
 
     def test_the_end_year_words_name_the_year_saved_and_its_entry(self):
-        """The Retirement page's words (ruling plan#3492): every 03-04 from 2027 through 2028.
+        """The Retirement page's words (ruling#3492): every 03-04 from 2027 through 2028.
 
         Entries from 2027-03-25 (opening 03-06) and 2028-03-23 (opening
         Saturday 2028-03-04): 2027-03-04 is held by the first, and 2028-03-04,

@@ -90,7 +90,7 @@ class TestEmployerContribution:
         },
     ])
     def test_a_configured_contribution_with_no_gross_is_REFUSED(self, rule):
-        """Finding plan#1787: no pay to take a percentage of is not $0.00 of pay.
+        """finding#1787: no pay to take a percentage of is not $0.00 of pay.
 
         On a $2,000.00 paycheck with a 50% match of up to 6%, a caller that
         forgot the gross lost 2000 * 0.06 * 0.5 = $60.00 a paycheck and was

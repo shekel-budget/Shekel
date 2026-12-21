@@ -1,8 +1,8 @@
 """
 Shekel Budget App -- Transaction Service: what pressing CREDIT means.
 
-**Credit puts the row on the card** (rulings plan#2887 and plan#2888, developer
-2026-11-04; the trace on plan#2890).  Credit stays as the way the owner says a
+**Credit puts the row on the card** (ruling#2887 and ruling#2888, developer
+2026-11-04; the trace on task#2890).  Credit stays as the way the owner says a
 purchase went on the card, and what the card arc adds is the card itself: the
 row's money moves ON the card from the row's own date, so the card owes it,
 on that date's statement and due on that statement's due date, and checking
@@ -23,26 +23,26 @@ every balance predicate reads, so the card's fold drops the purchase and
 reads $800 short (review B, ``cash_ledger._cash_leg``), and teaching those
 predicates a fourth settled status would state the fact twice.
 
-**Undo CC takes the row off the card** (plan task plan#3055, ruling
-plan#2887: "Paid means paid"): :func:`undo_credit` sets it back to Projected
+**Undo CC takes the row off the card** (task#3055,
+ruling#2887: "Paid means paid"): :func:`undo_credit` sets it back to Projected
 through the one status door Status -> Projected takes, and the status seam
 moves its kept payment onto the row's own account as it reverts, so a later
 Paid leaves checking and a later Credit puts it back on the card.  Where the
 card's payoff already sent the money, the card keeps it, and the popover says
-by how much before the press (:func:`undo_credit_leaves_in_credit`, plan task
-plan#3095).
+by how much before the press (:func:`undo_credit_leaves_in_credit`,
+task#3095).
 
-**The press says its day and asks which card** (plan task plan#3056).  The
+**The press says its day and asks which card** (task#3056).  The
 popover shows the day ``._card_day.credit_day`` gives and lets the owner type
 the real one, and asks which card when the owner has two or more; it reads
 ``movement_account.credit_cards`` for the choice and :func:`credit_frees_a_line` for the
 caption naming the bank lines the press frees.  The day is a leaf of its own
-since plan task plan#3234, because Paid onto a card dates a row by it too
-(ruling plan#3225), and on a bill that lives on a card Credit means another
+since task#3234, because Paid onto a card dates a row by it too
+(ruling#3225), and on a bill that lives on a card Credit means another
 card (:func:`credit_offered`).
 
 **The C key and the palette open the popover where the press needs what only it asks**
-(plan task plan#3114, ruling plan#3112).  They post no card, no day and no
+(task#3114, ruling#3112).  They post no card, no day and no
 line, so with no card, two or more, or a bank line the press would free, they
 open the popover; on a bill that lives on the owner's only card Credit is not
 offered, so they do nothing; on every other row they press at once
@@ -50,7 +50,7 @@ offered, so they do nothing; on every other row they press at once
 Which rows offer Credit at all is :func:`credit_offered`, read by the popover
 and the cell alike.
 
-**Old Credit rows keep the old path** until plan#1034's re-plan: a row in
+**Old Credit rows keep the old path** until step#1034's re-plan: a row in
 status Credit holds its live CC Payback, and Undo CC on it still deletes that
 payback (``credit_workflow.unmark_credit``).  A press on one changes nothing.
 
@@ -119,7 +119,7 @@ def mark_as_credit(
     The row settles through the ONE settle verb with the card as its tender
     (:func:`._settle.settle_onto_card`: the card is gated here, by
     ``movement_account.the_card``, and not by "Paid from"'s gate, which
-    refuses a card, plan task plan#3232), on the day the owner typed, else
+    refuses a card, task#3232), on the day the owner typed, else
     the day ``._card_day.credit_day`` gives it, so it records one covering movement
     on the card carrying the row's figure, and no CC Payback row.
 
@@ -132,8 +132,8 @@ def mark_as_credit(
     another card or day than the row on a card records is refused, naming Undo
     CC (:func:`_reject_another_card_or_day`); a row in
     status Credit holding no payback (what the Status dropdown wrote until
-    plan task plan#3057 took the state machine's edge into Credit away,
-    finding plan#2133) is refused as not Projected, as the old press refused
+    task#3057 took the state machine's edge into Credit away,
+    finding#2133) is refused as not Projected, as the old press refused
     it.
     A day the owner typed over the one the popover showed is bounded as every
     typed settle day is, by ``status_seam.settle_day_for_status``: not before
@@ -155,8 +155,8 @@ def mark_as_credit(
             (review J).
         card_account_id: The card the owner named, or ``None`` when the press
             named none (``movement_account.the_card``).
-        day: The day under the popover's "Money moved on" box (plan task
-            plan#3056), or ``None`` when the press named none: then
+        day: The day under the popover's "Money moved on" box
+            (task#3056), or ``None`` when the press named none: then
             ``._card_day.credit_day``.  Entered either way, as the press is the
             owner's statement that the money went on the card.
         press: The save's :class:`~app.services.match_press.Press`, for the
@@ -222,7 +222,7 @@ def _reject_another_card_or_day(
 ) -> None:
     """Refuse a Credit press on a row already on a card that asks for something else.
 
-    Plan task plan#5095.  A press on a row already on the card changes
+    task#5095.  A press on a row already on the card changes
     nothing, which is right for the same press made twice, and answered a
     press naming the Amex on a row on the Visa the same way: 200, the row
     still on the Visa and nothing said.  A press naming no card and no day
@@ -254,11 +254,11 @@ def _past_the_opening(txn: Transaction, card: Account) -> str:
     """Return what a Credit press dated inside *card*'s opening balance can do instead.
 
     The card company leaves a pending charge out of the balance it shows, so the
-    opening typed may not hold one bought by then (rulings plan#5060 and
-    plan#5061), and only the owner knows.  Dated the day after, it counts on top
+    opening typed may not hold one bought by then (ruling#5060 and
+    ruling#5061), and only the owner knows.  Dated the day after, it counts on top
     until it is ticked.  A press names that day itself, because the row's own date
     is the one just refused, and on the opening day it waits for tomorrow, as a
-    bill moved onto the card that day does (ruling plan#4879): money cannot have
+    bill moved onto the card that day does (ruling#4879): money cannot have
     moved on a day that has not come (ruling **R-EJ**).
 
     Args:
@@ -330,7 +330,7 @@ def undo_credit_leaves_in_credit(
 ) -> LeftInCredit | None:
     """Return the card :func:`undo_credit` would leave in credit, or ``None``.
 
-    **Undo CC's credit line** (plan task plan#3095, ruling plan#3955), said
+    **Undo CC's credit line** (task#3095, ruling#3955), said
     beside the press, and beside Status set back to Projected, which is the
     same act.  The press moves the row's payment off the card
     (``status_seam.revert_moves_payment_home``, the one answer the press
@@ -375,7 +375,7 @@ def undo_credit_leaves_in_credit(
 def credit_returns_it(txn: Transaction, cards: tuple[Account, ...]) -> bool:
     """Return whether Credit would be offered to put *txn* back on its card after Undo CC.
 
-    What the popover's Undo CC caption promises (plan task plan#5095): "Credit
+    What the popover's Undo CC caption promises (task#5095): "Credit
     puts it back on the card" was drawn on every row put on a card, also where
     the card has been archived since, or the row tracks its purchases now, and
     Credit offers neither (``movement_account.credit_cards`` holds active cards
@@ -437,11 +437,11 @@ def credit_frees_a_line(
 ) -> bool:
     """Return whether a Credit press on *txn* frees a bank line a match names.
 
-    **The one answer to "does Credit unmatch a bank line"** (plan task
-    plan#3056): the popover names the lines beside Credit and posts them
+    **The one answer to "does Credit unmatch a bank line"**
+    (task#3056): the popover names the lines beside Credit and posts them
     when it is true (ruling **R-CC127**), and the C key and the palette open
-    the popover instead of pressing when it is (ruling plan#3112, plan task
-    plan#3114).  True when the press could move the payment the row keeps
+    the popover instead of pressing when it is (ruling#3112,
+    task#3114).  True when the press could move the payment the row keeps
     (:func:`credit_moves_payment`) and a match naming that payment frees a
     line.
 
@@ -467,12 +467,12 @@ def credit_offered(txn: Transaction, cards: tuple[Account, ...]) -> bool:
     """Return whether Credit is offered on *txn*: the popover's button, the C key, the palette.
 
     **The one predicate for "can this row be put on the card from the grid"**
-    (plan task plan#3114): a Projected expense whose purchases are not
+    (task#3114): a Projected expense whose purchases are not
     tracked.  An income row buys nothing, a row tracking its purchases names
     each purchase's account instead (Credit is per purchase there), and a row
     that is not Projected is settled, cancelled or an old Credit row.  Keyed
     on the STORED status, so a row already on the card (stored Paid, drawn
-    Credit, plan task plan#3054) offers it no more than an old Credit row
+    Credit, task#3054) offers it no more than an old Credit row
     does.  :func:`mark_as_credit` refuses an income row, a row tracking its
     purchases and a row that is not Projected in words at the door, each with
     its own reason; a press on a row already on the card, or on an old Credit
@@ -480,8 +480,8 @@ def credit_offered(txn: Transaction, cards: tuple[Account, ...]) -> bool:
     popover's template and the cell's each spelled this predicate until this
     task; both now draw the route's answer.
 
-    **Not on a bill that lives on the owner's only card** (plan task
-    plan#3234, ruling plan#3225): Paid with its card picked records that it
+    **Not on a bill that lives on the owner's only card**
+    (task#3234, ruling#3225): Paid with its card picked records that it
     went on that card, so Credit there means ANOTHER card, and with none
     there is nothing for it to do (*cards* is empty:
     ``movement_account.credit_cards`` leaves out the row's own account).
@@ -507,8 +507,8 @@ def credit_opens_the_popover_by_key(
 ) -> dict[Hashable, bool | None]:
     """Return what the C key and the palette's Credit do on each of *items*, by cell key.
 
-    **The one answer to "press at once, or open the popover"** (plan task
-    plan#3114, ruling plan#3112, Josh 2026-11-09: "Open the popover").  A
+    **The one answer to "press at once, or open the popover"**
+    (task#3114, ruling#3112, Josh 2026-11-09: "Open the popover").  A
     press from the C key or the palette posts no card, no day and no bank
     line, so the door reads the row's own day and its one card
     (``movement_account.the_card``), and a press naming no line may free none (ruling

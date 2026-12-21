@@ -1,8 +1,8 @@
-"""Plan task plan#3143: a purchase on the card reads as on the card, in the cell and the list.
+"""task#3143: a purchase on the card reads as on the card, in the cell and the list.
 
-From plan#2930's review (M5, reproduced): "on the card" had two spellings on
+From task#2930's review (M5, reproduced): "on the card" had two spellings on
 screen, and the grid's "on CC" figure read only the old one.  A purchase the CC
-tick puts ON the card (plan tasks plan#2930 and plan#3142) carries no CC flag,
+tick puts ON the card (task#2930 and task#3142) carries no CC flag,
 so a $120.00 purchase ticked onto the Visa in an $800.00 Groceries envelope
 titled the cell "$120.00 / $800.00 -- $680.00 remaining -- 1 entry", with no
 "includes $120.00 on CC", and beside an old $100.00 flagged line and a $50.00
@@ -187,7 +187,7 @@ class TestTheCellCountsAPurchaseOnTheCardOnCC:
         """$120.00 ticked onto the Visa in an $800.00 envelope: the title says so.
 
         Arithmetic: 800.00 - 120.00 = 680.00 remaining, and the one purchase,
-        $120.00, is on the card.  Before plan#3143 the title stopped at
+        $120.00, is on the card.  Before task#3143 the title stopped at
         "1 entry": the sum read only the old flag, which the tick never writes.
         """
         with app.app_context():
@@ -207,7 +207,7 @@ class TestTheCellCountsAPurchaseOnTheCardOnCC:
         """An old $100.00 flagged line beside a $50.00 tick: $150.00 on CC, not $100.00.
 
         Arithmetic: 100.00 + 50.00 = 150.00 spent and on a card, and
-        800.00 - 150.00 = 650.00 remaining.  Before plan#3143 the title said
+        800.00 - 150.00 = 650.00 remaining.  Before task#3143 the title said
         "includes $100.00 on CC", the flagged line alone.
         """
         with app.app_context():
@@ -274,7 +274,7 @@ class TestThePurchaseListMarksAPurchaseOnTheCard:
     ):
         """The tick's purchase: badged CC, its card's chip beside, and its posted indicator.
 
-        Before plan#3143 it drew no badge.  The indicator stays: the purchase
+        Before task#3143 it drew no badge.  The indicator stays: the purchase
         is a movement on the Visa, in flight there until its posting day is
         recorded, so whether it has posted is the card's to show.
         """
@@ -428,7 +428,7 @@ class TestOnACardIsNarrowerThanOffItsRowsAccount:
     ):
         """Groceries on Savings, one purchase paid from checking: no CC anywhere.
 
-        "Paid from" offers a Savings row Checking too (ruling plan#3227), so
+        "Paid from" offers a Savings row Checking too (ruling#3227), so
         this purchase has moved off its row's account and is on no card.
         Arithmetic: 800.00 - 45.00 = 755.00 remaining.
         """

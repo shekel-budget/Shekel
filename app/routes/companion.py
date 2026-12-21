@@ -175,7 +175,7 @@ def _build_partial_context(
     # redundant read for no new answer.
     #
     # **The OWNER's accounts, for the add-purchase picker** (plan step
-    # ``credit_card:CC-5-2``, plan task plan#3232): a companion records the owner's purchase
+    # ``credit_card:CC-5-2``, task#3232): a companion records the owner's purchase
     # (ruling R-CC11), and the purchase door gates the account against the
     # ROW's owner, so the picker a companion sees is the owner's -- the
     # linked owner's accounts, never the companion's own (none).  This page

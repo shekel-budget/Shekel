@@ -1,7 +1,7 @@
 """
 Shekel Budget App -- a card's payoff row with nothing to pay draws blank, and still opens
 
-Plan task plan#3698, for the card's amendment of 2026-11-05: every card has one
+task#3698, for the card's amendment of 2026-11-05: every card has one
 payment, a payoff row each payday made with the card, blank when nothing is
 owed.  The grid drew ``$0`` in every paycheck the card owed nothing.  The
 example in each test: a Visa added owing $0.00 the day before this paycheck,
@@ -15,7 +15,7 @@ width and the label finding N-344 gave a zero
 (``test_transaction_crud.py::test_a_zero_row_still_draws_a_click_target``):
 its ``$0`` is drawn invisible, so it holds its space.
 
-The dashboard and the calendar leave the same payoff out (ruling plan#5174);
+The dashboard and the calendar leave the same payoff out (ruling#5174);
 their figures are
 :mod:`tests.test_services.test_a_card_payment_with_nothing_to_pay_is_not_listed`,
 and the last test here grades the pages.

@@ -1,7 +1,7 @@
 """
 Shekel Budget App -- the Savings page's average monthly expenses counts what left checking
 
-Ruling plan#4939 (task plan#4940): the average adds what each expense MOVED on
+ruling#4939 (task#4940): the average adds what each expense MOVED on
 checking over the last six paychecks, whichever account its row is on, from the
 producer the grid's and the calendar's totals read.  It added the whole figure
 of every paid row filed on checking, so a purchase put on the card counted there
@@ -12,7 +12,7 @@ made through its door on Jan 16, the second payday.  So two paychecks are
 counted, at 26 a year: $75.00 out is ``75 / 2 * 26 / 12 = $81.25`` a month.
 
 **What is read** is ``avg_monthly_expenses``, the higher of that average and the
-committed floor (ruling plan#3896).  Each definition is archived before the
+committed floor (ruling#3896).  Each definition is archived before the
 read, so the floor is $0.00 and the figure is the average.
 """
 

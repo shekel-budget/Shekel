@@ -223,8 +223,8 @@ _NON_INTEGER_FIELD_FACTORIES = frozenset({
 #: field accepts exactly the strings an option posts
 #: (``month_reading_from_token``) -- ``"031"`` and ``" 31"`` included among
 #: the refused, which no integer parse would refuse.
-#: **``BalanceAnswerField`` is here on ``PurchaseDestination``'s terms** (ruling
-#: **plan#5127**): one token carries a typed balance's id and whether a payment is
+#: **``BalanceAnswerField`` is here on ``PurchaseDestination``'s terms**
+#: (**ruling#5127**): one token carries a typed balance's id and whether a payment is
 #: already in it, and it returns a value object, so it cannot derive from ``RowId``;
 #: :meth:`TestNoIdFieldWasMissed
 #: ::test_the_balance_answer_field_is_strict_about_the_id_it_carries` asserts the
@@ -298,8 +298,8 @@ _NON_ROW_ID_INTEGERS = frozenset({
     # short month clamped.  ``deductions_per_year`` left at plan step
     # salary:R15-b with its column: a deduction's cadence is a recurrence rule.
     # ``effective_month`` and ``effective_year`` LEFT this set at plan step
-    # salary plan#3048 with the raise schema's fields: a raise states the date
-    # it starts (ruling plan#3090), a ``fields.Date``.
+    # salary step#3048 with the raise schema's fields: a raise states the date
+    # it starts (ruling#3090), a ``fields.Date``.
     "first_day_of_month",
     "grid_default_periods",
     "inflation_effective_month",

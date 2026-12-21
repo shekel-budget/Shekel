@@ -10,7 +10,7 @@ a carry are :mod:`._amount_source`'s.  Each arm takes the row and the read
 pass's :class:`~._amount_basis.AmountBasis` and returns the row's amount, or
 raises :class:`~app.exceptions.AmountUnresolvable` where its rule has no answer.
 
-Split out of :mod:`._amount_source` when the merge of ``dev`` at task plan#5011
+Split out of :mod:`._amount_source` when the merge of ``dev`` at task#5011
 took it past the 1,000-line ceiling.  The seam is the dispatch itself: the
 doors read these two tables and nothing else here, and nothing here reads a
 door, so the dependency runs one way.
@@ -386,7 +386,7 @@ def _card_payment_answer(xfer, basis: AmountBasis) -> Decimal:
     answer from another scenario's rows with nothing to say so, which is the
     check :func:`resolve_transaction_amount` makes for the same reason.  And a
     basis no read pass built has nothing to ask: there is no figure to
-    substitute, because this definition stores none (ruling plan#2667).
+    substitute, because this definition stores none (ruling#2667).
 
     Args:
         xfer: The worked-out payment's transfer.

@@ -7,7 +7,7 @@ from app.services import cash_ledger
 from app.services.scenario_resolver import get_baseline_scenario
 from tests.test_services.test_statement_import._placement_builder import _seed_import
 
-from ._helpers import _FILE_CHAIN, _UNCORROBORATED, _ZERO, _settled, _agreement, _day
+from ._helpers import _UNCORROBORATED, _ZERO, _settled, _agreement, _day
 
 
 class TestWhichSideRestsOnAnAssumption:
@@ -62,7 +62,7 @@ class TestWhichSideRestsOnAnAssumption:
             )
             _seed_import(
                 db, seed_user["account"], stated="500.00",
-                effective_on=second, evidence=_UNCORROBORATED,
+                effective_on=second,
                 lines=[(first, "-40.00"), (second, "-10.00")],
             )
             _settled(
@@ -100,7 +100,7 @@ class TestWhichSideRestsOnAnAssumption:
             only = walk.anchor_facts[0].observed_on + timedelta(days=1)
             _seed_import(
                 db, seed_user["account"], stated="500.00",
-                effective_on=only, evidence=_UNCORROBORATED,
+                effective_on=only,
                 lines=[(only, "-40.00")],
             )
             _settled(
@@ -136,13 +136,13 @@ class TestThePageCannotClaimAWalkItDidNotPerform:
         with app.app_context():
             _seed_import(
                 db, seed_user["account"], stated="1000.00",
-                effective_on=date(2026, 1, 31), evidence=_FILE_CHAIN,
+                effective_on=date(2026, 1, 31), proved=True,
                 lines=[(date(2026, 1, 31), "10.00")],
                 period=(date(2026, 1, 1), date(2026, 1, 31)),
             )
             _seed_import(
                 db, seed_user["account"], stated="500.00",
-                effective_on=date(2026, 3, 20), evidence=_UNCORROBORATED,
+                effective_on=date(2026, 3, 20),
                 file_name="march.csv",
                 lines=[(date(2026, 3, 20), "-5.00")],
                 period=(date(2026, 3, 15), date(2026, 3, 20)),
@@ -213,14 +213,14 @@ class TestTheReportCarriesTheRuns:
         with app.app_context():
             _seed_import(
                 db, seed_user["account"], stated="1000.00",
-                effective_on=date(2026, 1, 31), evidence=_FILE_CHAIN,
+                effective_on=date(2026, 1, 31), proved=True,
                 lines=[(date(2026, 1, 31), "10.00")],
                 period=(date(2026, 1, 1), date(2026, 1, 31)),
                 file_name="january.csv",
             )
             _seed_import(
                 db, seed_user["account"], stated="500.00",
-                effective_on=date(2026, 3, 20), evidence=_UNCORROBORATED,
+                effective_on=date(2026, 3, 20),
                 file_name="march.csv",
                 lines=[(date(2026, 3, 15), "50.00"),
                        (date(2026, 3, 20), "-5.00")],
@@ -255,7 +255,7 @@ class TestTheReportCarriesTheRuns:
         with app.app_context():
             _seed_import(
                 db, seed_user["account"], stated="1000.00",
-                effective_on=date(2026, 3, 5), evidence=_FILE_CHAIN,
+                effective_on=date(2026, 3, 5), proved=True,
                 file_name="ytd.csv",
                 lines=[(date(2026, 3, 1), "100.00"),
                        (date(2026, 3, 3), "-40.00"),
@@ -263,7 +263,7 @@ class TestTheReportCarriesTheRuns:
             )
             _seed_import(
                 db, seed_user["account"], stated="1075.00",
-                effective_on=date(2026, 3, 3), evidence=_UNCORROBORATED,
+                effective_on=date(2026, 3, 3),
                 file_name="guessed.csv", lines=[],
                 period=(date(2026, 3, 1), date(2026, 3, 3)),
             )
@@ -292,7 +292,7 @@ class TestTheReportCarriesTheRuns:
         with app.app_context():
             _seed_import(
                 db, seed_user["account"], stated="500.00",
-                effective_on=date(2026, 2, 20), evidence=_UNCORROBORATED,
+                effective_on=date(2026, 2, 20),
                 file_name="february.csv",
                 lines=[(date(2026, 2, 20), "-5.00")],
             )

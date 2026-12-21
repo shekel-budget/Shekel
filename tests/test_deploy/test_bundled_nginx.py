@@ -1,5 +1,5 @@
 """The bundled Nginx (README Quick Start), started as ``docker-compose.yml`` starts it: it
-comes up, its own healthcheck passes, and it serves (finding plan#4685).
+comes up, its own healthcheck passes, and it serves (finding#4685).
 
 ``nginx -t`` (``test_deploy_configs.py``) reads the file as root with a writable root
 filesystem, so it passes a service that cannot start as its own user on a read-only one.  Here

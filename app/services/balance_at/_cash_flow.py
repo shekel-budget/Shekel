@@ -47,7 +47,7 @@ from ._inputs import _require_scenario
 
 if TYPE_CHECKING:
     # Type-only: the read pass imports the seam, never the reverse
-    # (``_context``'s docstring, plan task plan#4520).
+    # (``_context``'s docstring, task#4520).
     from ._context import BalanceContext
 
 _ONE_DAY = timedelta(days=1)
@@ -233,8 +233,8 @@ def cash_balance_without_movement(
 ) -> Decimal:
     """Return *account*'s cash-flow balance at *as_of* as if one movement were not on it.
 
-    :func:`cash_balance_at` with one input more (plan task plan#3095, ruling
-    plan#3955): the same fold, over the account's walk less the movement
+    :func:`cash_balance_at` with one input more (task#3095,
+    ruling#3955): the same fold, over the account's walk less the movement
     (:func:`~._cash_fold.fold_without_movement`).  Undo CC's credit line
     asks it of the card a row's payment is on: what the card holds once the
     press has moved the payment off it.  It writes nothing, and stores no
@@ -337,11 +337,11 @@ def cash_estimated_flows(
     """Return the account's estimated occurrences attributed to a day in the range.
 
     The ESTIMATED tier's occurrences one at a time, past the last saved
-    paycheck (plan step ``pay_calendar:C9``, task plan#3945): the analytics
+    paycheck (plan step ``pay_calendar:C9``, task#3945): the analytics
     month card lists them where it lists a row, so its day entries and the
     balance line under them read the one list this pass's cash fold folds
     (:meth:`~._cash_fold.AssembledCashFold.estimated_flows_through`, a card's
-    own worked-out payments among them since task plan#4526).  Each is placed
+    own worked-out payments among them since task#4526).  Each is placed
     on the day a written row would be, its attribution day; its cash lands
     there too unless ruling R-G's ``as_of + 1`` floor lifts it, which past the
     last saved paycheck happens only on a pass dated past a projected payday.
@@ -449,7 +449,7 @@ def rows_counted_from_their_date(
 
     The rows behind that part of a day's
     :attr:`~._cash_day_facts.CashDayFacts.recorded` that no settled movement explains
-    (ruling plan#2926), so a reader listing what makes up a day's figure can list
+    (ruling#2926), so a reader listing what makes up a day's figure can list
     all of it.
 
     Args:
@@ -486,13 +486,13 @@ def cash_last_record_on(
     (a movement is never ``$0.00``, ``ck_transaction_entries_positive_amount``,
     and a transfer closed at ``$0.00`` records no side); a true-up may move
     none, and one agreeing with the records to the cent is still a record,
-    because it states a balance for its day.  Ruling plan#2400 put the
+    because it states a balance for its day.  ruling#2400 put the
     true-up in: it speaks for the books on a day a statement must price
-    before the Reconcile page may read Done (ruling plan#2346, finding
+    before the Reconcile page may read Done (ruling#2346, finding
     **BAL-651**).  :func:`app.services.bank_agreement.bank_agreement`
     draws its comparison through this day, so the days after the last
     statement line that the books describe are shown and counted unpriced
-    rather than never drawn (ruling plan#2399).
+    rather than never drawn (ruling#2399).
 
     **A reading of the pass's one assembled fold**, as
     :func:`~._records.records_balance_at` is: the walk already holds both kinds of fact,

@@ -1,7 +1,7 @@
 """Balance-at-T seam -- the DEFINITION walk: a recurring definition's unwritten occurrences.
 
 **What a generate pass would write for one recurring definition and has not**
-(plan step ``pay_calendar:C9``, task plan#3939): the three steps between a
+(plan step ``pay_calendar:C9``, task#3939): the three steps between a
 definition and the rows it still owes.  The last two are the ones generation
 itself takes, and the first shares generation's placement rule, so the seam's
 estimate and a later pass cannot disagree about which occurrences a row will
@@ -31,7 +31,7 @@ answer or what day it will carry.
    (:func:`~app.services.recurrence.compute_due_date`, ruling **R-R69**).
 
 **It walks many definitions at once** (:func:`unwritten_occurrences_each`,
-card plan#4524, rulings plan#4624 and plan#4626), and one definition is a
+card step#4524, ruling#4624 and ruling#4626), and one definition is a
 batch of one.  The walk asks the database two things, where each definition's
 books start and which of its occurrences a row already answers, and asking
 either one definition at a time made a page's cost grow with the owner's
@@ -42,7 +42,7 @@ own.
 template, and **its caller states which paychecks it walks**
 (:class:`WalkedPaychecks`): the loan's estimated tier prices an unanswered occurrence
 inside the saved schedule as well as past it (ruling **R-R64**), and the cash
-tier only past it (ruling plan#3932), because inside the saved schedule the
+tier only past it (ruling#3932), because inside the saved schedule the
 saved rows are the plan and an in-schedule gap is in the past.  Pricing is the
 caller's: a loan payment through ``definition_cash_by_row``
 (:mod:`._plan_definitions`), and nothing here reads a figure off any row.
@@ -70,7 +70,7 @@ from app.services.recurrence import (
 
 if TYPE_CHECKING:
     # Type-only: the read pass imports the seam, never the reverse
-    # (``_context``'s docstring, plan task plan#4520).
+    # (``_context``'s docstring, task#4520).
     from ._context import BalanceContext
 
 
@@ -79,10 +79,10 @@ class WalkedPaychecks(Enum):
 
     Named apart from :class:`app.services.cash_flow_set.Paychecks`, a window
     of saved period ids that the grid, the calendar, the dashboard and the
-    Spending report select rows by (plan#2130).  This enum took the same name
-    when the walk was extracted (task plan#3939), and one name for two types
-    is a name a reader has to resolve by its import (task plan#4154, finding
-    C-L3 of the review plan#3917).
+    Spending report select rows by (step#2130).  This enum took the same name
+    when the walk was extracted (task#3939), and one name for two types
+    is a name a reader has to resolve by its import (task#4154, finding
+    C-L3 of the review task#3917).
 
     Members:
         SAVED_OR_PROJECTED: Every paycheck, saved or projected.  The loan's
@@ -92,7 +92,7 @@ class WalkedPaychecks(Enum):
             generation later writes that row.
         PROJECTED: Only paychecks past the owner's last saved one
             (:attr:`~app.services.pay_calendar.DerivedPeriod.is_projected`).
-            The cash tier (ruling plan#3932): inside the saved schedule the
+            The cash tier (ruling#3932): inside the saved schedule the
             saved rows are the plan, so every balance step there stays
             explained by a row, and a gap there is in the PAST (generation
             writes from about today forward), where an estimate would land
@@ -123,7 +123,7 @@ class UnwrittenOccurrence(NamedTuple):
             reader handed occurrences of several definitions can tell whose
             each is: the cash fold's estimate reads a loan payment's
             occurrences back off the loan's plan, which holds every
-            definition paying the loan (ruling plan#3932).  Unique within one
+            definition paying the loan (ruling#3932).  Unique within one
             template kind; a reader mixing transaction and transfer templates
             keys by the kind as well.
         occurrence: The date the rule's cadence names, the ``occurs_on`` its
@@ -151,7 +151,7 @@ def unwritten_occurrences_each(
 
     The three steps the module docstring names, for every definition a caller
     walks at once.  **The statements it runs do not grow with how many
-    definitions there are** (card plan#4524): where the books of every account
+    definitions there are** (card step#4524): where the books of every account
     they move money in start is read once, before any is resolved
     (:meth:`~._context.BalanceContext.read_books_of`), and which occurrences
     their rows answer is asked once per table
@@ -173,8 +173,8 @@ def unwritten_occurrences_each(
     of an account the definition moves money in (rulings **R-PC85**,
     **R-PC86**), as it does for generation.  For a loan payment that floor
     drops every occurrence whose row would land on or before a set-up loan's
-    origination, because the loan's books open on its origination (ruling
-    plan#3954), so neither a generate pass nor this walk reaches the write
+    origination, because the loan's books open on its origination
+    (ruling#3954), so neither a generate pass nor this walk reaches the write
     door's refusal of it (ruling R-C).  The caller drops every payment at or
     before the loan's latest assertion too (``_plan.loan_plan``, ruling
     **R-R72**), the origination being the earliest of those, and a later

@@ -74,8 +74,8 @@ def load_configured_card_or_404(account_id: int) -> Account:
 def card_payment_or_404(card: Account) -> CardPaymentSettings:
     """Return *card*'s payment settings, or 404 for a card with none.
 
-    Every door that brings a card into being makes its payment (task
-    plan#2933), so a card without one is no door's state, and a door that acts
+    Every door that brings a card into being makes its payment
+    (task#2933), so a card without one is no door's state, and a door that acts
     on the payment answers it as it answers a card that is not the owner's:
     the payment door (``card.save_payment``) and the door that plans a payment
     toward a statement, out of the payment's account

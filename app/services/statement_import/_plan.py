@@ -1,7 +1,7 @@
 """The import's DECISION: what one file would add, and every refusal, before a write.
 
 The first half of the record door, split from :mod:`._record` by plan step
-``balance:X-bk-2`` (plan#1192, task plan#2372) when the door's decision became
+``balance:X-bk-2`` (step#1192, task#2372) when the door's decision became
 a public read of its own (:func:`plan_statement`) and the one module stood
 past pylint's 1,000-line ceiling.  The seam is the door's own: everything
 here READS, and :func:`~._record.record_statement` writes only after
@@ -14,8 +14,8 @@ step ``bank_import:X-f6b-1``, ruling **R-BI10**).  A line is the bank's fact
 -- account, day, amount, ordinal -- and every import that shows it writes a
 :class:`~app.models.statement_import.StatementLineSighting` carrying its own
 wording, stated day, balance and category; the id a source gives a line is
-held once, by :class:`~app.models.line_source_id.LineSourceId` (plan step
-plan#2232).  So the decision pairs within
+held once, by :class:`~app.models.line_source_id.LineSourceId`
+(step#2232).  So the decision pairs within
 a SOURCE (:func:`_pair_group`): by the source's own id, then by its wording,
 then by count against the lines only other sources have shown; what is left
 is new.  A different wording from a different source is never a restatement
@@ -39,7 +39,7 @@ from app.extensions import db
 from app.models.line_source_id import LineSourceId
 from app.models.statement_import import BankStatementLine
 
-from ._adapters import parse_statement
+from ._adapters import adapter_for, parse_statement
 from ._anchor import ImportedBalance, resolve_anchor, window_opening
 from ._errors import (
     StatementLineConflict,
@@ -47,8 +47,8 @@ from ._errors import (
     StatementLineIdsShareALine,
     StatementParseError,
 )
-from ._identity import verify_identity
-from ._integrity import verify_running_balance
+from ._identity import verify_account_kind, verify_identity
+from ._integrity import verify_declared_days, verify_running_balance
 from ._line import (
     KeyedLine,
     ParsedStatement,
@@ -58,6 +58,7 @@ from ._line import (
     group_key,
     pair_by_statement,
 )
+from ._stated_day import place_on_stated_day
 
 
 def _recorded_groups(
@@ -83,7 +84,8 @@ def _recorded_groups(
         account_id: The account being imported into.
         declared_start: The first day the file declares it answers for.
         declared_end: The last.  Every line the file states falls inside the
-            window, so every line it could pair with is loaded.
+            window (:func:`~._integrity.verify_declared_days`), so every line
+            it could pair with is loaded.
 
     Returns:
         The recorded lines grouped by the day and amount they share, each
@@ -127,9 +129,9 @@ def _held_ids(
 ) -> "dict[str, _HeldId]":
     """Return where THIS SOURCE already holds each id the file states.
 
-    **Read from the id's one home, the key** (plan step plan#2232): a
+    **Read from the id's one home, the key** (step#2232): a
     :class:`~app.models.line_source_id.LineSourceId` row lives as long as its
-    line (ruling **plan#2233**), so an id stays held after the imports of its
+    line (**ruling#2233**), so an id stays held after the imports of its
     own source that showed the line are deleted, while another import still
     shows it.  Until that step this read the sightings of this source's
     imports, which forgot an id the moment they went.
@@ -217,7 +219,7 @@ def _refuse_moved_ids(
     is the refusal of that shape, with a sentence, and the precondition step 1
     is total on: :func:`_pair_by_id` looks a held id's line up among the
     stated group's own recorded lines, which a moved id's line is not among.
-    ``uq_line_source_ids_account_source_external`` (plan step plan#2232)
+    ``uq_line_source_ids_account_source_external`` (step#2232)
     refuses the state itself -- one id on two lines -- to a writer outside
     this door and to two imports racing through it; one import alone never
     reaches it.
@@ -245,7 +247,7 @@ def _refuse_ids_sharing_a_line(
     """Refuse a file that states two ids, as two lines, that one line holds.
 
     A line can hold two ids from one source (its wording paired a new id to
-    it, plan step plan#2232), and a file stating both says they are two
+    it, step#2232), and a file stating both says they are two
     transactions where the app holds one.  Step 1 of :func:`_pair_group`
     would pair BOTH to that one line, and recording would write two sightings
     of it from one import, which ``uq_statement_line_sightings_line_import``
@@ -380,7 +382,7 @@ class _Reconciled:
             (:func:`_held_ids`), each on the very line step 1 of
             :func:`_pair_group` paired it to.  Every OTHER id the file states
             is new, and the writer records it on the line its line becomes or
-            is paired to (plan step plan#2232).
+            is paired to (step#2232).
     """
 
     fresh: "list[KeyedLine]"
@@ -414,16 +416,17 @@ def _pair_by_id(
     """Pair incoming lines carrying a held id to the line the key holds it on.
 
     Step 1 of :func:`_pair_group`.  **The id's line is the key's answer**
-    (plan step plan#2232, ruling **plan#2233**), whether or not a sighting
+    (step#2232, **ruling#2233**), whether or not a sighting
     of this source still shows it: an id outlives the imports of its own
     source while another import keeps its line, and a re-sent id must meet
     that line rather than be paired by count to a neighbour.  Total by
     construction: :func:`_refuse_moved_ids` has established that every held
     id is held on a line of the group the file states it in, every line of
     that group is in *recorded* (the window holds every line the file
-    states), and :func:`_refuse_ids_sharing_a_line` that no two stated ids
-    name one line -- so each pair names a distinct recorded line.  An
-    incoming id the source does not hold falls through to the wording step.
+    states, which :func:`~._integrity.verify_declared_days` has refused the
+    file for otherwise), and :func:`_refuse_ids_sharing_a_line` that no two
+    stated ids name one line -- so each pair names a distinct recorded line.
+    An incoming id the source does not hold falls through to the wording step.
 
     Args:
         incoming: The group's incoming lines, in file order.
@@ -457,7 +460,7 @@ def _pair_group(
 
     1. An incoming line carrying an id pairs to the recorded line THIS
        SOURCE holds that id on (:func:`_pair_by_id`, read from the key
-       since plan step plan#2232, so whether or not this source still shows
+       since step#2232, so whether or not this source still shows
        the line).  The id breaks ties within the group; it is not the
        identity, and :func:`_refuse_moved_ids` has already established that
        every held id's line IS in this group.
@@ -504,8 +507,8 @@ def _pair_group(
     # 3. By count, in ordinal order, against what only other sources showed.
     # ``recorded`` arrives in ordinal order, so index order is ordinal order.
     # Step 2 cannot have claimed one of these, but step 1 can: an id is held
-    # on its line after this source's last sighting of it goes (ruling
-    # **plan#2233**), so a line no sighting of this source shows may already
+    # on its line after this source's last sighting of it goes
+    # (**ruling#2233**), so a line no sighting of this source shows may already
     # be this file's by id.
     other = [
         index for index in range(len(recorded))
@@ -606,7 +609,7 @@ class StatementPlan:
     of the import's DECISION: :func:`record_statement` performs exactly the
     plan :func:`plan_statement` returns, and a reader that must know what an
     import would add without performing it -- the reconcile's act sheet (plan
-    step ``balance:X-bk-2``, plan#1192), which is derived on a copy before
+    step ``balance:X-bk-2``, step#1192), which is derived on a copy before
     any act -- reads the same plan.  So "which lines would this file add" has
     one producer, and the sheet does not restate the import's four-step
     pairing (:func:`_pair_group`) to guess at it.
@@ -619,7 +622,7 @@ class StatementPlan:
         reconciled: Which lines are fresh and which the record already holds
             (:func:`_reconcile`).
         balance: What the import makes of the file's own balance, or ``None``
-            when the file states none (:func:`~._anchor.resolve_anchor`).
+            when the file states none (:func:`_balance_of`).
     """
 
     parsed: ParsedStatement
@@ -634,6 +637,34 @@ class StatementPlan:
         return [keyed.line for keyed in self.reconciled.fresh]
 
 
+def _balance_of(
+    account_id: int, source: StatementSourceEnum, parsed: ParsedStatement,
+) -> "ImportedBalance | None":
+    """Return which day the file's balance is for, by whatever its source says.
+
+    Args:
+        account_id: The account the file is for, none of it recorded yet.
+        source: The source, which says whether the day it writes beside a balance
+            is the balance's own
+            (:attr:`~._adapters.SourceAdapter.balance_day_is_exact`).
+        parsed: What the file states.
+
+    Returns:
+        :func:`~._stated_day.place_on_stated_day`'s answer where it is, and
+        :func:`~._anchor.resolve_anchor`'s, worked out against what is recorded,
+        where it is not.  ``None`` when the file states no balance.
+
+    Raises:
+        StatementBalanceUnexplained: The file's own running balances contradict
+            the balance it states.
+    """
+    if adapter_for(source).balance_day_is_exact:
+        return place_on_stated_day(parsed)
+    # The opening read tells a coverage gap from a true first import (ruling
+    # **bank_import:R-BI35**), which send the claim to different arms.
+    return resolve_anchor(parsed, window_opening(account_id, parsed))
+
+
 def plan_statement(
     account_id: int,
     user_id: int,
@@ -642,9 +673,11 @@ def plan_statement(
 ) -> StatementPlan:
     """Decide what importing *payload* into *account_id* would do, writing nothing.
 
-    The import's refusals, in the order they have to happen: parse, verify
-    the file against itself, reconcile the account identity, refuse a
-    repeated, moved or line-sharing id, compare against what is already
+    The import's refusals, in the order they have to happen: hold the
+    account's kind against the source's, parse, verify the file against
+    itself (its days, then its running balances), reconcile the account
+    identity, refuse a repeated, moved or line-sharing id, compare against
+    what is already
     recorded, and resolve the file's balance -- an unexplained balance
     refuses the file rather than being discovered after its lines are
     staged.  Every step
@@ -662,8 +695,12 @@ def plan_statement(
         The :class:`StatementPlan`.
 
     Raises:
-        StatementParseError: The file is not the shape the adapter reads, or
-            states one of its own ids twice.
+        StatementAccountKindMismatch: The source exports a card's statement
+            and the account is not a card, or a bank account's and it is a
+            debt.
+        StatementParseError: The file is not the shape the adapter reads,
+            states one of its own ids twice, or holds a line outside the days
+            it declares.
         StatementIntegrityError: The file's running balances do not follow
             from its own lines.
         StatementBalanceUnexplained: The file states a balance that no day it
@@ -675,7 +712,9 @@ def plan_statement(
             this source holds on one.
         StatementLineConflict: This source restates a line's wording.
     """
+    verify_account_kind(account_id, source)
     parsed = parse_statement(source, payload)
+    verify_declared_days(parsed)
     verify_running_balance(parsed.lines)
 
     source_id = ref_cache.statement_source_id(source)
@@ -695,13 +734,11 @@ def plan_statement(
         source_id,
         held_ids,
     )
-    # Read BEFORE the import row exists, so the walk sees only what was
-    # recorded before this act -- and resolve the anchor here, with the other
+    # Settled BEFORE the import row exists, so a day worked out from the record
+    # sees only what was recorded before this act -- and here, with the other
     # refusals, because an unexplained balance must refuse the file rather
-    # than be discovered after its lines are staged.  The opening read tells
-    # a coverage gap from a true first import (ruling **bank_import:R-BI35**),
-    # which send the claim to different arms.
-    balance = resolve_anchor(parsed, window_opening(account_id, parsed))
+    # than be discovered after its lines are staged.
+    balance = _balance_of(account_id, source, parsed)
     return StatementPlan(
         parsed=parsed,
         source_id=source_id,

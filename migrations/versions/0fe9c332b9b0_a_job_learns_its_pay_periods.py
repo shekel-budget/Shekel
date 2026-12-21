@@ -1,7 +1,7 @@
 """a job learns its pay periods
 
-Plan step **salary plan#3048** (task plan#3099, "A job learns its pay periods
-from one stub's two dates"), ruling **plan#3096**::
+Plan step **salary step#3048** (task#3099, "A job learns its pay periods
+from one stub's two dates"), **ruling#3096**::
 
     salary.salary_profiles    + period_end_days_before_payday
                                 (integer, NOT NULL, CHECK 0..365, no default)
@@ -10,7 +10,7 @@ from one stub's two dates"), ruling **plan#3096**::
 before the payday payroll SCHEDULED for it, the grid day before any holiday
 moved it.  The job's form asks one stub's Pay Date and Period End and turns
 them into this; ``pay_calendar.days_paid_for`` reads it for the days each
-paycheck pays for.  The paycheck pricer reads those days from task plan#3100
+paycheck pays for.  The paycheck pricer reads those days from task#3100
 on (``payroll_basis``).
 
 **The backfill is 6, for every existing job, and the derivation is one stub.**
@@ -120,7 +120,7 @@ def refuse_gaps_the_upgrade_would_not_restore(bind) -> None:
             f"Cannot downgrade: {len(rows)} salary profile(s) state a pay-period "
             f"gap other than the {_BACKFILL_DAYS} days a later upgrade fills "
             f"({named}), and the schema this downgrade restores has no place for "
-            "it (ruling plan#3096).  Restore a dump taken at or before revision "
+            "it (ruling#3096).  Restore a dump taken at or before revision "
             f"{down_revision} instead.  Or, to downgrade in place, first run "
             f"UPDATE {_SCHEMA}.{_TABLE} SET {_COLUMN} = {_BACKFILL_DAYS} WHERE id "
             f"IN ({ids}); which moves the days those jobs' paychecks pay for "

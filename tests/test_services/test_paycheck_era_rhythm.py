@@ -726,8 +726,8 @@ class TestTheRecurringSalaryRow:
 
         Input: the owner above, with a made-up one-time 10% raise from the
         first day the SECOND saved paycheck pays for -- the day after the
-        first paycheck's period ends, six days before its payday (ruling
-        plan#3096) -- read on the day before the first payday.
+        first paycheck's period ends, six days before its payday
+        (ruling#3096) -- read on the day before the first payday.
         Expected: Amount $1,847.00 and Monthly 1,847 x 26 / 12 = $4,001.83 --
         the first paycheck, the only one before the raise.  Every later
         SAVED paycheck is 57,200 / 26 = 2,200.00 gross less 168.30 FICA =
@@ -735,8 +735,8 @@ class TestTheRecurringSalaryRow:
         case tells the FIRST paycheck from any other (an adversarial review of
         this step priced the LAST saved paycheck instead and found the first
         draft green).  The raise took the 1st of the month after the first
-        payday until each weekday was priced at its own pay (ruling
-        plan#3089, task plan#3100), which left the second paycheck before
+        payday until each weekday was priced at its own pay
+        (ruling#3089, task#3100), which left the second paycheck before
         the raise or across it on most days the suite runs; dated from the
         second paycheck's first day, every weekday it and every later one
         pays for is at the raise, on any day.  One-time, because a recurring

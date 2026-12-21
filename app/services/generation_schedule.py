@@ -167,7 +167,7 @@ class GenerationSchedule:
             that is no such save (a paycheck recorded, an unarchive, a card's terms
             changed), whose rows come on from their own days.  Read for a row on a
             card alone, by the writers (:class:`~app.services.card_row_dates.RowDating`,
-            rulings **plan#4836** and **plan#4837**) and by the walk that decides which
+            **ruling#4836** and **ruling#4837**) and by the walk that decides which
             rows the books admit (``resolve_generation_plan``).  The door states it
             because the rule cannot: a paycheck's repeat stores the payday hosting the
             typed day (``recurrence_rules.starts_on``).
@@ -243,8 +243,8 @@ class GenerationSchedule:
         pass's reach (both ``recurrence_engine.resolve_generation_plan``), which rows
         the pass may touch (``_recurrence_maintain.rows_this_pass_may_maintain``), and
         which of those rows are left over from a paycheck it cannot fill
-        (:meth:`is_left_over`).  The first and third spelled it apart until task
-        plan#4809; a row selected for a paycheck the rule was not read for is a row
+        (:meth:`is_left_over`).  The first and third spelled it apart until
+        task#4809; a row selected for a paycheck the rule was not read for is a row
         retired by mistake.
 
         Args:
@@ -265,15 +265,15 @@ class GenerationSchedule:
     ) -> bool:
         """Whether *row* was first funded by a paycheck this pass can no longer fill.
 
-        **Ruling plan#4960**: "editing a bill only removes unpaid ones from paychecks it
+        **ruling#4960**: "editing a bill only removes unpaid ones from paychecks it
         can still fill, never one left over from a paycheck that has ended."  Which
         paycheck that is, is a fact about the row's past: the one holding the day its
-        repeat FIRST gave it (``first_due_on``, ruling **plan#5109**), which no edit
+        repeat FIRST gave it (``first_due_on``, **ruling#5109**), which no edit
         changes.
 
         **It takes no rule, and that is the point.**  An edit overwrites the repeat that
-        placed the row, and the repeat it leaves never did.  Asked of that one until task
-        plan#5092, checking read $800.00 and $1,000.00 where one $100.00 bill left
+        placed the row, and the repeat it leaves never did.  Asked of that one until
+        task#5092, checking read $800.00 and $1,000.00 where one $100.00 bill left
         $900.00: a bill funded on or after the 5th and re-dated in the same paycheck was
         kept beside its replacement, and one left over from Jan 30's paycheck was deleted
         when the bill moved to the 20th.  Nor is it where the row SITS: its owner may

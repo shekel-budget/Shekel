@@ -106,7 +106,7 @@ class TestAccountIdColumn:
         """An old Credit row's payback inherits its source's account_id.
 
         The old Credit shape is planted (``tests._legacy_credit``): no door
-        writes a row-level payback since plan task plan#2929.
+        writes a row-level payback since task#2929.
         """
 
         expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
@@ -595,7 +595,7 @@ class TestAccountScopedGrid:
         A row on checking is a cell while checking is active.  Archived, the
         owner holds no active grid-eligible account, the resolver answers no
         set, and the grid draws no item: the set's items are what it draws
-        (plan step plan#2130, decided under ruling R-BAL207).  Until that step
+        (step#2130, decided under ruling R-BAL207).  Until that step
         the grid ran its row query with no account filter in this state and
         listed the archived account's row under a balance line with no account
         to place it on.

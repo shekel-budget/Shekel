@@ -7,10 +7,10 @@ THE DEPLOY STEP IS PRODUCTION'S; ITS LOGIN IS NOT.  Each state's clone runs that
 it, in an environment built whole from the side's own tree and under one instant every side's
 clock is pinned at (:mod:`.sides` says how).  It runs as the cluster's superuser under the
 production configuration, on both sides, and the boot connects as the superuser too.
-Production's deploy since plan#2166 runs as the owner, ``shekel_owner``, under the deploy
+Production's deploy since step#2166 runs as the owner, ``shekel_owner``, under the deploy
 configuration, after its schemas and the web login's grants, and its app boots as the web
 login, ``shekel_app``: a deploy that needs a right only the superuser holds, and a boot that
-needs a grant the web login lacks, pass here and fail there (step plan#3712).
+needs a grant the web login lacks, pass here and fail there (step#3712).
 
 EVERY TABLE IN THE CATALOG, every row, every column.  A table with a primary key is compared
 row by row by that key; one without, or one whose key is not the same on both sides, as a

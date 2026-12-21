@@ -33,7 +33,7 @@ matters is a column that survived the migration.
 INHERITED from salary:S3-a rather than created -- the banner walked the same
 rows to badge a raise on the salary surfaces and knew nothing about
 termination, so it went on announcing a raise every year after the field had
-already stopped moving the gross.  Since task plan#3101 the banner names the
+already stopped moving the gross.  Since task#3101 the banner names the
 applications the pricing walk applied, so the cases read it through the
 paycheck engine.
 """
@@ -123,7 +123,7 @@ def _badged_paydays(profile, year):
     (:meth:`~app.services.payroll_basis.PayrollBasis.banner_on`) over the
     profile's own rows, on the owner's calendar projected past its record.
     Every raise here starts on January 1, so the window holds the one
-    paycheck whose pay period holds that day in *year* (ruling plan#3092: a
+    paycheck whose pay period holds that day in *year* (ruling#3092: a
     raise's banner shows on the first paycheck it reaches) and the paychecks
     either side of it.
 
@@ -172,7 +172,7 @@ def _restore_the_raise_year():
     """Put ``salary_raises.effective_year`` back, filled from each raise's start date.
 
     The statement under test reads ``r.effective_year``, a column migration
-    ``6740ce13e174`` (plan step salary plan#3048) later replaced with
+    ``6740ce13e174`` (plan step salary step#3048) later replaced with
     ``effective_date`` -- the same reason :func:`_restore_the_deleted_setting`
     exists, one revision on.  Each raise's year is its start date's, which is
     exactly what the column held before the date replaced it.  Restoring is

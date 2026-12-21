@@ -45,7 +45,7 @@ def _payback_pair(app, seed_user, seed_periods):
     Yields:
         The source :class:`~app.models.transaction.Transaction` and the payback
         the old Credit shape holds for it (``tests._legacy_credit``; no door
-        writes one since plan task plan#2929).
+        writes one since task#2929).
     """
     with app.app_context():
         source = one_off_row_of(

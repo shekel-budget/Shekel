@@ -1,6 +1,6 @@
 """A bank's card-payment line is one row on the card's payment: N-311 re-measured.
 
-Plan step **credit_card:CC-6**, its task plan#4120, finding plan#1311 (**N-311**).
+Plan step **credit_card:CC-6**, its task#4120, finding#1311 (**N-311**).
 The finding was measured on 2026-08-16, on the old Credit workflow: it books one
 payback row per card purchase and settles them in batches, while the bank shows one
 ACH per real payment, so only 1 of 9 bank card payments had a set of rows summing
@@ -265,8 +265,8 @@ class TestALineTheBankFilesAsACardPayment:
     proposing it, as money paid to an account the owner holds
     (``statement_match._bars.is_a_holding_state``).  Whether that hold and the
     category list it reads go once the card's payment is a transfer is the cutover's
-    (finding plan#1292, N-337, and question plan#2424, both owned by
-    credit_card:CC-7, plan#1034).  What is measured here is that the line still
+    (finding#1292, N-337, and question#2424, both owned by
+    credit_card:CC-7, step#1034).  What is measured here is that the line still
     pairs with the one row: the card opened, its MATCH pane offers that row and
     nothing else, unticked, and the owner's tick and OK book it.
     """

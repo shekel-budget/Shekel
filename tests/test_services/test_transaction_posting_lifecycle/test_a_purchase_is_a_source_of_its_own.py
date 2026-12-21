@@ -87,7 +87,7 @@ class TestAPurchaseIsAPostingSourceOfItsOwn:
         The counter leg is the parent's category (ruling **R-FM**), which makes
         a re-category of a still-PROJECTED envelope a ledger act -- a state that
         did not exist before X-f3b, and one the store's sync reconciled only through
-        its purchase arm, until plan task plan#3097 took the sync out of the doors.
+        its purchase arm, until task#3097 took the sync out of the doors.
 
         Asserted as a MOVE rather than as an addition: the old category's legs
         must net to zero afterwards, or the expense would be counted in two
@@ -129,7 +129,7 @@ class TestAPurchaseIsAPostingSourceOfItsOwn:
         The R2 attribution rule on the one row type that can now reach it: a
         PROJECTED envelope holds ledger legs once a purchase's bank posting day
         is recorded, and ``pay_period_id`` was NOT among the PATCH fields that
-        raised the store's reconcile (until plan task plan#3097), on "a settled
+        raised the store's reconcile (until task#3097), on "a settled
         row's period cannot move anyway", true while only a settled row held them.
 
         Asserted as a MOVE: the old period must hold NOTHING for this purchase

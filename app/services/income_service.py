@@ -11,7 +11,7 @@ column it read is gone since plan step salary:X-av-3a.
 row **N-443**, plan step **salary:R14-a**), and
 :class:`~app.services.salary_row_pricing.SalaryPricing` is what prices a
 generated row from it: a module of its own since plan step ``pay_calendar:C9``
-(ruling plan#4188), when this one passed 1,000 lines.
+(ruling#4188), when this one passed 1,000 lines.
 
 **It became a FUNCTION of the payday rather than a LIST at plan step
 salary:S3-d**, and that is what deletes the horizon question rather than

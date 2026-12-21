@@ -2,8 +2,8 @@
 Shekel Budget App -- Account route package: an account's LIFECYCLE.
 
 The three doors that move an account between its states -- archive, unarchive
-and hard-delete -- split out of :mod:`app.routes.accounts.crud` (task
-plan#3697, plan step ``credit_card:CC-6``) when that module stood 21 lines
+and hard-delete -- split out of :mod:`app.routes.accounts.crud`
+(task#3697, plan step ``credit_card:CC-6``) when that module stood 21 lines
 under pylint's 1,000-line cap with the task's edits to two of them still to
 land.  A pure move first, graded by AST (every definition identical, code and
 docstrings, nothing new), then the task; the transfer routes made the same
@@ -93,7 +93,7 @@ def _own_payment(account: Account) -> TransferTemplate | None:
     """Return the card's one payment, archived or not, or ``None`` for any other account.
 
     Every card has one payment, made by the door that brings the card into
-    being (task plan#2933), and its settings row names the card
+    being (task#2933), and its settings row names the card
     (:func:`app.services.card_payoff.card_payment_on`); only a card's can.
 
     Args:
@@ -110,8 +110,8 @@ def _other_transfer_definitions(account_id: int, payment: TransferTemplate | Non
     """Return the query of the transfer definitions naming the account, but its own payment.
 
     The refusal both the archive and the delete ask, from either side of the
-    transfer: a card's one payment is not counted (tasks plan#3697 and
-    plan#3754), because every card has one and it goes with the card.
+    transfer: a card's one payment is not counted (task#3697 and
+    task#3754), because every card has one and it goes with the card.
 
     Args:
         account_id: The owner-checked account's id.
@@ -137,8 +137,8 @@ def _other_transfer_definitions(account_id: int, payment: TransferTemplate | Non
 class _NamedByTransfers:
     """The refusal of an archive or a delete while transfer definitions name the account.
 
-    Its sentence names what to do about each kind of definition (task
-    plan#3757).  Another card's worked-out payment that this account pays
+    Its sentence names what to do about each kind of definition
+    (task#3757).  Another card's worked-out payment that this account pays
     is archived and deleted only with its card, so the owner cannot clear it
     by hand as the sentence asks of the others: it is named, with the two
     ways out, changing the account it pays from or archiving (deleting)
@@ -210,7 +210,7 @@ def _archive_with_its_payment(
 
     The one archive of an account, which its Archive performs and its
     delete's history arm performs in place of the delete
-    (:func:`_archive_instead_of_delete`, task plan#3754).  The card's payment
+    (:func:`_archive_instead_of_delete`, task#3754).  The card's payment
     is archived through the transfers' own archive act
     (:func:`~app.routes._transfer_lifecycle.archive_transfer_definition`),
     which flushes the account's write with the payment's under the stale
@@ -249,7 +249,7 @@ def archive_account(account_id):
     **Refused while an active recurring transfer names the account**, from
     either side: archiving it would leave the transfer writing rows onto an
     account withdrawn from every projection.  **A card's own payment is not
-    one of them** (task plan#3697): every card has one (task plan#2933), so
+    one of them** (task#3697): every card has one (task#2933), so
     the refusal would hold every card, and the payment is archived WITH the
     card instead, through the transfers' own archive act
     (:func:`~app.routes._transfer_lifecycle.archive_transfer_definition`), so
@@ -257,7 +257,7 @@ def archive_account(account_id):
     Archive retires them, and a row holding a recorded payment stays.  Any
     other recurring transfer naming the card still refuses.  A payment
     already archived is left as it is.  **The account a card's payment comes
-    from is refused with the payment named** (task plan#3757,
+    from is refused with the payment named** (task#3757,
     :data:`_ARCHIVE_REFUSAL`): that payment is archived only with its card,
     so the refusal sends the owner to change the account it pays from, or
     to archive the card first.
@@ -296,8 +296,8 @@ def archive_account(account_id):
 def unarchive_account(account_id):
     """Unarchive an account, and a card's one payment with it.
 
-    **A card's payment comes back with the card** (task plan#3697): every
-    card has one payment (task plan#2933), so an active card has an active
+    **A card's payment comes back with the card** (task#3697): every
+    card has one payment (task#2933), so an active card has an active
     one.  It is restored through the transfers' own unarchive act
     (:func:`~app.routes._transfer_lifecycle.unarchive_transfer_definition`),
     so the rows its archive hid come back, less any the books now drop (the
@@ -348,7 +348,7 @@ def _archive_instead_of_delete(account, account_id, payment, reason):
     The shared outcome of the hard-delete history guard's two arms
     (:func:`_history_refusal`): an active account is archived by the
     account's one archive (:func:`_archive_with_its_payment`), so **a card's
-    payment is archived with it** (task plan#3754), as the card's own Archive
+    payment is archived with it** (task#3754), as the card's own Archive
     does; an account already archived is left as it is.  *reason* is
     flashed once the archive has committed, with the payment's clause: a
     refusal (the stale race) sends its own sentence, and this one beside it
@@ -440,12 +440,12 @@ def hard_delete_account(account_id):
       2. Transfer template guard -- any TransferTemplate (active or
          archived) referencing this account blocks deletion because the
          FK is ON DELETE RESTRICT.  **A card's own payment is not one of
-         them** (task plan#3754): every card has one (task plan#2933), so
+         them** (task#3754): every card has one (task#2933), so
          the refusal held every card, a card added by mistake included; the
          payment goes with the card instead (step 0), or is archived with
          it where guard 4 archives.  Any other recurring transfer naming the
          card still refuses.  The account a card's payment comes from is
-         refused with the payment named (task plan#3757,
+         refused with the payment named (task#3757,
          :data:`_DELETE_REFUSAL`): that payment is deleted only with its
          card.
       3. Recurring-definition guard -- any TransactionTemplate (active or
@@ -474,13 +474,13 @@ def hard_delete_account(account_id):
          payment or purchase: a live one is history above, and the
          database refuses a hidden one holding one (rulings **R-CC89**,
          **R-CC92**).  **A card's own payment's transfers are its plan,
-         not its history** (task plan#3754, ``account_has_history``):
+         not its history** (task#3754, ``account_has_history``):
          under it only a settled transfer, soft-deleted or not, or one
          holding a payment archives the card -- what the Recurring page's
          delete of the payment keeps -- and the archive then takes the
          payment with it, as the card's own Archive does.
 
-    **Balance records alone do not archive** (ruling plan#2784).  An account's
+    **Balance records alone do not archive** (ruling#2784).  An account's
     openings and true-ups, and a loan's terms and statements, are its alone:
     every correction books both halves on the account's own lines (pinned by
     ``tests/test_services/test_ledger_lines/test_the_target_rules.py``), so they
@@ -510,14 +510,16 @@ def hard_delete_account(account_id):
           soft-deleted ghosts it still names (on this account or another)
           are deleted rather than unlinked -- none holding a movement, which
           the database refuses of a hidden row.  Their series rows cascade
-          with them; the merchant rules that could name one cascade with the
-          ACCOUNT already (``fk_merchant_rules_owner``).
+          with them, and so does every merchant rule naming one
+          (``fk_merchant_rules_template_owner``): this account's rules would go
+          with the ACCOUNT anyway (``fk_merchant_rules_owner``), and a card's
+          may name an envelope here.
       CASCADE-FK dependents (LoanParams, InterestParams,
       InvestmentParams, AccountAnchorHistory, AnchorRelease, SavingsGoal,
       LoanFeatures) are auto-deleted by PostgreSQL when the account row is
       removed.  The stored ledger's tables hold no row since migration
-      ``d913d743c78c`` emptied them (ruling plan#3068), and X-ew's third
-      leaf (plan#2516) deletes them; until plan task plan#3133 a loan's
+      ``d913d743c78c`` emptied them (ruling#3068), and X-ew's third
+      leaf (step#2516) deletes them; until task#3133 a loan's
       per-loan chart rows were cleared here ahead of their RESTRICT key, and
       the account's own chart rows and every stored leg on them cascaded
       with it.
@@ -562,7 +564,7 @@ def hard_delete_account(account_id):
     ctx = _stale_context("hard_delete_account", account_id)
 
     # Step 0: a card's one payment, through the transfers' own delete act
-    # (task plan#3754).  Guard 4 has found no settled transfer under it and
+    # (task#3754).  Guard 4 has found no settled transfer under it and
     # none holding a payment (``account_has_history``), so what goes is its
     # plan: the act deletes its unsettled transfers and the definition, its
     # settings row cascading.  First, because the definition keys onto the
@@ -621,10 +623,10 @@ def hard_delete_account(account_id):
     # SQLAlchemy's unit of work tries to SET NULL on their account_id
     # column before the DB-level CASCADE fires, violating NOT NULL.
     # A loan's terms are among them.  They went first, ahead of step 1, from
-    # plan task plan#2867 until plan task plan#3076: step 1's delete of a
+    # task#2867 until task#3076: step 1's delete of a
     # hidden payment re-synced the loan it left, and a loan with no terms
     # walked to nothing, so that sync could not post on the chart rows this
-    # step disposed of.  Plan task plan#3075 deleted that re-sync, and with it
+    # step disposed of.  task#3075 deleted that re-sync, and with it
     # the reason for the order.
     db.session.query(LoanParams).filter_by(account_id=account_id).delete()
     db.session.query(InterestParams).filter_by(account_id=account_id).delete()
@@ -640,8 +642,8 @@ def hard_delete_account(account_id):
     db.session.query(RateHistory).filter_by(account_id=account_id).delete()
     db.session.query(SavingsGoal).filter_by(account_id=account_id).delete()
     # A loan's stored per-loan chart rows were cleared here, ahead of the
-    # RESTRICT key ``fk_ledger_accounts_loan_account_id``, until plan task
-    # plan#3133, and plan step plan#2915 dropped that table with its key.
+    # RESTRICT key ``fk_ledger_accounts_loan_account_id``, until
+    # task#3133, and step#2915 dropped that table with its key.
 
     # Step 4: delete the account.  AccountAnchorHistory, AccountOpening and
     # LoanAnchorEvent are append-only (plan step X-f3c-2c), so the ORM must

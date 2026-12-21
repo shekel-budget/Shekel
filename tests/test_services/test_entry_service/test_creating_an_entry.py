@@ -60,9 +60,9 @@ class TestCreateEntry:
     def test_create_entry_on_the_card(self, app, db, seed_user, seed_entry_template):
         """A ticked purchase is filed ON the owner's card; the CC flag stays unwritten.
 
-        Plan task plan#2930, ruling plan#2888: the tick says the money went on
+        task#2930, ruling#2888: the tick says the money went on
         the card, so the purchase's account is the card's, and the add door
-        writes no ``is_credit`` (the old lines keep theirs until plan#1034).
+        writes no ``is_credit`` (the old lines keep theirs until step#1034).
         """
         with app.app_context():
             txn = seed_entry_template["transaction"]
@@ -262,7 +262,7 @@ class TestCreateEntry:
         """A Paid (DONE) transaction refuses a late-posting purchase.
 
         The row closed holding no purchase, so it records its estimate as one
-        fixed figure, which a purchase would not move (ruling **plan#4901**).
+        fixed figure, which a purchase would not move (**ruling#4901**).
 
         **This asserted the opposite until plan step X-au-c3**, on scope doc
         section 4.2: *"If entries are added to a transaction already in Paid

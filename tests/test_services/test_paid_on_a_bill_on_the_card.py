@@ -1,12 +1,12 @@
 """
-Shekel Budget App -- Paid on a bill that lives on the card dates it like Credit (plan#3234)
+Shekel Budget App -- Paid on a bill that lives on the card dates it like Credit (task#3234)
 
-Ruling **plan#3225**: Paid means the bill was paid and money moved, from the
+**ruling#3225**: Paid means the bill was paid and money moved, from the
 account in its "Paid from" box, and Credit means it went on a card.  On a bill
 that lives on the card, Paid with its card picked charges the card, drawn
 Credit, and records the day ``transaction_service.credit_day`` gives -- the
 bill's date, or today while that date is still ahead -- not today, because by
-ruling plan#2910 the day picks the statement, the due date and the interest.
+ruling#2910 the day picks the statement, the due date and the interest.
 Paid with checking picked pays it from checking, dated as Paid dates any
 checking row: today.  ``transaction_service._card_day.settle_day_on_a_card``
 is the one rule, asked by the settle verb every Paid door reaches.
@@ -160,7 +160,7 @@ class TestPaidWithItsCardPicked:
         """A Visa bill paid, reopened, moved to Checking: Paid books on the Visa, by its date.
 
         The payment kept on the Visa is where a one-click Paid books it
-        (``status_seam.tender_account_id_of``, finding plan#3105), so it lands
+        (``status_seam.tender_account_id_of``, finding#3105), so it lands
         on a card and takes the row's own date, not today.
         """
         card = add_card(seed_user)
@@ -190,7 +190,7 @@ class TestPaidWithItsCardPicked:
 
         Its unspent budget has no date of its own on the card (the fold lands
         it by ruling R-G), and dated by its due date a true-up on or after
-        that day would absorb the $200.00 (the review of plan#3234).
+        that day would absorb the $200.00 (the review of task#3234).
         """
         card = _card(seed_user)
         template = make_expense_template(
@@ -245,7 +245,7 @@ class TestMoneyComingInOntoTheCard:
     def test_a_refund_on_checking_received_into_the_card_keeps_its_date(
         self, seed_user, seed_periods,
     ):
-        """A $25.00 refund on Checking, Received into the Visa (ruling plan#3310): Jan 3."""
+        """A $25.00 refund on Checking, Received into the Visa (ruling#3310): Jan 3."""
         card = _card(seed_user)
         refund = _refund(seed_user, seed_periods[0], seed_user["account"])
         row = _paid(refund, tender_account_id=card.id)

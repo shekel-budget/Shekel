@@ -9,7 +9,7 @@ doors wrote.  The expected numbers are the test author's arithmetic over the
 seeded anchors and amounts, owing nothing to the reader under test.
 
 Scope is the reporting SERVICE (``ledger_report_service``), which reads the
-ledger worked out from the records since plan task plan#2771: the reader
+ledger worked out from the records since task#2771: the reader
 contract over its lines (whole bookings, by their civil day; pay-period
 windows by the paycheck a line is filed in), the natural-balance presentation
 and derived retained earnings, the two-part balance-sheet tie-out, and the
@@ -186,8 +186,8 @@ class TestIncomeStatementCalendarWindow:
             )
             db.session.commit()
 
-            # Read after both: each statement stops at its reader's day (ruling
-            # plan#4580), and this package's clock stands at 2026-03-20.
+            # Read after both: each statement stops at its reader's day
+            # (ruling#4580), and this package's clock stands at 2026-03-20.
             read_on = date(2026, 12, 31)
             march = ledger_report_service.compute_income_statement(
                 route_pass(user_id, read_on), StatementWindow("month", month=3, year=2026),
@@ -260,7 +260,7 @@ class TestIncomeStatementPayPeriodWindow:
 
         The true-up's ``1,015.01 - 1,000.00 = 15.01`` books on the account's
         Interest Income line (ruling R-FO), and its line names no paycheck, so
-        the window files it by its day (finding plan#2875,
+        the window files it by its day (finding#2875,
         :meth:`~app.services.ledger_lines.LedgerLine.filed_period_id`): Feb 3
         is inside the paycheck of Jan 30 - Feb 12, whose window reads it, and
         the paycheck before it reads none.  It opened Jan 5, in the first
@@ -324,8 +324,8 @@ class TestDisplayTimezoneAttribution:
             )
             db.session.commit()
 
-            # Read after it: each statement stops at its reader's day (ruling
-            # plan#4580), and this package's clock stands at 2026-03-20.
+            # Read after it: each statement stops at its reader's day
+            # (ruling#4580), and this package's clock stands at 2026-03-20.
             read_on = date(2027, 1, 1)
             in_2026 = ledger_report_service.compute_income_statement(
                 route_pass(user_id, read_on), StatementWindow("year", year=2026),
@@ -712,7 +712,7 @@ class TestBalanceSheetPosition:
 
 
 # ---------------------------------------------------------------------------
-# 7. Labels from the worked-out chart (ruling plan#2518)
+# 7. Labels from the worked-out chart (ruling#2518)
 # ---------------------------------------------------------------------------
 
 
@@ -726,7 +726,7 @@ class TestDisplayLabels:
         Renaming the category's item to "Snacks" makes the income-statement
         line read the LIVE ``category.display_name`` --> "Family: Snacks", not
         the "Family: Groceries" a stored chart row's name snapshot held (the
-        worked-out chart keeps no snapshot, ruling plan#2518).
+        worked-out chart keeps no snapshot, ruling#2518).
         """
         with app.app_context():
             user_id = seed_user["user"].id
@@ -755,7 +755,7 @@ class TestDisplayLabels:
     ):
         """A $100.00 row under a category that is then deleted: Uncategorized.
 
-        Ruling plan#2518: the chart is worked out from the records, so a line
+        ruling#2518: the chart is worked out from the records, so a line
         is booked on its row's category as the row holds it today.  A
         category's delete SET-NULLs the row's ``category_id``, so the row's
         line is the owner's Uncategorized Expense bucket's -- where a stored

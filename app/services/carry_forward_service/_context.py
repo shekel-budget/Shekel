@@ -186,9 +186,9 @@ def _build_carry_forward_context(source_period_id, target_period_id,
     # recurrence:R25: the pass's are private to it, with no accessor that
     # would hand out a memo keyed by a bare loan id (BalanceContext).
     #
-    # **It holds the pass's price of a card's worked-out payment** (plan#2859),
+    # **It holds the pass's price of a card's worked-out payment** (task#2859),
     # so the preview names the row's figure as it stands before the press: a
-    # payoff row is cancelled at that figure (ruling plan#4909), and a scheduled
+    # payoff row is cancelled at that figure (ruling#4909), and a scheduled
     # one is priced by its new date once moved.  That answer is the
     # pass's scenario's, so the deriver itself refuses a row of any other
     # (``balance_at._card_payment_doors.card_payment_price``): what a card's
@@ -278,7 +278,7 @@ def _build_carry_forward_context(source_period_id, target_period_id,
     # it returned their shadows and labelled each by whichever shadow came
     # first (finding **BAL-546**).  The loads are what the two paths read off a
     # transfer besides its price, which the amount model loads for itself
-    # (plan step plan#4093, ruling plan#4121): the endpoints the preview's
+    # (step#4093, ruling#4121): the endpoints the preview's
     # label is composed from, and the definition and paycheck the execution's
     # move reads (``Transfer.recurs`` decides its flag, and a placed transfer's
     # re-placed date is measured from its paycheck's start).
@@ -334,7 +334,7 @@ def _discrete_dates(ctx: _CarryForwardContext) -> "dict[int, _CarriedDate]":
     **The one decision the batch and its preview read**, as
     :func:`_classify_leftover_target` is for an envelope.  The date is
     ``one_off.due_date_after_move``'s: off a card rulings **R-BAL22** and **R-BAL33**,
-    and on one ruling **plan#2976**, so one batch can hold first-day rows, rows keeping
+    and on one **ruling#2976**, so one batch can hold first-day rows, rows keeping
     their dates and rows taking today.  No row here is an envelope: the context sends
     a definition's envelope to the rollover, so a card counts every one of them from
     its date.
@@ -353,7 +353,7 @@ def _discrete_dates(ctx: _CarryForwardContext) -> "dict[int, _CarriedDate]":
 
     Returns:
         ``{row id: its carried date}``, for the placed rows of
-        ``ctx.discrete_txns`` and its repeating rows on a card (ruling **plan#2991**:
+        ``ctx.discrete_txns`` and its repeating rows on a card (**ruling#2991**:
         ``repeating_row_move``, refused by nothing, since it answers the occurrence
         it answered).  No other row's date is the move's to write: a recurring
         definition's off a card is its rule's, and a payback's its own.
@@ -412,8 +412,8 @@ def _transfer_dates(ctx: _CarryForwardContext) -> "dict[int, _CarriedDate]":
 
     Returns:
         ``{transfer id: its carried date}``, for the placed transfers of
-        ``ctx.transfers`` and its standing transfers into a card (ruling
-        **plan#2991**), refused by nothing here.  A card's payoff row is in
+        ``ctx.transfers`` and its standing transfers into a card
+        (**ruling#2991**), refused by nothing here.  A card's payoff row is in
         neither: the door cancels it where it is, at its own date
         (``_preview._build_payoff_plan``).
     """
@@ -447,8 +447,8 @@ def _transfer_dates(ctx: _CarryForwardContext) -> "dict[int, _CarriedDate]":
 #: What clears a refused day for a row.  A date that has passed stays through the
 #: batch, and leaves the day free if it was the other row's.
 _DATE_ONE_OF_THE_TWO = "Date one of the two on a day that has passed, then try again."
-#: What clears it for a transfer, whose date into a card always follows (ruling
-#: plan#2976), so no date typed ahead of the batch would stand.  A date typed beside
+#: What clears it for a transfer, whose date into a card always follows
+#: (ruling#2976), so no date typed ahead of the batch would stand.  A date typed beside
 #: its own move does.
 _MOVE_ONE_OF_THE_TWO = (
     "Move one of the two by its own edit, typing a date beside the move, then "
@@ -568,7 +568,7 @@ def _leftover_recipient(mutable):
     # refused that, and nothing in the 2026-08-28 ruling asked for it to stop.
     # Only the OWNER's acts and a fresh CREATE row set the flag now: a carry
     # set it on its target until that step, which made a second envelope of
-    # one definition read its own batch as ambiguous (finding plan#4553).
+    # one definition read its own batch as ambiguous (finding#4553).
     # Permitting that sibling is the entire reason both indexes are partial on
     # ``is_override = FALSE``, so it is the more reachable producer of a
     # multi-row target, not the rarer one.
@@ -608,9 +608,9 @@ def _empty_rows(
     """Return the row of each definition that is EMPTY, which a carry may move.
 
     A row is empty when it states `$0.00` of its own, records nothing and is
-    worth `$0.00`, so nothing carried into it is left either (ruling
-    **plan#4902**).  It exists only to be pointed at by the spent envelope
-    before it (ruling **plan#3976**), so closing it records nothing, and a
+    worth `$0.00`, so nothing carried into it is left either
+    (**ruling#4902**).  It exists only to be pointed at by the spent envelope
+    before it (**ruling#3976**), so closing it records nothing, and a
     carry that would otherwise create a row takes this one along instead
     (``_TargetKind.MOVE``).
 
@@ -654,7 +654,7 @@ class _TargetResolution:
     """The destination decision for one envelope leftover rollover.
 
     Read-only output of :func:`_classify_leftover_target`.  **A decision and
-    no figure** (plan step plan#4093, ruling plan#4123): it carried ``base``,
+    no figure** (step#4093, ruling#4123): it carried ``base``,
     the destination's amount before the carry, priced here one destination at
     a time, which only the preview read.  The preview prices every destination
     it describes as one set (``_preview._target_bases``), and the execution
@@ -731,7 +731,7 @@ def _classify_leftover_target(
     two paths can never diverge.  Both ask it ONCE per definition in a batch:
     it reads the definition, the target paycheck and the definition's empty
     row, never one source's figures, so every envelope of one definition gets
-    one answer -- a fully spent one included (ruling **plan#3976**).
+    one answer -- a fully spent one included (**ruling#3976**).
 
     The rule -- find a *mutable* (still-Projected) destination row to carry
     into; if none exists, create one:
@@ -755,7 +755,7 @@ def _classify_leftover_target(
       * ``MOVE`` -- ``CREATE``'s state, where the batch is also carrying an
         EMPTY row of the definition (:func:`_empty_rows`): that row moves to
         the target and is the one carried into, so a spent envelope keeps one
-        empty row however many paydays pass (ruling **plan#4902**).  Where the
+        empty row however many paydays pass (**ruling#4902**).  Where the
         target has a row to take, or the engine would make one, the empty row
         closes into it like any other envelope.
       * ``CLOSED`` -- a RULE-LESS definition whose row in the target has
@@ -771,13 +771,13 @@ def _classify_leftover_target(
         A recurring definition in the same state takes ``CREATE`` because
         its fresh row is an override answering no occurrence.  **An envelope's
         leftover takes the first day on a card too**: no card counts from an
-        envelope's date (``one_off.due_date_for``), so ruling **plan#2976**
+        envelope's date (``one_off.due_date_for``), so **ruling#2976**
         changes neither this day nor the refusals that name it.
 
     Uses ``recurrence_engine.rows_to_generate_in_period`` (a read-only
     predictor) rather than ``generate_for_template`` (which would create
     rows), so calling this never has a side effect.  **It prices nothing**
-    (plan step plan#4093, ruling plan#4123): the preview prices the
+    (step#4093, ruling#4123): the preview prices the
     destinations it describes as one set, and the execution prices none.
 
     Args:

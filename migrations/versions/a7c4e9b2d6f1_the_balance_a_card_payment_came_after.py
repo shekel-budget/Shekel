@@ -4,7 +4,7 @@ Revision ID: a7c4e9b2d6f1
 Revises: b3d7f1a9c5e2
 Create Date: 2026-12-21
 
-Plan step **credit_card:CC-6**, its task plan#5093::
+Plan step **credit_card:CC-6**, its task#5093::
 
     budget.transfers    + after_balance_id INTEGER NULL
                         + fk_transfers_after_balance

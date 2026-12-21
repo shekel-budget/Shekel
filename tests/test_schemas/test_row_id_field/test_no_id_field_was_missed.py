@@ -248,7 +248,7 @@ class TestNoIdFieldWasMissed:
         """``BalanceAnswerField`` names a typed BALANCE and is graded like every row id.
 
         :meth:`test_the_destination_field_is_strict_about_the_id_it_carries`'s terms
-        (ruling **plan#5127**): listed as a non-integer spelling because it returns the
+        (**ruling#5127**): listed as a non-integer spelling because it returns the
         balance and the answer together.  A laxer reading would let ``'out-007'`` say a
         payment is not in balance 7, which decides whether the card still owes it.
         """

@@ -1,12 +1,12 @@
 """a card payment works out its amount
 
 Revision ID: d1f4a7c2b8e5
-Revises: 5d7c1e9a3b84
+Revises: e7b4a91d05c2
 Create Date: 2026-11-03
 
-Plan step **credit_card:CC-6**, its first task (plan#2672), of
-``docs/design/credit_card_from_scratch.md`` 3.5 (rulings plan#2666,
-plan#2667, plan#2671)::
+Plan step **credit_card:CC-6**, its first task (task#2672), of
+``docs/design/credit_card_from_scratch.md`` 3.5 (ruling#2666,
+ruling#2667, ruling#2671)::
 
     ref.card_payment_modes                 NEW, seeded (three rows)
     budget.transfer_templates              + uq_transfer_templates_id_to_account
@@ -16,17 +16,17 @@ plan#2667, plan#2671)::
 
 **The settings say HOW MUCH, as one of three amounts the card works out**:
 what it owed at the end of the day before the payment, the statement
-balance, or the statement's minimum.  No ``fixed`` member (plan#2666: a fixed
-payment is a plain recurring transfer) and no stored figure (plan#2667, which
+balance, or the statement's minimum.  No ``fixed`` member (ruling#2666: a fixed
+payment is a plain recurring transfer) and no stored figure (ruling#2667, which
 X-bp's ``4d4eb9cd3850`` made possible by dropping ``default_amount``).  WHEN a
-payment falls is its transfer's repeat (plan#2671), so no column names a day.
+payment falls is its transfer's repeat (ruling#2671), so no column names a day.
 
 **The card is named once.**  ``card_account_id`` is held equal to the
 definition's ``to_account_id`` by ``fk_card_payment_settings_payment``, a
 composite key onto the new ``uq_transfer_templates_id_to_account`` superkey,
 and is unique: one worked-out payment per card.  The superkey is unique by
 construction (``id`` is the key), so it cannot fail on any database and
-changes no row; plan#2311 plans the same key for the loan's settings.  The owner key
+changes no row; step#2311 plans the same key for the loan's settings.  The owner key
 ``fk_card_payment_settings_owner`` is ``pay_calendar:C13-c``'s shape, onto
 ``uq_accounts_id_user``.
 
@@ -35,7 +35,7 @@ trigger, attached to the settings table and ``budget.accounts`` (deferred)
 and ``ref.account_types`` (at the end of its statement), the backstop behind the doors' refusals.
 
 **No figure moves.**  The table is created EMPTY and nothing backfills it;
-no door writes it until plan#2679, and nothing prices from it until plan#2677.
+no door writes it until task#2679, and nothing prices from it until task#2677.
 
 **The audit trigger** ``audit_card_payment_settings`` is attached here, the
 ``97f92340fffc`` shape; ``AUDITED_TABLES`` carries the matching row.
@@ -75,7 +75,7 @@ revision = 'd1f4a7c2b8e5'
 # revision first makes two heads, which git merges cleanly and
 # ``flask db upgrade`` refuses: re-point this at the measured head as the last
 # edit before the pull request.
-down_revision = '5d7c1e9a3b84'
+down_revision = 'e7b4a91d05c2'
 branch_labels = None
 depends_on = None
 

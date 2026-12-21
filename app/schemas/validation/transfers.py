@@ -186,7 +186,7 @@ class BalanceAnswerField(fields.Field):
 
     Loads a :class:`~app.services.transfer_service.BalanceAnswer`, which spells the
     value for the page too, so the balance asked about and the answer are one posted
-    value and cannot disagree (ruling **plan#5127**).
+    value and cannot disagree (**ruling#5127**).
     """
 
     default_error_messages = {"invalid": "Say whether the balance already includes it."}
@@ -225,9 +225,9 @@ class TransferUpdateSchema(BaseSchema):
         return _normalize_empty_inputs(self, data)
 
     # **Bounded at $0.00 and not above it, because a figure here may be an ECHO**
-    # (task plan#3699, finding plan#3028).  The popovers post the Amount box on
+    # (task#3699, finding#3028).  The popovers post the Amount box on
     # every Save, and a card's worked-out payment with nothing to pay renders
-    # $0.00 there: a figure the app works out may be $0.00 (ruling plan#3854).
+    # $0.00 there: a figure the app works out may be $0.00 (ruling#3854).
     # This field's exclusive minimum refused that echo, so the row's notes, its
     # status and its untouched Save all answered 422.  A figure a person TYPES
     # must still be above $0.00, and whether it was typed has ONE producer,
@@ -265,7 +265,7 @@ class TransferUpdateSchema(BaseSchema):
     # itself: this field still rejects ``"None"``, so a template that regressed
     # to the column would fail loudly at the door rather than silently.
     #
-    # **$0.00 is a figure the form can show** (task plan#3699): a card's
+    # **$0.00 is a figure the form can show** (task#3699): a card's
     # worked-out payment with nothing to pay, ``amount`` above says.
     amount_as_rendered = fields.Decimal(
         places=2, as_string=True, validate=validate.Range(min=0),
@@ -282,7 +282,7 @@ class TransferUpdateSchema(BaseSchema):
         """
         reject_figure_without_its_rendered_companion(data, "amount")
     # Whether the card's typed balance already includes this payment, asked where
-    # another amount is typed over a payoff (ruling plan#5127).  Absent where the
+    # another amount is typed over a payoff (ruling#5127).  Absent where the
     # popup did not ask or nobody answered; the service refuses the second.
     balance_answer = BalanceAnswerField()
     status_id = RowId()

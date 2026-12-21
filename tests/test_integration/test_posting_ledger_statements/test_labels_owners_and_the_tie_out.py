@@ -35,7 +35,7 @@ from ._helpers import (
 
 
 # ---------------------------------------------------------------------------
-# 8. Labels from the worked-out chart (ruling plan#2518)
+# 8. Labels from the worked-out chart (ruling#2518)
 # ---------------------------------------------------------------------------
 
 
@@ -57,10 +57,10 @@ class TestDisplayLabels:
         Checking" relabels both its lines: its own Asset line and its equity
         twin, "Primary Checking -- Opening".
 
-        **The twin kept its snapshot until plan task plan#2771**, and this test
+        **The twin kept its snapshot until task#2771**, and this test
         asserted that it did: the stored chart row was minted as
-        ``"Checking -- Opening"`` and the statement read the row.  Ruling
-        plan#2518 works the chart out from the records ("Statements show
+        ``"Checking -- Opening"`` and the statement read the row.
+        ruling#2518 works the chart out from the records ("Statements show
         current names"), so the twin's label is the live account's name with
         its component, the one difference that ruling chose.  The figures are
         unmoved: Checking $1,000.00 - $100.00 = $900.00, its opening
@@ -204,7 +204,7 @@ class TestScenarioAndOwnerIsolation:
 
         No key ties a transaction's category to its owner, so the row can exist; it is
         moved there by SQL after its settle, a shape left from the stored ledger's
-        writer, which refused to book one until plan task plan#3133.  The labels
+        writer, which refused to book one until task#3133.  The labels
         are loaded under this owner alone, so the read finds no record for the
         line, where a load by id would label it with the other's name.
         """
@@ -291,8 +291,8 @@ class TestTieOutIsNotVacuous:
         """One +$50.00 line with no counter leg: ledger net $50.00, tie-out red.
 
         A balanced book has a green tie-out (ledger_net 0.00, in_balance
-        True).  The statements read the worked-out ledger (plan task
-        plan#2771), whose every booking balances by its rule, so the tie-out's
+        True).  The statements read the worked-out ledger
+        (task#2771), whose every booking balances by its rule, so the tie-out's
         double-entry half is a check of those rules.  Planting one unmatched
         +$50.00 line on Checking into the read's answer (the read patched
         where the report calls it) makes the ledger net $50.00: Assets

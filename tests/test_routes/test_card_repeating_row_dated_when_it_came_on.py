@@ -1,11 +1,11 @@
 """
 Shekel Budget App -- a repeating row is dated no earlier than the day it came onto the card
 
-Plan step **credit_card:CC-6**, its task plan#4810 (findings plan#2970 and plan#2971;
-rulings **plan#4836** and **plan#4837**, over plan#2965 and plan#4598).  A bill set up on
+Plan step **credit_card:CC-6**, its task#4810 (finding#2970 and finding#2971;
+**ruling#4836** and **ruling#4837**, over ruling#2965 and ruling#4598).  A bill set up on
 the card, or moved onto it, was dated by its repeat alone: the paycheck's first day, or a
 day of the month already past.  A true-up made since then holds what is dated on or before
-it (ruling plan#2963), so the card read too little and the payoff row paid nothing for it.
+it (ruling#2963), so the card read too little and the payoff row paid nothing for it.
 Each row now saves the day it came onto the card and is due the later of that day and its
 repeat's.  Unchanged: off a card, an envelope, and the card's own worked-out payment.
 
@@ -240,7 +240,7 @@ class TestABillSetUpOnTheCard:
     def test_a_day_typed_before_today_is_kept(
         self, the_card, auth_client, seed_user, unit,
     ):
-        """"Starts on" Jan 18: due Jan 18, so the Jan 20 true-up holds it (plan#4837).
+        """"Starts on" Jan 18: due Jan 18, so the Jan 20 true-up holds it (ruling#4837).
 
         For every paycheck its repeat stores Jan 16, the payday, and the row is still
         dated the day typed.
@@ -291,7 +291,7 @@ class TestABillSetUpOnTheCard:
 
 
 class TestALaterEditKeepsTheDay:
-    """Ruling plan#4836: "Later edits can't change it"."""
+    """ruling#4836: "Later edits can't change it"."""
 
     @pytest.mark.parametrize("typed", [
         {"name": "Streaming HD"},
@@ -348,7 +348,7 @@ class TestALaterEditKeepsTheDay:
 
         Its popover offers no date box, and Jan 25's re-price leaves it due Jan 22.  Read
         against the repeat's Jan 16 alone it would pass for a row moved on the card, which
-        ruling plan#2991 keeps held and opens the box of.
+        ruling#2991 keeps held and opens the box of.
         """
         card, _ = the_card
         bill = _set_up(auth_client, seed_user, card, _EVERY_PAYCHECK)
@@ -367,7 +367,7 @@ class TestALaterEditKeepsTheDay:
 
 
 class TestABillMovedOntoTheCard:
-    """The bill's edit form, its account changed to the card (finding plan#2971)."""
+    """The bill's edit form, its account changed to the card (finding#2971)."""
 
     def test_it_takes_today_and_the_next_payday_pays_it(
         self, the_card, auth_client, seed_user,
@@ -539,7 +539,7 @@ class TestABillMovedOntoTheCard:
 
 
 class TestAStandingTransferIntoTheCard:
-    """The transfer form, its destination the card: the same rule (plan#4836)."""
+    """The transfer form, its destination the card: the same rule (ruling#4836)."""
 
     def test_set_up_on_jan_22_it_is_dated_and_lowers_the_card_from_then(
         self, the_card, auth_client, seed_user,

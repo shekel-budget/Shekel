@@ -1,12 +1,12 @@
 """The ledger worked out from the records: every line, for one owner and scenario.
 
-The read X-ew's first leaf built (plan step plan#2513, plan task plan#2526):
+The read X-ew's first leaf built (step#2513, task#2526):
 for one owner and one scenario, every line the stored journal held a net for,
 worked out from today's records by the very rules the stored ledger's writers
 posted from -- built BESIDE the store, proven equal to it to the cent by the
-parity test (plan#2527) and the production run (plan#2528), and the one read
-X-ew's second leaf (plan#2515) moved every report onto before plan task
-plan#3133 deleted the writers.  Three kinds of line:
+parity test (task#2527) and the production run (task#2528), and the one read
+X-ew's second leaf (step#2515) moved every report onto before
+task#3133 deleted the writers.  Three kinds of line:
 
 * **the movement lines**: each dated, non-card movement under a contributing
   parent books its cash leg on the account its money moved through and its
@@ -15,9 +15,9 @@ plan#3133 deleted the writers.  Three kinds of line:
   paycheck on its own bank day -- the owner's budgeting choice, which ruling
   pay_calendar:R-PC53 measured off its date 105 times;
 * **a card's items on their dates**: each plan item a card counts from its own
-  date, marked or not (ruling plan#2926), books its card leg on that day and its
+  date, marked or not (ruling#2926), books its card leg on that day and its
   counter where its movement will once recorded (:func:`._movements.booked_legs`),
-  filed in its parent's paycheck, past or future (rulings plan#4578, plan#4580):
+  filed in its parent's paycheck, past or future (ruling#4578, ruling#4580):
   the card's books, read off its fold (:func:`app.services.balance_at.card_books`)
   so no item is priced twice;
 * **the account corrections**: each non-loan account's opening and true-ups,
@@ -25,25 +25,25 @@ plan#3133 deleted the writers.  Three kinds of line:
   :func:`._account_anchors.account_correction_lines`) -- a card's by its fold,
   with those items in, and every other account's by the replay over its
   records -- naming no paycheck: a reader windowing by paycheck files each by
-  its day on the paychecks the owner has when it asks (ruling plan#2519,
+  its day on the paychecks the owner has when it asks (ruling#2519,
   :meth:`LedgerLine.filed_period_id`);
 * **the loan lines**: each loan's opening, true-ups and settled payment
   splits off its one walk (:func:`._loan_corrections.loan_correction_lines`).
 
 **It issues no write of its own and creates no row of any table**: every
-line names its chart account by a :class:`~._chart.ChartKey` (ruling
-plan#2518), never by a stored chart row.  **Its queries read the caller's pending rows as
+line names its chart account by a :class:`~._chart.ChartKey`
+(ruling#2518), never by a stored chart row.  **Its queries read the caller's pending rows as
 flushed**: its first query autoflushes whatever the session holds pending,
 as every query in the session does, so a balance check or a movement a
 write has staged is read rather than missed -- which is why the read leaves
 autoflush on, and why "it flushes nothing" is true only of a clean session.
 A loan's terms are read by the loans' ids for the same reason, never off
 ``Account.loan_params`` as the session loaded it: terms written by their
-``account_id`` after that load were missed until finding plan#2691 moved the
+``account_id`` after that load were missed until finding#2691 moved the
 read (:func:`app.services.loan_ledger.walk_loan_ledgers`).
 
-**The records are read owner-wide, each kind once** (finding plan#2147's
-requirement, ruling plan#2136; ruling plan#2623), a card's books apart:
+**The records are read owner-wide, each kind once** (finding#2147's
+requirement, ruling#2136; ruling#2623), a card's books apart:
 :func:`app.services.cash_ledger.owner_cash_records` loads the owner's
 movements under the fold's own clause set, and every non-loan account's
 opening and assertions, in four statements whatever the number of accounts
@@ -51,15 +51,15 @@ or movements, and hands back each account's walk built from its own slice --
 so a movement's lines and its account's walk read it once.  Each walk is
 then framed and booked in memory (:func:`._account_walk.account_corrections`).
 Every loan is walked from one load too
-(:func:`app.services.loan_ledger.walk_loan_ledgers`, plan task plan#2649):
+(:func:`app.services.loan_ledger.walk_loan_ledgers`, task#2649):
 its terms, statements, rate history, escrow lines and settled payments
 each loaded once for all of the owner's loans.  So the read's statements do not grow with
 the number of accounts, loans or movements: they depend only on which kinds of
 record the owner holds (an escrow line's versions, a settled payment's
 paychecks, a $0.00 close's records are each one statement when any exists).
 
-**It asks the pay calendar for an owner holding a card, and no other** (finding
-plan#2875, task plan#4583): a line carries the paycheck its record names, a
+**It asks the pay calendar for an owner holding a card, and no other**
+(finding#2875, task#4583): a line carries the paycheck its record names, a
 movement's parent's, a card item's parent's or a loan payment's, and an opening
 or true-up names none.  Filing that kind by its day is the concern of a reader
 that windows by paycheck (:meth:`LedgerLine.filed_period_id`), so a reader
@@ -69,7 +69,7 @@ could file nothing.  A card's fold places its plan on that calendar
 (:meth:`~app.services.pay_calendar.PayCalendar.require_period`), and an owner
 holding a card holds the paychecks it was created against.
 
-**It takes the read pass its route builds** (task plan#4583): a card's items
+**It takes the read pass its route builds** (task#4583): a card's items
 and true-ups are the fold's that pass memoizes, so the Statements and every
 balance of the card on one render read one fold.  A card's fold is read card by
 card, so the read's statements grow by one fold per card; every other kind of
@@ -108,7 +108,7 @@ def worked_out_lines(ctx: "balance_at.BalanceContext") -> list[LedgerLine]:
     archived ones included: an archived account's corrections still stand, as
     the stored ledger's writers' account set kept them
     (``account_posting_service._sync._non_loan_accounts_id_query``, until
-    plan task plan#3133 deleted it).
+    task#3133 deleted it).
 
     The owner's accounts are loaded once, up front, and held for the read:
     each movement's account (its cash line's key) and each walked account
@@ -122,8 +122,8 @@ def worked_out_lines(ctx: "balance_at.BalanceContext") -> list[LedgerLine]:
     in one statement by their ids.  A card's books are its fold's, off the pass
     (:func:`_account_lines`).
 
-    **A card's plan items dated after the pass's day are lines too** (ruling
-    plan#4580): the ledger holds a card's item on its date whatever the day, and
+    **A card's plan items dated after the pass's day are lines too**
+    (ruling#4580): the ledger holds a card's item on its date whatever the day, and
     a reader stating what has happened stops at its own day
     (:func:`app.services.ledger_report_service._attribution.read_statement_ledger`).
     So the lines do not depend on the pass's day.
@@ -176,22 +176,22 @@ def accounts_hold_lines(
 ) -> bool:
     """Return whether any of *accounts* holds a line of the pass's owner's ledger.
 
-    The one question the re-type refusal asks (ruling plan#2785, task plan#2778),
+    The one question the re-type refusal asks (ruling#2785, task#2778),
     at both of its doors: a line is an account's when its key names the account
     as its record (:func:`._chart.chart_record_type`), which is the account's own
     line, its correction counters and a loan's components, and never a category
     or an owner bucket.  A line is worked out from the records as they stand,
     so a settle and its revert leave an account holding none, and a card holding
-    only an unmarked bill holds that bill's line (task plan#4583), dated before
-    or after the pass's day (ruling plan#4580).
+    only an unmarked bill holds that bill's line (task#4583), dated before
+    or after the pass's day (ruling#4580).
 
     The ledger is read once, by the one read the statements fold
     (:func:`worked_out_lines`), in the pass's scenario.  It read every scenario
-    of the owner until task plan#4583, and only a baseline exists: the app
+    of the owner until task#4583, and only a baseline exists: the app
     writes no other (``baseline_service``, ``registration_service``), and
     production held none on 2026-12-20; what another scenario means is R8's.
     A line's key decides, never its paycheck, so it asks no pay calendar for an
-    owner holding no card (finding plan#2875).
+    owner holding no card (finding#2875).
 
     Args:
         accounts: The accounts to ask about, each the pass's owner's, with
@@ -250,8 +250,8 @@ def _movement_lines(
     :func:`._movements.purchase_target`'s two legs in its parent's paycheck
     on its own bank day.  Which movements the ledger holds is the loader's
     answer, and what each is worth the leg's: a second statement of both here,
-    ``purchase_posts``, was deleted at plan task plan#4780 (finding
-    plan#3294).
+    ``purchase_posts``, was deleted at task#4780
+    (finding#3294).
 
     Args:
         movements: The owner's dated movements, each with its parent, in
@@ -276,11 +276,11 @@ def _account_lines(
 ) -> list[LedgerLine]:
     """Return a non-loan account's own lines: a card's items, then its corrections.
 
-    **Its corrections are measured as its balance is** (task plan#4583, ruling
-    plan#4578).  A card counts some of its plan from each item's own date, marked
-    or not (ruling plan#2926), so its books hold those items and its true-ups
+    **Its corrections are measured as its balance is** (task#4583,
+    ruling#4578).  A card counts some of its plan from each item's own date, marked
+    or not (ruling#2926), so its books hold those items and its true-ups
     are measured with them in, all but a purchase nobody has seen post, which
-    counts on top (ruling plan#5060): both come off the card's fold on the pass
+    counts on top (ruling#5060): both come off the card's fold on the pass
     (:func:`app.services.balance_at.card_books`), never a second replay.  Every
     other account's books are its records, so its true-ups are the replay over
     its walk, which no plan joins (:func:`app.services.balance_at.assertion_corrections`

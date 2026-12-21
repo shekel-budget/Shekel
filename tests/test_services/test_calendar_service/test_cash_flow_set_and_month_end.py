@@ -34,7 +34,7 @@ class TestTheCalendarReadsTheCashFlowSet:
     (:func:`~app.services.cash_flow_set.own_rows_clause` for the rows and
     :func:`~app.services.cash_flow_set.leg_accounts_shown` for a transfer's leg,
     since leaf ``balance:X-bi-6-1b``; it was ``paycheck_rows_clause``); the balance
-    line, the totals (ruling plan#3526) and the scope name stay ONE member's,
+    line, the totals (ruling#3526) and the scope name stay ONE member's,
     and ``account_id`` names that member the way the grid's override does.
 
     April flows, dated forward of the suite's frozen today (2026-03-20) so a
@@ -81,10 +81,10 @@ class TestTheCalendarReadsTheCashFlowSet:
     def test_a_bill_on_the_card_is_on_the_months_calendar(
         self, app, seed_user, seed_periods, db,
     ):
-        """The card's row is drawn, marked as the card's, in no total (ruling plan#3526).
+        """The card's row is drawn, marked as the card's, in no total (ruling#3526).
 
         total_expenses = 300.00, checking's Rent alone (it read 345.00 until
-        plan task plan#3529); the 5th holds "Phone" on the card; the month-end
+        task#3529); the 5th holds "Phone" on the card; the month-end
         balance is checking's 700.00 -- the rows are the set's, the money one member's.
         """
         with app.app_context():
@@ -258,7 +258,7 @@ class TestTheCalendarReadsTheCashFlowSet:
 
         April's summary carries checking's 300.00 of expenses on its line and,
         with ``account_id=<card>``, the card's 45.00 with the card's name (each
-        line's own rows, ruling plan#3526; both read 345.00 until plan#3529).
+        line's own rows, ruling#3526; both read 345.00 until task#3529).
         """
         with app.app_context():
             card = self._card(seed_user, db.session)

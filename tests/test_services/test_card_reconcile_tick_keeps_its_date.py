@@ -1,8 +1,8 @@
 """
 Shekel Budget App -- a tick on the card's reconcile panel leaves the money on its date
 
-Plan step **credit_card:CC-6**, its task plan#2958 (ruling **plan#2926**, "marked or
-not"; rulings **plan#2888** and **plan#2910**, "the date decides the statement"):
+Plan step **credit_card:CC-6**, its task#2958 (**ruling#2926**, "marked or
+not"; **ruling#2888** and **ruling#2910**, "the date decides the statement"):
 ticking a bill or a swipe on the card's "Has your bank taken these yet?" panel records
 the day the card already counts it from, where it recorded the statement's day.
 
@@ -214,7 +214,7 @@ class TestABillOnTheCard:
     def test_it_is_offered_by_its_own_date(self, seed_user, seed_periods):
         """Dated Jan 14 with the row in Jan 16's paycheck: offered by Jan 14, marked Jan 14.
 
-        Ruling plan#2910: the card counts it from Jan 14.  The control: offered by
+        ruling#2910: the card counts it from Jan 14.  The control: offered by
         Jan 16, its paycheck's first day, and marked Jan 20.
         """
         card = _card(seed_user)
@@ -249,7 +249,7 @@ class TestABillOnTheCard:
     def test_an_envelope_keeps_the_statements_day(self, seed_user, seed_periods):
         """An $800 envelope on the card holding nothing, ticked: marked Jan 20, reconciled.
 
-        Ruling R-G holds an envelope's unspent budget forward (plan#2928), so the
+        Ruling R-G holds an envelope's unspent budget forward (task#2928), so the
         card counts it from no day of its own and the statement's day stands.
         """
         card = _card(seed_user)
@@ -314,12 +314,12 @@ def _payment(seed_user, seed_periods, card):
 
 
 class TestAPaymentIntoTheCard:
-    """Ticked, a payment into the card keeps its own date on both accounts (plan#3046).
+    """Ticked, a payment into the card keeps its own date on both accounts (ruling#3046).
 
     The ruling's example: $800 on the card Jan 3, $200 sent to it dated Jan 5 and not
     marked, the card trued up to $600 owed on Jan 20 and the $200 ticked there.  The
     card counts the $200 from Jan 5 before the tick, because the Jan 20 true-up holds
-    it (ruling plan#2963).  **The control** for each case is the statement's day, as
+    it (ruling#2963).  **The control** for each case is the statement's day, as
     the tick recorded it: Jan 20 on both accounts (measured on this tree before the
     fix).
     """
@@ -476,7 +476,7 @@ def _worked_out_offer(statement):
 
 
 class TestAWorkedOutPaymentIntoTheCard:
-    """Ticked, a worked-out payment keeps the day its fold dates it (plan#3046).
+    """Ticked, a worked-out payment keeps the day its fold dates it (ruling#3046).
 
     $800 on the card Jan 3; the bank takes $500 of the payment, the card is trued
     up to $300 owed, and the owner ticks the payment with $500 typed.  **The
@@ -531,12 +531,12 @@ class TestAWorkedOutPaymentIntoTheCard:
     ):
         """The Jan 27 scheduled row moved Jan 22 into Jan 30's paycheck, ticked Feb 1 at $500.
 
-        Moved before that paycheck starts, it takes its first day, Jan 30 (ruling
-        plan#4823), the day its fold dates and prices it by.  Offered at
+        Moved before that paycheck starts, it takes its first day, Jan 30
+        (ruling#4823), the day its fold dates and prices it by.  Offered at
         min(800 on the Jan 5 statement, 300 left now) = $300.00 by Jan 30.  Ticked at
         $500, read Feb 2: the card owes $800.00 on Jan 29 and 800 - 500 = $300.00 from
         Jan 30; checking is $1,000.00 on Jan 29 and $500.00 from Jan 30.  The
-        controls: offered by Jan 27, the date a move left until plan#4823, a day the
+        controls: offered by Jan 27, the date a move left until ruling#4823, a day the
         fold never used; dated the statement's day, Feb 1, the card owing $800.00 on
         Jan 30.  The move's day is held, because a move dates the row by it; the
         tick's is the one this directory holds.
@@ -607,7 +607,7 @@ class TestAPaymentOnTheCardsBooks:
         Checking's side would borrow Jan 5, inside that account's opening, so the
         settle refuses it, naming the day, as it refuses Jan 5 stated from any door;
         nothing is written.  The control: ticked, dated Jan 20 on both.  That such a
-        transfer can be made at all is finding plan#3050.
+        transfer can be made at all is finding#3050.
         """
         card = _card(seed_user)
         late = create_account_via_service(
@@ -688,7 +688,7 @@ class TestASwipeOnTheCard:
 
         One save dates each by its own day (the writer's ``CASE`` over the ids);
         Jan 1 is the day the card's books open, so it takes Jan 2, the first day they
-        hold (ruling plan#5060, which changed it from the statement's Jan 20).  The
+        hold (ruling#5060, which changed it from the statement's Jan 20).  The
         review's mutation, every swipe taking the first one's day, read Jan 1 or
         Jan 3 for all three.
         """
@@ -721,7 +721,7 @@ class TestASwipeOnTheCard:
         """Swiped Jan 1, the day the card's books open: dated Jan 2, not refused.
 
         The card owes $800.00 from Jan 2 before the tick and after it.  Dated the
-        statement's Jan 20, as it was until ruling plan#5060, the tick would take the
+        statement's Jan 20, as it was until ruling#5060, the tick would take the
         $800.00 off Jan 2 through Jan 19.
         """
         card = _card(seed_user)
@@ -801,8 +801,8 @@ class TestCheckingIsUnchanged:
         """$200 to the card dated Jan 5, $800 stated on checking Jan 20, ticked there: Jan 20.
 
         Checking's side takes the statement's day, asserted, and names checking's
-        true-up, as before plan#3046, which rules the card's panel.  The card's side
-        keeps Jan 5 (ruling plan#4906,
+        true-up, as before ruling#3046, which rules the card's panel.  The card's side
+        keeps Jan 5 (ruling#4906,
         ``test_card_payment_marked_from_checking_keeps_its_date.py``).
         """
         card = _card(seed_user)

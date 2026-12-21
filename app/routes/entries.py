@@ -65,7 +65,7 @@ _shown_lines_schema = ShownLinesSchema()
 # Name of the partial unique index that backstops the duplicate CC
 # Payback bug closed in commit C-19.  ``entry_service.update_entry`` and
 # ``delete_entry`` funnel through ``entry_credit_workflow.sync_entry_payback``
-# (``create_entry`` did until plan task plan#2930), and the request's owner
+# (``create_entry`` did until task#2930), and the request's owner
 # write lock (:mod:`app.db_transaction`, plan step ``balance:X-bn``, which
 # deleted C-19's ``FOR NO KEY UPDATE`` on the parent row) serialises two
 # of them; for a writer that holds no request, and so no owner lock, the
@@ -229,8 +229,8 @@ def _render_entry_list(
         FiledRow.for_row(txn),
     )
     # The accounts a new purchase may name (plan step credit_card:CC-5-2) and
-    # the cards its CC tick offers (plan task plan#2930): the row's own plus
-    # every account of the OWNER's that holds cash (ruling plan#3227), and the
+    # the cards its CC tick offers (task#2930): the row's own plus
+    # every account of the OWNER's that holds cash (ruling#3227), and the
     # owner's cards, by the row's owner for
     # the calendar's reason -- the purchase door gates against ``txn.user_id``
     # (ruling R-CC11), so a companion's refresh carries the owner's picker.
@@ -456,7 +456,7 @@ def _credit_payback_idempotent_response(
     Shared between :func:`create_entry`, :func:`update_entry`, and
     :func:`delete_entry`.  The update and delete routes funnel through
     ``entry_credit_workflow.sync_entry_payback`` (commit C-19); the create
-    route has not since plan task plan#2930, so an ``IntegrityError`` there
+    route has not since task#2930, so an ``IntegrityError`` there
     takes the other arm below, the invalid reference.  The
     request's owner write lock (plan step ``balance:X-bn``, which replaced
     C-19's lock on the parent row) prevents the duplicate-payback race in
@@ -657,7 +657,7 @@ def create_entry(txn_id):
             records_a_refund=data.pop("direction") == entry_service.REFUND,
         ),
     )
-    # **No press**: an add frees no bank line since plan task plan#2930.  It
+    # **No press**: an add frees no bank line since task#2930.  It
     # freed one only by deleting a CC payback (a card refund bringing the card
     # total to zero), and a purchase the door writes carries no CC flag, so
     # its tick files it on the card and touches no payback.
@@ -670,7 +670,7 @@ def create_entry(txn_id):
         db.session.commit()
     except IntegrityError as exc:
         # A refused reference is the shared helper's 400 arm; its payback
-        # arm (commit C-19) cannot fire here since plan task plan#2930, the add
+        # arm (commit C-19) cannot fire here since task#2930, the add
         # door syncing no payback.
         return _credit_payback_idempotent_response(
             exc, txn.id, f"create_entry txn_id={txn.id}", host,

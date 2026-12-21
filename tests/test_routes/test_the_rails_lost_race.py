@@ -1,5 +1,5 @@
 """
-Shekel Budget App -- a /retirement rail Save that loses a version race (task plan#3126).
+Shekel Budget App -- a /retirement rail Save that loses a version race (task#3126).
 
 The rail's end-year Save builds its read pass before it writes, so the
 regeneration's first flush, where the raise's version-pinned UPDATE runs, is
@@ -15,7 +15,7 @@ raises, so it never reaches the service's handlers.  The case here loses a
 real race inside the real walk: it bumps the raise's version as the walk opens
 its schedule, after the rail has staged the end year and before anything
 flushes it.  It was written in its own file while ``test_retirement.py`` was
-past 1,000 lines (a package since plan#3565); the seeding and reading helpers
+past 1,000 lines (a package since task#3565); the seeding and reading helpers
 are that class's, imported from the helper class it inherits them from
 (``_TestTheRailSavesARaisesEndYearMembers``), so no test class is collected
 twice.
@@ -75,11 +75,11 @@ class TestTheRailsLostRace:
         matches no row, so ``StaleDataError`` is raised inside the
         regeneration's ``try``.  It reaches the route as itself (the service
         read ``profile.id`` off the rolled-back session in its handler until
-        task plan#3106, and raised ``PendingRollbackError``, which the route
+        task#3106, and raised ``PendingRollbackError``, which the route
         answered as its designed 500).  The service logs it at INFO with the
         error's message, which names ``salary_raises`` as the table that lost,
-        and nothing is logged at ERROR for a designed conflict (task
-        plan#3126).
+        and nothing is logged at ERROR for a designed conflict
+        (task#3126).
         """
         # Pylint: protected-access -- the helpers are the rail-save class's
         # own, shared rather than spelled a second time.

@@ -3,7 +3,7 @@
 command, ``lane`` and the commit hook end through :func:`exit_status`; CI's landing check,
 ``setup_tracker`` and the release tool print a failure by :func:`described` too.
 
-Split out of ``_command`` and ``_github`` (plan#1990, from plan#1861's review) so the commit
+Split out of ``_command`` and ``_github`` (task#1990, from step#1861's review) so the commit
 hook, which reads local git alone, imports neither the tracker nor the HTTP path to GitHub:
 it imported ``Refused`` and ``exit_status`` from ``_command``, which reads the tracker, and so
 loaded ``_github`` and its ``requests`` and ``cryptography``, and a shell whose ``python``

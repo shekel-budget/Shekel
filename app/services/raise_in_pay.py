@@ -1,23 +1,23 @@
 """Which of a raise's years recorded pay already holds, and whether any reaches a paycheck.
 
-Task plan#3169 (plan step salary:X-av-3b), ruling **R-SAL95** ("Refuse it,
-label held") as ruling **plan#3091** moves the day it compares on: recorded pay
+task#3169 (plan step salary:X-av-3b), ruling **R-SAL95** ("Refuse it,
+label held") as **ruling#3091** moves the day it compares on: recorded pay
 includes only the raises dated on or before the FIRST DAY its paycheck pays
 for.  :meth:`~app.services.payroll_basis.PayrollBasis.raise_in_pay` returns a
 :class:`RaiseInPay`, and every reader reads it, so the raise doors' refusals
 and the Raises card's label cannot disagree about one raise:
 
 * **the raise doors refuse a raise no paycheck would get**, in the words of
-  ruling **plan#3374** (:attr:`RaiseInPay.refusal`);
+  **ruling#3374** (:attr:`RaiseInPay.refusal`);
 * **the Raises card marks each year a recorded entry holds**, ``In your pay
   from <payday>`` for a one-time raise and ``2026 in your pay from
-  2026-09-24`` for a yearly one (ruling **plan#3375**:
+  2026-09-24`` for a yearly one (**ruling#3375**:
   :attr:`RaiseInPay.labels`).  A yearly raise is saved while any year still
   reaches pay, and so is a saved raise a later entry comes to hold (a Record
   or a Fix): it stays, labelled;
 * **the Retirement page's end-year Save refuses an end year that leaves a
-  yearly raise reaching no paycheck**, in that page's own words (task
-  plan#3500, ruling **plan#3492**: :attr:`RaiseInPay.end_year_refusal`).  One
+  yearly raise reaching no paycheck**, in that page's own words
+  (task#3500, **ruling#3492**: :attr:`RaiseInPay.end_year_refusal`).  One
   rule for every door that writes a raise; only the words differ, because
   that Save edits nothing but the end year.
 
@@ -27,8 +27,8 @@ states them where the walk is.  An application is HELD by the first entry
 whose paycheck opens on or after the day it lands.  It REACHES pay when it
 lands after the day the entry in force then opens and some paycheck PAYS a day
 of it before the entry holding it opens: a weekday of its pay period, the days
-a paycheck's base is priced over (ruling **plan#3089**), as a paycheck's banner
-reads "pays a day of it" (ruling **plan#3092**).  Made-up: biweekly paydays,
+a paycheck's base is priced over (**ruling#3089**), as a paycheck's banner
+reads "pays a day of it" (**ruling#3092**).  Made-up: biweekly paydays,
 each paycheck paying the Saturday-to-Friday period that ends six days before
 it, so an entry from Thursday 2027-03-25 opens on Saturday 03-06:
 
@@ -67,7 +67,7 @@ class HeldYears:
         first_year: The year of the earliest application the entry holds.
         last_year: The year of the latest; equal to :attr:`first_year` for one.
         opens: The first day the entry's paycheck pays for: recorded pay
-            includes every raise dated on or before it (ruling **plan#3091**).
+            includes every raise dated on or before it (**ruling#3091**).
         payday: The entry's payday, the day the Pay card lists it by.
     """
 
@@ -97,7 +97,7 @@ class RaiseInPay:
         reaches_pay: Whether some application lands after the day the entry
             in force then opens and some paycheck pays a day of it before the
             entry holding it opens, a day its pay is priced over: its pay
-            period's weekdays (ruling **plan#3089**), or the last day of a
+            period's weekdays (**ruling#3089**), or the last day of a
             period holding none.  So some paycheck's pay is priced under it.
             Every raise has at least one application (a recurring raise's end
             year is never before its start's), so when this is ``False``
@@ -110,7 +110,7 @@ class RaiseInPay:
 
     @property
     def labels(self) -> tuple[str, ...]:
-        """Return the Raises card's line for each entry holding part of the raise (plan#3375).
+        """Return the Raises card's line for each entry holding part of the raise (ruling#3375).
 
         ``In your pay from 2026-09-24`` for a one-time raise, which only one
         entry can hold; for a yearly raise each run of years with its entry,
@@ -126,7 +126,7 @@ class RaiseInPay:
     def refusal(self) -> "str | None":
         """Return why the raise doors refuse the raise, or ``None`` when a paycheck gets it.
 
-        Ruling **plan#3374**, the shorter words, naming the entry holding the
+        **ruling#3374**, the shorter words, naming the entry holding the
         raise's LAST application: a raise starting after that entry opens
         reaches its paycheck, so the sentence's advice is one the doors accept.
         """
@@ -143,7 +143,7 @@ class RaiseInPay:
     def end_year_refusal(self) -> "str | None":
         """Return why the Retirement page's end-year Save refuses the raise, or ``None``.
 
-        Ruling **plan#3492**, the words fitted to that page, whose Save edits
+        **ruling#3492**, the words fitted to that page, whose Save edits
         only a yearly raise's end year: the year saved, and the payday of the
         entry holding the raise's LAST application, as :attr:`refusal` names
         it.  The year is that entry's last held year, which IS the year saved:

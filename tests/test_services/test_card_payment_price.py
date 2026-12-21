@@ -1,7 +1,7 @@
 """
 Shekel Budget App -- a card works out its payment inside its own balance
 
-Plan step **credit_card:CC-6**, its task plan#2677 (ruling **R-CC22**; design
+Plan step **credit_card:CC-6**, its task#2677 (ruling **R-CC22**; design
 3.5): ``price = max(0, min(A - X, B - Y))``, its ``A - X`` half here, one case per
 the ruling's sentences, each figure computed by hand in the test that asserts it.
 The ceiling above that figure, ``B - Y``, is
@@ -92,9 +92,9 @@ def _works_out(seed_user, card, mode, *, on_due_dates=False, paid_from=None):
     """A worked-out payment from checking into *card*, its rows generated.
 
     Built as the doors build a definition: the template and its settings, no
-    price stated (ruling plan#2667), then its rule.  *paid_from* names another
+    price stated (ruling#2667), then its rule.  *paid_from* names another
     account it leaves from, as a payoff made from a primary that is not
-    checking would (plan#2933).
+    checking would (task#2933).
 
     Returns:
         The committed template.
@@ -173,7 +173,7 @@ def _spent(seed_user, card, period, amount, on):
     """A purchase of *amount* on *card*, recorded as moved on *on*, committed.
 
     What a pass held after *on* reads as money gone, the bank having been seen to
-    take it, where :func:`_spend` is the row counted from its date (ruling plan#2926).
+    take it, where :func:`_spend` is the row counted from its date (ruling#2926).
     """
     add_txn(
         db.session, seed_user, period, "Groceries", Decimal(amount),
@@ -554,7 +554,7 @@ class TestARowOutsideThePlanStillAnswers:
         """Paid Jan 10 for $500: inside the Jan 15 balance, so it comes back out.
 
         Read without that, the row that cleared the card would price itself at
-        $0.00.  Settled through the door while still worked out (plan#2859).
+        $0.00.  Settled through the door while still worked out (task#2859).
         """
         card = _card(seed_user)
         _spent(seed_user, card, seed_periods[0], "500.00", date(2026, 1, 5))
@@ -656,8 +656,8 @@ class TestTheDefinitionStatesNoPrice:
 class TestTheNextRowIsTheOneItsNextDateNames:
     """The definition's figure is its first row still planned on or after the day.
 
-    Plan task plan#3700: the row the Recurring page's Next column names, worked
-    out or typed over (the column reads this same answer since plan#3894,
+    task#3700: the row the Recurring page's Next column names, worked
+    out or typed over (the column reads this same answer since task#3894,
     :mod:`tests.test_services.test_the_recurring_page_names_a_card_payment`).
     It was the earliest worked-out row still in the plan, so an unmarked row
     dated before the day held the figure, and a typed row was passed by.  $800

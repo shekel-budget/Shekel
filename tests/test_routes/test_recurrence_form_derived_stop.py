@@ -114,7 +114,7 @@ def _payment_into(seed_user, loan, *, fires_on_day=1, stated=None):
     In DERIVE mode, priced off the loan's terms, unless *stated* names the
     figure a MANUAL payment states (a loan its payment never clears: a
     derive-mode one bills the term's last installment what closes the loan,
-    ruling plan#3980).
+    ruling#3980).
 
     Bound the way every production door binds a new rule into a loan
     (``bind_rule_to_loan``, from ``materialize_initial_transfers``): its
@@ -295,7 +295,7 @@ class TestTheLockedEndsRowReadsTheResolver:
         migration leaves every standing payment's: a loan that never pays off
         has NO date to show.  The payment states its figure because a
         DERIVE-mode one bills the term's last installment what closes the
-        loan on its record (ruling plan#3980), clearing it at maturity.
+        loan on its record (ruling#3980), clearing it at maturity.
         """
         with app.app_context():
             loan = _loan(

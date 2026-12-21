@@ -5,9 +5,9 @@ A row Paid on checking and matched to its bank line, then set back to
 Projected, keeps its payment un-dated and the match naming it (ruling
 R-BAL61).  A Credit press then puts that payment on the card, which takes it
 out of the match (ruling R-CC46), so the press must name the line first
-(ruling R-CC127), the popover names it beside Credit (plan task plan#3056),
-and the C key and the palette open the popover there rather than press (ruling
-plan#3112, plan task plan#3114).  The one spelling of that state for the three
+(ruling R-CC127), the popover names it beside Credit (task#3056),
+and the C key and the palette open the popover there rather than press
+(ruling#3112, task#3114).  The one spelling of that state for the three
 suites that grade it.
 """
 

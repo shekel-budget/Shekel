@@ -1,5 +1,5 @@
 #!/bin/bash
-# Lists or checks every repository in a copy of Gitea's data folder (plan#4445; runbook:
+# Lists or checks every repository in a copy of Gitea's data folder (task#4445; runbook:
 # forge/gitea/README.md).
 #
 #   repositories.sh refs DATA   prints each repository under DATA/git/repositories as

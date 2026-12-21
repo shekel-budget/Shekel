@@ -391,7 +391,7 @@ def downgrade():
             rather than a literal: a literal named ``f2a94c7e1b60``, the
             parent this revision had until a 2026-08-15 merge re-pointed it,
             and an operator following it landed one revision low, where the
-            next upgrade failed re-adding a column (finding plan#1902).
+            next upgrade failed re-adding a column (finding#1902).
     """
     raise NotImplementedError(
         "Migration b6d41f0a9c27 has no safe automatic downgrade.  Loosening "

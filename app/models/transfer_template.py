@@ -48,7 +48,7 @@ class TransferTemplate(
         # foreign key needs as its target, so a settings row can name the
         # account its definition pays without a second copy of that fact
         # (``fk_card_payment_settings_payment``, plan step credit_card:CC-6;
-        # plan#2311 plans the same key for the loan's settings).
+        # step#2311 plans the same key for the loan's settings).
         db.UniqueConstraint(
             "id", "to_account_id", name="uq_transfer_templates_id_to_account",
         ),
@@ -118,7 +118,7 @@ class TransferTemplate(
     # 1:1 card-payment settings (plan step credit_card:CC-6): present only for
     # a card's worked-out payment, holding which amount the card works out.
     # ``None`` for every other transfer, a fixed payment into a card included
-    # (ruling plan#2666).  ``delete-orphan`` disposes the row with the
+    # (ruling#2666).  ``delete-orphan`` disposes the row with the
     # template (the DB key is ON DELETE CASCADE too).
     card_payment_settings = db.relationship(
         "CardPaymentSettings", uselist=False, back_populates="template",

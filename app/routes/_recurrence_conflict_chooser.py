@@ -12,7 +12,7 @@ update routes (each supplying its own :class:`RecurrenceConflictKind`):
 
 * :func:`~app.routes._recurrence_regenerate.regenerate_or_conflict_chooser` --
   the entry point, in :mod:`app.routes._recurrence_regenerate` since the merge
-  of ``dev`` at task plan#5011 took this module past the 1,000-line ceiling.
+  of ``dev`` at task#5011 took this module past the 1,000-line ceiling.
   Applies the user's chooser decisions when the submit carries them, then
   regenerates the future instances the rule may rewrite, and on a collision
   nobody has answered decides between rendering the chooser and committing
@@ -22,8 +22,8 @@ update routes (each supplying its own :class:`RecurrenceConflictKind`):
 * :func:`parse_conflict_decisions` / :func:`apply_conflict_decisions` -- read
   the chooser's per-instance keep/use decisions back and act on them.
 * :func:`choices_asked` / :func:`parse_account_decisions` /
-  :func:`move_the_rows_asked` -- the ACCOUNT half of a bill's edit (ruling
-  **plan#3230**, task plan#3237): a save that moves a bill to another account
+  :func:`move_the_rows_asked` -- the ACCOUNT half of a bill's edit
+  (**ruling#3230**, task#3237): a save that moves a bill to another account
   asks, for each unpaid row changed by hand, "Move to <account>" or "Keep on
   <account>", on the same page as the price when both changed.  Which rows
   are asked is :mod:`app.routes._recurrence_account_question`'s.
@@ -69,7 +69,7 @@ from app.utils.digit_strings import parse_row_id
 
 _CONFLICT_APPLY_MARKER = "conflict_apply"
 _CONFLICT_DECISION_PREFIX = "conflict_decision_"
-# The account half's radios (ruling plan#3230) carry the SAME two values as
+# The account half's radios (ruling#3230) carry the SAME two values as
 # the price half's, "use" meaning Move: the page's "Keep all" and "Follow the
 # template for all" then set both halves of every row
 # (``static/js/conflict_chooser.js`` selects radios by value).
@@ -100,7 +100,7 @@ class ConflictChoice:
             instance (Keep leaves it deleted; Use restores it), ``False``
             for an overridden one.
         account: What the page asks about the row's ACCOUNT when a bill's
-            edit moved it (ruling **plan#3230**, :class:`AskedAccount`), or
+            edit moved it (**ruling#3230**, :class:`AskedAccount`), or
             ``None`` when it asks nothing about it -- every row of a page
             that is not a bill's account move, and on one that is, a deleted
             row or a row already on the bill's new account.
@@ -140,7 +140,7 @@ def parse_conflict_decisions(form) -> dict[int, str] | None:
 def parse_account_decisions(form) -> dict[int, str]:
     """Parse the chooser's per-row ACCOUNT decisions from its Apply POST.
 
-    The account half of a bill's edit (ruling **plan#3230**): ``"use"`` is
+    The account half of a bill's edit (**ruling#3230**): ``"use"`` is
     "Move to <the bill's new account>", ``"keep"`` is "Keep on <its
     account>".  Read only on an Apply (:func:`parse_conflict_decisions`
     answered a map), and every surviving id is re-checked against the rows
@@ -203,15 +203,15 @@ def build_conflict_choices(
     chooser would have offered "Keep $" with nothing after it at the first
     per-kind cutover.
 
-    **The rows are priced as ONE set, against the edit's read pass** (plan
-    step plan#4093, ruling plan#4123): pricing one row is private to the
+    **The rows are priced as ONE set, against the edit's read pass** (
+    step#4093, ruling#4123): pricing one row is private to the
     amount model, so the conflicted rows go to
     :func:`~app.services.cash_ledger.own_amounts_by_key` together, each as its
     own plan item (:func:`~app.services.transfer_legs.item_of`: a
     transaction itself, a transfer its from-side leg, valued as the
     transfer), and the door loads what pricing them reads before it prices.
-    **It is the row's OWN amount** (plan step balance:X-ax, ruling
-    plan#3978): "Keep $X" is the figure the choice keeps or replaces, and
+    **It is the row's OWN amount** (plan step balance:X-ax,
+    ruling#3978): "Keep $X" is the figure the choice keeps or replaces, and
     money a carry-forward rolled into the row stays on top whichever is
     chosen, so offering the total would offer to drop it.
     The basis is the pass's (``ctx.amounts()``), the one the regeneration
@@ -303,10 +303,10 @@ class RecurrenceConflictKind:
     :func:`~app.routes._recurrence_regenerate.regenerate_or_conflict_chooser`
     and the chooser helpers stay one shared, kind-agnostic implementation.
 
-    **What a row is worth is no longer a per-kind field** (plan step
-    plan#4093).  A ``resolve_amount`` callable rode here, the kind's one-row
+    **What a row is worth is no longer a per-kind field**
+    (step#4093).  A ``resolve_amount`` callable rode here, the kind's one-row
     amount rule, until pricing one row became private to the amount model
-    (ruling plan#4123); the chooser prices its rows as one set through the
+    (ruling#4123); the chooser prices its rows as one set through the
     amount model's door, which tells a transaction from a transfer itself
     (:func:`build_conflict_choices`).
 
@@ -335,7 +335,7 @@ class RecurrenceConflictKind:
             carried a ``new_amount=`` until then, and both took the owner's id
             rather than the read pass until ruling **R-BAL253**.
             Its actions are "keep", "update" (use) and, on the transaction
-            side alone, "move" (ruling **plan#3230**): only a bill's edit asks
+            side alone, "move" (**ruling#3230**): only a bill's edit asks
             the account question (:attr:`~app.routes._recurrence_regenerate
             .PreEditTemplateState.account_id`), so
             the transfer resolver is never handed it.
@@ -381,11 +381,11 @@ class ConflictChooserContext:
             figure whenever a later price is scheduled.  It is NOT the "Use"
             side's figure for either kind -- "use" hands a row back to its
             definition (ruling **R-JD**).  ``None`` when the edit stated no
-            new price and the page asks only about the account (ruling
-            **plan#3230**).
+            new price and the page asks only about the account
+            (**ruling#3230**).
         moved_to: The name of the account a bill's edit moved it to, when
-            the page asks whether its rows changed by hand move too (ruling
-            **plan#3230**); ``None`` when it asks no account question.
+            the page asks whether its rows changed by hand move too
+            (**ruling#3230**); ``None`` when it asks no account question.
         effective_from: The edit's effective date (framing sentence).
         action_url: Where Apply posts (the same update endpoint).
         cancel_url: Where Cancel returns (the list), abandoning the edit.
@@ -426,7 +426,7 @@ def render_chooser_page(page: str, form, **framing: Any) -> str:
             rows, where Apply and Cancel go, the sentences around them, and
             ``asks_follow`` -- whether its rows carry the page's
             keep-or-follow question, which a bill's edit that moved only its
-            account does not (ruling **plan#3230**).
+            account does not (**ruling#3230**).
 
     Returns:
         The rendered chooser page HTML.
@@ -544,7 +544,7 @@ def choices_asked(
     """Return the chooser's rows for a bill's edit: what it asks of each.
 
     When the edit stated a new price, every conflicted row is listed for the
-    price question, as before ruling **plan#3230**; when it only moved the
+    price question, as before **ruling#3230**; when it only moved the
     account, only the rows the account question is asked of are.  Each row
     the account question is asked of carries its :class:`AskedAccount`.
 

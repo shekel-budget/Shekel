@@ -1,4 +1,4 @@
-"""The cluster this suite runs on keeps its data in memory (plan#4640, ruling plan#4660).
+"""The cluster this suite runs on keeps its data in memory (step#4640, ruling#4660).
 
 ``scripts/private_cluster.py`` starts every run's cluster with its data directory on a tmpfs
 of the container's own, so the hundreds of gigabytes of pages a run dirties never reach a

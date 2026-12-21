@@ -35,7 +35,7 @@ has read the row, and then reads the first click's committed work.
 
 **How a request race is staged**
 (:func:`tests._request_race.race_two_requests`, this package's own until
-plan#2331 raced a second pair).  Each click is a request on a thread of its
+step#2331 raced a second pair).  Each click is a request on a thread of its
 own with no app context pushed, so the request pushes its own
 and has its own session, exactly as production gives each request.  The
 FIRST request runs until its COMMIT and is held there -- a ``before_commit``

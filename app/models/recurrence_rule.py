@@ -20,13 +20,13 @@ ceiling, arrived at plan step **salary:R15-a** (ruling **R-SAL29**) as the
 cadence's third value: "every paycheck, at most 2 a month" is how a payroll
 benefit taken on a month's first two paychecks is stated, and neither axis
 could say it (ledger row **D59**).  The eighth, how the first occurrence is
-READ, arrived at plan step **recurrence:R8-c** (rulings **plan#2668**,
-**plan#2670**, amending **R-R25**): "the third Tuesday" and "the last Friday"
+READ, arrived at plan step **recurrence:R8-c** (**ruling#2668**,
+**ruling#2670**, amending **R-R25**): "the third Tuesday" and "the last Friday"
 are dates read by their weekday, and the week number and weekday come from
 ``starts_on`` itself, so the reading is the one fact the date cannot carry.
 
-**One column is CARRIED rather than authored, and a key holds it** (plan step
-plan#2302, ruling plan#2748).  ``unit_has_day_of_month`` is the unit's own
+**One column is CARRIED rather than authored, and a key holds it**
+(step#2302, ruling#2748).  ``unit_has_day_of_month`` is the unit's own
 ``ref.recurrence_units.has_day_of_month`` on this row, because a PostgreSQL
 CHECK reads only the row it checks and three of the pairings here turn on which
 kind of unit the rule names: a per-month ceiling needs a unit that can repeat
@@ -187,7 +187,7 @@ class RecurrenceRule(CreatedAtMixin, db.Model):
             "max_per_month IS NULL OR max_per_month > 0",
             name="ck_recurrence_rules_positive_max_per_month",
         ),
-        # Which UNITS may carry one (plan step plan#2302): a cadence measured
+        # Which UNITS may carry one (step#2302): a cadence measured
         # in whole months fires at most once a month, so a ceiling beside one
         # could never bind.  It reads the carried flag rather than ``unit_id``
         # because a CHECK comparing that to a literal id would tie the table
@@ -249,8 +249,8 @@ class RecurrenceRule(CreatedAtMixin, db.Model):
             "+ INTERVAL '1 month - 1 day'))))",
             name="ck_recurrence_rules_nominal_day",
         ),
-        # Only a unit with a day of the month has a day to clamp (plan step
-        # plan#2302), which the CHECK above cannot say: it holds the clamp, and
+        # Only a unit with a day of the month has a day to clamp
+        # (step#2302), which the CHECK above cannot say: it holds the clamp, and
         # a paycheck rule starting 2026-04-30 with a nominal day of 31 passes
         # it.  ``recurrence._nominal_day._require_nominal_day_pair`` answers
         # first; this guards the writer that never sees it, as the ceiling's
@@ -260,8 +260,8 @@ class RecurrenceRule(CreatedAtMixin, db.Model):
             name="ck_recurrence_rules_nominal_day_unit",
         ),
         # ``weekday_reading`` holds one of two literals, and the position each
-        # needs of ``starts_on`` (plan step recurrence:R8-c, rulings plan#2668
-        # and plan#2670).  The week number and the weekday come from the date,
+        # needs of ``starts_on`` (plan step recurrence:R8-c, ruling#2668
+        # and ruling#2670).  The week number and the weekday come from the date,
         # so this is all a row states about them:
         #
         # * ``'from_start'`` -- the weekday counted from the month's start,
@@ -288,7 +288,7 @@ class RecurrenceRule(CreatedAtMixin, db.Model):
             name="ck_recurrence_rules_weekday_reading",
         ),
         # Only a unit with a day of the month has a month to read a weekday in
-        # (ruling plan#2704), which the CHECK above cannot say: it holds the
+        # (ruling#2704), which the CHECK above cannot say: it holds the
         # position, and Thu 2026-01-15 fits ``'from_start'`` on a weekly rule as
         # well as on a monthly one.
         # ``recurrence._month_coordinate._require_weekday_reading_pair`` answers
@@ -356,7 +356,7 @@ class RecurrenceRule(CreatedAtMixin, db.Model):
             "starts_on BETWEEN DATE '2000-01-01' AND DATE '2100-12-31'",
             name="ck_recurrence_rules_starts_on_range",
         ),
-        # The carried flag IS its unit's (plan step plan#2302), onto
+        # The carried flag IS its unit's (step#2302), onto
         # ``uq_recurrence_units_id_has_day_of_month``.  ``ON DELETE RESTRICT``
         # matches ``fk_recurrence_rules_unit_id``, which stays beside it as
         # ``fk_transactions_owner_account``'s single-column twin does: that key
@@ -599,7 +599,7 @@ class RecurrenceRule(CreatedAtMixin, db.Model):
     # ``ck_recurrence_rules_nominal_day`` is what makes true here.
     #
     # ``weekday_anchor`` went at plan step **R8-c** with its table, unwritten
-    # (ruling **R-R25**, amended by **plan#2668**; migration
+    # (ruling **R-R25**, amended by **ruling#2668**; migration
     # ``897a6663d221``).  ``budget.recurrence_weekday_anchors`` was to hold
     # "the third Friday" as ``(nth_week, weekday)``, and a rule fires on a
     # day-of-month OR an nth-weekday, never both: an invariant that is a CHECK

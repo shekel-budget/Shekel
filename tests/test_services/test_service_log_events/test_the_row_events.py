@@ -48,8 +48,8 @@ class TestCreditWorkflowLogging:
     def test_mark_as_credit_emits_event(self, app, db, seed_user, _projected_expense):
         """The press emits ``credit_marked`` naming the card, the day and the figure.
 
-        It named the payback it wrote until plan task plan#2929, which puts
-        the row on the card and writes none (rulings plan#2887 / plan#2888).
+        It named the payback it wrote until task#2929, which puts
+        the row on the card and writes none (ruling#2887 / ruling#2888).
         """
         with app.app_context():
             card = add_card(seed_user)
@@ -72,7 +72,7 @@ class TestCreditWorkflowLogging:
     ):
         """Undo CC, or Status set back to Projected, logs ``credit_unmarked`` naming the card.
 
-        Plan task plan#3055: the two doors are one act, so the seam logs the
+        task#3055: the two doors are one act, so the seam logs the
         move where both reach it (``status_seam._covering._move_home``); the
         row goes back to Projected with its payment on checking, and the
         event names the card it left.
@@ -159,7 +159,7 @@ class TestEntryServiceLogging:
         assert record.entry_id == entry.id
         assert record.amount == "12.50"
         # Which account the money moved through, the CC tick's card when ticked
-        # (plan task plan#2930, which took the CC flag out of the receipt: the
+        # (task#2930, which took the CC flag out of the receipt: the
         # add door writes none).
         assert record.account_id == _envelope_transaction.account_id
 
@@ -371,7 +371,7 @@ class TestEntryCreditWorkflowLogging:
             ) as cap:
                 # Un-ticking the remaining old flagged line (via update)
                 # takes its flag off, zeroes total_credit and triggers the
-                # delete branch (plan task plan#3142: the tick's un-tick on a
+                # delete branch (task#3142: the tick's un-tick on a
                 # flagged line, posted as ``on_card``).
                 entries = entry_service.get_entries_for_transaction(
                     _envelope_transaction.id, seed_user["user"].id,

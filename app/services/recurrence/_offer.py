@@ -29,8 +29,8 @@ unit facts, the interval floor and the error class -- and that module imports
 nothing of this one, which is what keeps the split a boundary.
 
 No Flask, no ORM, no clock, and no database read: what a unit's reference row
-states comes from the reference cache, loaded once per process (ruling
-plan#2748).
+states comes from the reference cache, loaded once per process
+(ruling#2748).
 """
 from dataclasses import dataclass
 
@@ -155,7 +155,7 @@ def follows_card_due_dates(unit: RecurrenceUnitEnum) -> bool:
     """Return whether *unit*'s occurrences are a credit card's due dates.
 
     **The one statement of which unit a card's terms date** (plan step
-    credit_card:CC-6, ruling plan#2671), asked for its two consequences:
+    credit_card:CC-6, ruling#2671), asked for its two consequences:
 
     * **its dates are the card's**, so only a transfer into a card may repeat
       by it, and the walk is handed the card's
@@ -281,7 +281,7 @@ def cadences_without_a_card() -> tuple[AuthorableCadence, ...]:
 
     :func:`authorable_cadences` less the card's due dates
     (:func:`follows_card_due_dates`), in that set's order: what a form whose
-    definition cannot pay a card offers, the ruling plan#2591 shape of a form
+    definition cannot pay a card offers, the ruling#2591 shape of a form
     passing the set its own door refuses against.  Narrowed rather than
     restated, so a placement the package stops offering leaves this set too.
 

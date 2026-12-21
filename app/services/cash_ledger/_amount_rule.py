@@ -29,7 +29,7 @@ transfer's two shadow rows from their transfer; plan step
 step ``balance:X-bi-6-5`` deleted the rule with the ``parent_transfer``
 relation that declared it.
 
-**And ONE reading of a transfer DEFINITION** (ruling plan#4548):
+**And ONE reading of a transfer DEFINITION** (ruling#4548):
 :func:`transfer_definition_rule` says which of the card's rule, rule 4 or
 rule 3 prices a definition's rows, and every reader that prices a transfer
 definition asks it.  The transfer classifier asks it of a row's template, the
@@ -219,8 +219,8 @@ def is_paycheck_definition(template) -> bool:
     """Return whether *template* is a paycheck definition, priced by rule 2.
 
     The template half of :func:`_rule_within_definition`, and the ONE
-    reading of the salary refinement (plan step ``pay_calendar:C9``, task
-    plan#3940), the twin of :func:`is_loan_payment_definition`: the row
+    reading of the salary refinement (plan step ``pay_calendar:C9``,
+    task#3940), the twin of :func:`is_loan_payment_definition`: the row
     classifier asks it of its template, and the balance seam's estimate asks
     it of a definition whose row does not exist yet
     (:func:`._definition_cash.transaction_definition_cash_by_row`), so the
@@ -247,7 +247,7 @@ def _rule_within_transfer_definition(xfer) -> AmountRule:
     The transfer twin of :func:`_rule_within_definition`: a row declaring its
     definition is priced by whichever rule prices that definition's rows, so
     it asks the one reading of the definition (:func:`transfer_definition_rule`,
-    ruling plan#4548) of its own template.  A typed-over row never arrives
+    ruling#4548) of its own template.  A typed-over row never arrives
     here, because it declares no relation at all.
 
     Args:
@@ -264,7 +264,7 @@ def _rule_within_transfer_definition(xfer) -> AmountRule:
 def transfer_definition_rule(template) -> AmountRule:
     """Return which of the card's rule, rule 4 or rule 3 prices *template*'s rows.
 
-    **The ONE reading** (ruling plan#4548), and the one place the two
+    **The ONE reading** (ruling#4548), and the one place the two
     settings-row tests are composed: the transfer classifier asks it of a
     row's template (:func:`_rule_within_transfer_definition`), the estimate's
     pricer of an occurrence no row answers yet
@@ -296,7 +296,7 @@ def transfer_definition_rule(template) -> AmountRule:
       ``derive_from_loan``.
     * **Rule 3** otherwise: the definition's own effective-dated series.  A
       transfer into a card with no settings row is one of these, a fixed
-      payment or an extra one (ruling plan#2666).
+      payment or an extra one (ruling#2666).
 
     Each settings test is asked before rule 3 because each names a subset of
     the definitions rule 3 would otherwise take.  The card's is asked first,
@@ -311,7 +311,7 @@ def transfer_definition_rule(template) -> AmountRule:
     (:mod:`app.card_payment_infrastructure`), but nothing holds a loan
     payment's to a transfer into a loan, so a loan payment's settings row
     committed on a card's definition stands (plan step ``credit_card:CC-6``'s
-    review did it; finding plan#4587, owned by plan step plan#2311, which
+    review did it; finding#4587, owned by step#2311, which
     keys the settings row to its loan), and such a definition prices by
     the card's rule, asked first.
 
@@ -381,7 +381,7 @@ def is_loan_payment_definition(template) -> bool:
     live-derive machinery on.  Read live off the relationship rather than
     remembered, so a template switched between modes changes rule at that
     moment.  Which rule prices a definition composes it with the card's test
-    in one place (:func:`transfer_definition_rule`, ruling plan#4548), which
+    in one place (:func:`transfer_definition_rule`, ruling#4548), which
     the row classifier, the estimate and the Recurring page all ask, so they
     decide rule 4 the same way by construction.  A reader asking only whether
     a definition is a loan payment, not what prices it, asks this directly.
@@ -410,12 +410,12 @@ def is_card_payment_definition(template) -> bool:
     The ONE reading of the settings-row test for the card's rule (plan step
     ``credit_card:CC-6``), :func:`is_loan_payment_definition`'s twin and for its
     reason.  Which rule prices a definition composes the two in one place
-    (:func:`transfer_definition_rule`, ruling plan#4548), so every pricer
+    (:func:`transfer_definition_rule`, ruling#4548), so every pricer
     decides the card's rule the same way by construction; a reader asking only
     whether a definition is a card's payment, not what prices it, asks this
     directly.  A transfer into a card with
     no settings row is an ordinary transfer, a fixed payment or an extra one
-    (ruling plan#2666), which rule 3 prices.
+    (ruling#2666), which rule 3 prices.
 
     ``getattr`` for the reason its twin gives: a kind-agnostic reader may hold a
     transaction template, which carries no such row.

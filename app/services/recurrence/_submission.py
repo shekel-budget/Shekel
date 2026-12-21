@@ -203,7 +203,7 @@ class RecurrenceSubmission:
     def rows_come_on(self, rule: RecurrenceRule | None, today: date) -> date:
         """Return the day the rows this EDIT adds come onto the card they are on.
 
-        The start typed in the edit, else *today* (ruling **plan#4836**).  The form
+        The start typed in the edit, else *today* (**ruling#4836**).  The form
         posts its "Starts on" box on every save, so a start equal to the one it was
         rendered with was not typed.  Read before the save writes the rule, which may
         keep another day: a paycheck's repeat stores the payday hosting the one typed.

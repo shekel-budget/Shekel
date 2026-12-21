@@ -1,7 +1,7 @@
 """
 Shekel Budget App -- only a transfer into a card repeats on statement due dates
 
-Plan step **credit_card:CC-6**, its task plan#2788.  A repeat on each
+Plan step **credit_card:CC-6**, its task#2788.  A repeat on each
 statement's due date takes its dates from the card it pays, so the read pass
 refuses to walk one paying no configured card
 (``balance_at._definition_due_dates``).  These are the doors that keep that

@@ -1,10 +1,10 @@
 """
 Shekel Budget App -- the analytics calendar counts a purchase on the card once
 
-Ruling plan#3526 (plan task plan#3529): the calendar's day, month and year
+ruling#3526 (task#3529): the calendar's day, month and year
 totals count what leaves the balance account.  A purchase on the card is drawn
 on its own day, marked as the card's, and is in no figure; the card's payment
-out of checking is what counts for it.  Plan task plan#2932 measured the double
+out of checking is what counts for it.  task#2932 measured the double
 count on 2026-11-11: $800 on the card Jan 3 read January expenses $1,600 and
 net -$1,600, while checking's month-end balance fell $800.
 
@@ -12,7 +12,7 @@ net -$1,600, while checking's month-end balance fell $800.
 and fortnightly on.  The card (``Visa``) closes on the 5th and falls due on the
 27th, and its payment works out the card's whole balance each payday
 (:mod:`tests.test_services.test_card_payment_price`'s fixture), so a purchase
-is paid off by the next payday after its date (ruling plan#2910).  Checking
+is paid off by the next payday after its date (ruling#2910).  Checking
 starts at $1,000.  Each test holds the day it reads on, after the card's books
 open on Jan 2.
 """
@@ -86,8 +86,8 @@ def test_bought_and_paid_off_in_one_paycheck(seed_user, seed_periods, monkeypatc
 
     The row is drawn on Jan 14, the day bought, and that day folds to $0; the
     payment that pays it off is drawn on Jan 16 and the day folds to its $800.
-    The row was drawn on Jan 16, its date clamped into its paycheck, until plan
-    task plan#2959 (ruling plan#4576).
+    The row was drawn on Jan 16, its date clamped into its paycheck, until
+    task#2959 (ruling#4576).
     """
     card = _card(seed_user)
     _spend(seed_user, card, seed_periods[1], "800.00", date(2026, 1, 14))

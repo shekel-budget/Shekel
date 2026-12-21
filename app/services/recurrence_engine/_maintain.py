@@ -7,8 +7,8 @@ generated: a row the rule still names is updated in place, a period the rule
 names with no row gets one, and a row the rule no longer names is retired --
 unless the owner has records against it, in which case the pass leaves it
 exactly as it found it and asks, or it is left over from a paycheck that has
-ended, in which case it stays and takes the definition's fields (ruling
-**plan#4960**).
+ended, in which case it stays and takes the definition's fields
+(**ruling#4960**).
 
 **Until plan step R10-a this deleted every auto-generated row in the window and
 generated replacements** (ruling **R-R19**, finding **N-292**).  That was safe
@@ -70,7 +70,7 @@ def regenerate_for_template(template, schedule, scenario_id, effective_from=None
       3. the rule NO LONGER names the period -- the row is removed if it is
          empty, and RETAINED as a conflict if the owner has records against it;
          a row left over from a paycheck that ended before *effective_from* is
-         updated as the first kind is (ruling **plan#4960**);
+         updated as the first kind is (**ruling#4960**);
       4. the row answers NO occurrence at all (``occurs_on`` is NULL) -- it is
          left exactly as found and RETAINED as a conflict, because the
          definition has moved past a row it cannot place (finding
@@ -104,7 +104,7 @@ def regenerate_for_template(template, schedule, scenario_id, effective_from=None
     pay-calendar plan step C2-f3c both are structural rather than upheld**
     (``GenerationSchedule.writes_into``).  Sharing them is not enough to delete
     by: a row INSIDE the domain can answer a date whose own paycheck is outside
-    it, which the rule was never asked about (finding plan#3036, the third
+    it, which the rule was never asked about (finding#3036, the third
     outcome above).
     They shared the bound before it too -- ``resolve_generation_plan`` resolved
     the ORM row before applying it, so both halves read the same STORED
@@ -188,7 +188,7 @@ def _rows_holding_owner_records(existing) -> set[int]:
     ``$499.82`` on one live row.
 
     **An envelope carried INTO a row is the owner's too** (plan step
-    ``balance:X-ax``, ruling **plan#3979**): Carry Forward Unpaid rolled
+    ``balance:X-ax``, **ruling#3979**): Carry Forward Unpaid rolled
     another paycheck's unspent budget onto it, which no definition derives, and
     retiring the row would take that money out of the plan without a word.
     The link is on the ENVELOPE (``Transaction.rolled_into_id``), so it is read
@@ -323,7 +323,7 @@ def _apply_maintain_work(work, derived, template, scenario_id, projected_id):
 
     The only writer in the maintain path.  It ends in a flush, which was the
     ledger reconcile's precondition (each updated row reconciled against what
-    the flush stored) until plan task plan#3097 deleted the reconcile; the
+    the flush stored) until task#3097 deleted the reconcile; the
     flush is kept, as the point where a constraint the pass's writes break is
     raised inside the pass rather than at the caller's commit, and moving that
     point would be a change of its own.
@@ -413,15 +413,15 @@ def _apply_maintain_work(work, derived, template, scenario_id, projected_id):
 
     # **This is now the ONLY path here that deletes**, and it is reached only
     # when the rule stopped naming the row's OCCURRENCE (plan step R17; it was
-    # the row's PERIOD) in a paycheck this pass could write into (ruling
-    # plan#4960) AND the row carries nothing of the owner's -- no entry
+    # the row's PERIOD) in a paycheck this pass could write into
+    # (ruling#4960) AND the row carries nothing of the owner's -- no entry
     # at all and no envelope's carry (:func:`_rows_holding_owner_records`), so
     # no link strands (``fk_transactions_rolled_into``) and it has no posted
     # leg to reverse: a row's legs are its movements' since plan step
     # ``balance:X-bi-4a``, and a row still holding one could not be deleted
     # here, its key being NO ACTION (ruling **R-CC64**).  It reversed the
-    # row's family first, a no-op for a row holding nothing, until plan task
-    # plan#2557 deleted that door (ruling **plan#2564**: a movement's postings
+    # row's family first, a no-op for a row holding nothing, until
+    # task#2557 deleted that door (**ruling#2564**: a movement's postings
     # are reversed by the one removal act that deletes it).
     for row in work.retire:
         db.session.delete(row)
@@ -464,8 +464,8 @@ def propagate_to_unruled_definition(template, rows) -> "list[int]":
     the definition's account, name, category, type and TEMPLATE ownership,
     with the row's own due date -- through the same ``setattr`` splat
     :func:`_apply_maintain_work` uses, and ends in a flush as that writer
-    does (its postings were reconciled after the flush until plan task
-    plan#3097).  Ownership is written as a declaration and
+    does (its postings were reconciled after the flush until
+    task#3097).  Ownership is written as a declaration and
     never a figure (plan step X-au-e).  The caller selects rows that are not
     overridden, so a figure the owner typed at the grid (OWN with the flag
     beside it) is never reached here; an OWN figure written WITHOUT the flag

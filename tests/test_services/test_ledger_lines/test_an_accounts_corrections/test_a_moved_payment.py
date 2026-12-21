@@ -3,23 +3,23 @@
 A settled bill's payment leaves an account after the fact: between two cash
 accounts by correcting its Paid from (``transaction_service
 .apply_requested_status``), and off a card by Undo CC and a fresh Paid, a
-card's only way off (ruling plan#3227, plan task plan#3289).  The payment's
+card's only way off (ruling#3227, task#3289).  The payment's
 movement then stands on the NEW account, and the account it left holds no
 payment, so the worked-out read must re-derive that account's correction from
 its records and read it back on its assertion.
 
 **These two cases were deleted with the stored ledger's re-check they also
-graded** (plan task plan#3097, commit 8c6454559, as
+graded** (task#3097, commit 8c6454559, as
 ``test_services/test_posting_service/test_a_moved_movement_re_checks_the_account_it_left.py``),
-though their figures were already on the read.  The card's review (plan task
-plan#3059) planted a read that files a bill's movement under the bill's own
+though their figures were already on the read.  The card's review
+(task#3059) planted a read that files a bill's movement under the bill's own
 account rather than the account its money moved through
 (``cash_ledger._events._settled_facts_by_account``): across the ledger-lines,
 integration, lifecycle and cash-walk suites only four tests failed, all in
 ``tests/test_services/test_cc5_3_settle_tender/``.  Both cases here fail
 under that plant too (measured 2026-11-10).  They are restored without the
-parity lines, which compared the read with the store that is gone (plan task
-plan#3394).
+parity lines, which compared the read with the store that is gone
+(task#3394).
 """
 
 from __future__ import annotations
@@ -70,8 +70,8 @@ def _settled_bill_paid_from(seed_user, period, tender, day, *, account=None):
 
     The bill's own account is *account*, the seed's Checking when ``None``.
     A payment may be paid from its row's own account or any account of the
-    owner's that holds cash, never a card but the row's own (ruling
-    plan#3227).
+    owner's that holds cash, never a card but the row's own
+    (ruling#3227).
     """
     template = make_expense_template(
         _db.session, seed_user, amount="120.00", name="Hotel",
@@ -117,10 +117,10 @@ class TestAMovedPaymentLeavesTheAccountItLeftOnItsAssertion:
             card     -500.00 opening + 0.00 true-up = -500.00
             Checking 1,000.00 opening - 120.00 payment = 880.00
 
-        Ruling plan#5019 (task plan#4796).  Dev's case moved the payment by
+        ruling#5019 (task#4796).  Dev's case moved the payment by
         correcting its Paid from off the card, after settling the bill "from"
-        the card; ruling plan#3227 refuses both doors (plan tasks plan#3232,
-        plan#3289), so the case takes the card's way off it, with dev's
+        the card; ruling#3227 refuses both doors (task#3232,
+        task#3289), so the case takes the card's way off it, with dev's
         figures.  The row stays on Checking so the account the payment leaves
         is one the row does not name (the card's 593ce70db kept it there).
         """

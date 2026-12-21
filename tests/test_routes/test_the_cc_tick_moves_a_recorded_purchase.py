@@ -1,8 +1,8 @@
-"""Plan task plan#3142: ticking or un-ticking CC on a recorded purchase moves it.
+"""task#3142: ticking or un-ticking CC on a recorded purchase moves it.
 
-Ruling plan#2888 (developer 2026-11-04): "the tick stays the one control, with a
+ruling#2888 (developer 2026-11-04): "the tick stays the one control, with a
 pick only for two or more cards".  On the edit form the tick says where the
-purchase's money went, as the add form's does (plan task plan#2930), so
+purchase's money went, as the add form's does (task#2930), so
 changing it MOVES the purchase -- onto the owner's card, back to its row's
 account, or between cards -- through the one write of a movement's account
 (``movement_account.re_point_movement``, the core ``status_seam._covering.
@@ -288,7 +288,7 @@ class TestTheTickMovesThePurchase:
     ):
         """The old form ticked its box only for the flag: saved over a card purchase, refused.
 
-        The review of plan#3142 (M2).  A grid tab open across the deploy
+        The review of task#3142 (M2).  A grid tab open across the deploy
         draws the Visa purchase's box off and posts no ``tick_drawn``; read
         as the new tick it would be an un-tick and move the purchase onto
         checking while the owner only renamed it.
@@ -356,11 +356,11 @@ class TestTheTickMovesThePurchase:
     ):
         """Groceries paid from its $12.34 Kroger: the tick is drawn, and moves Kroger to the Visa.
 
-        Ruling plan#5018, under ruling plan#4901: a paid envelope that records
+        ruling#5018, under ruling#4901: a paid envelope that records
         its purchases takes an add, a correction and a delete in place, and
         the tick is a correction of which account a purchase's money went
         through.  This case refused the tick on any paid envelope until the
-        merge of plan#4901 (task plan#5011).  Groceries still records what its
+        merge of ruling#4901 (task#5011).  Groceries still records what its
         purchases add up to, 12.34, and stays Paid; what moves is the account
         the 12.34 is in flight on, checking's to the Visa's.
         """
@@ -414,7 +414,7 @@ class TestTheTickMovesThePurchase:
     def test_a_card_named_beside_an_old_flagged_lines_tick_is_refused(
         self, app, seed_user,
     ):
-        """Putting a flagged line on a card by name is plan#1034's conversion: refused in words."""
+        """Putting a flagged line on a card by name is step#1034's conversion: refused in words."""
         with app.app_context():
             visa = add_card(seed_user, "Visa")
             txn = _groceries(seed_user)
@@ -444,8 +444,8 @@ class TestThePostingDayGoesWithTheOldAccount:
         """Posted on checking the day after it was bought, ticked: on the Visa from its own date.
 
         A checking true-up's day says nothing of when the card took it, and
-        a purchase on a card counts from the day it was bought (rulings
-        plan#2926, plan#2958), so the day and the link go with checking.
+        a purchase on a card counts from the day it was bought
+        (ruling#2926, task#2958), so the day and the link go with checking.
         """
         with app.app_context():
             visa = add_card(seed_user, "Visa")

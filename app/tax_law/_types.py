@@ -24,7 +24,7 @@ them or the column chose otherwise:** every filing status present in each year
 and each state, and FICA in every year; a ladder's rungs ordered by position
 and climbing from zero without a gap to one open top (a child deduction table
 likewise, when a state has one); a bracket ladder's rates rising rung by rung,
-and a refundable child credit cap at most the credit (finding plan#3208); no
+and a refundable child credit cap at most the credit (finding#3208); no
 empty bracket (its table allowed an upper bound EQUAL to the lower one); a
 state code of two capital letters; a state's standard deduction always stated
 (``$0.00`` where it has none; the column allowed ``NULL``); a state's tax type
@@ -47,7 +47,7 @@ calculator prices the law without knowing where it came from.  The federal
 figures reach it as one filing status's slice
 (:class:`app.services.tax_config_service.FederalTaxRules`): that status's
 :class:`FederalRules` with the year's :class:`FederalCredits` beside them,
-because the law states the credits once for every filer (ruling plan#3340).
+because the law states the credits once for every filer (ruling#3340).
 """
 
 from collections.abc import Mapping, Sequence
@@ -127,12 +127,12 @@ class FederalRules:
 
     What the law states PER FILING STATUS: the tax RETURN's standard
     deduction and bracket ladder.  The per-child credits the law states once
-    for every filer are the year's (:class:`FederalCredits`, ruling
-    plan#3340), and :class:`app.services.tax_config_service.FederalTaxRules`
+    for every filer are the year's (:class:`FederalCredits`,
+    ruling#3340), and :class:`app.services.tax_config_service.FederalTaxRules`
     sets them beside one status's rules for the calculator.
 
     **A paycheck withholds on the year's withholding documents, which can
-    print other figures than the return's** (ruling plan#3213, plan step
+    print other figures than the return's** (ruling#3213, plan step
     salary:X-at-7).  The employer withholds on IRS Publication 15-T and the
     employee's Form W-4, both printed before the year starts.  P.L. 119-21
     (signed 2025-07-04) raised 2025's standard deduction and child credit, and
@@ -152,7 +152,7 @@ class FederalRules:
     status: Pub 15-T has no married-filing-separately table and withholds on
     the single filer's ladder, whose 35% rung runs past the return's 37%
     threshold for married filing separately, and the formula withholds on
-    the return's ladder (finding plan#3243, step plan#3241).
+    the return's ladder (finding#3243, step#3241).
     """
 
     standard_deduction: Decimal
@@ -183,7 +183,7 @@ class FederalCredits:
     The child tax credit and the refundable part of it per qualifying child
     (IRC sec. 24(a) and (h)), and the credit per other dependent (sec.
     24(h)(4)): the law states each once for every filing status, so a year
-    states each once (ruling plan#3340).  Until plan step plan#3206 every
+    states each once (ruling#3340).  Until step#3206 every
     filing status stated its own copy -- four a year -- and nothing refused
     copies that disagreed.
 
@@ -191,11 +191,11 @@ class FederalCredits:
     Step 3 claims where it DIFFERS from the return's, and ``None`` where the
     W-4 prints the return's (:class:`FederalRules` says why a year can state
     one).  The W-4 states it once for everyone too, so it lives here with the
-    others (ruling plan#3342).
+    others (ruling#3342).
 
     The refundable cap is a part of the child credit, so a cap above the
     credit is a transcription slip and is refused; a cap equal to it, a credit
-    wholly refundable, loads (finding plan#3208).
+    wholly refundable, loads (finding#3208).
     """
 
     child_credit_amount: Decimal
@@ -341,7 +341,7 @@ class TaxYearLaw:
     transcribed from, so a reader checking a figure knows where to look and a
     reader adding next year knows what to look for.  The federal rules cover
     every filing status, the per-child credits are stated once for all of them
-    (ruling plan#3340), and FICA is always present, or the year does not load;
+    (ruling#3340), and FICA is always present, or the year does not load;
     a state appears only where the app supports it, and a state the app
     supports is one the law lists (:attr:`TaxLaw.supported_states`).
     """
@@ -499,14 +499,14 @@ class TaxLaw:
 def name_states(state_codes: Sequence[str]) -> str:
     """Name *state_codes* for a sentence: ``"NC"``, ``"NC and SC"``, ``"NC, SC and VA"``.
 
-    The one wording of a list of state codes in a sentence (ruling plan#3202,
+    The one wording of a list of state codes in a sentence (ruling#3202,
     the developer 2026-11-10): the refusals' -- the law's own, the profile
     doors' and the engine's (:class:`app.exceptions.UnsupportedStateError`)
     -- and the tax-law banner's (``templates/_tax_law_notice.html``, through
     the template filter of the same name).  ``"no state"`` when empty.  The
     weekly tax-law email lists phrases, not codes ("NC on 2026's and SC on
-    2026's", ``scripts/check_tax_law.py``), in wording of its own that ruling
-    plan#3198 keeps.
+    2026's", ``scripts/check_tax_law.py``), in wording of its own that
+    ruling#3198 keeps.
 
     Args:
         state_codes: Two-letter state codes, in the order to name them.
@@ -608,7 +608,7 @@ def _require_withholding_figure(
     """Raise unless *value* is ``None`` or an amount other than the return's figure.
 
     A withholding figure is stated only where the year's withholding documents
-    part from the return (ruling plan#3213; :class:`FederalRules`), so one
+    part from the return (ruling#3213; :class:`FederalRules`), so one
     equal to *returns* is a second spelling of the return's figure and is
     refused, as a flat 0% state is refused beside the one spelling of no
     income tax (:class:`StateYearLaw`).
@@ -706,7 +706,7 @@ def _require_rising_rates(brackets: tuple[Bracket, ...]) -> None:
     under it is therefore a transcription slip -- a row copied from the one
     below and its rate left unchanged, or two rates swapped -- and it would
     price without a word, since every rung still taxes the income it covers
-    (finding plan#3208).  A rung EQUAL to the one below is refused with the
+    (finding#3208).  A rung EQUAL to the one below is refused with the
     rest: it is one rung written as two.
 
     Args:

@@ -7,9 +7,9 @@ excised a leaked key, or after any other event that compromises
 previously-issued session cookies.
 
 A session is signed in only while its sign-in's record in
-``auth.sign_ins`` is live (ruling plan#3925; ``load_user`` in
+``auth.sign_ins`` is live (ruling#3925; ``load_user`` in
 ``app/__init__.py``).  This script runs the one sign-out-everywhere act
-(``app.services.sign_in_service.sign_out_everywhere``, ruling plan#3927)
+(``app.services.sign_in_service.sign_out_everywhere``, ruling#3927)
 for every user, keeping no browser and from one instant: every record is
 deleted, so every session is refused on its next request, whatever key
 signed its cookie, and every active user signs in again.
@@ -17,18 +17,18 @@ signed its cookie, and every active user signs in again.
 It also forgets every trusted device, of every user: the act moves each
 user's ``trusts_ended_at`` to that instant, and a device is trusted
 only while it was trusted at or after it
-(``app.services.known_device_service``, plan#2173), so the next sign-in on
+(``app.services.known_device_service``, step#2173), so the next sign-in on
 each one asks for the two-factor code again.  The script writes nothing to
 ``auth.known_devices``: the rows stay, trusted by nothing, and each
-browser stays known, which no sign-out ends (ruling plan#2997).
+browser stays known, which no sign-out ends (ruling#2997).
 
 This docstring once said the script also revokes remember-me tokens.  It
 never did: Flask-Login's remember-me restore loads the cookie's user on
 whatever session the request carries, an empty one or another user's.
-Since plan#2173 ``load_user`` refuses any session no sign-in of the loaded
+Since step#2173 ``load_user`` refuses any session no sign-in of the loaded
 user started (its token names a live record of that user, or nothing), so
 every remember-me cookie ever issued is refused whatever this script does,
-and the app issues none (ruling plan#2406).
+and the app issues none (ruling#2406).
 
 Usage:
     python scripts/rotate_sessions.py --confirm

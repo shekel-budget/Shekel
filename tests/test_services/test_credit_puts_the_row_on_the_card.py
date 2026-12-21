@@ -1,11 +1,11 @@
 """
-Shekel Budget App -- Credit puts the row on the card (plan task plan#2929)
+Shekel Budget App -- Credit puts the row on the card (task#2929)
 
-Rulings **plan#2887** and **plan#2888**: Credit stays as the way the owner says a
+**ruling#2887** and **ruling#2888**: Credit stays as the way the owner says a
 purchase went on the card, and the press now records it ON the card -- the row
 settles with its money moved on the card from its own date
 (``transaction_service.mark_as_credit``, the settle verb with the card as its
-tender) and no CC Payback row is written.  Since plan task plan#3056 the press
+tender) and no CC Payback row is written.  Since task#3056 the press
 takes the day its popover shows or the owner typed, and the card picked, and
 the popover and the C key read which cards it could mean from the same
 producer (``credit_cards``).
@@ -212,7 +212,7 @@ class TestTheDay:
 
 
 class TestTheDayTyped:
-    """The day the popover's "Money moved on" box posts (plan task plan#3056)."""
+    """The day the popover's "Money moved on" box posts (task#3056)."""
 
     def test_a_typed_day_is_the_day_it_goes_on_the_card(self, seed_user, seed_periods):
         """Dated Jan 3, Jan 5 typed: the row and its movement on the card are dated Jan 5."""
@@ -258,7 +258,7 @@ class TestTheDayTyped:
         """Dec 1, 2025 typed, the schedule starting Jan 2, 2026: refused (R-EL), nothing written.
 
         The card's books open before Dec 1, so only the schedule's floor can
-        refuse it.  Measured by plan#3056's review before the fix: the press
+        refuse it.  Measured by task#3056's review before the fix: the press
         put the $800.00 on the card from Dec 1.
         """
         card = _card_with_books_before(seed_user, date(2025, 12, 1))
@@ -334,7 +334,7 @@ class TestWhichCard:
     def test_a_row_on_a_card_goes_on_the_other_card(self, seed_user, seed_periods):
         """A row living on the Amex, with two cards and none named: on the Visa, the other one.
 
-        Ruling plan#3225: on a bill that lives on a card, Paid with its card
+        ruling#3225: on a bill that lives on a card, Paid with its card
         picked records that it went on it, so Credit means another card.
         """
         visa = _card(seed_user)
@@ -412,7 +412,7 @@ class TestWhichCard:
 class TestTheCardsAPressCouldMean:
     """``credit_cards`` and ``credit_moves_payment``: what the popover and the C key ask.
 
-    ``credit_cards`` is ``movement_account``'s since plan task plan#2930, which
+    ``credit_cards`` is ``movement_account``'s since task#2930, which
     moved it where the purchase doors' CC tick asks it too.
     """
 
@@ -434,7 +434,7 @@ class TestTheCardsAPressCouldMean:
         assert [c.id for c in self._cards(row)] == [visa.id, amex.id]
 
     def test_a_row_on_a_card_means_the_other_cards(self, seed_user, seed_periods):
-        """A row on the Visa alone: none; beside the Amex: the Amex alone (ruling plan#3225)."""
+        """A row on the Visa alone: none; beside the Amex: the Amex alone (ruling#3225)."""
         visa = _card(seed_user)
         db.session.commit()
         row = _groceries(seed_user, seed_periods[0], account=visa)
@@ -474,7 +474,7 @@ class TestTheCardsAPressCouldMean:
         """A Visa bill, Paid and reverted: no move with the Visa alone; onto the Amex beside it.
 
         Its payment is kept on the Visa.  Credit there means another card
-        (ruling plan#3225), so with the Visa alone it has none to press onto,
+        (ruling#3225), so with the Visa alone it has none to press onto,
         and beside the Amex it would move the payment there.
         """
         visa = _card(seed_user)
@@ -499,10 +499,10 @@ class TestWhatIsAlreadyCredit:
     """An old Credit row holding its payback is a press made; a bare Credit status is not."""
 
     def test_a_credit_status_with_no_payback_is_refused(self, seed_user, seed_periods):
-        """Status Credit, no payback (finding plan#2133's shape): refused, as the old press did.
+        """Status Credit, no payback (finding#2133's shape): refused, as the old press did.
 
-        Written as the column: no door writes the shape since plan task
-        plan#3057, where the Status dropdown's Save did.
+        Written as the column: no door writes the shape since
+        task#3057, where the Status dropdown's Save did.
         """
         _card(seed_user)
         row = _groceries(seed_user, seed_periods[0])

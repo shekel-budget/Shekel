@@ -255,10 +255,10 @@ _ACTIONS = {
 def test_each_action_the_publish_workflow_loads_runs_production(repo):
     """Each action of the repository's that the publish workflow loads by a step's ``uses:``,
     in either form, quoted or not, and each that one loads in turn, in whichever file GitHub
-    reads it from, though the ignore file excludes them (plan#2482); one loading the other
+    reads it from, though the ignore file excludes them (task#2482); one loading the other
     back is read once.  Not a ``uses:`` of a directory holding no action, an action whose
     directory alone the workflow's text names (its file named would count, as any file
-    named does, ruling plan#2573), nor one only another workflow loads."""
+    named does, ruling#2573), nor one only another workflow loads."""
     sha = _files(repo, _commit(repo, "root"), "base", _ACTIONS)
     assert sorted(files(repo, sha)) == [
         ".github/actions/in/action.yaml", ".github/actions/lock/action.yml",
@@ -283,7 +283,7 @@ def test_an_action_changes_production_while_the_publish_workflow_loads_it(repo):
 def test_the_release_s_tax_law_gate_runs_install_lock():
     """This repository's own commit: the publish workflow's tax-law gate, which decides
     whether the image is built, installs the lock by ``.github/actions/install-lock``, so an
-    edit to it changes production (plan#2482)."""
+    edit to it changes production (task#2482)."""
     assert ".github/actions/install-lock/action.yml" in files(arcs.REPO, "HEAD")
 
 
@@ -291,9 +291,9 @@ def test_each_action_the_release_loads_runs_production(repo):
     """The publish workflow, the three actions it loads and the script one of them runs, as
     this checkout holds them, committed to a scratch repository whose ignore file excludes
     ``.github/``, ``scripts/`` and itself: the install action the release's tax-law gate runs
-    takes its uv from ``.github/actions/dockerfile-uv`` (plan#2484), which exports it by
-    ``scripts/dockerfile_uv.sh`` (ruling plan#4699), and the release builds its image by
-    ``.github/actions/build-image`` (ruling plan#2752), so an edit to any of them changes
+    takes its uv from ``.github/actions/dockerfile-uv`` (task#2484), which exports it by
+    ``scripts/dockerfile_uv.sh`` (ruling#4699), and the release builds its image by
+    ``.github/actions/build-image`` (ruling#2752), so an edit to any of them changes
     production too.  The checkout's files, not HEAD's, so the commit that changes the wiring
     is graded before it is made."""
     names = (_production.PUBLISH, ".github/actions/install-lock/action.yml",
@@ -343,7 +343,7 @@ _NAMES = {
 
 def test_each_file_the_publish_workflow_names_outside_a_comment_runs_production(repo):
     """Each file of the tree that the publish workflow or an action it loads names outside a
-    comment, though the ignore file excludes it (ruling plan#2573): in a step's input, its
+    comment, though the ignore file excludes it (ruling#2573): in a step's input, its
     name, a ``run:`` line, with a leading ``./``, after a variable's ``/`` braced or bare, a
     dotfile, after a ``#`` no whitespace precedes (``${#v}``, a URL's fragment), and ending
     a sentence in an ``echo``.  Not one named in a YAML comment line, a shell comment line or
@@ -385,7 +385,7 @@ def test_the_release_s_tax_law_gate_runs_its_script(repo):
     """The publish workflow, its two actions, the ignore file and the tax-law script as this
     checkout holds them, committed to a scratch repository: the image excludes the script, and
     the gate that decides whether the image is built runs it, so an edit to it changes
-    production (task plan#2549, ruling plan#2573).  The checkout's files, not HEAD's, so the
+    production (task#2549, ruling#2573).  The checkout's files, not HEAD's, so the
     commit that changes the wiring is graded before it is made."""
     script = "scripts/check_tax_law.py"
     names = (_production.PUBLISH, ".github/actions/install-lock/action.yml",

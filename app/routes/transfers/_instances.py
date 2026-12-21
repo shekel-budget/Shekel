@@ -90,7 +90,7 @@ def _materialize_one_time_transfer(template, start_period):
     chosen period, through
     :func:`~app.services.one_time_transfer.place_one_time_transfer`, the one
     act every door placing such a row takes (the card page's payment toward a
-    statement is the other, task plan#4119), which writes through
+    statement is the other, task#4119), which writes through
     ``transfer_service`` as every write of a transfer does (``CLAUDE.md``,
     Architecture).
 
@@ -110,8 +110,8 @@ def _materialize_one_time_transfer(template, start_period):
     roll back: this runs after the template is flushed.
 
     **An extra payment to a card is due today once the CHOSEN period has started**
-    (ruling **plan#2965**, :func:`~app.services.one_off.due_date_for`), because a
-    true-up includes a transfer dated on or before it (ruling **plan#2963**): this
+    (**ruling#2965**, :func:`~app.services.one_off.due_date_for`), because a
+    true-up includes a transfer dated on or before it (**ruling#2963**): this
     form offers no date, and dated the period's start a true-up since then would
     hold money the owner has only now added.
 
@@ -181,8 +181,8 @@ def _materialize_one_time_transfer(template, start_period):
         None, start_period, card_today=today_on_a_card(template.to_account),
     )
 
-    # The one act every door placing a one-time transfer's row takes (task
-    # plan#4119): its definition prices it, and it answers its due date's
+    # The one act every door placing a one-time transfer's row takes
+    # (task#4119): its definition prices it, and it answers its due date's
     # occurrence (``one_time_transfer``'s docstring states each rule).
     try:
         place_one_time_transfer(
@@ -220,7 +220,7 @@ def materialize_initial_transfers(template, rule, start_period, *, comes_on):
         comes_on: What the create says of the rows it makes, the "Starts on" day
             the form stated (:class:`~app.services.recurrence.RowsComeOn`);
             ``None`` when the template does not repeat.  A transfer into a card
-            is dated from it (ruling **plan#4837**).
+            is dated from it (**ruling#4837**).
 
     Returns:
         A redirect ``Response`` when either path hits an invalid period or the

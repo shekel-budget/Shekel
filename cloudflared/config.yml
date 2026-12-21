@@ -34,7 +34,7 @@
 #   4. Run it as a service container from the host compose stack,
 #      attached to a bridge it shares only with the reverse proxy and
 #      the metrics collector (shared mode: edge-tunnel, with nginx and
-#      Alloy, ruling plan#3942; see deploy/README.md).
+#      Alloy, ruling#3942; see deploy/README.md).
 #
 #   A bare-host install (cloudflared binary + service manager) also
 #   works with this same file; adjust the config path accordingly.
@@ -112,8 +112,8 @@ ingress:
   # Shared mode (operator's homelab):
   #   cloudflared runs as a Docker container on the
   #   ``edge-tunnel`` bridge, which it shares with the shared
-  #   /opt/docker/nginx container and Alloy alone (ruling
-  #   plan#3942).  Each rule targets nginx's TLS listener by its
+  #   /opt/docker/nginx container and Alloy alone
+  #   (ruling#3942).  Each rule targets nginx's TLS listener by its
   #   service name and names the vhost, so cloudflared verifies
   #   nginx's certificate and no hop is cleartext.
   #   Example shared-mode rule:

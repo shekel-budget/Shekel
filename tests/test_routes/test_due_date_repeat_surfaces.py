@@ -1,7 +1,7 @@
 """
 Shekel Budget App -- a due-date repeat's dates on every surface that walks it
 
-Plan step **credit_card:CC-6**, its task plan#2787.  The read pass attaches a
+Plan step **credit_card:CC-6**, its task#2787.  The read pass attaches a
 card's due dates to a repeat on each statement's due date
 (``BalanceContext.resolved_for``; the service half is
 ``tests/test_services/test_due_date_repeat_read_pass.py``).  Every reader
@@ -20,7 +20,7 @@ its dates on every path.  Pinned here, through the doors an owner reaches:
   every hidden row, and a paid row reverts above its books.
 
 Each of the last three is a site that resolves outside the pass's memo, and
-each would refuse a walk without the dates (plan#2673), so each case fails
+each would refuse a walk without the dates (task#2673), so each case fails
 if its site hands none.
 """
 

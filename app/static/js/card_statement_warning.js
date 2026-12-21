@@ -1,7 +1,7 @@
 /**
  * Card page -- typing an amount in a statement warning picks "Another amount".
  *
- * Task plan#4562, from its browser drive: each warning's form
+ * task#4562, from its browser drive: each warning's form
  * (accounts/_card_statements_due.html) asks for one choice, and an owner who
  * typed an amount and pressed "Plan this payment" was stopped by the browser at
  * the first radio, "The minimum", having picked none.  The amount box names

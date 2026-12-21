@@ -150,8 +150,8 @@ What lives where
   ``_occurrence``'s docstring.
 * ``_definition_recurs`` -- WHETHER a definition names any occurrence
   (:func:`definition_recurs`: active, and carrying a rule).  Moved here from
-  ``recurrence_engine._plan`` at plan step ``pay_calendar:C9`` (task
-  plan#4154) for the reason ``_row_date`` below was: the balance seam and
+  ``recurrence_engine._plan`` at plan step ``pay_calendar:C9``
+  (task#4154) for the reason ``_row_date`` below was: the balance seam and
   ``recurring_transfer_query`` cannot import the engine, and each had spelled
   the predicate again in SQL.
 * ``_row_date`` -- the DATE a generated row carries, derived from its rule
@@ -162,7 +162,7 @@ What lives where
   would be dated; plan step R5-b re-examines it when the stored date splits.
 * ``_card_days`` -- the day a repeating row came onto its card, as the walk reads
   it (:class:`CardDays`, :class:`RowsComeOn`), and the one rule of what that day
-  does to the row's date (:func:`day_on_a_card`, rulings plan#4836 / plan#4837).
+  does to the row's date (:func:`day_on_a_card`, ruling#4836 / ruling#4837).
 * ``_reading`` -- the READ door: a stored rule's authored state, its
   occurrences, and the projection onto periods.  Its own module rather than a
   line in ``_authoring`` because reading is not writing -- and because

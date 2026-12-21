@@ -266,7 +266,7 @@ class TestARungChecksItself:
 
 
 class TestALaddersRatesClimb:
-    """FederalRules refuses a rung taxing at or below the rung beneath it (finding plan#3208).
+    """FederalRules refuses a rung taxing at or below the rung beneath it (finding#3208).
 
     Each rung's bounds still meet end to start, so every refusal here is the
     rate's: :func:`_federal`'s own climbing ladder loads (the controls above).
@@ -311,7 +311,7 @@ class TestALaddersRatesClimb:
 
 #: Which builder states each federal amount: a filing status's rules state the
 #: standard deduction, and the year's credits the three per-child figures
-#: (ruling plan#3340).
+#: (ruling#3340).
 _STATED_BY = {
     "standard_deduction": _federal,
     "child_credit_amount": _credits,
@@ -358,11 +358,11 @@ class TestFederalAmounts:
 
 
 class TestWithholdingFigures:
-    """A year states a withholding figure only where it differs (ruling plan#3213).
+    """A year states a withholding figure only where it differs (ruling#3213).
 
     The made-up return figures are a 15,000.00 standard deduction, a filing
     status's (:func:`_federal`), and a 2,000.00 child credit, the year's
-    (:func:`_credits`; ruling plan#3342).  Which rules withholding prices on
+    (:func:`_credits`; ruling#3342).  Which rules withholding prices on
     is the resolver's slice's
     (:attr:`app.services.tax_config_service.FederalTaxRules.withholding_rules`),
     graded in ``tests/test_services/test_tax_config_service.py``.
@@ -415,7 +415,7 @@ class TestWithholdingFigures:
 
 
 class TestTheRefundableCapIsPartOfTheCredit:
-    """FederalCredits refuses a refundable cap above the child credit (finding plan#3208).
+    """FederalCredits refuses a refundable cap above the child credit (finding#3208).
 
     :func:`_credits` states a 2,000.00 child credit and a 1,500.00 cap.
     """
@@ -609,7 +609,7 @@ class TestAYearIsCompleteOrDoesNotLoad:
             _year(federal=federal)
 
     def test_a_year_without_its_credits_is_refused(self):
-        """A year states its per-child credits once, for every filer (ruling plan#3340)."""
+        """A year states its per-child credits once, for every filer (ruling#3340)."""
         with pytest.raises(
             ValueError, match="2030 federal credits are FederalCredits, not None",
         ):
@@ -726,7 +726,7 @@ class TestTheSupportedStates:
     def test_late_states_are_refused_and_named_alphabetically(self):
         """Two states first listed in 2031 of a law opening in 2030: both named, in order.
 
-        In the one wording of a list of states, "AA and BB" (ruling plan#3202;
+        In the one wording of a list of states, "AA and BB" (ruling#3202;
         it read "AA, BB" until then).
         """
         with pytest.raises(
@@ -743,7 +743,7 @@ class TestTheSupportedStates:
 
 
 class TestAListOfStatesHasOneWording:
-    """``name_states`` words every list of states a sentence names (ruling plan#3202).
+    """``name_states`` words every list of states a sentence names (ruling#3202).
 
     The refusals and the tax-law banner both read it, so neither can word a
     list the other way.

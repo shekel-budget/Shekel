@@ -14,7 +14,7 @@ envelope, or matching a purchase it already holds, counts that `$30.00` once.
 Both states the review's probe measured, because the owner-wide claims scan
 refused them through two different accounts: the lump paid from the VISA and
 matched on the Visa's screen, and the lump paid from CHECKING and matched on
-Checking's own.  **Ruling plan#3104 (developer 2026-11-09) re-expressed the
+Checking's own.  **ruling#3104 (developer 2026-11-09) re-expressed the
 first** under CLAUDE.md rule 5, its option text as picked: a revert of a row
 put on the card now takes its payment home, so "48 tests in 9 files that set
 that state up move to a second checking or savings account, where it still
@@ -160,7 +160,7 @@ def _accounts(request, seed_user):
     """``(home, tender)``: where Groceries is planned, and where its lump was paid and matched.
 
     ``elsewhere`` is Savings and Checking (it was Checking and the Visa until
-    ruling plan#3104, the module docstring); ``checking`` is Checking twice.
+    ruling#3104, the module docstring); ``checking`` is Checking twice.
     """
     checking = seed_user["account"]
     if request.param == "elsewhere":

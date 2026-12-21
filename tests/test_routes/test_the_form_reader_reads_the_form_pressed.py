@@ -1,7 +1,7 @@
 """
 Shekel Budget App -- the form reader reads the one form a browser would post
 
-Ruling **plan#4560** (task plan#4191): :func:`tests.test_routes._statement_forms.form_fields`
+**ruling#4560** (task#4191): :func:`tests.test_routes._statement_forms.form_fields`
 reads exactly one form, named by its whole action and, where several post to
 one door, by the id of an element around it; a page where those name none or
 several is refused, its forms listed.  These are its own cases, on pages

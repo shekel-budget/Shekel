@@ -12,7 +12,7 @@ pass retires a row its rule no longer names (plan step R10-a) whenever a pass
 reaches that row's paycheck -- the save's own regeneration for a paycheck
 ending on or after the edit's effective date (today unless the owner types an
 earlier one), a later pass for an older one.  (A pass keeps a row left over
-from a paycheck that ended before that pass's own date, ruling **plan#4960**,
+from a paycheck that ended before that pass's own date, **ruling#4960**,
 so an edit door asks of one only where it sits.)  A row holding the owner's
 records is retained with a notice instead; a record-free one is deleted and
 the forecast rises by its amount without a word.  The owner decides instead --
@@ -108,7 +108,7 @@ question here: no walk names it with or without the books, and ruling
 **R-PC96** judges it at the unarchive alone, leaving the books move allowed
 (finding REC-516 retains it either way).
 
-**A save that CLEARS a repeat is asked too** (task plan#5092): its pass keeps a row
+**A save that CLEARS a repeat is asked too** (task#5092): its pass keeps a row
 left over from an ended paycheck and sends it wherever the save sends its definition,
 so with no walk left to drop anything, where each row it leaves sits still refuses.
 
@@ -350,7 +350,7 @@ def _stranded_by(
         its regeneration rewrites as rewritten, one it deletes not at all
         (the first question still asks that one: R-PC90's loss).  The first asks
         nothing of a row that regeneration KEEPS though its schedule drops it,
-        one left over from an ended paycheck (ruling **plan#4960**): this save
+        one left over from an ended paycheck (**ruling#4960**): this save
         does not delete it, and a later one whose typed date reaches its
         paycheck is graded itself, so only where it sits can refuse this one.
     """
@@ -745,7 +745,7 @@ def reject_revert_below_the_books(row, new_status_id: int) -> None:
     transfer's settle day per side, an identity pass through
     ``transfer_service._status.apply_status_to_all_three``.  But a row put
     on the card from another account: its way off the card is Undo CC, a
-    revert (plan task plan#3289, ``status_seam.tender_for_status``), so
+    revert (task#3289, ``status_seam.tender_for_status``), so
     while this refuses that revert the row stays on the card until the
     books are restated, as a locked field waits.  Production held no card
     on 2026-11-10, so no row there can be in that state yet.)  Production
@@ -896,7 +896,7 @@ def definition_edit_refusal(
     :func:`~app.services.recurring_definition.resolved_rule_of`, reading the
     rule's columns and the definition's accounts and ``is_envelope`` off the
     edited objects) -- with what the save says of the rows it adds, so this
-    walk and the regeneration's are one value (task plan#4849).  No refusal
+    walk and the regeneration's are one value (task#4849).  No refusal
     turns on it: a refusal names a row, and a row answers with its own day.
 
     Args:

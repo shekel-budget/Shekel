@@ -1,4 +1,4 @@
-"""A profile's payroll lines list in one order on every read: by sort order, then id (plan#3148).
+"""A profile's payroll lines list in one order on every read: by sort order, then id (task#3148).
 
 No door sets a line's ``sort_order``: ``PaycheckLineCreateSchema`` declares
 no such field and drops unknown keys (``BaseSchema``'s ``unknown = EXCLUDE``),
@@ -12,7 +12,7 @@ them.  The order moves no money: each line is priced on its own and the
 results are only summed (``paycheck_calculator._lines._priced_lines``).
 
 **How the database's order parts from the order they were added**, measured
-by plan#3148's review on 2026-11-09: the planner read a profile's lines through
+by task#3148's review on 2026-11-09: the planner read a profile's lines through
 an index scan of ``idx_paycheck_lines_profile``, so ties reached the sort in
 that index's order, which is page slot order.  A line's name is in
 ``uq_paycheck_lines_profile_name``, so a rename is not a HOT update: it writes

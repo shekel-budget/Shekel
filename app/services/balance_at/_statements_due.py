@@ -1,7 +1,7 @@
 """Balance-at-T seam -- a card's statements still to fall due, as values.
 
-Plan step ``credit_card:CC-6``, tasks plan#2681, plan#4119, plan#4185 and
-plan#4189 (rulings plan#4116, plan#4117, plan#4118, plan#4159 and plan#4195).
+Plan step ``credit_card:CC-6``, task#2681, task#4119, task#4185 and
+task#4189 (ruling#4116, ruling#4117, ruling#4118, ruling#4159 and ruling#4195).
 What :meth:`~._card_payment.CardPayments.statements_to_fall_due`,
 :meth:`~._card_payment.CardPayments.choices_toward` and
 :meth:`~._card_payment.CardPayments.next_payment` answer, each figure the card
@@ -24,7 +24,7 @@ from app.utils.money import ZERO
 class StatementShortfall(enum.Enum):
     """How short a statement is paid by its due date, as the plan stands.
 
-    Rulings plan#4116 and plan#4118: the card's page warns of the one, and notes
+    ruling#4116 and ruling#4118: the card's page warns of the one, and notes
     the other more softly.
     """
 
@@ -35,7 +35,7 @@ class StatementShortfall(enum.Enum):
 
 
 #: The amounts a statement short of its balance offers to pay, in the order
-#: ruling plan#4117 names them: the minimum, the statement balance, everything on
+#: ruling#4117 names them: the minimum, the statement balance, everything on
 #: the card.
 _CHOICE_ORDER = (
     CardPaymentModeEnum.MINIMUM_PAYMENT,
@@ -70,10 +70,10 @@ class NextCardPayment:
 class TrueUpDrop:
     """What true-ups lowered the card by, together, with no payment recorded.
 
-    Ruling plan#4159: a true-up corrects the balance, so the statement's
+    ruling#4159: a true-up corrects the balance, so the statement's
     minimum stands until a payment is recorded, and the warning says how much
     the balance went down, asking that the payment be recorded if it was one.
-    Ruling plan#4178: every true-up since the statement's balance was taken is
+    ruling#4178: every true-up since the statement's balance was taken is
     added up, and a drop is named only when together they lowered the card, by
     the total, as of the latest.  Each figure is a true-up's correction
     (:attr:`~._assertions.CashAnchorCorrection.delta`): what the owner stated
@@ -97,9 +97,9 @@ class TrueUpDrop:
 class PaidWith:
     """What the plan pays a statement with: the money by its due date, and after.
 
-    Task plan#4189: the card's page names the payments by the due date apart
+    task#4189: the card's page names the payments by the due date apart
     from the money in that is no payment (L4), and the payment after the due
-    date that pays the statement late (L3, plan#4119's spec: "the payment that
+    date that pays the statement late (L3, task#4119's spec: "the payment that
     pays it falls after the due date").
 
     Attributes:
@@ -108,13 +108,13 @@ class PaidWith:
         credits: The other money into the card in that window, a refund or a
             redemption, which lowers what is owed, and so the statement
             balance's and the card's figures, but is no payment toward the
-            minimum (ruling plan#4258).
+            minimum (ruling#4258).
         next_payment: The first payment into the card dated after its due
-            date, saved or estimated (rulings plan#4546 and plan#4556): the
+            date, saved or estimated (ruling#4546 and ruling#4556): the
             day, and what the transfers into the card dated that day pay
             together, each at the figure the card's balance takes in, a
-            refund being no payment and a $0.00 row none either (ruling
-            plan#3854).  Past the last saved paycheck it is read only as far
+            refund being no payment and a $0.00 row none either
+            (ruling#3854).  Past the last saved paycheck it is read only as far
             as the card payment's first day there and the money that payment
             counts (:meth:`~._card_estimate.CardEstimate.payments_after`).
             ``None`` with none.
@@ -129,8 +129,8 @@ class PaidWith:
         """The credits, for a reader that names them apart: ``None`` where none.
 
         The warning says "Refunds and other credits ($10.00) don't count toward
-        the minimum" only where there is some (ruling plan#4272), so the
-        payments' sentence reads as ruled otherwise (plan#4116's example).
+        the minimum" only where there is some (ruling#4272), so the
+        payments' sentence reads as ruled otherwise (ruling#4116's example).
         """
         return self.credits if self.credits > ZERO else None
 
@@ -155,7 +155,7 @@ class StatementToFallDue:
             first payment after it (:class:`PaidWith`).  The payments are the
             minimum's X for a payment dated :attr:`due_on`; together with the
             credits they are the statement balance's (the module docstring of
-            :mod:`._card_payment`, ruling plan#4258).
+            :mod:`._card_payment`, ruling#4258).
         still_to_pay: What is left to pay of it by :attr:`due_on` as the plan
             stands, by amount: the figure each mode prices a payment dated
             :attr:`due_on` at, never negative.  One key per member.  Not what
@@ -192,7 +192,7 @@ class StatementToFallDue:
 class StatementChoices:
     """What the owner can plan toward a statement by its due date.
 
-    Ruling plan#4195: each amount the card works out is offered at what a
+    ruling#4195: each amount the card works out is offered at what a
     one-time payment dated the due date must be for that amount to be paid in
     full by then, counting what the card's own payment then drops by
     (:meth:`~._card_payment.CardPayments.choices_toward`).  Its own value
@@ -204,7 +204,7 @@ class StatementChoices:
     Attributes:
         offered: Each amount offered, with its figure, in
             :data:`_CHOICE_ORDER`, and only those with something left to pay:
-            money that moves is never $0.00 (ruling plan#3854), so with the
+            money that moves is never $0.00 (ruling#3854), so with the
             minimum met the minimum is no choice.  None for a statement the
             plan pays in full, though everything on the card can still be
             left to pay: a charge after its close is a later statement's.
@@ -213,26 +213,26 @@ class StatementChoices:
             the due date itself, by a true-up dated that day (the pass's own
             day, as no true-up is dated later) or the books opening then.  A
             payment dated that day would be taken to be inside that figure
-            (ruling plan#2963), so planning one pays none of the statement,
+            (ruling#2963), so planning one pays none of the statement,
             and none can be planned toward it.
         above_what_is_left: For each amount offered at more than is left of
-            it (:attr:`StatementToFallDue.still_to_pay`), by how much: task
-            plan#4189, from plan#4185's review, so the page says why its figure
+            it (:attr:`StatementToFallDue.still_to_pay`), by how much:
+            task#4189, from task#4185's review, so the page says why its figure
             is above the statement's.  Only the card's own rows paying less once
             the payment is planned can make it: with none that counts it, a
             payment lowers what is left one for one.  No key for an amount
             offered at what is left.
         enough_for_the_minimum: The minimum's offer where it is below the
             minimum less the payments by the due date, the minimum's X
-            (task plan#4189, ruling plan#4258): less of
-            the statement is owed now than is left of its minimum, which ruling
-            plan#4159 leaves standing: the rule's ceiling binds, which it can
+            (task#4189, ruling#4258): less of
+            the statement is owed now than is left of its minimum, which
+            ruling#4159 leaves standing: the rule's ceiling binds, which it can
             only after the close, the minimum being clamped to the balance it
             is taken from: a true-up or the books opening then, or a refund,
-            which lowers what is owed but is no payment (ruling plan#4258) (the
+            which lowers what is owed but is no payment (ruling#4258) (the
             card trued up to $10.00 on a $25.00 minimum, nothing paid).  The
             offer, and not what is left, is what meets the minimum, the card's
-            own rows paying less once it is planned (ruling plan#4195).
+            own rows paying less once it is planned (ruling#4195).
             ``None`` otherwise.
     """
 

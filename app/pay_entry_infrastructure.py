@@ -1,8 +1,8 @@
 """Shared definitions for the pay list's database backstop: a profile holds an entry.
 
 **A salary profile holds at least one pay entry** (ruling **R-SAL68**; the
-database half is task plan#3167 under plan step ``salary:X-av-3b``, from the
-card's ``X-ez`` amendment, plan#2025).  Every paycheck is priced from the
+database half is task#3167 under plan step ``salary:X-av-3b``, from the
+card's ``X-ez`` amendment, step#2025).  Every paycheck is priced from the
 profile's pay list (:class:`~app.models.salary_pay_entry.SalaryPayEntry`), and
 the engine reads the latest entry on or before a day or else the first, so a
 profile with none has nothing to price from.  The doors keep the rule in

@@ -776,7 +776,7 @@ def true_up(account_id):
     LEDGER those assertions reconciled into was serialised by the same lock,
     which this PATCH's transaction took before the route ran, as every
     signed-in save's does (plan step ``balance:X-bn``), so the settle
-    self-heal and the pay-period resync, both gone since plan#3076, held it too.
+    self-heal and the pay-period resync, both gone since task#3076, held it too.
     *It was taken inside the reconcile until then: a lock at this door would
     have left those doors, and the direct anchor edit X-f1e deleted, unguarded.*
     """

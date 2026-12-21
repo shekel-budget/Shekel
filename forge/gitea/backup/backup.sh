@@ -1,5 +1,5 @@
 #!/bin/bash
-# The forge's nightly backup (plan#4445; ruling plan#4436; runbook: forge/gitea/README.md).
+# The forge's nightly backup (task#4445; ruling#4436; runbook: forge/gitea/README.md).
 #
 # Gitea's documentation says it "must be shutdown during backup": a copy of a running Gitea can
 # hold a pull request's record without its commits. So this stops Gitea, dumps its PostgreSQL,

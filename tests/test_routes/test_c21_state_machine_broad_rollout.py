@@ -110,8 +110,8 @@ class TestMarkDoneDirectStateMachine:
         """A Credit row cannot jump straight to Paid."""
         with app.app_context():
             txn = _create_projected_expense(seed_user, seed_periods_today)
-            # An OLD Credit row: no door enters Credit since plan task
-            # plan#3057, so it is planted as the deleted writer left it.
+            # An OLD Credit row: no door enters Credit since
+            # task#3057, so it is planted as the deleted writer left it.
             plant_old_credit(txn)
             db.session.commit()
 
@@ -176,8 +176,8 @@ class TestCancelTransactionStateMachine:
         """Credit can only revert to Projected, not Cancelled."""
         with app.app_context():
             txn = _create_projected_expense(seed_user, seed_periods_today)
-            # An OLD Credit row: no door enters Credit since plan task
-            # plan#3057, so it is planted as the deleted writer left it.
+            # An OLD Credit row: no door enters Credit since
+            # task#3057, so it is planted as the deleted writer left it.
             plant_old_credit(txn)
             db.session.commit()
 
@@ -266,7 +266,7 @@ class TestUnmarkCreditStateMachine:
         with app.app_context():
             txn = _create_projected_expense(seed_user, seed_periods_today)
             # Plant the old Credit shape, a payback row beside the status
-            # (no door writes it since plan task plan#2929); _walk_to writes
+            # (no door writes it since task#2929); _walk_to writes
             # status only and would not produce one.
             plant_old_credit(txn)
             db.session.commit()

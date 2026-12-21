@@ -1,11 +1,11 @@
 """
 Shekel Budget App -- The day a repeating row came onto its card, and what it does to its date
 
-**Rulings plan#4836 and plan#4837**: a repeating row on a card is due the later of the day
+**ruling#4836 and ruling#4837**: a repeating row on a card is due the later of the day
 its repeat gives it and the day it came onto the card (:func:`day_on_a_card`).  The passes
 write that day, and the occurrence WALK has to read it: the books compare the day a row is
 DUE (ruling **R-PC86**), so a walk reading the repeat's day alone drops the row of the
-paycheck a card's books open inside (finding plan#4848).  A bill set up on Jan 22 on a card
+paycheck a card's books open inside (finding#4848).  A bill set up on Jan 22 on a card
 whose books open Jan 20 is due Jan 22, outside them, where its repeat says Jan 16.
 
 So the rule and the days it needs are stated here, below the walk and the writers both:
@@ -20,8 +20,8 @@ So the rule and the days it needs are stated here, below the walk and the writer
 ``app.services.card_row_dates.RowDating``'s, which both the writers and that read ask.
 
 Pure: no Flask, no ORM, no clock, no database.  :func:`day_on_a_card` lived in
-``app.services.card_today``, which reads the models, until the walk needed it (task
-plan#4849; ``CLAUDE.md`` rule 14's placement clause, the move ``_row_day`` made).
+``app.services.card_today``, which reads the models, until the walk needed it
+(task#4849; ``CLAUDE.md`` rule 14's placement clause, the move ``_row_day`` made).
 """
 from dataclasses import dataclass
 from datetime import date
@@ -32,11 +32,11 @@ from app.services.pay_calendar import DerivedPeriod
 def day_on_a_card(day: date, since: date | None) -> date:
     """Return the day a row due on *day* is dated, on a card since *since*.
 
-    **A card counts a row from its date** (ruling plan#2926) and a true-up holds what is
-    dated on or before it (ruling plan#2963), so a row dated before it came onto the card
+    **A card counts a row from its date** (ruling#2926) and a true-up holds what is
+    dated on or before it (ruling#2963), so a row dated before it came onto the card
     is one a true-up made in between takes for money already in the card's balance, and it
-    is never paid.  A row is therefore dated no earlier than the day it came on (rulings
-    **plan#2965**, **plan#4836**).  $100 set up on Jan 22 in Jan 16's paycheck, the card
+    is never paid.  A row is therefore dated no earlier than the day it came on
+    (**ruling#2965**, **ruling#4836**).  $100 set up on Jan 22 in Jan 16's paycheck, the card
     trued up to $0 on Jan 20: dated Jan 16 the true-up holds it and Jan 30 pays $0.00;
     dated Jan 22 Jan 30 pays $100.00.
 

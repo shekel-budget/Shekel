@@ -7,7 +7,7 @@ movement asked of a QUERY -- the seam's mark (:func:`covering_clause`), a
 row holding no purchase (:func:`holds_no_purchase_clause`), a payment kept
 on another account (:func:`payment_recorded_elsewhere_clause`) -- and what a
 settled row is WORTH on an account (:func:`covered_cash_leg`).  Moved out of
-``_covering`` unchanged at plan task plan#3055, when that module neared
+``_covering`` unchanged at task#3055, when that module neared
 the 1,000-line ceiling: the writer is one responsibility and these four
 readers, which write nothing, are another.
 
@@ -74,7 +74,7 @@ def payment_recorded_elsewhere_clause(account_id: int):
     covering movement -- its payment, dated or kept un-dated by a revert --
     sits on an account other than *account_id*: a bill planned on Savings,
     marked paid from Checking and reopened (one put on the card and reopened
-    takes its payment home, ruling plan#3104).  Such a row settles from its
+    takes its payment home, ruling#3104).  Such a row settles from its
     figure, and a settle naming *account_id* as the tender would move that
     payment onto it (``_covering._re_point``).
 
@@ -170,8 +170,8 @@ def covered_cash_leg(row: PlanItem, account_id: int) -> Decimal:
     of a movement, its whole figure (for a transfer side's record, its
     transfer's) in its PARENT's direction (plan step
     ``X-bi-3b``, ruling **R-BAL35**), which is what the fact producer and the
-    worked-out ledger book for it (and the ledger writer did, until plan task
-    plan#3133).  This read ``-movement.amount`` for itself
+    worked-out ledger book for it (and the ledger writer did, until
+    task#3133).  This read ``-movement.amount`` for itself
     until that step, a second spelling stated rather than hidden because a
     spelling that agrees today is still two spellings (rule 14); one producer
     is what deleted it.

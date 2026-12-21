@@ -26,9 +26,9 @@ class SalaryPayEntry(OptimisticLockMixin, TimestampMixin, db.Model):
     What a payday is priced at is
     :meth:`~app.services.payroll_basis.PayrollBasis.base_pay_on`'s answer, and
     this row is read nowhere else by the engine: each weekday the paycheck
-    pays for at the pay in force that day (ruling **plan#3089**) -- the latest
+    pays for at the pay in force that day (**ruling#3089**) -- the latest
     entry whose paycheck opens on or before the day (else the first), then
-    every forecast raise landing after it opens (ruling **plan#3091**;
+    every forecast raise landing after it opens (**ruling#3091**;
     :func:`~app.services.salary_raises.applications_between`, each step
     rounded by :func:`~app.services.salary_raises.raise_pay`).
 
@@ -37,7 +37,7 @@ class SalaryPayEntry(OptimisticLockMixin, TimestampMixin, db.Model):
     any entry but the only one (**R-SAL68**,
     :func:`~app.services.pay_list_service.remove_entry`).  The database
     refuses the state for every other ROUTINE writer, at commit
-    (:mod:`app.pay_entry_infrastructure`, task plan#3167), a profile's own
+    (:mod:`app.pay_entry_infrastructure`, task#3167), a profile's own
     delete taking its entries with it.  That module names the three writers
     it does not stop: two at ``REPEATABLE READ`` each removing one of a
     profile's last two entries, a ``TRUNCATE``, and a session firing no
@@ -79,7 +79,7 @@ class SalaryPayEntry(OptimisticLockMixin, TimestampMixin, db.Model):
     amount = db.Column(db.Numeric(12, 2), nullable=False)
     # Declared here rather than taken from SalaryProfileScopedMixin, whose
     # key takes PostgreSQL's default name: migration 70680a4a7405 named this
-    # one, and production holds that name (plan#1858).  Last of the class's
+    # one, and production holds that name (finding#1858).  Last of the class's
     # own columns, where the mixin's rendered, so the models emit the table's
     # columns in the order they did.
     salary_profile_id = db.Column(

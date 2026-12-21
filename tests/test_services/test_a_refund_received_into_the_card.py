@@ -1,11 +1,11 @@
 """
 Shekel Budget App -- a refund marked Received into the card lowers what the card owes
 
-Task plan#3232, ruling plan#3310 (developer 2026-11-10, answer A): on money coming
+task#3232, ruling#3310 (developer 2026-11-10, answer A): on money coming
 in, the box reads "Received into" and lists the row's own account, every account
 that holds cash, then every active card, because Credit refuses money coming in
 and the box is the only way to say a refund landed on a card.  A bill's "Paid
-from" stays cash only (ruling plan#3227).  One producer feeds the box and the
+from" stays cash only (ruling#3227).  One producer feeds the box and the
 gate (``movement_account.paid_from_accounts``).
 
 **The worked example**, on the card payment's calendar
@@ -93,7 +93,7 @@ class TestARefundReceivedIntoTheVisa:
         """The control: Received with nothing named lands on the row's own Checking.
 
         Checking reads 1,000 + 25 = $1,025.00, the Visa still owes $800.00, and
-        the Jan 16 payoff row is $800.00: what option B of ruling plan#3310
+        the Jan 16 payoff row is $800.00: what option B of ruling#3310
         called $25.00 too high.
         """
         card = _card(seed_user)
@@ -110,7 +110,7 @@ class TestARefundReceivedIntoTheVisa:
 
 
 class TestOnlyMoneyComingInMayNameACard:
-    """The one gate: a card for a refund, never for a bill (rulings plan#3310, plan#3227)."""
+    """The one gate: a card for a refund, never for a bill (ruling#3310, ruling#3227)."""
 
     def test_a_bill_paid_from_the_visa_is_refused_and_writes_nothing(
         self, seed_user, seed_periods,

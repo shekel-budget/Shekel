@@ -41,13 +41,17 @@ before the ruling: screen `2026-06-10`, door wrote `2026-06-08`.
 on difference, fail-closed in either direction, exactly as
 :class:`ReviewedRow` does for a row's figure.
 
-**No re-import of SECU's CSV, the one source today, is known to move that
-day**: the adapter reads it out of the line's wording and posting day
+**No re-import of SECU's CSV is known to move that day**: the adapter reads it
+out of the line's wording and posting day
 (``_secu_csv._stated_transaction_day``), and a re-import pairs a line by
-exactly those or is refused (ruling **R-FL**).  Measured on production
-2026-12-19, 0 of its 602 lines could have moved.  The check is kept for the
-source after it (ruling **plan#4858**); whether the Capital One file can move
-a day is not yet measured.
+exactly those or is refused (ruling **R-FL**). Measured on production
+2026-12-19, 0 of its 602 lines could have moved. The check is kept for the
+source after it (**ruling#4858**), Capital One's card OFX: it states the
+day outright (``DTUSER``) and names each line, so a second file CAN move one
+(``tests/test_routes/test_statement_reconcile/test_a_restated_day.py`` does it
+through the import door). The bank has not been seen to: measured 2026-12-21,
+none of the 112 lines that more than one of its three real files holds had
+moved.
 
 **A precondition is not a payload.**  Nothing here is written.  Every figure
 and every day the door commits it still re-derives from the rows the ids name,

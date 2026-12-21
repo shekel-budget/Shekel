@@ -1,6 +1,6 @@
 """The ONE interest producer and the window an installment charges for.
 
-Plan step **recurrence:R16-d** (finding **D52**; rulings plan#3348, plan#3354).
+Plan step **recurrence:R16-d** (finding **D52**; ruling#3348, ruling#3354).
 :func:`~app.utils.money.accrued_interest` prices a window under the agreement's
 accrual convention at full precision; :func:`~app.utils.money.installment_interest`
 rounds it once; :func:`~app.services.installment_calendar.accrual_window` is the
@@ -46,7 +46,7 @@ def _retired_spelling(balance: Decimal, annual_rate: Decimal) -> Decimal:
     """``accrue_monthly_interest``'s body, verbatim: what every loan was charged by.
 
     Spelled here rather than imported so the byte-identity below still grades
-    the producer once that function is deleted (plan#3359).
+    the producer once that function is deleted (task#3359).
     """
     if annual_rate <= 0:
         return Decimal("0.00")

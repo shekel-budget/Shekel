@@ -3,7 +3,9 @@ refused, and the import POST.
 """
 
 from datetime import date
+from decimal import Decimal
 from io import BytesIO
+import re
 
 import pytest
 
@@ -12,7 +14,9 @@ from app.models.statement_match import StatementMatch as statement_match_model
 from app.models.transaction_entry import TransactionEntry
 from app.models.user import User, UserSettings
 from app.services import auth_service
+from tests._test_helpers import create_account_of_type, create_custom_debt
 from tests.test_services.test_statement_import import _csv_builder as build
+from tests.test_services.test_statement_import import _ofx_builder as ofx
 from tests.test_services.test_statement_match._builders import a_rule, a_transaction
 
 from ._helpers import _ENTRIES, _payload, _flash_toasts, _upload
@@ -84,6 +88,61 @@ class TestThePageReadsForItsOwner:
         )
 
         assert b"secu_checking_csv" in response.data
+
+    def test_a_CARDS_page_offers_the_cards_file_and_no_other(
+        self, auth_client, db, seed_user,
+    ):
+        """The choice, the picker and the words under it are all the card's.
+
+        ``.ofx`` is what lets the owner pick the file at all, and the note is
+        what tells them which of Capital One's downloads to ask for.
+        """
+        card = create_account_of_type(
+            seed_user, db.session, "Credit Card", "Everyday Card",
+            anchor_balance=Decimal("0.00"),
+        )
+        db.session.commit()
+
+        page = auth_client.get(
+            f"/accounts/{card.id}/statements"
+        ).get_data(as_text=True)
+
+        assert re.findall(r'<option value="([^"]+)">([^<]+)</option>', page) == [
+            ("capital_one_card_ofx", "Capital One card -- OFX download"),
+        ]
+        assert 'accept=".ofx"' in page
+        assert "from Capital One as OFX, not CSV" in page
+        assert "running-balance" not in page
+
+    def test_a_CHECKING_page_offers_the_csv_and_not_the_cards_file(
+        self, auth_client, seed_user,
+    ):
+        """The other direction, with the picker the page has always had."""
+        page = auth_client.get(
+            f"/accounts/{seed_user['account'].id}/statements"
+        ).get_data(as_text=True)
+
+        assert re.findall(r'<option value="([^"]+)">', page) == [
+            "secu_checking_csv",
+        ]
+        assert 'accept=".csv,text/csv"' in page
+        assert "Export your transactions as CSV" in page
+        assert "Capital One" not in page
+
+    def test_a_debt_that_is_no_card_has_NO_upload_form(
+        self, auth_client, db, seed_user,
+    ):
+        """Every file would be refused, so the page says so instead of asking."""
+        debt = create_custom_debt(seed_user, db.session)
+        db.session.commit()
+
+        response = auth_client.get(f"/accounts/{debt.id}/statements")
+        page = response.get_data(as_text=True)
+
+        assert response.status_code == 200
+        assert "There is no file to import for this account." in page
+        assert 'name="statement_file"' not in page
+        assert "Import a statement to give this" not in page
 
     def test_recorded_lines_are_rendered(self, auth_client, seed_user):
         """What the bank said, back on the page that recorded it."""
@@ -159,6 +218,39 @@ class TestItRefusesAnotherUsersAccount:
 
 class TestTheImportPost:
     """The write door, end to end through HTTP."""
+
+    def test_a_CARDS_file_is_recorded_on_the_card(
+        self, auth_client, db, seed_user,
+    ):
+        """The second source through the real request path.
+
+        Two charges, 12.50 and 7.50, on a card that held 0.00: it holds -20.00,
+        and the page shows what the bank said beside the store's full wording.
+        """
+        card = create_account_of_type(
+            seed_user, db.session, "Credit Card", "Everyday Card",
+            anchor_balance=Decimal("0.00"),
+        )
+        db.session.commit()
+
+        response = _upload(
+            auth_client, card.id,
+            ofx.build([
+                ofx.line(date(2026, 3, 9), "-7.50", "CORNER BOOKSHOP #0042"),
+                ofx.line(date(2026, 3, 4), "-12.50", "GROCER 1234"),
+            ], balance="-20.00"),
+            source="capital_one_card_ofx", filename="card.ofx",
+        )
+        page = response.get_data(as_text=True)
+
+        assert response.status_code == 200
+        assert "Recorded 2 new line" in page
+        assert "CORNER BOOKSHOP #0042" in page
+        assert "-$20.00" in page
+        assert {
+            (line.account_id, line.amount)
+            for line in db.session.query(BankStatementLine)
+        } == {(card.id, Decimal("-7.50")), (card.id, Decimal("-12.50"))}
 
     def test_it_records_the_file_and_says_what_it_did(
         self, auth_client, db, seed_user,
@@ -548,3 +640,93 @@ class TestTheImportPost:
         )
 
         assert b"has been imported from" in response.data
+
+
+def _covering(page):
+    """Return the days the page says are covered, one ``(first, last)`` a run."""
+    [block] = re.findall(
+        r"lines recorded</div>(.*?)covering</div>", page, re.S,
+    )
+    days = re.findall(r"\d{4}-\d{2}-\d{2}", block)
+    return list(zip(days[::2], days[1::2]))
+
+
+class TestWhichDaysThePageSaysAreCovered:
+    """The days the files DECLARE, which is what the comparison compares.
+
+    The card's file states the days it covers, so a quiet month is recorded with
+    no line in it.  The page read its days off the lines, and said nothing was
+    recorded above a table listing the file (task#5115).
+    """
+
+    @pytest.fixture(name="card_id")
+    def _card_id(self, db, seed_user):
+        """The owner's credit card, owing nothing."""
+        card = create_account_of_type(
+            seed_user, db.session, "Credit Card", "Everyday Card",
+            anchor_balance=Decimal("0.00"),
+        )
+        db.session.commit()
+        return card.id
+
+    @staticmethod
+    def _send(auth_client, card_id, name, lines, days):
+        """Import one card file over *days* and return the page it answers with."""
+        return _upload(
+            auth_client, card_id,
+            ofx.build(
+                lines, start=days[0], end=days[1], balance="-100.00",
+                as_of=f"{days[1]:%Y%m%d}160000.000",
+            ),
+            source="capital_one_card_ofx", filename=name,
+        ).get_data(as_text=True)
+
+    def test_a_file_with_NO_line_is_recorded_and_says_so(
+        self, auth_client, db, card_id,
+    ):
+        """Its days and its balance are what it brought, and both are said."""
+        page = self._send(
+            auth_client, card_id, "quiet.ofx", [],
+            (date(2026, 3, 1), date(2026, 3, 19)),
+        )
+
+        [(category, message)] = _flash_toasts(page)
+        message = " ".join(message.split())
+        assert category == "success"
+        assert message.startswith(
+            "Recorded the days from 2026-03-01 to 2026-03-19. This file holds "
+            "no lines, so your bank shows nothing posted on them."
+        )
+        assert "Nothing new" not in message
+        assert "Nothing has confirmed its stated balance" in message
+        assert db.session.query(StatementImport).count() == 1
+        assert "Nothing recorded yet" not in page
+        assert _covering(page) == [("2026-03-01", "2026-03-19")]
+
+    def test_quiet_days_at_either_end_are_covered(self, auth_client, card_id):
+        """One line on 03-09 in a file of 03-01 to 03-19."""
+        page = self._send(
+            auth_client, card_id, "march.ofx",
+            [ofx.line(date(2026, 3, 9), "-100.00", "GROCER")],
+            (date(2026, 3, 1), date(2026, 3, 19)),
+        )
+
+        assert _covering(page) == [("2026-03-01", "2026-03-19")]
+
+    def test_days_between_two_files_are_NOT_called_covered(
+        self, auth_client, card_id,
+    ):
+        """Nobody imported 02-11 to 02-28, so the page may not claim them."""
+        self._send(
+            auth_client, card_id, "winter.ofx",
+            [ofx.line(date(2026, 2, 5), "-100.00", "GROCER")],
+            (date(2026, 2, 1), date(2026, 2, 10)),
+        )
+        page = self._send(
+            auth_client, card_id, "march.ofx", [],
+            (date(2026, 3, 1), date(2026, 3, 19)),
+        )
+
+        assert _covering(page) == [
+            ("2026-02-01", "2026-02-10"), ("2026-03-01", "2026-03-19"),
+        ]

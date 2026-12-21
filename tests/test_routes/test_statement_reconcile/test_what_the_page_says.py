@@ -5,7 +5,6 @@ holding chip's link, the books bound, and the two sentences above an ADD's OK.
 import re
 from datetime import date, datetime, timezone
 
-from app.enums import StatementBalanceEvidenceEnum
 from tests.test_services.test_outstanding_difference import _opened_on, _settle
 from tests.test_services.test_statement_import._placement_builder import _seed_import
 from tests.test_services.test_statement_match._builders import (
@@ -611,7 +610,7 @@ class TestTheHeroSaysHowFarTheRecordsRun:
         account = _opened_on(seed_user, date(2026, 2, 2))
         _seed_import(
             db, account, stated="500.00", effective_on=date(2026, 2, 2),
-            evidence=StatementBalanceEvidenceEnum.FILE_CHAIN,
+            proved=True,
             lines=[(date(2026, 1, 30), "-25.00"),
                    (date(2026, 2, 2), "-10.00")],
         )

@@ -6,17 +6,18 @@ developer's two questions, the CI reads, the rehearsal, the deploy and its check
 the skill's prose (``.claude/skills/release/SKILL.md``, X-cx's piece L9a-2); this
 command reads git, the plan's cards through the installed quill's ``release-cards`` read
 (:func:`tools.release._cards.ask`), the update workflow's runs
-with no credential, this host's journal of the image scan's runs and the dev database
-server's listing, and writes nothing.
+with no credential, this host's journal of the image scan's runs, and of the Monday update's
+once production's tree lacks its workflow, and the dev database server's listing, and writes
+nothing.
 
 ``plan`` judges the release ``<base>..<cut>`` (:mod:`tools.release._plan`): the steps it
 carries, each step's money flag and deploy-together group, the migrations it adds, edits
-or deletes; when the Monday update's lock was refreshed and which run published it, once
-production's tree holds its workflow (:mod:`tools.release._updates`); when the image
-scan's newest run ended and how (:mod:`tools.release._scans`); what refuses it, a stopped
-update and a failed or stale scan included; what the developer's approval question must
-name; and, on a refusal of the cut or two added migrations, the newest earlier cut to offer
-him.
+or deletes; when the Monday update's lock was refreshed and which run published it, while
+production's tree holds its workflow, else when the update's newest run on this host ended
+and how (:mod:`tools.release._updates`); when the image scan's newest run ended and how
+(:mod:`tools.release._scans`); what refuses it, a stopped update and a failed or stale scan
+included; what the developer's approval question must name; and, on a refusal of the cut or
+two added migrations, the newest earlier cut to offer him.
 ``production`` lists what the release ``<base>..<cut>`` changes of what production runs, by
 each pull request's own change and apart what none of them changed, and each version it
 moves in the files that pin versions, those outside production under a heading of their own
@@ -90,7 +91,7 @@ from tools.release._plan import (
     Verdict,
     plan,
 )
-from tools.release._scans import Scan, journal
+from tools.release._journal import Judged, journal
 from tools.release._updates import Update, anonymous
 
 CANNOT = 2
@@ -167,31 +168,33 @@ def _offer(label: str, offered: Verdict | None) -> list[str]:
             *(f"  its APPROVAL MUST NAME -- {named}" for named in offered.approvals)]
 
 
-def _update_lines(update: Update) -> list[str]:
-    """When the Monday update's lock was refreshed and which run published it, once
-    production's tree holds its workflow; nothing while it does not, or when none published
-    in the window, which refuses the release and says so."""
+def _update_lines(update: Update | Judged) -> list[str]:
+    """When the Monday update's lock was refreshed and which run published it, read on
+    GitHub, or the update's newest run on this host (:func:`_judged_lines`); nothing when the
+    update refuses the release, which its refusal says."""
+    if isinstance(update, Judged):
+        return _judged_lines(update)
     if update.published is None:
         return []
     return [f"monday update: lock refreshed {update.published.started:%Y-%m-%d %H:%M} UTC, "
             f"published by {update.published.run}"]
 
 
-def _scan_lines(scan: Scan) -> list[str]:
-    """When the image scan's newest run ended, and that it was done, when it refuses
+def _judged_lines(judged: Judged) -> list[str]:
+    """When a unit a timer starts last ended a run, and that it was done, when it refuses
     nothing (so a run is on record); nothing when it refuses the release, which its refusal
     says."""
-    if scan.refusals:
+    if judged.refusals:
         return []
-    return [f"image scan: newest run ended {scan.newest.finished:%Y-%m-%d %H:%M} UTC, "
-            f"{scan.newest.result}"]
+    return [f"{judged.scheduled.name}: newest run ended "
+            f"{judged.newest.finished:%Y-%m-%d %H:%M} UTC, {judged.newest.result}"]
 
 
 def plan_lines(judged: Plan) -> list[str]:
     """``plan``'s report, ending with its verdict."""
     verdict = judged.verdict
     lines = [f"release plan: base {judged.base}", *_verdict_lines(verdict),
-             *_update_lines(judged.update), *_scan_lines(judged.scan)]
+             *_update_lines(judged.update), *_judged_lines(judged.scan)]
     lines += [f"REFUSED -- {reason}" for reason in judged.refusals]
     lines += [f"APPROVAL MUST NAME -- {named}" for named in verdict.approvals]
     if verdict.refusals:

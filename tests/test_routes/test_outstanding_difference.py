@@ -27,7 +27,6 @@ from decimal import Decimal
 from app.extensions import db
 from app.services import account_service, outstanding_difference
 from app.services.balance_at import BalanceContext
-from app.enums import StatementBalanceEvidenceEnum
 from tests._test_helpers import (
     append_balance_assertion,
     create_account_of_type,
@@ -82,7 +81,7 @@ def _reconciled_account(seed_user, seed_periods):
     _seed_import(
         db, account, stated="350.00",
         effective_on=date(2026, 3, 2),
-        evidence=StatementBalanceEvidenceEnum.FILE_CHAIN,
+        proved=True,
         lines=[(date(2026, 3, 2), "-50.00")],
     )
     create_settled_cash_transaction(
@@ -381,7 +380,7 @@ class TestTheFooterSaysWhatHasCheckedTheDays:
             )
             _seed_import(
                 db, account, stated="1000.00", effective_on=date(2026, 3, 2),
-                evidence=StatementBalanceEvidenceEnum.FILE_CHAIN,
+                proved=True,
                 lines=[(date(2026, 3, 1), "-50.00"),
                        (date(2026, 3, 2), "-20.00")],
                 file_name="first.csv",
@@ -412,8 +411,8 @@ class TestTheFooterSaysWhatHasCheckedTheDays:
 
             assert "These 6 days run from Mar 1, 2026 to Mar 6, 2026." in said
             assert (
-                "2 of them fall outside the lines of every statement you"
-                " have imported" in said
+                "2 of them fall outside every statement you have imported"
+                in said
             )
             assert "fall inside an imported statement" not in said
 
@@ -466,8 +465,8 @@ class TestTheFooterSaysWhatHasCheckedTheDays:
 
             assert "These 789 days run from Jan 5, 2024 to Mar 3, 2026." in said
             assert (
-                "781 of them fall outside the lines of every statement you"
-                " have imported" in said
+                "781 of them fall outside every statement you have imported"
+                in said
             )
             assert (
                 "6 of them fall inside an imported statement but could not be"

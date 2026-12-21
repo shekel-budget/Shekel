@@ -6,29 +6,30 @@ from datetime import date
 from decimal import Decimal
 
 from app.enums import StatementBalanceEvidenceEnum
-from app.services.statement_import import KnownOpening, ParsedStatement, StatementLine
+from app.services.statement_import import (
+    BankAnchor,
+    KnownOpening,
+    ParsedStatement,
+    StatementLine,
+)
 
 
 _FILE_CHAIN = StatementBalanceEvidenceEnum.FILE_CHAIN
 
 
-_CORROBORATED = StatementBalanceEvidenceEnum.CORROBORATED
-
-
 _UNCORROBORATED = StatementBalanceEvidenceEnum.UNCORROBORATED
 
 
-def _parsed(lines, stated, stated_on, *, window=None):
-    """Return the file *lines* came from, declaring *window* or its extremes.
+def _parsed(lines, stated, stated_on):
+    """Return the file *lines* came from, declaring its first..last line day.
 
     The shape :func:`solve_effective_day` and :func:`resolve_anchor` take
     since plan step ``bank_import:X-f6b-1``: the claim and the declared
-    window ride with the lines.  A CSV declares its first..last line day, so
-    that is the default; a case about a QUIET day inside a declared window
-    states one wider than its lines.
+    window ride with the lines.  SECU's CSV is the one source whose day is
+    solved, and its window is its own line extremes.
     """
     days = [line.posted_on for line in lines]
-    start, end = window or (min(days), max(days))
+    start, end = min(days), max(days)
     return ParsedStatement(
         external_account_id="X",
         lines=lines,
@@ -74,6 +75,16 @@ def _plain(moves, first_day=date(2026, 3, 1)):
     ]
 
 
-def _known(amount, evidence=_CORROBORATED):
-    """Return a :class:`KnownOpening` for a solve to run against."""
-    return KnownOpening(amount=Decimal(amount), evidence=evidence)
+def _known(amount):
+    """Return a :class:`KnownOpening` for a solve to run against.
+
+    Worked from a balance on the last day of February, before every line these
+    cases build, so the opening IS that balance.
+    """
+    return KnownOpening(
+        amount=Decimal(amount),
+        worked_from=BankAnchor(
+            day=date(2026, 2, 28), balance=Decimal(amount),
+            evidence=_UNCORROBORATED, file_name="february.csv", import_id=1,
+        ),
+    )

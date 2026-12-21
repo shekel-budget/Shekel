@@ -61,6 +61,8 @@ class TestTheSuperkeysExist:
         ("bank_statement_lines", "uq_bank_statement_lines_id_account"),
         ("transaction_entries", "uq_transaction_entries_id_account"),
         ("statement_matches", "uq_statement_matches_id_account"),
+        ("transactions", "uq_transactions_id_user"),
+        ("transaction_templates", "uq_transaction_templates_id_user"),
     ])
     def test_the_superkey_is_present(self, app, db, table, constraint):
         """Each composite key's target exists under the name it is keyed on."""

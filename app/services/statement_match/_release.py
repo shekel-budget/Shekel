@@ -125,9 +125,10 @@ _logger = logging.getLogger(__name__)
 #: **The subjects are loaded through the act rather than fetched back by id**
 #: (finding **bank_import:N-358**, plan step ``bank_import:X-gf-2``).  Two
 #: readers used to collect the ids off the members and creations and SELECT
-#: them by primary key alone; the account travels in these joins instead
+#: them by primary key alone; the scope travels in these joins instead
 #: (:class:`~app.models.statement_match.StatementMatchMember`), so a scoped act
-#: can only ever hand back its own account's rows.
+#: can only ever hand back its own account's lines and movements, and its own
+#: owner's created rows.
 #:
 #: **It is also what deleted the WARM.**  :func:`planned_removals` reached each
 #: created subject with ``db.session.get`` -- right for the door, which reads
@@ -330,12 +331,14 @@ def _subject_of(creation: StatementMatchCreation):
     exactly, and a caller that ever builds a creation and asks for its
     removals in the same breath would be told there is nothing to destroy.
 
-    **Through the creation's OWN relationship, which joins on the account as
+    **Through the creation's OWN relationship, which joins on the scope as
     well as the id** (finding **bank_import:N-358**, plan step
     ``bank_import:X-gf-2``).  It was ``db.session.get`` by primary key alone,
-    and two things follow from the change rather than one.  The account
-    equality is now in the JOIN, so this cannot answer with another account's
-    row however it is called.  And the answer is reachable from an eager
+    and two things follow from the change rather than one.  The scope is now
+    in the JOIN, so this cannot answer with another account's purchase or
+    another owner's row however it is called (a row's scope is its OWNER
+    since task#5051: a card's act makes its envelope on Checking).
+    And the answer is reachable from an eager
     option on the act, so a bulk reader loads every subject with the acts
     themselves instead of WARMING the identity map and then holding the warm
     against SQLAlchemy's weak references -- which is a discipline two callers

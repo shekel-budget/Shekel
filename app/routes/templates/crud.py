@@ -760,7 +760,7 @@ def hard_delete_template(template_id):
     # pylint: disable=duplicate-code
     # **THREE reasons a permanent delete is refused, and each gets its own
     # sentence** (plan step ``bank_import:X-gd-2`` added the rule's).  The
-    # rule's was missing: ``fk_merchant_rules_template_account`` is ON DELETE
+    # rule's was missing: ``fk_merchant_rules_template_owner`` is ON DELETE
     # CASCADE, so deleting a template destroyed every standing merchant rule
     # filing into it, under a flash that mentioned only the template.  Under
     # ruling R-GS a rule is never un-stated by its owner, which made that

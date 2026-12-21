@@ -73,19 +73,18 @@ class TestTheAccountPageLinksHere:
         plan step ``bank_import:X-gc`` deliberately did not remove.**  A first
         import has nothing to solve its day against, so
         :func:`~app.services.statement_import.resolve_anchor` takes the file's
-        last line -- ``day_is_solved`` is ``False`` -- and the developer's
+        last line -- the finding is ``ASSUMED`` -- and the developer's
         ruling **R-GN** (2026-08-25) is that a GUESSED placement earns the
         warning
         where a merely uncorroborated LEVEL no longer does.
 
         **A draft of this step flipped the assertion to ``success`` and it was
-        wrong**, because the level cannot tell the two arms apart: an import
-        that PROVES its day against an unconfirmed opening mints the same
-        ``uncorroborated``.  Two adversarial reviews measured the green tick
-        landing on the developer's 2026-01-02..2026-03-31 export, whose header
-        names a day 145 days past its last line.
-        ``test_a_SOLVED_day_on_an_UNCORROBORATED_chain_is_not_a_warning`` below
-        is the other side of the pair, and it is what makes this one
+        wrong**, because the level cannot tell the two arms apart: a balance
+        whose day was worked out can read ``uncorroborated`` too.  Two
+        adversarial reviews measured the green tick landing on the developer's
+        2026-01-02..2026-03-31 export, whose header names a day 145 days past
+        its last line.  ``test_a_SOLVED_day_nothing_confirms_is_not_a_warning``
+        below is the other side of the pair, and it is what makes this one
         discriminate.
         """
         payload = build.build(build.chained(
@@ -101,43 +100,35 @@ class TestTheAccountPageLinksHere:
         assert category == "warning"
         # ...and the receipt says WHY in words, not only in colour: the level
         # alone cannot distinguish this from a proven day.
-        assert "taken from its last line rather than worked out" in message
+        assert "taken from the file rather than worked out" in message
+        # It says what would confirm it, and that is an act the owner can do.
+        assert "Another statement whose balance agrees with it" in message
         # **And it prescribes nothing.**  The sentence told the owner to
         # "Export once with your bank's running-balance option ticked", an
         # option no SECU export he can take today offers.
         assert "option ticked" not in message
 
-    def test_a_SOLVED_day_on_an_UNCORROBORATED_chain_is_not_a_warning(
+    def test_a_SOLVED_day_nothing_confirms_is_not_a_warning(
         self, auth_client, db, seed_user,
     ):
         """The half of ruling **R-GN** that REMOVED a warning.
 
         The level and the placement are two facts, and only one of them earns a
-        warning now.  Here the chain behind the figure is unconfirmed -- the
-        first file was chainless, so everything solved against it inherits
-        ``uncorroborated`` by the weakest-link rule -- while the DAY is worked
-        out from what the account already holds rather than guessed.  That is
-        the developer's steady state, measured on his real books 2026-08-25:
-        one contiguous recorded run from 2026-01-02 to 2026-08-21, so his next
-        import's day is solved.
+        warning.  Here the DAY is worked out from what the account already
+        holds, while nothing confirms the figure: the file adds a line inside
+        the days the first file's balance was worked out over, so its own
+        import withdraws the balance it was checked against.
 
         **This is what makes the pair discriminate.**  Without it the predicate
-        could warn on every ``uncorroborated`` import -- which is what it did
-        before this step -- and
+        could warn on every ``uncorroborated`` import and
         ``test_a_first_import_says_its_balance_is_UNCORROBORATED`` above would
         still be green.
 
-        The arithmetic: the first file opens at `$100.00` and its two lines
-        move `-25.00` then `+1500.00`, so it closes at `$1,575.00` on 03-03.
-        The second covers 03-03..03-05 with `+1500.00` and `-30.00`, so the
-        balance before its first line is `1575.00 - 1500.00 = 75.00` and its
-        own closing is `75.00 + 1500.00 - 30.00 = 1545.00`.
+        The arithmetic: the first file opens at `$100.00` and closes at
+        `$1,575.00` on 03-03.  The second covers 03-02..03-05 and holds
+        `-6.00` on 03-02 that the first did not, so its opening is `$100.00`
+        and its closing `100.00 - 25.00 - 6.00 + 1500.00 - 30.00 = 1539.00`.
         """
-        # The first file carries NO chain, so its own day is assumed (arm 3)
-        # and its figure is uncorroborated -- which is what makes everything
-        # solved against it inherit that level.  Its header is stated
-        # explicitly because a chainless file has no implied closing for the
-        # builder to take.
         _upload(
             auth_client, seed_user["account"].id,
             build.build(
@@ -151,23 +142,27 @@ class TestTheAccountPageLinksHere:
             build.build(
                 build.chained(
                     "0.00",
-                    [(date(2026, 3, 3), "1500.00",
-                      "ACH DEPOSIT TOWN OF CLAYTON  PAYROLL"),
+                    [_ENTRIES[0],
+                     (date(2026, 3, 2), "-6.00", "POINT OF SALE DEBIT L340 LATE"),
+                     _ENTRIES[1],
                      (date(2026, 3, 5), "-30.00",
                       "POINT OF SALE DEBIT L340 FUEL")],
                     with_running=False,
                 ),
-                balance_as_of="03/05/2026", stated_balance="1545.00",
+                balance_as_of="03/05/2026", stated_balance="1539.00",
             ),
         )
         toasts = _flash_toasts(response.get_data(as_text=True))
 
         assert len(toasts) == 1
         category, message = toasts[0]
-        # The LEVEL is still the weakest rung...
+        # The LEVEL is the weakest rung, and the receipt does not say two
+        # statements agree while also saying it withdrew the other one...
         assert "Nothing has confirmed its stated balance" in message
+        assert "agrees to the cent with another statement" not in message
+        assert "1 other import(s) had placed a stated balance" in message
         # ...and the DAY was worked out, so nothing here was guessed.
-        assert "taken from its last line rather than worked out" not in message
+        assert "rather than worked out" not in message
         assert category == "success"
 
     def test_a_CHAINED_file_is_PROVED_by_itself_and_ticked_green(
@@ -224,9 +219,9 @@ class TestTheAccountPageLinksHere:
         re-uploading the IDENTICAL BYTES made the app walk back to its own
         assumption, find that the file agreed with it, and record the result as
         corroborated -- with the receipt turning from a warning to a green
-        tick.  Nothing had reconciled.  The weakest-link rule makes that
-        unreachable: the chain behind the second answer still contains the
-        first one's assumption.
+        tick.  Nothing had reconciled.  No line lies between a figure and
+        itself, so there is nothing for the two to have agreed ACROSS
+        (**ruling#5087**).
         """
         payload = build.build(build.chained(
             "100.00", _ENTRIES, with_running=False,
@@ -239,7 +234,7 @@ class TestTheAccountPageLinksHere:
         assert len(toasts) == 1
         category, message = toasts[0]
         assert "Nothing has confirmed its stated balance" in message
-        assert "agrees with the statements already recorded" not in message
+        assert "agrees to the cent with another statement" not in message
         # **The COLOUR is no longer the tell** (plan step ``bank_import:X-gc``,
         # ruling **R-GN**): an uncorroborated import reports as an
         # ordinary success now, so what this control has to prove is that the
@@ -253,13 +248,10 @@ class TestTheAccountPageLinksHere:
     def test_a_SECOND_import_is_CORROBORATED_against_a_proved_anchor(
         self, auth_client, db, seed_user,
     ):
-        """Two statements agreeing, rooted in one that proved itself.
+        """Two statements agreeing, the first of which proved itself.
 
         The first file carries a chain, so it is ``file_chain``; the second
-        does not, and is checked against what the first left behind.  That is
-        the only route to ``corroborated``, which is the point of the
-        weakest-link rule and is why this fixture pays for a chained first
-        file rather than reusing the chainless one above.
+        does not, and is checked against what the first left behind.
 
         The arithmetic: the first file opens at `$100.00` and its two lines
         move `-25.00` then `+1500.00`, so it closes at `$1,575.00` on 03-03.
@@ -285,7 +277,7 @@ class TestTheAccountPageLinksHere:
 
         assert len(toasts) == 1
         category, message = toasts[0]
-        assert "agrees with the statements already recorded" in message
+        assert "agrees to the cent with another statement" in message
         assert category == "success"
 
     def test_a_DATE_RANGE_export_records_its_claim_and_no_anchor(
@@ -462,7 +454,7 @@ class TestTheAccountPageLinksHere:
             # The first file's record works back to 120.00 before 03-01
             # (100.00 at 03-01, plus the 20.00 charged that day), and
             # 120.00 - 20.00 - 25.00 + 1,500.00 - 4.00 = 1,571.00 at 03-04.
-            ("1571.00", date(2026, 3, 4), "agrees with the statements already"),
+            ("1571.00", date(2026, 3, 4), "agrees to the cent with another"),
             # No day's closing is 999.00, and the record it was checked
             # against lies INSIDE the file: the sentence says when that was
             # recorded, never that it lies before the file.
@@ -650,8 +642,8 @@ class TestTheAccountPageLinksHere:
         # into HTML, so `file's` reaches the page as `file&#39;s` and a raw
         # assertion naming it would fail for a reason that is not the subject.
         assert (
-            "It is checked against what this account has already recorded"
-            in receipt
+            "Another statement whose balance agrees with it to the cent "
+            "confirms it" in receipt
         )
 
     def test_the_UNCORROBORATED_badge_is_not_coloured_as_a_warning(
@@ -791,9 +783,12 @@ class TestTheAccountPageLinksHere:
         Once a release is told apart, TWO states reach this branch since
         ruling **bank_import:R-BI35**: the record reached the file and no day
         reconciled it (this case: the date-range export shape, whose header
-        states a figure its own lines cannot reach), or nothing recorded
+        states a figure its own lines cannot reach), or no recorded BALANCE
         reached the file (a file after a coverage gap while a level stands,
-        ``test_a_file_after_a_GAP_says_the_record_did_not_reach_it``).  The
+        ``test_a_file_after_a_GAP_says_the_record_did_not_reach_it``).  *The
+        badge said nothing already recorded reached it until task#5115*, which
+        is false of a file that follows straight on from recorded lines whose
+        own balance was placed nowhere (**finding#4905**).  The
         row cannot tell them apart -- the cause is known at the resolve
         alone, and the receipt says it -- so the badge names both.  *It said
         "its one cause" until the ruling, whose arm created the second*, and
@@ -827,8 +822,9 @@ class TestTheAccountPageLinksHere:
         assert badge.group(1).replace("&#39;", "'") == (
             "No day holds this figure: either no day this file covers "
             "reconciled it with what was already recorded before it was "
-            "imported, or nothing already recorded reached this file to "
-            "check it. A later import can place a balance again."
+            "imported, or nothing already recorded gave a balance that "
+            "reaches this file, so there was none to check it against. "
+            "Importing the file again says which, and what to do about it."
         )
         assert "released" not in badge.group(1)
 

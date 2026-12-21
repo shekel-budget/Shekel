@@ -10,9 +10,9 @@ results rather than merely slowing them.
 constraint definitions *after* ``alembic upgrade``, deliberately, so the
 latest definition wins over the migration-frozen one.  So editing
 ``app/audit_infrastructure.py``, ``app/opening_infrastructure/`` or any other
-module it re-applies changes the template while ``migrations/`` stays byte-identical.  A migrations-only
-key would hand back a stale image and every suite thereafter would run
-against the wrong triggers, green.
+module it re-applies changes the template while ``migrations/`` stays
+byte-identical.  A migrations-only key would hand back a stale image and every
+suite thereafter would run against the wrong triggers, green.
 
 These tests pin that: each derived input must move the key, and every
 ``app`` module the builder imports must be covered.  That second assertion
@@ -218,7 +218,7 @@ class TestCacheKeyCoversEveryTemplateInput:
             tmp_path: pytest-provided scratch directory.
             monkeypatch: Used to repoint the module's repo root.
         """
-        for declared in _MODULE.KEY_INPUTS:
+        for declared in (*_MODULE.KEY_INPUTS, "docker-compose.yml"):
             source = _REPO_ROOT / declared
             target = tmp_path / declared
             target.parent.mkdir(parents=True, exist_ok=True)

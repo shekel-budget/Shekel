@@ -245,7 +245,7 @@ def deletion_refusal(
     would take with it** (plan step ``balance:X-bi-7b``, ruling **R-BAL23**).
     A one-off is a rule-less definition plus its placed row, and the
     definition goes with its LAST row (**R-BAL27**: with no row it defines
-    nothing) -- but ``fk_merchant_rules_template_account`` is ``ON DELETE
+    nothing) -- but ``fk_merchant_rules_template_owner`` is ``ON DELETE
     CASCADE``, so where a standing merchant rule files a merchant's bank
     spending into that definition, the bare delete would take an owner's
     stated answer with it under a dialog that named only the row.  The same

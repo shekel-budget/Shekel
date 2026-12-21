@@ -32,7 +32,7 @@ from app.services.statement_import._balance import (
 
 
 def _seed_import(db, account, *, stated=None, effective_on=None,
-                 evidence=None, lines=(), period=None, file_name="seed.csv"):
+                 proved=False, lines=(), period=None, file_name="seed.csv"):
     """Record one import and its lines directly, anchored or not.
 
     Built through the models rather than through ``record_statement``, and
@@ -42,12 +42,17 @@ def _seed_import(db, account, *, stated=None, effective_on=None,
     the import (plan step ``balance:X-bj-1``), written here as the door
     writes it.
 
+    **How firmly the placed figure is held is not a parameter**, because it is
+    not stored (**ruling#5086**): the record works it out from the balances
+    standing beside it.  *proved* is the one part of it a file brings with it.
+
     Args:
         db: The session fixture.
         account: The account to record against.
         stated: The header figure, or ``None`` for a file stating none.
         effective_on: The day it is placed at, or ``None`` for unanchored.
-        evidence: The evidence member, required with *effective_on*.
+        proved: Whether the file states a balance beside every line, reaching
+            *stated* on *effective_on*, and so proves its own figure.
         lines: ``(day, amount)`` pairs, chronological.
         period: The declared window ``(start, end)``, defaulting to the
             lines' own extremes -- what a CSV declares.
@@ -57,6 +62,9 @@ def _seed_import(db, account, *, stated=None, effective_on=None,
         The staged :class:`~app.models.statement_import.StatementImport`.
         Its level, when it placed one, is :func:`_placement`'s answer.
     """
+    assert not proved or (lines and effective_on), (
+        "a file proves a figure it placed, by the balances beside its lines"
+    )
     days = [day for day, _ in lines]
     start, end = period or (min(days), max(days))
     row = StatementImport(
@@ -79,11 +87,18 @@ def _seed_import(db, account, *, stated=None, effective_on=None,
             account_id=account.id,
             anchor_balance=Decimal(stated),
             observed_on=effective_on,
-            evidence_id=ref_cache.statement_balance_evidence_id(evidence),
             statement_import_id=row.id,
         ))
         db.session.flush()
+    running = None
+    if proved:
+        # The balance before the first line, so the chain reaches *stated*.
+        running = Decimal(stated) - sum(
+            Decimal(amount) for day, amount in lines if day <= effective_on
+        )
     for ordinal, (day, amount) in enumerate(lines):
+        if proved:
+            running += Decimal(amount)
         line = BankStatementLine(
             account_id=account.id,
             posted_on=day,
@@ -94,7 +109,7 @@ def _seed_import(db, account, *, stated=None, effective_on=None,
         db.session.flush()
         db.session.add(StatementLineSighting(
             account_id=account.id, line_id=line.id, import_id=row.id,
-            description="X",
+            description="X", running_balance=running,
         ))
     db.session.flush()
     return row
@@ -102,7 +117,7 @@ def _seed_import(db, account, *, stated=None, effective_on=None,
 
 def opening_of_a_file_on(
     account_id: int, day: date,
-) -> "KnownOpening | CoverageGap | None":
+) -> KnownOpening | CoverageGap | None:
     """Return what the import door says a file of one line on *day* opens on.
 
     :func:`~app.services.statement_import.window_opening`, over a file that

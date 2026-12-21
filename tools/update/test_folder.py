@@ -59,6 +59,12 @@ def _symlink(out):
     (out / WEEK / LOCK).symlink_to(outside)
 
 
+def _huge(out):
+    """The week's lock one byte past the most a file may hold, none of it on the disk."""
+    with (out / WEEK / LOCK).open("wb") as lock:
+        lock.truncate(folder.MOST + 1)
+
+
 @pytest.mark.parametrize(("spoil", "said"), [
     (lambda out: (out / SUMMARY).unlink(), "holds no summary.md, so the refresh never finished"),
     (lambda out: (out / "extra.txt").write_text("x\n", encoding="utf-8"),
@@ -81,10 +87,11 @@ def _symlink(out):
     (lambda out: (out / WEEK / BODY).write_bytes(b"\xff\n"), "body.md holds no UTF-8 text"),
     (lambda out: (out / WEEK / LOCK).unlink() or (out / WEEK / LOCK).mkdir(),
      "uv.lock is no file"),
+    (_huge, f"uv.lock holds {folder.MOST + 1} bytes, more than the {folder.MOST}"),
 ], ids=["no report", "an unknown entry", "no title", "a file the week may not carry",
         "no file", "a name PEP 503 does not normalize to", "a file a package may not carry",
         "a title of two lines", "an empty title", "a title with no line end", "a link",
-        "no UTF-8", "a folder for a file"])
+        "no UTF-8", "a folder for a file", "a file too large to read"])
 def test_a_folder_holding_anything_outside_its_layout_is_refused_whole(out, spoil, said):
     """Each spoiling refuses the folder, saying what it holds, before any change is read."""
     spoil(out)

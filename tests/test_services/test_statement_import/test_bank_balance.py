@@ -50,7 +50,7 @@ class TestTheFoldWalksFromTheAnchor:
         """
         _seed_import(
             db, seed_user["account"], stated="1085.00",
-            effective_on=date(2026, 3, 3), evidence=_FILE_CHAIN,
+            effective_on=date(2026, 3, 3), proved=True,
             lines=[(date(2026, 3, 1), "100.00"),
                    (date(2026, 3, 2), "-40.00"),
                    (date(2026, 3, 3), "25.00")],
@@ -67,7 +67,7 @@ class TestTheFoldWalksFromTheAnchor:
         """
         _seed_import(
             db, seed_user["account"], stated="1085.00",
-            effective_on=date(2026, 3, 3), evidence=_FILE_CHAIN,
+            effective_on=date(2026, 3, 3), proved=True,
             lines=[(date(2026, 3, 3), "25.00"),
                    (date(2026, 3, 5), "60.00")],
         )
@@ -94,7 +94,7 @@ class TestTheFoldWalksFromTheAnchor:
         """
         _seed_import(
             db, seed_user["account"], stated="1085.00",
-            effective_on=date(2026, 3, 3), evidence=_FILE_CHAIN,
+            effective_on=date(2026, 3, 3), proved=True,
             lines=[(date(2026, 3, 3), "25.00"),
                    (date(2026, 3, 5), "60.00")],
         )
@@ -113,7 +113,7 @@ class TestTheFoldWalksFromTheAnchor:
         """
         _seed_import(
             db, seed_user["account"], stated="1085.00",
-            effective_on=date(2026, 3, 3), evidence=_FILE_CHAIN,
+            effective_on=date(2026, 3, 3), proved=True,
             lines=[(date(2026, 3, 1), "100.00"),
                    (date(2026, 3, 2), "-40.00"),
                    (date(2026, 3, 3), "25.00")],
@@ -136,7 +136,7 @@ class TestTheFoldWalksFromTheAnchor:
         """
         _seed_import(
             db, seed_user["account"], stated="1085.00",
-            effective_on=date(2026, 3, 3), evidence=_FILE_CHAIN,
+            effective_on=date(2026, 3, 3), proved=True,
             lines=[(date(2026, 3, 1), "100.00"),
                    (date(2026, 3, 2), "-40.00"),
                    (date(2026, 3, 3), "25.00"),
@@ -164,18 +164,19 @@ class TestTheFoldWalksFromTheAnchor:
 
         A FIRING control, and it is seeded through ``seed_second_user`` rather
         than against an invented account id for the reason its sibling in
-        ``test_anchor/test_the_recorded_walk.py`` records: asking about a NON-EXISTENT account makes the
-        anchor query answer ``None`` and execution never reaches the sums at
-        all, so deleting the account filter leaves the test green.
+        ``test_anchor/test_the_recorded_walk.py`` records: asking about a
+        NON-EXISTENT account makes the anchor query answer ``None`` and
+        execution never reaches the sums at all, so deleting the account filter
+        leaves the test green.
         """
         _seed_import(
             db, seed_user["account"], stated="1000.00",
-            effective_on=date(2026, 3, 2), evidence=_FILE_CHAIN,
+            effective_on=date(2026, 3, 2), proved=True,
             lines=[(date(2026, 3, 1), "10.00"), (date(2026, 3, 2), "20.00")],
         )
         _seed_import(
             db, seed_second_user["account"], stated="9000.00",
-            effective_on=date(2026, 3, 2), evidence=_FILE_CHAIN,
+            effective_on=date(2026, 3, 2), proved=True,
             file_name="other.csv",
             lines=[(date(2026, 3, 1), "8000.00"),
                    (date(2026, 3, 2), "1.00")],
@@ -220,7 +221,7 @@ class TestAnAccountWithNoAnchorHasNoBankBalance:
         """
         _seed_import(
             db, seed_user["account"], stated="2459.60", effective_on=None,
-            evidence=None, lines=[(date(2026, 3, 1), "100.00")],
+            lines=[(date(2026, 3, 1), "100.00")],
         )
 
         folded = fold_bank_balances(
@@ -250,7 +251,7 @@ class TestTheWalkAnchorsOnStandingBankLevelsOnly:
         """Lines recorded, no placed statement, one true-up: nothing prices."""
         _seed_import(
             db, seed_user["account"], stated="2459.60", effective_on=None,
-            evidence=None, lines=[(date(2026, 3, 1), "100.00"),
+            lines=[(date(2026, 3, 1), "100.00"),
                                   (date(2026, 3, 2), "-40.00")],
         )
         db.session.add(AccountAnchorHistory(
@@ -276,7 +277,7 @@ class TestTheWalkAnchorsOnStandingBankLevelsOnly:
         """
         _seed_import(
             db, seed_user["account"], stated="1085.00",
-            effective_on=date(2026, 3, 3), evidence=_FILE_CHAIN,
+            effective_on=date(2026, 3, 3), proved=True,
             lines=[(date(2026, 3, 1), "100.00"),
                    (date(2026, 3, 3), "25.00")],
         )
@@ -307,19 +308,16 @@ class TestTheStrongestAnchorIsWalkedFrom:
     def test_a_stronger_anchor_beats_a_more_recent_weaker_one(
         self, app, db, seed_user,
     ):
-        """Ordering by the ref row's id was measured BACKWARDS.
-
-        The seed writes ``file_chain, corroborated, uncorroborated``, so ``id
-        DESC`` returned the WEAKEST anchor.  The ladder is read from the enum.
-        """
+        """1,000.00 proved on 03-01 anchors, not 9,999.00 a day later that
+        nothing confirms."""
         _seed_import(
             db, seed_user["account"], stated="1000.00",
-            effective_on=date(2026, 3, 1), evidence=_FILE_CHAIN,
+            effective_on=date(2026, 3, 1), proved=True,
             lines=[(date(2026, 3, 1), "10.00")],
         )
         _seed_import(
             db, seed_user["account"], stated="9999.00",
-            effective_on=date(2026, 3, 2), evidence=_UNCORROBORATED,
+            effective_on=date(2026, 3, 2),
             file_name="later.csv", lines=[(date(2026, 3, 2), "20.00")],
         )
 
@@ -329,29 +327,6 @@ class TestTheStrongestAnchorIsWalkedFrom:
 
         assert run.anchor.day == date(2026, 3, 1)
         assert run.anchor.balance == Decimal("1000.00")
-        assert run.anchor.evidence is _FILE_CHAIN
-
-    def test_the_anchors_own_evidence_travels_UNCAPPED(
-        self, app, db, seed_user,
-    ):
-        """A report displaying a figure learns nothing, so it caps nothing.
-
-        ``window_opening`` caps at ``corroborated`` because reaching an answer
-        THERE means two statements agree.  Reading the anchor back
-        for a screen is not a second statement, so a ``file_chain`` anchor
-        stays ``file_chain`` here -- the distinction the two readers exist to
-        keep apart.
-        """
-        _seed_import(
-            db, seed_user["account"], stated="1000.00",
-            effective_on=date(2026, 3, 1), evidence=_FILE_CHAIN,
-            lines=[(date(2026, 3, 1), "10.00")],
-        )
-
-        (run,) = fold_bank_balances(
-            seed_user["account"].id, [date(2026, 3, 1)],
-        ).runs
-
         assert run.anchor.evidence is _FILE_CHAIN
 
 
@@ -370,7 +345,7 @@ class TestADayTheLinesCannotREACHIsNotAnswered:
         """
         _seed_import(
             db, seed_user["account"], stated="1000.00",
-            effective_on=date(2026, 3, 2), evidence=_FILE_CHAIN,
+            effective_on=date(2026, 3, 2), proved=True,
             lines=[(date(2026, 3, 1), "10.00"), (date(2026, 3, 2), "20.00")],
         )
         _seed_import(
@@ -403,7 +378,7 @@ class TestADayTheLinesCannotREACHIsNotAnswered:
         """
         _seed_import(
             db, seed_user["account"], stated="1000.00",
-            effective_on=date(2026, 3, 1), evidence=_FILE_CHAIN,
+            effective_on=date(2026, 3, 1), proved=True,
             lines=[(date(2026, 3, 1), "10.00"), (date(2026, 3, 2), "20.00")],
         )
         _seed_import(
@@ -421,7 +396,7 @@ class TestADayTheLinesCannotREACHIsNotAnswered:
         """The crossing is empty or wholly covered, so both directions answer."""
         _seed_import(
             db, seed_user["account"], stated="1000.00",
-            effective_on=date(2026, 3, 5), evidence=_FILE_CHAIN,
+            effective_on=date(2026, 3, 5), proved=True,
             lines=[(date(2026, 3, 1), "10.00"), (date(2026, 3, 9), "20.00")],
         )
         account_id = seed_user["account"].id
@@ -455,7 +430,7 @@ class TestCoverageIsTheDeclaredWindowOfEveryImport:
         """
         _seed_import(
             db, seed_user["account"], stated="1000.00",
-            effective_on=date(2026, 1, 31), evidence=_FILE_CHAIN,
+            effective_on=date(2026, 1, 31), proved=True,
             lines=[(date(2026, 1, 31), "10.00")],
             period=(date(2026, 1, 1), date(2026, 1, 31)),
         )
@@ -509,7 +484,7 @@ class TestCoverageIsTheDeclaredWindowOfEveryImport:
         """
         _seed_import(
             db, seed_user["account"], stated="1000.00",
-            effective_on=date(2026, 1, 31), evidence=_FILE_CHAIN,
+            effective_on=date(2026, 1, 31), proved=True,
             lines=[(date(2026, 1, 31), "10.00")],
             period=(date(2026, 1, 1), date(2026, 1, 31)),
         )
@@ -555,13 +530,13 @@ class TestTheWalkAnchorsPerRun:
         account = seed_user["account"]
         _seed_import(
             db, account, stated="1000.00", effective_on=date(2026, 1, 31),
-            evidence=_FILE_CHAIN, lines=[(date(2026, 1, 31), "10.00")],
+            proved=True, lines=[(date(2026, 1, 31), "10.00")],
             period=(date(2026, 1, 1), date(2026, 1, 31)),
             file_name="january.csv",
         )
         _seed_import(
             db, account, stated="500.00", effective_on=date(2026, 3, 20),
-            evidence=_UNCORROBORATED, file_name="march.csv",
+            file_name="march.csv",
             lines=[(date(2026, 3, 15), "50.00"), (date(2026, 3, 20), "-5.00")],
         )
 
@@ -598,22 +573,22 @@ class TestTheWalkAnchorsPerRun:
         account = seed_user["account"]
         _seed_import(
             db, account, stated="1000.00", effective_on=date(2026, 3, 1),
-            evidence=_FILE_CHAIN, lines=[(date(2026, 3, 1), "10.00")],
+            proved=True, lines=[(date(2026, 3, 1), "10.00")],
             file_name="proved.csv",
         )
         _seed_import(
             db, account, stated="9999.00", effective_on=date(2026, 3, 5),
-            evidence=_UNCORROBORATED, file_name="assumed.csv",
+            file_name="assumed.csv",
             lines=[(date(2026, 3, 2), "20.00"), (date(2026, 3, 5), "1.00")],
         )
         _seed_import(
             db, account, stated="700.00", effective_on=date(2026, 4, 10),
-            evidence=_UNCORROBORATED, file_name="april-early.csv",
+            file_name="april-early.csv",
             lines=[(date(2026, 4, 10), "5.00")],
         )
         _seed_import(
             db, account, stated="710.00", effective_on=date(2026, 4, 12),
-            evidence=_UNCORROBORATED, file_name="april-late.csv",
+            file_name="april-late.csv",
             lines=[(date(2026, 4, 11), "3.00"), (date(2026, 4, 12), "7.00")],
         )
 
@@ -640,12 +615,12 @@ class TestTheWalkAnchorsPerRun:
         account = seed_user["account"]
         _seed_import(
             db, account, stated="1000.00", effective_on=date(2026, 3, 2),
-            evidence=_CORROBORATED, file_name="first.csv",
+            file_name="first.csv",
             lines=[(date(2026, 3, 1), "10.00"), (date(2026, 3, 2), "20.00")],
         )
         _seed_import(
             db, account, stated="1000.00", effective_on=date(2026, 3, 2),
-            evidence=_CORROBORATED, file_name="again.csv", lines=[],
+            file_name="again.csv", lines=[],
             period=(date(2026, 3, 1), date(2026, 3, 2)),
         )
 
@@ -668,7 +643,7 @@ class TestTheWalkAnchorsPerRun:
         puts 03-03 at 975.00 (1000.00 less the 03-05 line) and 03-06 at
         1015.00 (1000.00 plus the 03-06 line).  A statement that ASSUMED
         1075.00 for 03-03 is off by ``walked - observed`` = -100.00; one
-        corroborated at 975.00 for 03-03 agrees; the later file's own
+        stating 975.00 for 03-03 agrees, and so is corroborated; the later file's own
         1020.00 at 03-06 is off by -5.00, the same subtraction run the other
         way.  All three are listed ascending by DAY then id -- the later
         file is seeded FIRST so an id order would put it first -- each naming
@@ -678,24 +653,24 @@ class TestTheWalkAnchorsPerRun:
         account = seed_user["account"]
         _seed_import(
             db, account, stated="1020.00", effective_on=date(2026, 3, 6),
-            evidence=_UNCORROBORATED, file_name="later.csv",
+            file_name="later.csv",
             lines=[(date(2026, 3, 6), "15.00")],
         )
         _seed_import(
             db, account, stated="1000.00", effective_on=date(2026, 3, 5),
-            evidence=_FILE_CHAIN, file_name="ytd.csv",
+            proved=True, file_name="ytd.csv",
             lines=[(date(2026, 3, 1), "100.00"),
                    (date(2026, 3, 3), "-40.00"),
                    (date(2026, 3, 5), "25.00")],
         )
         _seed_import(
             db, account, stated="1075.00", effective_on=date(2026, 3, 3),
-            evidence=_UNCORROBORATED, file_name="guessed.csv", lines=[],
+            file_name="guessed.csv", lines=[],
             period=(date(2026, 3, 1), date(2026, 3, 3)),
         )
         _seed_import(
             db, account, stated="975.00", effective_on=date(2026, 3, 3),
-            evidence=_CORROBORATED, file_name="agreeing.csv", lines=[],
+            file_name="agreeing.csv", lines=[],
             period=(date(2026, 3, 1), date(2026, 3, 3)),
         )
 
@@ -741,7 +716,7 @@ class TestTheWalkAnchorsPerRun:
         account = seed_user["account"]
         _seed_import(
             db, account, stated="500.00", effective_on=date(2026, 3, 20),
-            evidence=_UNCORROBORATED, file_name="march.csv",
+            file_name="march.csv",
             lines=[(date(2026, 3, 20), "-5.00")],
         )
         _seed_import(
@@ -779,7 +754,7 @@ class TestTheWalkAnchorsPerRun:
         account = seed_user["account"]
         _seed_import(
             db, account, stated="1000.00", effective_on=date(2026, 2, 28),
-            evidence=_FILE_CHAIN, lines=[(date(2026, 3, 1), "10.00")],
+            proved=True, lines=[(date(2026, 3, 1), "10.00")],
         )
 
         folded = fold_bank_balances(
@@ -798,7 +773,7 @@ class TestTheWalkAnchorsPerRun:
     def test_anchor_for_names_the_anchor_that_PRICED_the_day(
         self, app, db, seed_user,
     ):
-        """What the import door caps its evidence against (ruling R-BAL66).
+        """What the import door says an opening was worked from (R-BAL66).
 
         Two runs, two anchors: a day in each names its own run's anchor, and
         a day in the gap names none -- exactly when ``balances`` holds it.
@@ -806,12 +781,12 @@ class TestTheWalkAnchorsPerRun:
         account = seed_user["account"]
         _seed_import(
             db, account, stated="1000.00", effective_on=date(2026, 1, 31),
-            evidence=_FILE_CHAIN, lines=[(date(2026, 1, 31), "10.00")],
+            proved=True, lines=[(date(2026, 1, 31), "10.00")],
             file_name="january.csv",
         )
         _seed_import(
             db, account, stated="500.00", effective_on=date(2026, 3, 20),
-            evidence=_UNCORROBORATED, file_name="march.csv",
+            file_name="march.csv",
             lines=[(date(2026, 3, 20), "-5.00")],
         )
         days = [date(2026, 1, 31), date(2026, 2, 14), date(2026, 3, 19)]

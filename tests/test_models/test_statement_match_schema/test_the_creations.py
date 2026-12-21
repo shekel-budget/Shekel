@@ -1,5 +1,5 @@
-"""What an act created: exactly one app row per creation, at most one act per subject, one account,
-and the record goes with its subject.
+"""What an act created: exactly one app row per creation, at most one act per subject, a row the
+act's owner holds, and the record goes with its subject.
 """
 
 import pytest
@@ -113,30 +113,82 @@ class TestASubjectIsCreatedByAtMostOneAct:
         assert db.session.query(StatementMatchCreation).count() == 2
 
 
-class TestACreationCannotSpanTwoAccounts:
-    """``fk_statement_match_creations_transaction_account``.
+class TestACreatedRowIsTheActsOwners:
+    """``fk_statement_match_creations_transaction_owner``.
 
-    A creation naming another account's row would let one account's undo
-    delete a budget line belonging to another -- the composite key is what
-    makes that unwritable rather than merely unwritten.
+    A creation naming another OWNER's row would let one owner's undo delete a
+    budget line belonging to another -- the composite key is what makes that
+    unwritable rather than merely unwritten.
+
+    **It held the row to the act's ACCOUNT until task#5051**, and the
+    second case was a refusal: an act on a credit card's statement makes its
+    envelope on Checking, where the spending is budgeted.  Developer
+    confirmation 2026-12-20 (rule 5), asked with the migration: "Approve both".
     """
 
-    def test_a_creation_naming_another_accounts_row_is_refused(
-        self, app, db, seed_user,
+    def test_a_creation_naming_another_OWNERS_row_is_refused(
+        self, app, db, seed_user, seed_second_user,
     ):
         """Shown to fire against a row that really exists."""
-        other = _another_account(db, seed_user)
         match = _a_match(db, seed_user)
-        foreign = _a_transaction(db, seed_user, name="Elsewhere")
-        foreign.account_id = other.id
-        db.session.flush()
+        foreign = _a_transaction(db, seed_second_user, name="Elsewhere")
 
         with pytest.raises(sqlalchemy.exc.IntegrityError) as caught:
             _a_creation(db, match, transaction_id=foreign.id)
 
         assert (
-            "fk_statement_match_creations_transaction_account"
+            "fk_statement_match_creations_transaction_owner"
             in str(caught.value)
+        )
+
+    def test_a_row_on_ANOTHER_ACCOUNT_of_the_owners_is_held_and_LOADS(
+        self, app, db, seed_user,
+    ):
+        """Read back through the relationship, which is what the undo reads.
+
+        A key moved without its join would store the row and load ``None``,
+        which the undo takes for a row that has gone.
+        """
+        other = _another_account(db, seed_user)
+        match = _a_match(db, seed_user, account=other)
+        elsewhere = _a_transaction(db, seed_user, name="Groceries")
+        assert elsewhere.account_id != match.account_id
+
+        creation = _a_creation(db, match, transaction_id=elsewhere.id)
+
+        db.session.expire_all()
+        assert creation.transaction is elsewhere
+
+    def test_the_creations_owner_is_its_accounts_owner(
+        self, app, db, seed_user, seed_second_user,
+    ):
+        """``fk_statement_match_creations_owner``: a co-located key, not a copy."""
+        match = _a_match(db, seed_user)
+        foreign = _a_transaction(db, seed_second_user, name="Elsewhere")
+
+        with pytest.raises(sqlalchemy.exc.IntegrityError) as caught:
+            _a_creation(
+                db, match, transaction_id=foreign.id,
+                user_id=seed_second_user["user"].id,
+            )
+
+        assert "fk_statement_match_creations_owner" in str(caught.value)
+
+    def test_a_created_PURCHASE_is_still_held_to_the_statements_account(
+        self, app, db, seed_user,
+    ):
+        """The money the bank showed moved on the statement's account."""
+        other = _another_account(db, seed_user)
+        match = _a_match(db, seed_user, account=other)
+        entry = _an_entry(
+            db, seed_user, _a_transaction(db, seed_user, name="Groceries"),
+        )
+
+        with pytest.raises(sqlalchemy.exc.IntegrityError) as caught:
+            _a_creation(db, match, transaction_entry_id=entry.id)
+
+        assert (
+            "fk_statement_match_creations_entry_account" in str(caught.value)
         )
 
 

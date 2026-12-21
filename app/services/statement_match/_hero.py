@@ -93,8 +93,8 @@ def hero(agreement: "BankAgreement | None", to_explain: int) -> Hero:
 
     Args:
         agreement: The account's :class:`~app.services.bank_agreement
-            .BankAgreement`, or ``None`` for an account holding no recorded
-            line.
+            .BankAgreement`, or ``None`` for an account no statement has been
+            imported for.
         to_explain: How many lines the inbox holds.
 
     Returns:

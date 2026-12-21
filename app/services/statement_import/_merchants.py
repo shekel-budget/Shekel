@@ -25,7 +25,7 @@ is the check-then-act that has no atomic reading at all.
 **It is CHUNKED, and the ceiling is libpq's rather than this app's.**  One
 INSERT binds two parameters per name against a wire protocol limit of 65,535,
 so "one statement" is only safe while the caller's own bound is small enough --
-and ``_secu_csv.MAX_LINES`` is 20,000, which is 40,000 parameters and 1.6x of
+and ``_payload.MAX_LINES`` is 20,000, which is 40,000 parameters and 1.6x of
 headroom on a statement whose failure mode is an unhandled 500 on upload.  What
 actually keeps a real file under it today is ``MAX_CONTENT_LENGTH``, a bound in
 a different module that nothing ties to this one.  :data:`_PER_STATEMENT` makes

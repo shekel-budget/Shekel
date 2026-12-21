@@ -42,7 +42,8 @@ and only in the files that pin versions (:func:`pins_versions`):
   installs.  A package with a wheel keeps one, and one with none (psycopg-c, which the
   image compiles against its own libpq) gains none (:func:`_judge`).
 - a ``FROM`` line of the ``Dockerfile`` and an ``image:`` line of a compose file
-  (``docker-compose*.yml``), each pinning an image by tag and digest
+  (``docker-compose*.yml`` at the root, and ``forge/updates/docker-compose.yml``, below), each
+  pinning an image by tag and digest
   (``name:<version><variant>@sha256:<digest>``): only the tag's version and the digest
   move, the image's name, the tag's variant (``-alpine``) and the rest of the line as they
   were.  A tag may spell its version after a ``v`` (``anchore/grype:v0.121.2-nonroot``, say,
@@ -62,11 +63,18 @@ and only in the files that pin versions (:func:`pins_versions`):
   commit moved under an unchanged release is refused before any read: one release has one
   commit, so either the release's tag was moved after the fact or one of the two pins was
   never its commit.  What the repository tags now is read as the release, a tag it moves or
-  creates itself included: Dependabot's seven-day cooldown is what holds a new one back.
+  creates itself included, and nothing here holds a new one back: Dependabot's seven-day
+  cooldown does for what it proposes, and what Renovate proposes on Gitea waits no set time
+  (ruling#4998).
   GitHub unread is no judgment at all: the read's :class:`~tools.ci.gitcmd.GitError` is
   raised, which the landing check reports as a change it could not judge and the daily
   queue as a pull request it failed on, each failing closed, never as a change needing a
   card.
+
+**Of what ``forge/`` pins, one file alone moves with no card**: the compose file that runs
+Renovate (step#4379), whose service starts from ``dev``'s tip, so a move landed is a move
+installed.  The rest (Gitea, its database, the CI machines' downloads) is installed by hand, so a
+session takes each.
 
 Every other line of those files is as it was, byte for byte: each file is read as git holds
 it, refused when its bytes decode to no text (:func:`_text`, which every file this module
@@ -98,9 +106,10 @@ repository's own) pins none this module reads.
 **What a release would move** (:func:`versions_moved`, each :class:`Moved`) is what each side
 pins, compared over the files that differ.  The release tool's listing of a release's versions
 reads production's and, apart, the rest of each tree (``tools/release/_changes.py``), and
-:func:`versions_waiting`, the question the daily job's mention of a release
-(``tools/update/due.py``) and the session-start hook's line (:func:`due_line`) both ask of
-``dev`` against ``main`` (ruling#2829, ruling#2876, ruling#4305), reads the whole tree:
+:func:`versions_waiting`, the question the daily job's notice of a release
+(``tools/update/due.py`` on GitHub, ``tools/update/release_told.py`` beside Gitea) and the
+session-start hook's line (:func:`due_line`) each ask of ``dev`` against ``main``
+(ruling#2829, ruling#2876, ruling#4305), reads the whole tree:
 ``main`` runs its own copy of every workflow, so a version only they pin still waits for a
 release.  A pinning file one side holds no copy of pins every version against none there,
 so while ``main`` holds no lock (until the first release of step#1183) every locked package
@@ -230,13 +239,16 @@ _GITHUB = "https://github.com"
 #: so a repository GitHub answers for with a request for credentials (one it does not hold)
 #: is a refusal rather than a wait on a terminal no one watches.
 _NO_PROMPT = {"GIT_TERMINAL_PROMPT": "0"}
+#: An image a compose file runs: its ``image:`` line.
+_SERVICE = _Pins(re.compile(rf"\s*image:\s*{_IMAGE}(?:\s.*)?"),
+                 "the version in its image's tag and its digest")
 #: How each file that pins versions a line each pins them: the rule of the first pattern its
 #: path matches whole (``PurePath.full_match``, whose ``*`` crosses no ``/``).
 _LINES = (
     (DOCKERFILE, _Pins(re.compile(rf"\s*(?i:FROM)\s+(?:--\S+\s+)*{_IMAGE}(?:\s.*)?"),
                        "the version in its image's tag and its digest")),
-    ("docker-compose*.yml", _Pins(re.compile(rf"\s*image:\s*{_IMAGE}(?:\s.*)?"),
-                                  "the version in its image's tag and its digest")),
+    ("docker-compose*.yml", _SERVICE),
+    ("forge/updates/docker-compose.yml", _SERVICE),
     (".github/workflows/*.yml", _USES),
     (".github/actions/*/action.yml", _USES),
 )

@@ -10,7 +10,7 @@ from tests._test_helpers import create_account_of_type
 from tests.test_services.test_outstanding_difference import _assert_balance, _opened_on, _settle
 from tests.test_services.test_statement_import._placement_builder import _seed_import
 
-from ._helpers import _FILE_CHAIN, _ZERO, _agreement, _day
+from ._helpers import _ZERO, _agreement, _day
 
 
 class TestDaysBeforeTheRecordsBeginAreLabelledNotCounted:
@@ -40,7 +40,7 @@ class TestDaysBeforeTheRecordsBeginAreLabelledNotCounted:
             before = walk.anchor_facts[0].observed_on - timedelta(days=5)
             _seed_import(
                 db, seed_user["account"], stated="1000.00",
-                effective_on=before, evidence=_FILE_CHAIN,
+                effective_on=before, proved=True,
                 lines=[(before, "-77.00")],
             )
             db.session.commit()
@@ -83,7 +83,7 @@ class TestDaysBeforeTheRecordsBeginAreLabelledNotCounted:
             _seed_import(
                 db, seed_user["account"], stated="1000.00",
                 effective_on=begins - timedelta(days=10),
-                evidence=_FILE_CHAIN,
+                proved=True,
                 lines=[(begins - timedelta(days=20), "-500.00"),
                        (begins - timedelta(days=10), "-77.00")],
             )
@@ -229,7 +229,7 @@ class TestTheBooksStateABalanceFromTheirOpeningDay:
         account = _opened_on(seed_user, date(2026, 2, 2), typed)
         _seed_import(
             db, account, stated="500.00", effective_on=date(2026, 2, 2),
-            evidence=_FILE_CHAIN,
+            proved=True,
             lines=[(date(2026, 1, 30), "-25.00"),
                    (date(2026, 2, 2), "-10.00")],
             file_name="first.csv",
@@ -322,7 +322,7 @@ class TestTheBooksStateABalanceFromTheirOpeningDay:
             )
             _seed_import(
                 db, account, stated="460.00", effective_on=date(2026, 2, 3),
-                evidence=_FILE_CHAIN, lines=[(date(2026, 2, 3), "-40.00")],
+                proved=True, lines=[(date(2026, 2, 3), "-40.00")],
                 file_name="later.csv",
             )
             db.session.commit()
@@ -363,7 +363,7 @@ class TestTheBooksStateABalanceFromTheirOpeningDay:
                 )
             _seed_import(
                 db, account, stated="460.00", effective_on=date(2026, 2, 3),
-                evidence=_FILE_CHAIN, lines=[(date(2026, 2, 3), "-40.00")],
+                proved=True, lines=[(date(2026, 2, 3), "-40.00")],
                 file_name="later.csv",
             )
             _seed_import(
@@ -419,7 +419,7 @@ class TestTheOpeningDifferencePlusEveryDaysMovementIsTheClosingDifference:
             account = _opened_on(seed_user, date(2026, 2, 2), "510.00")
             _seed_import(
                 db, account, stated="430.00", effective_on=date(2026, 2, 5),
-                evidence=_FILE_CHAIN,
+                proved=True,
                 lines=[(date(2026, 2, 2), "-10.00"),
                        (date(2026, 2, 3), "-40.00"),
                        (date(2026, 2, 4), "-25.00"),

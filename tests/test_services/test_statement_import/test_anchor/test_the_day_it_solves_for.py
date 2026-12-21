@@ -1,5 +1,5 @@
-"""The day a file's stated balance is for, solved from the file's own lines: which day it is, how
-firmly it is held, and the file whose running balances contradict its header.
+"""The day a file's stated balance is for, solved from the file's own lines: which day it is, what
+an unplaced one disagreed with, and the file whose running balances contradict its header.
 """
 
 from datetime import date
@@ -8,17 +8,14 @@ from decimal import Decimal
 import pytest
 
 from app.services.statement_import import (
+    CoverageGap,
+    DayFinding,
     StatementBalanceUnexplained,
-    ParsedStatement,
     resolve_anchor,
     solve_effective_day,
-    weaker_of,
 )
 
 from ._helpers import (
-    _FILE_CHAIN,
-    _CORROBORATED,
-    _UNCORROBORATED,
     _parsed,
     _line,
     _chain,
@@ -143,58 +140,35 @@ class TestTheSolveFindsTheDayTheFigureIsFor:
             Decimal("1000.00"),
         ) == date(2026, 3, 2)
 
-    def test_a_window_WIDER_than_its_lines_lands_on_the_STATED_day(self):
-        """The wide-window case R-BAL71 was ruled for, with a line in it (R-BAL74).
+    def test_a_header_dated_BETWEEN_two_lines_is_a_day_in_its_own_right(self):
+        """The quiet day the header itself names (ruling **R-BAL74**).
 
-        A window 03-01..03-10 holding one line on 03-02; the header states
-        1100.00 (the closing after it) as of 03-08.  The figure is the
-        balance at the end of 03-08 too, and 03-08 is the day the bank
-        stated it, so 03-08 is named -- not 03-02, and not 03-10, which the
-        bank had not reached.
+        Lines on 03-02 (+100) and 03-10 (-5), the header stating 1100.00 as of
+        03-08: a file listing a line past its own header.  The figure is the
+        balance at the end of 03-08 as well as of 03-02, and 03-08 is the day
+        the bank stated it, so 03-08 is named -- not 03-02, and not 03-10, which
+        the bank had not reached.
         """
-        lines = [_line(date(2026, 3, 2), "100.00")]
+        lines = [
+            _line(date(2026, 3, 2), "100.00"), _line(date(2026, 3, 10), "-5.00"),
+        ]
 
         assert solve_effective_day(
-            _parsed(
-                lines, Decimal("1100.00"), date(2026, 3, 8),
-                window=(date(2026, 3, 1), date(2026, 3, 10)),
-            ),
+            _parsed(lines, Decimal("1100.00"), date(2026, 3, 8)),
             Decimal("1000.00"),
         ) == date(2026, 3, 8)
 
-    def test_a_window_with_NO_line_lands_on_the_stated_day_or_nowhere(self):
-        """A quiet window: the figure IS the opening, or the file says nothing."""
-        placed = resolve_anchor(
-            ParsedStatement(
-                external_account_id="X", lines=[],
-                declared_start=date(2026, 3, 1), declared_end=date(2026, 3, 7),
-                stated_balance=Decimal("1000.00"),
-                stated_balance_on=date(2026, 3, 7),
-            ),
-            _known("1000.00", _CORROBORATED),
-        )
-        unplaced = resolve_anchor(
-            ParsedStatement(
-                external_account_id="X", lines=[],
-                declared_start=date(2026, 3, 1), declared_end=date(2026, 3, 7),
-                stated_balance=Decimal("1001.00"),
-                stated_balance_on=date(2026, 3, 7),
-            ),
-            _known("1000.00", _CORROBORATED),
-        )
 
-        assert placed.effective_on == date(2026, 3, 7)
-        assert placed.evidence is _CORROBORATED
-        assert placed.day_is_solved
-        assert unplaced.effective_on is None
-        assert not unplaced.is_anchored
+class TestWhichOpeningItSolvesAgainst:
+    """The file's own chain, then what is recorded, then nothing at all.
 
+    **How firmly the answer is held is not this function's to say**
+    (**ruling#5086**): that turns on which other balances stand once the import
+    is recorded, and ``test_how_firmly_a_balance_is_held`` is where it is graded.
+    """
 
-class TestTheEvidenceIsTheWeakestLinkInTheChain:
-    """A solved day is only as good as the opening it was solved against."""
-
-    def test_a_running_balance_PROVES_it_from_the_file_itself(self):
-        """``file_chain``: nothing outside the file is consulted."""
+    def test_a_running_balance_answers_from_the_file_itself(self):
+        """Nothing outside the file is consulted."""
         lines = _chain("1000.00", ["100.00", "-40.00"])
 
         balance = resolve_anchor(
@@ -202,45 +176,26 @@ class TestTheEvidenceIsTheWeakestLinkInTheChain:
             None,
         )
 
-        assert balance.evidence is _FILE_CHAIN
         assert balance.effective_on == date(2026, 3, 2)
+        assert balance.finding is DayFinding.WORKED_OUT
         assert balance.is_anchored
+        assert balance.evidence is None
 
-    def test_a_recorded_opening_CORROBORATES_it(self):
-        """Two statements agreeing, when the one behind it is itself proved."""
+    def test_a_recorded_opening_answers_for_a_file_with_no_chain(self):
+        """1,000.00 + 100.00 - 40.00 = 1,060.00, which is 03-02's closing."""
         lines = _plain(["100.00", "-40.00"])
 
         balance = resolve_anchor(
             _parsed(lines, Decimal("1060.00"), date(2026, 3, 5)),
-            _known("1000.00", _CORROBORATED),
-        )
-
-        assert balance.evidence is _CORROBORATED
-        assert balance.effective_on == date(2026, 3, 2)
-
-    def test_solving_against_an_UNCORROBORATED_opening_stays_uncorroborated(
-        self,
-    ):
-        """The whole point of the ladder, and the defect it removes.
-
-        **Reproduced in two clicks by adversarial review, 2026-08-23**:
-        re-uploading the identical file made the app walk back to its own
-        assumption, find that the file agreed with it, and record the result as
-        corroborated -- the assumption checking itself.  The DAY here is
-        genuinely solved; the opening behind it was not, so the answer is not.
-        """
-        lines = _plain(["100.00", "-40.00"])
-
-        balance = resolve_anchor(
-            _parsed(lines, Decimal("1060.00"), date(2026, 3, 5)),
-            _known("1000.00", _UNCORROBORATED),
+            _known("1000.00"),
         )
 
         assert balance.effective_on == date(2026, 3, 2)
-        assert balance.evidence is _UNCORROBORATED
+        assert balance.finding is DayFinding.WORKED_OUT
+        assert balance.evidence is None
 
-    def test_with_NOTHING_to_check_against_it_is_UNCORROBORATED(self):
-        """A FIRST import, and the receipt says so."""
+    def test_with_NOTHING_to_check_against_the_day_is_ASSUMED(self):
+        """A FIRST import: the last line's day, and it says it is no proof."""
         lines = _plain(["100.00", "-40.00"])
 
         balance = resolve_anchor(
@@ -248,8 +203,9 @@ class TestTheEvidenceIsTheWeakestLinkInTheChain:
             None,
         )
 
-        assert balance.evidence is _UNCORROBORATED
         assert balance.effective_on == date(2026, 3, 2)
+        assert balance.finding is DayFinding.ASSUMED
+        assert balance.disagreement is None
 
     def test_the_assumed_day_is_BOUNDED_by_the_day_the_header_names(self):
         """The other arm the CHECK constraint refused, and it had no guard.
@@ -283,7 +239,6 @@ class TestTheEvidenceIsTheWeakestLinkInTheChain:
             _known("1100.00"),
         )
 
-        assert balance.evidence is _FILE_CHAIN
         assert balance.effective_on == date(2026, 3, 2)
 
     def test_a_file_stating_no_balance_determines_nothing(self):
@@ -308,33 +263,6 @@ class TestTheEvidenceIsTheWeakestLinkInTheChain:
         ) is None
 
 
-class TestTheWeakestLinkRule:
-    """One comparison, stated once, over the enum's own ladder."""
-
-    def test_it_returns_the_weaker_of_two_levels(self):
-        """Both orders, so an argument swap cannot pass."""
-        assert weaker_of(_FILE_CHAIN, _UNCORROBORATED) is _UNCORROBORATED
-        assert weaker_of(_UNCORROBORATED, _FILE_CHAIN) is _UNCORROBORATED
-        assert weaker_of(_FILE_CHAIN, _CORROBORATED) is _CORROBORATED
-        assert weaker_of(_CORROBORATED, _FILE_CHAIN) is _CORROBORATED
-
-    def test_equal_levels_return_that_level(self):
-        """The identity case, which the minimum must not disturb."""
-        assert weaker_of(_CORROBORATED, _CORROBORATED) is _CORROBORATED
-
-    def test_the_ladder_is_strictly_ordered(self):
-        """Proved by the file beats corroborated beats nothing.
-
-        Asserted here rather than trusted because the bank walk picks each
-        run's anchor by this order (``_balance._strongest_then_latest``), and
-        an early draft read the order off the ref table's row ids instead --
-        which was measured BACKWARDS, since the seed writes ``file_chain``
-        first.
-        """
-        assert _UNCORROBORATED.strength < _CORROBORATED.strength
-        assert _CORROBORATED.strength < _FILE_CHAIN.strength
-
-
 class TestAFileMayStateABalanceItsOwnLinesCannotReach:
     """The RANGE export, which a refusal would have rejected."""
 
@@ -352,8 +280,8 @@ class TestAFileMayStateABalanceItsOwnLinesCannotReach:
         assert balance.stated == Decimal("2459.60")
         assert balance.stated_on == date(2026, 8, 23)
         assert balance.effective_on is None
-        assert balance.evidence is None
         assert not balance.is_anchored
+        assert balance.finding is DayFinding.UNRECONCILED
 
     def test_a_mismatch_against_RECORDED_history_is_never_the_files_fault(
         self,
@@ -374,6 +302,58 @@ class TestAFileMayStateABalanceItsOwnLinesCannotReach:
         )
 
         assert not balance.is_anchored
+
+
+class TestAnUnplacedFigureNamesWhatItDisagreedWith:
+    """What the receipt needs to say which file is wrong (task#5054)."""
+
+    def test_the_recorded_balance_is_carried_to_the_day_the_file_states_for(
+        self,
+    ):
+        """1,000.00 on 02-28 + 100.00 - 40.00 = 1,060.00 on 03-02, the file's
+        last day and earlier than the 03-05 its header names.  The file says
+        1,060.01, so the two are a cent apart."""
+        recorded = _known("1000.00")
+
+        balance = resolve_anchor(
+            _parsed(
+                _plain(["100.00", "-40.00"]), Decimal("1060.01"),
+                date(2026, 3, 5),
+            ),
+            recorded,
+        )
+
+        assert not balance.is_anchored
+        assert balance.disagreement.recorded == recorded.worked_from
+        assert balance.disagreement.on == date(2026, 3, 2)
+        assert balance.disagreement.comes_to == Decimal("1060.00")
+
+    def test_a_header_dated_INSIDE_the_file_is_compared_on_its_own_day(self):
+        """The bank had not reached 03-02 when it stated this, so only the
+        100.00 of 03-01 is in what the two are compared on: 1,100.00."""
+        balance = resolve_anchor(
+            _parsed(
+                _plain(["100.00", "-40.00"]), Decimal("1100.01"),
+                date(2026, 3, 1),
+            ),
+            _known("1000.00"),
+        )
+
+        assert balance.disagreement.on == date(2026, 3, 1)
+        assert balance.disagreement.comes_to == Decimal("1100.00")
+
+    def test_a_placed_figure_disagrees_with_nothing(self):
+        """The control: the same file stating the balance the lines reach."""
+        balance = resolve_anchor(
+            _parsed(
+                _plain(["100.00", "-40.00"]), Decimal("1060.00"),
+                date(2026, 3, 5),
+            ),
+            _known("1000.00"),
+        )
+
+        assert balance.is_anchored
+        assert balance.disagreement is None
 
 
 class TestAFileThatCONTRADICTSItselfIsRefused:
@@ -427,4 +407,48 @@ class TestAFileThatCONTRADICTSItselfIsRefused:
         )
 
         assert balance.effective_on == date(2026, 3, 1)
-        assert balance.evidence is _FILE_CHAIN
+        assert balance.finding is DayFinding.WORKED_OUT
+
+
+class TestABalanceDatedBeforeTheFilesOwnDays:
+    """**finding#5090**: one answer, whichever arm would have taken the file.
+
+    Every file here covers 03-01 and 03-02, so 02-28 is the earliest day it can
+    vouch for a balance on: what the account held before its first line.
+    """
+
+    @pytest.mark.parametrize("lines, recorded", [
+        # Its own running balance puts it at 1,060.00, and it is not
+        # contradicting itself: 777.00 was the balance eight days earlier.
+        (_chain("1000.00", ["100.00", "-40.00"]), None),
+        (_plain(["100.00", "-40.00"]), _known("1000.00")),
+        (_plain(["100.00", "-40.00"]), CoverageGap()),
+        (_plain(["100.00", "-40.00"]), None),
+    ], ids=["proves-itself", "recorded-opening", "after-a-gap", "first-import"])
+    def test_it_is_placed_on_no_day_and_disagrees_with_nothing(self, lines, recorded):
+        """The claim is kept as stated, and nothing is said to disagree."""
+        balance = resolve_anchor(
+            _parsed(lines, Decimal("777.00"), date(2026, 2, 20)), recorded,
+        )
+
+        assert balance.stated == Decimal("777.00")
+        assert balance.stated_on == date(2026, 2, 20)
+        assert not balance.is_anchored
+        assert balance.finding is DayFinding.BEFORE_THE_FILE
+        assert balance.disagreement is None
+
+    @pytest.mark.parametrize("stated_on, placed_on", [
+        (date(2026, 2, 27), None), (date(2026, 2, 28), date(2026, 2, 28)),
+    ])
+    def test_the_day_before_the_first_line_is_the_earliest_that_counts(
+        self, stated_on, placed_on,
+    ):
+        """1,000.00 is what the 100.00 of 03-01 was added to."""
+        balance = resolve_anchor(
+            _parsed(
+                _plain(["100.00", "-40.00"]), Decimal("1000.00"), stated_on,
+            ),
+            None,
+        )
+
+        assert balance.effective_on == placed_on

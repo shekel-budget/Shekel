@@ -26,11 +26,18 @@ The public surface, and what each piece is for:
   is the WORDING the bank stated, reconciled a group at a time (plan step
   ``bank_import:X-f6a-4``).
 * :func:`verify_running_balance` -- the self-check a source with a running
-  balance affords, and the reason the CSV was chosen over the OFX.
+  balance affords.
+* :func:`available_sources` -- which of them the upload form offers for one
+  account: a card's file for a card, a bank account's for an account that is
+  not a debt.
 * :func:`plan_statement` -- that door's DECISION, every refusal included,
   returned as a :class:`StatementPlan` and read without performing it: what a
   file WOULD add, for a reader deriving the reconcile's acts on a copy before
   any of them (plan step ``balance:X-bk-2``, step#1192).
+* :class:`DayFinding` -- how the day of a file's own balance was reached, or why
+  the file has none.  A source that states that day has its balance placed there
+  (**ruling#5117**); one whose header is only the day of the export has it worked
+  out by :func:`resolve_anchor`.
 * :func:`record_statement` -- the one write door, performing that plan and
   returning :class:`ImportOutcome`.  A placed figure is a LEVEL row naming the import
   (plan step ``balance:X-bj-1``), and :func:`bank_levels` is the one read of
@@ -62,12 +69,13 @@ difference at the cash cutover (``balance:X-f3c``).
 from ._adapters import parse_statement, supported_sources
 from ._anchor import (
     CoverageGap,
+    DayFinding,
+    Disagreement,
     ImportedBalance,
     KnownOpening,
     release_anchors_from,
     resolve_anchor,
     solve_effective_day,
-    weaker_of,
     window_opening,
 )
 from ._balance import (
@@ -76,12 +84,13 @@ from ._balance import (
     Checkpoint,
     RecordedRun,
     bank_balance_on,
-    bank_daily_movements,
     bank_levels,
+    bank_record,
     covered_runs,
     fold_bank_balances,
 )
 from ._errors import (
+    StatementAccountKindMismatch,
     StatementAccountMismatch,
     StatementBalanceUnexplained,
     StatementImportError,
@@ -125,6 +134,8 @@ __all__ = [
     "BankBalances",
     "Checkpoint",
     "CoverageGap",
+    "DayFinding",
+    "Disagreement",
     "GroupPairing",
     "ImportOutcome",
     "ImportedBalance",
@@ -136,6 +147,7 @@ __all__ = [
     "RecordedRun",
     "RecordedSpan",
     "SourceOption",
+    "StatementAccountKindMismatch",
     "StatementAccountMismatch",
     "StatementBalanceUnexplained",
     "StatementImportError",
@@ -148,8 +160,8 @@ __all__ = [
     "StatementPlan",
     "available_sources",
     "bank_balance_on",
-    "bank_daily_movements",
     "bank_levels",
+    "bank_record",
     "carries_running_balance",
     "covered_runs",
     "delete_import",
@@ -171,6 +183,5 @@ __all__ = [
     "solve_effective_day",
     "supported_sources",
     "verify_running_balance",
-    "weaker_of",
     "window_opening",
 ]

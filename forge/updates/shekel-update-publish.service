@@ -1,0 +1,34 @@
+# The weekly update, its last step (step#4379; ruling#5013, ruling#5023): what the refresh left,
+# published on Gitea from the commit the preparation copied, one pull request for each change
+# (tools/update/gitea_publish.py), by josh, holding the update account's token. The clone's
+# checkout and venv are moved to that commit first, so the code that publishes is the code that
+# refreshed (update.sh, `publish`). The refresh starts it (shekel-update-prepare.service says why
+# so); started by hand, it publishes again what the refresh last left.
+[Unit]
+Description=Shekel weekly update: the refreshed lock published on Gitea
+OnFailure=shekel-update-alert@%n.service
+After=network-online.target
+Wants=network-online.target
+RequiresMountsFor=/var/lib/shekel-update
+
+[Service]
+# oneshot, with no RemainAfterExit=, as the preparation's.
+Type=oneshot
+User=josh
+Group=josh
+EnvironmentFile=/etc/shekel-update/update.env
+WorkingDirectory=/var/lib/shekel-update/clone
+# git, and the commit's own uv, from the share.
+Environment=PATH=/usr/local/bin:/usr/bin
+Environment=UV_CACHE_DIR=/var/lib/shekel-update/keyed/cache
+Environment=UV_PYTHON_INSTALL_DIR=/var/lib/shekel-update/keyed/python
+LoadCredential=gitea:/etc/shekel-update/gitea
+PrivateTmp=yes
+ExecStart=/usr/local/lib/shekel-update/update.sh publish /var/lib/shekel-update/share /var/lib/shekel-update/refresh
+# 5 minutes: twice the longest run, up to a whole 5 (ruling#2330). It took 4.1 s on this host,
+# opening three pull requests (2026-12-20). A run of another unit's that hangs holding the clone's
+# lock is cut off at 5 minutes too, so it can fail this one beside it, and each is told.
+TimeoutStartSec=5min
+Nice=10
+StandardOutput=journal
+StandardError=journal

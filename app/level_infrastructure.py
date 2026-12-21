@@ -3,7 +3,8 @@
 **A bank level's day is one its FILE could have pinned** (ruling **R-GF**,
 plan step ``bank_import:X-f6e-1``; moved here by ``balance:X-bj-1``; the
 window it reads is the one the import DECLARES since ``bank_import:X-f6b-1``,
-ruling **R-BAL71**).  The solved day lies in {the day before the declared
+ruling **R-BAL71**).  The day, solved from the lines or stated by the file
+(**ruling#5117**), lies in {the day before the declared
 window's first day} .. {the window's last day}, so ``declared_start - 1`` is
 its floor and ``declared_end`` its ceiling; and a bank cannot state a balance
 for a day after the one it wrote on the header, so the claimed day is its

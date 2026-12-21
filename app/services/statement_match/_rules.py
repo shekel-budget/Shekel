@@ -42,6 +42,7 @@ from __future__ import annotations
 import enum
 from dataclasses import dataclass
 from decimal import Decimal
+from typing import TYPE_CHECKING
 
 from app import ref_cache
 from app.enums import TxnTypeEnum
@@ -52,7 +53,10 @@ from app.models.merchant_rule import MerchantRule
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 
+from ._accounts import PassAccounts
 
+if TYPE_CHECKING:  # pragma: no cover -- annotations only
+    from collections.abc import Sequence
 
 
 class RuleAnswer(enum.Enum):
@@ -224,15 +228,16 @@ def is_inflow(amount: Decimal) -> bool:
 
 def pipeline_for(
     *, amount: Decimal, answer: "RuleAnswer | None",
+    unclaimed: LinePipeline,
 ) -> LinePipeline:
     """Return which act an unexplained line is a candidate for.
 
     **THE ONE PLACE THE TWO PIPELINES ARE TOLD APART** (plan step
-    ``bank_import:X-gj-2b-2``), asked by the SCREEN
-    (:func:`~._leftovers.leftovers`) and by the WRITE DOOR
-    (:func:`~._create._load_line`) so the screen cannot render a control the
-    door would refuse -- the invariant this package states at every other door
-    it has.
+    ``bank_import:X-gj-2b-2``), reached through :func:`~._bars.line_pipeline`
+    by the SCREEN (:func:`~._leftovers.leftovers`) and by both WRITE DOORS
+    (:func:`~._create._load_line`, :func:`~._income._load_line`) so the screen
+    cannot render a control the door would refuse -- the invariant this package
+    states at every other door it has.
 
     **The discriminant is the ANSWER and the direction only bounds it, which is
     the correction this step makes.**  The partition used to be the line's
@@ -252,10 +257,20 @@ def pipeline_for(
     ``TEMPLATE``        PURCHASE             PURCHASE (a refund)
     ``NEW_ENVELOPE``    PURCHASE             PURCHASE (a refund)
     ``INCOME_CATEGORY`` PURCHASE, no rule    INCOME
-    ``NEVER``           PURCHASE, then bar   INCOME, no rule
-    ``ALWAYS_ASK``      PURCHASE, no rule    INCOME, no rule
-    ``None``            PURCHASE, no rule    INCOME, no rule
+    ``NEVER``           PURCHASE, then bar   *unclaimed*, no rule
+    ``ALWAYS_ASK``      PURCHASE, no rule    *unclaimed*, no rule
+    ``None``            PURCHASE, no rule    *unclaimed*, no rule
     ==================  ===================  ==========================
+
+    **What money coming in IS when no answer claims it depends on the ACCOUNT,
+    and the caller states it** (task#5052, ruling#5048).  On a
+    bank account it is INCOME.  On a credit card it is not: money coming in on
+    a card is a payment, a refund or cash back, so an unclaimed line is a
+    PURCHASE candidate -- a refund the owner names the envelope for -- unless
+    the card's own statement calls it cash back
+    (:meth:`~._bars.CreationBars.unclaimed_money_in`).  Under ``NEVER`` a
+    card's line is therefore a PURCHASE candidate that the bar then refuses,
+    exactly as an outflow is.
 
     **TEN of those twelve cells RESTATE what the code already did, and TWO
     change** -- the money-IN row of ``TEMPLATE`` and of ``NEW_ENVELOPE``, both
@@ -287,8 +302,9 @@ def pipeline_for(
       argues this should be the mirror of the refund** -- a withdrawal from an
       income merchant is a clawback or a fee, a contra-INCOME -- and that is an
       open question for the developer rather than a settled cell.
-    * **money IN under ``NEVER``** enters the income pipeline with NO
-      suggestion, and is not barred HERE.  Whether ruling **R-GJ**'s bar should
+    * **money IN under ``NEVER``** enters the pipeline *unclaimed* names, with
+      NO suggestion, and is not barred HERE: income on a bank account; on a card
+      a purchase, which the bar then refuses.  Whether ruling **R-GJ**'s bar should
       reach an inflow at all is a separate open question, argued at
       :func:`~._bars.reject_barred_line`; this cell only records that routing
       does not decide it.
@@ -318,6 +334,10 @@ def pipeline_for(
             deliberately: they differ in what the SCREEN says (*you have not
             said* against *you said to ask*), never in which act the line is a
             candidate for.
+        unclaimed: What money coming in is where no answer claims it.  **No
+            default**: ``INCOME`` is right on a bank account and wrong on a
+            card, so a caller that forgot it would offer a card's payment as
+            income without a word.
 
     Returns:
         The :class:`LinePipeline` this line belongs to.
@@ -326,7 +346,9 @@ def pipeline_for(
         return LinePipeline.PURCHASE
     if answer in CONTAINER_ANSWERS:
         return LinePipeline.PURCHASE
-    return LinePipeline.INCOME
+    if answer is RuleAnswer.INCOME_CATEGORY:
+        return LinePipeline.INCOME
+    return unclaimed
 
 
 @dataclass(frozen=True)
@@ -440,29 +462,36 @@ class StandingRule:
 
 
 def _named_templates(
-    template_ids: "set[int]", account_id: int,
+    template_ids: "set[int]", owner_id: int,
 ) -> "dict[int, str]":
-    """Return ``{id: name}`` for *template_ids* on *account_id*, in one query.
+    """Return ``{id: name}`` for *template_ids* of *owner_id*, in one query.
 
-    **The account clause closes finding N-353** (`X-gd-1`'s adversarial
+    **The scope clause closes finding N-353** (`X-gd-1`'s adversarial
     security review, 2026-08-25).  This was the one query on user data in this
     package with no scope clause: it selected by id alone, and the NAME it
     returns is RENDERED, on the control that says where a merchant's spending
     goes.  Nothing reachable leaked -- the ids arrive from
-    ``merchant_rules.template_id`` on rows already scoped to this owner and
-    account, and ``fk_merchant_rules_template_account`` holds each to its
-    account -- but that is safety by DERIVATION over an open set of future
-    callers, and this project has measured its own only-way arguments wrong
-    often enough to stop accepting them.  The caller already holds the account,
-    so the safety is local now and costs nothing.
+    ``merchant_rules.template_id`` on rows already scoped to this owner, and
+    ``fk_merchant_rules_template_owner`` holds each to its owner -- but that is
+    safety by DERIVATION over an open set of future callers, and this project
+    has measured its own only-way arguments wrong often enough to stop
+    accepting them.  The caller already holds the owner, so the safety is
+    local now and costs nothing.
+
+    **The OWNER's and not the budget accounts'** (task#5051; it was
+    the statement's account until then), because these are the names of answers
+    that can no longer be acted on, and one way to become that is for the
+    envelope to stop being on a budget account: a card's answer naming a
+    Checking envelope, once the card is archived.  Scoped to the budget
+    accounts that answer would be shown with no name at all.
 
     Args:
         template_ids: The ids wanted.  Empty issues no query -- ``IN ()`` is a
             statement with no rows to find.
-        account_id: The account whose templates may be named.
+        owner_id: The user whose templates may be named.
 
     Returns:
-        The names by id.  An id belonging to another account is ABSENT rather
+        The names by id.  An id belonging to another owner is ABSENT rather
         than refused, which is what :meth:`RuleView.label_for` is total over:
         a name it cannot find is a phrase, not a raise on a read path.
     """
@@ -472,7 +501,7 @@ def _named_templates(
         db.session.query(TransactionTemplate.id, TransactionTemplate.name)
         .filter(
             TransactionTemplate.id.in_(template_ids),
-            TransactionTemplate.account_id == account_id,
+            TransactionTemplate.user_id == owner_id,
         )
         .all()
     )
@@ -588,23 +617,29 @@ class RuleView:
     placed_periods: "dict[int, frozenset[int]]"
 
     @classmethod
-    def build(cls, owner_id: int, account_id: int) -> "RuleView":
-        """Derive the view for one pass over one account.
+    def build(cls, accounts: PassAccounts) -> "RuleView":
+        """Derive the view for one pass over one account's statement.
+
+        **The answers are the STATEMENT's account's and what they name is on
+        the BUDGET accounts** (task#5051): a merchant is this bank's
+        word for who was paid, so its answer is kept per account, and the
+        recurring envelope it names for a card's merchant sits on Checking.
 
         Args:
-            owner_id: The user the caller proved owns the account.
-            account_id: The account being reviewed.
+            accounts: Whose statement this is and where its spending is
+                budgeted.
 
         Returns:
-            The :class:`RuleView`.  Three small indexed reads, plus one each
-            for a stored answer whose template has stopped being offerable or
-            whose category has been archived; the review screen's cost is its
-            3.6 s candidate derivation, not this.
+            The :class:`RuleView`.  Small indexed reads: the answers, the
+            offerable definitions, the paychecks the rule-less ones already
+            hold a row in, and the active categories, plus one each for a
+            stored answer whose template has stopped being offerable or whose
+            category has been archived.
         """
-        rules = rules_for(owner_id, account_id)
-        offerable_rows = _offerable_template_rows(account_id)
+        rules = rules_for(accounts.owner_id, accounts.statement_id)
+        offerable_rows = _offerable_template_rows(accounts.budget_ids)
         offerable = {row.id: row.name for row in offerable_rows}
-        active = active_category_names(owner_id)
+        active = active_category_names(accounts.owner_id)
         placeable = frozenset(
             row.id for row in offerable_rows if not row.recurs
         )
@@ -620,7 +655,7 @@ class RuleView:
                     if rule.template_id is not None
                     and rule.template_id not in offerable
                 },
-                account_id,
+                accounts.owner_id,
             ),
             stale_categories=_named_categories(
                 {
@@ -628,7 +663,7 @@ class RuleView:
                     for named in (rule.category_id, rule.income_category_id)
                     if named is not None and named not in active
                 },
-                owner_id,
+                accounts.owner_id,
             ),
         )
 
@@ -641,7 +676,7 @@ class RuleView:
         Returns:
             Its name.  TOTAL, because a caller asking is holding an id a rule
             already carries -- and a composite foreign key holds that id to
-            this account -- so the only way it is unknown here is a row deleted
+            this owner -- so the only way it is unknown here is a row deleted
             between this view's two reads, where the honest answer is a phrase
             rather than a raise on a read path.
         """
@@ -768,8 +803,10 @@ def account_merchants(account_id: int) -> "dict[int, str]":
     return dict(rows)
 
 
-def _offerable_template_rows(account_id: int) -> "list[TransactionTemplate]":
-    """Return the envelope definitions a rule on this account may name, as rows.
+def _offerable_template_rows(
+    account_ids: "Sequence[int]",
+) -> "list[TransactionTemplate]":
+    """Return the envelope definitions a merchant's answer may name, as rows.
 
     The one read behind :func:`offerable_templates` and
     :attr:`RuleView.placeable_templates`, so the names a rule control offers
@@ -778,7 +815,7 @@ def _offerable_template_rows(account_id: int) -> "list[TransactionTemplate]":
     query per definition.
 
     Args:
-        account_id: The account being reviewed.
+        account_ids: The accounts this statement's spending is budgeted on.
 
     Returns:
         The rows, ordered by name.
@@ -786,7 +823,7 @@ def _offerable_template_rows(account_id: int) -> "list[TransactionTemplate]":
     return (
         db.session.query(TransactionTemplate)
         .filter(
-            TransactionTemplate.account_id == account_id,
+            TransactionTemplate.account_id.in_(account_ids),
             TransactionTemplate.is_envelope.is_(True),
             TransactionTemplate.is_active.is_(True),
             # The reference rule: IDs for logic, strings for display.
@@ -829,8 +866,8 @@ def _placed_periods(placeable: "frozenset[int]") -> "dict[int, frozenset[int]]":
     return {key: frozenset(value) for key, value in held.items()}
 
 
-def offerable_templates(account_id: int) -> "dict[int, str]":
-    """Return the envelope definitions a rule on this account may name.
+def offerable_templates(account_ids: "Sequence[int]") -> "dict[int, str]":
+    """Return the envelope definitions a merchant's answer may name.
 
     **A one-off's definition is among them since plan step ``balance:X-bi-7b``
     and BY RULING** (**R-BAL24** rejected a ``recurs`` filter here): an
@@ -850,13 +887,15 @@ def offerable_templates(account_id: int) -> "dict[int, str]":
     are the transfer service's, and money coming IN is not a purchase.
 
     Args:
-        account_id: The account being reviewed.
+        account_ids: The accounts this statement's spending is budgeted on
+            (:attr:`~._accounts.PassAccounts.budget_ids`), the ones
+            :func:`~._destinations.destinations_for` offers rows of.
 
     Returns:
         ``{template_id: name}``, which is what the rule control renders and
         what :func:`_template_placement` names in its refusals.
     """
-    return {row.id: row.name for row in _offerable_template_rows(account_id)}
+    return {row.id: row.name for row in _offerable_template_rows(account_ids)}
 
 
 def active_category_names(owner_id: int) -> "dict[int, str]":

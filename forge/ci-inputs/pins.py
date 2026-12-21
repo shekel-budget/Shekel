@@ -8,8 +8,8 @@ as data: none is checked out and none of its code runs.
 - ``uv.lock``: each package's files that can suit a job, and the build tools it lets a source
   build use;
 - ``.python-version`` and the Dockerfile's uv, which together say which Python a job installs;
-- the images the Dockerfile builds from, the ones ``docker-compose.yml`` runs, which the tests run
-  too, and the one ``scripts/build_test_db_image.py`` bakes the tests' database into;
+- the images the Dockerfile builds from, and the ones ``docker-compose.yml`` runs, which the tests
+  run too: ``scripts/build_test_db_image.py`` bakes the tests' database into its postgres;
 - each action the workflows and this repository's own actions use;
 - ``forge/ci-inputs/tools.txt``, the tools installed as downloaded binaries;
 - the Dockerfile's ``apt-get`` steps, whose packages no commit pins: Debian signs them, and
@@ -22,7 +22,6 @@ input.  What a command downloads itself, in a RUN, a workflow's step or a test, 
 Usage: pins.py REPOSITORY COMMIT, which prints each input's kind, address and fingerprint.
 """
 
-import ast
 import re
 import subprocess
 import sys
@@ -39,8 +38,6 @@ _LOCK = "uv.lock"
 _PYTHON_VERSION = ".python-version"
 _DOCKERFILE = "Dockerfile"
 _COMPOSE = "docker-compose.yml"
-_TEST_DATABASE = "scripts/build_test_db_image.py"
-_TEST_DATABASE_BASE = "_BASE_IMAGE"
 _WORKFLOWS = ".github"
 _TOOLS = "forge/ci-inputs/tools.txt"
 
@@ -143,7 +140,6 @@ def read_pins(repository: Path, commit: str) -> list[Pin]:
         *built,
         *_read(tree, _PYTHON_VERSION, partial(_python, built)),
         *_read(tree, _COMPOSE, _compose_images),
-        *_read(tree, _TEST_DATABASE, _test_database_image),
         *_read(tree, _TOOLS, _tools),
     ]
     for path in tree.yaml_files(_WORKFLOWS):
@@ -314,20 +310,6 @@ def _compose_images(text: str) -> Iterator[Pin]:
                     apps_alias = f"*{anchor['name']}"
             elif image != apps_alias:
                 yield _image(_COMPOSE, image)
-
-
-def _test_database_image(text: str) -> Iterator[Pin]:
-    """The image the tests' database is baked from: the script's one constant of that name."""
-    try:
-        statements = ast.parse(text).body
-    except SyntaxError as error:
-        raise PinError(f"{_TEST_DATABASE}: not Python: {error}") from error
-    for statement in statements:
-        if (isinstance(statement, ast.Assign) and isinstance(statement.value, ast.Constant)
-                and ast.unparse(statement.targets[0]) == _TEST_DATABASE_BASE):
-            yield _image(_TEST_DATABASE, str(statement.value.value))
-            return
-    raise PinError(f"{_TEST_DATABASE}: assigns no constant to {_TEST_DATABASE_BASE}")
 
 
 # -- the actions and the tools --------------------------------------------------

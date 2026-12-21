@@ -46,7 +46,9 @@ The public surface, and what each piece is for:
   import door can raise, each refusing the whole file; a route catches the
   base and renders its message.  They stood in :mod:`app.exceptions` until
   step#2232 moved them here verbatim (ruling **R-IR**), and then
-  added :class:`StatementLineIdsShareALine`, which never stood there.
+  added :class:`StatementLineIdsShareALine`, which never stood there.  The
+  three a recorded line stands behind share :class:`StatementLineInTheWay`,
+  whose day the import door leads to (step#1241).
 * :func:`delete_import` -- the UNDO door for a whole import, returning
   :class:`ImportRemoval`.  It is what finding **N-302** says a refusal owes
   (plan step ``bank_import:X-f6a-4``): a restated line, or a first import
@@ -106,6 +108,7 @@ from ._errors import (
     StatementLineConflict,
     StatementLineIdMoved,
     StatementLineIdsShareALine,
+    StatementLineInTheWay,
     StatementParseError,
 )
 from ._integrity import (
@@ -177,6 +180,7 @@ __all__ = [
     "StatementLineConflict",
     "StatementLineIdMoved",
     "StatementLineIdsShareALine",
+    "StatementLineInTheWay",
     "StatementParseError",
     "StatementPlan",
     "available_sources",

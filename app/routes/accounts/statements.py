@@ -88,6 +88,7 @@ from app.schemas.validation.statements import (
 )
 from app.services.statement_import import (
     StatementImportError,
+    StatementLineInTheWay,
     available_sources,
     bank_record,
     delete_import,
@@ -256,14 +257,21 @@ def import_statement(account_id):
     would have done it failed.  The filing has its OWN event beside the
     import's, because they are different acts with different consequences.
 
+    **A refusal a recorded line stands behind leads to that line**
+    (step#1241, :class:`~app.services.statement_import.StatementLineInTheWay`):
+    the page of the lines posted on its day, each with the imports that show
+    it and its own Remove, which is the repair the refusal's sentence names.
+    Every other outcome comes back to the statements page.
+
     Args:
         account_id: The account to import into.
 
     Returns:
         A redirect back to the statements page, with a flash saying what
-        happened.  The filed lines themselves are on that page, listed with
-        their undo controls, rather than in the flash: a flash cannot carry a
-        form, and it is gone on the next load.
+        happened, or to the page of the recorded line's day for a refusal a
+        recorded line stands behind.  The filed lines themselves are on the
+        statements page, listed with their undo controls, rather than in the
+        flash: a flash cannot carry a form, and it is gone on the next load.
     """
     account = load_cash_account_or_404(account_id)
     target = url_for("accounts.statements", account_id=account_id)
@@ -401,6 +409,25 @@ def import_statement(account_id):
         message, category = import_flash(outcome)
         return f"{message}{filing_sentence(filing)}", category
 
+    def _lands(refusal: "StatementImportError | None") -> str:
+        """Return the page that answers the import, by how it finished.
+
+        Args:
+            refusal: What the import door refused the file with, or ``None``
+                once the file is recorded.
+
+        Returns:
+            The page of bank lines posted on the recorded line's day, for a
+            refusal a recorded line stands behind; the statements page for
+            every other outcome.
+        """
+        if isinstance(refusal, StatementLineInTheWay):
+            return url_for(
+                "accounts.statement_lines", account_id=account_id,
+                day=refusal.posted_on.isoformat(),
+            )
+        return target
+
     return run_statement_door(
         StatementDoorContext(
             logger=_logger,
@@ -414,6 +441,7 @@ def import_statement(account_id):
                 "imported, and nothing was filed."
             ),
             target=target,
+            lands=_lands,
         ),
         _record_and_file,
         _report,
@@ -564,7 +592,7 @@ def delete_statement_import(account_id):
     not there.  So where it lands is worked out twice from one rule: before
     the act, for a refusal or a database error, which roll back to that
     state; and after the commit, for the delete that worked
-    (:attr:`~._statement_doors.StatementDoorContext.landing`).  A page that
+    (:attr:`~._statement_doors.StatementDoorContext.lands`).  A page that
     is already gone when the form is posted -- another tab deleted its last
     import first -- is not a reason to refuse this delete, so it lands on the
     last page too rather than 404ing.
@@ -610,7 +638,9 @@ def delete_statement_import(account_id):
                 "changed."
             ),
             target=target,
-            landing=landing,
+            # A refusal or a database error rolls back to the state *target*
+            # was worked out from, so only the delete that worked asks again.
+            lands=lambda refusal: target if refusal is not None else landing(),
         ),
         lambda: delete_import(import_id, current_user.id, account.id),
         lambda removal: _removal_flash(account.id, removal),

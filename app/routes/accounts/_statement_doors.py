@@ -87,20 +87,26 @@ class StatementDoorContext:
         flash_message: What to tell the user when the database refused.  It
             ends with "Nothing was changed" for the reason the module docstring
             gives.
-        target: Where to send the user afterwards, whatever happened.  ONE
-            destination for all three outcomes, because a door that redirected
-            somewhere else on failure would lose the flash it just set.  A
-            door naming a :attr:`landing` goes there instead once its act has
-            committed.
-        landing: Where to send the user once the act has COMMITTED, worked
-            out then, or ``None`` for :attr:`target`.  For a door whose act
-            can remove what :attr:`target` shows: deleting the only import on
-            the last page of imports takes that page with it (step#1241).
-            Worked out after the commit because only then does the state say
-            where that is; a refusal or a database error rolls back to the
-            state :attr:`target` was worked out from, so those keep it.  It
-            names a page of the same screen, which shows the flash as
-            :attr:`target` would.
+        target: Where to send the user afterwards: the page the door was
+            pressed on, for every outcome but those :attr:`lands` sends
+            elsewhere.  The flash shows on whichever page that is
+            (``base.html`` renders it on every full page), so a destination
+            is chosen for what the owner needs to see next.  *Until step#1241
+            this said a door redirecting elsewhere on failure would lose the
+            flash it set, which that template makes false.*
+        lands: ``refusal -> URL``: where to send the user once the act has
+            FINISHED, worked out then from how it finished, or ``None`` for
+            :attr:`target`.  Called with the designed refusal that stopped
+            the act, or with ``None`` once the act has COMMITTED; a database
+            error keeps :attr:`target`, since it rolls back to the state that
+            was worked out from.  For a door whose outcome is seen on
+            another page (step#1241): deleting the only import on the last
+            page of imports takes that page with it, so the delete lands on
+            the last page there is; and an import a recorded line stands in
+            the way of is repaired on the page of that line's day, so the
+            refusal lands there.  ONE function per door rather than one per
+            outcome, because the question is one: where this request's answer
+            is read.
     """
 
     logger: logging.Logger
@@ -109,7 +115,7 @@ class StatementDoorContext:
     log_args: tuple
     flash_message: str
     target: str
-    landing: "Callable[[], str] | None" = None
+    lands: "Callable[[Exception | None], str] | None" = None
 
 
 def run_statement_door(
@@ -129,9 +135,10 @@ def run_statement_door(
             something that has actually happened.
 
     Returns:
-        A redirect to ``ctx.target`` -- or, once the act has committed, to
-        ``ctx.landing()`` where the door names one -- with exactly one flash
-        set.
+        A redirect to ``ctx.target`` -- or, where the door names
+        :attr:`~StatementDoorContext.lands`, to ``ctx.lands(refusal)`` once
+        the act is refused and ``ctx.lands(None)`` once it has committed --
+        with exactly one flash set.
     """
     try:
         result = act()
@@ -140,7 +147,7 @@ def run_statement_door(
         db.session.rollback()
         log_refusal(ctx.logger, exc)
         flash(str(exc), "danger")
-        return redirect(ctx.target)
+        return redirect(ctx.target if ctx.lands is None else ctx.lands(exc))
     except SQLAlchemyError:
         return handle_db_error(DbErrorContext(
             logger=ctx.logger,
@@ -151,7 +158,7 @@ def run_statement_door(
         ))
     message, category = on_success(result)
     flash(message, category)
-    return redirect(ctx.target if ctx.landing is None else ctx.landing())
+    return redirect(ctx.target if ctx.lands is None else ctx.lands(None))
 
 
 def log_refusal(logger: logging.Logger, exc: Exception) -> None:
@@ -228,9 +235,9 @@ def run_one_id_door(
             constructed at the caller's import like every sibling's.
         field: Which key to read off the loaded payload.
         ctx: What this door needs in order to fail well
-            (:class:`StatementDoorContext`), whose ``target`` is where every
-            outcome redirects -- including the schema refusal below, which is
-            why the caller builds it before validating.
+            (:class:`StatementDoorContext`), whose ``target`` is where the
+            schema refusal below redirects, which is why the caller builds it
+            before validating.
         act_for: ``row_id -> result``.  The service call, applied to the graded
             id -- THIS function wraps it in the zero-argument callable
             :func:`run_statement_door` takes, so *act_for* is not itself a
@@ -243,16 +250,16 @@ def run_one_id_door(
         on_success: ``result -> (message, category)``, called AFTER the commit.
 
     Returns:
-        A redirect to ``ctx.target``, with exactly one flash set -- the
-        schema's refusal, the door's, or the receipt.
+        A redirect to where :func:`run_statement_door` sends each outcome, or
+        to ``ctx.target`` for the schema's refusal, with exactly one flash
+        set -- the schema's refusal, the door's, or the receipt.
     """
     payload = form_payload(request.form, schema)
     errors = schema.validate(payload)
     if errors:
-        # **A schema refusal redirects to the SAME target as every other
-        # outcome**, which is :class:`StatementDoorContext`'s own rule stated
-        # one tier up: a door that redirected elsewhere on failure would lose
-        # the flash it just set.
+        # **A schema refusal comes back to the page the door was pressed
+        # on**, :class:`StatementDoorContext`'s ``target``: a form refused
+        # before its act is repaired where it was filled in.
         flash(refusal_sentence(errors), "warning")
         return redirect(ctx.target)
     return run_statement_door(

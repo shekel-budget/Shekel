@@ -3,10 +3,13 @@
 """
 
 from datetime import date
+from decimal import Decimal
+import html
 import re
 from io import BytesIO
 
 from app.models.account import Account
+from app.models.statement_import import BankStatementLine
 from app.models.ref import AccountType
 from app.services.statement_import import bank_levels
 from app.services.statement_match import NEW_ENVELOPE, Verb
@@ -189,3 +192,66 @@ def _record_in_a_new_envelope(client, account_id, line, category_id,
         f"nothing to destroy"
     )
     return response
+
+
+def _remove(client, account_id, line_id, day):
+    """POST the Remove the way its form does: the day in the ACTION."""
+    return client.post(
+        f"/accounts/{account_id}/statements/lines/remove?day={day}",
+        data={"line_id": str(line_id)},
+        follow_redirects=True,
+    )
+
+
+def _line_on(db, day, amount=None):
+    """Return the one recorded line posted on *day*, of *amount* if given."""
+    query = db.session.query(BankStatementLine).filter(
+        BankStatementLine.posted_on == day,
+    )
+    if amount is not None:
+        query = query.filter(BankStatementLine.amount == Decimal(amount))
+    return query.one()
+
+
+def _remove_forms(body):
+    """Return every Remove form's markup on a rendered day page.
+
+    An assertion about a confirmation has to read the form that carries it:
+    the page renders one per line.
+
+    Args:
+        body: The rendered page.
+
+    Returns:
+        Each form, from its ``<form`` to its ``</form>``, in page order.
+    """
+    return re.findall(
+        r'<form[^>]*/statements/lines/remove.*?</form>', body, re.S,
+    )
+
+
+def _form_for(body, line_id):
+    """Return the Remove form naming *line_id*, unescaped.
+
+    Args:
+        body: The rendered page.
+        line_id: The line whose form to return.
+
+    Returns:
+        That form's markup with its entities decoded, so a sentence quoting
+        the bank's wording reads as the dialog shows it.
+    """
+    forms = [
+        form for form in _remove_forms(body)
+        if f'name="line_id" value="{line_id}"' in form
+    ]
+    assert len(forms) == 1, f"expected one Remove form for line {line_id}"
+    return html.unescape(forms[0])
+
+
+def _toasts(response):
+    """Return ``(category, message)`` for every flash, entities decoded."""
+    return [
+        (category, html.unescape(message))
+        for category, message in _flash_toasts(response.get_data(as_text=True))
+    ]

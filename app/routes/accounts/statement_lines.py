@@ -12,7 +12,9 @@ every import that showed it, with every line and accepted match those imports
 alone held.  This page is the repair: every line recorded as posted on one
 day, its amount, what the bank calls it now, the imports that show it, and its
 own Remove (:func:`~app.services.statement_import.remove_line`).  The
-statements page's recent lines link each day here.
+statements page's recent lines link each day here, and an import a recorded
+line stands in the way of is sent here with its refusal
+(:class:`~app.services.statement_import.StatementLineInTheWay`).
 
 **A day with nothing recorded is a page, not a 404**: removing the last line
 of a day comes back here, and the day is a date the owner asked about rather
@@ -189,8 +191,8 @@ def remove_statement_line(account_id):
     and either does it or refuses it, so a flash carries the whole answer.
     The day it comes back to is the form ACTION's ``day`` argument, read by
     the page's own reader, so every outcome lands on the page the Remove was
-    pressed on -- the refusals and the database error included, since a
-    redirect elsewhere would lose the flash it just set.
+    pressed on -- the refusals and the database error included, so the owner
+    reads what happened beside the lines it happened to.
 
     Args:
         account_id: The account the line is on.

@@ -234,7 +234,7 @@
          paycheck holds no row of it, and the value is the placement's own
          (``select_value``), the one spelling of the PLACE token. #}
       {% if card.panel.add.placement and card.panel.add.placement.places %}
-      <option value="{{ chosen }}" selected>-- {{ card.panel.add.placement.placed.name }}, placed in this paycheck --</option>
+      <option value="{{ chosen }}" selected>-- {{ card.panel.add.placement.definition.name }}, placed in this paycheck --</option>
       {% endif %}
     </select>
     {% if not card.panel.add.destinations %}

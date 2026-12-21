@@ -107,9 +107,9 @@ if TYPE_CHECKING:  # pragma: no cover -- the edge back would be a cycle
     # :mod:`._verdict` imports THIS module, so the annotation is a forward
     # reference and the import is type-checking only.  The direction is
     # right: a line is built before the pass that rules on it exists.  The
-    # two safeguard values are annotations for the same reason: they are
-    # set by that pass, after the line exists.
-    from ._already_held import ArrivalsAlreadyHeld, SpendingAlreadyHeld
+    # safeguard value is an annotation for the same reason: it is set by
+    # that pass, after the line exists.
+    from ._already_held import AlreadyHeld
     from ._verdict import RuleVerdict
 
 
@@ -121,11 +121,10 @@ class CreatableLine:  # pylint: disable=too-many-instance-attributes
     card reads eight disjoint facts about the line**, three of which the PASS
     sets after the line is built (:attr:`verdict`, :attr:`warning`,
     :attr:`already_held`), and the value is the seam those three cross.  The
-    eighth is :attr:`already_held`, the double-count safeguard ruling
-    **bank_import:R-BI19** gives an outflow beside the one an inflow had, and
-    it rides HERE rather than being re-derived by the card because the card
-    and ruling **R-GH**'s automatic door must read ONE derivation of it
-    (finding **N-359**'s rule).  Folding it into :attr:`warning` would print
+    eighth is :attr:`already_held`, the double-count safeguard (ruling
+    **bank_import:R-BI19**), and it rides HERE rather than being re-derived by
+    the card because the card and ruling **R-GH**'s automatic door must read
+    ONE derivation of it (finding **N-359**'s rule).  Folding it into :attr:`warning` would print
     a sentence where the card names rows; folding :attr:`verdict` into
     :attr:`warning` is what :class:`~._reads.ReviewSet`'s own disable already
     refuses.
@@ -189,14 +188,11 @@ class CreatableLine:  # pylint: disable=too-many-instance-attributes
             **A WIDER set than** :attr:`verdict`: a line no rule reaches can
             still be one the pass never finished looking at.
         already_held: What the books may already hold this line as, or
-            ``None``: for an outflow the rows named for its merchant or
-            inside its rule's destination
-            (:class:`~._already_held.SpendingAlreadyHeld`, ruling
-            **bank_import:R-BI19**), for a refund the arriving rows of its
-            period (:class:`~._already_held.ArrivalsAlreadyHeld`, ruling
-            **R-II**).  Set by :func:`~._verdict.ruled` from the ONE map the
-            pass derives, so the rows the card names and the sentence the
-            automatic door withholds on come from one derivation.  **It is
+            ``None`` (:class:`~._already_held.AlreadyHeld`, ruling#5151): a
+            charge and a refund are asked the same question.  Set by
+            :func:`~._verdict.ruled` from the ONE map the pass derives, so the
+            rows the card names and the sentence the automatic door withholds
+            on come from one derivation.  **It is
             set whether or not a rule reaches the line**: the screen's
             positive signal -- *your records already hold this* -- is owed
             to a bill no rule names just as much (finding **N-381**).
@@ -209,7 +205,7 @@ class CreatableLine:  # pylint: disable=too-many-instance-attributes
     verdict: "RuleVerdict | None" = None
     warning: "str | None" = None
     withheld: "str | None" = None
-    already_held: "ArrivalsAlreadyHeld | SpendingAlreadyHeld | None" = None
+    already_held: "AlreadyHeld | None" = None
 
 
 @dataclass(frozen=True)
@@ -263,12 +259,16 @@ class RecordableInflow:
             written and settled the row.  The screen and the door now ask ONE
             published predicate (:func:`~app.services.status_seam
             .day_is_in_the_future`) and the door asks it before it writes.
+        already_held: What the books may already hold this deposit as, or
+            ``None`` (ruling#5150).  Set by :func:`~._reads.review_set`, for
+            the reason :attr:`CreatableLine.already_held` is.
     """
 
     line: BankLine
     pay_period_id: "int | None"
     withheld: "str | None" = None
     placement: InflowPlacement | None = None
+    already_held: "AlreadyHeld | None" = None
 
 
 def _barred_line(
@@ -413,8 +413,7 @@ def _creatable_lines(
         LINE a create control may be rendered for, one
         :class:`~._bars.BarredLine` per line ruling **R-GJ** bars split across
         the two lists that ruling **bank_import:R-JH** gives them, each list in
-        the order the lines were given, and how many were declined for dating
-        their own purchase after their own posting.
+        the order the lines were given.
 
         **WHICH of the two a barred line goes to is decided HERE and not by
         the screen**, and that placement is the substance of plan step
@@ -518,14 +517,9 @@ def _recordable_inflows(
     :func:`_creatable_lines` took ``amount < 0`` -- and the correction is that
     an inflow a container answer claims is a REFUND the other half owns.
 
-    **The two PIPELINES are total and the two LISTS are not**, and the
-    difference is the module header's fourth bullet.  :func:`~._rules.
-    pipeline_for` names one pipeline for every (direction, answer) the schema
-    allows, so no line is unrouted; but :func:`_creatable_lines` then drops the
-    lines whose bank dates the purchase after the posting (finding **N-325**),
-    and those reach no list at all.  Stating the routing half alone is what
-    this step's own adversarial
-    review measured FALSE in a first draft of this docstring.
+    **Every line reaches a list**: :func:`~._rules.pipeline_for` names one
+    pipeline for every (direction, answer) the schema allows, and neither half
+    drops a line it is given (:func:`_creatable_lines`).
 
     **No bar is asked** (ruling **R-GJ**).  A bar says this merchant's money
     was SPENT somewhere the budget already holds, which is a claim about an
@@ -656,7 +650,7 @@ def _marked_joining(
             key = (
                 envelope_answer_key(placement.new_envelope)
                 if placement.creates
-                else (placement.placed.template_id, line.pay_period_id)
+                else (placement.definition_id, line.pay_period_id)
             )
             if key in creating:
                 line = replace(
@@ -785,18 +779,17 @@ class Leftovers:
 
     Six facts one derivation produces that travel together, which is the
     argument :class:`~._subjects.Candidates` and
-    :class:`~._propose.ProposedMatches` already make in this package: a caller
-    holding the offerable lines without the count of the ones declined would
-    render a list that reads as complete.  *It said FOUR over five fields until
-    plan step ``bank_import:X-gj-4c``, and adversarial review caught the
-    off-by-one being carried forward rather than corrected* -- a count in a
-    docstring is a claim about the value below it, so it moves with the field
-    and is re-counted rather than incremented.  It was SIX until plan step
-    ``bank_import:X-gj-4b`` added :attr:`account_payments`, and that number was
-    re-counted off the field block rather than incremented, which is the same
-    discipline one step later.  It was SEVEN until plan step
-    ``bank_import:X-gm`` deleted ``impossible_day_count``, whose lines are
-    :attr:`creatable` now; re-counted off the block a third time.
+    :class:`~._propose.ProposedMatches` already make in this package.  *It
+    said FOUR over five fields until plan step ``bank_import:X-gj-4c``, and
+    adversarial review caught the off-by-one being carried forward rather than
+    corrected* -- a count in a docstring is a claim about the value below it,
+    so it moves with the field and is re-counted rather than incremented.  It
+    was SIX until plan step ``bank_import:X-gj-4b`` added
+    :attr:`account_payments`, and that number was re-counted off the field
+    block rather than incremented, which is the same discipline one step
+    later.  It was SEVEN until plan step ``bank_import:X-gm`` deleted
+    ``impossible_day_count``, whose lines are :attr:`creatable` now;
+    re-counted off the block a third time.
 
     It leaves this module for :func:`~._reads.review_set`, which is what
     assembles it into a :class:`~._reads.ReviewSet`.

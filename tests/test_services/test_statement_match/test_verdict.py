@@ -34,8 +34,9 @@ from app.services.statement_match import (
     RuleVerdict,
 )
 from app.services.statement_match._already_held import (  # pylint: disable=protected-access
-    ArrivalsAlreadyHeld,
-    SpendingAlreadyHeld,
+    AlreadyHeld,
+    EnvelopeHome,
+    HeldRows,
 )
 from app.services.statement_match._filing import (  # pylint: disable=protected-access
     _rule_filings,
@@ -128,17 +129,24 @@ def _bounds(**pass_facts):
 
 
 def _held(total):
-    """Return the double-count fact for a period holding *total* of income.
+    """Return the double-count fact for a refund the books may hold as *total*.
 
     **The REAL value object, not a stub with a ``total`` on it.**  The sentence
-    the pass writes is composed by :meth:`ArrivalsAlreadyHeld.
-    why_it_could_double_count` since plan step ``bank_import:X-gj-2b``, so a
-    ``SimpleNamespace`` here would be a second implementation of the one thing
-    both doors are supposed to share -- and it would pass while that method was
-    deleted.  ``rows`` is empty because nothing in this module reads it; what
-    the sentence states is the TOTAL.
+    the pass writes is composed by :attr:`AlreadyHeld.
+    why_it_could_double_count`, so a ``SimpleNamespace`` here would be a second
+    implementation of the one thing both doors are supposed to share -- and it
+    would pass while that method was deleted.
     """
-    return ArrivalsAlreadyHeld(rows=(), total=Decimal(total))
+    row = replace(
+        _row(kind=RowKind.PURCHASE, row_id=91, parent_id=ENVELOPE_ID),
+        cash_amount=Decimal(total),
+    )
+    return AlreadyHeld(
+        line=replace(_line(), amount=Decimal("20.00")),
+        home=EnvelopeHome(envelopes={9: "Groceries"}),
+        named_for_merchant=(row,), inside_destination=(),
+        suggested_elsewhere=(),
+    )
 
 
 def _spending_held(*, named=(), inside=(), destination="Groceries"):
@@ -149,9 +157,13 @@ def _spending_held(*, named=(), inside=(), destination="Groceries"):
     deleted.  The rows are the cases' own, so a case can say WHICH shape
     found them.
     """
-    return SpendingAlreadyHeld(
+    return AlreadyHeld(
+        line=_line(),
+        home=EnvelopeHome(
+            envelopes={} if destination is None else {9: destination},
+        ),
         named_for_merchant=tuple(named), inside_destination=tuple(inside),
-        merchant="Food Lion", destination=destination,
+        suggested_elsewhere=(),
     )
 
 
@@ -441,7 +453,7 @@ def _review(creatable):
         # barred*, and that is the value that reads as safe.  This helper
         # exercises no SKIP and no card-payment merchant, so empty is honest.
         account_payments=frozenset(),
-        proposals=(), unmatched=(), unmatched_rows=(),
+        proposals=(), unmatched=(), held_rows=HeldRows(rows=()),
         creatable=creatable, parked=(), answered_never=(),
         recordable_inflows=(),
         merchants=MerchantSection(merchants=(), templates=()),
@@ -660,7 +672,7 @@ class TestTheSentenceTheScreenPrintsIsComposedHERE:
 class TestARefundIsWithheldWhenTheBooksMayAlreadyHoldIt:
     """The double-count guard, asked of the PURCHASE pipeline too.
 
-    Plan step ``bank_import:X-gj-2b``.  ``arrivals_already_held`` guards an
+    Plan step ``bank_import:X-gj-2b``.  The double-count test guards an
     auto-filed DEPOSIT against recording money the books already hold.  Ruling
     **R-II** routes a container-answered merchant credit into the PURCHASE
     pipeline instead -- and this function, which rules that pipeline, asked
@@ -669,10 +681,9 @@ class TestARefundIsWithheldWhenTheBooksMayAlreadyHoldIt:
     change routed past it.
 
     **The two guards' fail sets are not nested**, which is why neither
-    substitutes for the other: ``search_gap`` reaches ACROSS periods by
-    ``DAY_WINDOW`` and fires only where some tier admitted a candidate and
-    declined it, while this tests the row's OWN span. A line can pass either
-    and fail the other.
+    substitutes for the other: ``search_gap`` fires only where some tier
+    admitted a candidate and declined it, while this names a row at any
+    figure. A line can pass either and fail the other.
     """
 
     def test_a_refund_whose_period_HOLDS_unexplained_income_is_withheld(self):

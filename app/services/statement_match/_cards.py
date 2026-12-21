@@ -62,7 +62,7 @@ if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from ._bars import BarredLine
     from ._leftovers import CreatableLine, RecordableInflow
     from ._offers import BankLine, MatchProposal
-    from ._already_held import ArrivalsAlreadyHeld, SpendingAlreadyHeld
+    from ._already_held import AlreadyHeld
     from ._reads import ReviewSet
     from ._skipping import SkippedAct
 
@@ -224,16 +224,11 @@ class LineCard:
             (:mod:`._sentence`).  **The whole of what the card says**: ruling
             **R-HR** put every reason one click away.
         already_held: What the books may already hold this line as, or
-            ``None``: for money ARRIVING, every arriving row this line's own
-            pay period already holds that no bank line explains
-            (:class:`~._already_held.ArrivalsAlreadyHeld`); for money LEAVING,
-            the unexplained rows named for its merchant or inside its rule's
-            destination (:class:`~._already_held.SpendingAlreadyHeld`, ruling
-            **bank_import:R-BI19**, plan step ``bank_import:X-f6b-2``).  **The
+            ``None`` (:class:`~._already_held.AlreadyHeld`).  **The
             one money-at-risk signal this build has**, and the only thing on
             a card that may be drawn in amber: recording a line the books
             already hold in another shape is how money gets counted twice.
-            The two values carry their own words for the alert, so the
+            The value carries its own words for the alert, so the
             template prints one macro and chooses nothing.  *The field was
             arriving-only until X-f6b-2*, which is finding **N-381**: the
             outflow side had no positive signal at all, and the door that
@@ -255,7 +250,7 @@ class LineCard:
     section: "Section | None"
     suggested: "Verb | None"
     sentence: "tuple[Span, ...]"
-    already_held: "ArrivalsAlreadyHeld | SpendingAlreadyHeld | None"
+    already_held: "AlreadyHeld | None"
     risk_class: "str | None"
     panel: VerbPanel
 
@@ -539,11 +534,10 @@ def _offers(
     """Return all four verb offers for one line.
 
     **The one place the pass-level MATCH and SKIP facts are applied.**  A
-    proposal names its own rows, and those rows are exactly the ones
-    ``unmatched_rows`` withholds
-    (:func:`~._reads._rows_the_bank_never_showed`) -- so a pass whose every row
-    a proposal claims would report an empty pool and shut MATCH on the very
-    lines it had just matched.
+    proposal names its own rows, which its line's pane draws ticked and never
+    offers (:meth:`~._already_held.HeldRows.offered_to`) -- so a pass whose
+    every row a proposal claims would shut MATCH on the very lines it had just
+    matched, were the proposal not asked about first.
 
     **SKIP is shut HERE and for every builder**, which is the only placement
     that is total (plan step ``bank_import:X-gj-4b``, ruling
@@ -565,7 +559,9 @@ def _offers(
     """
     return offers_for(
         add_waits=add_waits,
-        has_rows_to_match=proposal is not None or bool(review.unmatched_rows),
+        has_rows_to_match=(
+            proposal is not None or review.held_rows.offers_any_to(line)
+        ),
         skip_waits=(
             SKIP_SHUT_PAYS_AN_ACCOUNT
             if line.merchant_id in review.account_payments else None
@@ -720,7 +716,7 @@ def inflow_card(
             for_income_placement(placement)
             if files_here else choose()
         ),
-        already_held=review.arrivals_already_held_in(inflow.line),
+        already_held=inflow.already_held,
         risk_class=None,
         panel=VerbPanel(
             offers=_offers(review, inflow.line, inflow.withheld, None),
@@ -753,8 +749,10 @@ def _barred_panel(review: "ReviewSet", barred: "BarredLine") -> VerbPanel:
     **ONE panel for both** (:func:`parked_card` and
     :func:`answered_never_card`), because what a bar does to the four verbs
     does not depend on which list the line is in: ADD is shut by the bar,
-    TRANSFER and SKIP have no door in this build, and MATCH is open exactly
-    when the pass offers a row.  What the two cards differ in is the SENTENCE
+    TRANSFER has no door in this build, SKIP is shut where a source files the
+    merchant as paying an account the owner holds and open otherwise
+    (:func:`_offers`), and MATCH is open exactly when the pass offers this line
+    a row.  What the two cards differ in is the SENTENCE
     and the SECTION, which is a statement about where the line stands rather
     than about what may be pressed.
 
@@ -815,9 +813,10 @@ def parked_card(
             files as paying an account the owner holds.
 
     Returns:
-        The :class:`LineCard`.  Its ADD is shut by the bar, its TRANSFER and
-        SKIP by having no door at all, so :attr:`LineCard.offers_ok` is False
-        and no tab renders it a button.
+        The :class:`LineCard`.  Its ADD is shut by the bar, its TRANSFER by
+        having no door and its SKIP by :func:`~._skipping.skip_line` refusing
+        a payment to an account the owner holds, so :attr:`LineCard.offers_ok`
+        is False and no tab renders it a button.
     """
     return LineCard(
         line=parked.line,

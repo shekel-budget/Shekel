@@ -97,8 +97,8 @@ class PlacementKind(enum.Enum):
 
 
 @dataclass(frozen=True)
-class PlacedDefinition:
-    """The rule-less definition a PLACE placement would place a row of.
+class NamedDefinition:
+    """The envelope definition a rule names where no one row of it was picked.
 
     Attributes:
         template_id: The definition (``transaction_templates.id``).
@@ -124,12 +124,16 @@ class Placement:
             cannot be handed a row the screen may not offer.
         new_envelope: The envelope to create, for
             :attr:`PlacementKind.CREATE_NEW`.
-        placed: The rule-less definition to place a row of, for
-            :attr:`PlacementKind.PLACE`, as ``(template_id, name)`` -- the
-            rule's own id, which the view has already proved is offerable on
-            this account, and what to call it on the card.  One value rather
-            than two fields because the two are one fact, and because the
-            class sits at pylint's attribute bound.
+        definition: The definition the rule names where no single row of it
+            is the destination (:class:`NamedDefinition`): the rule-less one
+            to place a row of, for :attr:`PlacementKind.PLACE`, and the one
+            the owner files this merchant in, for an
+            :attr:`PlacementKind.UNRESOLVED` template answer.  The second
+            files nothing, and it is carried because the owner may already
+            have logged this purchase in that envelope
+            (:attr:`definition_id`).  One value rather than two fields because
+            the two are one fact, and because the class sits at pylint's
+            attribute bound.
         joins_new: Whether an EARLIER line in this same pass already creates
             that envelope -- or, for a ``PLACE``, already places that
             definition's row in this paycheck -- so this one would join it
@@ -148,7 +152,7 @@ class Placement:
     kind: PlacementKind
     destination: "PurchaseDestination | None" = None
     new_envelope: "NewEnvelope | None" = None
-    placed: "PlacedDefinition | None" = None
+    definition: "NamedDefinition | None" = None
     joins_new: bool = False
     unresolved_reason: "str | None" = None
 
@@ -180,7 +184,7 @@ class Placement:
 
     @property
     def definition_id(self) -> "int | None":
-        """Return the DEFINITION whose rows this placement files into, or ``None``.
+        """Return the DEFINITION the rule files this merchant in, or ``None``.
 
         Plan step ``bank_import:X-f6b-2``, ruling **bank_import:R-BI19**: the
         container a merchant's swipes go into has an identity ACROSS pay
@@ -191,39 +195,37 @@ class Placement:
         crosses period boundaries.  Read off the placement's own arms so the
         safeguard and the act name one definition: the row a ``RECORD_IN``
         placement files into is one of its definition's, and a ``PLACE``
-        placement names the definition outright.  ``None`` for
-        ``CREATE_NEW`` and for ``UNRESOLVED``, because neither NAMES a
-        definition: a ``CREATE_NEW`` answer's convergence on a same-named
-        placed envelope in the line's own period yields ``RECORD_IN``
-        (finding **N-327**), and a same-named definition in ANOTHER period
-        is one the rule never named, so shape (2) has nothing to look in.
+        placement names the definition outright.  So does an ``UNRESOLVED``
+        TEMPLATE answer (ruling#5151): this paycheck's row of it may be closed
+        or doubled, and a purchase logged in it is still in it.  ``None`` for
+        ``CREATE_NEW`` and for an ``UNRESOLVED`` answer that makes one, because
+        neither NAMES a definition: a ``CREATE_NEW`` answer's convergence on a
+        same-named placed envelope in the line's own period yields
+        ``RECORD_IN`` (finding **N-327**), and a same-named definition in
+        ANOTHER period is one the rule never named.
         """
         if self.kind is PlacementKind.RECORD_IN:
             return self.destination.template_id
-        if self.kind is PlacementKind.PLACE:
-            return self.placed.template_id
-        return None
+        return None if self.definition is None else self.definition.template_id
 
     @property
     def home_name(self) -> "str | None":
         """Return what the card calls the container this files into, or ``None``.
 
-        The row's own name for ``RECORD_IN``, the definition's for ``PLACE``,
-        the envelope's for ``CREATE_NEW``.  **The ONE spelling of the home's
+        The row's own name for ``RECORD_IN``, the envelope's for
+        ``CREATE_NEW``, and the definition's wherever one is named
+        (:attr:`definition`).  **The ONE spelling of the home's
         name**: :func:`~._sentence.for_placement` prints it on each arm and
-        :class:`~._already_held.SpendingAlreadyHeld` names it in the
+        :class:`~._already_held.EnvelopeHome` names it in the
         safeguard's clause, so the card and the sentence the automatic door
         withholds on cannot name two different homes (a first draft read the
-        three arms here AND there, and agreement is not the test).  ``None``
-        for ``UNRESOLVED``.
+        three arms here AND there, and agreement is not the test).
         """
         if self.kind is PlacementKind.RECORD_IN:
             return self.destination.name
-        if self.kind is PlacementKind.PLACE:
-            return self.placed.name
         if self.kind is PlacementKind.CREATE_NEW:
             return self.new_envelope.name
-        return None
+        return None if self.definition is None else self.definition.name
 
     @property
     def sweep_class(self) -> "str | None":
@@ -274,7 +276,7 @@ class Placement:
         if self.kind is PlacementKind.CREATE_NEW:
             return NEW_ENVELOPE
         if self.kind is PlacementKind.PLACE:
-            return place_token(self.placed.template_id)
+            return place_token(self.definition.template_id)
         return None
 
     def creation_for(self, line_id: int) -> "PurchaseCreation | None":
@@ -321,7 +323,7 @@ class Placement:
             )
         if self.kind is PlacementKind.PLACE:
             return PurchaseCreation(
-                line_id=line_id, template_id=self.placed.template_id,
+                line_id=line_id, template_id=self.definition.template_id,
             )
         return None
 
@@ -383,7 +385,10 @@ def _template_placement(
         destination for destination in offered
         if destination.template_id == rule.template_id
     ]
-    named = view.template_names.get(rule.template_id)
+    named = NamedDefinition(
+        template_id=rule.template_id,
+        name=view.template_names.get(rule.template_id, "a recurring envelope"),
+    )
     if len(matches) == 1:
         return Placement(
             merchant=merchant, kind=PlacementKind.RECORD_IN,
@@ -397,13 +402,14 @@ def _template_placement(
     ):
         return Placement(
             merchant=merchant, kind=PlacementKind.PLACE,
-            placed=PlacedDefinition(template_id=rule.template_id, name=named),
+            definition=named,
         )
     if not matches:
         return Placement(
             merchant=merchant, kind=PlacementKind.UNRESOLVED,
+            definition=named,
             unresolved_reason=(
-                f"You file {merchant} in {named or 'a recurring envelope'}, "
+                f"You file {merchant} in {named.name}, "
                 f"and this pay period has none that can take a purchase -- it "
                 f"may not have been generated here, or it may have closed at a "
                 f"fixed figure."
@@ -411,8 +417,9 @@ def _template_placement(
         )
     return Placement(
         merchant=merchant, kind=PlacementKind.UNRESOLVED,
+        definition=named,
         unresolved_reason=(
-            f"You file {merchant} in {named or 'a recurring envelope'}, and "
+            f"You file {merchant} in {named.name}, and "
             f"this pay period holds {len(matches)} of them -- pick the one you "
             f"mean."
         ),

@@ -162,7 +162,7 @@ class TestANewEnvelopeAnswerMintsOnceAndNamesTheDefinition:
                 if line.line.posted_on == later_day
             )
             assert placement.kind is PlacementKind.PLACE
-            assert placement.placed.template_id == definition.id
+            assert placement.definition.template_id == definition.id
             assert placement.select_value == place_token(definition.id)
 
             filing = file_new_swipes(a_scope(seed_user), second.id)

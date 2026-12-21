@@ -243,7 +243,7 @@ class TestARuleWithholdsADepositTheBooksMayAlreadyHold:
             # so no template filter reaches it: it read a bare ``100.00``
             # beside a card reading ``$100.00`` until plan step
             # ``bank_import:X-gj-2b`` gave the fact ONE composer
-            # (``ArrivalsAlreadyHeld.why_it_could_double_count``), which the
+            # (``AlreadyHeld.why_it_could_double_count``), which the
             # refund half reads too.
             assert "$100.00" in story["withheld"][0]
             assert "holds 100.00" not in story["withheld"][0]

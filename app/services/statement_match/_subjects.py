@@ -130,7 +130,7 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
     reads the days, the screen reads the label and the kind, the accept door
     reads the kind, the id and the routing links, the unmatched-rows panel
     reads the projection day, the double-count safeguard
-    (:func:`~._already_held.spending_already_held`) reads the envelope's
+    (:class:`~._already_held.EnvelopeHome`) reads the envelope's
     definition and whether the row is itself an envelope, and
     :func:`~._submission.as_reviewed` reads
     the figure and the revision together.  ``TransferSpec`` carries the same
@@ -203,6 +203,12 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
             envelope a merchant's rule files into (ruling
             **bank_import:R-BI19**) of the row as it was read, rather than
             asking the database for the parent again.
+        category_id: The category the books file this money under, or ``None``
+            where they file it under none: the row's own, its envelope's for a
+            PURCHASE, the row's it pays for a SETTLEMENT, and the transfer's
+            for a transfer's side.  Carried so a deposit an income rule
+            answers can be told from money the owner filed as something else
+            (:class:`~._already_held.IncomeHome`, ruling#5150).
         is_envelope: Whether the row this candidate is, or is the payment of,
             is an ENVELOPE: money set aside for purchases, which its
             definition says (``Transaction.tracks_purchases``).  ``False`` for
@@ -286,6 +292,7 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
     transfer_id: "int | None" = None
     parent_id: "int | None" = None
     envelope_definition_id: "int | None" = None
+    category_id: "int | None" = None
     is_envelope: bool = False
     period: "DerivedPeriod | None" = None
     purchased_on: "date | None" = None
@@ -320,7 +327,7 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
         A purchase the owner logged, whatever its cash clock says, and any row
         marked paid.  What is left is a PLAN: a bill, an envelope or a
         transfer still projected, which asserts only the paycheck it is
-        budgeted in.  :func:`~._reads._rows_the_bank_never_showed` is the
+        budgeted in.  :func:`~._reads._held_rows` is the
         reader, and why the two are asked about differently is its subject
         (**ruling#4889**).
 

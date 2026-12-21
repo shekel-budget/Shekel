@@ -71,8 +71,6 @@ from typing import TYPE_CHECKING
 from ._verbs import Verb, VerbOffer
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
-    from app.services import pay_calendar
-
     from ._creations import PurchaseDestination
     from ._offers import BankLine, MatchProposal
     from ._placement import Placement
@@ -97,8 +95,8 @@ class AddAct(enum.Enum):
     :func:`~._verbs.offers_for` makes in as many words for ``add_waits``.  A
     template (or this module) asking ``line.amount > 0`` would be a SECOND
     spelling of :func:`~._leftovers._recordable_inflows`' own partition, and
-    the two would not even agree: an outflow the bank dates as MADE after it
-    POSTED reaches neither list (finding **N-325**).
+    the two would not even agree: a refund is money arriving and is filed as a
+    purchase (ruling **R-II**).
     """
 
     PURCHASE = "purchase"
@@ -270,35 +268,34 @@ class VerbPanel:
 
 @dataclass(frozen=True)
 class MatchCandidates:
-    """Every unexplained row of the pass, indexed for the MATCH tabs.
+    """Every row one bank line may be matched against by hand.
 
-    **Derived ONCE for the whole page rather than per card.**  A card's list
-    is its line's pay period, and 27 cards on the developer's own account
-    resolve to 11 periods -- so asking the calendar per card would be the
-    redundant producer call inside one request this package treats as a DRY
-    violation rather than as a cost.
+    Built for the one card whose pane is open, never for the whole page: which
+    rows a line may take is that line's own fact, because a row the app has
+    suggested for another line is offered to the line whose merchant it names
+    (:meth:`~._already_held.HeldRows.offered_to`, ruling#5151).
 
     Attributes:
-        calendar: The owner's
-            :class:`~app.services.pay_calendar.PayCalendar`, which places a
-            line.  Taken from the pass rather than loaded, so one request
-            holds ONE calendar.
-        by_period: The rows each pay period holds, keyed by its
-            ``period_index`` -- the owner's own 0-based ordinal, which
-            every derived period has.  **Not by ``period_id``**, which is
-            ``None`` for every period past the saved horizon, so keying on
-            it would collapse all of them onto one bucket.
-        every: Every unexplained row, in the pass's own order -- what the
-            search reaches.
+        every: Every row offered, in the pass's own order: what the search
+            reaches.
+        in_period: The ones the card opens on, before any search.
     """
 
-    calendar: "pay_calendar.PayCalendar"
-    by_period: "dict[int, tuple[CandidateRow, ...]]"
     every: "tuple[CandidateRow, ...]"
+    in_period: "tuple[CandidateRow, ...]"
 
     @classmethod
-    def of(cls, scope: "ReviewScope", review: "ReviewSet") -> "MatchCandidates":
-        """Return the pass's unexplained rows, indexed by pay period.
+    def of(
+        cls, scope: "ReviewScope", review: "ReviewSet", line: "BankLine",
+    ) -> "MatchCandidates":
+        """Return the rows *line*'s MATCH pane may offer.
+
+        **The period is the one the bank POSTED the line into**, and that is
+        the MATCH clock rather than the ADD clock: accepting a match writes
+        the bank's POSTED day onto every row it names, where recording a
+        purchase files it by the day it was MADE
+        (:attr:`~._offers.BankLine.happened_on`).  The two clocks differ by
+        ruling **R-FW** and each surface asks the one its own act turns on.
 
         **A row is in every period its own WINDOW touches**
         (:attr:`~._subjects.CandidateRow.expected_window`), which is the one
@@ -311,66 +308,36 @@ class MatchCandidates:
         Args:
             scope: The pass's scope, for the calendar.
             review: The pass.
+            line: The bank line the card is about.
 
         Returns:
-            The :class:`MatchCandidates`.
+            The :class:`MatchCandidates`.  :attr:`in_period` is empty when no
+            period covers the posting day -- which the pass's own calendar
+            split makes unreachable for a card, and is answered rather than
+            raised so that a later reader cannot be surprised.
         """
-        by_period: "dict[int, list[CandidateRow]]" = {}
-        for period in scope.calendar.periods:
-            for row in review.unmatched_rows:
-                window = row.expected_window
+        every = review.held_rows.offered_to(line)
+        period = scope.calendar.period_containing(line.posted_on)
+        return cls(
+            every=every,
+            in_period=() if period is None else tuple(
+                row for row in every
                 # **A row the app can date no way at all reaches no period.**
                 # It is unconstructible through either candidate arm -- a
                 # purchase's day is a NOT NULL column and a transaction's
                 # constructor declines a row whose period the calendar lacks
-                # -- and
-                # :func:`~._pairing.within_window` refuses the same row for
-                # the same reason, so the two readers cannot disagree about
-                # what an undatable row is worth.  The SEARCH still reaches
-                # it, because a bound the owner cannot widen is the cap
-                # finding **N-374** refused.
-                if window is None:
-                    continue
-                if (
-                    window[0] <= period.end_date
-                    and window[1] >= period.start_date
-                ):
-                    by_period.setdefault(
-                        period.period_index, []).append(row)
-        return cls(
-            calendar=scope.calendar,
-            by_period={
-                index: tuple(rows) for index, rows in by_period.items()
-            },
-            every=review.unmatched_rows,
+                # -- and :func:`~._pairing.within_window` refuses the same row
+                # for the same reason.  The SEARCH still reaches it, because a
+                # bound the owner cannot widen is the cap finding **N-374**
+                # refused.
+                if row.expected_window is not None
+                and row.expected_window[0] <= period.end_date
+                and row.expected_window[1] >= period.start_date
+            ),
         )
 
-    def for_line(self, line: "BankLine") -> "tuple[CandidateRow, ...]":
-        """Return the rows the card renders for one line, before any search.
-
-        **The period is the one the bank POSTED the line into**, and that is
-        the MATCH clock rather than the ADD clock: accepting a match writes
-        the bank's POSTED day onto every row it names, where recording a
-        purchase files it by the day it was MADE
-        (:attr:`~._offers.BankLine.happened_on`).  The two clocks differ by
-        ruling **R-FW** and each surface asks the one its own act turns on.
-
-        Args:
-            line: The bank line the card is about.
-
-        Returns:
-            That period's unexplained rows, or ``()`` when no saved period
-            covers the posting day -- which the pass's own calendar split
-            makes unreachable for a card, and is answered rather than raised
-            so that a later reader cannot be surprised.
-        """
-        period = self.calendar.period_containing(line.posted_on)
-        if period is None:
-            return ()
-        return self.by_period.get(period.period_index, ())
-
     def matching(self, query: str) -> "tuple[CandidateRow, ...]":
-        """Return every unexplained row of the account matching *query*.
+        """Return every row this line may take that matches *query*.
 
         **Over the whole account and never bounded**, which is the half of the
         developer's 2026-08-30 ruling that keeps a card payment groupable:
@@ -388,7 +355,7 @@ class MatchCandidates:
         Args:
             query: What the owner typed.  Empty (or blank) matches nothing,
                 because an empty search is not a search -- the caller renders
-                :meth:`for_line` instead.
+                :attr:`in_period` instead.
 
         Returns:
             The matching rows, in the pass's own order.

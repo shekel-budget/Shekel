@@ -14,6 +14,9 @@ from app.services.statement_match import (
     ReviewBounds,
     ReviewSet,
 )
+from app.services.statement_match._already_held import (  # pylint: disable=protected-access
+    HeldRows,
+)
 
 from tests.test_services.test_statement_match._builders import a_purchase, a_rule, an_import
 
@@ -156,7 +159,7 @@ class TestEveryBoundThePassPublishesWITHHOLDS:
             # barred*, and that is the value that reads as safe.  This helper
             # exercises no SKIP and no card-payment merchant, so empty is honest.
             account_payments=frozenset(),
-            proposals=(), unmatched=(), unmatched_rows=(),
+            proposals=(), unmatched=(), held_rows=HeldRows(rows=()),
             creatable=(), parked=(), answered_never=(),
             recordable_inflows=(),
             merchants=MerchantSection(merchants=(), templates=()),

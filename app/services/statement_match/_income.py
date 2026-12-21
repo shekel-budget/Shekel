@@ -145,11 +145,10 @@ def _load_line(
     The second refusal IS this door's own, and it is the exact mirror of the
     one :mod:`._create` applies: this door takes the lines
     :func:`~._rules.pipeline_for` routes to :attr:`~._rules.LinePipeline.
-    INCOME` and no others.  **The two DOORS are total over the lines the
-    schema allows** -- hand either one any line and exactly one accepts it --
-    which is a narrower claim than the one about the two LISTS the screen
-    builds from, where :func:`~._leftovers._creatable_lines` drops a class
-    (finding **N-325**) that reaches neither.
+    INCOME` and no others.  **The two DOORS partition the lines the schema
+    allows by what each is a candidate to become**, and the two lists the
+    screen builds are that same partition
+    (:func:`~._leftovers._by_pipeline`).
 
     **ONE refusal asking the dispatcher, worded two ways** (plan step
     ``bank_import:X-gj-2b``, after that step's own adversarial review).  It was

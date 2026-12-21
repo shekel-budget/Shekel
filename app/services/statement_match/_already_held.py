@@ -1,42 +1,43 @@
-"""What the books ALREADY HOLD that one bank line may be, in either direction.
+"""Which rows the owner wrote down could be the same money as one bank line.
 
-Plan step ``bank_import:X-gj-2b``.  Split out of :mod:`._reads`, whose subject
-is *what the review screen shows about this pass*; this one answers a narrower
-question that TWO pipelines now ask -- *does this period already hold money
-arriving that no bank line explains, which recording this line would count
-twice*.
+**One question, asked once per line**: could recording this line count money the
+books already hold?  The card names the rows it finds, and a standing rule
+files nothing at import where it finds any.  Rulings **bank_import:R-GW**,
+**R-II** and **R-BI19** asked it of a deposit, a refund and a charge in two
+separate tests; ruling#5151 and ruling#5150 made them one.
 
-**The question is about ARRIVING money and not about INCOME**, and every name
-in this module said the narrower word until plan step
-``bank_import:X-gj-2b-3``.  The set is filtered on ``cash_amount > 0`` over
-``ReviewSet.unmatched_rows``, which holds PURCHASE rows too -- a stored refund
-is a positive-cash row there since ruling **bank_import:R-II** -- so the
-answer always included rows that are not income.
+**What makes a row a candidate at all**, in every direction:
 
-**The split is what the 1,000-line ceiling on ``_reads`` was measuring.**  It
-had one caller while only the INCOME door asked it.  Ruling **R-II** routes a
-container-answered merchant credit into the PURCHASE pipeline
-(:func:`~._verdict.ruled`), which must ask the same question of the same rows
--- and a predicate reached from two pipelines through a method on one of their
-read models is the seam that ceiling exists to surface.
+* no accepted match claims it (:class:`HeldRows` holds only those);
+* its money moves the way the line's does;
+* it is near enough to be paired (:func:`~._pairing.within_window`);
+* it is not an envelope still planned, which is money its owner MEANT to
+  spend, so every swipe into it would be asked about
+  (:attr:`~._subjects.CandidateRow.is_planned_envelope`);
+* it is not a credit-card payback, which is worth the card spending it repays
+  and is not this account's swipe in another shape
+  (:attr:`~._subjects.CandidateRow.states_own_figure`).
 
-**Two facts since plan step ``bank_import:X-f6b-2`` (ruling
-**bank_import:R-BI19**), one per direction, and the second exists because
-the first's shape does not carry over.**  A deposit's counterpart is a bare
-row in a PERIOD -- a salary row whose span covers the day -- so
-:class:`ArrivalsAlreadyHeld` asks the period.  An outflow's counterpart is
-the same money *in another shape*: a purchase logged by hand at another
-amount or day, or a bill priced at another figure, so the amount is exactly
-what is wrong and no figure test can find it.  What CAN find it is the two
-things a hand-logged row shares with the swipe -- the merchant's name, and
-the container the merchant's swipes go in -- and :class:`SpendingAlreadyHeld`
-asks those.  Measured on the developer's own restore 2026-09-18 (X-f6b-2's
-handoff s.3d-1): 14 of 51 creatable outflows, 11 of them lines the
-search-gap guard does not reach, 1 needless warning among 20 accepted exact
-matches.
+**What makes a candidate count** is that it names the line's merchant, or that
+it is where recording the line would put it: in one of the envelopes a charge
+or a refund would go in (:class:`EnvelopeHome`), or among the income a deposit
+would join (:class:`IncomeHome`).
 
-Services-boundary discipline: plain data in, a frozen dataclass out, no Flask
-import, no query.  Every fact it needs arrives as an argument.
+**A different amount does not clear a row that counts.**  A purchase
+logged at ``$50.00`` for a ``$54.12`` swipe is wrong in exactly the amount.
+Until ruling#5150 a deposit smaller than every arriving row in its pay period
+was let through as though it could not be one of them, which holds only while
+the figure written down is right: ``$2,473.38`` written for a ``$2,400.00``
+deposit was counted twice with no warning.
+
+**A row the app has suggested for ANOTHER line** counts only where it names
+this line's merchant and not that line's (ruling#5151).  An exact figure is
+paired on the amount and the day alone, so a ``$50.00`` Shell charge takes the
+``$50.00`` purchase written down for Food Lion, and Food Lion's ``$54.12`` was
+then recorded beside it unasked.
+
+Services-boundary discipline: plain data in, frozen dataclasses out, no Flask
+import, no query.
 """
 
 from __future__ import annotations
@@ -47,400 +48,402 @@ from typing import TYPE_CHECKING, ClassVar
 
 from ._near import names_the_merchant
 from ._pairing import within_window
+from ._rules import is_inflow
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from ._offers import BankLine
     from ._subjects import CandidateRow
 
 
+def _could_be(row: "CandidateRow", line: "BankLine") -> bool:
+    """Return whether *row* is a candidate for *line* at all.
+
+    The four tests the module header lists, which hold in every direction.
+    Whether a candidate COUNTS is its name's and its home's answer.
+
+    Args:
+        row: A row no accepted match claims.
+        line: The bank line that might be recorded.
+
+    Returns:
+        Whether the row's money moves the line's way, near its day, and is
+        neither an envelope still planned nor a card payback.
+    """
+    return (
+        is_inflow(row.cash_amount) == is_inflow(line.amount)
+        and not row.is_planned_envelope
+        and row.states_own_figure
+        and within_window(row, line)
+    )
+
+
 @dataclass(frozen=True)
-class ArrivalsAlreadyHeld:
-    """Every unexplained ARRIVAL the books already hold for one line's period.
-
-    Ruling **bank_import:R-GW**, added after this step's own adversarial review measured
-    what the card was really protected by.  **Recording a deposit the books
-    already hold is the only way this door can double-count money**, and the
-    per-line safeguard the card was written around -- the pass's own near-miss
-    sentence (:meth:`ReviewSet.search_gap_for`) -- fires only where some TIER
-    admitted a candidate and declined it.  Measured on the developer's own
-    data 2026-08-27: it fires on **4 of 16** recordable inflows, and the three
-    it misses hardest are `$2,612.98`, `$2,612.97` and `$2,612.97` payroll
-    deposits -- **`$7,838.92`** -- each sitting in a pay period whose books
-    hold a `$2,473.38` salary row nothing explains.  Those rendered a bare
-    one-click tick, with only a card-level paragraph between the owner and a
-    duplicate; *a warning paragraph is not a door* is what ruling **R-GJ**
-    measured `$7,412.94` going through.
-
-    **It is a FACT and not a candidate**, which is the distinction ruling
-    **R-GD**'s third amendment turns on: that amendment withdrew the reviewed
-    line's candidate LIST because no bound made one anything but noise -- 0 of
-    18 inspected correct.  This names no candidate and scores nothing.  It
-    answers *does your budget already hold money arriving in this pay period that no
-    bank line explains*, which is a question about the PERIOD, and it is the
-    question whose answer decides whether recording this is a duplicate.
-
-    **The one narrowing is a PROOF, not a threshold**, and it is the same
-    argument ruling **bank_import:R-GW** rests on: a deposit SMALLER than the smallest
-    unexplained arriving row in its period cannot be any subset of them, because
-    every one of them is positive and already exceeds it.  So the five
-    dividends of `$0.12`-`$0.22` and the three card refunds of `$11.73`-
-    `$28.29` -- the eight lines this whole step exists for -- say nothing,
-    while every payroll deposit does.  Measured on the developer's own data
-    2026-08-27: **8 of 16** recordable inflows warn, against 4 of 16 for
-    ``search_gap_for`` alone, and the three payroll deposits worth `$7,838.92`
-    that had NO per-line signal now have one.
-
-    **The obvious alternative tightening is refused**: warn only where the
-    rows could SUM to this line is measured false on the shape it exists for --
-    the 2026-03-26 payroll deposit is `$2,573.42` and its period's two rows
-    come to `$2,573.38`, **four cents short**, which is finding **N-239**
-    exactly.  A bound that misses the case it was built for is the tolerance
-    this arc refuses; a bound that only drops what provably cannot match is
-    not one.
-
-    **THE SET IS WIDER THAN THE NAME SINCE RULING bank_import:R-II, AND THE
-    NAME IS A DEBT plan step ``bank_import:X-gj-2b-3`` OWNS.**  The filter is
-    ``cash_amount > 0`` over :attr:`~._reads.ReviewSet.unmatched_rows`, which
-    holds PURCHASE rows beside transaction rows -- and
-    :func:`~._valuation.purchase_candidate` sets ``cash_amount`` to the
-    stored figure in the parent's direction
-    (:func:`~app.services.cash_ledger.movement_cash_leg`), so a stored REFUND
-    under an expense row is a positive-cash row here.  That is
-    the right SET: the question is *could this money already be in the books*,
-    and a refund the books already hold is money that already arrived.  It is
-    the wrong WORD, and the NAME is what plan step ``bank_import:X-gj-2b-3``
-    changed: this class was ``IncomeAlreadyRecorded``, the method was
-    ``ReviewSet.income_already_recorded_in``, and the field the queue, the
-    cards and two templates carry was ``income_already_held`` -- 74 references
-    across 13 files, renamed together so no half of it can go on saying
-    *income* about a set that holds refunds.  The two template SENTENCES said
-    it out loud (*already holds N income row(s)*) and were changed in the same
-    pass; the service-composed one had already been corrected at
-    ``bank_import:X-gj-2b`` (see :meth:`why_it_could_double_count`), which is
-    what left the name and the words disagreeing.
+class HeldRow:
+    """One row no accepted match claims, and the line it is suggested for.
 
     Attributes:
-        rows: The unexplained ARRIVING rows whose pay period covers the day
-            the bank credited this line, in the order the offer set holds them.
-            **Not only income rows**: a stored REFUND is a positive-cash row
-            in ``unmatched_rows`` (ruling **bank_import:R-II**), and it is
-            money the books already hold arriving exactly as a salary row is.
-        total: What they come to, POSITIVE -- every member's ``cash_amount``
-            is, by the filter that selects them -- so the screen states the
-            figure without arithmetic in a template.
+        row: The row, as the pass priced it.
+        suggested_for: The bank line whose suggested match names this row, or
+            ``None`` where no suggestion does.  A suggestion is not an answer:
+            the owner has accepted nothing, so the row is still theirs to
+            match elsewhere.
     """
 
-    rows: "tuple[CandidateRow, ...]"
-    total: Decimal
+    row: "CandidateRow"
+    suggested_for: "BankLine | None"
 
-    #: The words the card's alert sets around the count and the total
-    #: (``books_already_hold``): WHO holds them, and WHICH rows.  Class-level
-    #: constants on the VALUE rather than words in the template, because the
-    #: twin below has different words and a template choosing between two
-    #: values' sentences with ``{% if %}`` is the second place for the
-    #: partition to be wrong (:attr:`~._leftovers.CreatableLine.warning`
-    #: states the rule).
-    who_holds: ClassVar[str] = "This pay period already holds"
-    which: ClassVar[str] = (
-        "your records say arrived and no bank line explains"
-    )
-    glyph_title: ClassVar[str] = (
-        "This pay period already holds money arriving that no bank line "
-        "explains."
-    )
+    def is_suggested_away_from(self, line: "BankLine") -> bool:
+        """Return whether another line's suggestion took this row from *line*.
 
-    @property
-    def why_it_could_double_count(self) -> str:
-        """Return the clause both withholding sentences are built from.
-
-        **ONE composition, because two spellings of one rule are two things
-        that can come to disagree** (plan step ``bank_import:X-gj-2b``, after
-        that step's own adversarial review).  The receipt the INCOME door
-        writes (:func:`~._filing._inflow_filings`) and the verdict the PURCHASE
-        pipeline writes (:func:`~._verdict.ruled`) are about the same fact
-        about the same period, and :mod:`._filing` states the rule for exactly
-        this in as many words: *the sentence this receipt reports and the
-        sentence the review screen prints beside the same line are the same
-        value rather than two spellings of one rule*.  The second spelling
-        arrived with the refund half, and it had already drifted -- it printed
-        the figure as a bare ``Decimal``.
-
-        **It does not say *income*, and that is not a wording preference.**
-        The rows it totals are every ARRIVING row the books hold and no line
-        explains, which since ruling **bank_import:R-II** includes a stored
-        refund -- a negative purchase, whose cash is positive.  **The class
-        was still called ``IncomeAlreadyRecorded`` when this sentence was
-        written**, because renaming it reached 74 references across 13 files;
-        the SENTENCE is what the owner reads, so it was made true first and
-        plan step ``bank_import:X-gj-2b-3`` renamed the rest to match.
-
-        **The FIGURE carries a currency symbol and separators**, which is what
-        every other money sentence this package composes does
-        (:func:`~._receipt_sentences.created_summary`, :mod:`._gaps`).  Both sides read
-        ``2473.38`` where the card beside them read ``$2,473.38``, because a
-        template's ``money()`` filter never reaches a string a service already
-        composed.
+        Args:
+            line: The bank line being asked about.
 
         Returns:
-            The clause, with no leading capital and no trailing stop, so each
-            caller sets it in its own sentence.
+            Whether the row is suggested for a line other than *line*, could
+            be *line* itself, and names *line*'s merchant and not the other's.
+            Where it names both, the two lines are one store's and the
+            suggestion had the better claim: it matched the figure.
         """
+        other = self.suggested_for
         return (
-            f"the pay period it falls in already holds "
-            f"${self.total:,.2f} your records say arrived and no bank line "
-            f"explains, so recording it automatically could count the same "
-            f"money twice"
+            other is not None
+            and other.line_id != line.line_id
+            and _could_be(self.row, line)
+            and names_the_merchant(line, self.row)
+            and not names_the_merchant(other, self.row)
         )
 
 
+@dataclass(frozen=True)
+class HeldRows:
+    """Every row the books hold that no accepted match claims, in offer order.
 
-def arrivals_already_held(
-    unmatched_rows, line: BankLine,
-) -> "ArrivalsAlreadyHeld | None":
-    """Return what the books already hold for *line*'s period, or ``None``.
+    Built once per pass (:func:`~._reads._held_rows`), so the rows a card
+    names, the rows its MATCH pane lists and the rows a rule withholds on come
+    from one list.
 
-    **The ONE statement of the double-count safeguard, and it has TWO callers
-    since plan step ``bank_import:X-gj-2b``.**  It was a method body reached
-    only by :meth:`ReviewSet.arrivals_already_held_in`, which serves the
-    lines the INCOME pipeline owns.  That step routes a container-answered
-    merchant credit into the PURCHASE pipeline instead, and those lines are
-    ruled by :func:`~._verdict.ruled` -- so a hazard this package added a
-    control for was live for a class the very next change routed past it.
-    Extracted rather than re-asked, so the two pipelines cannot come to
-    disagree about what the books already hold.
-
-    **The period is tested by the row's own SPAN** (``expected_on`` ..
-    ``expected_through``), which for a transaction IS its period and for a
-    refund purchase is the day it was made.  *The row carries its ``period``
-    whole since plan step ``bank_import:X-gz``*, and this test is
-    deliberately left on the span: asking ``period.covers`` here would widen
-    a refund's test from its day to its whole paycheck, which changes what the
-    safeguard counts and is nobody's ruling.
-
-    Args:
-        unmatched_rows: The candidate rows no bank line explains.
-        line: The inflow being considered.
-
-    Returns:
-        The :class:`ArrivalsAlreadyHeld`, or ``None`` when this period's
-        books hold nothing that could be the same money.
+    Attributes:
+        rows: One :class:`HeldRow` each: every row that records money moving,
+            and each plan the recorded statements could have shown.
     """
-    day = line.posted_on
-    rows = tuple(
-        row for row in unmatched_rows
-        if row.cash_amount > 0
-        and row.expected_on <= day <= row.expected_through
-    )
-    # **A deposit smaller than the SMALLEST of them cannot be any subset of
-    # them**, every one being positive -- so there is nothing for the owner
-    # to check and a sentence here would be the warning-on-every-row shape
-    # this package measures money going through.  A PROOF rather than a
-    # bound: it drops only what cannot match, at any tolerance.
-    if not rows or line.amount < min(row.cash_amount for row in rows):
-        return None
-    return ArrivalsAlreadyHeld(
-        rows=rows,
-        total=sum((row.cash_amount for row in rows), Decimal("0.00")),
-    )
+
+    rows: "tuple[HeldRow, ...]"
+
+    @property
+    def unexplained(self) -> "tuple[CandidateRow, ...]":
+        """Return the rows no suggestion names either.
+
+        Returns:
+            The rows, in offer order.
+        """
+        return tuple(
+            held.row for held in self.rows if held.suggested_for is None
+        )
+
+    def suggested_away_from(self, line: "BankLine") -> "tuple[HeldRow, ...]":
+        """Return the rows *line* lost to another line's suggestion.
+
+        Args:
+            line: The bank line being asked about.
+
+        Returns:
+            Each :class:`HeldRow` that
+            :meth:`HeldRow.is_suggested_away_from` answers for, in offer order.
+        """
+        return tuple(
+            held for held in self.rows if held.is_suggested_away_from(line)
+        )
+
+    def offered_to(self, line: "BankLine") -> "tuple[CandidateRow, ...]":
+        """Return every row the owner may match *line* against by hand.
+
+        Args:
+            line: The bank line whose MATCH pane is being drawn.
+
+        Returns:
+            The unexplained rows and the ones another line's suggestion took
+            from this one, in offer order.  A row this line's own suggestion
+            names is in neither: the pane draws those ticked, from the
+            suggestion.
+        """
+        return tuple(
+            held.row for held in self.rows
+            if held.suggested_for is None or held.is_suggested_away_from(line)
+        )
+
+    def offers_any_to(self, line: "BankLine") -> bool:
+        """Return whether :meth:`offered_to` holds anything for *line*.
+
+        Args:
+            line: The bank line a card is about.
+
+        Returns:
+            Whether MATCH has a row to offer.  It stops at the first one,
+            because every card on the page asks.
+        """
+        return any(
+            held.suggested_for is None or held.is_suggested_away_from(line)
+            for held in self.rows
+        )
 
 
 @dataclass(frozen=True)
-class SpendingAlreadyHeld:
-    """Every unexplained LEAVING row the books may already hold this line as.
-
-    Ruling **bank_import:R-BI19**, plan step ``bank_import:X-f6b-2``, finding
-    **N-381**.  The twin of :class:`ArrivalsAlreadyHeld` for money going OUT,
-    and what the automatic door lacked: ruling **R-GH**'s door files a NEW
-    swipe under a standing rule as its file is imported, with no press, and
-    the only guards on it were *the pass did not finish looking*
-    (:func:`~._gaps.search_gap`) and *the destination is proposed whole*.  A
-    row whose figure sits more
-    than :data:`~._near.NEAR_MISS_BOUND` from the line is never admitted by
-    the near tier and never reported -- so a purchase the owner logged by
-    hand at another amount, or a bill priced at another figure, was invisible
-    to both, and the rule filed the swipe a second time.  Measured on the
-    developer's 2026-09-15 import: 21 of 150 undisposed lines are purchases
-    logged at another amount or day, 10 are bills whose app amount differs.
-
-    **Two shapes, one fact, and NO narrowing by amount.**  The amount is what
-    is wrong in *another shape* -- `$50.00` logged for a `$54.12` swipe -- so
-    the inflow value's proof (a deposit smaller than the smallest row cannot
-    be any subset of them) is invalid here and is not copied.  The bounds are
-    the day window the pass already pairs across (:func:`~._pairing.within_window`,
-    :data:`~._pairing.DAY_WINDOW`) and the two things a hand-logged row shares
-    with the swipe:
-
-    * :attr:`named_for_merchant` -- rows whose label names the line's
-      merchant (:func:`~._near.names_the_merchant`, the near tier's own word
-      test), at any figure: a ``Food Lion`` purchase logged as `$50.00`, a
-      bill called ``GEICO auto``;
-    * :attr:`inside_destination` -- purchases under the DEFINITION the
-      owner's rule files this merchant into (plan step ``bank_import:X-f6c``
-      gave that container an identity across pay periods), whatever they are
-      called: a ``weekly shop`` entry in Groceries.  Empty where no rule
-      reaches the line, because there is then no destination to look in.
-
-    **Rejected shapes, each measured or argued in the ruling**: mirroring the
-    inflow's period-span test (an envelope still planned IS a leaving row
-    covering every day of its period, so every swipe would warn); either
-    shape alone (the first misses ``weekly shop``, the second misses bills
-    and rule-less lines); widening the near tier's published refusals to
-    ``TOO_FAR`` (it cannot reach the container, and it would make *did not
-    finish looking* say something false).
-
-    **Two leaving rows are never one of these, whatever they are named**, and
-    each is in ``unmatched_rows`` for the MATCH pane's sake:
-
-    * **an envelope still planned**
-      (:attr:`~._subjects.CandidateRow.is_planned_envelope`).  What it holds
-      is what the owner meant to spend, not money that left.  Both
-      new-envelope forms offer the MERCHANT as the envelope's name, so an
-      empty ``Food Lion`` envelope of `$500.00` would be *named for* every
-      Food Lion swipe and hold each back: the ruling's own rejected shape
-      above, reached by the default name.  An envelope HOLDING a purchase
-      needs no test here, because it is never a candidate (ruling
-      **R-BAL81**): its purchases are, and each counts.  One marked paid with
-      no purchase in it records money that moved, and counts;
-    * **a credit-card payback**
-      (:attr:`~._subjects.CandidateRow.states_own_figure`).  It is worth the
-      card spending it repays, which the card's own lines show, so a swipe on
-      this account is not that money in another shape.
-
-    **Its cost is stated**: while an envelope holds hand-logged unexplained
-    purchases within the window, every swipe into it is withheld from the
-    automatic door and needs the owner's tick.
+class EnvelopeHome:
+    """The envelopes recording a charge or a refund would put it in.
 
     Attributes:
-        named_for_merchant: The unexplained rows naming the line's merchant
-            inside the window, in the offer set's order.
-        inside_destination: The unexplained PURCHASES under the rule's
-            destination definition inside the window, in the offer set's
-            order.  A row in both is in both.
-        merchant: What the bank calls the merchant, for the sentence.
-        destination: What the card calls the rule's destination, for the
-            sentence, or ``None`` where no rule names one.
+        envelopes: What each is called, by its DEFINITION's id, which names an
+            envelope across pay periods (``transactions.template_id``).  A
+            definition and not one period's row, because the day on a purchase
+            logged by hand is a guess that crosses paydays.  Empty where no
+            rule names an envelope and the owner has picked none.
     """
 
-    named_for_merchant: "tuple[CandidateRow, ...]"
-    inside_destination: "tuple[CandidateRow, ...]"
-    merchant: str
-    destination: "str | None"
+    envelopes: "dict[int, str]"
 
-    #: The card's words (see :class:`ArrivalsAlreadyHeld`): the books rather
-    #: than the period, because the window reaches across periods.
-    who_holds: ClassVar[str] = "Your records already hold"
-    which: ClassVar[str] = "leaving that no bank line explains"
-    glyph_title: ClassVar[str] = (
-        "Your records already hold spending near this line that no bank "
-        "line explains, named for this merchant or inside its envelope."
+    #: What the glyph's title adds about where the rows were found.
+    glyph_where: ClassVar[str] = (
+        ", named for this merchant or inside its envelope"
     )
 
     @property
-    def rows(self) -> "tuple[CandidateRow, ...]":
-        """Return every row either shape found, once each.
+    def where(self) -> str:
+        """Return where a row this home holds was found, for a sentence.
 
         Returns:
-            The union: the rows named for the merchant first, then the rows
-            only the container found, each run in the offer set's order.  A
-            row found both ways is listed once, where the name found it.
+            ``inside Groceries``, or ``inside Groceries or Household``.
         """
-        seen = set()
-        rows = []
-        for row in self.named_for_merchant + self.inside_destination:
-            key = (row.kind, row.row_id)
-            if key not in seen:
-                seen.add(key)
-                rows.append(row)
-        return tuple(rows)
+        return f"inside {' or '.join(self.envelopes.values())}"
+
+    def holds(self, row: "CandidateRow", _line: "BankLine") -> bool:
+        """Return whether *row* is already in one of these envelopes.
+
+        A purchase in one counts whatever it is called or worth, so this does
+        not read the line :meth:`IncomeHome.holds` does.
+
+        Args:
+            row: A candidate for the line.
+
+        Returns:
+            Whether the row is a purchase in one of them.  No other kind of
+            row is IN an envelope, so none carries an
+            ``envelope_definition_id``.
+        """
+        return row.envelope_definition_id in self.envelopes
+
+
+@dataclass(frozen=True)
+class IncomeHome:
+    """What recording a deposit as income would file it under.
+
+    Attributes:
+        category_id: The income category the owner's rule names for this payer,
+            or ``None`` where recording it would file it under none.
+    """
+
+    category_id: "int | None"
+
+    #: See :attr:`EnvelopeHome.glyph_where`.  A deposit has no envelope.
+    glyph_where: ClassVar[str] = ""
+
+    #: See :attr:`EnvelopeHome.where`.
+    where: ClassVar[str] = "dated near it"
+
+    def holds(self, row: "CandidateRow", line: "BankLine") -> bool:
+        """Return whether *row* could be this deposit already written down.
+
+        **With no rule, every arriving row could be**, because nothing says
+        what the deposit is.  A refund logged by hand is one of them: it is
+        money arriving too.
+
+        **With a rule, a row the owner filed under some OTHER category is
+        weaker evidence, and only there does the amount have a say.**  A
+        ``$0.15`` dividend is not the ``$2,473.38`` salary beside it, and asking
+        would stop the rule filing any dividend near an unmatched paycheck.
+        But a payer's ``$312.00`` can be the ``$300.00`` reimbursement written
+        down under another category, and no one is there to notice when a rule
+        files it.  So such a row counts where the deposit covers it, as it did
+        before ruling#5150, which asked for more warnings and not fewer.
+
+        Args:
+            row: A candidate for *line*.
+            line: The deposit.
+
+        Returns:
+            Whether the row counts.
+        """
+        return (
+            self.category_id is None
+            or row.category_id in (None, self.category_id)
+            or row.cash_amount <= line.amount
+        )
+
+
+@dataclass(frozen=True)
+class AlreadyHeld:
+    """The rows that could be one bank line, and the words that say so.
+
+    Attributes:
+        line: The bank line that might be recorded.
+        home: Where recording it would put it.
+        named_for_merchant: The unexplained rows whose label names the line's
+            merchant (:func:`~._near.names_the_merchant`), at any figure.
+        inside_destination: The unexplained rows :attr:`home` holds.  A row
+            found both ways is in both.
+        suggested_elsewhere: The rows named for this merchant that the app has
+            suggested for another line (:meth:`HeldRows.suggested_away_from`).
+    """
+
+    line: "BankLine"
+    home: "EnvelopeHome | IncomeHome"
+    named_for_merchant: "tuple[CandidateRow, ...]"
+    inside_destination: "tuple[CandidateRow, ...]"
+    suggested_elsewhere: "tuple[HeldRow, ...]"
+
+    #: Whose records these are, which opens the card's alert
+    #: (``books_already_hold``).  The template sets the count, the total and
+    #: the rows around it and chooses no word itself.
+    who_holds: ClassVar[str] = "Your records already hold"
+
+    @property
+    def rows(self) -> "tuple[CandidateRow, ...]":
+        """Return every row found, once each.
+
+        Returns:
+            The rows named for the merchant, then the ones only the home
+            holds, then the ones suggested for another line, each run in offer
+            order.
+        """
+        named = {(row.kind, row.row_id) for row in self.named_for_merchant}
+        return (
+            self.named_for_merchant
+            + tuple(
+                row for row in self.inside_destination
+                if (row.kind, row.row_id) not in named
+            )
+            + tuple(held.row for held in self.suggested_elsewhere)
+        )
 
     @property
     def total(self) -> Decimal:
-        """Return what the rows come to, SIGNED -- negative, money leaving.
-
-        Signed because the card's alert prints it through the ``money``
-        macro beside the rows it lists, and those print signed (`-$50.00`);
-        the clause :attr:`why_it_could_double_count` composes says the
-        direction as a WORD (*$50.00 leaving*) and prints the magnitude, as
-        the arriving twin's does.  One value, two renderings, each the
-        convention of the sentence it sits in.
+        """Return what the rows come to, signed as the bank signs a line.
 
         Returns:
-            The sum of the rows' cash effect.
+            The sum of their cash effect: negative for money leaving.
         """
         return sum((row.cash_amount for row in self.rows), Decimal("0.00"))
 
     @property
-    def why_it_could_double_count(self) -> str:
-        """Return the clause the withholding sentence is built from.
+    def _nothing_explains(self) -> str:
+        """Return the clause saying nobody has answered for these rows.
 
-        The twin of :meth:`ArrivalsAlreadyHeld.why_it_could_double_count`,
-        composed once for the receipt and the screen for the reason stated
-        there.  It names WHICH of the two shapes found the rows, because that
-        is what tells the owner where to look: beside the merchant's other
-        rows, or inside the envelope the rule would file into.
+        Returns:
+            That no bank line explains them, or, where the app has suggested
+            one for some other line, that the owner has matched them to none:
+            the first would contradict the suggestion the page is showing.
+        """
+        if self.suggested_elsewhere:
+            return "that you have matched to no bank line"
+        return "that no bank line explains"
+
+    @property
+    def _moving(self) -> str:
+        """Return which way the money goes, as a word."""
+        return "arriving" if is_inflow(self.line.amount) else "leaving"
+
+    @property
+    def which(self) -> str:
+        """Return which rows these are, after the count and the total.
+
+        Returns:
+            For example ``leaving that no bank line explains``.
+        """
+        return f"{self._moving} {self._nothing_explains}"
+
+    @property
+    def glyph_title(self) -> str:
+        """Return the warning glyph's title on the card's summary.
+
+        Returns:
+            One sentence, naming no figure: the opened card has those.
+        """
+        what = "money arriving" if is_inflow(self.line.amount) else "spending"
+        return (
+            f"{self.who_holds} {what} near this line "
+            f"{self._nothing_explains}{self.home.glyph_where}."
+        )
+
+    @property
+    def why_it_could_double_count(self) -> str:
+        """Return the clause a withheld rule's sentence is built from.
+
+        One composition for the import's receipt and the card, so the two say
+        the same thing about the same line.  It says WHERE the rows were
+        found, which is what tells the owner where to look, and its figure
+        carries a currency symbol because no template filter reaches a
+        sentence a service composed.
 
         Returns:
             The clause, with no leading capital and no trailing stop.
         """
+        merchant = self.line.merchant_label
         found = []
         if self.named_for_merchant:
-            found.append(f"named for {self.merchant}")
+            found.append(f"named for {merchant}")
         if self.inside_destination:
-            found.append(f"inside {self.destination}")
+            found.append(self.home.where)
+        if self.suggested_elsewhere:
+            found.append(f"named for {merchant} but suggested for another line")
         return (
-            f"your records already hold ${-self.total:,.2f} leaving that no "
-            f"bank line explains, {' or '.join(found)}, so recording it "
+            f"your records already hold ${abs(self.total):,.2f} "
+            f"{self.which}, {' or '.join(found)}, so recording it "
             f"automatically could count the same money twice"
         )
 
+    def suggested_for(self, row: "CandidateRow") -> "BankLine | None":
+        """Return the other line the app has suggested *row* for, or ``None``.
 
-def spending_already_held(
-    unmatched_rows, line: "BankLine", destination_id: "int | None",
-    destination_name: "str | None",
-) -> "SpendingAlreadyHeld | None":
-    """Return what the books may already hold *line* as, or ``None``.
+        Args:
+            row: One of :attr:`rows`.
 
-    **The ONE statement of the outflow-side safeguard**, read by the card and
-    by :func:`~._verdict.ruled` -- the same value, so the sentence the
-    automatic door withholds on and the rows the screen names cannot come
-    from two derivations (finding **N-359**'s rule, one direction over).
+        Returns:
+            That line, so the card can say whose suggestion matching the row
+            here would end.
+        """
+        for held in self.suggested_elsewhere:
+            if (held.row.kind, held.row.row_id) == (row.kind, row.row_id):
+                return held.suggested_for
+        return None
+
+
+def already_held(
+    held: HeldRows, line: "BankLine", home: "EnvelopeHome | IncomeHome",
+) -> "AlreadyHeld | None":
+    """Return the rows that could already be *line*, or ``None``.
+
+    **The one producer of that answer**, whatever asks and whichever way the
+    money moves.
 
     Args:
-        unmatched_rows: The candidate rows no bank line explains
-            (:attr:`~._reads.ReviewSet.unmatched_rows`).
-        line: The outflow being considered.
-        destination_id: The DEFINITION the owner's rule files this line's
-            merchant into (:attr:`~._placement.Placement.definition_id`), or
-            ``None`` where no rule names one.
-        destination_name: What the card calls it, or ``None``.
+        held: The rows no accepted match claims
+            (:attr:`~._reads.ReviewSet.held_rows`).
+        line: The bank line that might be recorded.
+        home: Where recording it would put it.
 
     Returns:
-        The :class:`SpendingAlreadyHeld`, or ``None`` when neither shape finds
-        a row -- which is the state that makes filing safe, and the screen
-        says nothing rather than saying it is fine.
+        The :class:`AlreadyHeld`, or ``None`` where no row could be this line:
+        the state in which recording it is safe, and the screen says nothing.
     """
-    # Neither an envelope still planned nor a card payback is this line's
-    # money in another shape; see the class docstring.
-    leaving = [
-        row for row in unmatched_rows
-        if row.cash_amount < 0
-        and not row.is_planned_envelope
-        and row.states_own_figure
-        and within_window(row, line)
-    ]
-    named = tuple(row for row in leaving if names_the_merchant(line, row))
-    # Purchases alone, by what the field is: no other kind is in an envelope,
-    # so none carries an ``envelope_definition_id``.
-    inside = tuple(
-        row for row in leaving
-        if destination_id is not None
-        and row.envelope_definition_id == destination_id
-    )
-    if not named and not inside:
+    near = tuple(row for row in held.unexplained if _could_be(row, line))
+    named = tuple(row for row in near if names_the_merchant(line, row))
+    inside = tuple(row for row in near if home.holds(row, line))
+    elsewhere = held.suggested_away_from(line)
+    if not (named or inside or elsewhere):
         return None
-    return SpendingAlreadyHeld(
+    return AlreadyHeld(
+        line=line,
+        home=home,
         named_for_merchant=named,
         inside_destination=inside,
-        merchant=line.merchant_label,
-        destination=destination_name,
+        suggested_elsewhere=elsewhere,
     )

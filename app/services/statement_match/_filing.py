@@ -461,28 +461,17 @@ def _inflow_filings(
       side.  It applies unchanged here: a line nothing finished searching for
       has not been shown to collide with anything.
     * **The books may ALREADY HOLD this deposit**, which is the hazard the
-      outflow side does not have.
-      :meth:`~._reads.ReviewSet.arrivals_already_held_in` answers it -- does
-      this deposit's own pay period hold unexplained income that could contain
-      it -- and under a human tick the card renders that warning and the person
-      decides.  **There is no person here**, so a rule withholds wherever the
-      card would have warned.
+      outflow side has too.
+      :attr:`~._leftovers.RecordableInflow.already_held` answers it, and under
+      a human tick the card renders that warning and the person decides.
+      **There is no person here**, so a rule withholds wherever the card would
+      have warned.
 
     **Neither can stand in for the other, and assuming one could is what made
-    the omission a MONEY defect.**  The double-count guard tests
-    ``row.expected_on <= day <= row.expected_through``, so it sees only rows in
-    the deposit's own pay period; the near tier reaches ACROSS periods by
-    ``DAY_WINDOW``.  A candidate row one period over is invisible to the first
-    and visible to the second.  Their fail sets are not nested, so a door
-    holding one of them holds neither's whole property.
-
-    Measured on the developer's own account 2026-08-31, over the 16 recordable
-    inflows: it is quiet for all five dividends (`$0.12`-`$0.22`) and all three
-    merchant credits (`$11.73`-`$28.29`), and fires for the seven payroll
-    deposits and for the `$200.00` member deposit -- whose period holds a
-    `$2,473.38` and a `$100.00` row, so `$200.00` is not provably outside them.
-    So the withholding costs this step nothing it was built for and holds back
-    exactly the line whose books cannot be shown to be missing it.
+    the omission a MONEY defect.**  The gap says a search did not finish and
+    names no row; the second names rows, and says nothing of the ones the pass
+    could not price.  A door holding one of them holds neither's whole
+    property.
 
     Args:
         review: What this pass offers, whose recordable inflows carry the
@@ -524,15 +513,10 @@ def _inflow_filings(
         # side -- *a line the pass never finished looking at has not been shown
         # to collide with anything* -- and the same is true of a deposit.
         #
-        # **The double-count guard below cannot stand in for it**, which is
-        # what made the omission a money defect rather than a tidiness one:
-        # :meth:`~._reads.ReviewSet.arrivals_already_held_in` tests
-        # ``row.expected_on <= day <= row.expected_through``, so it sees only
-        # rows in the deposit's OWN pay period, while the near tier reaches
-        # across periods by ``DAY_WINDOW``.  A candidate row one period over is
-        # therefore invisible to the guard and visible to the gap -- so a
-        # deposit the pass explicitly declined to conclude about was being
-        # filed with no press.
+        # **The double-count guard below cannot stand in for it**: a row the
+        # pass could not price is one that guard never sees, so a deposit the
+        # pass explicitly declined to conclude about was being filed with no
+        # press.
         gap = review.search_gap_for(inflow.line)
         if gap is not None:
             withheld.append(WithheldLine(
@@ -544,7 +528,7 @@ def _inflow_filings(
                 ),
             ))
             continue
-        held = review.arrivals_already_held_in(inflow.line)
+        held = inflow.already_held
         if held is not None:
             withheld.append(WithheldLine(
                 line=inflow.line,

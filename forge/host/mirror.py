@@ -1,0 +1,58 @@
+"""Root's mirror of a source, and the one way homelab-apply runs git.
+
+Each source (``sources.py``) has a bare mirror, ``MIRRORS/NAME.git``, in a folder only root
+reads: homelab-apply fetches into it and reads only from it, never from a checkout, since a
+checkout and its branches are whatever the account that owns it made them.  The commit last
+installed from a source is its mirror's ref ``INSTALLED``.
+
+git reads no settings but the mirror's own: none of the caller's environment, home or system
+configuration.  An ``ssh`` source is reached with a key of root's own, ``KEYS/NAME``, and its host
+is checked against ``KNOWN_HOSTS``.
+"""
+
+import subprocess
+from dataclasses import dataclass
+from pathlib import Path
+
+from refusal import Refusal
+from sources import Source
+
+MIRRORS = Path("/var/lib/homelab-apply/mirrors")
+KEYS = Path("/etc/homelab-apply/keys")
+KNOWN_HOSTS = Path("/etc/homelab-apply/known_hosts")
+INSTALLED = "refs/homelab-apply/installed"
+
+
+@dataclass(frozen=True)
+class Mirror:
+    """A source's mirror: the bare repository at ``path``."""
+
+    source: Source
+    path: Path
+
+    @classmethod
+    def of(cls, source: Source, mirrors: Path) -> "Mirror":
+        """``source``'s mirror under the folder ``mirrors``."""
+        return cls(source, mirrors / f"{source.name}.git")
+
+    def run(self, *arguments: str) -> subprocess.CompletedProcess[str]:
+        """git ``arguments`` in the mirror, whatever its exit."""
+        ssh = (f"ssh -F none -o BatchMode=yes -o IdentitiesOnly=yes "
+               f"-o IdentityFile={KEYS / self.source.name} -o UserKnownHostsFile={KNOWN_HOSTS} "
+               f"-o StrictHostKeyChecking=yes")
+        return subprocess.run(["git", "-C", str(self.path), *arguments], check=False,
+                              capture_output=True, text=True, encoding="utf-8", errors="replace",
+                              env={"PATH": "/usr/bin", "GIT_CONFIG_NOSYSTEM": "1",
+                                   "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_TERMINAL_PROMPT": "0",
+                                   "GIT_SSH_COMMAND": ssh})
+
+    def output(self, *arguments: str) -> str:
+        """What git prints for ``arguments`` in the mirror.
+
+        Raises Refusal, quoting git, when it fails.
+        """
+        ran = self.run(*arguments)
+        if ran.returncode != 0:
+            raise Refusal(f"git {' '.join(arguments)} in {self.source.name}'s mirror: "
+                          f"{ran.stderr.strip()}")
+        return ran.stdout

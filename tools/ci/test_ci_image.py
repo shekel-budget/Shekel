@@ -22,7 +22,8 @@ import yaml
 from app.utils.dates import DISPLAY_TIMEZONE
 from tools.ci import arcs
 from tools.ci.test_build_image_action import USES as BUILD_IMAGE
-from tools.ci.test_ci_workflow import INSTALL_STEP, _jobs, _run_step, _steps, _workflows
+from tools.ci.test_ci_workflow import (
+    CHECKOUT, CHECKOUT_STEP, INSTALL_STEP, _jobs, _run_step, _steps, _workflows)
 from tools.ci.test_dockerfile_uv_action import USES as DOCKERFILE_UV
 
 
@@ -102,11 +103,11 @@ class TestTheImageIsBuiltAndCheckedBeforeAMerge:
         assert set(job) == {"runs-on", "timeout-minutes", "env", "steps"}
         assert job["env"] == {"IMAGE": self.IMAGE}
         assert [step["name"] for step in job["steps"]] == [
-            "Checkout code", INSTALL_STEP, self.BUILD, self.DIGEST, self.UV, self.IMPL,
+            CHECKOUT_STEP, INSTALL_STEP, self.BUILD, self.DIGEST, self.UV, self.IMPL,
             self.PACKAGES, self.INSTALLERS, self.CLOCK, self.DEPLOYS,
         ]
         steps = _steps("image")
-        assert steps["Checkout code"]["with"] == {"persist-credentials": False}
+        assert steps[CHECKOUT_STEP] == {"name": CHECKOUT_STEP, "uses": CHECKOUT}
         assert steps[self.BUILD] == {"name": self.BUILD, "id": "build", "uses": BUILD_IMAGE,
                                      "with": {"push": False, "load": True,
                                               "tags": "${{ env.IMAGE }}"}}

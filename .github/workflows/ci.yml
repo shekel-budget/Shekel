@@ -44,6 +44,11 @@
 # .github/actions/install-lock: ``.python-version``'s interpreter and
 # ``uv.lock``'s packages, installed by the Dockerfile's uv.
 #
+# WHAT A JOB JUDGES.  Every job's first step is .github/actions/checkout: on a
+# pull request, the merge of its head with its base, which each job makes for
+# itself, one commit for the whole run (ruling#5131); on any other event the
+# commit the run is of.
+#
 # THE TIME LIMITS (ruling#2328, ruling#2330).  Every job carries a
 # ``timeout-minutes`` of twice its longest successful run, rounded up to a
 # whole five minutes, so GitHub cancels a stalled job (the verdict reads a
@@ -130,13 +135,10 @@ jobs:
       # The check reads the merge it judges beside the whole history of dev
       # and main -- the lines each branch took in and the commits that took
       # them, every card either ever marked, and what will have shipped once
-      # the merge and the other branch meet -- so this checkout is full; the
-      # history is only READ.
+      # the merge and the other branch meet -- which the checkout every job
+      # makes holds; the history is only READ.
       - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
+        uses: $/.github/actions/checkout
 
       # This job holds secrets, so it runs the least third-party code it can:
       # the two packages the check imports (``requests``, and ``cryptography``
@@ -152,17 +154,17 @@ jobs:
       # ── 4e. The one write rule over ship markers ─────────────────
       # Which change may add, change or delete a card's ship marker
       # ``plan/ships/N`` (ruling balance:R-BAL359; step X-cx's M2): the merge
-      # this run checked out (``github.sha``: a pull request's trial merge,
-      # or the commit a queue group's target becomes) is judged as the change
-      # it makes to its first parent, the target's tip, for the ONE pull
-      # request the event names: a pull request's number, or a queue group's
-      # branch, which ends with the number of the one it merges (each event
-      # carries only its own field, and a push neither, so ``PULL`` is empty
-      # on a push).  The job's own token reads that pull request's base, head
-      # branch and head commit, and a merge whose second parent is not that
-      # head is not judged (exit 2).  A push to main was
-      # judged in main's queue, its only way in (R-BAL322), so the check says
-      # so and exits 0.
+      # this job checked out (its ``HEAD``: a pull request's merge, which the
+      # checkout step made, or the commit a queue group's target becomes) is
+      # judged as the change it makes to its first parent, the target's tip as
+      # the event found it, for the ONE pull request the event names: a pull
+      # request's number, or a queue group's branch, which ends with the number
+      # of the one it merges (each event carries only its own field, and a push
+      # neither, so ``PULL`` is empty on a push).  The job's own token reads
+      # that pull request's base, head branch and head commit, and a merge
+      # whose second parent is not that head is not judged (exit 2).  A push to
+      # main was judged in main's queue, its only way in (R-BAL322), so the
+      # check says so and exits 0.
       #
       # Rule 7 is the plan tracker's to judge (its /ci/landing door; step 9.1,
       # card step#4279), asked only when the change records a card or writes a
@@ -192,13 +194,12 @@ jobs:
       - name: Ship markers against the write rule
         env:
           EVENT_NAME: ${{ github.event_name }}
-          MERGE_SHA: ${{ github.sha }}
           PULL: ${{ github.event.pull_request.number || github.event.merge_group.head_ref || '' }}
           GITHUB_TOKEN: ${{ github.token }}
           PLAN_CI_ACCESS_ID: ${{ secrets.PLAN_CI_ACCESS_ID }}
           PLAN_CI_ACCESS_SECRET: ${{ secrets.PLAN_CI_ACCESS_SECRET }}
           PLAN_CI_KEY: ${{ secrets.PLAN_CI_KEY }}
-        run: python -m tools.quill.landing "${EVENT_NAME}" "${MERGE_SHA}" "${PULL}"
+        run: python -m tools.quill.landing "${EVENT_NAME}" "$(git rev-parse HEAD)" "${PULL}"
 
   tools:
     runs-on: ubuntu-26.04
@@ -206,15 +207,7 @@ jobs:
     steps:
       # ── 1. Check out the repository ──────────────────────────────
       - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          # The default depth-1 checkout: no tools test reads this checkout's
-          # history (the plan gate's git arms did, until step X-cx's S3b deleted
-          # the gate).
-          # Nothing here pushes, so the GITHUB_TOKEN need not persist in
-          # .git/config.  Avoids the credential-persistence vector (zizmor
-          # artipacked).
-          persist-credentials: false
+        uses: $/.github/actions/checkout
 
       - name: Install the lock
         uses: $/.github/actions/install-lock
@@ -265,9 +258,7 @@ jobs:
     timeout-minutes: 5  # longest of 212 runs: 1.12 min
     steps:
       - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+        uses: $/.github/actions/checkout
 
       # The runtime set only: importing the law imports the ``app`` package,
       # and the check needs nothing the dev tools add.
@@ -304,9 +295,7 @@ jobs:
     timeout-minutes: 20  # longest of 203 runs: 8.47 min
     steps:
       - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+        uses: $/.github/actions/checkout
 
       - name: Install the lock
         uses: $/.github/actions/install-lock
@@ -428,9 +417,7 @@ jobs:
         shard: [0, 1, 2, 3, 4, 5]
     steps:
       - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+        uses: $/.github/actions/checkout
 
       - name: Install the lock
         uses: $/.github/actions/install-lock
@@ -545,8 +532,8 @@ jobs:
       # Shard 3 because it had the lowest mean wall time of the six over the
       # six newest green runs (449-693 s, against 704-742 s for shard 0, which
       # carries step 7b), measured 2026-10-20.  The bench case's second state
-      # is a commit it makes of HEAD's own tree, so the default depth-1 clone
-      # holds both; the bench runs uv, which the install step put on PATH.
+      # is a commit it makes of HEAD's own tree, so it reads no history; the
+      # bench runs uv, which the install step put on PATH.
       - name: Run the rehearsal kit's cluster tests (shard 3)
         if: strategy.job-index == 3
         run: pytest tools/rehearsal -c /dev/null -q -m cluster
@@ -582,9 +569,7 @@ jobs:
       IMAGE: shekel:ci
     steps:
       - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+        uses: $/.github/actions/checkout
 
       # The interpreter alone, for the deploys below, whose tool reads the
       # standard library.  Its venv is no part of the image: .dockerignore
@@ -754,9 +739,7 @@ jobs:
     timeout-minutes: 5  # longest of 197 runs: 0.55 min
     steps:
       - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+        uses: $/.github/actions/checkout
 
       # The interpreter alone: the verdict reads its input with the
       # standard library.
@@ -788,9 +771,7 @@ jobs:
     timeout-minutes: 5  # longest of 208 runs: 1.65 min
     steps:
       - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+        uses: $/.github/actions/checkout
 
       # The Python linters (yamllint, jactionlint, zizmor, djlint, rumdl) and
       # jinja2 for the template parse check, all from the lock.

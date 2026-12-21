@@ -44,9 +44,7 @@ jobs:
     runs-on: ubuntu-26.04
     steps:
       - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+        uses: $/.github/actions/checkout
 
       # The runtime set only: importing the law imports the ``app`` package,
       # and the check needs nothing the dev tools add.

@@ -59,6 +59,13 @@ TOOLS_STEP = "Lint and test every tools package"
 #: GitHub-hosted runner may run.
 GITHUB_DEFAULT_TIMEOUT_MINUTES = 360
 
+#: The checkout action, the first step of every job that judges a change or runs on a schedule
+#: here (ruling#5131; :mod:`tools.ci.test_checkout_action`), by the ``$/`` form
+#: :data:`INSTALL_LOCK` is called by.
+CHECKOUT = "$/.github/actions/checkout"
+#: The step that calls it, named alike in every job.
+CHECKOUT_STEP = "Checkout code"
+
 #: The install action every job that runs Python calls, by the ``$/`` form GitHub loads from
 #: the workflow's own commit (ruling#2375).
 INSTALL_LOCK = "$/.github/actions/install-lock"
@@ -321,15 +328,12 @@ class TestTheWorkflowIsWiredToTheAnswer:
     def test_the_rehearsal_kit_s_cluster_tests_run_on_one_shard(self):
         """The ``cluster`` tests the tools job deselects run in the test job, on ONE
         shard, which must be one the matrix still has: a shard index past its end would skip
-        the step on every run, and a skipped step reads green (ruling balance:R-BAL327).  The
-        job's checkout is the default depth of 1: the bench case's second state is a commit
-        it makes of HEAD's own tree, never an older one."""
+        the step on every run, and a skipped step reads green (ruling balance:R-BAL327)."""
         job = _jobs()["test"]
         step = _steps("test")[REHEARSAL_STEP]
         assert step["run"] == "pytest tools/rehearsal -c /dev/null -q -m cluster"
         assert step["if"] == f"strategy.job-index == {REHEARSAL_SHARD}"
         assert REHEARSAL_SHARD in job["strategy"]["matrix"]["shard"]
-        assert _steps("test")["Checkout code"]["with"] == {"persist-credentials": False}
 
     def test_no_step_in_a_graded_job_carries_a_condition_of_its_own(self):
         """Every step of a graded job runs, bar the test job's two legs on one shard each.
@@ -560,24 +564,26 @@ class TestTheLandingCheckAsksTheDoorWithSecretsOfItsOwn:
     #: check and exit 0, an ``env:`` could hand a step a secret or move uv's index, and a
     #: ``continue-on-error`` could fail green: none may be added unseen.
     SHAPES = {
-        "Checkout code": {"name", "uses", "with"},
+        CHECKOUT_STEP: {"name", "uses"},
         INSTALL_STEP: {"name", "uses", "with"},
         CHECK: {"name", "env", "run"},
     }
 
     def test_the_job_judges_the_merge_checked_out_over_full_history_in_order(self):
-        """Unconditional, waiting on nothing, a full checkout, the install, and the check
-        handed the event, the commit checked out, the pull request the event names, the job's
-        own token and the door's three secrets, each under the name the check reads it by."""
+        """Unconditional, waiting on nothing, the checkout, which holds the whole history and
+        a pull request's merge (:mod:`tools.ci.test_checkout_action`), the install, and the
+        check handed the event, the commit checked out (``HEAD``, never ``github.sha``, which
+        on Gitea is a pull request's head and no merge; ruling#5131), the pull request the
+        event names, the job's own token and the door's three secrets, each under the name the
+        check reads it by."""
         job = _jobs()["landing"]
         assert "needs" not in job and "if" not in job
         assert [step["name"] for step in job["steps"]] == [
-            "Checkout code", INSTALL_STEP, self.CHECK,
+            CHECKOUT_STEP, INSTALL_STEP, self.CHECK,
         ]
-        assert job["steps"][0]["with"] == {"fetch-depth": 0, "persist-credentials": False}
+        assert job["steps"][0]["uses"] == CHECKOUT
         check = _steps("landing")[self.CHECK]
         assert check["env"] == {"EVENT_NAME": "${{ github.event_name }}",
-                                "MERGE_SHA": "${{ github.sha }}",
                                 "PULL": TestTheEventIsReadWhereItIsUsed.PULL,
                                 landing.PULL_TOKEN_VARIABLE: "${{ github.token }}",
                                 **{name: f"${{{{ secrets.{name} }}}}"
@@ -586,13 +592,13 @@ class TestTheLandingCheckAsksTheDoorWithSecretsOfItsOwn:
         # asked, and a ``|| true`` would let a refusal fall on the floor.
         assert "if" not in check
         assert check["run"].strip() == (
-            'python -m tools.quill.landing "${EVENT_NAME}" "${MERGE_SHA}" "${PULL}"'
+            'python -m tools.quill.landing "${EVENT_NAME}" "$(git rev-parse HEAD)" "${PULL}"'
         )
 
     def test_the_job_and_every_step_hold_exactly_their_keys(self):
-        """Nothing beyond these keys on the job or any step, and every action pinned by sha
-        but this repository's own install action, which GitHub loads from the workflow's own
-        commit (``$/``, ruling#2375).
+        """Nothing beyond these keys on the job or any step, and every action one of this
+        repository's own two, which GitHub loads from the workflow's own commit (``$/``,
+        ruling#2375).
 
         A job-level ``env`` would hand every step what it holds, a job-level ``defaults`` (a
         ``shell:`` for every step) could make the check exit 0 unrun, and a wider
@@ -605,9 +611,8 @@ class TestTheLandingCheckAsksTheDoorWithSecretsOfItsOwn:
         assert set(job) == {"runs-on", "timeout-minutes", "permissions", "steps"}
         assert job["permissions"] == {"contents": "read", "pull-requests": "read"}
         assert {step["name"]: set(step) for step in job["steps"]} == self.SHAPES
-        for step in job["steps"]:
-            if "uses" in step and step["uses"] != INSTALL_LOCK:
-                assert re.fullmatch(r"[\w.-]+/[\w.-]+@[0-9a-f]{40}", step["uses"]), step["name"]
+        assert [step["uses"] for step in job["steps"] if "uses" in step] == [
+            CHECKOUT, INSTALL_LOCK]
 
     def test_no_step_but_the_check_is_handed_a_secret(self):
         """Of the steps, the check alone names a secret (the door's three,
@@ -697,7 +702,9 @@ class TestEveryJobInstallsTheLock:
                     continue
                 assert len(at) == 1, (name, job_name, at)
                 assert at[0] >= 1, (name, job_name)
-                assert steps[at[0] - 1]["uses"].startswith("actions/checkout@"), (name, job_name)
+                before = steps[at[0] - 1]["uses"]
+                assert before == CHECKOUT or before.startswith("actions/checkout@"), (
+                    name, job_name)
                 assert steps[at[0]]["name"] == INSTALL_STEP, (name, job_name)
                 calls[(name, job_name)] = steps[at[0]]["with"]
         assert calls == INSTALLS

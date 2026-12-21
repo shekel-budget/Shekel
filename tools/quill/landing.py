@@ -13,10 +13,11 @@ write a path; this check is that one rule, judged once, where the change lands, 
 reconciled after.
 
 **What is judged is the merge that lands.**  A merge-queue group runs on the merge commit
-its target becomes, and a pull request's run on GitHub's trial merge of it
-(``refs/pull/N/merge``): each a merge M whose first parent is the target's tip and whose
-second the pull request's head (measured 2026-10-23 on every queue run so far, each of
-one pull request; X-cx L8's ``m2_plan.md`` s.1).  So the change judged is ``M^1 -> M``
+its target becomes, and a pull request's run on the merge its job's checkout made
+(``.github/actions/checkout``, ruling#5131): each a merge M whose first parent is the
+target's tip, a pull request's as its event found it, and whose second the pull request's
+head (a queue run's measured 2026-10-23 on every one so far, each of one pull request; X-cx
+L8's ``m2_plan.md`` s.1).  So the change judged is ``M^1 -> M``
 (:func:`_git.changes`): what the pull request lands, never what its branch merged from the
 target.  Its number comes from the event, a queue group's from the group's branch
 ``gh-readonly-queue/<base>/pr-<N>-<sha>`` (:func:`named`); its base, head branch and head
@@ -203,7 +204,7 @@ Usage, at the repository root::
 
     python -m tools.quill.landing <event> <merge-sha> <pull>
 
-``<event>`` is the workflow's event name, ``<merge-sha>`` the commit it checked out, and
+``<event>`` is the workflow's event name, ``<merge-sha>`` the commit the job checked out, and
 ``<pull>`` a pull request's number or a queue group's branch.  Exit status: 0 nothing
 refused; 1 refused, each reason printed; 2 nothing judged, saying why.
 """

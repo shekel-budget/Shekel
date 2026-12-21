@@ -58,7 +58,7 @@ from app.models.ref import FilingStatus
 from app.models.salary_profile import SalaryProfile
 from app.models.ytd_tax_checkpoint import YtdTaxCheckpoint
 from app.services import paycheck_calculator
-from tests._tax_configs import tax_configs_for
+from tests._tax_configs import payroll_on, tax_configs_for
 from app.services.balance_at import BalanceContext
 from app.services.pay_calendar import calendar_for
 from app.services.payroll_basis import PayrollBasis
@@ -206,7 +206,7 @@ def _expected_projected(basis, year, periods):
     which is where the context is graded.
     """
     configs = tax_configs_for(basis.profile, year)
-    breakdowns = paycheck_calculator.project_salary(basis, periods, configs)
+    breakdowns = paycheck_calculator.project_salary(payroll_on(basis, {2026: configs}), periods)
     return {
         "gross": sum((b.earnings.gross_biweekly for b in breakdowns), ZERO),
         "federal": sum((b.taxes.federal for b in breakdowns), ZERO),

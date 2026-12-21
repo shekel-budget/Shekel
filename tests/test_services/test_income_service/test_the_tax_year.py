@@ -4,7 +4,7 @@ from datetime import date
 from decimal import Decimal
 
 from app.services import paycheck_calculator
-from tests._tax_configs import hand_built_law, tax_configs_for
+from tests._tax_configs import hand_built_law, payroll_on, tax_configs_for
 from app.tax_law import FicaRules, TaxLaw
 from tests._test_helpers import (
     made_up_state,
@@ -74,17 +74,21 @@ class TestLiveProjectedNetUsesPerYearTaxConfigs:
             net_2027_rate = {
                 bd.period.period_id: bd.earnings.net_pay
                 for bd in paycheck_calculator.project_salary(
-                    payroll_basis(profile, _derived(user_id)),
+                    payroll_on(
+                        payroll_basis(profile, _derived(user_id)),
+                        {year: tax_configs_for(profile, 2027) for year in (2026, 2027)},
+                    ),
                     _derived(user_id),
-                    tax_configs_for(profile, 2027),
                 )
             }[period_2027.id]
             net_2026_rate = {
                 bd.period.period_id: bd.earnings.net_pay
                 for bd in paycheck_calculator.project_salary(
-                    payroll_basis(profile, _derived(user_id)),
+                    payroll_on(
+                        payroll_basis(profile, _derived(user_id)),
+                        {year: tax_configs_for(profile, 2026) for year in (2026, 2027)},
+                    ),
                     _derived(user_id),
-                    tax_configs_for(profile, 2026),
                 )
             }[period_2027.id]
             # The two state rates genuinely diverge, so the test cannot
@@ -216,15 +220,17 @@ class TestTheProjectionDoesNotMoveWhenTheCalendarYearTURNS:
             )
             basis = payroll_basis(profile, derived)
             resolved = paycheck_calculator.calculate_paycheck(
-                basis, derived_2027,
-                tax_configs_for(profile, 2027),
+                payroll_on(basis, {2027: tax_configs_for(profile, 2027)}),
+                derived_2027,
             )
             # The three ``None``s the retired rule produced on 2027-01-01.
             unresolved = paycheck_calculator.calculate_paycheck(
-                basis, derived_2027,
-                hand_built_law(
-                    2027, bracket_set=None, state_config=None, fica_config=None,
-                ),
+                payroll_on(basis, {
+                    2027: hand_built_law(
+                        2027, bracket_set=None, state_config=None, fica_config=None,
+                    ),
+                }),
+                derived_2027,
             )
 
             # $104,000 / 26 = $4,000.00 gross, no pre-tax deductions, so each

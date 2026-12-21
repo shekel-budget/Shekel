@@ -21,7 +21,7 @@ from app.services.paycheck_calculator import (
 from app.services.paycheck_calculator._calendar_questions import _month_ordinal
 from app.utils.money import ZERO
 from app.services.pay_calendar import PayCadence, PayCalendarError
-from tests._tax_configs import hand_built_law, own_year_rules
+from tests._tax_configs import hand_built_law, own_year_rules, payroll_on
 from tests._test_helpers import payroll_basis
 
 from ._helpers import (
@@ -187,8 +187,8 @@ class TestCalculatePaycheckPipeline:
         all_periods = [period]
 
         result = calculate_paycheck(
-            payroll_basis(base_profile, all_periods), period,
-            simple_tax_configs
+            payroll_on(payroll_basis(base_profile, all_periods), {2026: simple_tax_configs}),
+            period
         )
 
         # The yearly figure is pay x paychecks a year since plan step
@@ -236,8 +236,8 @@ class TestCalculatePaycheckPipeline:
         all_periods = [period]
 
         r = calculate_paycheck(
-            payroll_basis(base_profile, all_periods), period,
-            simple_tax_configs)
+            payroll_on(payroll_basis(base_profile, all_periods), {2026: simple_tax_configs}),
+            period)
 
         # Hardcoded correctness anchor: base_profile=$60k salary,
         # same setup as test_basic_paycheck_no_deductions.
@@ -271,8 +271,8 @@ class TestCalculatePaycheckPipeline:
         period = _period(start_date=date(2026, 1, 16), period_id=1)
 
         result = calculate_paycheck(
-            payroll_basis(profile, [period]), period,
-            simple_tax_configs)
+            payroll_on(payroll_basis(profile, [period]), {2026: simple_tax_configs}),
+            period)
 
         expected_gross = (Decimal("75000") / 26).quantize(
             TWO_PLACES, rounding=ROUND_HALF_UP
@@ -292,8 +292,8 @@ class TestCalculatePaycheckPipeline:
         period = _period(start_date=date(2026, 1, 16), period_id=1)
 
         result = calculate_paycheck(
-            payroll_basis(profile, [period]), period,
-            simple_tax_configs)
+            payroll_on(payroll_basis(profile, [period]), {2026: simple_tax_configs}),
+            period)
 
         assert result.earnings.taxable_income == ZERO
 
@@ -312,8 +312,8 @@ class TestCalculatePaycheckPipeline:
         )
 
         result = calculate_paycheck(
-            payroll_basis(profile, [period]), period,
-            configs)
+            payroll_on(payroll_basis(profile, [period]), {2026: configs}),
+            period)
 
         assert result.taxes.federal == ZERO
 
@@ -332,8 +332,8 @@ class TestCalculatePaycheckPipeline:
         )
 
         result = calculate_paycheck(
-            payroll_basis(profile, [period]), period,
-            configs)
+            payroll_on(payroll_basis(profile, [period]), {2026: configs}),
+            period)
 
         assert result.taxes.state == ZERO
 
@@ -352,8 +352,8 @@ class TestCalculatePaycheckPipeline:
         )
 
         result = calculate_paycheck(
-            payroll_basis(profile, [period]), period,
-            configs)
+            payroll_on(payroll_basis(profile, [period]), {2026: configs}),
+            period)
 
         assert result.taxes.social_security == ZERO
         assert result.taxes.medicare == ZERO
@@ -373,8 +373,8 @@ class TestCalculatePaycheckPipeline:
         )
 
         result = calculate_paycheck(
-            payroll_basis(profile, [period]), period,
-            configs)
+            payroll_on(payroll_basis(profile, [period]), {2026: configs}),
+            period)
 
         assert result.taxes.federal == ZERO
         assert result.taxes.state == ZERO
@@ -402,8 +402,8 @@ class TestCalculatePaycheckPipeline:
             created_at=date(2026, 1, 1),
         )
         base_result = calculate_paycheck(
-            payroll_basis(base, [period]), period,
-            simple_tax_configs
+            payroll_on(payroll_basis(base, [period]), {2026: simple_tax_configs}),
+            period
         )
 
         with_w4 = FakeProfile(
@@ -413,8 +413,8 @@ class TestCalculatePaycheckPipeline:
             extra_withholding=50,
         )
         w4_result = calculate_paycheck(
-            payroll_basis(with_w4, [period]), period,
-            simple_tax_configs
+            payroll_on(payroll_basis(with_w4, [period]), {2026: simple_tax_configs}),
+            period
         )
 
         # Base: 4499.99/26=173.076923->173.08
@@ -493,7 +493,7 @@ class TestTheEngineRefusesAPaycheckItCannotPlace:
         unheld = _period(start_date=date(2026, 3, 13), period_id=99)
 
         with pytest.raises(PayCalendarError, match="is not paid on"):
-            calculate_paycheck(basis, unheld, simple_tax_configs)
+            calculate_paycheck(payroll_on(basis, {2026: simple_tax_configs}), unheld)
 
     def test_a_payday_below_a_STATED_opening_is_refused_not_priced(
         self, simple_tax_configs,
@@ -518,7 +518,7 @@ class TestTheEngineRefusesAPaycheckItCannotPlace:
         unheld = _period(start_date=date(2026, 3, 12), period_id=99)
 
         with pytest.raises(PayCalendarError, match="is not paid on"):
-            calculate_paycheck(basis, unheld, simple_tax_configs)
+            calculate_paycheck(payroll_on(basis, {2026: simple_tax_configs}), unheld)
 
     def test_the_refusal_names_the_day_so_a_traceback_is_actionable(
         self, simple_tax_configs,
@@ -536,7 +536,7 @@ class TestTheEngineRefusesAPaycheckItCannotPlace:
         unheld = _period(start_date=date(2026, 3, 13), period_id=99)
 
         with pytest.raises(PayCalendarError) as caught:
-            calculate_paycheck(basis, unheld, simple_tax_configs)
+            calculate_paycheck(payroll_on(basis, {2026: simple_tax_configs}), unheld)
 
         message = str(caught.value)
         assert "2026-03-13" in message
@@ -557,7 +557,7 @@ class TestTheEngineRefusesAPaycheckItCannotPlace:
         schedule = self._biweekly_from_march()
         basis = payroll_basis(profile, schedule)
 
-        result = calculate_paycheck(basis, schedule[0], simple_tax_configs)
+        result = calculate_paycheck(payroll_on(basis, {2026: simple_tax_configs}), schedule[0])
 
         # $78,500 / 26 = $3,019.23 (made up), the rate ruling balance:R-HW fixed.
         assert result.earnings.gross_biweekly == Decimal("3019.23")
@@ -589,7 +589,7 @@ class TestTheEngineRefusesAPaycheckItCannotPlace:
         )
         unrecorded = _period(start_date=date(2026, 3, 12), period_id=99)
 
-        result = calculate_paycheck(basis, unrecorded, simple_tax_configs)
+        result = calculate_paycheck(payroll_on(basis, {2026: simple_tax_configs}), unrecorded)
 
         assert result.earnings.gross_biweekly == Decimal("3019.23")
         assert _month_ordinal(basis.calendar, unrecorded.start_date) == 1
@@ -614,7 +614,7 @@ class TestTheEngineRefusesAPaycheckItCannotPlace:
         unrecorded = _period(start_date=date(2026, 3, 12), period_id=99)
 
         with pytest.raises(PayCalendarError, match="is not paid on"):
-            calculate_paycheck(basis, unrecorded, simple_tax_configs)
+            calculate_paycheck(payroll_on(basis, {2026: simple_tax_configs}), unrecorded)
 
 
 # ── Edge Case Tests ─────────────────────────────────────────────
@@ -642,8 +642,8 @@ class TestEdgeCases:
         )
 
         result = calculate_paycheck(
-            payroll_basis(profile, [period]), period,
-            simple_tax_configs
+            payroll_on(payroll_basis(profile, [period]), {2026: simple_tax_configs}),
+            period
         )
 
         assert result.earnings.gross_biweekly == Decimal("0.00"), (
@@ -689,8 +689,8 @@ class TestEdgeCases:
 
         with pytest.raises(InvalidGrossPayError):
             calculate_paycheck(
-            payroll_basis(profile, [period]), period,
-            simple_tax_configs
+            payroll_on(payroll_basis(profile, [period]), {2026: simple_tax_configs}),
+            period
             )
 
 
@@ -750,8 +750,8 @@ class TestNegativeAndBoundaryPaths:
         )
 
         result = calculate_paycheck(
-            payroll_basis(profile, [period]), period,
-            simple_tax_configs
+            payroll_on(payroll_basis(profile, [period]), {2026: simple_tax_configs}),
+            period
         )
 
         assert result.earnings.gross_biweekly == Decimal("2307.69")
@@ -790,8 +790,8 @@ class TestNegativeAndBoundaryPaths:
         # ``round(365.2425 / 365) = 1``: the once-a-year cadence, DERIVED
         # rather than stated as a count (plan step R-F16).
         result = calculate_paycheck(
-            payroll_basis(profile, [period], cadence_days=365), period,
-            tax_configs,
+            payroll_on(payroll_basis(profile, [period], cadence_days=365), {2026: tax_configs}),
+            period,
         )
 
         # gross = 78000 / 1 = 78000.00 (exact, no rounding)
@@ -849,8 +849,8 @@ class TestNegativeAndBoundaryPaths:
         period = _period(start_date=date(2026, 1, 16), period_id=1)
 
         result = calculate_paycheck(
-            payroll_basis(profile, [period]), period,
-            simple_tax_configs)
+            payroll_on(payroll_basis(profile, [period]), {2026: simple_tax_configs}),
+            period)
 
         assert result.earnings.gross_biweekly == Decimal("1153.85")
         assert result.taxes.federal == Decimal("57.69")
@@ -879,8 +879,8 @@ class TestNegativeAndBoundaryPaths:
         period = _period(start_date=date(2026, 1, 16), period_id=1)
 
         result = calculate_paycheck(
-            payroll_basis(profile, [period]), period,
-            simple_tax_configs)
+            payroll_on(payroll_basis(profile, [period]), {2026: simple_tax_configs}),
+            period)
 
         assert result.earnings.annual_salary == Decimal("0.00")
         assert result.earnings.gross_biweekly == Decimal("0.00")
@@ -920,8 +920,8 @@ class TestNegativeAndBoundaryPaths:
         period = _period(start_date=date(2026, 1, 16), period_id=1)
 
         result = calculate_paycheck(
-            payroll_basis(profile, [period]), period,
-            simple_tax_configs)
+            payroll_on(payroll_basis(profile, [period]), {2026: simple_tax_configs}),
+            period)
 
         # gross = 52000/26 = 2000.00
         assert result.earnings.gross_biweekly == Decimal("2000.00")

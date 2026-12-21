@@ -20,7 +20,7 @@ from datetime import date
 from decimal import Decimal
 
 from app.services.paycheck_calculator import calculate_paycheck, project_salary
-from tests._tax_configs import hand_built_law
+from tests._tax_configs import hand_built_law, payroll_on
 from tests._test_helpers import payroll_basis
 
 from ._helpers import (
@@ -70,7 +70,8 @@ class TestTheAllPayrollTaxesKindOnOnePaycheck:
         """
         period = _period(start_date=date(2026, 1, 16), period_id=1)
         breakdown = calculate_paycheck(
-            payroll_basis(_owner(_health()), [period]), period, simple_tax_configs,
+            payroll_on(payroll_basis(_owner(_health()), [period]), {2026: simple_tax_configs}),
+            period,
         )
         assert breakdown.earnings.taxable_income == Decimal("2107.69")
         assert breakdown.taxes.federal == Decimal("153.08")
@@ -103,14 +104,14 @@ class TestTheAllPayrollTaxesKindOnOnePaycheck:
         """
         period = _period(start_date=date(2026, 1, 16), period_id=1)
         breakdown = calculate_paycheck(
-            payroll_basis(
+            payroll_on(payroll_basis(
                 _owner(
                     FakeDeduction(name="401k", amount="100"),
                     _health(),
                 ),
                 [period],
-            ),
-            period, simple_tax_configs,
+            ), {2026: simple_tax_configs}),
+            period,
         )
         assert breakdown.earnings.taxable_income == Decimal("2007.69")
         assert breakdown.taxes.federal == Decimal("143.08")
@@ -144,7 +145,10 @@ class TestTheAllPayrollTaxesKindOnOnePaycheck:
         """
         period = _period(start_date=date(2026, 1, 16), period_id=1)
         breakdown = calculate_paycheck(
-            payroll_basis(_owner(_health("2500")), [period]), period, simple_tax_configs,
+            payroll_on(
+                payroll_basis(_owner(_health("2500")), [period]), {2026: simple_tax_configs},
+            ),
+            period,
         )
         assert breakdown.deductions.total_pre_fica == Decimal("2500")
         assert breakdown.earnings.taxable_income == Decimal("0.00")
@@ -203,8 +207,11 @@ class TestTheYearToDateCountsSocialSecurityWages:
             fica_config=FakeFicaRules(ss_wage_base="5000"),
         )
         breakdowns = project_salary(
-            payroll_basis(_owner(_health(), pay_from=date(2026, 1, 2)), periods),
-            periods, configs,
+            payroll_on(
+                payroll_basis(_owner(_health(), pay_from=date(2026, 1, 2)), periods),
+                {2026: configs},
+            ),
+            periods,
         )
         assert [bd.taxes.social_security for bd in breakdowns] == [
             Decimal("130.68"), Decimal("130.68"), Decimal("48.64"),

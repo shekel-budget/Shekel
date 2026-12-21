@@ -10,7 +10,7 @@ import pytest
 from app.services.tax_calculator import FicaYearToDate, calculate_fica
 from app.services.paycheck_calculator import project_salary, PaycheckBreakdown
 from app.utils.money import ZERO
-from tests._tax_configs import hand_built_law
+from tests._tax_configs import hand_built_law, payroll_on
 from tests._test_helpers import payroll_basis
 
 from ._helpers import (
@@ -81,7 +81,10 @@ class TestProjectSalary:
             _period(start_date=date(2026, 1, 30), period_id=3),
         ]
 
-        result = project_salary(payroll_basis(base_profile, periods), periods, simple_tax_configs)
+        result = project_salary(
+            payroll_on(payroll_basis(base_profile, periods), {2026: simple_tax_configs}),
+            periods,
+        )
 
         assert len(result) == 3
         assert all(isinstance(r, PaycheckBreakdown) for r in result)
@@ -100,7 +103,9 @@ class TestProjectSalary:
             _period(start_date=date(2026, 4, 10), period_id=3),
         ]
 
-        result = project_salary(payroll_basis(profile, periods), periods, simple_tax_configs)
+        result = project_salary(
+            payroll_on(payroll_basis(profile, periods), {2026: simple_tax_configs}), periods,
+        )
 
         assert result[0].period.banner.text == ""
         assert "Merit" in result[1].period.banner.text
@@ -127,7 +132,10 @@ class TestProjectSalary:
             _period(start_date=date(2026, 3, 13), period_id=2),
             _period(start_date=date(2026, 4, 10), period_id=3),
         ]
-        result_2026 = project_salary(payroll_basis(profile, periods_2026), periods_2026, simple_tax_configs)
+        result_2026 = project_salary(
+            payroll_on(payroll_basis(profile, periods_2026), {2026: simple_tax_configs}),
+            periods_2026,
+        )
         assert all(r.period.banner.text == "" for r in result_2026)
         # 2307.69 x 26 = 59999.94: the yearly figure is pay x paychecks a
         # year since plan step salary:X-av-3a (ruling R-SAL59).
@@ -140,7 +148,10 @@ class TestProjectSalary:
             _period(start_date=date(2027, 2, 12), period_id=27),
             _period(start_date=date(2027, 3, 12), period_id=28),
         ]
-        result_2027 = project_salary(payroll_basis(profile, periods_2027), periods_2027, simple_tax_configs)
+        result_2027 = project_salary(
+            payroll_on(payroll_basis(profile, periods_2027), {2027: simple_tax_configs}),
+            periods_2027,
+        )
         assert result_2027[0].period.banner.text == ""
         assert "Merit" in result_2027[1].period.banner.text
         # 2307.69 x 1.03 = 2376.9207 -> 2376.92 (R-SAL60); x 26 = 61799.92.
@@ -149,14 +160,19 @@ class TestProjectSalary:
     def test_empty_periods_empty_result(self, base_profile, simple_tax_configs):
         """[] → []."""
         result = project_salary(
-            payroll_basis(base_profile, []), [], simple_tax_configs,
+            payroll_on(payroll_basis(base_profile, []), {2026: simple_tax_configs}),
+            [],
         )
         assert result == []
 
     def test_configs_by_year_applies_each_periods_own_year(
         self, base_profile, simple_bracket_set, standard_fica,
     ):
-        """DH-#30: in configs_by_year mode each period uses its own year's configs.
+        """DH-#30: each period is priced on its own year's law.
+
+        The engine asks the law it is handed for each paycheck's own year
+        (``Payroll``, ruling#5356; a ``configs_by_year`` mode of
+        ``project_salary`` until then).
 
         Same $60k profile and identical gross both years, but 2027 carries
         a higher state flat rate (9.0%) than 2026 (4.5%), so the 2027
@@ -185,24 +201,12 @@ class TestProjectSalary:
         ]
 
         result = project_salary(
-            payroll_basis(base_profile, periods), periods, configs_by_year=configs_by_year,
+            payroll_on(payroll_basis(base_profile, periods), configs_by_year),
+            periods,
         )
 
         assert result[0].earnings.gross_biweekly == result[1].earnings.gross_biweekly
         assert result[1].earnings.net_pay < result[0].earnings.net_pay
-
-    def test_requires_exactly_one_config_source(
-        self, base_profile, simple_tax_configs,
-    ):
-        """ValueError when neither or both config sources are supplied."""
-        periods = [_period(start_date=date(2026, 1, 2), period_id=1)]
-        with pytest.raises(ValueError, match="exactly one"):
-            project_salary(payroll_basis(base_profile, periods), periods)
-        with pytest.raises(ValueError, match="exactly one"):
-            project_salary(
-            payroll_basis(base_profile, periods), periods, simple_tax_configs,
-                configs_by_year={2026: simple_tax_configs},
-            )
 
 
 # ── FICA Wage Cap Tests ─────────────────────────────────────────
@@ -240,7 +244,8 @@ class TestFICAWageCapBoundary:
             created_at=date(2026, 1, 1),
         )
         results = project_salary(
-            payroll_basis(profile, biweekly_periods), biweekly_periods, simple_tax_configs
+            payroll_on(payroll_basis(profile, biweekly_periods), {2026: simple_tax_configs}),
+            biweekly_periods
         )
 
         # gross = 200000/26 = 7692.307692->7692.31
@@ -437,7 +442,8 @@ class TestMedicareSurtax:
             created_at=date(2026, 1, 1),
         )
         results = project_salary(
-            payroll_basis(profile, biweekly_periods), biweekly_periods, simple_tax_configs
+            payroll_on(payroll_basis(profile, biweekly_periods), {2026: simple_tax_configs}),
+            biweekly_periods
         )
 
         # base Medicare = 11538.46*0.0145 = 167.30767->167.31
@@ -508,7 +514,8 @@ class TestAnnualProjection:
         subject; this case owns the ANNUAL TOTALS built on top of it.
         """
         results = project_salary(
-            payroll_basis(base_profile, biweekly_periods), biweekly_periods, simple_tax_configs
+            payroll_on(payroll_basis(base_profile, biweekly_periods), {2026: simple_tax_configs}),
+            biweekly_periods
         )
 
         assert len(results) == 26, (
@@ -590,7 +597,8 @@ class TestAnnualProjection:
         land: the producer cannot see a period at all.
         """
         results = project_salary(
-            payroll_basis(base_profile, biweekly_periods), biweekly_periods, simple_tax_configs
+            payroll_on(payroll_basis(base_profile, biweekly_periods), {2026: simple_tax_configs}),
+            biweekly_periods
         )
 
         assert len(results) == 26, (

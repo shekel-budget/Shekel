@@ -27,12 +27,14 @@ from dataclasses import replace
 from datetime import date, timedelta
 from decimal import Decimal
 
+import pytest
+
 from app.services.balance_at import BalanceContext
 from app.services.salary_paydays import paycheck_on
 from app.tax_law import TaxLaw
-from tests._test_helpers import made_up_fica, made_up_state, made_up_year
+from tests._test_helpers import add_test_pay_stub, made_up_fica, made_up_state, made_up_year
 
-from ._helpers import _four, _priced, _same_lines_stub, _taxes
+from ._helpers import _FEDERAL, _SS, _STATE, _four, _priced, _same_lines_stub, _taxes
 
 
 _PAYDAYS_OF_2026 = tuple(date(2026, 1, 2) + timedelta(days=14 * k) for k in range(26))
@@ -171,3 +173,85 @@ class TestAStubTheLimitSetLendsNoDifference:
         assert _four(breakdown) == (
             Decimal("0.00"), Decimal("114.40"), Decimal("190.22"), Decimal("44.37"),
         )
+
+
+
+def _stub_without_medicare(owner, payday):
+    """A same-lines stub recording no Medicare, refused when priced (``_printed_taxes``).
+
+    The entry door refuses such a stub; this one is written around it.
+    """
+    return add_test_pay_stub(
+        owner["profile"], payday, "3000.00",
+        taxes={_FEDERAL: "0.00", _STATE: "143.00", _SS: "189.72"},
+        lines=((owner["health"], "200.00"), (owner["phone"], "60.00")),
+    )
+
+
+class TestTheYearsCountOutlivesARefusal:
+    """A count held across paychecks never reads a year short after a refusal (ruling#5356).
+
+    The pricer holds one count for its life, so a year's walk refused
+    part-way must leave no count that stops short.  Each case has a stub
+    dated 2026-06-05 that records no Medicare and a good one dated
+    2026-06-19, and asks ONE read pass's pricer 2026-07-03 first: priced by
+    the 06-19 stub, whose year to date walks the year through 06-05, it is
+    refused there.  A fresh pricer, a read pass of its own, is the oracle.
+    """
+
+    def test_a_good_ask_reads_the_year_the_refused_walk_counted(self, owner, tax_law, db):
+        """After the refusal, 2026-05-08 and 2026-05-22 price as a fresh pricer prices them.
+
+        On the limit law, so each figure reads the count::
+
+            05-08 (10th)  min(189.72, 1,897.20 -  9 x 189.72) = 189.72
+            05-22 (11th)  min(189.72, 1,897.20 - 10 x 189.72) =   0.00
+
+        Both are read off the walk the refused ask made, which stopped short
+        of 06-05 and counted every payday before it.
+        """
+        tax_law(_law_with_a_small_base())
+        _stub_without_medicare(owner, date(2026, 6, 5))
+        _same_lines_stub(
+            owner, date(2026, 6, 19), "3000.00", _taxes("0.00", "143.00", "0.00", "44.37"),
+        )
+        db.session.commit()
+        ctx = BalanceContext.build(owner["profile"].user_id)
+        held = ctx.paychecks().for_profile(owner["profile"])
+
+        with pytest.raises(ValueError, match="MEDICARE"):
+            held.at(paycheck_on(ctx.calendar(), date(2026, 7, 3)))
+
+        tenth = held.at(paycheck_on(ctx.calendar(), date(2026, 5, 8)))
+        eleventh = held.at(paycheck_on(ctx.calendar(), date(2026, 5, 22)))
+        assert tenth.taxes.social_security == Decimal("189.72")
+        assert eleventh.taxes.social_security == Decimal("0.00")
+        assert _four(tenth) == _four(_priced(owner, date(2026, 5, 8)))
+        assert _four(eleventh) == _four(_priced(owner, date(2026, 5, 22)))
+
+    def test_an_ask_past_the_refused_payday_is_refused_as_a_fresh_one_is(self, owner, db):
+        """After the refusal, 2026-06-19 is refused too, as a fresh pricer refuses it.
+
+        On the package's law, whose limit is never reached, so the 06-19
+        stub's own figure is not the limit's and the 06-19 paycheck reads no
+        other stub: the one way it meets 06-05 is its year to date, walked
+        through it.  A count that had moved its reach past 06-05 when the
+        first ask was refused would read the year without 06-05 and price
+        the paycheck (measured: with the walk's reach set to the day asked
+        for on every exit, this case prices it).
+        """
+        _stub_without_medicare(owner, date(2026, 6, 5))
+        _same_lines_stub(
+            owner, date(2026, 6, 19), "3000.00", _taxes("0.00", "143.00", "189.72", "44.37"),
+        )
+        db.session.commit()
+        ctx = BalanceContext.build(owner["profile"].user_id)
+        held = ctx.paychecks().for_profile(owner["profile"])
+
+        with pytest.raises(ValueError, match="MEDICARE"):
+            held.at(paycheck_on(ctx.calendar(), date(2026, 7, 3)))
+
+        with pytest.raises(ValueError, match="MEDICARE"):
+            held.at(paycheck_on(ctx.calendar(), date(2026, 6, 19)))
+        with pytest.raises(ValueError, match="MEDICARE"):
+            _priced(owner, date(2026, 6, 19))

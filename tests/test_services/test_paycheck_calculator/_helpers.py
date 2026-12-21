@@ -9,8 +9,7 @@ from decimal import Decimal
 from app import ref_cache
 from app.enums import PaycheckLineKindEnum, TaxTypeEnum
 from app.services.pay_calendar import DerivedPeriod
-from app.services.paycheck_calculator._stubs import Law, YearToDate
-from tests._tax_configs import hand_built_law
+from tests._tax_configs import hand_built_law, payroll_on
 from tests._test_helpers import payroll_basis
 
 
@@ -240,7 +239,9 @@ def wages_before(basis, payday):
     helper's is, they are the sum of each earlier payday's Social Security
     and Medicare wages, whatever the law: a stub's Medicare difference is the
     only thing that adds more.  So the law here is the default
-    :class:`FakeFicaRules`, priced on no income-tax rules.
+    :class:`FakeFicaRules`, priced on no income-tax rules, read through the
+    count a :class:`~app.services.paycheck_calculator.Payroll` holds
+    (ruling#5356).
 
     Args:
         basis: The :class:`~app.services.payroll_basis.PayrollBasis`.
@@ -252,7 +253,7 @@ def wages_before(basis, payday):
     configs = hand_built_law(
         payday.year, bracket_set=None, state_config=None, fica_config=FakeFicaRules(),
     )
-    return YearToDate(basis, Law(configs, payday.year)).at(payday, configs).medicare_wages
+    return payroll_on(basis, {payday.year: configs}).year_to_date.at(payday).medicare_wages
 
 
 @dataclass(frozen=True)

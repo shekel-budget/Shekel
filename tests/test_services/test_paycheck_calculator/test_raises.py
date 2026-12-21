@@ -14,6 +14,7 @@ from app.utils.money import ZERO
 from app import ref_cache
 from app.enums import RaiseTypeEnum
 from app.services.salary_raises import RaiseTerms, terms_of
+from tests._tax_configs import payroll_on
 from tests._test_helpers import payroll_basis
 
 from ._helpers import (
@@ -569,10 +570,12 @@ class TestTheBasisNamesItsRaiseSet:
         believed = replace(stored, raise_terms=terms)
 
         assert calculate_paycheck(
-            stored, june, simple_tax_configs,
+            payroll_on(stored, {2029: simple_tax_configs}),
+            june,
         ).earnings.gross_biweekly == Decimal("2671.43")
         assert calculate_paycheck(
-            believed, june, simple_tax_configs,
+            payroll_on(believed, {2029: simple_tax_configs}),
+            june,
         ).earnings.gross_biweekly == Decimal("2423.07"), (
             "the paycheck's gross was priced off the profile's rows, not the "
             "raise set the basis names"
@@ -598,10 +601,12 @@ class TestTheBasisNamesItsRaiseSet:
         believed = replace(stored, raise_terms=terms)
 
         assert calculate_paycheck(
-            stored, march, simple_tax_configs,
+            payroll_on(stored, {2029: simple_tax_configs}),
+            march,
         ).period.banner.text == "Merit +5%"
         assert calculate_paycheck(
-            believed, march, simple_tax_configs,
+            payroll_on(believed, {2029: simple_tax_configs}),
+            march,
         ).period.banner.text == "", (
             "the raise event was badged off the profile's rows while the "
             "paycheck was priced off the basis's terms"

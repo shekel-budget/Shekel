@@ -24,7 +24,8 @@ cadence, cap and escalation rules, and the one producer of the gross),
 names), :mod:`._withholding` (the income-tax formulas), :mod:`._stubs` (the
 four taxes, priced from the paycheck's pay stub through the formulas, since
 plan step salary:S11-c-2c, and the year's Social Security and Medicare,
-counted forward a payday at a time at what each was charged, since step#2637)
+counted forward a payday at a time at what each was charged, since step#2637,
+in the one :class:`~._stubs.Payroll` a pricer holds, since ruling#5356)
 and :mod:`._pricing` (the two public entries, which compose the
 rest).  The
 engine sat at EXACTLY 1000 of pylint's 1000-line ceiling as one module on
@@ -222,12 +223,13 @@ from ._breakdown import (
 )
 from ._lines import line_per_paycheck
 from ._pricing import calculate_paycheck, project_salary
-from ._stubs import StubTotals, one_offs_change_taxes, stub_totals, tax_years_for
+from ._stubs import Payroll, StubTotals, one_offs_change_taxes, stub_totals
 
 __all__ = [
     "DeductionBreakdown",
     "Earnings",
     "PaycheckBreakdown",
+    "Payroll",
     "PeriodInfo",
     "PricedLine",
     "StubTotals",
@@ -237,7 +239,6 @@ __all__ = [
     "project_salary",
     "one_offs_change_taxes",
     "stub_totals",
-    "tax_years_for",
     "waterfall_fica_wages",
     "waterfall_gross",
     "waterfall_net",

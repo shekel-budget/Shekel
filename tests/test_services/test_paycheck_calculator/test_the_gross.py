@@ -8,7 +8,7 @@ from decimal import Decimal, ROUND_HALF_UP
 import pytest
 
 from app.services.paycheck_calculator import calculate_paycheck, project_salary
-from tests._tax_configs import hand_built_law
+from tests._tax_configs import hand_built_law, payroll_on
 from tests._test_helpers import payroll_basis
 
 from ._helpers import (
@@ -78,7 +78,8 @@ class TestTheGrossIsARateAndNotAShareOfAYear:
         )
 
         results = project_salary(
-            payroll_basis(profile, biweekly_periods), biweekly_periods, simple_tax_configs
+            payroll_on(payroll_basis(profile, biweekly_periods), {2026: simple_tax_configs}),
+            biweekly_periods
         )
 
         assert len(results) == 26
@@ -139,8 +140,8 @@ class TestTheGrossIsARateAndNotAShareOfAYear:
             ]
             assert len(all_periods) == size
             answers[size] = calculate_paycheck(
-            payroll_basis(profile, all_periods), subject,
-            simple_tax_configs,
+            payroll_on(payroll_basis(profile, all_periods), {2026: simple_tax_configs}),
+            subject,
             ).earnings.gross_biweekly
 
         assert set(answers.values()) == {Decimal("2307.69")}, (
@@ -188,7 +189,8 @@ class TestTheGrossIsARateAndNotAShareOfAYear:
         )
 
         results = project_salary(
-            payroll_basis(profile, biweekly_periods), biweekly_periods, simple_tax_configs
+            payroll_on(payroll_basis(profile, biweekly_periods), {2026: simple_tax_configs}),
+            biweekly_periods
         )
 
         assert len(results) == 26
@@ -268,7 +270,8 @@ class TestTheGrossIsARateAndNotAShareOfAYear:
         )
 
         results = project_salary(
-            payroll_basis(profile, biweekly_periods), biweekly_periods, simple_tax_configs
+            payroll_on(payroll_basis(profile, biweekly_periods), {2026: simple_tax_configs}),
+            biweekly_periods
         )
 
         total = sum(r.earnings.gross_biweekly for r in results)
@@ -442,7 +445,9 @@ class TestEarningLines:
         )
         period = self._one()
 
-        result = calculate_paycheck(payroll_basis(profile, [period]), period, simple_tax_configs)
+        result = calculate_paycheck(
+            payroll_on(payroll_basis(profile, [period]), {2026: simple_tax_configs}), period,
+        )
 
         assert result.earnings.base_biweekly == Decimal("2307.69")
         assert result.earnings.gross_biweekly == Decimal("2407.69")
@@ -469,7 +474,9 @@ class TestEarningLines:
         )
         period = self._one()
 
-        result = calculate_paycheck(payroll_basis(profile, [period]), period, simple_tax_configs)
+        result = calculate_paycheck(
+            payroll_on(payroll_basis(profile, [period]), {2026: simple_tax_configs}), period,
+        )
 
         assert result.earnings.base_biweekly == Decimal("2307.69")
         assert result.earnings.gross_biweekly == Decimal("2307.69")
@@ -506,7 +513,9 @@ class TestEarningLines:
         )
         period = self._one()
 
-        result = calculate_paycheck(payroll_basis(profile, [period]), period, simple_tax_configs)
+        result = calculate_paycheck(
+            payroll_on(payroll_basis(profile, [period]), {2026: simple_tax_configs}), period,
+        )
 
         assert result.deductions.pre_tax[0].amount == Decimal("138.46")
         assert result.earnings.gross_biweekly == Decimal("2407.69")
@@ -536,8 +545,8 @@ class TestEarningLines:
         jan16 = _period(start_date=date(2026, 1, 16), period_id=2)
         basis = payroll_basis(profile, [jan2, jan16])
 
-        first = calculate_paycheck(basis, jan2, simple_tax_configs)
-        second = calculate_paycheck(basis, jan16, simple_tax_configs)
+        first = calculate_paycheck(payroll_on(basis, {2026: simple_tax_configs}), jan2)
+        second = calculate_paycheck(payroll_on(basis, {2026: simple_tax_configs}), jan16)
 
         assert first.earnings.gross_biweekly == Decimal("2352.69")
         assert [l.amount for l in first.earnings.taxable] == [Decimal("45.00")]
@@ -578,13 +587,13 @@ class TestEarningLines:
             lines=[FakeDeduction(name="Bonus", amount="100", paycheck_line_kind="taxable_earning")],
         )
 
+        plain_payroll = payroll_on(payroll_basis(plain, periods), {2026: configs})
+        line_payroll = payroll_on(payroll_basis(with_line, periods), {2026: configs})
         plain_ss = [
-            calculate_paycheck(payroll_basis(plain, periods), p, configs).taxes.social_security
-            for p in periods
+            calculate_paycheck(plain_payroll, p).taxes.social_security for p in periods
         ]
         line_ss = [
-            calculate_paycheck(payroll_basis(with_line, periods), p, configs).taxes.social_security
-            for p in periods
+            calculate_paycheck(line_payroll, p).taxes.social_security for p in periods
         ]
 
         assert plain_ss == [Decimal("143.08"), Decimal("143.08"), Decimal("5.24")]
@@ -623,7 +632,8 @@ class TestEarningLines:
         ]
         basis = payroll_basis(profile, periods)
 
-        results = [calculate_paycheck(basis, p, simple_tax_configs) for p in periods]
+        payroll = payroll_on(basis, {2026: simple_tax_configs})
+        results = [calculate_paycheck(payroll, p) for p in periods]
 
         assert [r.earnings.total_after_tax for r in results] == [
             Decimal("0.00"), Decimal("100.00"), Decimal("100.00"), Decimal("0.00"),
@@ -648,7 +658,8 @@ class TestEarningLines:
         ]
         basis = payroll_basis(profile, periods)
 
-        results = [calculate_paycheck(basis, p, simple_tax_configs) for p in periods]
+        payroll = payroll_on(basis, {2026: simple_tax_configs})
+        results = [calculate_paycheck(payroll, p) for p in periods]
 
         assert [r.earnings.total_after_tax for r in results] == [
             Decimal("100.00"), Decimal("50.00"), Decimal("0.00"),

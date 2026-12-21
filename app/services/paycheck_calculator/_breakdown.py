@@ -275,11 +275,13 @@ class TaxLines:
     (:func:`~app.services.tax_config_service.configs_by_year`).  On a
     paycheck it is the basis of the set the paycheck was priced on, on either
     path: a stub's taxes move by what the formulas price on that set.  That
-    is the paycheck's OWN tax year's because every production caller hands
-    the engine a by-year mapping (``income_service.ProfilePaychecks``); the
-    engine's one-set mode, which only unit tests use, would price and label
-    a paycheck on whatever single set it is handed, and step#3476 deletes
-    it so nothing but the caller's discipline holds this.  The stub's
+    is the paycheck's OWN tax year's because the engine asks the law for the
+    paycheck's own year (:class:`~._stubs.Payroll`, ruling#5356) and the one
+    production law, ``income_service.ProfilePaychecks.law``, resolves each
+    year as itself; a test's law (``tests/_tax_configs.payroll_on``) answers
+    whatever set the test hands for a year, so a set of another year's rules
+    still prices and labels a paycheck there, and step#3476 deletes that, so
+    nothing but the caller's discipline holds this.  The stub's
     side is priced on the stub's own year's law (ruling **R-SAL77**), whose
     basis no paycheck carries yet (step#3423).  **REQUIRED and
     keyword-only** (the :attr:`PricedLine.paycheck_line_kind_id` shape): a

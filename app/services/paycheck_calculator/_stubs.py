@@ -104,14 +104,18 @@ paycheck runs (:func:`~._breakdown.waterfall_gross`,
 the door checked is the gross the formulas price.  It lives here because the
 door's module imports the engine and the engine may not import it back.
 
-Imports :mod:`._breakdown`, :mod:`._calendar_questions` and
-:mod:`._withholding`.  :mod:`._pricing` composes it, and the package
-re-exports the names a caller outside it reads (:class:`StubTotals`,
-:func:`stub_totals`, :func:`tax_years_for`, :func:`one_offs_change_taxes`).
+**What the engine prices from is one value, :class:`Payroll`** (ruling#5356):
+the pay contract, the law of each tax year, and the year's count, built once
+by the pricer and held for its life.
+
+Imports :mod:`._breakdown`, :mod:`._lines` and :mod:`._withholding`.
+:mod:`._pricing` composes it, and the package re-exports the names a caller
+outside it reads (:class:`Payroll`, :class:`StubTotals`, :func:`stub_totals`,
+:func:`one_offs_change_taxes`).
 """
 
 from bisect import bisect_left
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
@@ -120,6 +124,7 @@ from app import ref_cache
 from app.enums import PaycheckLineKindEnum, WithholdingKindEnum
 from app.services.pay_calendar import paydays_in_year_before
 from app.services.paycheck_line_kinds import PRE_TAX_KINDS
+from app.services.payroll_basis import PayrollBasis
 from app.services.tax_calculator import (
     FicaYearToDate,
     calculate_fica,
@@ -208,74 +213,6 @@ def stub_totals(base_pay: Decimal, kinded: Iterable, taxes: Iterable[Decimal]) -
     )
 
 
-def tax_years_for(basis, periods) -> set[int]:
-    """Return every tax year pricing *periods* may read: theirs and each stub's.
-
-    The ONE rule for which years of the law a caller resolves (ruling
-    **R-SAL77**: a stub is priced on its own payday's year).  Every stub of
-    the profile counts, switched on or not: a year too many costs nothing --
-    the law is in the code -- and naming exactly the stubs that will price
-    would be a second spelling of :func:`_pricing_stub`.
-
-    Args:
-        basis: The :class:`~app.services.payroll_basis.PayrollBasis` whose
-            profile's stubs may price.
-        periods: The periods about to be priced.
-
-    Returns:
-        The tax years.
-    """
-    return (
-        {period.start_date.year for period in periods}
-        | {stub.payday.year for stub in basis.profile.pay_stubs}
-    )
-
-
-@dataclass(frozen=True)
-class Law:
-    """The tax law one paycheck's pricing may read: its own year's, and its stub's.
-
-    Attributes:
-        paycheck: The config set (``bracket_set`` / ``state_config`` /
-            ``fica_config``, and the ``basis`` naming which year's rules
-            each is) of the paycheck's own tax year.
-        paycheck_year: That year.
-        by_year: ``{tax_year: config set}`` when the caller resolved the law
-            per year, or ``None`` when it handed one year's set alone.
-    """
-    paycheck: dict
-    paycheck_year: int
-    by_year: Mapping[int, dict] | None = None
-
-    def for_stub(self, stub) -> dict:
-        """Return the law of the stub's own tax year (ruling **R-SAL77**).
-
-        Raises:
-            ValueError: The caller resolved no law for the stub's year -- the
-                per-year mapping lacks it (built without :func:`tax_years_for`),
-                or one year's set was handed for a stub of another year.
-                Pricing the stub on the paycheck's year instead is the option
-                R-SAL77 rejected, so it is refused rather than done silently.
-        """
-        year = stub.payday.year
-        if self.by_year is not None:
-            if year not in self.by_year:
-                raise ValueError(
-                    f"the pay stub dated {stub.payday.isoformat()} prices this "
-                    f"paycheck, but no tax law was resolved for {year}: build "
-                    f"the per-year law with tax_years_for"
-                )
-            return self.by_year[year]
-        if year != self.paycheck_year:
-            raise ValueError(
-                f"the pay stub dated {stub.payday.isoformat()} prices a "
-                f"{self.paycheck_year} paycheck, and one year's tax law was "
-                f"handed: a stub is priced on its own year's law (R-SAL77), so "
-                f"pass configs_by_year covering tax_years_for"
-            )
-        return self.paycheck
-
-
 @dataclass(frozen=True)
 class Pay:
     """What one paycheck pays before tax: the figures the formulas read off it.
@@ -355,7 +292,73 @@ def _carried(lines) -> frozenset:
     return frozenset(line.paycheck_line_id for line in _taxed(lines))
 
 
-def priced_taxes(basis, pay: Pay, lines, law: Law) -> TaxLines:
+class Payroll:
+    """What a profile's paychecks are priced from: its pay contract, the law, the year's count.
+
+    **One value, built once by the pricer and held for its life** (ruling#5356,
+    step#2637).  :class:`~app.services.income_service.ProfilePaychecks` builds
+    one at construction and hands it to every
+    :func:`~._pricing.project_salary` it runs, and the engine's two entries
+    REQUIRE it in place of the pay contract and the tax law they took
+    beside each other until then.  The count of the year's Social Security
+    and Medicare (:class:`YearToDate`) is built HERE, from this value's own
+    pay contract and law, so a count is never read under another contract
+    or another law: no mismatched pair can be built, so nothing checks for
+    one.  A pricer asking one payday at a time (``ProfilePaychecks.at``)
+    therefore reads each year walked once, where a count built for each
+    paycheck priced walked it again for every one (the cost is measured in
+    :class:`YearToDate`).
+
+    **The law is ONE function of the tax year**, the shape
+    :meth:`~app.services.income_service.ProfilePaychecks.law` already had:
+    the engine asks it for the paycheck's own year, and for each pay stub's
+    year when that stub is read (ruling **R-SAL77**: a stub is priced on its
+    own payday's law).  Until ruling#5356 it was a ``Law`` of two modes --
+    one config set for every paycheck, or a ``{year: set}`` mapping -- and
+    the first, which only tests used, lives in the tests now
+    (``tests/_tax_configs.payroll_on``), never as an optional argument here.
+
+    Args:
+        basis: The :class:`~app.services.payroll_basis.PayrollBasis` -- the
+            salary profile bound to its owner's pay calendar and the raise
+            set it is priced under.
+        law: Called with a tax year, it returns that year's config set: keys
+            ``bracket_set`` (:class:`app.services.tax_config_service
+            .FederalTaxRules`, whose ``withholding_rules`` the withholding
+            formula prices on), ``state_config``
+            (:class:`app.services.tax_config_service.StateTaxRules`),
+            ``fica_config`` (:class:`app.tax_law.FicaRules`) and ``basis``
+            (:class:`app.services.tax_config_service.TaxLawBasis`, which
+            year's rules the three are, carried onto the paycheck's tax lines
+            as their ``rules``).  It may refuse a year with ``ValueError``.
+    """
+
+    def __init__(self, basis: PayrollBasis, law: Callable[[int], dict]) -> None:
+        """Bind the pay contract to its law, and start the year's count over both."""
+        self._basis = basis
+        self._law = law
+        self._year_to_date = YearToDate(basis, law)
+
+    @property
+    def basis(self) -> PayrollBasis:
+        """The pay contract: the salary profile, its owner's calendar and its raise set."""
+        return self._basis
+
+    def law(self, tax_year: int) -> dict:
+        """Return the config set of *tax_year*'s law.
+
+        Raises:
+            ValueError: The law refuses *tax_year*.
+        """
+        return self._law(tax_year)
+
+    @property
+    def year_to_date(self) -> "YearToDate":
+        """The year's count, over this value's own pay contract and law."""
+        return self._year_to_date
+
+
+def priced_taxes(payroll: Payroll, pay: Pay, lines) -> TaxLines:
     """Price a paycheck's four taxes: from its pay stub, or the formulas alone.
 
     Federal and state withholding are the pricing stub's figures plus what
@@ -367,12 +370,13 @@ def priced_taxes(basis, pay: Pay, lines, law: Law) -> TaxLines:
     a payday was charged (step#2637).
 
     Args:
-        basis: The :class:`~app.services.payroll_basis.PayrollBasis`; its
-            profile's ``pay_stubs`` are the candidates.
+        payroll: The :class:`Payroll` the paycheck is priced from: its
+            profile's ``pay_stubs`` are the candidates, its law prices the
+            paycheck on its own year's and a stub on the stub's (**R-SAL77**),
+            and its count is the year to date.
         pay: The paycheck's :class:`Pay`.
         lines: The paycheck's priced lines, of any kind; :func:`_carried`
             keeps the taxed ones.
-        law: The :class:`Law` the paycheck and its stub are priced under.
 
     Returns:
         The :class:`~._breakdown.TaxLines`, naming the stub that priced
@@ -380,31 +384,39 @@ def priced_taxes(basis, pay: Pay, lines, law: Law) -> TaxLines:
         the basis of the PAYCHECK's own year's law as their ``rules`` (plan
         step salary:X-at-6): the formulas' answer for the paycheck carries
         it, and a stub's figures move by what that law prices.
+
+    Raises:
+        ValueError: The law refuses the paycheck's year or a stub's year it
+            reads, or a stub it reads lacks one of its four taxes
+            (:func:`_printed_taxes`).
     """
+    basis = payroll.basis
+    configs = payroll.law(pay.payday.year)
     carried = _carried(lines)
     stub = _pricing_stub(basis.profile.pay_stubs, pay.payday, carried)
-    year = YearToDate(basis, law)
-    payroll = year.charged(pay, carried, stub, law.paycheck)
-    income = _income_taxes_of(basis, pay, law.paycheck)
+    count = payroll.year_to_date
+    charge = count.charged(pay, carried, stub)
+    income = _income_taxes_of(basis, pay, configs)
     if stub is not None:
-        printed = year.stub_facts(stub).printed
-        on_stub = _income_taxes_of(basis, year.stub_facts(stub).pay, law.for_stub(stub))
+        facts = count.stub_facts(stub)
+        on_stub = _income_taxes_of(basis, facts.pay, payroll.law(stub.payday.year))
         income = _IncomeTaxes(
             federal=_floored(
-                printed[WithholdingKindEnum.FEDERAL_INCOME]
+                facts.printed[WithholdingKindEnum.FEDERAL_INCOME]
                 + income.federal - on_stub.federal
             ),
             state=_floored(
-                printed[WithholdingKindEnum.STATE_INCOME] + income.state - on_stub.state
+                facts.printed[WithholdingKindEnum.STATE_INCOME]
+                + income.state - on_stub.state
             ),
         )
     return TaxLines(
         federal=income.federal,
         state=income.state,
-        social_security=payroll.social_security,
-        medicare=payroll.medicare,
+        social_security=charge.social_security,
+        medicare=charge.medicare,
         stub_payday=None if stub is None else stub.payday,
-        rules=law.paycheck["basis"],
+        rules=configs["basis"],
     )
 
 
@@ -563,13 +575,11 @@ class _YearWalk:
     """One tax year's payroll taxes, walked forward from its first payday.
 
     Attributes:
-        configs: The law of the year, which prices every payday walked.
         reach: Every payday of the year strictly before this day is walked.
         paydays: The paydays walked, ascending.
         before: ``before[i]`` is the year to date before ``paydays[i]``.
         total: The year to date after the last payday walked.
     """
-    configs: dict
     reach: date
     paydays: list[date] = field(default_factory=list)
     before: list[FicaYearToDate] = field(default_factory=list)
@@ -614,55 +624,69 @@ class YearToDate:
     picker's next choice among the stubs the limit did not set supplies it
     (:meth:`_social_security_stub`), else ``$0.00``.
 
-    **It is built for each paycheck priced** (:func:`priced_taxes`), so a
-    pricer asking one payday at a time walks the year again for each.
-    Measured 2026-12-21 on a made-up profile of the developer's shape
-    (thirteen lines, three stubs, a yearly raise), priced one paycheck at a
-    time to 2061 (one run each): 1.87 s against the replay's 1.73 s with no
-    capped line, and 2.59 s against 1.72 s with a capped line of each pre-tax
-    kind, each capped line replaying its own year for every earlier payday
-    the count walks; one count held across the 940 paychecks took 1.49 s.
-    **ruling#5356 moves it into one value the pricer holds**, binding the
-    pay contract, each year's law and the count, so no count can be read
-    under another basis or law.
+    **It lives as long as the** :class:`Payroll` **that builds it** (ruling#5356),
+    which the pricer holds for its life, so a pricer asking one payday at a
+    time walks each year once.  Until then it was built for each paycheck
+    priced and walked the year again for every one.  Measured 2026-12-21 on a
+    made-up profile of the developer's shape (thirteen lines, three stubs, a
+    yearly 3% raise), one pricer asked a payday at a time over the 940
+    paychecks from 2026 to 2061, two runs each on one machine: with no
+    capped line the held count took 0.92-1.01 s, the replay of the year's
+    wages it replaced 0.90-1.02 s and a count built per paycheck
+    1.39-1.45 s; with a capped line of each pre-tax kind, 1.08-1.65 s,
+    1.75-1.76 s and 2.83-2.98 s, each capped line replaying its own year for
+    every earlier payday a count walks.
+
+    **A refusal part-way through a walk leaves no count that stops short.**
+    A walk's reach moves onto a payday BEFORE the payday is priced
+    (:meth:`_walked_to`), so every payday strictly before a walk's reach has
+    been counted, and a payday whose pricing was refused -- a stub of a year
+    the law refuses, a stub missing a tax -- has not.  A later ask past it
+    prices it again, and is refused again as a fresh count would be, rather
+    than reading the year without it; an ask up to it reads only paydays
+    counted whole.
 
     Args:
         basis: The :class:`~app.services.payroll_basis.PayrollBasis` whose
             paychecks are counted; its profile's ``pay_stubs`` price them.
-        law: The :class:`Law` the paycheck is priced under; each pay stub is
-            priced on its own payday's year (:meth:`Law.for_stub`,
-            **R-SAL77**).
+        law: The tax law of a year (:class:`Payroll`), which prices each
+            payday on its own year's set and each pay stub on its own
+            payday's (**R-SAL77**).
     """
 
-    def __init__(self, basis, law: Law) -> None:
+    def __init__(self, basis: PayrollBasis, law: Callable[[int], dict]) -> None:
         """Bind the count to the paychecks it counts and the law it prices them on."""
         self._basis = basis
         self._law = law
         self._walks: dict[int, _YearWalk] = {}
-        # Keyed by the stub's identity: a stub is a row of the profile the
-        # count is bound to, held by it for the count's life, and not every
-        # stand-in for one hashes.
-        self._facts: dict[int, _StubFacts] = {}
+        # Keyed by the stub's identity, as not every stand-in for a stub
+        # hashes, and each entry holds the stub itself: an id is unique only
+        # among LIVE objects, and the count outlives a paycheck, so a stub the
+        # profile released and whose id another took would otherwise read the
+        # first one's facts.
+        self._facts: dict[int, tuple[object, _StubFacts]] = {}
 
-    def at(self, day: date, configs: dict) -> FicaYearToDate:
+    def at(self, day: date) -> FicaYearToDate:
         """Return what *day*'s year charged on its paydays strictly before *day*.
 
         Args:
             day: The day the year to date is wanted at: a payday, or a pay
                 stub's payday, which may have left the pay record (ruling
                 **R-SAL53**) and is still counted to.
-            configs: The law of *day*'s tax year, which prices the year's
-                paydays the first time the year is walked.
 
         Returns:
             The :class:`~app.services.tax_calculator.FicaYearToDate`,
             nothing charged for the year's first payday.
+
+        Raises:
+            ValueError: A payday of *day*'s year walked for the first time
+                is refused (the class docstring).
         """
-        walk = self._walked_to(day, configs)
+        walk = self._walked_to(day)
         index = bisect_left(walk.paydays, day)
         return walk.before[index] if index < len(walk.paydays) else walk.total
 
-    def charged(self, pay: Pay, carried: frozenset, stub, configs: dict) -> PayrollCharge:
+    def charged(self, pay: Pay, carried: frozenset, stub) -> PayrollCharge:
         """Return the Social Security and Medicare the paycheck *pay* is charged.
 
         The one rule for every paycheck, the one priced and each earlier one
@@ -680,16 +704,19 @@ class YearToDate:
             carried: :func:`_carried` of its priced lines.
             stub: The pay stub that prices it (:func:`_pricing_stub`), or
                 ``None``.
-            configs: The law of its tax year.
 
         Returns:
             The :class:`PayrollCharge`.
+
+        Raises:
+            ValueError: The law refuses its year or a stub's year it reads, or
+                a stub it reads lacks one of its four taxes.
         """
-        fica_config = configs["fica_config"]
+        fica_config = self._law(pay.payday.year)["fica_config"]
         wages = waterfall_fica_wages(pay.gross, pay.pre_fica)
         steady_stub = self._social_security_stub(pay.payday, carried, stub)
         fica = calculate_fica(
-            wages, fica_config, self.at(pay.payday, configs),
+            wages, fica_config, self.at(pay.payday),
             ZERO if steady_stub is None else self.stub_facts(steady_stub).ss_difference,
         )
         medicare = fica["medicare"]
@@ -720,30 +747,31 @@ class YearToDate:
             The :class:`_StubFacts`.
 
         Raises:
-            ValueError: No law was resolved for the stub's tax year
-                (:meth:`Law.for_stub`), or it lacks one of its four taxes
+            ValueError: The law refuses the stub's tax year (ruling
+                **R-SAL77**: a stub is priced on its own payday's law, never
+                the paycheck's), or it lacks one of its four taxes
                 (:func:`_printed_taxes`).
         """
-        facts = self._facts.get(id(stub))
-        if facts is None:
-            configs = self._law.for_stub(stub)
-            totals = stub_totals(
-                stub.base_pay, (*stub.line_amounts, *stub.one_offs),
-                (row.amount for row in stub.withholdings),
-            )
-            wages = waterfall_fica_wages(totals.gross, totals.pre_fica)
-            printed = _printed_taxes(stub)
-            rule = social_security_rule(wages, configs["fica_config"])
-            on_stub = calculate_fica(
-                wages, configs["fica_config"], self.at(stub.payday, configs), ZERO,
-            )
-            facts = self._facts[id(stub)] = _StubFacts(
-                pay=Pay(stub.payday, totals.gross, totals.pre_tax, totals.pre_fica),
-                printed=printed,
-                limit_set=on_stub["ss"] != rule,
-                ss_difference=printed[WithholdingKindEnum.SOCIAL_SECURITY] - rule,
-                medicare_rule=on_stub["medicare"],
-            )
+        remembered = self._facts.get(id(stub))
+        if remembered is not None:
+            return remembered[1]
+        fica_config = self._law(stub.payday.year)["fica_config"]
+        totals = stub_totals(
+            stub.base_pay, (*stub.line_amounts, *stub.one_offs),
+            (row.amount for row in stub.withholdings),
+        )
+        wages = waterfall_fica_wages(totals.gross, totals.pre_fica)
+        printed = _printed_taxes(stub)
+        rule = social_security_rule(wages, fica_config)
+        on_stub = calculate_fica(wages, fica_config, self.at(stub.payday), ZERO)
+        facts = _StubFacts(
+            pay=Pay(stub.payday, totals.gross, totals.pre_tax, totals.pre_fica),
+            printed=printed,
+            limit_set=on_stub["ss"] != rule,
+            ss_difference=printed[WithholdingKindEnum.SOCIAL_SECURITY] - rule,
+            medicare_rule=on_stub["medicare"],
+        )
+        self._facts[id(stub)] = (stub, facts)
         return facts
 
     def _social_security_stub(self, payday: date, carried: frozenset, stub):
@@ -773,24 +801,28 @@ class YearToDate:
             stub = _pricing_stub(candidates, payday, carried)
         return stub
 
-    def _walked_to(self, day: date, configs: dict) -> _YearWalk:
+    def _walked_to(self, day: date) -> _YearWalk:
         """Return *day*'s year walked through every payday strictly before *day*.
 
         Extends the year's walk from where it stopped, never re-walking a
         payday: each payday is priced once (:meth:`_charged_on`) and its
         charge added to the year.  A pay stub read while a payday is priced
         is dated on or before it, so its year to date is already walked.
+        The reach moves onto a payday BEFORE it is priced, and onto *day*
+        only once every payday before it is counted, so a refusal leaves the
+        reach on the payday refused, which the next ask past it prices again
+        (the class docstring).
         """
         walk = self._walks.get(day.year)
         if walk is None:
-            walk = self._walks[day.year] = _YearWalk(configs, date(day.year, 1, 1))
+            walk = self._walks[day.year] = _YearWalk(date(day.year, 1, 1))
         if day <= walk.reach:
             return walk
         for payday in paydays_in_year_before(self._basis.calendar, day):
             if payday < walk.reach:
                 continue
             walk.reach = payday
-            adds = self._charged_on(payday, walk.configs).adds
+            adds = self._charged_on(payday).adds
             walk.paydays.append(payday)
             walk.before.append(walk.total)
             walk.total = FicaYearToDate(
@@ -800,7 +832,7 @@ class YearToDate:
         walk.reach = day
         return walk
 
-    def _charged_on(self, payday: date, configs: dict) -> PayrollCharge:
+    def _charged_on(self, payday: date) -> PayrollCharge:
         """Price an earlier payday's lines and return what it was charged.
 
         Its base pay off :meth:`~app.services.payroll_basis.PayrollBasis
@@ -821,7 +853,6 @@ class YearToDate:
             ),
             carried,
             _pricing_stub(self._basis.profile.pay_stubs, payday, carried),
-            configs,
         )
 
 

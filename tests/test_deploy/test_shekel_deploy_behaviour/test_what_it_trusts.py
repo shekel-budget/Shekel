@@ -38,6 +38,19 @@ def _refused(stack, result, entry: pathlib.Path, why: str) -> None:
     assert stack.pin == _OLD, _said(result, calls)
 
 
+def _record(stack) -> pathlib.Path:
+    """The stack's record of checked versions, written first so there is a file to open.
+
+    Args:
+        stack: The stack whose record it is.
+
+    Returns:
+        Its path.
+    """
+    stack.record_file.write_text(f"{_OLD}\n", encoding="utf-8")
+    return stack.record_file
+
+
 #: Each path a run reads, by how to find it from the stack, and the bits that open it to
 #: others.  The script's own file is checked first of all, by the path it was started by.
 _OPENED = {
@@ -51,6 +64,8 @@ _OPENED = {
     "the stack's folder": (lambda stack: stack.shekel_dir, 0o020),
     "the pin's file": (lambda stack: stack.env_file, 0o020),
     "the dumps' folder": (lambda stack: stack.backup_dir, 0o020),
+    "the record of checked versions": (_record, 0o002),
+    "the record's folder": (lambda stack: stack.record_file.parent, 0o020),
 }
 
 

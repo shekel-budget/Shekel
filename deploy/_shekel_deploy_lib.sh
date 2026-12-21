@@ -148,6 +148,70 @@ ${cosign_said}"
     log "cosign verify OK."
 }
 
+recorded() {
+    # recorded <reference>: 0 when the reference is a line of root's record of
+    # checked versions, CHECKED_VERSIONS, whole: an image that passed the
+    # signature check here and then ran healthy (`record_version`).  No
+    # record yet is a record holding nothing.  One that cannot be read
+    # answers nothing, so the run stops rather than guess either way.
+    local status=0
+    [ -e "$CHECKED_VERSIONS" ] || return 1
+    grep -qxF -- "$1" "$CHECKED_VERSIONS" || status=$?
+    case "$status" in
+        0) return 0 ;;
+        1) return 1 ;;
+        *)
+            die "could not read ${CHECKED_VERSIONS}, the record of checked versions
+   (grep exited ${status}).  It decides what a rollback may run, so this
+   script will not guess it.  Nothing has been changed."
+            ;;
+    esac
+}
+
+# shellcheck disable=SC2154 ## checked is the run's, set by
+# deploy/shekel-deploy.sh from the name it was started by.
+may_return_to() {
+    # may_return_to <reference>: 0 when a rollback, by hand or automatic, may
+    # run the image: one the record holds (ruling#5291).  The signature check
+    # is not asked again there, since after a move it refuses every image
+    # signed before it.  The emergency command consults no record, so any
+    # image may be returned to by it.
+    # shellcheck disable=SC2310 ## recorded stops the run on a record it
+    # cannot read, so its status here is only its answer.
+    ! $checked || recorded "$1"
+}
+
+record_version() {
+    # record_version <reference>: add the reference to the record of checked
+    # versions, once, after the run that checked its signature saw both its
+    # containers run it healthy.  Written whole to a file beside the record
+    # and renamed over it, so a run cut short leaves the record as it was,
+    # never a part of a line another reference could match.  A failure warns
+    # and the run goes on, since the deploy it follows has succeeded; the next
+    # deploy's pre-flight then says its previous pin is not in the record.
+    local reference="$1" written=""
+    # shellcheck disable=SC2310 ## as in may_return_to.
+    if recorded "$reference"; then
+        return 0
+    fi
+    if written=$(mktemp "${CHECKED_VERSIONS}.XXXXXX") \
+        && {
+            if [ -e "$CHECKED_VERSIONS" ]; then
+                cat -- "$CHECKED_VERSIONS"
+            fi
+            printf '%s\n' "$reference"
+        } >"$written" \
+        && chmod 0644 "$written" && mv -- "$written" "$CHECKED_VERSIONS"; then
+        log "added to the record of checked versions: ${reference}"
+        return 0
+    fi
+    if [ -n "$written" ]; then
+        rm -f -- "$written"
+    fi
+    log "WARN: could not add ${reference} to ${CHECKED_VERSIONS}:"
+    log "      until a deploy adds it, a rollback to it is refused."
+}
+
 image_migration_revisions() {
     # Echo the migration filenames an image carries, one per line, C-sorted.
     #
@@ -820,6 +884,44 @@ refuse_unstoppable() {
 
     ntfy_notify 5 "Shekel deploy FAILED, rollback REFUSED" \
         "${new_short} did not come up and its deploy (${MIGRATE_CONTAINER}) could not be stopped, so the stamp read would not be final. Pin left at ${new_short}. Stop ${MIGRATE_CONTAINER}, then run: shekel-deploy --rollback ${old_ref}. Dump: ${DUMP_PATH}"
+    exit 1
+}
+
+# shellcheck disable=SC2154 ## old_ref, old_short and new_short are the
+# run's, set by deploy/shekel-deploy.sh before any failure path can call this.
+refuse_unrecorded() {
+    # The previous pin is not in the record of checked versions
+    # (`may_return_to`), so the deploy does not return to it by itself: the
+    # automatic rollback's target is always a version the record holds
+    # (step#5223).  The emergency command leaves such a pin, and so does a
+    # deploy that failed and was not rolled back.  So the pin stays at the
+    # target, whose failed app `stop_failed_container` has stopped, and the
+    # way back is named: the emergency command's --rollback, whose pre-flight
+    # reads the stamp and asks the layout again before it writes anything.
+    # The failed containers' logs are saved first, as on the other refusals,
+    # since that rollback recreates both containers.
+    local why="$1"
+    save_failed_container_log
+    local failed_log="${FAILED_LOG_PATH:-not saved; docker logs ${MIGRATE_CONTAINER} and ${CONTAINER_NAME}, or Loki}"
+    log ""
+    log "REFUSING to roll back."
+    log "  ${why}"
+    log ""
+    log "  ${old_short} is not in the record of versions that passed the signature"
+    log "  check here and then ran healthy (${CHECKED_VERSIONS}), so this deploy"
+    log "  does not return to it.  The pin is left at ${new_short}."
+    log ""
+    log "  Failed containers' logs: ${failed_log}"
+    log ""
+    log "  To return to it unchecked, the emergency command, whose pre-flight"
+    log "  reads the stamp and refuses up front if ${old_short} cannot resolve it:"
+    log "    ${_self%/*}/${EMERGENCY_ENTRY} --rollback ${old_ref}"
+    log ""
+    log "  Pre-deploy dump:"
+    log "    ${DUMP_PATH}"
+
+    ntfy_notify 5 "Shekel deploy FAILED, rollback REFUSED" \
+        "${why} ${old_short} is not in the record of checked versions, so it is not re-pinned. Pin left at ${new_short}. To return to it unchecked, run: shekel-deploy-unchecked --rollback ${old_ref}. Failed containers' logs: ${failed_log}. Dump: ${DUMP_PATH}"
     exit 1
 }
 

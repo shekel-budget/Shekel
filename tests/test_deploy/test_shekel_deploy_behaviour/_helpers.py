@@ -472,6 +472,9 @@ class _Stack:
         self.env_file.chmod(0o600)
         self.log = tmp_path / "docker.log"
         self.log.write_text("", encoding="utf-8")
+        #: Root's record of checked versions, in a folder of its own, which a run writes into.
+        self.record_file = tmp_path / "record" / "checked-versions"
+        self.record_file.parent.mkdir()
         _write_fake_docker(self.bin_dir)
         #: What the stub ``cosign`` was handed, a call a line; it accepts every signature until
         #: a test installs another with :func:`_install_cosign`.
@@ -521,8 +524,20 @@ class _Stack:
             "SHEKEL_DOCKER": str(self.bin_dir / "docker"),
             "SHEKEL_COSIGN": str(self.bin_dir / "cosign"),
             "SHEKEL_CURL": str(self.bin_dir / "curl"),
+            "SHEKEL_CHECKED_VERSIONS": str(self.record_file),
             **(overrides or {}),
         }
+
+    @property
+    def record(self) -> list[str]:
+        """The references the record of checked versions holds, in order.
+
+        Returns:
+            One a line; none when there is no record.
+        """
+        if not self.record_file.exists():
+            return []
+        return self.record_file.read_text(encoding="utf-8").splitlines()
 
     @property
     def docker_environments(self) -> list[tuple[str, str]]:
@@ -576,6 +591,7 @@ class _Stack:
             served: list[str] | None = None,
             held: list[str] | None = None,
             rollback: str | None = None,
+            recorded: list[str] | None = None,
             image_inspect_rc: str = "0",
             db_inspect_rc: str = "0",
             migrate_running: str = "false",
@@ -643,6 +659,10 @@ class _Stack:
             rollback: A full reference to return to, the target in place of
                 *target*: passed as ``--rollback`` (then ``--dry-run`` per
                 *dry_run*) when *args* is absent.
+            recorded: The references the record of checked versions holds
+                when the run starts; defaults to the stack's pin, and the
+                *rollback* target beside it, as production's record holds the
+                version it runs; ``[]`` for an empty one.
             image_inspect_rc: Exit status for that inspect.
             db_inspect_rc: Exit status for the database container's
                 running-check (non-zero: docker cannot find it).
@@ -692,6 +712,10 @@ class _Stack:
         pin = self._pin_line()
         if held is None:
             held = ([] if pin is None else [pin]) + ([] if rollback is None else [rollback])
+        if recorded is None:
+            recorded = ([] if pin is None else [pin]) + ([] if rollback is None else [rollback])
+        self.record_file.write_text(
+            "".join(f"{reference}\n" for reference in recorded), encoding="utf-8")
         holding = self.root / "held.txt"
         holding.write_text("".join(f"{reference}\n" for reference in held), encoding="utf-8")
         if served is None:

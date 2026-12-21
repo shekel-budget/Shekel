@@ -31,10 +31,16 @@
 # `current pin:`, and does by hand what the automatic rollback does: it runs
 # the copy held here, pulls nothing and checks no signature.  The image's
 # address may serve it no longer, and after a move its signature names the
-# repository's earlier home, which the signature check refuses.  A reference
-# the daemon does not hold is refused before anything is touched.  The rest is
-# a deploy's: the stamp pre-flight, the dump, the rewrite, the health wait and
-# the automatic rollback of a failure.  It takes --dry-run, and no digest.
+# repository's earlier home, which the signature check refuses.  So it returns
+# only to a version in root's record of checked versions, one that passed the
+# check here and then ran healthy (CHECKED_VERSIONS, ruling#5291), and so
+# does the automatic rollback: a deploy whose previous pin is not in it, as
+# after the emergency command, says so in its pre-flight, and a failure is
+# then refused rather than re-pinned.  A reference the record does not name,
+# or the daemon does not hold, is refused before anything is touched.  The
+# rest is a deploy's: the stamp pre-flight, the dump, the rewrite, the health
+# wait and the automatic rollback of a failure.  It takes --dry-run, and no
+# digest.  The emergency command consults no record.
 #
 # --dump-only takes no other argument (-h aside).  It takes the same dump a
 # deploy takes, through the same function, and prints the dump's path as its
@@ -426,6 +432,14 @@ IMAGE_MIGRATIONS_DIR="${SHEKEL_IMAGE_MIGRATIONS_DIR:-migrations/versions}"
 COSIGN_IDENTITY="https://github.com/${REPOSITORY}/.github/workflows/docker-publish.yml@refs/heads/main"
 COSIGN_OIDC_ISSUER="https://token.actions.githubusercontent.com"
 
+# Root's record of checked versions (step#5223, ruling#5291): one full
+# reference a line, each an image that passed the signature check here and
+# then ran healthy, added by the run that saw both (`record_version`).  It is
+# what --rollback and the automatic rollback may return to (`may_return_to`).
+# A version running at the pin and not yet in it, as production's is at the
+# install, is checked and added by a deploy whose target it is.
+CHECKED_VERSIONS="${SHEKEL_CHECKED_VERSIONS:-/var/lib/shekel/checked-versions}"
+
 # ntfy.  Overridable for the same reason as the block above -- a rehearsal
 # that paged the operator with a fake "deploy FAILED" would be worse than no
 # rehearsal.  Point SHEKEL_NTFY_TOKEN_FILE at a path that holds nothing to
@@ -455,9 +469,11 @@ docker() { "$DOCKER" "$@"; }
 
 # What the settings name on this machine, checked as the tree's files were
 # (`trusted`): the programs, the ntfy token, sent to NTFY_URL, the dumps'
-# folder, which a deploy writes into, and the stack's folder and every entry
-# in it, which compose reads, .env among them.
-for _read in "$DOCKER" "$COSIGN" "$CURL" "$NTFY_TOKEN_FILE" "$ENV_FILE" "$BACKUP_DIR"; do
+# folder, which a deploy writes into, the record of checked versions and its
+# folder, which decide what a rollback may run, and the stack's folder and
+# every entry in it, which compose reads, .env among them.
+for _read in "$DOCKER" "$COSIGN" "$CURL" "$NTFY_TOKEN_FILE" "$ENV_FILE" "$BACKUP_DIR" \
+    "$CHECKED_VERSIONS" "${CHECKED_VERSIONS%/*}"; do
     trusted "$_read"
 done
 unset -v _read
@@ -553,6 +569,9 @@ FAILED_LOG_PATH=""
 # The pre-flight's answer; false until it asks, so a path that reached a
 # failure without it would refuse rather than re-pin.
 OLD_RUNS_HERE=false
+# Whether the automatic rollback may re-pin the previous image
+# (`may_return_to`); false until asked, for the same reason.
+OLD_RECORDED=false
 
 # shellcheck disable=SC2329 ## invoked indirectly, by the `trap ... EXIT`
 # immediately below; shellcheck does not follow trap handlers.
@@ -574,6 +593,13 @@ whoami_name=$(id -un)
 [ -r "$ENV_FILE" ] || die "$ENV_FILE not readable."
 # Only a run that writes the pin needs it writable; a dump-only run reads it.
 $dumponly || [ -w "$ENV_FILE" ] || die "$ENV_FILE not writable by ${whoami_name}."
+# Only a run that may add to the record needs its folder writable: a deploy
+# that checks, other than a dry run or a rollback, whose target is in the
+# record already.
+if $checked && ! $rollback && ! $dryrun && ! $dumponly && ! [ -w "${CHECKED_VERSIONS%/*}" ]; then
+    die "${CHECKED_VERSIONS%/*}, the folder of the record of checked versions,
+   is not writable by ${whoami_name}."
+fi
 # shellcheck disable=SC2310 ## docker() is one call of DOCKER, whose status
 # is the program's own: errexit being off inside it masks nothing.
 docker info >/dev/null 2>&1 || die "docker daemon unreachable for ${whoami_name}."
@@ -635,6 +661,16 @@ fi
 if $rollback; then
     new_ref="$rollback_ref"
     log "rollback target: $new_ref, the copy this machine holds"
+    # In the record, or refused here, before the daemon is asked anything.
+    # shellcheck disable=SC2310 ## a predicate whose one call it makes, grep,
+    # stops the run itself on an answer that is neither.
+    if ! may_return_to "$new_ref"; then
+        die "${new_ref} is not in the record of versions that passed the
+   signature check here and then ran healthy (${CHECKED_VERSIONS}), and
+   --rollback returns only to one of those (ruling#5291).  The emergency
+   command returns to it unchecked:
+     ${_self%/*}/${EMERGENCY_ENTRY} --rollback ${new_ref}"
+    fi
     # Held, or refused here: the pre-flight's `docker run` and compose would
     # each try to pull an image the daemon does not hold.
     # shellcheck disable=SC2310 ## docker() is one call of DOCKER, whose status
@@ -708,6 +744,22 @@ if [ "$old_ref" = "$new_ref" ]; then
         --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' \
         2>/dev/null || echo missing)
     if [ "$health" = "healthy" ] || [ "$health" = "none" ]; then
+        # The version running and not yet in the record, as production's is
+        # at the install: checked as any target is, and added once both its
+        # containers are seen running it healthy.
+        # shellcheck disable=SC2310 ## as at the rollback target above.
+        if $checked && ! recorded "$new_ref"; then
+            check_signature "$new_ref"
+            # shellcheck disable=SC2310 ## a predicate; failure is the branch.
+            if [ "$health" != "healthy" ] || ! runs_release "$new_ref"; then
+                log "${new_ref} is not added to the record of checked versions:"
+                log "  its containers are not seen running it healthy."
+            elif $dryrun; then
+                log "dry-run: would add ${new_ref} to the record of checked versions."
+            else
+                record_version "$new_ref"
+            fi
+        fi
         log "already at target; nothing to do."
         exit 0
     fi
@@ -722,14 +774,16 @@ if [ "$old_ref" = "$new_ref" ]; then
 fi
 
 # ── cosign verify ──────────────────────────────────────────────────
-# Not for a rollback, which runs the copy held here (the header's --rollback),
-# nor for the emergency command, which checks no signature.
-if $rollback; then
-    log "no signature check: a rollback runs the copy held here, as the automatic rollback does."
-elif $checked; then
-    check_signature "$new_ref"
-else
+# Not for the emergency command, which checks no signature, nor for a
+# rollback, which runs the copy held here, a version the record holds (the
+# header's --rollback).
+if ! $checked; then
     log "UNCHECKED: no signature check of ${new_ref}."
+elif $rollback; then
+    log "no signature check: a rollback runs the copy held here, which the record"
+    log "  of checked versions holds."
+else
+    check_signature "$new_ref"
 fi
 
 # ── Migration pre-flight ───────────────────────────────────────────
@@ -767,6 +821,14 @@ else
     log "  A failure is NOT rolled back by re-pinning it: this script refuses,"
     log "  leaves the pin at ${new_short} and names the way back, which takes the"
     log "  compose files ${old_short} ran under as well as its reference."
+fi
+# shellcheck disable=SC2310 ## as at the rollback target above.
+if may_return_to "$old_ref"; then
+    OLD_RECORDED=true
+else
+    log "${old_short} is NOT in the record of checked versions, ${CHECKED_VERSIONS}:"
+    log "  a failure is NOT rolled back by re-pinning it.  This script refuses,"
+    log "  leaves the pin at ${new_short} and names the emergency command's rollback."
 fi
 
 # ── Dry-run exit ───────────────────────────────────────────────────
@@ -808,6 +870,9 @@ if ! compose_up; then
     if ! $OLD_RUNS_HERE; then
         refuse_layout "docker compose up rejected ${new_short}."
     fi
+    if ! $OLD_RECORDED; then
+        refuse_unrecorded "docker compose up rejected ${new_short}."
+    fi
     # shellcheck disable=SC2310 ## boolean predicate, failure is the branch.
     if ! repin_is_safe; then
         refuse_to_repin "docker compose up rejected ${new_short}."
@@ -838,6 +903,11 @@ else
     if wait_healthy; then
         log "deploy OK: ${old_short} -> ${new_short}"
         log "pre-deploy dump kept at: ${DUMP_PATH}"
+        # A rollback's target is in the record already, and the emergency
+        # command's was not checked.
+        if $checked && ! $rollback; then
+            record_version "$new_ref"
+        fi
         title="Shekel deployed"
         $checked || title="Shekel deployed UNCHECKED"
         ntfy_notify 3 "$title" "${old_short} -> ${new_short}"
@@ -860,6 +930,9 @@ if ! stop_failed_container; then
 fi
 if ! $OLD_RUNS_HERE; then
     refuse_layout "$failure"
+fi
+if ! $OLD_RECORDED; then
+    refuse_unrecorded "$failure"
 fi
 # shellcheck disable=SC2310 ## boolean predicate, failure is the branch.
 if ! repin_is_safe; then

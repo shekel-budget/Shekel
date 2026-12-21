@@ -4,10 +4,9 @@ Shekel Budget App -- Paycheck engine: PRICING one paycheck, and a list of them.
 The two public entries: :func:`calculate_paycheck`, which prices ONE
 paycheck by composing the other leaves in the order its own numbered steps
 name -- the payday's base pay off the basis (the per-paycheck rate its pay
-list walks to, and the paychecks a year its rhythm pays), the
-taxable earning lines and the gross they make, the deduction
-passes, the after-tax earning lines, the four taxes (from the paycheck's pay
-stub, or the formulas alone: :mod:`._stubs`), the net -- and
+list walks to, and the paychecks a year its rhythm pays), its lines and what
+they add up to, the four taxes (from the paycheck's pay stub, or the formulas
+alone: :mod:`._stubs`), the net -- and
 :func:`project_salary`, the batch over a period list that is nothing but a
 loop over the first with the tax configs resolved per period year.
 
@@ -21,23 +20,15 @@ from collections.abc import Sequence
 
 from app.services.pay_calendar import DerivedPeriod
 from app.services.payroll_basis import PayrollBasis
-from app.utils.money import ZERO
 
 from ._breakdown import (
     Earnings,
     PaycheckBreakdown,
     PeriodInfo,
-    every_priced_line,
-    waterfall_net,
-    waterfall_taxable,
+    pay_totals,
 )
 from ._calendar_questions import _is_third_paycheck, _month_ordinal
-from ._lines import (
-    _compute_deductions,
-    _LineContext,
-    priced_after_tax,
-    priced_gross,
-)
+from ._lines import _LineContext, priced_lines
 from ._stubs import Law, Pay, priced_taxes
 
 
@@ -136,29 +127,17 @@ def calculate_paycheck(basis: PayrollBasis, period: DerivedPeriod, tax_configs,
     # ordinal's own readers is the cockpit's third-paycheck badge below.
     month_ordinal = _month_ordinal(basis.calendar, period.start_date)
 
-    # Step 3b: the gross -- base pay plus the taxable earning lines admitted
-    # on this payday (plan step salary:R18-b), from the ONE producer the
-    # year-to-date wage cumulative replays for the earlier paydays.  Every
-    # kind's pass shares this per-paycheck context; each line's cadence is
-    # its rule's answer through the basis (plan step salary:R15-b).
-    line_ctx = _LineContext(basis, period.start_date, base_biweekly)
-    taxable_lines, gross_biweekly = priced_gross(line_ctx)
+    # Step 4: every line admitted on this payday, of every kind, from the one
+    # pass (``priced_lines``); each line's cadence is its rule's answer
+    # through the basis (plan step salary:R15-b).
+    lines = priced_lines(_LineContext(basis, period.start_date, base_biweekly))
 
-    # Steps 4 & 8: the pre- and post-tax deduction passes.
-    deductions = _compute_deductions(line_ctx)
+    # Step 5: what the base pay and the lines add up to, by the one function a
+    # pay stub and the year-to-date read too (ruling#5263, step#2638): the
+    # gross, the taxed wages, and the net once the taxes are known.
+    totals = pay_totals(base_biweekly, lines)
 
-    # Step 5: Taxable income (for display; the formulas compute their own
-    # from the same rule, on this paycheck and on a pricing stub's).
-    taxable_biweekly = waterfall_taxable(gross_biweekly, deductions.total_pre_tax)
-
-    # Step 5b: the after-tax earning lines -- untaxed, joining the deposit
-    # after every deduction and withholding (plan step salary:R18-b).  Priced
-    # BEFORE the taxes since plan step salary:S11-e (ledger row SAL-597) so the
-    # stub picker below reads every priced line through the one spelling,
-    # ``every_priced_line``; they read nothing the taxes produce.
-    after_tax_lines = priced_after_tax(line_ctx)
-
-    # Steps 6-7: the four taxes, from the latest switched-on pay stub on or
+    # Step 6: the four taxes, from the latest switched-on pay stub on or
     # before the payday with the same TAXED lines -- the kinds a tax formula
     # reads, kept by ``_stubs``' one filter off every line this paycheck
     # priced -- else of any lines, else the formulas alone (plan step
@@ -167,20 +146,8 @@ def calculate_paycheck(basis: PayrollBasis, period: DerivedPeriod, tax_configs,
     # all-payroll-taxes lines, since plan step salary:S11-e) feed the SS
     # wage-base cap and the Medicare surtax threshold (CRIT-03 / F-037).
     taxes = priced_taxes(
-        basis,
-        Pay(
-            period.start_date, gross_biweekly, deductions.total_pre_tax,
-            deductions.total_pre_fica,
-        ),
-        every_priced_line(taxable_lines, deductions, after_tax_lines),
+        basis, Pay(period.start_date, totals), lines,
         Law(tax_configs, period.start_date.year, configs_by_year),
-    )
-
-    # Step 9: Net pay, through the waterfall a transcribed pay stub shares.
-    net_pay = waterfall_net(
-        gross_biweekly, deductions.total_pre_tax, taxes.total,
-        deductions.total_post_tax,
-        sum((line.amount for line in after_tax_lines), ZERO),
     )
 
     return PaycheckBreakdown(
@@ -191,12 +158,10 @@ def calculate_paycheck(basis: PayrollBasis, period: DerivedPeriod, tax_configs,
             cadence=base_pay.cadence,
         ),
         earnings=Earnings(
-            base_pay.annual, base_biweekly, gross_biweekly,
-            taxable_biweekly, net_pay,
-            taxable=taxable_lines, after_tax=after_tax_lines,
+            base_pay.annual, base_biweekly, totals.gross,
+            totals.taxable_wages, totals.net(taxes.total), lines=lines,
         ),
         taxes=taxes,
-        deductions=deductions,
     )
 
 

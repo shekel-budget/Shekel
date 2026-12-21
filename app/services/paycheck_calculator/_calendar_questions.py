@@ -25,24 +25,22 @@ Split out of the one-module engine at plan step **salary:C12** (ledger row
 basis module too until plan step salary:X-av-2, when its year-to-date replay
 began reading base pay off the basis it is handed rather than dividing for
 itself -- and, since plan step salary:R18-b, :mod:`._lines` -- whose
-:func:`~._lines.priced_gross` is the one producer of a payday's gross, and
-since plan step salary:S11-e whose :func:`~._lines.priced_kind` is the one
-per-kind pass, which prices the lines that leave its Social Security and
-Medicare wages for the paycheck and for each payday the wage cumulative
-here replays; :mod:`._lines` imports nothing of the package above
-:mod:`._breakdown`, so there is no cycle.
+:func:`~._lines.priced_lines` is the one pass that prices a payday's lines,
+for the paycheck and for each payday the wage cumulative here replays;
+:mod:`._lines` imports nothing of the package above :mod:`._breakdown`, so
+there is no cycle.
 """
 
-from app.enums import PaycheckLineKindEnum
 from app.services.pay_calendar import (
     PayCalendarError,
     paydays_in_month_through,
     paydays_in_year_before,
 )
+from app.services.paycheck_line_kinds import FICA_KINDS
 from app.utils.money import ZERO
 
-from ._breakdown import pre_fica_total, waterfall_fica_wages
-from ._lines import _LineContext, priced_gross, priced_kind
+from ._breakdown import pay_totals
+from ._lines import _LineContext, priced_lines
 
 
 def _month_ordinal(calendar, payday):
@@ -175,31 +173,22 @@ def _get_cumulative_wages(basis, payday):
     nothing is summed from the record exactly as before, which is the ruling's
     2026-08-31 amendment and the conservative direction.
 
-    **Each earlier payday's gross is base pay PLUS its taxable earning lines,
-    since plan step salary:R18-b** (ruling **R-SAL38**): a taxable allowance
-    paid on a March paycheck is in the year's wages from then on, so the
-    wage-base cap is reached when the wages reach it.  The figure comes from
-    :func:`~._lines.priced_gross`, the SAME producer
-    :func:`~._pricing.calculate_paycheck` prices the live paycheck with, so
-    the earlier grosses summed here match each period's ``gross_biweekly``
-    by construction rather than by two expressions happening to agree
-    (``CLAUDE.md`` rule 14, one walk).  Until R18-b the term was the base
-    rate alone, which a taxable line would have left out of the cap.  **The
-    base it adds to is** :meth:`~app.services.payroll_basis.PayrollBasis
-    .base_pay_on`'s **since plan step salary:X-av-2**, the one the live
-    paycheck reads, so an earlier payday under an earlier rhythm is summed
-    at the pay it was paid at rather than at the latest rhythm's divisor.
-
-    **Less its all-payroll-taxes lines, since plan step salary:S11-e**
-    (**ruling#2639**; ledger row **SAL-566**): the wage base and the surtax
-    threshold count Social Security and Medicare wages, which a Section 125
-    premium leaves, so each earlier payday adds
-    :func:`~._breakdown.waterfall_fica_wages` of its gross and the
-    :func:`~._breakdown.pre_fica_total` of the all-payroll-taxes lines
-    :func:`~._lines.priced_kind` prices -- the rule, the total and the pass
-    the paycheck's own tax reads.  Until then the total summed the gross,
-    counting those lines toward the base, so it was reached early (one cause
-    of ledger row **SAL-595**, whose rest step#2637 owns).
+    **Each earlier payday adds its Social Security and Medicare wages, by the
+    function that adds up the paycheck priced**
+    (:attr:`~._breakdown.PayTotals.fica_wages`; **ruling#5263**, step#2638):
+    base pay plus its taxable earning lines, less its all-payroll-taxes lines.
+    So a taxable allowance paid on a March paycheck is in the year's wages from
+    then on (plan step salary:R18-b), and a Section 125 premium, which the wage
+    base and the surtax threshold do not count, leaves them (plan step
+    **salary:S11-e**, **ruling#2639**, ledger row **SAL-566**; counting it
+    was one cause of ledger row **SAL-595**, whose rest step#2637 owns).  The
+    lines come from :func:`~._lines.priced_lines`, the pass that prices the
+    paycheck's own, over the kinds those wages read, so the two agree by
+    construction (``CLAUDE.md`` rule 14, one walk).  **The base it adds to
+    is** :meth:`~app.services.payroll_basis.PayrollBasis.base_pay_on`'s
+    **since plan step salary:X-av-2**, the one the live paycheck reads, so an
+    earlier payday under an earlier rhythm is summed at the pay it was paid at
+    rather than at the latest rhythm's divisor.
 
     Args:
         basis: The :class:`~app.services.payroll_basis.PayrollBasis` -- its
@@ -215,11 +204,8 @@ def _get_cumulative_wages(basis, payday):
 
     for earlier in paydays_in_year_before(basis.calendar, payday):
         base = basis.base_pay_on(earlier).per_paycheck
-        ctx = _LineContext(basis, earlier, base)
-        _taxable, gross = priced_gross(ctx)
-        cumulative += waterfall_fica_wages(
-            gross,
-            pre_fica_total(priced_kind(ctx, PaycheckLineKindEnum.PRE_FICA_DEDUCTION)),
-        )
+        cumulative += pay_totals(
+            base, priced_lines(_LineContext(basis, earlier, base), FICA_KINDS),
+        ).fica_wages
 
     return cumulative

@@ -31,7 +31,6 @@ from app.services.pay_banner import ForecastRaise, PayBanner, RecordedChange
 from app.services.pay_calendar import DerivedPeriod, PayCadence
 from app.services.pay_rhythm import FixedDays
 from app.services.paycheck_calculator import (
-    DeductionBreakdown,
     PricedLine,
     Earnings,
     PaycheckBreakdown,
@@ -137,18 +136,18 @@ def _pair(
             gross_biweekly=Decimal(gross),
             taxable_income=Decimal(taxable),
             net_pay=Decimal(net),
-            taxable=_priced(taxable_lines, PaycheckLineKindEnum.TAXABLE_EARNING),
-            after_tax=_priced(after_tax, PaycheckLineKindEnum.AFTER_TAX_EARNING),
+            lines=(
+                *_priced(taxable_lines, PaycheckLineKindEnum.TAXABLE_EARNING),
+                *_priced(pre, PaycheckLineKindEnum.PRE_TAX_DEDUCTION),
+                *_priced(post, PaycheckLineKindEnum.POST_TAX_DEDUCTION),
+                *_priced(after_tax, PaycheckLineKindEnum.AFTER_TAX_EARNING),
+            ),
         ),
         taxes=TaxLines(
             federal=Decimal(federal), state=Decimal(state),
             social_security=Decimal(ss), medicare=Decimal(medicare),
             stub_payday=stub_payday,
             rules=own_year_rules(start.year) if rules is None else rules,
-        ),
-        deductions=DeductionBreakdown(
-            pre_tax=_priced(pre, PaycheckLineKindEnum.PRE_TAX_DEDUCTION),
-            post_tax=_priced(post, PaycheckLineKindEnum.POST_TAX_DEDUCTION),
         ),
     )
     return period, breakdown
@@ -630,15 +629,12 @@ class TestBuildLineRows:
         breakdown = _pair(
             1, date(2026, 6, 1), date(2026, 6, 14), "52000", "2000", "1400",
         )[1]
-        breakdown.deductions = DeductionBreakdown(
-            pre_tax=[
-                *_priced(
-                    [("Health", "200"), ("FSA", "50")],
-                    PaycheckLineKindEnum.PRE_FICA_DEDUCTION,
-                ),
-                *_priced([("401k", "300")], PaycheckLineKindEnum.PRE_TAX_DEDUCTION),
-            ],
-            post_tax=[],
+        breakdown.earnings.lines = (
+            *_priced(
+                [("Health", "200"), ("FSA", "50")],
+                PaycheckLineKindEnum.PRE_FICA_DEDUCTION,
+            ),
+            *_priced([("401k", "300")], PaycheckLineKindEnum.PRE_TAX_DEDUCTION),
         )
         rows = svc.build_line_rows(breakdown)
         assert [(r["name"], r["kind"], r["group_label"], r["bar_pct"]) for r in rows] == [

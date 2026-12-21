@@ -3,11 +3,16 @@
 Plan step **salary:R18-b** (ruling **R-SAL38**; ledger row **D59**): a
 paycheck is base pay plus a list of lines, and a line's kind is its position
 in the waterfall.  The engine reads the kind as an id
-(:mod:`app.services.paycheck_calculator._lines`), and reads which kinds are
-pre-tax here; everything that WORDS a kind or asks which SIDE it is on
-reads it here too, so the labels, the two sides, the pre-tax kinds and the
-select's offer set have one home rather than a spelling per template.
+(:mod:`app.services.paycheck_calculator._lines`), and reads what each kind
+DOES here; everything that WORDS a kind or asks which SIDE it is on reads it
+here too, so the labels, the effects, the sides and the select's offer set
+have one home rather than a spelling per template.
 
+* :data:`EFFECTS` -- what a line of each kind does to the Social Security and
+  Medicare wages, the income-tax wage and the deposit (**ruling#5263**, plan
+  step salary **step#2638**).  Every named set of kinds below is READ OFF it,
+  so a set cannot disagree with another about a kind, and a kind the table
+  leaves out stops this module loading.
 * :data:`LABELS` -- the label each kind renders as ("Taxable earning",
   "Pre-tax, all payroll taxes", ...), the one spelling the salary page's
   chip, its kind select (through :func:`kind_options`) and the pay stub
@@ -22,10 +27,12 @@ select's offer set have one home rather than a spelling per template.
   not survive ("Pre-tax, all payroll taxess").
 * :data:`PRE_TAX_KINDS` -- the two pre-tax kinds in waterfall order, the
   all-payroll-taxes kind first (**ruling#2639**, plan step
-  salary:S11-e).  The one spelling of "both pre-tax kinds": the engine
-  prices a paycheck's pre-tax lines in this order, a pay stub's pre-tax
-  total sums them, the stub picker's taxed kinds hold them, and the salary
-  page's chip marks them (through :func:`pre_tax_kind_ids`).
+  salary:S11-e).  The one spelling of "both pre-tax kinds": a paycheck's and
+  a pay stub's pre-tax totals sum them, and the salary page's chip marks them
+  (through :func:`pre_tax_kind_ids`).
+* :data:`TAXED_KINDS` -- the kinds a tax formula reads, which the stub picker
+  compares; :data:`FICA_KINDS` -- the ones the Social Security and Medicare
+  wages read, which the year-to-date total prices for each earlier payday.
 * :func:`is_deduction` -- which side a kind is on.  A DEDUCTION may name the
   account it funds (``target_account_id``, the contribution feed's hook);
   an earning is money IN and funds nothing, so the schema refuses a target
@@ -36,8 +43,48 @@ select's offer set have one home rather than a spelling per template.
 Flask-free: reads the ref cache and returns plain values.
 """
 
+from collections.abc import Callable
+from dataclasses import dataclass
+
 from app import ref_cache
 from app.enums import PaycheckLineKindEnum
+
+
+@dataclass(frozen=True)
+class KindEffect:
+    """What a line of one kind does to each figure of a paycheck: ``1`` adds, ``-1`` takes, ``0``.
+
+    Attributes:
+        fica_wages: To the Social Security and Medicare wages.
+        income_tax_wage: To the wage federal and state income tax are
+            withheld on.
+        deposit: To the money the paycheck pays out.
+    """
+    fica_wages: int
+    income_tax_wage: int
+    deposit: int
+
+
+#: What a line of each kind does (**ruling#5263**: "One table says what each
+#: kind does to taxed wages and to the deposit").  The one statement of it: a
+#: paycheck's totals (:func:`app.services.paycheck_calculator._breakdown.pay_totals`)
+#: and every set of kinds below read this table.
+EFFECTS: dict[PaycheckLineKindEnum, KindEffect] = {
+    PaycheckLineKindEnum.TAXABLE_EARNING: KindEffect(1, 1, 1),
+    PaycheckLineKindEnum.PRE_FICA_DEDUCTION: KindEffect(-1, -1, -1),
+    PaycheckLineKindEnum.PRE_TAX_DEDUCTION: KindEffect(0, -1, -1),
+    PaycheckLineKindEnum.POST_TAX_DEDUCTION: KindEffect(0, 0, -1),
+    PaycheckLineKindEnum.AFTER_TAX_EARNING: KindEffect(0, 0, 1),
+}
+
+
+def _kinds(rule: Callable[[KindEffect], bool]) -> tuple[PaycheckLineKindEnum, ...]:
+    """Return the kinds whose :data:`EFFECTS` entry satisfies *rule*, in waterfall order.
+
+    Walks the ENUM and not the table, so the order is the waterfall's and a
+    member the table leaves out raises ``KeyError`` as this module loads.
+    """
+    return tuple(member for member in PaycheckLineKindEnum if rule(EFFECTS[member]))
 
 #: The label each kind renders as, keyed by member.  Spelled once; the
 #: waterfall order is the enum's.
@@ -59,25 +106,41 @@ GROUP_LABELS: dict[PaycheckLineKindEnum, str] = {
     PaycheckLineKindEnum.AFTER_TAX_EARNING: "After-tax earnings",
 }
 
+#: The earnings the gross holds beside base pay: taxed, and paid out.
+GROSS_KINDS = _kinds(lambda does: does.income_tax_wage > 0 and does.deposit > 0)
+
 #: The two pre-tax kinds, in waterfall order: the "Pre-tax, all payroll
 #: taxes" kind leaves the Social Security and Medicare wages and the taxable
 #: wage, then the "Pre-tax, income tax only" kind leaves the taxable wage
 #: alone.  Every reader of "both pre-tax kinds" in the code and the templates
 #: reads this tuple.  The stylesheet is the one exception
 #: (``salary.css``): it gives the cockpit's bars a class suffix per kind key,
-#: so it names both pre-tax kinds in two selectors, as a display rule.  The
-#: order is taken from the enum, which is the waterfall order, so it is not
-#: stated a second time here.
-PRE_TAX_KINDS: tuple[PaycheckLineKindEnum, ...] = tuple(
-    member for member in PaycheckLineKindEnum
-    if member in {PaycheckLineKindEnum.PRE_FICA_DEDUCTION, PaycheckLineKindEnum.PRE_TAX_DEDUCTION}
-)
+#: so it names both pre-tax kinds in two selectors, as a display rule.
+PRE_TAX_KINDS = _kinds(lambda does: does.income_tax_wage < 0)
+
+#: The part of :data:`PRE_TAX_KINDS` that leaves the Social Security and
+#: Medicare wages too.
+PRE_FICA_KINDS = _kinds(lambda does: does.fica_wages < 0)
+
+#: What leaves the deposit after the taxes, moving none of them.
+POST_TAX_KINDS = _kinds(lambda does: does.deposit < 0 and does.income_tax_wage == 0)
+
+#: What joins the deposit untaxed.
+AFTER_TAX_KINDS = _kinds(lambda does: does.deposit > 0 and does.income_tax_wage == 0)
+
+#: The kinds the Social Security and Medicare wages read.
+FICA_KINDS = _kinds(lambda does: does.fica_wages != 0)
+
+#: The kinds any tax formula reads, and so the kinds a pay stub and a paycheck
+#: are compared on for "the same lines"
+#: (:mod:`app.services.paycheck_calculator._stubs`).  A post-tax deduction and
+#: an after-tax earning move no tax.
+TAXED_KINDS = _kinds(lambda does: does.fica_wages != 0 or does.income_tax_wage != 0)
 
 #: The deduction side: the kinds that LEAVE the paycheck and may fund an account.
-DEDUCTION_KINDS: frozenset[PaycheckLineKindEnum] = frozenset({
-    *PRE_TAX_KINDS,
-    PaycheckLineKindEnum.POST_TAX_DEDUCTION,
-})
+DEDUCTION_KINDS: frozenset[PaycheckLineKindEnum] = frozenset(
+    _kinds(lambda does: does.deposit < 0),
+)
 
 #: The one refusal an earning kind has: a target account.  Spelled once for
 #: the two doors that state it -- the schema over a POSTED pair, the update
@@ -129,6 +192,8 @@ def kind_options() -> list[tuple[int, str]]:
 
 
 __all__ = [
-    "DEDUCTION_KINDS", "EARNING_TARGET_REFUSAL", "GROUP_LABELS", "LABELS", "PRE_TAX_KINDS",
-    "is_deduction", "kind_options", "pre_tax_kind_ids",
+    "AFTER_TAX_KINDS", "DEDUCTION_KINDS", "EARNING_TARGET_REFUSAL", "EFFECTS", "FICA_KINDS",
+    "GROSS_KINDS", "GROUP_LABELS", "LABELS", "POST_TAX_KINDS", "PRE_FICA_KINDS",
+    "PRE_TAX_KINDS", "TAXED_KINDS", "KindEffect", "is_deduction", "kind_options",
+    "pre_tax_kind_ids",
 ]

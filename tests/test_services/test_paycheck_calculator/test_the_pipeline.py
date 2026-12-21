@@ -12,7 +12,6 @@ from app.services.pay_rhythm import FixedDays
 from app.services.paycheck_calculator import (
     calculate_paycheck,
     PricedLine,
-    DeductionBreakdown,
     Earnings,
     PaycheckBreakdown,
     PeriodInfo,
@@ -44,10 +43,7 @@ class TestPaycheckBreakdownProperties:
                 annual_salary=Decimal("60000"),
                 base_biweekly=Decimal("2307.69"),
                 gross_biweekly=Decimal("2307.69"),
-            ),
-            taxes=TaxLines(rules=own_year_rules(2026)),
-            deductions=DeductionBreakdown(
-                pre_tax=[
+                lines=(
                     PricedLine(
                         "401k", Decimal("200.00"),
                         paycheck_line_kind_id=_timing_id("pre_tax_deduction"),
@@ -56,8 +52,9 @@ class TestPaycheckBreakdownProperties:
                         "HSA", Decimal("50.00"),
                         paycheck_line_kind_id=_timing_id("pre_tax_deduction"),
                     ),
-                ],
+                ),
             ),
+            taxes=TaxLines(rules=own_year_rules(2026)),
         )
         assert breakdown.deductions.total_pre_tax == Decimal("250.00")
 
@@ -70,10 +67,7 @@ class TestPaycheckBreakdownProperties:
                 annual_salary=Decimal("60000"),
                 base_biweekly=Decimal("2307.69"),
                 gross_biweekly=Decimal("2307.69"),
-            ),
-            taxes=TaxLines(rules=own_year_rules(2026)),
-            deductions=DeductionBreakdown(
-                post_tax=[
+                lines=(
                     PricedLine(
                         "Roth IRA", Decimal("100.00"),
                         paycheck_line_kind_id=_timing_id("post_tax_deduction"),
@@ -82,8 +76,9 @@ class TestPaycheckBreakdownProperties:
                         "Life Ins", Decimal("25.00"),
                         paycheck_line_kind_id=_timing_id("post_tax_deduction"),
                     ),
-                ],
+                ),
             ),
+            taxes=TaxLines(rules=own_year_rules(2026)),
         )
         assert breakdown.deductions.total_post_tax == Decimal("125.00")
 

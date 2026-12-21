@@ -1,30 +1,33 @@
 """
 Shekel Budget App -- Paycheck engine: the VALUE a priced paycheck is.
 
-The six dataclasses :func:`~._pricing.calculate_paycheck` assembles and every
+The dataclasses :func:`~._pricing.calculate_paycheck` assembles and every
 reader of a paycheck consumes -- the salary cockpit, the projection ledger,
 the amount model, the payroll feeds.  They carry no behaviour beyond the
 section totals that belong to the section owning the data (``taxes.total``,
 ``deductions.total_pre_tax``, ``earnings.total_taxable``,
 ``earnings.take_home_rate_pct``), so this leaf imports nothing of the engine
-and every other leaf may import it.  Four rules sit beside them:
-:func:`waterfall_gross`, :func:`waterfall_fica_wages`,
-:func:`waterfall_taxable` and :func:`waterfall_net`, the gross, the Social
-Security and Medicare wages, the taxable wage and the net a waterfall of
-those totals makes, which a priced paycheck and a transcribed pay stub share
-(plan steps **salary:S11-b**, **salary:S11-c-2c** and **salary:S11-e**).
-:func:`totals_by_kind` is the one summation of a list's amounts by kind,
-which a transcribed pay stub's totals read, and :func:`pre_fica_total` its
-all-payroll-taxes total, which a paycheck's breakdown and the year-to-date
-wage total read (plan step **salary:S11-e**), so both sides of a stub's
-difference total that kind by one rule.
+and every other leaf may import it.
+
+**One function adds up a paycheck** (**ruling#5263**, step#2638):
+:func:`pay_totals` takes base pay and lines and returns the
+:class:`PayTotals` they make -- the gross, each group of deductions and
+earnings, the two taxed wages and the net.  The paycheck the engine prices,
+a transcribed pay stub, and each earlier payday the year-to-date sums read
+it, so no two of them can add a kind up differently; what each kind does is
+:data:`~app.services.paycheck_line_kinds.EFFECTS`'.  Until then the gross,
+the wages and the net were four functions each caller fed its own totals.
+Two of the rules are still functions of their own,
+:func:`waterfall_fica_wages` and :func:`waterfall_taxable`, because the Taxes
+tab applies them to a YEAR's totals, part of which is typed off a stub and is
+no paycheck's.
 
 Split out of the one-module engine at plan step **salary:C12** (ledger row
 **P64**), which is what put the package where the module had been; the
 package docstring carries the engine's contract and every leaf's place in it.
 """
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
@@ -33,6 +36,13 @@ from app import ref_cache
 from app.enums import PaycheckLineKindEnum
 from app.services.pay_banner import PayBanner
 from app.services.pay_calendar import PayCadence
+from app.services.paycheck_line_kinds import (
+    AFTER_TAX_KINDS,
+    GROSS_KINDS,
+    POST_TAX_KINDS,
+    PRE_FICA_KINDS,
+    PRE_TAX_KINDS,
+)
 from app.services.tax_config_service import TaxLawBasis
 from app.utils.money import ZERO, round_money
 
@@ -42,9 +52,9 @@ class PricedLine:
     """One payroll line PRICED for one paycheck: a name and what it is worth.
 
     ``DeductionLine`` until plan step **salary:R18-b** (ruling **R-SAL38**),
-    which prices the earning kinds through the same pass; a line of any of
-    the five kinds is this value once priced, and which side it is on is
-    which list of the breakdown holds it.  ``target_account_id`` is the
+    which prices the earning kinds through the same pass; a line of any kind
+    is this value once priced, and which side it is on is its kind's.
+    ``target_account_id`` is the
     account a DEDUCTION funds (the contribution feed reads it) and ``None``
     for every earning.
 
@@ -58,7 +68,8 @@ class PricedLine:
     ``paycheck_line_kind_id`` is the kind the line was priced AS, since plan
     step **salary:S11-c-2c**: the engine's stub picker keeps the taxed kinds'
     lines by it, on the paycheck's side and the stub's alike, so the set of
-    kinds a tax formula reads is written once (``_stubs.TAXED_KINDS``).
+    kinds a tax formula reads is written once
+    (:data:`~app.services.paycheck_line_kinds.TAXED_KINDS`).
     **REQUIRED and keyword-only since plan step salary:S11-e** (ledger row
     **SAL-597**): it defaulted to ``None``, and ``_stubs._taxed`` keeps a line
     only by its kind, so a constructor that forgot it had the line dropped
@@ -79,25 +90,6 @@ class PricedLine:
     paycheck_line_kind_id: int = field(kw_only=True)
 
 
-def waterfall_gross(base_pay: Decimal, taxable_earnings: Decimal) -> Decimal:
-    """Return a paycheck's GROSS: base pay plus the taxable earnings.
-
-    The first step of the waterfall :func:`waterfall_net` finishes, written
-    once for the same two readers: the engine's
-    :func:`~._lines.priced_gross` (and the year-to-date wage cumulative that
-    replays it) and a transcribed pay stub's totals (plan step
-    **salary:S11-b**).
-
-    Args:
-        base_pay: What the salary pays for the paycheck.
-        taxable_earnings: The taxable earning lines' total.
-
-    Returns:
-        Their sum.
-    """
-    return base_pay + taxable_earnings
-
-
 def waterfall_fica_wages(gross: Decimal, pre_fica: Decimal) -> Decimal:
     """Return the SOCIAL SECURITY AND MEDICARE wages: the gross less the all-payroll-taxes lines.
 
@@ -107,13 +99,10 @@ def waterfall_fica_wages(gross: Decimal, pre_fica: Decimal) -> Decimal:
     Section 125 premium, a flexible spending account) leaves it, and a
     "Pre-tax, income tax only" one does not.  Until then the formulas
     charged both taxes on the gross, taxing the lines an employer exempts.
-    Written once for the four readers: the engine's paycheck
-    (:func:`~._pricing.calculate_paycheck`), a pay stub's paycheck on the
-    side of the difference the stub supplies (:mod:`._stubs`), each
-    earlier payday the year-to-date sums
-    (:func:`~._calendar_questions._get_cumulative_wages`), and the Taxes
-    tab's W-2 preview, whose Social Security and Medicare wage boxes are the
-    year's figure (:mod:`app.services.tax_report_service`).
+    Two readers: :attr:`PayTotals.fica_wages`, a paycheck's, a stub's and an
+    earlier payday's alike, and the Taxes tab's W-2 preview, whose Social
+    Security and Medicare wage boxes are the year's figure
+    (:mod:`app.services.tax_report_service`).
 
     Args:
         gross: Base pay plus the taxable earnings.
@@ -128,12 +117,10 @@ def waterfall_fica_wages(gross: Decimal, pre_fica: Decimal) -> Decimal:
 def waterfall_taxable(gross: Decimal, pre_tax: Decimal) -> Decimal:
     """Return a paycheck's TAXABLE wage: the gross less the pre-tax deductions, floored at zero.
 
-    The income-tax base, written once for the two paychecks the formulas
-    price since plan step **salary:S11-c-2c**: the engine's own
-    (:func:`~._pricing.calculate_paycheck`) and a pay stub's, on the side of
-    the difference the stub supplies (:mod:`._stubs`); and, since plan step
-    **salary:S11-e** (finding#2660), the Taxes tab's W-2 preview, whose
-    box 1 and box 16 are the year's figure
+    The income-tax base.  Two readers: :attr:`PayTotals.taxable_wages`, a
+    paycheck's and a pay stub's alike, and, since plan step **salary:S11-e**
+    (finding#2660), the Taxes tab's W-2 preview, whose box 1 and box 16 are
+    the year's figure
     (:mod:`app.services.tax_report_service`), which spelled it by hand
     without the floor.
 
@@ -148,66 +135,14 @@ def waterfall_taxable(gross: Decimal, pre_tax: Decimal) -> Decimal:
     return max(gross - pre_tax, ZERO)
 
 
-def waterfall_net(
-    gross: Decimal, pre_tax: Decimal, taxes: Decimal, post_tax: Decimal,
-    after_tax: Decimal,
-) -> Decimal:
-    """Return the deposit a paycheck's waterfall makes: its NET pay.
-
-    Gross, less the pre-tax deductions, the withholding and the post-tax
-    deductions, plus the after-tax earnings.  **The rule written once** for
-    the two things that have a net: the paycheck the engine prices
-    (:func:`~._pricing.calculate_paycheck`) and the real pay stub whose
-    printed net the entry door checks (:mod:`app.services.pay_stub_service`,
-    plan step **salary:S11-b**).  With :func:`waterfall_gross` it is the whole
-    arithmetic the two share; which LINES feed each total is each caller's own
-    grouping (the engine's pass per kind, a stub's sum per kind in
-    :func:`~._stubs.stub_totals`), so a new kind changes these signatures and
-    both callers answer the change.
-
-    Args:
-        gross: Base pay plus the taxable earnings.
-        pre_tax: The pre-tax deductions' total.
-        taxes: The withholding's total.
-        post_tax: The post-tax deductions' total.
-        after_tax: The after-tax earnings' total.
-
-    Returns:
-        The net, rounded to the cent.
-    """
-    return round_money(gross - pre_tax - taxes - post_tax + after_tax)
-
-
-def every_priced_line(taxable, deductions, after_tax) -> tuple:
-    """Return every line a paycheck priced, all five kinds, in waterfall order.
-
-    The taxable earnings, the pre-tax and post-tax deductions, then the
-    after-tax earnings: what the pay stub door's report sets each stub line
-    beside (:attr:`PaycheckBreakdown.priced_lines`, plan step
-    **salary:S11-c-2c**), and, since plan step **salary:S11-e** (ledger row
-    **SAL-597**), what :func:`~._pricing.calculate_paycheck` hands the stub
-    picker, which spelled the same lines by hand beside this.
-
-    Args:
-        taxable: The taxable earning lines.
-        deductions: The :class:`DeductionBreakdown`.
-        after_tax: The after-tax earning lines.
-
-    Returns:
-        The :class:`PricedLine` values.
-    """
-    return (*taxable, *deductions.pre_tax, *deductions.post_tax, *after_tax)
-
-
 def totals_by_kind(rows: Iterable) -> dict[PaycheckLineKindEnum, Decimal]:
     """Return what *rows* add up to, kind by kind: every kind keyed, ``ZERO`` where none.
 
-    **The one summation of a kind's amounts** (plan step salary:S11-e), read
-    by a pay stub's totals (:func:`~._stubs.stub_totals`, where it lived until
-    then) and by :func:`pre_fica_total`, so the paycheck side and the stub
-    side of a stub-priced paycheck total each kind by the same rule.  Each
-    row counts under the kind it carries: the kind a priced line was priced
-    as, and the kind a stub prints a figure under (ruling **R-SAL58**).
+    **The one summation of a kind's amounts** (plan step salary:S11-e): every
+    total here reads it, so a priced paycheck and a pay stub total each kind by
+    the same rule.  Each row counts under the kind it carries: the kind a
+    priced line was priced as, and the kind a stub prints a figure under
+    (ruling **R-SAL58**).
 
     Args:
         rows: Anything with a ``paycheck_line_kind_id`` and an ``amount``:
@@ -231,25 +166,111 @@ def totals_by_kind(rows: Iterable) -> dict[PaycheckLineKindEnum, Decimal]:
     return totals
 
 
-def pre_fica_total(lines: Iterable) -> Decimal:
-    """Return the all-payroll-taxes total of *lines*: what leaves the FICA wages.
+def _summed(
+    by_kind: Mapping[PaycheckLineKindEnum, Decimal], kinds: Iterable[PaycheckLineKindEnum],
+) -> Decimal:
+    """Return the sum of the *kinds*' entries of a :func:`totals_by_kind` answer."""
+    return sum((by_kind[kind] for kind in kinds), ZERO)
 
-    The :attr:`~app.enums.PaycheckLineKindEnum.PRE_FICA_DEDUCTION` entry of
-    :func:`totals_by_kind`, read by the kind each line carries (required on
-    a priced line since plan step salary:S11-e, ledger row **SAL-597**).
-    The two readers of a priced paycheck's all-payroll-taxes total call it: a
-    paycheck's :attr:`DeductionBreakdown.total_pre_fica`, and each earlier
-    payday the year-to-date wage total sums
-    (:func:`~._calendar_questions._get_cumulative_wages`).  A pay stub's
-    totals read the same entry off their own :func:`totals_by_kind`.
+
+@dataclass(frozen=True)
+class PayTotals:
+    """What a paycheck's base pay and lines ADD UP to (:func:`pay_totals`).
+
+    The one arithmetic of a paycheck (**ruling#5263**).  Every figure is
+    worked out from the base pay and the totals by kind, each kind counted
+    where :data:`~app.services.paycheck_line_kinds.EFFECTS` puts it, so a
+    figure cannot be handed in beside lines that do not make it.
+
+    Attributes:
+        base_pay: What the salary pays for the paycheck, or the base pay a
+            stub prints.
+        by_kind: :func:`totals_by_kind` of the lines.
+    """
+    base_pay: Decimal
+    by_kind: Mapping[PaycheckLineKindEnum, Decimal]
+
+    @property
+    def gross(self) -> Decimal:
+        """Return the gross: base pay plus the taxable earnings."""
+        return self.base_pay + _summed(self.by_kind, GROSS_KINDS)
+
+    @property
+    def pre_tax(self) -> Decimal:
+        """Return the pre-tax deductions, both pre-tax kinds: what leaves the income-tax wage."""
+        return _summed(self.by_kind, PRE_TAX_KINDS)
+
+    @property
+    def pre_fica(self) -> Decimal:
+        """Return the all-payroll-taxes deductions alone, a part of :attr:`pre_tax`.
+
+        What leaves the Social Security and Medicare wages too (plan step
+        salary:S11-e).
+        """
+        return _summed(self.by_kind, PRE_FICA_KINDS)
+
+    @property
+    def post_tax(self) -> Decimal:
+        """Return the post-tax deductions."""
+        return _summed(self.by_kind, POST_TAX_KINDS)
+
+    @property
+    def after_tax(self) -> Decimal:
+        """Return the after-tax earnings."""
+        return _summed(self.by_kind, AFTER_TAX_KINDS)
+
+    @property
+    def fica_wages(self) -> Decimal:
+        """Return the Social Security and Medicare wages (:func:`waterfall_fica_wages`)."""
+        return waterfall_fica_wages(self.gross, self.pre_fica)
+
+    @property
+    def taxable_wages(self) -> Decimal:
+        """Return the wage income tax is withheld on (:func:`waterfall_taxable`)."""
+        return waterfall_taxable(self.gross, self.pre_tax)
+
+    def net(self, taxes: Decimal) -> Decimal:
+        """Return the deposit once *taxes* are withheld, rounded to the cent.
+
+        Gross, less the pre-tax deductions, the withholding and the post-tax
+        deductions, plus the after-tax earnings: the rule both things that have
+        a net read, the paycheck the engine prices and the real pay stub whose
+        printed net the entry door checks (plan step **salary:S11-b**).
+
+        Args:
+            taxes: The withholding's total.
+        """
+        return round_money(
+            self.gross - self.pre_tax - taxes - self.post_tax + self.after_tax
+        )
+
+
+def pay_totals(base_pay: Decimal, lines: Iterable) -> PayTotals:
+    """Add up a paycheck: the one function that does (**ruling#5263**).
+
+    Three callers: the paycheck the engine prices
+    (:func:`~._pricing.calculate_paycheck`), a pay stub
+    (:func:`~._stubs.stub_totals`, and the side of a stub-priced paycheck's
+    difference the stub supplies), and each earlier payday of the year
+    (:func:`~._calendar_questions._get_cumulative_wages`), which reads
+    :attr:`PayTotals.fica_wages` alone and so prices only the lines of
+    :data:`~app.services.paycheck_line_kinds.FICA_KINDS`.
 
     Args:
-        lines: Priced lines of any kind.
+        base_pay: The base pay.
+        lines: The lines, as :func:`totals_by_kind` takes them; a kind left
+            out counts ``$0.00``.
 
     Returns:
-        The sum, ``ZERO`` when none is of that kind.
+        The :class:`PayTotals`.
     """
-    return totals_by_kind(lines)[PaycheckLineKindEnum.PRE_FICA_DEDUCTION]
+    return PayTotals(base_pay, totals_by_kind(lines))
+
+
+def _lines_of(lines: Iterable, kinds: Iterable[PaycheckLineKindEnum]) -> list:
+    """Return the *lines* of *kinds*, in the order they are held."""
+    ids = {ref_cache.paycheck_line_kind_id(kind) for kind in kinds}
+    return [line for line in lines if line.paycheck_line_kind_id in ids]
 
 
 @dataclass
@@ -301,46 +322,55 @@ class TaxLines:
         return self.federal + self.state + self.social_security + self.medicare
 
 
-@dataclass
+@dataclass(frozen=True)
 class DeductionBreakdown:
-    """Pre- and post-tax deduction line items for a single paycheck.
+    """The deductions among a paycheck's lines, and what they come to: a VIEW, holding no copy.
 
-    ``pre_tax`` holds BOTH pre-tax kinds, in waterfall order -- the
+    ``pre_tax`` lists BOTH pre-tax kinds, in waterfall order -- the
     all-payroll-taxes lines, then the income-tax-only ones -- each line
     carrying the kind it was priced as (plan step **salary:S11-e**,
     **ruling#2639**).  One list rather than two because every reader of it
-    wants both: the income-tax base subtracts both (:attr:`total_pre_tax`),
-    the contribution feed reads the account either funds, and
-    :func:`every_priced_line` lists both; a second list would be a reader
-    each of them could forget.  The one figure that tells them apart is
-    :attr:`total_pre_fica`.
+    wants both: the income-tax base subtracts both (:attr:`total_pre_tax`)
+    and the contribution feed reads the account either funds.  The one figure
+    that tells them apart is :attr:`total_pre_fica`.
+
+    It held the two lists itself until step#2638 (**ruling#5263**), beside
+    the earnings' two on :class:`Earnings`, and a function joined the four.
+
+    Attributes:
+        lines: Every line the paycheck priced (:attr:`Earnings.lines`).
     """
-    pre_tax: list[PricedLine] = field(default_factory=list)
-    post_tax: list[PricedLine] = field(default_factory=list)
+    lines: tuple[PricedLine, ...] = ()
+
+    @property
+    def pre_tax(self) -> list[PricedLine]:
+        """Return the pre-tax deduction lines, both pre-tax kinds."""
+        return _lines_of(self.lines, PRE_TAX_KINDS)
+
+    @property
+    def post_tax(self) -> list[PricedLine]:
+        """Return the post-tax deduction lines."""
+        return _lines_of(self.lines, POST_TAX_KINDS)
 
     @property
     def total_pre_tax(self) -> Decimal:
         """Return the sum of the pre-tax deduction amounts, both pre-tax kinds."""
-        return sum((d.amount for d in self.pre_tax), ZERO)
+        return _summed(totals_by_kind(self.lines), PRE_TAX_KINDS)
 
     @property
     def total_pre_fica(self) -> Decimal:
-        """Return the all-payroll-taxes lines' sum: what leaves Social Security and Medicare wages.
-
-        :func:`pre_fica_total` of ``pre_tax``, the rule the year-to-date
-        wage total reads for each earlier payday.
-        """
-        return pre_fica_total(self.pre_tax)
+        """Return the all-payroll-taxes lines' sum, which leaves the payroll taxes' wages too."""
+        return _summed(totals_by_kind(self.lines), PRE_FICA_KINDS)
 
     @property
     def total_post_tax(self) -> Decimal:
         """Return the sum of the post-tax deduction amounts."""
-        return sum((d.amount for d in self.post_tax), ZERO)
+        return _summed(totals_by_kind(self.lines), POST_TAX_KINDS)
 
 
 @dataclass
 class Earnings:
-    """The earnings side of a single paycheck: base pay, its lines, and the figures they make.
+    """A single paycheck's pay: base pay, its lines, and the figures they make.
 
     **Base pay plus a list of lines, since plan step salary:R18-b** (ruling
     **R-SAL38**; ledger row **D59**).  Until then this was four scalars and
@@ -372,27 +402,39 @@ class Earnings:
             floored at zero; the income-tax base.
         net_pay: The deposit: gross less both deduction passes and the
             withholding, plus the AFTER-TAX earning lines.
-        taxable: The taxable earning lines priced for this paycheck, in
-            the profile's line order.
-        after_tax: The after-tax earning lines priced for this paycheck.
+        lines: EVERY line priced for this paycheck, of any kind, in waterfall
+            order and the profile's order within a kind: the one list there
+            is (**ruling#5263**, step#2638), so no line can be priced and
+            missing from what the cockpit, the stub picker and the pay stub
+            report read.  :attr:`taxable`, :attr:`after_tax` and
+            :attr:`PaycheckBreakdown.deductions` are views of it.
     """
     annual_salary: Decimal
     base_biweekly: Decimal
     gross_biweekly: Decimal
     taxable_income: Decimal = ZERO
     net_pay: Decimal = ZERO
-    taxable: list[PricedLine] = field(default_factory=list)
-    after_tax: list[PricedLine] = field(default_factory=list)
+    lines: tuple[PricedLine, ...] = ()
+
+    @property
+    def taxable(self) -> list[PricedLine]:
+        """Return the taxable earning lines, in the profile's line order."""
+        return _lines_of(self.lines, GROSS_KINDS)
+
+    @property
+    def after_tax(self) -> list[PricedLine]:
+        """Return the after-tax earning lines, in the profile's line order."""
+        return _lines_of(self.lines, AFTER_TAX_KINDS)
 
     @property
     def total_taxable(self) -> Decimal:
         """Return the sum of the taxable earning lines (``gross - base``)."""
-        return sum((line.amount for line in self.taxable), ZERO)
+        return _summed(totals_by_kind(self.lines), GROSS_KINDS)
 
     @property
     def total_after_tax(self) -> Decimal:
         """Return the sum of the after-tax earning lines."""
-        return sum((line.amount for line in self.after_tax), ZERO)
+        return _summed(totals_by_kind(self.lines), AFTER_TAX_KINDS)
 
     @property
     def take_home_rate_pct(self) -> Decimal | None:
@@ -469,12 +511,13 @@ class PeriodInfo:
 class PaycheckBreakdown:
     """Complete paycheck breakdown for a single pay period.
 
-    The breakdown is organised into four cohesive sections rather than a
-    flat field list: :class:`PeriodInfo` (``period``), :class:`Earnings`
-    (``earnings``), :class:`TaxLines` (``taxes``), and
-    :class:`DeductionBreakdown` (``deductions``).  Section totals live on
-    the section that owns the data (``taxes.total``,
-    ``deductions.total_pre_tax``, ``earnings.take_home_rate_pct``).
+    The breakdown is organised into cohesive sections rather than a flat
+    field list: :class:`PeriodInfo` (``period``), :class:`Earnings`
+    (``earnings``) and :class:`TaxLines` (``taxes``), with
+    :class:`DeductionBreakdown` (``deductions``) a view of the earnings'
+    lines.  Section totals live on the section that owns the data
+    (``taxes.total``, ``deductions.total_pre_tax``,
+    ``earnings.take_home_rate_pct``).
 
     ``taxes`` is REQUIRED since plan step salary:X-at-6, when
     :attr:`TaxLines.rules` became so: no default could build tax lines
@@ -483,11 +526,13 @@ class PaycheckBreakdown:
     period: PeriodInfo
     earnings: Earnings
     taxes: TaxLines
-    deductions: DeductionBreakdown = field(default_factory=DeductionBreakdown)
 
     @property
-    def priced_lines(self) -> tuple:
-        """Every line this paycheck priced, all five kinds (:func:`every_priced_line`)."""
-        return every_priced_line(
-            self.earnings.taxable, self.deductions, self.earnings.after_tax,
-        )
+    def deductions(self) -> DeductionBreakdown:
+        """Return the deductions among the paycheck's lines, and what they come to."""
+        return DeductionBreakdown(self.earnings.lines)
+
+    @property
+    def priced_lines(self) -> tuple[PricedLine, ...]:
+        """Return every line this paycheck priced, of any kind (:attr:`Earnings.lines`)."""
+        return self.earnings.lines

@@ -31,7 +31,7 @@ class TestEveryKindIsWorded:
             assert paycheck_line_kinds.GROUP_LABELS[member] == words
 
     def test_the_select_offers_the_five_kinds_in_waterfall_order(self):
-        """The all-payroll-taxes kind sits between the taxable earnings and the other pre-tax kind."""
+        """The all-payroll-taxes kind sits between the taxable earnings and the other pre-tax one."""
         assert [label for _id, label in paycheck_line_kinds.kind_options()] == [
             "Taxable earning", "Pre-tax, all payroll taxes", "Pre-tax, income tax only",
             "Post-tax deduction", "After-tax earning",
@@ -49,7 +49,7 @@ class TestTheSideOfEachKind:
         (PaycheckLineKindEnum.AFTER_TAX_EARNING, False),
     ])
     def test_the_three_deduction_kinds_are_deductions(self, member, deduction):
-        """Both pre-tax kinds and the post-tax kind leave the paycheck; the earnings do not."""
+        """Both pre-tax kinds and the post-tax kind leave the paycheck; earnings do not."""
         assert paycheck_line_kinds.is_deduction(ref_cache.paycheck_line_kind_id(member)) is deduction
 
 
@@ -73,3 +73,52 @@ class TestTheTwoPreTaxKinds:
             ref_cache.paycheck_line_kind_id(PaycheckLineKindEnum.PRE_FICA_DEDUCTION),
             ref_cache.paycheck_line_kind_id(PaycheckLineKindEnum.PRE_TAX_DEDUCTION),
         })
+
+
+class TestWhatEachKindDoes:
+    """The one table of what a kind does, and the sets read off it (ruling#5263, step#2638)."""
+
+    def test_the_table_states_each_kind_by_hand(self):
+        """Each kind's effect on the payroll taxes' wages, the income-tax wage and the deposit.
+
+        Written out here from the waterfall, not read back from the module: a
+        taxable earning joins all three; the all-payroll-taxes kind leaves all
+        three; the income-tax-only kind leaves the income-tax wage and the
+        deposit; a post-tax deduction leaves the deposit alone; an after-tax
+        earning joins the deposit alone.
+        """
+        effect = paycheck_line_kinds.KindEffect
+        assert paycheck_line_kinds.EFFECTS == {
+            PaycheckLineKindEnum.TAXABLE_EARNING: effect(1, 1, 1),
+            PaycheckLineKindEnum.PRE_FICA_DEDUCTION: effect(-1, -1, -1),
+            PaycheckLineKindEnum.PRE_TAX_DEDUCTION: effect(0, -1, -1),
+            PaycheckLineKindEnum.POST_TAX_DEDUCTION: effect(0, 0, -1),
+            PaycheckLineKindEnum.AFTER_TAX_EARNING: effect(0, 0, 1),
+        }
+
+    def test_the_sets_are_the_kinds_the_table_gives_them(self):
+        """Every named set, each in waterfall order, as the five kinds make them."""
+        kinds = PaycheckLineKindEnum
+        assert paycheck_line_kinds.GROSS_KINDS == (kinds.TAXABLE_EARNING,)
+        assert paycheck_line_kinds.PRE_FICA_KINDS == (kinds.PRE_FICA_DEDUCTION,)
+        assert paycheck_line_kinds.POST_TAX_KINDS == (kinds.POST_TAX_DEDUCTION,)
+        assert paycheck_line_kinds.AFTER_TAX_KINDS == (kinds.AFTER_TAX_EARNING,)
+        assert paycheck_line_kinds.FICA_KINDS == (
+            kinds.TAXABLE_EARNING, kinds.PRE_FICA_DEDUCTION,
+        )
+        assert paycheck_line_kinds.TAXED_KINDS == (
+            kinds.TAXABLE_EARNING, kinds.PRE_FICA_DEDUCTION, kinds.PRE_TAX_DEDUCTION,
+        )
+        assert paycheck_line_kinds.DEDUCTION_KINDS == frozenset({
+            kinds.PRE_FICA_DEDUCTION, kinds.PRE_TAX_DEDUCTION, kinds.POST_TAX_DEDUCTION,
+        })
+
+    def test_a_kind_the_table_leaves_out_is_refused(self, monkeypatch):
+        """A member with no entry raises when a set is read off the table, as it would at load."""
+        monkeypatch.delitem(paycheck_line_kinds.EFFECTS, PaycheckLineKindEnum.AFTER_TAX_EARNING)
+        with pytest.raises(KeyError):
+            # Pylint: ``protected-access`` -- the module's own reader of the
+            # table, called as its load calls it.
+            paycheck_line_kinds._kinds(  # pylint: disable=protected-access
+                lambda does: does.deposit > 0,
+            )

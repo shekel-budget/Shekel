@@ -24,7 +24,6 @@ from app.models.mixins import reject_settle_instant
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.services.paycheck_calculator import (
-    DeductionBreakdown,
     PricedLine,
     Earnings,
     PaycheckBreakdown,
@@ -519,10 +518,7 @@ class TestPaycheckBreakdownTotals:
                 annual_salary=Decimal("75000"),
                 base_biweekly=Decimal("2884.62"),
                 gross_biweekly=Decimal("2884.62"),
-            ),
-            taxes=TaxLines(rules=own_year_rules(2026)),
-            deductions=DeductionBreakdown(
-                pre_tax=[
+                lines=(
                     PricedLine(
                         name="401k", amount=Decimal("250.00"),
                         paycheck_line_kind_id=_kind(PaycheckLineKindEnum.PRE_TAX_DEDUCTION),
@@ -531,8 +527,9 @@ class TestPaycheckBreakdownTotals:
                         name="HSA", amount=Decimal("100.00"),
                         paycheck_line_kind_id=_kind(PaycheckLineKindEnum.PRE_TAX_DEDUCTION),
                     ),
-                ],
+                ),
             ),
+            taxes=TaxLines(rules=own_year_rules(2026)),
         )
         assert breakdown.deductions.total_pre_tax == Decimal("350.00")
 
@@ -546,10 +543,7 @@ class TestPaycheckBreakdownTotals:
                 annual_salary=Decimal("75000"),
                 base_biweekly=Decimal("2884.62"),
                 gross_biweekly=Decimal("2884.62"),
-            ),
-            taxes=TaxLines(rules=own_year_rules(2026)),
-            deductions=DeductionBreakdown(
-                post_tax=[
+                lines=(
                     PricedLine(
                         name="Roth IRA", amount=Decimal("200.00"),
                         paycheck_line_kind_id=_kind(PaycheckLineKindEnum.POST_TAX_DEDUCTION),
@@ -558,8 +552,9 @@ class TestPaycheckBreakdownTotals:
                         name="Life Insurance", amount=Decimal("25.00"),
                         paycheck_line_kind_id=_kind(PaycheckLineKindEnum.POST_TAX_DEDUCTION),
                     ),
-                ],
+                ),
             ),
+            taxes=TaxLines(rules=own_year_rules(2026)),
         )
         assert breakdown.deductions.total_post_tax == Decimal("225.00")
 
@@ -617,6 +612,16 @@ class TestPaycheckBreakdownTotals:
                 base_biweekly=Decimal("2307.69"),
                 gross_biweekly=Decimal("2307.69"),
                 net_pay=Decimal("1607.69"),
+                lines=(
+                    PricedLine(
+                        name="401k", amount=Decimal("200.00"),
+                        paycheck_line_kind_id=_kind(PaycheckLineKindEnum.PRE_TAX_DEDUCTION),
+                    ),
+                    PricedLine(
+                        name="Roth", amount=Decimal("50.00"),
+                        paycheck_line_kind_id=_kind(PaycheckLineKindEnum.POST_TAX_DEDUCTION),
+                    ),
+                ),
             ),
             taxes=TaxLines(
                 federal=Decimal("250.00"),
@@ -624,20 +629,6 @@ class TestPaycheckBreakdownTotals:
                 social_security=Decimal("75.00"),
                 medicare=Decimal("25.00"),
                 rules=own_year_rules(2026),
-            ),
-            deductions=DeductionBreakdown(
-                pre_tax=[
-                    PricedLine(
-                        name="401k", amount=Decimal("200.00"),
-                        paycheck_line_kind_id=_kind(PaycheckLineKindEnum.PRE_TAX_DEDUCTION),
-                    ),
-                ],
-                post_tax=[
-                    PricedLine(
-                        name="Roth", amount=Decimal("50.00"),
-                        paycheck_line_kind_id=_kind(PaycheckLineKindEnum.POST_TAX_DEDUCTION),
-                    ),
-                ],
             ),
         )
         # Verify net_pay stores the exact value we set.
@@ -693,6 +684,12 @@ class TestPaycheckBreakdownTotals:
                 base_biweekly=Decimal("2000.00"),
                 gross_biweekly=Decimal("2000.00"),
                 net_pay=Decimal("-200.00"),
+                lines=(
+                    PricedLine(
+                        name="401k", amount=Decimal("1500.00"),
+                        paycheck_line_kind_id=_kind(PaycheckLineKindEnum.PRE_TAX_DEDUCTION),
+                    ),
+                ),
             ),
             taxes=TaxLines(
                 federal=Decimal("500.00"),
@@ -700,14 +697,6 @@ class TestPaycheckBreakdownTotals:
                 social_security=Decimal("0"),
                 medicare=Decimal("0"),
                 rules=own_year_rules(2026),
-            ),
-            deductions=DeductionBreakdown(
-                pre_tax=[
-                    PricedLine(
-                        name="401k", amount=Decimal("1500.00"),
-                        paycheck_line_kind_id=_kind(PaycheckLineKindEnum.PRE_TAX_DEDUCTION),
-                    ),
-                ],
             ),
         )
         assert breakdown.earnings.net_pay == Decimal("-200.00")

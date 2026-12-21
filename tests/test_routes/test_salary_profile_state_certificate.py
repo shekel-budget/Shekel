@@ -18,7 +18,9 @@ asks them, driven through the salary profile's own form:
 * line 2 needs line 1 (task#5325): an amount beside a blank allowances box
   is refused in words, by the create schema over what the form posts and
   by the update door over what the save would leave.  0 allowances beside
-  an amount is taken.
+  an amount is taken.  The words name both ways out (task#5408): the
+  allowances, or an amount of 0, which is the one an owner clearing both
+  boxes needs, since a cleared amount box leaves the stored amount.
 
 The edit door is posted the WHOLE form as the page renders it, so a template
 whose controls the schema cannot read fails here.
@@ -55,7 +57,8 @@ def _no_nc4_refusal(amount):
     return (
         f"An additional ${amount} a paycheck is line 2 of an NC-4, but a blank "
         "Allowances box says your employer has no NC-4 from you. Enter your "
-        "allowances from line 1, 0 if you claim none."
+        "allowances from line 1, 0 if you claim none; or, if your employer has "
+        "no NC-4 from you, set the additional amount to 0."
     )
 
 
@@ -314,13 +317,28 @@ class TestTheUpdateDoor:
         assert stored.state_withholding_allowances == 4
         assert stored.state_extra_withholding == Decimal("20.00")
 
-    def test_clearing_both_says_no_nc4(self, auth_client, seed_user):
+    def test_a_blank_box_and_a_zero_amount_say_no_nc4(self, auth_client, seed_user):
         """A job with 4 and $20 given a blank box and $0, the way out the refusal names, saves."""
         profile = _create(auth_client, seed_user, **{_ALLOWANCES: "4", _ADDITIONAL: "20"})
         _save_edit_form(auth_client, profile, **{_ALLOWANCES: "", _ADDITIONAL: "0"})
         stored = _stored(seed_user["user"].id)
         assert stored.state_withholding_allowances is None
         assert stored.state_extra_withholding == Decimal("0.00")
+
+    def test_clearing_both_boxes_is_refused_naming_the_zero(self, auth_client, seed_user):
+        """A job with 4 and $20 whose two boxes are both cleared: refused, 4 and $20 stand.
+
+        The update schema reads a cleared amount box as not provided, so the
+        save would leave the stored $20 beside a blank box: the refusal's
+        words then name the 0 that says no NC-4, the way out this owner needs
+        (task#5408).
+        """
+        profile = _create(auth_client, seed_user, **{_ALLOWANCES: "4", _ADDITIONAL: "20"})
+        page = _save_edit_form(auth_client, profile, **{_ALLOWANCES: "", _ADDITIONAL: ""})
+        assert _no_nc4_refusal("20.00") in page
+        stored = _stored(seed_user["user"].id)
+        assert stored.state_withholding_allowances == 4
+        assert stored.state_extra_withholding == Decimal("20.00")
 
     @pytest.mark.parametrize("answered, posted", [
         pytest.param({}, {_ADDITIONAL: "20"}, id="an amount alone onto a job with no NC-4"),
@@ -380,7 +398,6 @@ class TestTheSchemas:
             })
         assert data[_ALLOWANCES] is None
         assert Decimal(data[_ADDITIONAL]) == Decimal("0")
-
 
     @pytest.mark.parametrize("allowances, additional, refused", [
         (None, Decimal("0"), False),

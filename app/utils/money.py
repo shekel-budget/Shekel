@@ -198,7 +198,6 @@ def round_money_floor(value: Decimal) -> Decimal:
     return value.quantize(CENTS, rounding=ROUND_FLOOR)
 
 
-
 def round_money_to_dollar(value: Decimal) -> Decimal:
     """Round a monetary Decimal to the nearest whole dollar using ``ROUND_HALF_UP``.
 
@@ -206,10 +205,10 @@ def round_money_to_dollar(value: Decimal) -> Decimal:
     North Carolina's withholding, whose instructions (NCDOR NC-30, each year
     2025-2027) round "the final amount to the nearest whole dollar" (step#2682,
     :func:`app.services.tax_calculator.calculate_state_withholding`).  Half a
-    dollar rounds up, as every rounding here does.  Naming the variant at the
-    call site makes the deviation from default ``round_money`` explicit and
-    auditable; callers must never reach a non-default rounding mode
-    implicitly.
+    dollar rounds up, as half a cent does in :func:`round_money`.  Naming
+    the variant at the call site makes the deviation from default
+    ``round_money`` explicit and auditable; callers must never reach a
+    non-default rounding mode implicitly.
 
     Args:
         value: a Decimal in full precision. ``float`` is rejected for
@@ -234,6 +233,7 @@ def round_money_to_dollar(value: Decimal) -> Decimal:
     return value.quantize(DOLLARS, rounding=ROUND_HALF_UP).quantize(
         CENTS, rounding=ROUND_HALF_UP,
     )
+
 
 def percent_complete(total: Decimal, target: Decimal) -> Decimal:
     """Compute ``total`` as a percentage of ``target``, clamped to [0, 100].

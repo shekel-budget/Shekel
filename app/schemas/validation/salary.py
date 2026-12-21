@@ -113,7 +113,16 @@ def state_certificate_refusal(
     NC-30 would withhold it as single with no allowances plus the amount,
     which for a head of household is not what 0 allowances withholds: $103
     against $93 before the amount, on a made-up $3,000.00 biweekly in 2026.
-    The owner answers line 1, 0 if they claim no allowances.
+
+    **The refusal names both ways out** (task#5408): answer line 1, 0 if no
+    allowances are claimed, or set the amount to 0 where the employer holds
+    no NC-4.  The second is the one an owner going back to no NC-4 needs:
+    clearing both boxes on the edit form leaves the stored amount, since the
+    update schema reads a cleared amount box as not provided (the
+    empty-input rule,
+    :func:`~app.schemas.validation._helpers._normalize_empty_inputs`, as it
+    reads the W-4's Extra Withholding box), so the pair that save would
+    leave is this one.
 
     The one spelling of the rule for the two doors that ask it: the create
     schema over the pair a submission carries
@@ -136,7 +145,8 @@ def state_certificate_refusal(
     return (
         f"An additional ${additional:,.2f} a paycheck is line 2 of an NC-4, "
         "but a blank Allowances box says your employer has no NC-4 from you. "
-        "Enter your allowances from line 1, 0 if you claim none."
+        "Enter your allowances from line 1, 0 if you claim none; or, if your "
+        "employer has no NC-4 from you, set the additional amount to 0."
     )
 
 

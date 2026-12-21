@@ -8,7 +8,9 @@ account its money moved through, and its counter leg on its PARENT's category
 line (in the parent's class) or, for a transfer leg, on the owner's Transfers
 in transit (rulings **R-FM**, **R-BAL35**, **R-BAL45**, **R-BAL101**).
 :func:`purchase_target` is that rule, keyed by :class:`~._chart.ChartKey`,
-and :func:`is_transfer_leg` the shape test its counter leg turns on.
+its two targets :func:`booked_legs`, and :func:`is_transfer_leg` the shape test
+its counter leg turns on.  A plan item a card counts from its own date books
+through the same targets (task plan#4583), so it books where its movement will.
 
 **Whether a movement books at all is not asked here** (finding plan#3294).
 The read's loader hands over the DATED ones, a card purchase never among them
@@ -175,12 +177,38 @@ def purchase_target(entry, parent: PlanItem) -> dict[ChartKey, Decimal]:
     Returns:
         ``{cash key: leg, counter key: -leg}``.
     """
+    return booked_legs(
+        db.session.get(Account, entry.account_id), parent,
+        movement_cash_leg(parent, entry),
+    )
+
+
+def booked_legs(
+    account: Account, parent: PlanItem, leg: Decimal,
+) -> dict[ChartKey, Decimal]:
+    """Return the two legs money moving through *account* under *parent* books.
+
+    **The movement rule's targets, stated once for money recorded and money a
+    card counts from its date** (task plan#4583, ruling plan#4578): ``leg`` on
+    the account's own line (:func:`~._chart.linked_key`), and ``-leg`` on the
+    counter *parent* names -- its category line in its class, or for a transfer
+    leg the owner's Transfers in transit (:func:`is_transfer_leg`).  A dated
+    movement books through it (:func:`purchase_target`), and so does each plan
+    item a card counts from its own date (:func:`._worked_out._card_item_lines`),
+    so a bill on the card books against the category its movement will once
+    recorded, and a payment into the card against the transit line checking's
+    leg settles.
+
+    Args:
+        account: The account the money moves through, whose line takes *leg*.
+        parent: The plan row or transfer leg the money is booked under.
+        leg: What it moves *account* by, debit-positive.
+
+    Returns:
+        ``{account's key: leg, counter key: -leg}``.
+    """
     if is_transfer_leg(parent):
         counter = transit_key()
     else:
         counter = category_key(parent.category_id, ledger_class_of(parent))
-    leg = movement_cash_leg(parent, entry)
-    return {
-        linked_key(db.session.get(Account, entry.account_id)): leg,
-        counter: -leg,
-    }
+    return {linked_key(account): leg, counter: -leg}

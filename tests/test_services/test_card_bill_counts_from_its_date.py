@@ -528,7 +528,7 @@ class TestATrueUpIncludesARowDatedByIt:
 
         walk = walk_cash_ledger(card.id, seed_user["scenario"].id)
 
-        assert assertion_corrections(walk)[-1].balance_before == _ZERO
+        assert assertion_corrections(walk, ())[-1].balance_before == _ZERO
 
 
 class TestATransferDatedBeforeATrueUp:

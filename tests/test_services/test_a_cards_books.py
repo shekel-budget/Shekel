@@ -172,7 +172,7 @@ class TestACardsTrueUps:
             (_JAN_10, Decimal("-660.00"), Decimal("60.00")),
         ]
         of_the_records = assertion_corrections(
-            walk_cash_ledger(card.id, seed_user["scenario"].id),
+            walk_cash_ledger(card.id, seed_user["scenario"].id), (),
         )
         assert of_the_records[-1].balance_before == _ZERO
 
@@ -196,7 +196,7 @@ class TestOffACard:
         assert books.on_their_dates == ()
         assert books.corrections
         assert books.corrections == tuple(assertion_corrections(
-            walk_cash_ledger(checking.id, seed_user["scenario"].id),
+            walk_cash_ledger(checking.id, seed_user["scenario"].id), (),
         ))
 
 

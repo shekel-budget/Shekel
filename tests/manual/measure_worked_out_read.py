@@ -10,7 +10,8 @@ statement by the tables it names.  The suite shows the count does not grow with 
 sources, accounts or loans
 (``tests/test_services/test_ledger_lines/test_the_worked_out_read/test_what_it_reads.py``);
 this says what it is on production's owners, and a table read once per account or per loan
-would show as that table named once for each.
+would show as that table named once for each.  A card's fold is read card by card (plan task
+plan#4583), so its tables are named once more for each card.
 
 Its item 4, where the STORED ledger filed its corrections against today's calendar, went at plan
 task plan#3080 with the store's last writer, and with it the probe's runner,
@@ -61,7 +62,9 @@ import time_machine
 from app import create_app
 from app.extensions import db
 from app.models.scenario import Scenario
+from app.services.balance_at import BalanceContext
 from app.services.ledger_lines import worked_out_lines
+from app.utils.dates import display_today
 
 # Each table a statement names, after FROM or JOIN, schema-qualified as the
 # app's models are.
@@ -71,12 +74,17 @@ _TABLES = re.compile(r"\b(?:FROM|JOIN)\s+([a-z_]+\.[a-z_]+)", re.IGNORECASE)
 _READS = 2
 
 
-def _read_statements(owner_id, scenario_id):
-    """Run the read once from an expired session; its lines and statement texts."""
+def _read_statements(scenario):
+    """Run the read once from an expired session; its lines and statement texts.
+
+    On a pass of its own, built before the count starts: a pass memoizes its
+    cards' folds, so a second read on one pass would count none of theirs.
+    """
     db.session.expire_all()
-    lines, statements = capture_sql_statements(
-        lambda: worked_out_lines(owner_id, scenario_id),
+    ctx = BalanceContext(
+        user_id=scenario.user_id, scenario=scenario, as_of=display_today(),
     )
+    lines, statements = capture_sql_statements(lambda: worked_out_lines(ctx))
     return lines, [text for text, _params in statements]
 
 
@@ -90,8 +98,7 @@ def report_statements(scenario, say):
     Returns:
         Whether every read issued the same number of statements.
     """
-    owner_id, scenario_id = scenario.user_id, scenario.id
-    reads = [_read_statements(owner_id, scenario_id) for _ in range(_READS)]
+    reads = [_read_statements(scenario) for _ in range(_READS)]
     say(f"-- the read's statements: {[len(texts) for _, texts in reads]} on "
         f"{_READS} reads of {len(reads[0][0])} line(s)")
     named = Counter()

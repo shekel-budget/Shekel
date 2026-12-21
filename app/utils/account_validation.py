@@ -326,7 +326,7 @@ def _refuse_goal_crossing(account_ids, was, becomes):
     return None if goal_on_them is None else GOAL_BLOCKS_DEBT_CROSSING
 
 
-def _validate_account_type_change(account, new_type_id):
+def _validate_account_type_change(account, new_type_id, balance_ctx):
     """Refuse a re-type across the loan boundary of an account with history.
 
     An ``account_type_id`` change between a loan type and a non-loan type
@@ -358,6 +358,9 @@ def _validate_account_type_change(account, new_type_id):
         new_type_id: The submitted ``account_type_id``.  The caller has
             already proven it visible (``_account_type_is_visible``), so
             it resolves.
+        balance_ctx: The route's read pass, the account's owner's, which the
+            history question reads the ledger with (a card's books are its
+            fold's, task plan#4583).
 
     Returns:
         ``None`` when the change is allowed; otherwise a
@@ -382,7 +385,7 @@ def _validate_account_type_change(account, new_type_id):
         account.account_type, new_type.has_amortization,
     ):
         return None
-    if accounts_hold_lines([account]):
+    if accounts_hold_lines([account], balance_ctx):
         return (
             "This account's type cannot change between a loan type and a "
             "non-loan type because it has recorded history.  Archive it and "
@@ -422,7 +425,7 @@ def _refuse_leaving_the_card_kind(account):
     return None
 
 
-def _validate_account_type_boundary_edit(account_type, data):
+def _validate_account_type_boundary_edit(account_type, data, balance_ctx):
     """Refuse an edit across the loan boundary of a type whose accounts have history.
 
     The second crossing vector (C4 adversarial review M2): editing a CUSTOM
@@ -446,14 +449,23 @@ def _validate_account_type_boundary_edit(account_type, data):
             being edited.
         data: The schema-loaded update payload (absent keys mean "field
             unchanged").
+        balance_ctx: The route's read pass, the type's owner's (the route
+            loaded the type through its owner check), which the history
+            question reads the ledger with.
+
     Returns:
         ``None`` when the edit is allowed; otherwise a
         ``(message, category)`` tuple ready for :func:`flask.flash`.
-    The account sweep is deliberately NOT owner-scoped: post C-28 only the
-    owner can hold accounts of their custom type, but the question is "does
-    ANY account of this type hold a line", so the unscoped query is free
-    defense-in-depth against pre-C-28 legacy cross-user rows, each account
-    asked in its own owner's ledger.
+
+    **The account sweep is the type's owner's accounts** (task plan#4583).  It
+    was unscoped, as defense-in-depth against a legacy row of another owner on
+    this type, each account asked in its own owner's ledger.  A read pass is
+    one owner's, so a card's books (its fold's, on the pass) can be read only in
+    the pass's owner's ledger; and no such row can exist: C-28 added the
+    column with every type then stored a seeded one (its migration,
+    ``d477228fee56``), the account doors take only a type visible to the
+    account's owner (:func:`_account_type_is_visible`), and production held
+    none on 2026-12-20 (read-only count: 0).
     """
     new_category_id = data.get("category_id", account_type.category_id)
     new_amortization = data.get(
@@ -468,7 +480,7 @@ def _validate_account_type_boundary_edit(account_type, data):
         return None
     accounts = (
         db.session.query(Account)
-        .filter_by(account_type_id=account_type.id)
+        .filter_by(account_type_id=account_type.id, user_id=balance_ctx.user_id)
         .all()
     )
     goal_refusal = _refuse_goal_crossing(
@@ -476,7 +488,7 @@ def _validate_account_type_boundary_edit(account_type, data):
     )
     if goal_refusal is not None:
         return goal_refusal
-    if crosses_loan_boundary and accounts_hold_lines(accounts):
+    if crosses_loan_boundary and accounts_hold_lines(accounts, balance_ctx):
         return (
             "This change moves accounts between a loan type and a non-loan "
             "type, and at least one account of this type has recorded "
@@ -541,7 +553,7 @@ def _validate_collateral_link(collateral_account_id, source_account, user_id):
     return None
 
 
-def _account_type_gates(account, data, user_id):
+def _account_type_gates(account, data, balance_ctx):
     """Run both ``account_type_id`` gates for ``_validate_update_account``.
 
     Combines the C-28 multi-tenant visibility check and the
@@ -554,7 +566,9 @@ def _account_type_gates(account, data, user_id):
     Args:
         account: The ``Account`` row about to be mutated.
         data: The schema-loaded form payload.
-        user_id: ``auth.users.id`` of the current owner.
+        balance_ctx: The route's read pass, the current owner's: its
+            ``user_id`` asks which types are visible, and the re-type check
+            reads the ledger with it.
 
     Returns:
         The ``(message, category)`` failure tuple from whichever gate
@@ -563,14 +577,16 @@ def _account_type_gates(account, data, user_id):
     """
     if "account_type_id" not in data:
         return None
-    if not _account_type_is_visible(data["account_type_id"], user_id):
+    if not _account_type_is_visible(data["account_type_id"], balance_ctx.user_id):
         return ("Invalid account type.", "danger")
     if data["account_type_id"] != account.account_type_id:
-        return _validate_account_type_change(account, data["account_type_id"])
+        return _validate_account_type_change(
+            account, data["account_type_id"], balance_ctx,
+        )
     return None
 
 
-def _validate_update_account(account, form, user_id):
+def _validate_update_account(account, form, balance_ctx):
     """Run every non-mutating gate for ``update_account`` in one place.
 
     The route grew enough early-return guards (schema validation,
@@ -585,10 +601,11 @@ def _validate_update_account(account, form, user_id):
     Args:
         account: The ``Account`` row about to be mutated.
         form: The submitted ``request.form`` mapping.
-        user_id: ``auth.users.id`` of the current owner (passed
-            explicitly so this helper does not depend on Flask
-            request globals -- matches the project's Routes-pass-
-            primitives-into-services style).
+        balance_ctx: The route's read pass, the current owner's (passed
+            explicitly so this helper does not depend on Flask request
+            globals): its ``user_id`` is the owner every gate scopes by, and
+            the re-type check reads the ledger with it (task plan#4583, a
+            card's books being its fold's on the pass).
 
     Returns:
         A two-tuple ``(data, failure)``.  When validation passes,
@@ -610,7 +627,7 @@ def _validate_update_account(account, form, user_id):
     # Both account_type_id gates (the C-28 multi-tenant visibility
     # check and the loan-boundary re-type check) live in
     # ``_account_type_gates`` behind one return site.
-    type_failure = _account_type_gates(account, data, user_id)
+    type_failure = _account_type_gates(account, data, balance_ctx)
     if type_failure is not None:
         return {}, type_failure
 
@@ -645,7 +662,7 @@ def _validate_update_account(account, form, user_id):
     if "name" in data and data["name"] != account.name:
         existing = (
             db.session.query(Account)
-            .filter_by(user_id=user_id, name=data["name"])
+            .filter_by(user_id=balance_ctx.user_id, name=data["name"])
             .first()
         )
         if existing:

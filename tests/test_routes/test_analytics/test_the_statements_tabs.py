@@ -7,7 +7,12 @@ from html import unescape
 
 from app.utils.dates import display_today
 
-from tests._test_helpers import create_settled_cash_transaction, freeze_today
+from tests._test_helpers import (
+    add_txn,
+    create_account_of_type,
+    create_settled_cash_transaction,
+    freeze_today,
+)
 
 from ._helpers import _shell_autoload_target
 
@@ -518,3 +523,89 @@ class TestBalanceSheetTab:
             )
             assert resp.status_code == 200
             assert 'value="2026-03-20"' in resp.data.decode()
+
+
+# ── A Card's Bill on Both Tabs ────────────────────────────────────
+
+
+class TestACardsBillOnBothTabs:
+    """Both tabs count a card's unmarked bill from its date, through the owner's day.
+
+    Rulings plan#4578 and plan#4580, task plan#4583.  A Visa opened at $0.00
+    holds $40.00 dated Mar 19 and $25.00 dated Mar 20, neither marked, and
+    checking $1,000.00.
+    """
+
+    @staticmethod
+    def _two_bills(seed_user, period, db):
+        """The Visa and its two unmarked bills, committed."""
+        card = create_account_of_type(
+            seed_user, db.session, "Credit Card", "Visa",
+            anchor_balance=Decimal("0.00"), observed_on=date(2026, 1, 2),
+        )
+        for amount, on in (("40.00", date(2026, 3, 19)), ("25.00", date(2026, 3, 20))):
+            add_txn(
+                db.session, seed_user, period, "Groceries", Decimal(amount),
+                due_date=on, account=card,
+            )
+        db.session.commit()
+
+    @staticmethod
+    def _tab(auth_client, path):
+        """One tab's rows, ``{label: amount}``, and its words with their spacing folded."""
+        resp = auth_client.get(path, headers={"HX-Request": "true"})
+        assert resp.status_code == 200
+        html = resp.data.decode()
+        rows = re.findall(
+            r"<td(?: class=\"fw-bold\")?>([^<]+)</td>\s*"
+            r"<td class=\"text-end[^\"]*\">([^<]+)</td>", html,
+        )
+        return dict(rows), " ".join(html.split())
+
+    def test_both_bills_count_once_their_days_have_come(
+        self, app, db, auth_client, seed_user, seed_periods,
+    ):
+        """Read Mar 20: the Visa owes 40 + 25 = $65.00, and March spent $65.00.
+
+        Each tab says a card's bills count before they are marked, the one
+        thing in the confirmed ledger that has not posted.
+        """
+        with app.app_context():
+            self._two_bills(seed_user, seed_periods[5], db)
+
+            sheet, sheet_words = self._tab(auth_client, "/analytics/balance-sheet")
+            income, income_words = self._tab(
+                auth_client, "/analytics/income-statement?window=month&month=3&year=2026",
+            )
+
+        assert sheet["Visa"] == "$65.00"
+        assert sheet["Checking"] == "$1,000.00"
+        assert sheet["Total Liabilities"] == "$65.00"
+        assert "In balance" in sheet_words
+        assert income["Total Expenses"] == "$65.00"
+        caption = "A card's bills count from their dates, marked or not."
+        assert caption in sheet_words
+        assert caption in income_words
+
+    def test_the_day_they_stop_at_is_the_owners(
+        self, app, db, auth_client, seed_user, seed_periods, monkeypatch,
+    ):
+        """02:00 UTC on Mar 20 is still Mar 19 in New York: the Mar 20 bill has not come.
+
+        So both tabs hold the $40.00 alone.  The balance sheet's day was the
+        process's (``date.today()``) until plan#4583, which is Mar 20 at that
+        instant and would count both.
+        """
+        freeze_today(monkeypatch, date(2026, 3, 20), at_time=time(2, 0))
+        with app.app_context():
+            assert date.today() == date(2026, 3, 20)
+            assert display_today() == date(2026, 3, 19)
+            self._two_bills(seed_user, seed_periods[5], db)
+
+            sheet, _words = self._tab(auth_client, "/analytics/balance-sheet")
+            income, _words = self._tab(
+                auth_client, "/analytics/income-statement?window=month&month=3&year=2026",
+            )
+
+        assert sheet["Visa"] == "$40.00"
+        assert income["Total Expenses"] == "$40.00"

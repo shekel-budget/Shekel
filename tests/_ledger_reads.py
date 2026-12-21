@@ -36,14 +36,79 @@ from app.models.loan_params import LoanParams
 from app.models.scenario import Scenario
 from app.models.transfer import Transfer
 from app.models.user import User
+from app.services.balance_at import BalanceContext, assertion_corrections
 from app.services.balance_at._fold import fold_loan_balances
-from app.services.cash_ledger import account_opening_fact
+from app.services.cash_ledger import account_opening_fact, walk_cash_ledger
 from app.services.ledger_lines import chart_record_type, linked_key, worked_out_lines
+from app.services.ledger_lines._account_walk import account_corrections
 from app.services.pay_calendar import calendar_for
+from app.utils.dates import display_today
 from app.utils.money import round_money
 from tests._test_helpers import transfer_side_record
 
 _ZERO = Decimal("0.00")
+
+
+def scenario_pass(db_session, scenario_id):
+    """Return a read pass over *scenario_id*, its owner's, on the app's day.
+
+    What :func:`~app.services.ledger_lines.worked_out_lines` takes (task
+    plan#4583).  A route's pass is its owner's baseline
+    (:meth:`~app.services.balance_at.BalanceContext.build`); a test reading
+    another scenario pins that one.  The ledger's lines do not depend on the
+    pass's day (ruling plan#4580), so ``display_today()`` is any day.
+
+    Args:
+        db_session: The test ``db.session``.
+        scenario_id: The scenario; its owner is the pass's.
+
+    Returns:
+        The :class:`~app.services.balance_at.BalanceContext`.
+    """
+    scenario = db_session.get(Scenario, scenario_id)
+    return BalanceContext(
+        user_id=scenario.user_id, scenario=scenario, as_of=display_today(),
+    )
+
+
+def route_pass(owner_id, as_of=None):
+    """Return the read pass a route builds for *owner_id*, on *as_of*.
+
+    The pass the ledger's readers take (task plan#4583): both statements, its
+    owner's baseline and the day each stops at (ruling plan#4580); the re-type
+    refusal's question, its owner's baseline.  The app's day unless a case pins
+    its reader to another.
+
+    Args:
+        owner_id: The owner.
+        as_of: The reader's day; ``display_today()`` when omitted.
+
+    Returns:
+        The :class:`~app.services.balance_at.BalanceContext`.
+    """
+    return BalanceContext.build(
+        owner_id, as_of=as_of if as_of is not None else display_today(),
+    )
+
+
+def records_corrections(account_id, scenario_id):
+    """Return an account's corrections framed off the replay over its records.
+
+    What the worked-out read books for an account that counts no plan item from
+    its date, every account but a card (task plan#4583): its walk's replay
+    with no items laid on it
+    (:func:`app.services.balance_at.assertion_corrections`), framed behind its
+    opening (:func:`app.services.ledger_lines._account_walk.account_corrections`).
+
+    Args:
+        account_id: The account, not a card or a loan.
+        scenario_id: The scenario its records are walked in.
+
+    Returns:
+        The :class:`~app.services.ledger_lines.AccountAnchorCorrection` list.
+    """
+    walk = walk_cash_ledger(account_id, scenario_id)
+    return account_corrections(walk, assertion_corrections(walk, ()))
 
 
 def scenario_lines(db_session, scenario_id):
@@ -56,8 +121,7 @@ def scenario_lines(db_session, scenario_id):
     Returns:
         The :class:`~app.services.ledger_lines.LedgerLine` list.
     """
-    owner_id = db_session.get(Scenario, scenario_id).user_id
-    return worked_out_lines(owner_id, scenario_id)
+    return worked_out_lines(scenario_pass(db_session, scenario_id))
 
 
 def owner_worked_out_lines(db_session, owner_id):
@@ -73,7 +137,7 @@ def owner_worked_out_lines(db_session, owner_id):
     return [
         (scenario_id, line)
         for (scenario_id,) in db_session.query(Scenario.id).filter_by(user_id=owner_id)
-        for line in worked_out_lines(owner_id, scenario_id)
+        for line in scenario_lines(db_session, scenario_id)
     ]
 
 

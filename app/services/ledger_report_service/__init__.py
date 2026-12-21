@@ -48,8 +48,9 @@ a new public function here answering balance-at-T would rate 10.00/10 with
 every gate silent, exactly the N-28 shape the completeness registry closes for
 the other ingredient packages.  Scoping it is its own step.
 
-Reads only, Flask-isolated: plain ids in, frozen reports out; no writes, no
-commit.
+Reads only, Flask-isolated: the route's read pass in, frozen reports out
+(task plan#4583: a card's books are the fold that pass memoizes, and each
+statement stops at its day, ruling plan#4580); no writes, no commit.
 """
 
 from ._balance_sheet import compute_balance_sheet

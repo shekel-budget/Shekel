@@ -864,8 +864,8 @@ def _recorded_steps(
     **The one spelling**, read by the running total, a day's facts, the cash clock
     and the outstanding difference, so none can hold a different set.  A card's
     unmarked row is here because nothing further need be recorded for it (ruling
-    plan#2926); the worked-out ledger (``ledger_lines``) books it only once it
-    is marked, until task plan#4583.
+    plan#2926), and the worked-out ledger (``ledger_lines``) books it on the
+    same day, off this fold (:func:`~._card_books.card_books`, task plan#4583).
 
     Args:
         walk: The account's walk.

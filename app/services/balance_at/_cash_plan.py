@@ -45,7 +45,7 @@ from app.services.cash_ledger import (
     transfer_amount_rule,
 )
 from app.services.pay_calendar import FiledRow, PayCalendar
-from app.services.transfer_legs import PlanParent, TransferLeg, parent_of
+from app.services.transfer_legs import PlanItem, PlanParent, TransferLeg, parent_of
 from app.utils.books_boundary import books_hold
 from app.utils.money import ZERO
 from app.utils.plan_landing import landing_day
@@ -91,11 +91,22 @@ class OwnDatedItem:
     net: Decimal
 
     @property
-    def parent(self) -> PlanParent:
-        """The row the item is filed as: itself, a leg's transfer, a purchase's envelope."""
+    def booked_under(self) -> PlanItem:
+        """The plan item the ledger books it under: itself, or a purchase's envelope.
+
+        What a recorded movement's ledger lines take as their parent
+        (``ledger_lines.purchase_target``), so the item's counter is the one its
+        movement takes once recorded: a row's category, a leg's Transfers in
+        transit, a purchase's envelope's category (task plan#4583).
+        """
         if isinstance(self.item, InFlightMovement):
             return self.item.parent
-        return parent_of(self.item)
+        return self.item
+
+    @property
+    def parent(self) -> PlanParent:
+        """The row the item is filed as: itself, a leg's transfer, a purchase's envelope."""
+        return parent_of(self.booked_under)
 
 
 @dataclass(frozen=True)

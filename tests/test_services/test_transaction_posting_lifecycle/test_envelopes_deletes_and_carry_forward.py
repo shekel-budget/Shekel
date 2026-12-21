@@ -20,6 +20,7 @@ from tests._ledger_reads import (
     account_net,
     budgeted_nets_by_day,
     budgeted_nets_by_period,
+    scenario_lines,
 )
 from tests._cards import add_card
 from tests._legacy_credit import plant_old_credit
@@ -164,7 +165,7 @@ class TestEnvelopePostingLifecycle:
             ) == Decimal("930.00")
             _assert_reconciles(seed_user["scenario"].id, checking)
 
-    def test_entry_credit_flip_on_a_posted_envelope_takes_its_cash_line_off(
+    def test_entry_credit_flip_on_a_posted_envelope_moves_its_cash_line_to_the_card(
         self, app, seed_user, seed_periods,
     ):
         """Ticking CC on a posted purchase moves it onto the card and reverses its checking outflow.
@@ -174,8 +175,12 @@ class TestEnvelopePostingLifecycle:
         purchase; it flipped the old flag until then, which ruling plan#2888
         changed).  Its posting day was checking's and goes with it
         (``entry_service._details.settle_day_after_move``), so it is in flight
-        on the card and posts nothing: the checking leg goes and the ledger
-        returns to the $1,000.00 opening.
+        on the card.  The checking leg goes and checking returns to the
+        $1,000.00 opening; the card's -40 and Groceries' +40 count from the day
+        it was bought, before the bank posts it (ruling plan#5044, task
+        plan#4583: an in-flight card purchase was in no line until then).  The
+        card's day is read rather than its net: the fixture's card states $0.00
+        owed after that day, which books the +40 back.
         """
         with app.app_context():
             visa = add_card(seed_user, "Visa")
@@ -197,7 +202,12 @@ class TestEnvelopePostingLifecycle:
 
             moved = db.session.get(TransactionEntry, entry_id)
             assert (moved.account_id, moved.settled_on) == (visa.id, None)
-            assert _ledger_total(seed_user, groceries_ledger) == Decimal("0.00")
+            assert _ledger_total(seed_user, groceries_ledger) == Decimal("40.00")
+            assert [
+                line.amount
+                for line in scenario_lines(db.session, seed_user["scenario"].id)
+                if line.key == linked_key(visa) and line.entry_date == moved.purchased_on
+            ] == [Decimal("-40.00")]
             assert account_net(
                 db.session, checking.id, seed_user["scenario"].id,
             ) == Decimal("1000.00")

@@ -475,7 +475,11 @@ def income_statement_tab():
     # that reads no pay-period data at all.  The ORDER is kept on its first
     # reason -- the wasted derivation -- which never depended on that row.
     today = display_today()
-    calendar = calendar_for(current_user.id)
+    # One read pass, on the owner's day: its calendar is the ``<select>``'s and
+    # the statement's, a card's books are its fold's, and the statement stops
+    # at its day (ruling plan#4580, task plan#4583).
+    balance_ctx = BalanceContext.build(current_user.id, as_of=today)
+    calendar = balance_ctx.calendar()
 
     window_type, period_id, month, year = _resolve_window_params(
         calendar, today,
@@ -483,9 +487,7 @@ def income_statement_tab():
     window = ledger_report_service.StatementWindow(
         window_type=window_type, period_id=period_id, month=month, year=year,
     )
-    report = ledger_report_service.compute_income_statement(
-        current_user.id, calendar, window,
-    )
+    report = ledger_report_service.compute_income_statement(balance_ctx, window)
 
     periods = calendar.saved()
     available_years = _get_available_years(calendar, today.year)
@@ -516,8 +518,8 @@ def balance_sheet_tab():
     this half active.
 
     Query parameters:
-        as_of: ISO date (YYYY-MM-DD); defaults to today and is clamped to
-            [2000-01-01, today].
+        as_of: ISO date (YYYY-MM-DD); defaults to the owner's today
+            (``display_today()``) and is clamped to [2000-01-01, today].
 
     A direct (non-HTMX) request renders the shell with the Statements tab
     active (D13), which then auto-loads the Statements pill's income-statement
@@ -529,10 +531,13 @@ def balance_sheet_tab():
     if shell is not None:
         return shell
 
-    today = date.today()
+    # The owner's civil day (ruling R-M), not the process clock this read until
+    # task plan#4583: the as-of picker stops at it, and so does the ledger the
+    # sheet folds (ruling plan#4580).
+    today = display_today()
     as_of = _resolve_as_of_param(request.args.get("as_of"), today)
     report = ledger_report_service.compute_balance_sheet(
-        current_user.id, as_of,
+        BalanceContext.build(current_user.id, as_of=today), as_of,
     )
 
     return render_template(

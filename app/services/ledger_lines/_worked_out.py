@@ -14,11 +14,19 @@ plan#3133 deleted the writers.  Three kinds of line:
   transit (:func:`._movements.purchase_target`), budgeted in its PARENT's
   paycheck on its own bank day -- the owner's budgeting choice, which ruling
   pay_calendar:R-PC53 measured off its date 105 times;
-* **the account corrections**: each non-loan account's opening and true-ups
-  from the one records walk (:func:`._account_walk.account_corrections`,
-  :func:`._account_anchors.account_correction_lines`), naming no paycheck:
-  a reader windowing by paycheck files each by its day on the paychecks the
-  owner has when it asks (ruling plan#2519, :meth:`LedgerLine.filed_period_id`);
+* **a card's items on their dates**: each plan item a card counts from its own
+  date, marked or not (ruling plan#2926), books its card leg on that day and its
+  counter where its movement will once recorded (:func:`._movements.booked_legs`),
+  filed in its parent's paycheck, past or future (rulings plan#4578, plan#4580):
+  the card's books, read off its fold (:func:`app.services.balance_at.card_books`)
+  so no item is priced twice;
+* **the account corrections**: each non-loan account's opening and true-ups,
+  measured as its balance is (:func:`._account_walk.account_corrections`,
+  :func:`._account_anchors.account_correction_lines`) -- a card's by its fold,
+  with those items in, and every other account's by the replay over its
+  records -- naming no paycheck: a reader windowing by paycheck files each by
+  its day on the paychecks the owner has when it asks (ruling plan#2519,
+  :meth:`LedgerLine.filed_period_id`);
 * **the loan lines**: each loan's opening, true-ups and settled payment
   splits off its one walk (:func:`._loan_corrections.loan_correction_lines`).
 
@@ -35,7 +43,7 @@ A loan's terms are read by the loans' ids for the same reason, never off
 read (:func:`app.services.loan_ledger.walk_loan_ledgers`).
 
 **The records are read owner-wide, each kind once** (finding plan#2147's
-requirement, ruling plan#2136; ruling plan#2623):
+requirement, ruling plan#2136; ruling plan#2623), a card's books apart:
 :func:`app.services.cash_ledger.owner_cash_records` loads the owner's
 movements under the fold's own clause set, and every non-loan account's
 opening and assertions, in four statements whatever the number of accounts
@@ -50,45 +58,55 @@ the number of accounts, loans or movements: they depend only on which kinds of
 record the owner holds (an escrow line's versions, a settled payment's
 paychecks, a $0.00 close's records are each one statement when any exists).
 
-**It asks no pay calendar** (finding plan#2875): a line carries the paycheck
-its record names, a movement's parent's or a loan payment's, and an opening
+**It asks the pay calendar for an owner holding a card, and no other** (finding
+plan#2875, task plan#4583): a line carries the paycheck its record names, a
+movement's parent's, a card item's parent's or a loan payment's, and an opening
 or true-up names none.  Filing that kind by its day is the concern of a reader
 that windows by paycheck (:meth:`LedgerLine.filed_period_id`), so a reader
 that asks a line's key, day and amount alone (the balance sheet, the re-type
 refusal's :func:`accounts_hold_lines`) answers for an owner whose calendar
-could file nothing.
+could file nothing.  A card's fold places its plan on that calendar
+(:meth:`~app.services.pay_calendar.PayCalendar.require_period`), and an owner
+holding a card holds the paychecks it was created against.
+
+**It takes the read pass its route builds** (task plan#4583): a card's items
+and true-ups are the fold's that pass memoizes, so the Statements and every
+balance of the card on one render read one fold.  A card's fold is read card by
+card, so the read's statements grow by one fold per card; every other kind of
+record is loaded owner-wide, as above.
 """
 
 from collections.abc import Iterable
 
 from app.extensions import db
 from app.models.account import Account
-from app.models.scenario import Scenario
 from app.models.transaction_entry import TransactionEntry
+from app.services import balance_at
 from app.services.account_projection import (
     AccountProjectionKind,
     classify_account,
+    is_revolving,
 )
-from app.services.cash_ledger import owner_cash_records
-from app.services.loan_ledger import LoanLedgerWalk, walk_loan_ledgers
+from app.services.cash_ledger import CashLedgerWalk, owner_cash_records
+from app.services.loan_ledger import walk_loan_ledgers
 from app.services.transfer_legs import PlanItem
 
 from ._account_anchors import account_correction_lines
-from ._account_walk import AccountAnchorCorrection, account_corrections
+from ._account_walk import account_corrections
 from ._chart import chart_record_type
 from ._line import LedgerLine, booking_lines
 from ._loan_corrections import loan_correction_lines
-from ._movements import purchase_target
+from ._movements import booked_legs, purchase_target
 
 
-def worked_out_lines(owner_id: int, scenario_id: int) -> list[LedgerLine]:
-    """Return every line of *owner_id*'s ledger in *scenario_id*, worked out.
+def worked_out_lines(ctx: "balance_at.BalanceContext") -> list[LedgerLine]:
+    """Return every line of the pass's owner's ledger in its scenario, worked out.
 
     The movement lines first, ascending by movement id, then each account's
-    correction lines, ascending by account id and in its walk's order.
-    Every account the owner holds is walked, archived ones included: an
-    archived account's corrections still stand, as the stored ledger's
-    writers' account set kept them
+    lines, ascending by account id: a card's items on their dates, then its
+    corrections in its walk's order.  Every account the owner holds is walked,
+    archived ones included: an archived account's corrections still stand, as
+    the stored ledger's writers' account set kept them
     (``account_posting_service._sync._non_loan_accounts_id_query``, until
     plan task plan#3133 deleted it).
 
@@ -101,101 +119,108 @@ def worked_out_lines(owner_id: int, scenario_id: int) -> list[LedgerLine]:
     lines are booked from, and each non-loan account's walk built from the
     same movements; and so are the loans'
     (:func:`app.services.loan_ledger.walk_loan_ledgers`), the loans' terms
-    in one statement by their ids.
+    in one statement by their ids.  A card's books are its fold's, off the pass
+    (:func:`_account_lines`).
+
+    **A card's plan items dated after the pass's day are lines too** (ruling
+    plan#4580): the ledger holds a card's item on its date whatever the day, and
+    a reader stating what has happened stops at its own day
+    (:func:`app.services.ledger_report_service._attribution.read_statement_ledger`).
+    So the lines do not depend on the pass's day.
 
     **A line of ``$0.00`` is dropped here, and nowhere else**: an opening or
-    true-up the records already explain, an all-principal payment's split and
-    a movement under a parent that contributes to no balance each book
-    ``$0.00``, and no rule leaves one out itself.
-
-    **It asks no pay calendar** (finding plan#2875): an opening or true-up
-    names no paycheck (:attr:`LedgerLine.budgeted_period_id`), so an owner
-    holding a correction and no pay schedule, which
-    :func:`~app.services.pay_calendar.calendar_for` refuses, reads its
-    ledger.  It took a calendar SOURCE from plan task plan#2771 until then,
-    asked only when a correction was to be filed.
+    true-up the records already explain, an all-principal payment's split, a
+    movement under a parent that contributes to no balance and a card's item
+    worth nothing each book ``$0.00``, and no rule leaves one out itself.
 
     Args:
-        owner_id: The owner whose ledger to read.
-        scenario_id: The budget scenario to read it in.
+        ctx: The read pass its route built, pinning the owner and the scenario
+            read.
 
     Returns:
         The :class:`LedgerLine` list, no line of ``$0.00`` in it; empty for an
         owner with no records.
 
     Raises:
+        BaselineMissingError: The pass holds no scenario (from
+            :attr:`~app.services.balance_at.BalanceContext.scenario_id`).
         ValueError: An account whose projection kind has no true-up counter
             rule (:func:`._chart.anchor_correction_counter_kind`).
     """
+    scenario_id = ctx.scenario_id
     accounts = (
         db.session.query(Account)
-        .filter(Account.user_id == owner_id)
+        .filter(Account.user_id == ctx.user_id)
         .order_by(Account.id)
         .all()
     )
-    cash = owner_cash_records(owner_id, scenario_id, [
+    cash = owner_cash_records(ctx.user_id, scenario_id, [
         account for account in accounts if not _is_loan(account)
     ])
     loan_walks = walk_loan_ledgers(
         [account.id for account in accounts if _is_loan(account)], scenario_id,
     )
-    corrections = {
-        account_id: account_corrections(walk)
-        for account_id, walk in cash.walks.items()
-    }
     lines = _movement_lines(cash.movements)
     for account in accounts:
-        lines.extend(_correction_lines(account, corrections, loan_walks))
+        if _is_loan(account):
+            # A loan's opening, true-ups and payment splits come off its loan
+            # walk; a loan with no terms walks to nothing, so it books nothing.
+            lines.extend(loan_correction_lines(loan_walks[account.id], account))
+        else:
+            lines.extend(_account_lines(account, cash.walks[account.id], ctx))
     return [line for line in lines if line.amount != 0]
 
 
-def accounts_hold_lines(accounts: Iterable[Account]) -> bool:
-    """Return whether any of *accounts* holds a line, in any scenario of its owner.
+def accounts_hold_lines(
+    accounts: Iterable[Account], ctx: "balance_at.BalanceContext",
+) -> bool:
+    """Return whether any of *accounts* holds a line of the pass's owner's ledger.
 
     The one question the re-type refusal asks (ruling plan#2785, task plan#2778),
     at both of its doors: a line is an account's when its key names the account
     as its record (:func:`._chart.chart_record_type`), which is the account's own
     line, its correction counters and a loan's components, and never a category
     or an owner bucket.  A line is worked out from the records as they stand,
-    so a settle and its revert leave an account holding none.
+    so a settle and its revert leave an account holding none, and a card holding
+    only an unmarked bill holds that bill's line (task plan#4583), dated before
+    or after the pass's day (ruling plan#4580).
 
-    Each owner's ledger is read once per scenario, by the one read the statements
-    fold (:func:`worked_out_lines`).  A line's key decides, never its paycheck,
-    so it asks no pay calendar (finding plan#2875): it refused an owner holding
-    a correction and no pay schedule until then.
+    The ledger is read once, by the one read the statements fold
+    (:func:`worked_out_lines`), in the pass's scenario.  It read every scenario
+    of the owner until task plan#4583, and only a baseline exists: the app
+    writes no other (``baseline_service``, ``registration_service``), and
+    production held none on 2026-12-20; what another scenario means is R8's.
+    A line's key decides, never its paycheck, so it asks no pay calendar for an
+    owner holding no card (finding plan#2875).
 
     Args:
-        accounts: The accounts to ask about, with ``account_type`` loaded.
+        accounts: The accounts to ask about, each the pass's owner's, with
+            ``account_type`` loaded.
+        ctx: The read pass the route built.
 
     Returns:
-        ``True`` when one of them holds a line in any scenario of its owner;
-        ``False`` for an empty *accounts*.
+        ``True`` when one of them holds a line; ``False`` for an empty
+        *accounts*.
+
+    Raises:
+        ValueError: An account another owner holds: its lines are in its own
+            owner's ledger, which this pass does not read.
     """
-    account_ids_by_owner: dict[int, set[int]] = {}
+    account_ids = set()
     for account in accounts:
-        account_ids_by_owner.setdefault(account.user_id, set()).add(account.id)
-    return any(
-        _holds_a_line_on(owner_id, account_ids)
-        for owner_id, account_ids in account_ids_by_owner.items()
-    )
-
-
-def _holds_a_line_on(owner_id: int, account_ids: set[int]) -> bool:
-    """Return whether *owner_id*'s ledger holds a line on one of *account_ids*.
-
-    Args:
-        owner_id: The owner, whose every scenario is read.
-        account_ids: The owner's accounts to ask about.
-
-    Returns:
-        ``True`` at the first line found on one of them.
-    """
-    scenario_ids = db.session.query(Scenario.id).filter_by(user_id=owner_id).all()
+        if account.user_id != ctx.user_id:
+            raise ValueError(
+                f"account {account.id} is user {account.user_id}'s, and the "
+                f"read pass is user {ctx.user_id}'s: an account's lines are "
+                f"read in its own owner's ledger"
+            )
+        account_ids.add(account.id)
+    if not account_ids:
+        return False
     return any(
         chart_record_type(line.key) is Account
         and line.key.record_id in account_ids
-        for (scenario_id,) in scenario_ids
-        for line in worked_out_lines(owner_id, scenario_id)
+        for line in worked_out_lines(ctx)
     )
 
 
@@ -246,34 +271,83 @@ def _movement_lines(
     ]
 
 
-def _correction_lines(
-    account: Account,
-    corrections: dict[int, list[AccountAnchorCorrection]],
-    loan_walks: dict[int, LoanLedgerWalk],
+def _account_lines(
+    account: Account, walk: CashLedgerWalk, ctx: "balance_at.BalanceContext",
 ) -> list[LedgerLine]:
-    """Return one account's correction lines, by the walk its kind takes.
+    """Return a non-loan account's own lines: a card's items, then its corrections.
 
-    An amortizing account is a loan, whose opening, true-ups and payment
-    splits come off its loan walk (*loan_walks*); every other account's
-    opening and true-ups are framed off its records walk (*corrections*),
-    each walk built by the owner's one load of its kind.  The dispatch is
-    :func:`_is_loan`'s, the one the read chose each map's accounts by (the
-    stored ledger's two writers split their account sets by it until plan
-    task plan#3133 deleted them).  A loan with no terms walks to nothing, so
-    it books nothing.
+    **Its corrections are measured as its balance is** (task plan#4583, ruling
+    plan#4578).  A card counts some of its plan from each item's own date, marked
+    or not (ruling plan#2926), so its books hold those items and its true-ups
+    are measured with them in: both come off the card's fold on the pass
+    (:func:`app.services.balance_at.card_books`), never a second replay.  Every
+    other account's books are its records, so its true-ups are the replay over
+    its walk, which no plan joins (:func:`app.services.balance_at.assertion_corrections`
+    with no items), the replay its fold runs.  Which accounts count an item from
+    its date is :func:`app.services.account_projection.is_revolving`'s answer,
+    the predicate the fold's plan load asks (``balance_at._cash_plan``); asked
+    here so an account with no such item costs no fold.
+
+    Worked: a Visa opening Jan 2 at $0.00, $800.00 of groceries on it Jan 3 and
+    never marked, trued up to $800.00 owed on Jan 20.  The bill books Visa
+    -$800.00 against Groceries on Jan 3, and the true-up, measured from -$800.00,
+    books $0.00.  Measured over the records alone it was -$800.00 against the
+    Visa's opening equity on Jan 20, and nothing on Jan 3.
 
     Args:
-        account: The account, with ``account_type`` loaded.
-        corrections: Each non-loan account's corrections, by account id,
-            framed off its walk
-            (:attr:`app.services.cash_ledger.OwnerCashRecords.walks`,
-            :func:`._account_walk.account_corrections`).
-        loan_walks: Each loan's walk, by account id
-            (:func:`app.services.loan_ledger.walk_loan_ledgers`).
+        account: The non-loan account, with ``account_type`` loaded.
+        walk: Its walk from the owner's one load
+            (:attr:`app.services.cash_ledger.OwnerCashRecords.walks`), whose
+            stored opening opens its books.
+        ctx: The read pass.
 
     Returns:
-        The account's correction lines, in its walk's order.
+        The account's lines, its items on their dates first.
+
+    Raises:
+        ValueError: If the counter dispatch has no rule for the account's
+            projection kind (:func:`._account_anchors.account_correction_lines`).
     """
-    if _is_loan(account):
-        return loan_correction_lines(loan_walks[account.id], account)
-    return account_correction_lines(account, corrections[account.id])
+    if not is_revolving(account):
+        return account_correction_lines(
+            account,
+            account_corrections(walk, balance_at.assertion_corrections(walk, ())),
+        )
+    books = balance_at.card_books(account, ctx)
+    return [
+        *_card_item_lines(account, books.on_their_dates),
+        *account_correction_lines(
+            account, account_corrections(walk, books.corrections),
+        ),
+    ]
+
+
+def _card_item_lines(
+    card: Account, items: "Iterable[balance_at.OwnDatedItem]",
+) -> list[LedgerLine]:
+    """Return the two lines each item a card counts from its date books.
+
+    Each item's price on the card's line and its negative on the counter its
+    movement takes once recorded (:func:`._movements.booked_legs`): a bill's
+    category, a payment into the card's Transfers in transit (checking's leg
+    stays planned, so the transit line holds the payment until it settles), a
+    purchase in flight its envelope's category.  On the item's own day, filed in
+    the paycheck it is budgeted in (its row's, its transfer's or its envelope's).
+
+    Args:
+        card: The card, whose line each item's price is booked on.
+        items: Its items on their dates
+            (:attr:`app.services.balance_at.CardBooks.on_their_dates`).
+
+    Returns:
+        Two lines per item.
+    """
+    return [
+        line
+        for item in items
+        for line in booking_lines(
+            booked_legs(card, item.booked_under, item.net),
+            budgeted_period_id=item.booked_under.pay_period_id,
+            entry_date=item.day,
+        )
+    ]

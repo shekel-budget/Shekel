@@ -43,13 +43,12 @@ from app.services import ledger_report_service
 from app.services.cash_ledger import account_opening_fact
 from app.services.ledger_report_service import StatementWindow
 from app.utils.dates import display_today
-from app.services.pay_calendar import calendar_for
 from app.services.ledger_lines import (
     account_counter_key,
     chart_record_type,
     linked_key,
 )
-from tests._ledger_reads import ledger_net, owner_worked_out_lines
+from tests._ledger_reads import ledger_net, owner_worked_out_lines, route_pass
 from tests._test_helpers import (
     create_account_of_type,
     create_settled_transfer,
@@ -504,7 +503,7 @@ class TestTheStatementsReportTheDifference:
             # as-of-today month would not contain a true-up dated two days ago.
             observed = _true_up_day()
             report = ledger_report_service.compute_income_statement(
-                seed_user["user"].id, calendar_for(seed_user["user"].id),
+                route_pass(seed_user["user"].id),
                 StatementWindow(
                     window_type="month",
                     month=observed.month,
@@ -544,7 +543,7 @@ class TestTheStatementsReportTheDifference:
             # as-of-today month would not contain a true-up dated two days ago.
             observed = _true_up_day()
             report = ledger_report_service.compute_income_statement(
-                seed_user["user"].id, calendar_for(seed_user["user"].id),
+                route_pass(seed_user["user"].id),
                 StatementWindow(
                     window_type="month",
                     month=observed.month,
@@ -576,7 +575,7 @@ class TestTheStatementsReportTheDifference:
             _db.session.commit()
 
             report = ledger_report_service.compute_balance_sheet(
-                seed_user["user"].id, display_today(),
+                route_pass(seed_user["user"].id), display_today(),
             )
 
             accumulated = [
@@ -610,7 +609,7 @@ class TestTheStatementsReportTheDifference:
 
             observed = _true_up_day()
             income = ledger_report_service.compute_income_statement(
-                seed_user["user"].id, calendar_for(seed_user["user"].id),
+                route_pass(seed_user["user"].id),
                 StatementWindow(
                     window_type="month",
                     month=observed.month,
@@ -618,7 +617,7 @@ class TestTheStatementsReportTheDifference:
                 ),
             )
             sheet = ledger_report_service.compute_balance_sheet(
-                seed_user["user"].id, display_today(),
+                route_pass(seed_user["user"].id), display_today(),
             )
 
             assert income.unrealized.lines == []

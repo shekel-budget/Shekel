@@ -12,7 +12,6 @@ from app.extensions import db as _db
 from app.models.account import Account, AccountAnchorHistory
 from app.models.scenario import Scenario
 from app.services import status_seam, transaction_service
-from app.services.cash_ledger import walk_cash_ledger
 from app.services.ledger_lines import (
     account_counter_key,
     chart_record_type,
@@ -23,7 +22,6 @@ from app.services.ledger_lines import (
 # its account door); these cases reach it by name, as ``test_the_target_rules.py``
 # reaches the account half's rules, rather than asking for a re-export that would
 # exist only for a test.
-from app.services.ledger_lines._account_walk import account_corrections
 from app.services.settle_day import record_settle_day
 from app.utils.dates import display_today, to_display_date
 from tests._ledger_reads import (
@@ -33,6 +31,7 @@ from tests._ledger_reads import (
     lines_net,
     linked_key_of,
     opening_lines,
+    records_corrections,
     scenario_lines,
     trueup_lines,
 )
@@ -359,9 +358,7 @@ class TestASettleDayMoveAcrossAnAssertion:
 
             def read_both():
                 """Return each assertion's ledger_before from the walk, and the read's state."""
-                walked = account_corrections(
-                    walk_cash_ledger(account.id, scenario_id),
-                )
+                walked = records_corrections(account.id, scenario_id)
                 return (
                     [correction.ledger_before for correction in walked[1:]],
                     _trueup_net_in_period(account, scenario_id, trueup_period),

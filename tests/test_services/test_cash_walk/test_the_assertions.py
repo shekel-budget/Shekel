@@ -255,7 +255,7 @@ class TestEveryAssertionIsReplayed:
         # which the prefix-sum this replaced did see.  The count and the total
         # are what restore it.
         walk = walk_cash_ledger(account.id, scenario.id)
-        assert len(_money_steps(walk)) + len(assertion_corrections(walk)) == 5
+        assert len(_money_steps(walk)) + len(assertion_corrections(walk, ())) == 5
         assert _running_balance(account, scenario) == Decimal("500.00")
 
 

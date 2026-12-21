@@ -35,8 +35,8 @@ from app.models.category import Category
 from app.models.pay_period import PayPeriod
 from app.services import ledger_report_service
 from app.services.ledger_report_service import StatementWindow
-from app.services.pay_calendar import calendar_for
 from app.utils.dates import pay_period_range_label
+from tests._ledger_reads import route_pass
 from tests._test_helpers import (
     create_account_of_type,
     create_settled_cash_transaction,
@@ -138,7 +138,7 @@ class TestIncomeStatementCalendarWindow:
             db.session.commit()
 
             report = ledger_report_service.compute_income_statement(
-                user_id, calendar_for(user_id), StatementWindow("month", month=3, year=2026),
+                route_pass(user_id), StatementWindow("month", month=3, year=2026),
             )
 
             assert report.window_label == "March 2026"
@@ -186,14 +186,17 @@ class TestIncomeStatementCalendarWindow:
             )
             db.session.commit()
 
+            # Read after both: each statement stops at its reader's day (ruling
+            # plan#4580), and this package's clock stands at 2026-03-20.
+            read_on = date(2026, 12, 31)
             march = ledger_report_service.compute_income_statement(
-                user_id, calendar_for(user_id), StatementWindow("month", month=3, year=2026),
+                route_pass(user_id, read_on), StatementWindow("month", month=3, year=2026),
             )
             assert _labels(march.expense.lines) == ["Family: Groceries"]
             assert march.expense.total == Decimal("300.00")
 
             year = ledger_report_service.compute_income_statement(
-                user_id, calendar_for(user_id), StatementWindow("year", year=2026),
+                route_pass(user_id, read_on), StatementWindow("year", year=2026),
             )
             assert year.window_label == "2026"
             assert _labels(year.expense.lines) == [
@@ -237,14 +240,14 @@ class TestIncomeStatementPayPeriodWindow:
             db.session.commit()
 
             first = ledger_report_service.compute_income_statement(
-                user_id, calendar_for(user_id),
+                route_pass(user_id),
                 StatementWindow("pay_period", period_id=period1.id),
             )
             assert _labels(first.expense.lines) == ["Family: Groceries"]
             assert first.expense.total == Decimal("100.00")
 
             second = ledger_report_service.compute_income_statement(
-                user_id, calendar_for(user_id),
+                route_pass(user_id),
                 StatementWindow("pay_period", period_id=period2.id),
             )
             assert _labels(second.expense.lines) == ["Home: Rent"]
@@ -279,46 +282,17 @@ class TestIncomeStatementPayPeriodWindow:
             assert filed_in.start_date <= trued_on <= last_covered_day(filed_in)
 
             report = ledger_report_service.compute_income_statement(
-                user_id, calendar_for(user_id),
+                route_pass(user_id),
                 StatementWindow("pay_period", period_id=filed_in.id),
             )
             assert _labels(report.income.lines) == ["Filed MM -- Interest Income"]
             assert report.income.total == Decimal("15.01")
 
             earlier = ledger_report_service.compute_income_statement(
-                user_id, calendar_for(user_id),
+                route_pass(user_id),
                 StatementWindow("pay_period", period_id=before.id),
             )
             assert not earlier.income.lines
-
-    def test_another_owners_calendar_is_refused(
-        self, app, seed_user, seed_second_user,
-    ):
-        """The seed owner's statement, handed the second owner's calendar: refused.
-
-        A pay-period window files each opening and true-up on the calendar it
-        is handed, so another owner's would file the seed owner's in a paycheck
-        that is not theirs.  The statement refuses the pairing, naming both
-        owners, whatever the window: a month window here.  It was the read's
-        refusal (plan task plan#2771) until finding plan#2875 took the
-        calendar off the read.  The CONTROL: handed the owner's own calendar,
-        the same statement answers.
-        """
-        with app.app_context():
-            owner_id = seed_user["user"].id
-            other_id = seed_second_user["user"].id
-            window = StatementWindow("month", month=1, year=2026)
-
-            assert ledger_report_service.compute_income_statement(
-                owner_id, calendar_for(owner_id), window,
-            ).net_income == Decimal("0.00")
-            with pytest.raises(
-                ValueError,
-                match=f"income statement of user {owner_id} was handed user {other_id}'s",
-            ):
-                ledger_report_service.compute_income_statement(
-                    owner_id, calendar_for(other_id), window,
-                )
 
 
 # ---------------------------------------------------------------------------
@@ -350,14 +324,17 @@ class TestDisplayTimezoneAttribution:
             )
             db.session.commit()
 
+            # Read after it: each statement stops at its reader's day (ruling
+            # plan#4580), and this package's clock stands at 2026-03-20.
+            read_on = date(2027, 1, 1)
             in_2026 = ledger_report_service.compute_income_statement(
-                user_id, calendar_for(user_id), StatementWindow("year", year=2026),
+                route_pass(user_id, read_on), StatementWindow("year", year=2026),
             )
             assert in_2026.expense.total == Decimal("500.00")
             assert _labels(in_2026.expense.lines) == ["Family: Groceries"]
 
             in_2027 = ledger_report_service.compute_income_statement(
-                user_id, calendar_for(user_id), StatementWindow("year", year=2027),
+                route_pass(user_id, read_on), StatementWindow("year", year=2027),
             )
             assert not in_2027.expense.lines
             assert in_2027.expense.total == Decimal("0.00")
@@ -405,8 +382,7 @@ class TestThePeriodLabelCannotNameAnotherOwnersPeriod:
             assert db.session.get(PayPeriod, victim_period.id) is not None
 
             report = ledger_report_service.compute_income_statement(
-                attacker,
-                calendar_for(attacker),
+                route_pass(attacker),
                 StatementWindow("pay_period", period_id=victim_period.id),
             )
 
@@ -430,8 +406,7 @@ class TestThePeriodLabelCannotNameAnotherOwnersPeriod:
         with app.app_context():
             own = seed_periods[0]
             report = ledger_report_service.compute_income_statement(
-                seed_user["user"].id,
-                calendar_for(seed_user["user"].id),
+                route_pass(seed_user["user"].id),
                 StatementWindow("pay_period", period_id=own.id),
             )
             assert report.window_label == pay_period_range_label(
@@ -448,7 +423,7 @@ class TestIncomeStatementValidationAndEmpty:
         with app.app_context():
             with pytest.raises(ValueError, match="Invalid window_type"):
                 ledger_report_service.compute_income_statement(
-                    seed_user["user"].id, calendar_for(seed_user["user"].id),
+                    route_pass(seed_user["user"].id),
                     StatementWindow("weekly"),
                 )
 
@@ -457,7 +432,7 @@ class TestIncomeStatementValidationAndEmpty:
         with app.app_context():
             with pytest.raises(ValueError, match="period_id is required"):
                 ledger_report_service.compute_income_statement(
-                    seed_user["user"].id, calendar_for(seed_user["user"].id),
+                    route_pass(seed_user["user"].id),
                     StatementWindow("pay_period"),
                 )
 
@@ -466,7 +441,7 @@ class TestIncomeStatementValidationAndEmpty:
         with app.app_context():
             with pytest.raises(ValueError, match="month and year"):
                 ledger_report_service.compute_income_statement(
-                    seed_user["user"].id, calendar_for(seed_user["user"].id),
+                    route_pass(seed_user["user"].id),
                     StatementWindow("month", year=2026),
                 )
 
@@ -495,8 +470,7 @@ class TestIncomeStatementValidationAndEmpty:
             user_id = bare_user_with_cadence["user"].id
             with pytest.raises(BaselineMissingError):
                 ledger_report_service.compute_income_statement(
-                    user_id,
-                    calendar_for(user_id),
+                    route_pass(user_id),
                     StatementWindow("year", year=2026),
                 )
 
@@ -538,14 +512,14 @@ class TestTransfersNeverInIncomeStatement:
             db.session.commit()
 
             income = ledger_report_service.compute_income_statement(
-                user_id, calendar_for(user_id), StatementWindow("year", year=_RIDES_ON_TOP.year),
+                route_pass(user_id), StatementWindow("year", year=_RIDES_ON_TOP.year),
             )
             assert not income.income.lines
             assert not income.expense.lines
             assert income.net_income == Decimal("0.00")
 
             sheet = ledger_report_service.compute_balance_sheet(
-                user_id, _ALL_ACTIVITY,
+                route_pass(user_id), _ALL_ACTIVITY,
             )
             assert _find_line(
                 sheet.assets.lines, "Checking",
@@ -576,7 +550,7 @@ class TestBalanceSheetPosition:
         """
         with app.app_context():
             sheet = ledger_report_service.compute_balance_sheet(
-                seed_user["user"].id, _ALL_ACTIVITY,
+                route_pass(seed_user["user"].id), _ALL_ACTIVITY,
             )
             assert _find_line(
                 sheet.assets.lines, "Checking",
@@ -624,7 +598,7 @@ class TestBalanceSheetPosition:
             db.session.commit()
 
             sheet = ledger_report_service.compute_balance_sheet(
-                user_id, _ALL_ACTIVITY,
+                route_pass(user_id), _ALL_ACTIVITY,
             )
             assert _find_line(
                 sheet.assets.lines, "Checking",
@@ -657,7 +631,7 @@ class TestBalanceSheetPosition:
             db.session.commit()
 
             sheet = ledger_report_service.compute_balance_sheet(
-                user_id, _ALL_ACTIVITY,
+                route_pass(user_id), _ALL_ACTIVITY,
             )
             assert _find_line(
                 sheet.liabilities.lines, "Rewards Card",
@@ -692,7 +666,7 @@ class TestBalanceSheetPosition:
             db.session.commit()
 
             before = ledger_report_service.compute_balance_sheet(
-                user_id, _RIDES_ON_TOP - timedelta(days=1),
+                route_pass(user_id), _RIDES_ON_TOP - timedelta(days=1),
             )
             assert _find_line(
                 before.assets.lines, "Checking",
@@ -700,7 +674,7 @@ class TestBalanceSheetPosition:
             assert before.tie_out.in_balance is True
 
             on_day = ledger_report_service.compute_balance_sheet(
-                user_id, _RIDES_ON_TOP,
+                route_pass(user_id), _RIDES_ON_TOP,
             )
             assert _find_line(
                 on_day.assets.lines, "Checking",
@@ -733,7 +707,7 @@ class TestBalanceSheetPosition:
         with app.app_context():
             with pytest.raises(BaselineMissingError):
                 ledger_report_service.compute_balance_sheet(
-                    bare_user["user"].id, _ALL_ACTIVITY,
+                    route_pass(bare_user["user"].id), _ALL_ACTIVITY,
                 )
 
 
@@ -771,7 +745,7 @@ class TestDisplayLabels:
             db.session.commit()
 
             report = ledger_report_service.compute_income_statement(
-                user_id, calendar_for(user_id), StatementWindow("month", month=3, year=2026),
+                route_pass(user_id), StatementWindow("month", month=3, year=2026),
             )
             assert _labels(report.expense.lines) == ["Family: Snacks"]
             assert report.expense.total == Decimal("100.00")
@@ -816,7 +790,7 @@ class TestDisplayLabels:
             march = StatementWindow("month", month=3, year=2026)
 
             control = ledger_report_service.compute_income_statement(
-                user_id, calendar_for(user_id), march,
+                route_pass(user_id), march,
             )
             assert _labels(control.expense.lines) == ["Chart: Doomed"]
 
@@ -828,12 +802,12 @@ class TestDisplayLabels:
             assert deleted == 1
 
             report = ledger_report_service.compute_income_statement(
-                user_id, calendar_for(user_id), march,
+                route_pass(user_id), march,
             )
             assert _labels(report.expense.lines) == ["Uncategorized Expense"]
             assert report.expense.total == Decimal("100.00")
             # The line moved between two Expense keys, so the sheet's
             # retained earnings, and its tie-out, are untouched.
             assert ledger_report_service.compute_balance_sheet(
-                user_id, _ALL_ACTIVITY,
+                route_pass(user_id), _ALL_ACTIVITY,
             ).tie_out.in_balance is True

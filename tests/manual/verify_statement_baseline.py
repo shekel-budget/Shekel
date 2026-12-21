@@ -33,7 +33,9 @@ and section lines are keyed by LABEL rather than by ``ledger_account_id`` --
 a chart row minted by the new code has an id the old side never had, which
 would diff as a moved line even where the money did not move.  The day
 picker's read is bridged by its own signature across finding plan#2875,
-which took its calendar source away (:func:`_lines_on_this_side`).
+which took its calendar source away (:func:`_lines_on_this_side`), and all
+three reads across plan task plan#4583, which hands each the route's read pass
+in place of the owner's id (:func:`_whose`).
 
 **What a clean diff does and does not prove.**  Identical output means no
 statement figure moved; it does not mean either figure is right.  X-f3d's own
@@ -83,6 +85,7 @@ from app import create_app
 from app.extensions import db
 from app.models.user import User
 from app.services import ledger_report_service
+from app.services.balance_at import BalanceContext
 from app.services.ledger_lines import worked_out_lines
 from app.services.ledger_report_service import StatementWindow
 from app.services.pay_calendar import calendar_for
@@ -122,6 +125,29 @@ def _section(section):
     }
 
 
+def _whose(read, user_id, *before_the_pass):
+    """Return the arguments naming the owner to *read*, as this side's *read* takes them.
+
+    Plan task plan#4583 hands the ledger's three public reads the read pass a
+    route builds (``ctx``); a tree before it hands them the owner's id, and a
+    scenario or a calendar beside it.  Which one is read off the read's own
+    signature, and the caller splats what comes back, so no call names an
+    argument the other side's read lacks (:func:`_lines_on_this_side` says why
+    this directory's lint gate needs that).
+
+    Args:
+        read: The public read about to be called.
+        user_id: The owner.
+        before_the_pass: The arguments a tree before plan#4583 names them by.
+
+    Returns:
+        A one-pass tuple, or *before_the_pass*.
+    """
+    if "ctx" in inspect.signature(read).parameters:
+        return (BalanceContext.build(user_id, as_of=display_today()),)
+    return before_the_pass
+
+
 def _income_statement(user_id, window):
     """Return one income statement as a JSON-stable blob, or its refusal.
 
@@ -130,7 +156,8 @@ def _income_statement(user_id, window):
     absent, they serialise as ``None`` and the field diffs exactly once, at
     the step that adds them, instead of making the file uncomparable.
     """
-    report = ledger_report_service.compute_income_statement(user_id, calendar_for(user_id), window)
+    read = ledger_report_service.compute_income_statement
+    report = read(*_whose(read, user_id, user_id, calendar_for(user_id)), window)
     unrealized = getattr(report, "unrealized", None)
     return {
         "window_label": report.window_label,
@@ -146,7 +173,8 @@ def _income_statement(user_id, window):
 
 def _balance_sheet(user_id, as_of):
     """Return one balance sheet as a JSON-stable blob, tie-out included."""
-    report = ledger_report_service.compute_balance_sheet(user_id, as_of)
+    read = ledger_report_service.compute_balance_sheet
+    report = read(*_whose(read, user_id, user_id), as_of)
     return {
         "as_of": as_of.isoformat(),
         "assets": _section(report.assets),
@@ -185,7 +213,9 @@ def _lines_on_this_side(user_id, scenario_id):
     asks_a_calendar = {
         "calendar_source": partial(calendar_for, user_id),
     } if "calendar_source" in inspect.signature(worked_out_lines).parameters else {}
-    return worked_out_lines(user_id, scenario_id, **asks_a_calendar)
+    return worked_out_lines(
+        *_whose(worked_out_lines, user_id, user_id, scenario_id), **asks_a_calendar,
+    )
 
 
 def _ledger_days(user_id, scenario_id):

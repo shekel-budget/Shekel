@@ -28,8 +28,8 @@ from app.models.statement_import import StatementImport
 from app.models.transfer import Transfer
 from app.services import anchor_service, ledger_report_service, transfer_service
 from app.services.ledger_report_service import StatementWindow
-from app.services.pay_calendar import calendar_for
 from app.utils.dates import display_today
+from tests._ledger_reads import route_pass
 from tests._test_helpers import (
     create_account_of_type,
     create_loan_account,
@@ -46,7 +46,7 @@ def _labels(section):
 def _sheet(seed_user):
     """Return the seed owner's balance sheet through today."""
     return ledger_report_service.compute_balance_sheet(
-        seed_user["user"].id, display_today(),
+        route_pass(seed_user["user"].id), display_today(),
     )
 
 
@@ -126,7 +126,7 @@ class TestItDeletesAnAccountHoldingOnlyBalanceRecords:
             def _unrealized():
                 """Return the Unrealized section of this year's income statement."""
                 return ledger_report_service.compute_income_statement(
-                    owner_id, calendar_for(owner_id),
+                    route_pass(owner_id),
                     StatementWindow("year", year=display_today().year),
                 ).unrealized
 

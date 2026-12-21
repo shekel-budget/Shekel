@@ -47,7 +47,6 @@ from app.services.ledger_lines import (
     transit_key,
     worked_out_lines,
 )
-from app.services.cash_ledger import walk_cash_ledger
 from app.services.loan_ledger import walk_loan_ledger
 from app.services.transfer_legs import movement_parent, transfer_sides
 from app.utils.dates import display_today
@@ -55,10 +54,10 @@ from app.utils.dates import display_today
 # over each account's walk, is package-private, and these cases reach it by
 # name rather than asking for a re-export that would exist only for a test
 # (the posture ``test_chart.py`` keeps for the report's label).
-from app.services.ledger_lines._account_walk import account_corrections
 # The split's component table, read to plant a component out of it (finding
 # plan#2972); the plant itself names the module by path.
 from app.services.ledger_lines._loan_payments import _LOAN_CORRECTION_COMPONENTS
+from tests._ledger_reads import scenario_pass, records_corrections
 from tests._test_helpers import (
     create_account_of_type,
     create_loan_with_trueup,
@@ -200,9 +199,7 @@ class TestTheAccountCorrectionRuleNamesKeys:
             account = _opened_money_market(seed_user, "Keys Money Market")
             _assert_on(account, "1150.00", days_after_opening=1, seconds=1)
             scenario_id = seed_user["scenario"].id
-            corrections = account_corrections(
-                walk_cash_ledger(account.id, scenario_id),
-            )
+            corrections = records_corrections(account.id, scenario_id)
 
             lines = account_correction_lines(account, corrections)
 
@@ -402,7 +399,6 @@ class TestACorrectionBooksOnlyItsOwnAccountsLines:
         read, so a family the read adds cannot sit outside this.
         """
         with app.app_context():
-            owner_id = seed_user["user"].id
             scenario_id = seed_user["scenario"].id
             accounts = [
                 create_account_of_type(
@@ -431,7 +427,7 @@ class TestACorrectionBooksOnlyItsOwnAccountsLines:
             lines_by_account = [
                 (account, account_correction_lines(
                     account,
-                    account_corrections(walk_cash_ledger(account.id, scenario_id)),
+                    records_corrections(account.id, scenario_id),
                 ))
                 for account in (checking, *accounts)
             ]
@@ -451,7 +447,7 @@ class TestACorrectionBooksOnlyItsOwnAccountsLines:
                     leg for side in transfer_sides(xfer)
                     for leg in purchase_target(side.record, side).items()
                 ),
-            ]) == _sorted_lines(_booked(worked_out_lines(owner_id, scenario_id)))
+            ]) == _sorted_lines(_booked(worked_out_lines(scenario_pass(_db.session, scenario_id))))
 
     def test_the_assertion_fires_on_a_leg_on_another_accounts_line(
         self, app, db, seed_user,

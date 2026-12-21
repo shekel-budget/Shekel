@@ -443,7 +443,13 @@ def update_account(account_id):
     # (reject).  Folding every non-mutating check into a single
     # gateway keeps the route's return count below Pylint's R0911
     # limit after the C-28 multi-tenant guard was added.
-    data, failure = _validate_update_account(account, request.form, current_user.id)
+    # The pass the validation reads, the ledger's re-type question among it, on
+    # the owner's day; the payment a re-type into a card makes reads its own,
+    # built after the write (``_reconcile_type_effects``).
+    data, failure = _validate_update_account(
+        account, request.form,
+        BalanceContext.build(current_user.id, as_of=display_today()),
+    )
     if failure is not None:
         flash(failure[0], failure[1])
         return redirect(url_for("accounts.edit_account", account_id=account_id))

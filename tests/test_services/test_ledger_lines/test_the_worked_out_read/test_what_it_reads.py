@@ -7,9 +7,12 @@ from decimal import Decimal
 
 import pytest
 
+from app.exceptions import ForeignAccountError
 from app.extensions import db as _db
 from app.models.account import Account, AccountAnchorHistory
 from app.models.scenario import Scenario
+from app.services.balance_at import BalanceContext
+from app.services.cash_ledger import owner_cash_records
 from app.services.ledger_lines import (
     LedgerLine,
     accounts_hold_lines,
@@ -17,6 +20,7 @@ from app.services.ledger_lines import (
     worked_out_lines,
 )
 from app.services.pay_calendar import PayCalendarError, calendar_for
+from tests._ledger_reads import route_pass, scenario_lines, scenario_pass
 from tests._test_helpers import (
     capture_sql_statements,
     create_account_of_type,
@@ -40,8 +44,8 @@ def _captured_read(seed_user):
     The owner's and scenario's ids are read before the capture starts, so a
     refresh of an expired fixture row is not counted as the read's own.
     """
-    owner_id, scenario_id = seed_user["user"].id, seed_user["scenario"].id
-    return capture_sql_statements(lambda: worked_out_lines(owner_id, scenario_id))
+    ctx = scenario_pass(_db.session, seed_user["scenario"].id)
+    return capture_sql_statements(lambda: worked_out_lines(ctx))
 
 
 def _writes_in(statements):
@@ -111,8 +115,7 @@ class TestTheReadWritesNothing:
             _db.session.commit()
             checking = seed_user["account"]
             checking_id = checking.id
-            owner_id = seed_user["user"].id
-            scenario_id = seed_user["scenario"].id
+            ctx = scenario_pass(_db.session, seed_user["scenario"].id)
             pending = AccountAnchorHistory(
                 account_id=checking_id, anchor_balance=Decimal("1100.00"),
                 observed_on=_TODAY, recorded_on=_TODAY,
@@ -121,7 +124,7 @@ class TestTheReadWritesNothing:
             assert pending in _db.session.new
 
             lines, statements = capture_sql_statements(
-                lambda: worked_out_lines(owner_id, scenario_id),
+                lambda: worked_out_lines(ctx),
             )
 
             (write,) = _writes_in(statements)
@@ -151,7 +154,7 @@ class TestWhoseRecordsItReads:
             with pytest.raises(PayCalendarError):
                 calendar_for(owner_id)
 
-            assert worked_out_lines(owner_id, scenario.id) == []
+            assert worked_out_lines(scenario_pass(_db.session, scenario.id)) == []
 
     def test_an_owner_whose_one_account_is_a_loan_reads_its_loan_lines(
         self, app, db, bare_user, bare_periods,
@@ -170,7 +173,7 @@ class TestWhoseRecordsItReads:
             _db.session.flush()
             loan = _trued_up_loan(bare_user, "Only Loan")
 
-            lines = worked_out_lines(owner_id, scenario.id)
+            lines = worked_out_lines(scenario_pass(_db.session, scenario.id))
 
             assert lines == _loan_anchor_lines(loan)
 
@@ -206,7 +209,7 @@ class TestWhoseRecordsItReads:
                 (False, Decimal("-1000.00"), None),
                 (True, Decimal("1000.00"), None),
             ]
-            assert accounts_hold_lines([checking]) is True
+            assert accounts_hold_lines([checking], route_pass(owner_id)) is True
 
     def test_another_owners_movements_are_never_read(
         self, app, seed_user, seed_periods, seed_second_user,
@@ -217,13 +220,13 @@ class TestWhoseRecordsItReads:
         The second owner's read holds its bill's two lines and each of its
         transfer's sides' two (the control: the records are there, in that
         scenario).  The first owner's read holds its own $11.11 bill's and
-        nothing of the second's; and asked in the SECOND owner's scenario it
-        reads no movement at all, of either arm.  That last read is the one
-        the owner clause alone decides: in the first owner's own scenario the
-        scenario clause keeps the second owner's rows out too, while in the
-        second owner's scenario only ``TransactionEntry.owner_id`` does
-        (``cash_ledger._movement_scope._of_owner``), over a plan row's
-        movements and a transfer leg's alike.
+        nothing of the second's.  The first owner cannot ask in the SECOND
+        owner's scenario at all: a read takes one pass (task plan#4583), and a
+        pass pairing one owner with another's scenario is refused as it is
+        built.  The owner clause beneath it
+        (``cash_ledger._movement_scope._of_owner``) is asked of the loader
+        itself, which takes the two ids apart: in the second owner's scenario
+        it hands the first owner no movement, of either arm.
         """
         with app.app_context():
             create_settled_cash_transaction(
@@ -242,7 +245,6 @@ class TestWhoseRecordsItReads:
             )
             _db.session.commit()
             owner_id = seed_user["user"].id
-            other_id = seed_second_user["user"].id
             other_scenario_id = seed_second_user["scenario"].id
 
             def _moved(lines):
@@ -251,14 +253,19 @@ class TestWhoseRecordsItReads:
 
             # The bill's -77.77 / +77.77; each transfer side's -250.00 and
             # +250.00 against the owner's Transfers in transit.
-            assert _moved(worked_out_lines(other_id, other_scenario_id)) == [
+            assert _moved(scenario_lines(_db.session, other_scenario_id)) == [
                 Decimal("-250.00"), Decimal("-250.00"), Decimal("-77.77"),
                 Decimal("77.77"), Decimal("250.00"), Decimal("250.00"),
             ]
             assert _moved(_read(seed_user)) == [
                 Decimal("-11.11"), Decimal("11.11"),
             ]
-            assert _moved(worked_out_lines(owner_id, other_scenario_id)) == []
+            with pytest.raises(ForeignAccountError):
+                BalanceContext(
+                    user_id=owner_id, scenario=seed_second_user["scenario"],
+                    as_of=_TODAY,
+                )
+            assert owner_cash_records(owner_id, other_scenario_id, []).movements == []
 
 
 class TestItsStatementsDoNotGrowWithItsSources:

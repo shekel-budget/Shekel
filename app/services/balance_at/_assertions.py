@@ -21,9 +21,9 @@ running total it is a policy about, and each fold applies what its own kind
 needs: :mod:`._cash_fold` for PLAIN, :mod:`._asset_fold` for the modelled kinds.
 
 **The worked-out ledger reads this replay through the seam's public door**
-(:func:`app.services.ledger_lines._account_walk.account_corrections`, plan task
-plan#2648).  Each of these corrections, measured against the records alone (a
-card's fold also passes it its unmarked rows, which that framing does not), is
+(``ledger_lines._worked_out._account_lines``, plan task plan#2648): each of
+these corrections, measured as the account's balance is (a card's by its fold,
+with its unmarked rows in, :func:`~._card_books.card_books`, task plan#4583), is
 what that ledger books as a balanced correction, and it could not reach them
 here: ``ledger_lines`` importing ``balance_at._assertions`` is a private-module
 import in every spelling (W9910,
@@ -159,7 +159,7 @@ class _PlannedLine:
 
 def assertion_corrections(
     walk: CashLedgerWalk,
-    planned_on_their_dates: "Iterable[tuple[date, Decimal]]" = (),
+    planned_on_their_dates: "Iterable[tuple[date, Decimal]]",
 ) -> list[CashAnchorCorrection]:
     """Replay *walk*'s facts under the RESET, returning one correction each.
 
@@ -239,17 +239,20 @@ def assertion_corrections(
     the balance just before the reset holds it, and the reset then books the
     difference from THAT rather than laying the row on top: typed $800 over an
     unmarked $800 reads $800 and not $1,600.  The clearing rule is the same one a
-    recorded movement takes.  Only the read fold passes these
-    (:func:`~._cash_fold._assemble`): the worked-out ledger's framing
-    (``ledger_lines._account_walk.account_corrections``) passes nothing, so a
-    card's corrections there are measured against the records alone and part
-    from the fold's while a row on the card is unmarked (task plan#4583 hands
-    that ledger the fold's own).
+    recorded movement takes.  **Every caller says what it lays on the records,
+    and nothing is the default** (task plan#4583): the read fold hands a card's
+    items (:func:`~._cash_fold._fold_walk`), and the worked-out ledger reads a
+    card's corrections off that fold (:func:`~._card_books.card_books`) and asks
+    this with no items only of an account that counts none from its date
+    (``ledger_lines._worked_out._account_lines``).  The items defaulted to none
+    until then, and the ledger's framing took the default for a card too, so
+    its true-ups parted from the fold's while a row on the card was unmarked.
 
     Args:
         walk: The account's :class:`~app.services.cash_ledger.CashLedgerWalk`.
         planned_on_their_dates: ``(day, net)`` for a card's rows counted from
-            their dates (:attr:`~._cash_plan._CashPlan.nets_on_their_dates`).
+            their dates (:attr:`~._cash_plan._CashPlan.nets_on_their_dates`);
+            empty for an account that counts none so.
 
     Returns:
         One :class:`CashAnchorCorrection` per assertion, in the walk's

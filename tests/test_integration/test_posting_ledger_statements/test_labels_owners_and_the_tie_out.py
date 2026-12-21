@@ -14,7 +14,6 @@ from app.models.scenario import Scenario
 from app.services import ledger_report_service
 from app.services.ledger_lines import linked_key, worked_out_lines
 from app.services.ledger_report_service import StatementWindow
-from app.services.pay_calendar import calendar_for
 import sqlalchemy as sa
 
 from tests._test_helpers import (
@@ -24,6 +23,7 @@ from tests._test_helpers import (
 )
 
 from ._helpers import (
+    _statement_pass,
     _checking_at_its_opening,
     _Y,
     _assert_ledger_self_consistent,
@@ -87,7 +87,7 @@ class TestDisplayLabels:
             db.session.commit()
 
             income = ledger_report_service.compute_income_statement(
-                user_id, calendar_for(user_id), StatementWindow("month", month=3, year=_Y),
+                _statement_pass(user_id), StatementWindow("month", month=3, year=_Y),
             )
             assert _labels(income.expense.lines) == ["Family: Snacks"]
 
@@ -135,7 +135,7 @@ class TestScenarioAndOwnerIsolation:
             db.session.commit()
 
             income = ledger_report_service.compute_income_statement(
-                user_id, calendar_for(user_id), StatementWindow("year", year=_Y),
+                _statement_pass(user_id), StatementWindow("year", year=_Y),
             )
             assert not income.expense.lines
             _checking_at_its_opening(user_id)
@@ -182,10 +182,10 @@ class TestScenarioAndOwnerIsolation:
             ).amount == Decimal("1920.00")
 
             income1 = ledger_report_service.compute_income_statement(
-                user1, calendar_for(user1), StatementWindow("year", year=_Y),
+                _statement_pass(user1), StatementWindow("year", year=_Y),
             )
             income2 = ledger_report_service.compute_income_statement(
-                user2, calendar_for(user2), StatementWindow("year", year=_Y),
+                _statement_pass(user2), StatementWindow("year", year=_Y),
             )
             assert income1.expense.total == Decimal("60.00")
             assert income2.expense.total == Decimal("80.00")
@@ -305,9 +305,9 @@ class TestTieOutIsNotVacuous:
             checking = db.session.get(Account, seed_user["account"].id)
             assert _reader_bs(user_id).tie_out.in_balance is True
 
-            def planted(owner_id, scenario_id):
+            def planted(ctx):
                 """The read's lines, and one unmatched +$50.00 on Checking."""
-                lines = worked_out_lines(owner_id, scenario_id)
+                lines = worked_out_lines(ctx)
                 opening = next(
                     line for line in lines if line.key == linked_key(checking)
                 )

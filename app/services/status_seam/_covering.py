@@ -156,8 +156,10 @@ Services-boundary discipline (``CLAUDE.md`` Architecture): no Flask imports;
 mutates in place and never commits; the withdraw arm's match step FLUSHES
 when a match named the movement, and the caller owns the session boundary.
 A revert un-dates the mirror here, and the worked-out ledger reads an
-un-dated movement as posting nothing (it loads the dated ones alone,
-``cash_ledger._movement_scope._dated_arms``).  A transaction's verb
+un-dated mirror as posting nothing (it loads the dated movements alone,
+``cash_ledger._movement_scope._dated_arms``); on a card the reverted row is a
+plan item again, which its books count from its own date (plan task plan#4583,
+``balance_at.card_books``).  A transaction's verb
 reconciled the stored ledger after the seam returned, reversing the
 movement's legs, until plan task plan#3097 deleted that with the stored
 ledger's transaction doors, and a transfer's update reconciled it through the
@@ -680,8 +682,8 @@ def _follow_assertion(row: Transaction) -> None:
     * **an identity re-submit**, or a non-settled row that still carries a
       kept movement (re-submitted, cancelled, reactivated): nothing moves.
 
-    No ledger is written here.  An un-dated movement posts nothing
-    (``cash_ledger._movement_scope._dated_arms`` loads the dated ones), so
+    No ledger is written here.  An un-dated mirror posts nothing
+    (``cash_ledger._movement_scope._dated_arms`` loads the dated movements), so
     the worked-out ledger drops it on the revert by itself; the family
     reconcile every revert door ran after the seam reversed its stored legs
     until plan task plan#3097.  The revert

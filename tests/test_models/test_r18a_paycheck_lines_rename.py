@@ -29,13 +29,15 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import DataError
 
+from app import ref_cache
 from app.audit_infrastructure import EXPECTED_TRIGGER_COUNT
+from app.enums import PaycheckLineKindEnum
 from app.extensions import db
 from app.models.paycheck_line import PaycheckLine
-from app.models.ref import CalcMethod, PaycheckLineKind
 from app.utils.db_errors import sqlstate_of
 from tests._test_helpers import (
     load_migration_module,
+    make_flat_paycheck_line,
     make_salary_profile,
     run_migration_callable as _run,
 )
@@ -53,6 +55,14 @@ _M_S11E = load_migration_module("47beea2b628a_pre_tax_splits_in_two.py")
 #: The revision that added the taxed-not-paid kind (step#2638), the newest of
 #: them, whose row, also too long for that column, goes first of all.
 _M_TAXED_NOT_PAID = load_migration_module("0def88754ef5_taxed_not_paid_is_a_line_kind.py")
+
+# Pylint: ``protected-access`` -- the migration's own rename tables, what it
+# claims to rename, which this file grades the catalogue against.
+# pylint: disable=protected-access
+_LINE_PAIRS = _M_R18A._LINE_CONSTRAINTS
+_KIND_PAIRS = _M_R18A._KIND_CONSTRAINTS
+_ARM_PAIRS = _M_R18A._ARM_CONSTRAINTS
+# pylint: enable=protected-access
 
 #: The kinds head carries (rulings R-SAL38, ruling#2639 and ruling#5261), in
 #: the enum's waterfall order.
@@ -161,16 +171,12 @@ def _snapshot(session) -> dict:
 
 
 def _seed_line(seed_user, name="Dental", amount="40.00"):
-    """One flat pre-tax line on a fresh profile; returns its id."""
+    """One flat pre-tax line on a fresh profile, committed; returns its id."""
     profile = make_salary_profile(seed_user, db.session)
     db.session.flush()
-    kind = db.session.query(PaycheckLineKind).filter_by(name="pre_tax_deduction").one()
-    method = db.session.query(CalcMethod).filter_by(name="flat").one()
-    line = PaycheckLine(
-        salary_profile=profile, paycheck_line_kind_id=kind.id,
-        calc_method_id=method.id, name=name, amount=Decimal(amount),
+    line = make_flat_paycheck_line(
+        profile, name, amount, PaycheckLineKindEnum.PRE_TAX_DEDUCTION,
     )
-    db.session.add(line)
     db.session.commit()
     return line.id
 
@@ -178,7 +184,7 @@ def _seed_line(seed_user, name="Dental", amount="40.00"):
 class TestHeadCarriesTheNewNamesOnly:
     """The template is at head: every artifact under its new name, none under the old."""
 
-    def test_the_tables_and_columns(self, app, db):
+    def test_the_tables_and_columns(self, app):
         """The two tables exist under the new names alone; both columns are renamed."""
         with app.app_context():
             assert _table_exists(db.session, *_LINES)
@@ -192,7 +198,7 @@ class TestHeadCarriesTheNewNamesOnly:
             assert "paycheck_line_id" in rules
             assert "paycheck_deduction_id" not in rules
 
-    def test_the_constraint_set_is_exactly_the_migrations_new_names(self, app, db):
+    def test_the_constraint_set_is_exactly_the_migrations_new_names(self, app):
         """The renamed tables' constraint sets EQUAL the migration's ``new`` sets.
 
         Set equality rather than membership, so a constraint the migration's
@@ -208,20 +214,20 @@ class TestHeadCarriesTheNewNamesOnly:
         """
         with app.app_context():
             for table, pairs in (
-                (_LINES, _M_R18A._LINE_CONSTRAINTS),  # pylint: disable=protected-access
-                (_KINDS, _M_R18A._KIND_CONSTRAINTS),  # pylint: disable=protected-access
+                (_LINES, _LINE_PAIRS),
+                (_KINDS, _KIND_PAIRS),
             ):
                 assert set(_constraints(db.session, *table)) == {
                     new for _old, new in pairs
                 } | _ADDED_SINCE.get(table, set()), table[1]
             rules = _constraints(db.session, *_RULES)
-            for old, new in _M_R18A._ARM_CONSTRAINTS:  # pylint: disable=protected-access
+            for old, new in _ARM_PAIRS:
                 assert new in rules and old not in rules, (old, new)
             # The arc CHECK followed its column without being touched.
             assert "paycheck_line_id" in rules["ck_recurrence_rules_one_owner"]
             assert "paycheck_deduction_id" not in rules["ck_recurrence_rules_one_owner"]
 
-    def test_no_artifact_on_the_three_tables_carries_an_old_name(self, app, db):
+    def test_no_artifact_on_the_three_tables_carries_an_old_name(self, app):
         """No constraint, index, sequence or trigger name still spells the old objects."""
         with app.app_context():
             names = set()
@@ -238,7 +244,7 @@ class TestHeadCarriesTheNewNamesOnly:
             }
             assert not stale, stale
 
-    def test_the_indexes_sequences_trigger_and_rows(self, app, db):
+    def test_the_indexes_sequences_trigger_and_rows(self, app):
         """The child-FK index, the arm's unique index, both sequences, the trigger, the names."""
         with app.app_context():
             assert "idx_paycheck_lines_profile" in _indexes(db.session, *_LINES)
@@ -253,7 +259,7 @@ class TestHeadCarriesTheNewNamesOnly:
             assert _triggers(db.session, *_LINES) == {"audit_paycheck_lines"}
             assert _kind_names(db.session, *_KINDS) == _HEAD_KINDS
 
-    def test_the_audit_trigger_fires_once_under_its_new_name(self, app, db, seed_user):
+    def test_the_audit_trigger_fires_once_under_its_new_name(self, app, seed_user):
         """A write to the renamed table logs ONE row naming ``paycheck_lines``.
 
         The ``hysa_params`` lesson (``44893a9dbcc3``): a trigger left behind
@@ -276,7 +282,7 @@ class TestHeadCarriesTheNewNamesOnly:
 class TestTheRoundTrip:
     """Down restores every old name; up restores the whole catalogue; the row rides through."""
 
-    def test_down_then_up_restores_the_whole_catalogue(self, app, db, seed_user):
+    def test_down_then_up_restores_the_whole_catalogue(self, app, seed_user):
         """Whole-catalogue equality after down-then-up, with a line's data intact.
 
         Graded against the CATALOGUE rather than the migration's own rename
@@ -300,13 +306,13 @@ class TestTheRoundTrip:
             assert _table_exists(db.session, *_OLD_KINDS)
             assert not _table_exists(db.session, *_KINDS)
             old_lines = _constraints(db.session, *_OLD_LINES)
-            for old, new in _M_R18A._LINE_CONSTRAINTS:  # pylint: disable=protected-access
+            for old, new in _LINE_PAIRS:
                 assert old in old_lines and new not in old_lines, (old, new)
             old_kinds = _constraints(db.session, *_OLD_KINDS)
-            for old, new in _M_R18A._KIND_CONSTRAINTS:  # pylint: disable=protected-access
+            for old, new in _KIND_PAIRS:
                 assert old in old_kinds and new not in old_kinds, (old, new)
             rules = _constraints(db.session, *_RULES)
-            for old, new in _M_R18A._ARM_CONSTRAINTS:  # pylint: disable=protected-access
+            for old, new in _ARM_PAIRS:
                 assert old in rules and new not in rules, (old, new)
             assert "paycheck_deduction_id" in _columns(db.session, *_RULES)
             assert "deduction_timing_id" in _columns(db.session, *_OLD_LINES)
@@ -332,10 +338,12 @@ class TestTheRoundTrip:
             db.session.expire_all()
             line = db.session.get(PaycheckLine, line_id)
             assert (line.name, line.amount) == ("Vision", Decimal("12.0600"))
-            assert line.paycheck_line_kind.name == "pre_tax_deduction"
+            assert line.paycheck_line_kind_id == ref_cache.paycheck_line_kind_id(
+                PaycheckLineKindEnum.PRE_TAX_DEDUCTION,
+            )
 
     def test_the_downgrade_refuses_a_kind_name_the_old_column_cannot_hold(
-        self, app, db,
+        self, app,
     ):
         """A kind row longer than ten characters -- R18-b's -- stops the downgrade.
 

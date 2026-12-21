@@ -36,8 +36,8 @@ def _every_kind() -> tuple[PricedLine, ...]:
 class TestPayTotals:
     """Each figure of a paycheck with one line of every kind."""
 
-    def test_each_figure_of_a_paycheck_with_every_kind(
-        self, app,  # pylint: disable=unused-argument
+    def test_each_figure_of_a_paycheck_with_every_kind(  # pylint: disable=unused-argument
+        self, app,
     ):
         """Base pay 3,000.00 and one line of each kind.
 

@@ -6,9 +6,10 @@ refusal by one of the database's own rules.
 import importlib.util
 
 from contextlib import contextmanager
+from unittest.mock import patch
 
 import pytest
-from sqlalchemy import exc as sa_exc
+from sqlalchemy import exc as sa_exc, text
 
 from app.utils.db_errors import sqlstate_of
 from tests._repo_root import REPO_ROOT
@@ -90,8 +91,6 @@ def restore_pay_schedule_rhythm_columns(db_session):
         db_session: The test ``db.session``, in the scope that currently holds
             the schedule table's locks.
     """
-    # pylint: disable=import-outside-toplevel
-    from sqlalchemy import text
 
     db_session.commit()
     if _pay_schedule_carries_a_cadence(db_session):
@@ -101,9 +100,9 @@ def restore_pay_schedule_rhythm_columns(db_session):
         return
     # Pylint: ``protected-access`` -- the migration's own restore statement,
     # so this helper cannot drift from what the shipped downgrade writes.
-    restore_sql = load_migration_module(
+    restore_sql = load_migration_module(  # pylint: disable=protected-access
         _C17A_REVISION_FILE,
-    )._RESTORE_RHYTHM_SQL  # pylint: disable=protected-access
+    )._RESTORE_RHYTHM_SQL
     db_session.execute(text(
         "ALTER TABLE budget.pay_schedule "
         "ADD COLUMN cadence_days INTEGER, "
@@ -147,10 +146,23 @@ def rewind_pay_schedule_rhythm(db_session):
     )
 
 
+def paycheck_line_kind_names(db_session) -> set[str]:
+    """Return the names ``ref.paycheck_line_kinds`` holds right now, read from the database.
+
+    The kind migrations' tests (R18-b, S11-e, step#2638's) grade each
+    direction against the rows themselves, never the enum or the ref cache,
+    which a downgrade leaves unchanged.
+
+    Args:
+        db_session: The test ``db.session``.
+    """
+    return {row[0] for row in db_session.execute(text(
+        "SELECT name FROM ref.paycheck_line_kinds"
+    ))}
+
+
 def _pay_schedule_carries_a_cadence(db_session):
     """Return whether ``budget.pay_schedule.cadence_days`` exists right now."""
-    # pylint: disable=import-outside-toplevel
-    from sqlalchemy import text
 
     return bool(db_session.execute(text(
         "SELECT 1 FROM information_schema.columns "
@@ -359,8 +371,6 @@ def relax_pay_schedule_shift_not_null(db_session):
         db_session: The test ``db.session``, in the scope that currently holds
             this table's locks.
     """
-    # pylint: disable=import-outside-toplevel
-    from sqlalchemy import text
 
     db_session.commit()
     db_session.execute(text(
@@ -398,14 +408,11 @@ def run_migration_callable(callable_, db_session):
     # Pylint: ``import-outside-toplevel`` -- alembic's operation plumbing is
     # needed by this one helper, and importing it at module scope would put it
     # in the import path of every test that touches this file.
-    from alembic import op  # pylint: disable=import-outside-toplevel
-    from alembic.operations import (  # pylint: disable=import-outside-toplevel
-        Operations,
-    )
-    from alembic.runtime.migration import (  # pylint: disable=import-outside-toplevel
-        MigrationContext,
-    )
-    from unittest.mock import patch  # pylint: disable=import-outside-toplevel
+    # pylint: disable=import-outside-toplevel
+    from alembic import op
+    from alembic.operations import Operations
+    from alembic.runtime.migration import MigrationContext
+    # pylint: enable=import-outside-toplevel
 
     db_session.commit()
     connection = db_session.connection()

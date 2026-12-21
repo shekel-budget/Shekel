@@ -18,7 +18,7 @@ import pytest
 from sqlalchemy import text
 
 from app import ref_cache
-from app.enums import PaycheckLineKindEnum, WithholdingKindEnum
+from app.enums import PaycheckLineKindEnum
 from app.extensions import db
 from app.models.pay_stub import PayStubOneOff
 from tests._test_helpers import (
@@ -26,6 +26,7 @@ from tests._test_helpers import (
     load_migration_module,
     make_flat_paycheck_line,
     make_salary_profile,
+    paycheck_line_kind_names as _kind_names,
     run_migration_callable as _run,
 )
 
@@ -37,26 +38,9 @@ _BELOW = {
     "after_tax_earning",
 }
 
-#: A stub's four printed taxes (made-up figures; none is read here).
-_TAXES = {
-    WithholdingKindEnum.FEDERAL_INCOME: "0.00",
-    WithholdingKindEnum.STATE_INCOME: "100.00",
-    WithholdingKindEnum.SOCIAL_SECURITY: "150.00",
-    WithholdingKindEnum.MEDICARE: "35.00",
-}
-
-
-def _kind_names() -> set[str]:
-    """The ref table's row names, read from the database."""
-    return {row[0] for row in db.session.execute(text("SELECT name FROM ref.paycheck_line_kinds"))}
-
-
 def _profile(seed_user):
-    """A fresh salary profile, flushed."""
-    profile = make_salary_profile(
-        seed_user, db.session, name="Day Job", pay=Decimal("3000.00"),
-        pay_from=date(2026, 1, 2),
-    )
+    """A fresh salary profile on the helper's defaults, flushed."""
+    profile = make_salary_profile(seed_user, db.session)
     db.session.flush()
     return profile
 
@@ -67,8 +51,8 @@ class TestTheKindAndItsRoundTrip:
     def test_head_carries_the_kind_and_the_enum_names_it(self, app):
         """The rows and the enum spell the same six names, the new one among them."""
         with app.app_context():
-            assert _kind_names() == _BELOW | {_M.KIND}
-            assert {member.value for member in PaycheckLineKindEnum} == _kind_names()
+            assert _kind_names(db.session) == _BELOW | {_M.KIND}
+            assert {member.value for member in PaycheckLineKindEnum} == _kind_names(db.session)
             assert _M.KIND == PaycheckLineKindEnum.IMPUTED_INCOME.value
 
     def test_down_then_up_restores_the_row_and_the_upgrade_is_idempotent(self, app):
@@ -79,10 +63,10 @@ class TestTheKindAndItsRoundTrip:
             )).all())
 
             _run(_M.downgrade, db.session)
-            assert _kind_names() == _BELOW
+            assert _kind_names(db.session) == _BELOW
 
             _run(_M.upgrade, db.session)
-            assert _kind_names() == _BELOW | {_M.KIND}
+            assert _kind_names(db.session) == _BELOW | {_M.KIND}
             after = dict(db.session.execute(text(
                 "SELECT name, id FROM ref.paycheck_line_kinds"
             )).all())
@@ -98,14 +82,17 @@ class TestTheKindAndItsRoundTrip:
 
 
 class TestTheDowngradeRefusesWhileTheKindIsHeld:
-    """Each of the three rows that names a kind stops the downgrade, named, untouched."""
+    """Each of the three rows that names a kind stops the downgrade, named, untouched.
+
+    A stub here records no tax (``{}``): only the kind its rows name is read.
+    """
 
     def _refusal(self) -> str:
         """Run the downgrade, expecting it to refuse; return its message, rows as found."""
         with pytest.raises(RuntimeError) as excinfo:
             _run(_M.downgrade, db.session)
         db.session.rollback()
-        assert _kind_names() == _BELOW | {_M.KIND}
+        assert _kind_names(db.session) == _BELOW | {_M.KIND}
         return str(excinfo.value)
 
     def test_a_payroll_line_of_the_kind_is_named(self, app, seed_user):
@@ -133,7 +120,7 @@ class TestTheDowngradeRefusesWhileTheKindIsHeld:
             )
             db.session.flush()
             stub = add_test_pay_stub(
-                profile, date(2026, 1, 16), "3000.00", _TAXES,
+                profile, date(2026, 1, 16), "3000.00", {},
                 lines=((phone, "60.00", PaycheckLineKindEnum.IMPUTED_INCOME),),
             )
             db.session.commit()
@@ -145,7 +132,7 @@ class TestTheDowngradeRefusesWhileTheKindIsHeld:
         """A one-off recorded under the kind stops it, named by its stub's payday and its name."""
         with app.app_context():
             profile = _profile(seed_user)
-            stub = add_test_pay_stub(profile, date(2026, 1, 16), "3000.00", _TAXES)
+            stub = add_test_pay_stub(profile, date(2026, 1, 16), "3000.00", {})
             one_off = PayStubOneOff(
                 pay_stub_id=stub.id, name="Group Life", amount=Decimal("5.00"),
                 paycheck_line_kind_id=ref_cache.paycheck_line_kind_id(

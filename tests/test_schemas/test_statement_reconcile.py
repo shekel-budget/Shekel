@@ -13,6 +13,9 @@ because the OK checkbox is what the reader keys on: a browser submits a
 checkbox only when it is ticked.
 """
 
+from datetime import date
+from decimal import Decimal
+
 import pytest
 from werkzeug.datastructures import MultiDict
 
@@ -21,6 +24,7 @@ from app.schemas.validation.statement_reconcile import (
     reconcile_payload,
 )
 from app.schemas.validation.statements import StatementBatchSchema
+from app.services.statement_match import ReviewedLine, ReviewedRow, RowKind
 
 
 def _form(pairs):
@@ -117,6 +121,74 @@ class TestNothingIsAnActWithoutItsOwnOK:
 
         assert payload["incomes"] == [{"line_id": "7"}]
         assert payload["creations"] == []
+
+
+class TestAnAddCardCarriesWhatItShowed:
+    """The line as shown, and the rows the owner answered are not it (ruling#5151)."""
+
+    _ROWS = "purchase:4:-50.00:1,transaction:9:-180.00:3"
+
+    @pytest.mark.parametrize(("destination", "kind"), [
+        ("42", "creations"), ("income", "incomes"),
+    ])
+    def test_both_ADD_arms_carry_the_line_and_the_rows(self, destination, kind):
+        """The box's one value comes apart into one row each."""
+        payload, _ = reconcile_payload(_form([
+            ("ok", "7"), ("verb-7", "add"), ("line-7", "7:2026-06-10"),
+            ("destination-7", destination), ("separate-7", self._ROWS),
+        ]))
+
+        [item] = StatementBatchSchema().load(payload)[kind]
+
+        assert item["reviewed_line"] == ReviewedLine(
+            line_id=7, happened_on=date(2026, 6, 10),
+        )
+        assert item["separate_from"] == [
+            ReviewedRow(
+                kind=RowKind.PURCHASE, row_id=4,
+                cash_amount=Decimal("-50.00"), version_id=1,
+            ),
+            ReviewedRow(
+                kind=RowKind.TRANSACTION, row_id=9,
+                cash_amount=Decimal("-180.00"), version_id=3,
+            ),
+        ]
+
+    @pytest.mark.parametrize(("destination", "kind"), [
+        ("42", "creations"), ("income", "incomes"),
+    ])
+    def test_an_UNTICKED_box_costs_no_other_act_its_place_in_the_pass(
+        self, destination, kind,
+    ):
+        """What one card did not answer is the door's to refuse, for that card.
+
+        A schema error refuses the whole payload, so the pass must still LOAD
+        with the answer and the line's own token both missing, beside a match
+        that has nothing wrong with it.
+        """
+        payload, _ = reconcile_payload(_form([
+            ("ok", "7"), ("verb-7", "add"), ("destination-7", destination),
+            ("ok", "8"), ("verb-8", "match"), ("line-8", "8:2026-06-10"),
+            ("rows-8", "transaction:1:-100.00:2"),
+        ]))
+
+        loaded = StatementBatchSchema().load(payload)
+
+        [item] = loaded[kind]
+        assert "reviewed_line" not in item
+        assert "separate_from" not in item
+        assert len(loaded["matches"]) == 1
+
+    def test_a_value_no_page_wrote_is_refused(self):
+        """A row list with one row that does not read is not read as fewer."""
+        payload, _ = reconcile_payload(_form([
+            ("ok", "7"), ("verb-7", "add"), ("destination-7", "42"),
+            ("separate-7", "purchase:4:-50.00:1,purchase:NaN"),
+        ]))
+
+        errors = StatementBatchSchema().validate(payload)
+
+        assert "separate_from" in errors["creations"][0]
 
 
 class TestAPressIsNeverLeftUnanswered:

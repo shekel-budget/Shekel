@@ -13,27 +13,23 @@ from app.services.opening_service import BooksOpening, apply_opening_restatement
 from app.services.cash_ledger import earliest_matched_line_day, earliest_recorded_movement_day
 from app.services.statement_match import (
     accept_match,
-    create_purchase_from_line,
     file_new_swipes,
     IncomeCreation,
-    MerchantAnswers,
-    MintedEnvelopes,
     NewEnvelope,
     PurchaseCreation,
-    record_income_from_line,
     review_set,
 )
 
 from tests.test_services.test_statement_match._builders import (
+    add_purchase,
+    add_income,
     a_bank_line,
     a_later_period,
     a_scope,
     a_submission,
     a_transaction,
     a_rule,
-    an_answers,
     an_import,
-    the_accounts,
 )
 
 from ._helpers import _the_calendars_first_day, _an_account_opening_inside_the_calendar
@@ -95,7 +91,8 @@ class TestTheThreeDoorsRefuseIt:
         with pytest.raises(
             ValidationError, match="Your bank posted this line on",
         ):
-            create_purchase_from_line(
+            add_purchase(
+                seed_user,
                 PurchaseCreation(
                     line_id=line.id,
                     new_envelope=NewEnvelope(
@@ -103,10 +100,7 @@ class TestTheThreeDoorsRefuseIt:
                         category_id=seed_user["categories"]["Groceries"].id,
                     ),
                 ),
-                scope,
-                MintedEnvelopes.none_yet(),
-                MerchantAnswers.build(the_accounts(seed_user)),
-                applied_by_rule=False,
+                scope=scope,
             )
 
         assert db.session.query(Transaction).filter(
@@ -145,7 +139,8 @@ class TestTheThreeDoorsRefuseIt:
             transaction_on=opened_on - timedelta(days=3),
         )
 
-        purchase = create_purchase_from_line(
+        purchase = add_purchase(
+            seed_user,
             PurchaseCreation(
                 line_id=line.id,
                 new_envelope=NewEnvelope(
@@ -153,10 +148,7 @@ class TestTheThreeDoorsRefuseIt:
                     category_id=seed_user["categories"]["Groceries"].id,
                 ),
             ),
-            a_scope(seed_user, account=account),
-            MintedEnvelopes.none_yet(),
-            MerchantAnswers.build(the_accounts(seed_user, account)),
-            applied_by_rule=False,
+            account=account,
         )
 
         assert purchase is not None
@@ -209,14 +201,12 @@ class TestTheThreeDoorsRefuseIt:
         with pytest.raises(
             ValidationError, match="Your bank posted this line on",
         ):
-            create_purchase_from_line(
+            add_purchase(
+                seed_user,
                 PurchaseCreation(
                     line_id=line.id, transaction_id=envelope.id,
                 ),
-                a_scope(seed_user, account=account),
-                MintedEnvelopes.none_yet(),
-                MerchantAnswers.build(the_accounts(seed_user, account)),
-                applied_by_rule=False,
+                account=account,
             )
 
         db.session.flush()
@@ -247,12 +237,10 @@ class TestTheThreeDoorsRefuseIt:
             posted_on=opened_on + timedelta(days=1),
         )
 
-        recorded = create_purchase_from_line(
+        recorded = add_purchase(
+            seed_user,
             PurchaseCreation(line_id=line.id, transaction_id=envelope.id),
-            a_scope(seed_user, account=account),
-            MintedEnvelopes.none_yet(),
-            MerchantAnswers.build(the_accounts(seed_user, account)),
-            applied_by_rule=False,
+            account=account,
         )
 
         db.session.flush()
@@ -331,15 +319,11 @@ class TestTheThreeDoorsRefuseIt:
             seed_user, an_import(seed_user), amount="2573.42", posted_on=day,
             description="ACH DEPOSIT TOWN OF CLAYTON PAYROLL",
         )
-        scope = a_scope(seed_user)
 
         with pytest.raises(
             ValidationError, match="Your bank posted this line on",
         ):
-            record_income_from_line(
-                IncomeCreation(line_id=line.id), scope,
-                an_answers(seed_user),
-            )
+            add_income(seed_user, IncomeCreation(line_id=line.id))
 
         assert db.session.query(Transaction).filter(
             Transaction.name.like("ACH DEPOSIT TOWN OF CLAYTON%"),

@@ -684,7 +684,7 @@ class TestTheControlAlwaysCarriesTheAnswerItHOLDS:
             active_categories=frozenset(),
             stale_templates={},
             stale_categories={},
-            placeable_templates=frozenset(),
+            placeable_templates={},
             placed_periods={},
         )
 
@@ -725,7 +725,7 @@ class TestTheControlAlwaysCarriesTheAnswerItHOLDS:
             active_categories=frozenset(),
             stale_templates={},
             stale_categories={},
-            placeable_templates=frozenset(),
+            placeable_templates={},
             placed_periods={},
         )
 

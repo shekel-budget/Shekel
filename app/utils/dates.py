@@ -791,6 +791,29 @@ def day_label(value: date) -> str:
     return value.strftime("%m/%d")
 
 
+def day_pair_labels(first: date, second: date) -> tuple[str, str]:
+    """Return two days' NARROW labels, with their years where the years differ.
+
+    **The year rule of the narrow register, stated once** for the two readers
+    that print a pair of days: :func:`pay_period_label`, whose pair is a span,
+    and the Reconcile page's MATCH pane, whose pair is the purchase date the
+    books hold and the one a match would write over it (finding#4861).  A
+    move from December to January read as ``12/30 to 01/02`` does not say
+    which way it goes.
+
+    Args:
+        first: The day printed first.
+        second: The day printed second.
+
+    Returns:
+        ``("07/13", "07/16")``, or ``("12/30/26", "01/02/27")`` where the two
+        are in different years.
+    """
+    if first.year != second.year:
+        return first.strftime("%m/%d/%y"), second.strftime("%m/%d/%y")
+    return day_label(first), day_label(second)
+
+
 def pay_period_label(start_date: date, end_date: date) -> str:
     """Return a pay period's human label (``"02/21 - 03/06"``).
 
@@ -833,12 +856,7 @@ def pay_period_label(start_date: date, end_date: date) -> str:
         The label, with a two-digit year on both halves when the period
         crosses a year boundary and no year at all when it does not.
     """
-    if start_date.year != end_date.year:
-        return (
-            f"{start_date.strftime('%m/%d/%y')} - "
-            f"{end_date.strftime('%m/%d/%y')}"
-        )
-    return f"{day_label(start_date)} - {day_label(end_date)}"
+    return " - ".join(day_pair_labels(start_date, end_date))
 
 
 def pay_period_range_label(start_date: date, end_date: date) -> str:

@@ -45,8 +45,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from ._bars import CreationBar
+from ._came_back import aimed_again
 from ._panel import AddAct, AddTab, VerbPanel
-from ._rules import is_inflow
 from ._sentence import NAMED_ROW_LIMIT, Span, choose
 from ._sentence import for_card_payment, for_income_placement
 from ._sentence import for_parked_transfer, for_placement, for_proposal
@@ -64,9 +64,10 @@ from ._verbs import (
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from ._accepted_view import AcceptedGroup
     from ._bars import BarredLine
+    from ._creations import IncomeCreation, PurchaseCreation
     from ._leftovers import CreatableLine, RecordableInflow
     from ._offers import BankLine, MatchProposal
-    from ._already_held import ArrivalsAlreadyHeld, SpendingAlreadyHeld
+    from ._already_held import AlreadyHeld
     from ._reads import ReviewSet
     from ._skipping import SkippedAct
 
@@ -228,16 +229,11 @@ class LineCard:
             (:mod:`._sentence`).  **The whole of what the card says**: ruling
             **R-HR** put every reason one click away.
         already_held: What the books may already hold this line as, or
-            ``None``: for money ARRIVING, every arriving row this line's own
-            pay period already holds that no bank line explains
-            (:class:`~._already_held.ArrivalsAlreadyHeld`); for money LEAVING,
-            the unexplained rows named for its merchant or inside its rule's
-            destination (:class:`~._already_held.SpendingAlreadyHeld`, ruling
-            **bank_import:R-BI19**, plan step ``bank_import:X-f6b-2``).  **The
+            ``None`` (:class:`~._already_held.AlreadyHeld`).  **The
             one money-at-risk signal this build has**, and the only thing on
             a card that may be drawn in amber: recording a line the books
             already hold in another shape is how money gets counted twice.
-            The two values carry their own words for the alert, so the
+            The value carries its own words for the alert, so the
             template prints one macro and chooses nothing.  *The field was
             arriving-only until X-f6b-2*, which is finding **N-381**: the
             outflow side had no positive signal at all, and the door that
@@ -259,7 +255,7 @@ class LineCard:
     section: "Section | None"
     suggested: "Verb | None"
     sentence: "tuple[Span, ...]"
-    already_held: "ArrivalsAlreadyHeld | SpendingAlreadyHeld | None"
+    already_held: "AlreadyHeld | None"
     risk_class: "str | None"
     panel: VerbPanel
 
@@ -279,15 +275,37 @@ class LineCard:
         is not what withholds their OK and claiming it were would be a guard
         taking credit for a state it cannot reach.
 
+        **Nor where the books may already hold the line** (ruling#5151): what
+        one click would add could be money counted twice, and the rows it could
+        be are in the panel, beside the box that answers for them.  **Nor on a
+        card that came back**: its sentence is the rule's suggestion and its
+        control holds what the owner picked, which can be somewhere else.
+
         Returns:
-            ``True`` exactly when a verb was justified AND that verb has a
-            door.  A card with neither shows *Choose*, which opens the panel,
-            so the two controls are exclusive and a template asks one
-            question.
+            ``True`` exactly when a verb was justified, that verb has a door,
+            no row the books hold could be this line, and it is not a refused
+            ADD drawn again.  Any other card is
+            finished in its panel, so the two controls are exclusive and a
+            template asks one question.
         """
-        if self.suggested is None:
+        if self.suggested is None or self.already_held is not None:
+            return False
+        if self.came_back:
             return False
         return self.panel.offer_for(self.suggested).is_open
+
+    @property
+    def came_back(self) -> bool:
+        """Return whether this card is an ADD the last press refused.
+
+        It is drawn open, as its owner left it (:mod:`._came_back`).  Only a
+        line that can still be added comes back, and what such a line suggests,
+        if anything, is ADD, so :attr:`opens_on` needs no arm for it.
+
+        Returns:
+            Whether its ADD tab holds one.
+        """
+        return self.panel.add is not None and self.panel.add.refused is not None
 
     @property
     def takes_ok(self) -> bool:
@@ -391,9 +409,7 @@ class LineCard:
             :attr:`risk_class` when this card carries a working verb, no
             withheld sentence and no money at risk; ``None`` otherwise.
         """
-        if not self.offers_ok:
-            return None
-        if self.panel.notes or self.already_held is not None:
+        if not self.offers_ok or self.panel.notes:
             return None
         return self.risk_class
 
@@ -548,13 +564,13 @@ def _transfer_waits(review: "ReviewSet", line: "BankLine") -> str:
         One of the three sentences of :mod:`._verbs`: a payment to this card, any
         other line of a card's statement, or a bank account's line.
     """
-    barred_by = review.bars.bar_for(
+    barred_by = review.answers.bars.bar_for(
         amount=line.amount, merchant_id=line.merchant_id,
     )
     if barred_by is CreationBar.PAYS_THIS_ACCOUNT:
         return TRANSFER_WAITS_TO_BE_ADDED
     return (
-        TRANSFER_WAITS_ON_A_CARD if review.bars.on_a_card else TRANSFER_WAITS
+        TRANSFER_WAITS_ON_A_CARD if review.answers.bars.on_a_card else TRANSFER_WAITS
     )
 
 
@@ -565,18 +581,17 @@ def _offers(
     """Return all four verb offers for one line.
 
     **The one place the pass-level MATCH and SKIP facts are applied.**  A
-    proposal names its own rows, and those rows are exactly the ones
-    ``unmatched_rows`` withholds
-    (:func:`~._reads._rows_the_bank_never_showed`) -- so a pass whose every row
-    a proposal claims would report an empty pool and shut MATCH on the very
-    lines it had just matched.
+    proposal names its own rows, which its line's pane draws ticked and never
+    offers (:meth:`~._already_held.HeldRows.offered_to`) -- so a pass whose
+    every row a proposal claims would shut MATCH on the very lines it had just
+    matched, were the proposal not asked about first.
 
     **SKIP is shut HERE and for every builder**, which is the only placement
     that is total (plan step ``bank_import:X-gj-4b``, ruling
     **bank_import:R-JI**): the screen shuts the verb on exactly the set
     :func:`~._skipping.skip_line` refuses.  Why the narrower per-list spelling
     cannot do it, and why a line naming no merchant is never shut, are stated
-    once on :attr:`~._reads.ReviewSet.bars`, which is where the
+    once on :attr:`~._reads.ReviewSet.answers`, which is where the
     fact is published.  **It stays open for a payment to THIS card**
     (task#5052): what shuts it for the other is that the app proposes no match
     for such a line (finding#1292), and it proposes one for this -- so a payment
@@ -594,11 +609,13 @@ def _offers(
     """
     return offers_for(
         add_waits=add_waits,
-        has_rows_to_match=proposal is not None or bool(review.unmatched_rows),
+        has_rows_to_match=(
+            proposal is not None or review.held_rows.offers_any_to(line)
+        ),
         transfer_waits=_transfer_waits(review, line),
         skip_waits=(
             SKIP_SHUT_PAYS_AN_ACCOUNT
-            if review.bars.pays_an_account(line.merchant_id) else None
+            if review.answers.bars.pays_an_account(line.merchant_id) else None
         ),
     )
 
@@ -646,6 +663,7 @@ def proposal_card(
 
 def creatable_card(
     review: "ReviewSet", creatable: "CreatableLine",
+    refused: "PurchaseCreation | None" = None,
 ) -> LineCard:
     """Return the card for an outflow the create door would accept.
 
@@ -658,10 +676,14 @@ def creatable_card(
     Args:
         review: The pass.
         creatable: The :class:`~._leftovers.CreatableLine`.
+        refused: The ADD the last press refused for this line, as it was
+            submitted, or ``None``.
 
     Returns:
         The :class:`LineCard`.
     """
+    if refused is not None:
+        refused = aimed_again(refused, creatable)
     placement = creatable.placement
     names_a_home = placement is not None and placement.names_a_home
     return LineCard(
@@ -672,7 +694,12 @@ def creatable_card(
         # **The line's OWN fact, set by the pass** (:func:`~._verdict.ruled`)
         # rather than derived again here: the rows this names and the
         # sentence the automatic door withheld on are one value.
-        already_held=creatable.already_held,
+        already_held=(
+            creatable.already_held if refused is None
+            # Where the owner files it is what is searched, so a card that came
+            # back lists what the press was refused over.
+            else review.held_if_added(refused)
+        ),
         risk_class=placement.sweep_class if names_a_home else None,
         panel=VerbPanel(
             offers=_offers(review, creatable.line, creatable.withheld, None),
@@ -682,18 +709,7 @@ def creatable_card(
             # so asking again would print the same words twice.
             notes=() if creatable.warning is None else (creatable.warning,),
             answer_door=None,
-            add=AddTab(
-                act=AddAct.PURCHASE,
-                destinations=creatable.destinations,
-                placement=placement,
-                # Money ARRIVING that a rule files as a purchase is a REFUND
-                # (ruling **R-II**).  Stated here, where the line is in hand,
-                # so no template restates the partition -- and asked through
-                # :func:`~._rules.is_inflow`, which is the ONE statement of the
-                # bank's sign convention this package has.
-                records_a_refund=is_inflow(creatable.line.amount),
-                income_category=None,
-            ),
+            add=AddTab.for_purchase(creatable, refused),
             proposal=None,
         ),
     )
@@ -701,6 +717,7 @@ def creatable_card(
 
 def inflow_card(
     review: "ReviewSet", inflow: "RecordableInflow",
+    refused: "IncomeCreation | None" = None,
 ) -> LineCard:
     """Return the card for money coming IN that no row explains.
 
@@ -735,6 +752,7 @@ def inflow_card(
             books-already-hold-income signal and the category names a stated
             rule resolves against.
         inflow: The :class:`~._leftovers.RecordableInflow`.
+        refused: The ADD the last press refused for this line, or ``None``.
 
     Returns:
         The :class:`LineCard`.
@@ -753,7 +771,7 @@ def inflow_card(
             for_income_placement(placement)
             if files_here else choose()
         ),
-        already_held=review.arrivals_already_held_in(inflow.line),
+        already_held=inflow.already_held,
         risk_class=None,
         panel=VerbPanel(
             offers=_offers(review, inflow.line, inflow.withheld, None),
@@ -773,11 +791,12 @@ def inflow_card(
             # would have meant that silently for every future builder too.
             add=AddTab(
                 act=(
-                    AddAct.CARD_CREDIT if review.bars.on_a_card
+                    AddAct.CARD_CREDIT if review.answers.bars.on_a_card
                     else AddAct.INCOME
                 ),
                 destinations=(), placement=None, records_a_refund=False,
                 income_category=placement.category if files_here else None,
+                refused=refused,
             ),
             proposal=None,
         ),
@@ -791,7 +810,7 @@ def _barred_panel(review: "ReviewSet", barred: "BarredLine") -> VerbPanel:
     :func:`add_shut_card`), because what a bar does to the four verbs
     does not depend on which list the line is in: ADD is shut by the bar,
     :func:`_offers` answers for TRANSFER and SKIP, and MATCH is open exactly
-    when the pass offers a row.  What the two cards differ in is the SENTENCE
+    when the pass offers this line a row.  What the two cards differ in is the SENTENCE
     and the SECTION, which is a statement about where the line stands rather
     than about what may be pressed.
 
@@ -852,9 +871,10 @@ def parked_card(
             files as paying an account the owner holds.
 
     Returns:
-        The :class:`LineCard`.  Its ADD is shut by the bar, its TRANSFER and
-        SKIP by having no door at all, so :attr:`LineCard.offers_ok` is False
-        and no tab renders it a button.
+        The :class:`LineCard`.  Its ADD is shut by the bar, its TRANSFER by
+        having no door and its SKIP by :func:`~._skipping.skip_line` refusing
+        a payment to an account the owner holds, so :attr:`LineCard.offers_ok`
+        is False and no tab renders it a button.
     """
     return LineCard(
         line=parked.line,
@@ -928,7 +948,7 @@ def add_shut_card(
         document for the act this card does have.
     """
     pays_this_card = barred.barred_by is CreationBar.PAYS_THIS_ACCOUNT
-    can_match = review.offers_a_transfer_in
+    can_match = review.offers_a_transfer_in(barred.line)
     return LineCard(
         line=barred.line,
         section=Section.NOTHING,

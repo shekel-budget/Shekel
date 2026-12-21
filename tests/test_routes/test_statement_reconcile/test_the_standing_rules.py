@@ -23,6 +23,7 @@ from tests.test_services.test_statement_match._builders import (
     an_envelope,
     an_import,
     an_unexplained_outflow,
+    as_shown,
     the_merchant_id,
 )
 
@@ -269,9 +270,11 @@ class TestTheROUTEHandsTheOfferWhatTheDoorAPPLIED:
             data=MultiDict([
                 ("csrf_token", "x"),
                 ("ok", str(lands.id)),
+                (f"line-{lands.id}", as_shown(lands).token),
                 (f"verb-{lands.id}", "add"),
                 (f"destination-{lands.id}", str(envelope.id)),
                 ("ok", str(far.id)),
+                (f"line-{far.id}", as_shown(far).token),
                 (f"verb-{far.id}", "add"),
                 (f"destination-{far.id}", "new"),
                 (f"envelope_name-{far.id}", "Faraway"),

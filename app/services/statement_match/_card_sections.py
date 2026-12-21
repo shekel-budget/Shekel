@@ -30,6 +30,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from ._came_back import FormEcho
 from ._cards import (
     ActCard,
     CardSection,
@@ -41,6 +42,7 @@ from ._cards import (
     inflow_card,
     proposal_card,
 )
+from ._creations import IncomeCreation, PurchaseCreation
 from ._sentence import for_accepted, for_skip
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
@@ -49,6 +51,7 @@ if TYPE_CHECKING:  # pragma: no cover -- annotations only
 
 def to_explain_sections(
     review: "ReviewSet",
+    echo: FormEcho = FormEcho(),
 ) -> "tuple[CardSection, ...]":
     """Return the inbox, grouped by what suggested each card's verb.
 
@@ -70,6 +73,9 @@ def to_explain_sections(
 
     Args:
         review: The pass.
+        echo: What the request's form holds (:class:`~._came_back.FormEcho`),
+            of which this reads the refused ADDs: each is drawn again as it was
+            left, where its line still has that ADD to go back to.
 
     Returns:
         One :class:`CardSection` per :class:`Section` that has a card, in the
@@ -77,9 +83,14 @@ def to_explain_sections(
     """
     cards = (
         [proposal_card(review, one) for one in review.proposals]
-        + [creatable_card(review, one) for one in review.creatable]
         + [
-            inflow_card(review, one)
+            creatable_card(
+                review, one, echo.refused_for(PurchaseCreation, one),
+            )
+            for one in review.creatable
+        ]
+        + [
+            inflow_card(review, one, echo.refused_for(IncomeCreation, one))
             for one in review.recordable_inflows
         ]
         + [

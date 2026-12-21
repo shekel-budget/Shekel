@@ -43,6 +43,7 @@ from app.services.statement_match import (
 from app.services.statement_match._outcome import FiledMerchant
 from app.services.statement_match._rules import offerable_templates
 from tests.test_services.test_statement_match._builders import (
+    answered,
     a_bank_line,
     a_merchant,
     a_scope,
@@ -92,7 +93,7 @@ def _filed(scope, *creations):
     return statement_match.apply_reviewed(
         ReviewedBatch(
             consent=Consent.TICKED, matches=(), incomes=(), skips=(),
-            creations=creations,
+            creations=answered(scope, *creations),
         ),
         scope,
     ).applied

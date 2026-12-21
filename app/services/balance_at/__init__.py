@@ -77,7 +77,7 @@ kill.
   those rows and left this family at plan step X-g3b; see :mod:`._grid` for
   :func:`grid_balance_view`, which answers every kind its modelled balance.
   See :mod:`._cash_flow` for the entries the pulse, the calendar and the cash
-  detail page still read -- and for :func:`records_balance_at`, the fourth,
+  detail page still read -- and :mod:`._records` for :func:`records_balance_at`, the fourth,
   which answers the same fold at a date with the day's OWN assertion not yet
   applied (ruling R-EU): what the records produce, as against what the app
   currently reports for a day the user has already declared a balance for.
@@ -345,7 +345,6 @@ from ._cash_flow import (
     cash_daily_facts_series,
     cash_estimated_flows,
     cash_last_record_on,
-    records_balance_at,
     rows_counted_from_their_date,
 )
 from ._cash_plan import OwnDatedItem, OwnDay, card_books_open_on, tick_day_on_a_card
@@ -433,6 +432,7 @@ from ._positions import (
     positions,
     positions_period_map,
 )
+from ._records import RecordsBalance, records_balance_at
 from ._schedule_rows import (
     LoanPaymentPeriod,
     loan_confirmed_rows,
@@ -509,6 +509,7 @@ __all__ = [
     "OwnDay",
     "PaydayContribution",
     "ProjectionLevers",
+    "RecordsBalance",
     "SecuredLoanSeries",
     "TIER_CONFIRMED",
     "TIER_ESTIMATED",

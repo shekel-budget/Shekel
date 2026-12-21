@@ -64,6 +64,7 @@ from app.routes.accounts._cash_page import (
 from app.schemas.validation import ShownLinesSchema
 from app.schemas.validation.transactions import MarkDoneSchema
 from app.services import cash_ledger, reconcile_service
+from app.services.account_projection import is_revolving
 from app.services.balance_at import BalanceContext
 from app.services.pay_calendar import PayCalendar, calendar_for
 from app.utils.auth_helpers import require_owner
@@ -476,7 +477,11 @@ def reconcile_context(
         The template context.  ``outstanding`` is an
         :class:`~app.services.reconcile_service.OutstandingSet`, and it reports
         itself empty (the partial says so) for an account with nothing to
-        reconcile or no assertion at all.
+        reconcile or no assertion at all.  ``on_a_card`` and ``ticks_open_on``
+        choose the partial's words on a card (ruling plan#5060): an unticked
+        purchase counts on top of the balance, and nothing can be ticked on one
+        dated by the day the card's books open
+        (:attr:`~app.services.reconcile_service.Statement.ticks_open_on`).
     """
     # An account with no assertion has nothing for an offer to be INSIDE of,
     # so the empty set is built here rather than passing a sentinel value.  The
@@ -500,6 +505,10 @@ def reconcile_context(
         # for the day.
         "anchor_balance": (
             None if statement is None else statement.anchor.balance
+        ),
+        "on_a_card": is_revolving(account),
+        "ticks_open_on": (
+            None if statement is None else statement.ticks_open_on
         ),
         "panel_id": panel,
     }

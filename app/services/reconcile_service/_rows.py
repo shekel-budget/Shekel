@@ -85,6 +85,7 @@ from app.utils.balance_predicates import (
     balance_contributing_clause,
     is_projected_clause,
 )
+from app.utils.books_boundary import first_movement_day
 from app.utils.log_events import BUSINESS, log_event
 
 logger = logging.getLogger(__name__)
@@ -308,6 +309,29 @@ class Statement:
         (:meth:`own_day`), and the purchase arm's writer.
         """
         return card_books_open_on(db.session.get(Account, self.account_id))
+
+    @property
+    def ticks_open_on(self) -> "date | None":
+        """Return the first day whose balance this card's list can be ticked on, or ``None``.
+
+        ``None`` where this statement's own list can be, which is every one off a card.
+        The books' opening figure is the card's balance at the end of the day they open,
+        so nothing can be recorded as moved by a balance dated that day or before:
+        every tick on such a list is refused
+        (:func:`~app.services.cash_ledger.reject_movement_before_books_open`).  A card
+        added Jan 20 owing $250.00: its list for Jan 20 cannot be ticked, and one for a
+        balance typed for Jan 21 or later can.
+
+        The save refuses the same ticks on every other account, whose lists still offer
+        them (step#5081).
+
+        Returns:
+            The day after the card's books open, or ``None``.
+        """
+        opened_on = self.card_books_open_on
+        if opened_on is None or self.observed_on > opened_on:
+            return None
+        return first_movement_day(opened_on)
 
     def own_day(self, item: "_Ticked") -> "date | None":
         """Return the day this card dates *item* by itself, or ``None``.

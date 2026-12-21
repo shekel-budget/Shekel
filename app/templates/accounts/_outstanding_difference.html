@@ -96,6 +96,15 @@
         </dt>
         <dd class="font-mono mb-0">{{ money(d.books) }}</dd>
       </div>
+      {# The books figure above leaves these out, so "every transaction" is untrue
+         without this line (ruling plan#5060): a card's purchases nobody has seen
+         post, which the recorded balance does not hold either. #}
+      {% if d.leaves_purchases_out %}
+      <div class="text-body-secondary fs-xs">
+        Leaves out {{ money(d.on_top) }} of purchases not ticked as posted by
+        that day. They count on top of the balance you recorded.
+      </div>
+      {% endif %}
       <div class="d-flex justify-content-between gap-3 border-top pt-1 mt-1">
         <dt>Outstanding difference</dt>
         <dd class="font-mono mb-0">{{ money(d.amount) }}</dd>

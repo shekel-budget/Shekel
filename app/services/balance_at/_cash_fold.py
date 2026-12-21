@@ -728,9 +728,7 @@ def _fold_walk(
     # (ruling R-FO) and the walk may not consult one (ruling R-J).  After the
     # plan, because a true-up includes a card's rows dated by it (ruling
     # plan#2926), and a card's ticked purchases in one alone (plan#5060).
-    corrections = assertion_corrections(
-        walk, None if plan.card is None else plan.priced_on_their_dates,
-    )
+    corrections = assertion_corrections(walk, plan.card_items)
     day_nets = _planned_day_nets(plan)
     seed, steps = _running_steps(walk, plan, corrections, day_nets)
     # A card's worked-out payments are priced off the running total WITHOUT

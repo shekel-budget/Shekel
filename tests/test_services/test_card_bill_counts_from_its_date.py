@@ -522,14 +522,14 @@ class TestATrueUpIncludesARowDatedByIt:
         card = _card(seed_user)
         _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
         ctx = _pass(seed_user, _JAN_10)
-        assert records_balance_at(card, ctx, _JAN_4) == Decimal("-800.00")
+        assert records_balance_at(card, ctx, _JAN_4).balance == Decimal("-800.00")
 
         _true_up(card, "300.00", _JAN_4)
         ctx = _pass(seed_user, _JAN_10)
         newest = cash_anchor_history(card, ctx).rows[0]
 
-        assert records_balance_at(card, ctx, _JAN_4) == Decimal("-800.00")
-        assert records_balance_at(card, ctx, _JAN_5) == Decimal("-300.00")
+        assert records_balance_at(card, ctx, _JAN_4).balance == Decimal("-800.00")
+        assert records_balance_at(card, ctx, _JAN_5).balance == Decimal("-300.00")
         assert (newest.ledger, newest.correction) == (
             Decimal("-800.00"), Decimal("500.00"),
         )
@@ -648,7 +648,7 @@ class TestATransferDatedBeforeATrueUp:
     def test_dated_past_a_deadline_it_does_not_shrink_the_row(
         self, seed_user, seed_periods,
     ):
-        """$800 on the Jan 5 statement, $100 dated Jan 28 filed in Jan 2's paycheck: Jan 27 $800.00.
+        """$800 on the Jan 5 statement, $100 dated Jan 28 in Jan 2's paycheck: Jan 27 $800.00.
 
         Read at its paycheck's clamp, Jan 15, it would read 800 - 100 = $700.00.
         """
@@ -714,7 +714,7 @@ class TestARefundInFlight:
         assert _price(template, _FEB_27, _JAN_25) == _ZERO
 
     def test_posted_after_the_true_up_it_comes_on_top(self, seed_user, seed_periods):
-        """Made Jan 10, the bank still at $1,000 on Jan 20, posted Jan 22: -$1,000.00, then -$950.00.
+        """Made Jan 10, the bank at $1,000 on Jan 20, posted Jan 22: -$1,000.00, then -$950.00.
 
         A movement dated after a true-up comes on top of it (ruling R-FL).  Marked with
         that later day, a refund the Jan 20 figure did hold would read $50 low, the cost
@@ -768,7 +768,7 @@ class TestOutstandingDifferenceLearnsThem:
         assert difference.amount == Decimal("-100.00")
 
     def test_a_row_dated_by_the_opening_is_not_in_it(self, seed_user, seed_periods):
-        """Books open Jan 1, $800 dated Jan 1, $0.00 stated Jan 4: books $0.00, difference $0.00."""
+        """Books open Jan 1, $800 dated Jan 1, $0.00 stated Jan 4: books and difference $0.00."""
         card = _card(seed_user)
         _spend(seed_user, card, seed_periods[0], "800.00", _JAN_1)
         _true_up(card, "0.00", _JAN_4)

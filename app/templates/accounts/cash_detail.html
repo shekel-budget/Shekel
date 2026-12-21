@@ -92,7 +92,9 @@
    section is what makes dismissing it lossless: a purchase whose posting day
    is never recorded keeps its whole envelope budget held back, so leaving the
    list unattended reads the projection LOW rather than wrong in the dangerous
-   direction -- but it still wants somewhere to be resolved.
+   direction -- but it still wants somewhere to be resolved.  On a card it
+   holds no budget back: it counts on top of the balance typed, so a posted
+   one left unticked is owed twice (ruling plan#5060), the same direction.
 
    It self-refreshes on ``balanceChanged`` for the same reason the band above
    does: a true-up moves the boundary the list is computed against, so a stale

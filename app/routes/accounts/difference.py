@@ -256,11 +256,12 @@ def _anchor_difference_context(account: Account) -> dict:
     Returns:
         The template context: ``refusal`` (str or ``None``), and when there is a
         comparison to draw, ``observed_on`` / ``records`` / ``recorded`` /
-        ``difference`` / ``verdict``.  ``difference`` is ``None`` whenever there
-        is nothing to compare.  The three figures are in the DOOR's language
-        (the amount owed, for a liability; plan step credit_card:CC-5-5b) and
-        ``verdict`` is decided on the HELD difference, so it means the same
-        thing on every account.
+        ``difference`` / ``verdict`` / ``on_top``.  ``difference`` is ``None``
+        whenever there is nothing to compare, and ``on_top`` whenever nothing
+        counts on top of the balance typed (ruling plan#5060).  The figures are
+        in the DOOR's language (the amount owed, for a liability; plan step
+        credit_card:CC-5-5b) and ``verdict`` is decided on the HELD difference,
+        so it means the same thing on every account.
     """
     empty = {"refusal": None, "difference": None}
     if classify_account(account) is AccountProjectionKind.AMORTIZING:
@@ -298,14 +299,19 @@ def _anchor_difference_context(account: Account) -> dict:
     # $1,200.00 / $200.00 in the words they typed in.  An asset crosses
     # nothing both ways.
     acct_type = account.account_type
-    difference = liability_sign.held_balance(acct_type, recorded) - records
+    difference = liability_sign.held_balance(acct_type, recorded) - records.balance
     return {
         "refusal": None,
         "observed_on": day,
-        "records": liability_sign.shown_figure(acct_type, records),
+        "records": liability_sign.shown_figure(acct_type, records.balance),
         "recorded": recorded,
         "difference": liability_sign.shown_figure(acct_type, difference),
         "verdict": difference_verdict(difference),
+        # Said, because the records above leave these out: $305.00 typed with a
+        # posted $55.00 purchase not ticked reads $55.00 "not recorded" when it is
+        # recorded, and waiting for its tick.
+        "on_top": None if records.on_top == 0
+        else liability_sign.shown_figure(acct_type, records.on_top),
     }
 
 

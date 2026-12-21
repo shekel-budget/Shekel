@@ -178,7 +178,7 @@ class TestItCountsOnTopOfATypedBalance:
 
         newest = cash_anchor_history(card, ctx).rows[0]
 
-        assert records_balance_at(card, ctx, _JAN_20) == Decimal("-250.00")
+        assert records_balance_at(card, ctx, _JAN_20).balance == Decimal("-250.00")
         assert (newest.ledger, newest.correction) == (
             Decimal("-250.00"), Decimal("0.00"),
         )

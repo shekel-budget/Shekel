@@ -229,6 +229,15 @@ class _CashPlan:
             for item in items
         )
 
+    @property
+    def card_items(self) -> "tuple[OwnDatedItem, ...] | None":
+        """:attr:`priced_on_their_dates` on a card, ``None`` off one: what the replay asks for.
+
+        :func:`~._assertions.assertion_corrections` must be told whether the account
+        is a card, which an empty tuple does not say.
+        """
+        return None if self.card is None else self.priced_on_their_dates
+
     @cached_property
     def nets_on_their_dates(self) -> "dict[date, Decimal]":
         """``{day: net}`` over :attr:`priced_on_their_dates`, one entry per day holding an item."""

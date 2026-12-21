@@ -194,6 +194,18 @@
      reconciled_through -- the civil day of the account's latest asserted
                            balance.  Ticking stamps this day.
      anchor_balance     -- the balance asserted for that day, for context.
+     on_a_card          -- whether the account is a credit card.  A card's
+                           company leaves a pending charge out of the balance it
+                           shows, so an unticked purchase counts on top of the
+                           balance typed (ruling plan#5060): it holds no budget
+                           back, and the words below that say so are off a card's
+                           alone.
+     ticks_open_on      -- the first day whose balance can be ticked, where this
+                           one's cannot be (``Statement.ticks_open_on``: a card's
+                           balance dated by the day its books open), else None.
+                           The save refuses every tick on such a list, so its
+                           controls are disabled, no button is drawn, and the list
+                           says what to do instead.
      panel_id           -- DOM id of this partial's root, so the POST's
                            re-render swaps in place.
 #}
@@ -220,13 +232,20 @@
          string to prove the prompt rides on the true-up's own response, and a
          wrapped phrase makes that assertion fail for a reason that is not
          about the prompt. #}
+      {% if ticks_open_on is not none %}
+      Not ticked:
+      {%- elif on_a_card %}
+      Tick everything your statement shows as posted:
+      {%- else %}
       Tick everything your statement shows:
+      {%- endif %}
       {%- set parts = [] %}
       {%- if outstanding.purchase_count %}
         {%- set _ = parts.append(true) %}
         <strong>{{ outstanding.purchase_count }}</strong>
         purchase{{ '' if outstanding.purchase_count == 1 else 's' }}
-        ({{ money(outstanding.purchase_total) }}) still held back
+        ({{ money(outstanding.purchase_total) }})
+        {{- ' counting on top of that balance until ticked' if on_a_card else ' still held back' }}
       {%- endif %}
       {%- if outstanding.payment_count %}
         {{- ', ' if parts else '' }}{% set _ = parts.append(true) %}
@@ -249,7 +268,23 @@
           its caption never disagree, and this screen is the one read beside a
           paper statement. -#}
     </p>
+    {% if ticks_open_on is not none %}
+    <p class="small mb-3" id="{{ panel_id }}-closed">
+      <i class="bi bi-info-circle" aria-hidden="true"></i>
+      This card's records start on {{ ticks_open_on.strftime('%b %-d') }}, so
+      nothing can be ticked on a balance for
+      {{ reconciled_through.strftime('%b %-d') }}. If that balance already held
+      one of these, type the balance again for
+      {{ ticks_open_on.strftime('%b %-d') }} or later and tick it there.
+    </p>
+    {% endif %}
 
+    {# DISABLED WHOLE, and only there: the save refuses every row on such a list,
+       and one attribute closes each arm's controls without a second rendering of
+       either. #}
+    {% if ticks_open_on is not none %}
+    <fieldset disabled aria-describedby="{{ panel_id }}-closed">
+    {% endif %}
     {% for group in outstanding.groups %}
     {% if group.section %}
     {# A block either STARTS a section or continues the previous one's, which
@@ -327,6 +362,9 @@
     </ul>
     {% endif %}
     {% endfor %}
+    {% if ticks_open_on is not none %}
+    </fieldset>
+    {% else %}
 
     <div class="d-flex justify-content-end gap-2">
       {# Dismissal is the caller's affordance (the modal has a Close button,
@@ -337,6 +375,7 @@
         Mark ticked as settled
       </button>
     </div>
+    {% endif %}
   </form>
   {% else %}
   <p class="small text-body-secondary mb-0">
@@ -344,7 +383,12 @@
     Everything recorded on this account
     {%- if reconciled_through %} up to
     {{ reconciled_through.strftime('%b %-d') }}{% endif %}
+    {% if on_a_card -%}
+    has been matched to your card's statement.  No purchase made by then is
+    waiting to be ticked.
+    {%- else -%}
     has been matched to your bank.  Nothing is being held back twice.
+    {%- endif %}
   </p>
   {% endif %}
 </div>

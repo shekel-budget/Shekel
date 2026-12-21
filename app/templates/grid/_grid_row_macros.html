@@ -630,6 +630,10 @@
              tick read (plan task plan#3143).  `on_a_card[entry.id]` over an
              Undefined raises too. #}
           {% set on_a_card = _entry_data.on_a_card %}
+          {# Whether each purchase's money moved on a card, which the posted
+             indicator's words read (ruling plan#5060); raises over an
+             Undefined too. #}
+          {% set counts_on_a_card = _entry_data.counts_on_a_card %}
           {# What each purchase's X and CC un-tick would free, and whether the
              session's user may be shown it (plan step credit_card:CC-5-4a-5).
              The same trap again: `removals[entry.id]` over an Undefined

@@ -347,14 +347,23 @@
          tick or "Paid from" put on a card is a movement ON the card, in flight
          until its posting day and booked on it after
          (``cash_ledger._movement_scope``), and the card's reconcile panel
-         offers it until then, so whether it has posted is the card's to show. #}
+         offers it until then, so whether it has posted is the card's to show.
+
+         ITS WORDS ON A CARD ARE ITS OWN (ruling plan#5060): the purchase holds
+         no budget back, it counts on top of the balance typed for the card; it
+         never leaves "your account"; and a tick records the day it was bought,
+         so "Posted <day>" would name a day nobody saw it post. #}
       {% set has_posted = entry.id in posted_ids %}
       <span class="{% if has_posted %}text-success{% else %}text-muted{% endif %}"
+            {% if counts_on_a_card[entry.id] -%}
+            title="{% if has_posted %}Marked as posted, so the next balance you type for the card holds it{% else %}Not yet seen to post, so it counts on top of the balance you type for the card.  Tick it on the card's list once it posts.{% endif %}">
+            {%- else -%}
             title="{% if has_posted %}Posted {{ entry.settled_on.strftime('%b %-d') }} -- this money has left your account, so its budget is not held back again{% else %}Not yet seen on a statement, so the budget is still held back.  Confirm it at your next balance true-up.{% endif %}">
+            {%- endif %}
         <i class="bi bi-{% if has_posted %}check-circle-fill{% else %}circle{% endif %}"
            aria-hidden="true"></i>
         <span class="visually-hidden">
-          {%- if has_posted %}Already left your account{% else %}Still outstanding{% endif -%}
+          {%- if has_posted %}{{ 'Marked as posted' if counts_on_a_card[entry.id] else 'Already left your account' }}{% else %}Still outstanding{% endif -%}
         </span>
       </span>
       {% endif %}

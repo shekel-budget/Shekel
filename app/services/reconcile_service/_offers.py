@@ -696,7 +696,8 @@ class OutstandingSet:
             is outstanding in exactly the sense this panel asks about.
         purchase_total: The sum of those purchases, SIGNED and NETTED.  Two
             offers of `$120.00` and `-$45.00` come to `$75.00`, and the panel's
-            *N purchase(s) (X) still held back* reads on that net -- which is
+            *N purchase(s) (X) still held back* (on a card, *counting on top of
+            that balance*, ruling plan#5060) reads on that net -- which is
             what the envelope's reservation is really holding, since `$120.00`
             is expected to leave and `$45.00` to arrive.  The count stays a
             count of ROWS: it says how many ticks the owner has to make.
@@ -746,8 +747,8 @@ class OutstandingSet:
         """Return True when the account has nothing outstanding.
 
         The steady state for a user who reconciles as they go, and the state
-        the panel answers with its "nothing is being held back twice" copy
-        rather than an empty form.
+        the panel answers with its "nothing is being held back twice" copy (on
+        a card, "no purchase made by then is waiting to be ticked") rather than an empty form.
 
         **Read off the COUNTS, not off ``groups``**, and the difference is a
         wrong empty state rather than a style point.  This accessor was written

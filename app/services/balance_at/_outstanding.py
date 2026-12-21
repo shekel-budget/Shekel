@@ -27,7 +27,7 @@ on a clone of the dev database 2026-09-01: Checking asserts ``$2,501.31`` for
 ``$2,370.02``.
 
 **PLAIN accounts only, and that is the same scope**
-:func:`~._cash_flow.records_balance_at` **already states.**  A modelled
+:func:`~._records.records_balance_at` **already states.**  A modelled
 account's assertion is not a check against recorded cash: an IRA has no record
 of a price movement to discard, so the reset IS mark-to-market and the same
 subtraction is its GAIN (ruling **R-FO**).  Captioning that as something the
@@ -59,9 +59,10 @@ from app.services.account_projection import (
     classify_account,
 )
 from app.utils.books_boundary import first_movement_day
-from app.utils.money import round_money
+from app.utils.money import ZERO, round_money
 
 from . import _cash_fold
+from ._assertions import on_top_by
 from ._fold import sample_cumulative
 from ._inputs import _require_scenario
 
@@ -163,7 +164,10 @@ class CashOutstandingDifference:
         asserted: The balance the owner declared for that day, cent-quantized.
         books: What the account's books produce for that SAME day --
             :attr:`opening_equity` plus every posting dated on or before it,
-            with no assertion applied.  Cent-quantized.
+            with no assertion applied, less :attr:`on_top`.  Cent-quantized.
+        on_top: The purchases on a card nobody had seen post by that day, which
+            the declared balance leaves out and :attr:`books` therefore does too
+            (ruling plan#5060): negative for purchases, ``0.00`` off a card.
     """
 
     opened_on: date
@@ -171,6 +175,7 @@ class CashOutstandingDifference:
     asserted_on: date
     asserted: Decimal
     books: Decimal
+    on_top: Decimal
 
     @property
     def span(self) -> BooksSpan:
@@ -184,6 +189,15 @@ class CashOutstandingDifference:
             first_day=first_movement_day(self.opened_on),
             last_day=self.asserted_on,
         )
+
+    @property
+    def leaves_purchases_out(self) -> bool:
+        """Return whether :attr:`books` leaves a card's unposted purchases out.
+
+        Returns:
+            True when :attr:`on_top` is not zero, so the card says what it left out.
+        """
+        return self.on_top != ZERO
 
     @property
     def amount(self) -> Decimal:
@@ -201,7 +215,7 @@ class CashOutstandingDifference:
         **The SIGN is shared and the FIGURE is not**, and the two surfaces
         render on one page, so the distinction is load-bearing rather than
         pedantic: that preview measures against
-        :func:`~._cash_flow.records_balance_at`, the running balance just
+        :func:`~._records.records_balance_at`, the running balance just
         before a day's assertion, which already contains every EARLIER
         assertion's reset; this measures against the records alone.  They
         differ by the net of every prior correction -- ``$0.00`` here against
@@ -314,19 +328,23 @@ def cash_outstanding_difference(
     # The GOVERNING assertion: the loader's order makes it the last fact, and
     # this reads that order rather than restating it (see above).
     governing = folded.walk.anchor_facts[-1]
+    on_top = round_money(on_top_by(
+        folded.walk, folded.plan.card_items, governing.observed_on,
+    ))
     return CashOutstandingDifference(
         opened_on=folded.walk.opening.opened_on,
         opening_equity=round_money(folded.walk.opening.opening_equity),
         asserted_on=governing.observed_on,
         asserted=round_money(governing.anchor_balance),
-        books=_books_balance_at(folded, governing.observed_on),
+        books=_books_balance_at(folded, governing.observed_on) - on_top,
+        on_top=on_top,
     )
 
 
 def _books_balance_at(
     folded: "_cash_fold.AssembledCashFold", day: date,
 ) -> Decimal:
-    """Return what *folded*'s account's BOOKS produce at *day*.
+    """Return what *folded*'s account's BOOKS produce at *day*, a card's unposted purchases in.
 
     ``opening equity + SUM(postings <= day)``, and every word of that is plan
     step **X-f3c-5**'s balance function for a PLAIN account -- built here one
@@ -343,7 +361,11 @@ def _books_balance_at(
     and what it is projected to hold is a different question this figure must
     not answer.  **A card's unmarked row counted from its date is in the books**
     (ruling plan#2926): nothing further need be recorded for that bill, so a
-    declared balance holding it is no difference.
+    declared balance holding it is no difference.  A purchase nobody has seen post
+    is in them too, and in no declared balance (ruling plan#5060), so the caller
+    takes it back out before comparing: $250.00 declared over $250.00 of posted
+    records and a $55.00 purchase not ticked is no difference, where this alone
+    reads $305.00.
 
     *A first draft justified the omission by arguing it changed nothing -- that
     ruling R-G clamps a still-projected row to ``as_of + 1`` and an assertion's

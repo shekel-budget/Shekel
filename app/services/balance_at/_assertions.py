@@ -194,6 +194,95 @@ def _true_up_holding(
     return coverage.clearing_anchor_id(source)
 
 
+@dataclass(frozen=True)
+class _Line:
+    """One line of the account's books, and the assertion it is inside.
+
+    Attributes:
+        day: The day the account counts it from.
+        amount: What it moves the account by, signed into the account.
+        held_by: The assertion's id, or ``None`` where no assertion holds it.
+    """
+
+    day: date
+    amount: Decimal
+    held_by: int | None
+
+
+def _lines(
+    walk: CashLedgerWalk, card_items: Iterable["OwnDatedItem"] | None,
+) -> list[_Line]:
+    """Return every line of the books with the assertion each is inside.
+
+    The one classification of a line, read by :func:`assertion_corrections` (what
+    each assertion absorbs) and :func:`on_top_by` (what none has by a day), so the
+    two cannot part.
+
+    Args:
+        walk: The account's walk.
+        card_items: As :func:`assertion_corrections`.
+
+    Returns:
+        The recorded movements, then a card's items on their own dates.
+    """
+    coverage = walk.coverage
+    lines = [
+        _Line(
+            day=source.settled_on, amount=source.delta,
+            held_by=_true_up_holding(
+                source, coverage, on_a_card=card_items is not None,
+            ),
+        )
+        for source in walk.source_facts
+    ]
+    lines.extend(
+        _Line(
+            day=item.day, amount=item.net,
+            held_by=None if item.counts_on_top
+            else coverage.clearing_anchor_id(_PlannedLine(item.day)),
+        )
+        for item in card_items or ()
+    )
+    return lines
+
+
+def on_top_by(
+    walk: CashLedgerWalk,
+    card_items: Iterable["OwnDatedItem"] | None,
+    day: date,
+) -> Decimal:
+    """Return what the books count by *day* that no balance typed by then holds.
+
+    The purchases on a card nobody has seen post by *day* (ruling plan#5060): not
+    ticked, or ticked on a later balance.  $250.00 typed Jan 20 with $55.00 bought
+    Jan 18 and not ticked: ``-$55.00`` on Jan 20, and the card owes $305.00.
+    ``$0.00`` on every other account, whose assertion holds everything dated by it.
+
+    Asked only of a day the walk carries an assertion FOR: on any other day a line
+    waiting for the next assertion is held by none yet and would be counted here.
+
+    Args:
+        walk: The account's walk, carrying an assertion dated *day*.
+        card_items: As :func:`assertion_corrections`.
+        day: The assertion's day.
+
+    Returns:
+        Their sum, signed into the account: negative for purchases, positive
+        where refunds outweigh them.
+    """
+    typed_by_then = {
+        anchor.anchor_id for anchor in walk.anchor_facts
+        if anchor.observed_on <= day
+    }
+    return sum(
+        (
+            line.amount for line in _lines(walk, card_items)
+            if line.day <= day and line.held_by not in typed_by_then
+        ),
+        _ZERO_MONEY,
+    )
+
+
 def assertion_corrections(
     walk: CashLedgerWalk,
     card_items: Iterable["OwnDatedItem"] | None,
@@ -306,23 +395,12 @@ def assertion_corrections(
         business-date order, so ``[0]`` is the OPENING.  Empty for a walk with
         no assertions.
     """
-    coverage = walk.coverage
     cleared: dict[int, Decimal] = {}
-    held = [
-        (
-            _true_up_holding(source, coverage, on_a_card=card_items is not None),
-            source.delta,
-        )
-        for source in walk.source_facts
-    ]
-    held.extend(
-        (coverage.clearing_anchor_id(_PlannedLine(item.day)), item.net)
-        for item in card_items or ()
-        if not item.counts_on_top
-    )
-    for anchor_id, amount in held:
-        if anchor_id is not None:
-            cleared[anchor_id] = cleared.get(anchor_id, _ZERO_MONEY) + amount
+    for line in _lines(walk, card_items):
+        if line.held_by is not None:
+            cleared[line.held_by] = (
+                cleared.get(line.held_by, _ZERO_MONEY) + line.amount
+            )
 
     corrections: list[CashAnchorCorrection] = []
     # The books start at what the account HELD before its records begin, a

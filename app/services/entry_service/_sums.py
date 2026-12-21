@@ -36,6 +36,7 @@ Architecture:
 from decimal import Decimal
 
 from app.models.transaction_entry import TransactionEntry
+from app.services.account_projection import is_revolving
 from app.services.entry_service._removals import (
     PurchaseControls,
     purchase_controls,
@@ -496,7 +497,7 @@ def entry_list_view(
             silent withdrawal ruling **R-CC80** forbids.
 
     Returns:
-        The eleven keys the template consumes:
+        The twelve keys the template consumes:
 
           - ``entries``: the list as given.
           - ``accounts``: *choices*' accounts.  The template renders its
@@ -525,6 +526,13 @@ def entry_list_view(
             caller that forgets the key raises at ``on_a_card[entry.id]``
             rather than answering ``False``: the trap the posted indicator
             fell in on every initial render (this docstring's opening).
+          - ``counts_on_a_card`` (dict[int, bool]): whether each purchase's
+            money moved on a credit card, which decides what the posted
+            indicator SAYS: until it is ticked or its posting day recorded, a
+            purchase on a card counts on top of the balance typed for the card
+            and holds no budget back (ruling plan#5060).  Not ``on_a_card``,
+            which is ``False`` for a purchase under a row that itself lives on
+            the card.  A map for that key's reason.
           - ``remaining`` (Decimal): the row's resolved budget minus the sum
             of all entries (debit + credit), via :func:`compute_remaining`.
           - ``out_of_period_ids`` (set[int]): entry IDs whose ``purchased_on``
@@ -564,6 +572,9 @@ def entry_list_view(
         "tick_cards": choices.cards,
         "cards_on": {entry.id: purchase_card(entry) for entry in entries},
         "on_a_card": {entry.id: on_a_card(entry) for entry in entries},
+        "counts_on_a_card": {
+            entry.id: is_revolving(entry.account) for entry in entries
+        },
         "remaining": compute_remaining(budget, entries),
         "out_of_period_ids": {
             e.id for e in entries if not period.covers(e.purchased_on)

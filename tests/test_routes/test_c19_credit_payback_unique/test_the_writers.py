@@ -317,6 +317,11 @@ class TestSyncEntryPaybackTOCTOUPrevention:
         ), "Both credit entries must link to the surviving payback."
 
 
+# ---------------------------------------------------------------------------
+# Layer 3: Route-level IntegrityError catch
+# ---------------------------------------------------------------------------
+
+
 class TestMarkCreditRouteIntegrityErrorCatch:
     """The mark_credit route converts the partial-unique-index violation
     into an idempotent 200 response."""

@@ -207,7 +207,7 @@ class TestPartialUniqueIndexEnforcement:
 
 
 # ---------------------------------------------------------------------------
-# Layer 3: Route-level IntegrityError catch
+# Layer 1: the migration that makes the index
 # ---------------------------------------------------------------------------
 
 

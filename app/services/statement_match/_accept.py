@@ -368,7 +368,10 @@ def _record(
     arm's container is one of those without being a member -- naming an
     envelope beside its own purchase would count the same money twice, and a
     row holding a purchase is worth ``$0.00`` to the offer, so no act can
-    name one (ruling **R-BAL81**).
+    name one (ruling **R-BAL81**).  A created TRANSFER (task#5267) is
+    recorded as the transfer and named as the payment its side's settle
+    wrote on this account, as a minted residual is recorded as its row and
+    named as its payment.
 
     **It takes the SCOPE rather than an owner and an account**, which is the
     correction :func:`record_match` above it already made and this function was
@@ -439,6 +442,11 @@ def _record(
             ),
             transaction_entry_id=(
                 subject.row_id if subject.kind is RowKind.PURCHASE else None
+            ),
+            # A transfer the Transfer button made (task#5267): a LEG is keyed
+            # by its transfer's id (:class:`~._subjects.RowKind`).
+            transfer_id=(
+                subject.row_id if subject.kind is RowKind.LEG else None
             ),
             created_version_id=subject.version_id,
         ))

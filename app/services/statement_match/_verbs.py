@@ -106,9 +106,11 @@ class Verb(enum.Enum):
         was the lines a standing *never a purchase* answer barred, whose
         past-tense sentence was ``_sentence.for_parked_never`` -- deleted by
         ruling **bank_import:R-JH**, because that answer states no
-        disposition.  Three of the four have a past-tense reader now, and
-        :attr:`TRANSFER` has none: the table is TOTAL over the four
-        (:data:`_WORDS`) rather than sized to its current callers.
+        disposition.  All four have a past-tense reader since task#5267, whose
+        record of a transfer an act made is what an Explained card opens
+        *Transferred* on (:attr:`~._accepted_view.AcceptedGroup.verb`); the
+        table is TOTAL over the four (:data:`_WORDS`) either way, never sized
+        to its current callers.
 
         Returns:
             The capitalised past-tense word.

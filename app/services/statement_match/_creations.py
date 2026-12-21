@@ -390,7 +390,11 @@ class CreatedSubject:
     creation record takes the three facts it actually needs and no more.
 
     Attributes:
-        kind: Which table the subject is in.
+        kind: Which table the subject is in: a TRANSACTION's, a PURCHASE's,
+            or a LEG's, which is the transfers table, a leg being keyed by its
+            transfer (:class:`~._subjects.RowKind`).  The last is a transfer
+            the Transfer button made (task#5267); a SETTLEMENT is never
+            created by an act, its row's settle writing it.
         row_id: Its primary key within that table.
         version_id: The subject's ``version_id`` as this act LEFT it, which is
             what lets the undo tell a row nobody has touched from one the

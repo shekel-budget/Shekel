@@ -63,6 +63,11 @@ _WHOLE_ACT = (
     ).joinedload(TransactionEntry.transaction).selectinload(
         Transaction.entries,
     ),
+    # A transfer the act made (task#5267): the register keys it by its two
+    # legs (``_accepted_view._made_by``), which read its endpoints.
+    selectinload(StatementMatch.creations).selectinload(
+        StatementMatchCreation.transfer,
+    ),
 )
 
 #: An accepted act NAMES AT LEAST ONE BANK LINE, as a clause a query can carry.
@@ -133,11 +138,13 @@ def named_rows(
     ``transfer_legs.movement_parent`` off the side links :data:`_WHOLE_ACT`
     loads.  An ``int`` and a pair cannot collide, so its two readers need no
     branch.  The undo (``_release.planned_removals``) probes the set with a
-    creation's row id, and no creation is a transfer's (a match never creates
-    one), so a leg never matches.  The register (``_accepted_view``) compares
-    the WHOLE set with the act's creations (``created_every_row``), and there
-    a leg is what makes the answer right: an act naming a transfer's payment
-    did not create everything it names.  **Until that step a transfer's
+    created row's id, which a leg's pair never equals.  The register
+    (``_accepted_view``) compares the WHOLE set with what the act created
+    (``AcceptedGroup.verb``), and there a leg is what makes the answer
+    right: an act naming a transfer's payment created everything it names
+    only where its record names that transfer, which the Transfer button's
+    act's does (task#5267), and an act matching a transfer the books already
+    held did not.  **Until that step a transfer's
     payment added its movement's ``transaction_id``** -- its shadow row's id,
     and from the step ``None``, which both readers happened to answer right
     with as a member of a set of row ids.  The register names and values a

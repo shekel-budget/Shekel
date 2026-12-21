@@ -42,10 +42,14 @@ sends through it as the landing check does.
   ``/ci/alert`` takes nothing a run of the same request took (step#4280's comment 1572).
   Every other answer is final at once: a wrong key or a malformed request never mends itself;
   so is an answer ``http.client`` cannot read (an ``HTTPException`` that is no ``OSError``, a
-  body cut short among them), raised.  The minute covers a move of the tracker's code (the
-  door gone for a few seconds, and nginx's resolver keeping its absence up to 30 s more), not
-  a start that must fill the server's mirror: that run still ends down, and the person
-  reruns it.
+  body cut short among them), raised.  The minute covers a move of the tracker's code: its
+  doors overlap, so there is always one to ask, but one the move has not reached answers 503
+  from the plan's migration until the new one answers.  It covers a move that replaces the
+  nginx CI's machines ask through too, which refuses them for as long as its stop and start
+  take, about 11 s at most (measured 2026-12-21, step#4997).  That stop is held to 10 s
+  because this client asks for a minute (ruling#5230; the tracker's
+  ``hooks/post_receive.py``, ``FRONT_STOP_SECONDS``), so a change to :data:`WAITS` is
+  weighed against it.  A door down for longer ends the run down, and the person reruns it.
 
 Its tests stand the network in for ``http.client``'s socket (:mod:`tools.ci.wire`), but for one
 test's own server on this machine's loopback: nothing reaches a network.

@@ -32,9 +32,6 @@ Environment=PATH=/usr/local/bin:/usr/bin
 Environment=UV_CACHE_DIR=/var/lib/shekel-update/keyed/cache
 Environment=UV_PYTHON_INSTALL_DIR=/var/lib/shekel-update/keyed/python
 LoadCredential=gitea:/etc/shekel-update/gitea
-Environment=GIT_CONFIG_COUNT=1
-Environment=GIT_CONFIG_KEY_0=credential.http://127.0.0.1:3000.helper
-Environment='GIT_CONFIG_VALUE_0=!cat "$CREDENTIALS_DIRECTORY/gitea" #'
 PrivateTmp=yes
 ExecStart=/usr/local/lib/shekel-update/update.sh publish /var/lib/shekel-update/share /var/lib/shekel-update/refresh
 # 45 minutes is the limit GitHub's publish job had (.github/workflows/updates.yml, rulings

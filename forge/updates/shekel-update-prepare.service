@@ -25,9 +25,6 @@ WorkingDirectory=/var/lib/shekel-update/clone
 Environment=PATH=/usr/local/bin:/usr/bin
 Environment=DOCKER_HOST=unix:///run/user/1000/docker.sock
 LoadCredential=gitea:/etc/shekel-update/gitea
-Environment=GIT_CONFIG_COUNT=1
-Environment=GIT_CONFIG_KEY_0=credential.http://127.0.0.1:3000.helper
-Environment='GIT_CONFIG_VALUE_0=!cat "$CREDENTIALS_DIRECTORY/gitea" #'
 PrivateTmp=yes
 ExecStart=/usr/local/lib/shekel-update/update.sh prepare /var/lib/shekel-update/share
 # A fetch from Gitea on this host, and the export, 0.97 s with BuildKit's cache warm (measured

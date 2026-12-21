@@ -20,6 +20,8 @@ from pathlib import Path
 
 import pytest
 
+from tools.ci import gitcmd
+
 SCRIPT = Path(__file__).resolve().with_name("update.sh")
 #: Gitea's address for the repository, as /etc/shekel-update/update.env names it.
 REPOSITORY = "http://127.0.0.1:3000/owner/name.git"
@@ -258,6 +260,27 @@ def test_josh_s_own_git_settings_are_never_read(host: Host) -> None:
                         encoding="utf-8")
     done = host.run("prepare", host.share, GIT_CONFIG_GLOBAL=str(settings))
     assert done.returncode == 0, done.stderr
+
+
+def test_the_tools_git_is_handed_the_update_account_s_credential(
+        host: Host, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The publish, the queue and the notice run git by ``tools/ci/gitcmd.py``, which drops every
+    setting handed to it in the environment: asked there for Gitea's password, git answers with the
+    unit's credential, and for another address it has none."""
+    host.prepared()
+    host.credentials.mkdir()
+    (host.credentials / "gitea").write_text("username=shekel-update\npassword=its-token\n",
+                                            encoding="utf-8")
+    monkeypatch.setenv("CREDENTIALS_DIRECTORY", str(host.credentials))
+    asked = "protocol=http\nhost={}\n\n"
+    alone = {"GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1",
+             "GIT_TERMINAL_PROMPT": "0", "GIT_ASKPASS": ""}
+    answered = gitcmd.git(host.clone, "credential", "fill", stdin=asked.format("127.0.0.1:3000"),
+                          environment=alone)
+    assert {"username=shekel-update", "password=its-token"} <= set(answered.splitlines())
+    elsewhere = gitcmd.run(host.clone, "credential", "fill", stdin=asked.format("127.0.0.1:3001"),
+                           environment=alone)
+    assert elsewhere.returncode != 0 and "its-token" not in elsewhere.stdout
 
 
 def test_a_run_waits_for_the_lock_on_the_clone(host: Host) -> None:

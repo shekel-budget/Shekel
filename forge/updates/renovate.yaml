@@ -36,13 +36,11 @@ branchConcurrentLimit: 0
 # A pull request keeps its commit, which the judge reads, until the next run or a conflict.
 rebaseWhen: conflicted
 
-# A title names the one release it moves to, digest and all.  Renovate opens no second pull request
-# with the title of one that was closed, so closing one skips that release alone, a major's too
-# (ruling plan#2774).
+# Renovate opens no second pull request with the title of one that was closed, so closing one skips
+# the release its title names (the first of packageRules).
 recreateWhen: never
 semanticCommits: disabled
 commitMessagePrefix: "chore(deps):"
-commitMessageExtra: "to {{{newValue}}}{{#if newDigestShort}} ({{{newDigestShort}}}){{/if}}"
 
 customDatasources:
   kernel:
@@ -111,6 +109,11 @@ customManagers:
     versioningTemplate: node
 
 packageRules:
+  # Set here and not above: Renovate's own title for an image, which a setting above does not
+  # replace, names no digest, and of a major its number alone (measured 2026-12-20).
+  - description: A title names the one release it moves to, digest and all, a major's too (ruling plan#2774)
+    matchPackageNames: ['*']
+    commitMessageExtra: "to {{{newValue}}}{{#if newDigestShort}} ({{{newDigestShort}}}){{/if}}"
   - description: Python's version moves by a change of its own, with .python-version (rulings R-BAL292, R-BAL297)
     matchPackageNames: [python]
     matchUpdateTypes: [minor, major]

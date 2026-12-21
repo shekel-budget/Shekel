@@ -23,7 +23,9 @@
 # two fetch, or move its checkout, at once. `publish` and `daily` move its checkout to their commit
 # and sync its .venv to that commit's lock: the landing group alone, with that commit's uv and uv's
 # own Python, as .github/actions/install-lock does. Its git reads josh's global settings never:
-# they name the sessions' token for Gitea's address, which git would ask before the unit's.
+# they name the sessions' token for Gitea's address, which git would ask before the unit's. The
+# clone's own settings name the update account's credential for that address, since the tools' git
+# (tools/ci/gitcmd.py) drops every setting handed to it in the environment.
 #
 # SHARE is josh's folder, which the refresh's account reads and cannot write:
 #   dev.git  a bare copy holding one branch, dev, at the commit `prepare` fetched. The refresh
@@ -55,8 +57,8 @@
 #                                   forge/updates/docker-compose.yml says, with RENOVATE's token
 #
 # The credentials are systemd's, in CREDENTIALS_DIRECTORY, each in the two lines git's credential
-# helpers answer with (username= and password=): `gitea` the update account's, which the unit's git
-# helper reads, and `renovate` Renovate's account's. Run this file from an installed copy, never
+# helpers answer with (username= and password=): `gitea` the update account's, which the clone's
+# git reads, and `renovate` Renovate's account's. Run this file from an installed copy, never
 # from a checkout: bash reads a script as it goes, and `publish` and `daily` move the clone's.
 #
 # Exit status: 0 done; 2 the command line or the environment was wrong; else the status of the
@@ -82,7 +84,8 @@ absolute() {
 }
 
 # clone: the working folder locked for the rest of the run, made a repository whose origin is
-# REPOSITORY if it is not one, and josh's global git settings left unread.
+# REPOSITORY if it is not one, its git handed the credential `gitea` for that address alone, and
+# josh's global git settings left unread.
 clone() {
     if [[ -z ${REPOSITORY:-} ]]; then
         echo "update.sh: REPOSITORY is not set: /etc/shekel-update/update.env sets it" >&2
@@ -101,6 +104,8 @@ clone() {
     else
         git remote add origin "${REPOSITORY}"
     fi
+    # shellcheck disable=SC2016 # git's shell expands it, as each git asks for the credential
+    git config "credential.${REPOSITORY%/*/*}.helper" '!cat "$CREDENTIALS_DIRECTORY/gitea" #'
 }
 
 # fetched: dev fetched from origin, its commit printed.

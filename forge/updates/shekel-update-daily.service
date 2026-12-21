@@ -28,9 +28,6 @@ Environment=DOCKER_HOST=unix:///run/user/1000/docker.sock
 Environment=UV_CACHE_DIR=/var/lib/shekel-update/keyed/cache
 Environment=UV_PYTHON_INSTALL_DIR=/var/lib/shekel-update/keyed/python
 LoadCredential=gitea:/etc/shekel-update/gitea
-Environment=GIT_CONFIG_COUNT=1
-Environment=GIT_CONFIG_KEY_0=credential.http://127.0.0.1:3000.helper
-Environment='GIT_CONFIG_VALUE_0=!cat "$CREDENTIALS_DIRECTORY/gitea" #'
 PrivateTmp=yes
 ExecStart=/usr/local/lib/shekel-update/update.sh daily
 # 60 minutes, the limits GitHub's queue and due jobs had together (35 and 25,

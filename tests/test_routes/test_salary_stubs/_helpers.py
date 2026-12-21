@@ -18,20 +18,38 @@ def _tax_field(member):
     return f"tax-{ref_cache.withholding_kind_id(member)}"
 
 
-def _payload(world, *, payday=_PAYDAY, printed_net="2102.62", printed_gross="2999.62",
-             roth="110.00", one_off=("Retro pay", "55.00")):
+def _ytd_field(member):
+    """The form field of one tax's year-to-date figure (step#2637)."""
+    return f"tax-ytd-{ref_cache.withholding_kind_id(member)}"
+
+
+def _payload(world, *, roth="110.00", one_off=("Retro pay", "55.00"), **fields):
     """The worked example as the form posts it: every field the template emits.
 
     Vision is left blank (the stub does not print it).  Every line posts its
     kind select at the line's own kind, as the form pre-sets it (ruling
     R-SAL58; :func:`_printed_under` moves one).  A new stub's form renders two
     one-off rows; the first carries the one-off and the second is posted
-    blank, as a browser posts it.
+    blank, as a browser posts it.  The year-to-date column, required on every
+    save (step#2637, ruling#5249), is the service suite's worked example's
+    (``tests/test_services/_pay_stub_example.py``).
+
+    Args:
+        world: The worked example's world.
+        roth: The Roth IRA line's figure.
+        one_off: The first one-off row's ``(name, amount)``.
+        **fields: Form fields posted in place of the example's, by their own
+            names (``payday``, ``printed_net``, ``printed_gross``, ...).  A
+            name the form does not post is refused, so a misspelt one cannot
+            pass unread.
+
+    Raises:
+        KeyError: A name in *fields* is not one of the form's.
     """
     lines = world["lines"]
     taxable = str(ref_cache.paycheck_line_kind_id(PaycheckLineKindEnum.TAXABLE_EARNING))
-    return {
-        "payday": payday,
+    payload = {
+        "payday": _PAYDAY,
         "base_pay": "2884.62",
         f"line-{lines['health']}": "280.00",
         f"line-{lines['vision']}": "",
@@ -43,13 +61,22 @@ def _payload(world, *, payday=_PAYDAY, printed_net="2102.62", printed_gross="299
         _tax_field(WithholdingKindEnum.STATE_INCOME): "100.00",
         _tax_field(WithholdingKindEnum.SOCIAL_SECURITY): "180.00",
         _tax_field(WithholdingKindEnum.MEDICARE): "42.00",
+        _ytd_field(WithholdingKindEnum.FEDERAL_INCOME): "1050.00",
+        _ytd_field(WithholdingKindEnum.STATE_INCOME): "700.00",
+        _ytd_field(WithholdingKindEnum.SOCIAL_SECURITY): "1260.00",
+        _ytd_field(WithholdingKindEnum.MEDICARE): "294.00",
+        "ytd_gross": "20997.34",
         "one_off_name": [one_off[0], ""],
         "one_off_kind": [taxable, ""],
         "one_off_amount": [one_off[1], ""],
         "notes": "",
-        "printed_gross": printed_gross,
-        "printed_net": printed_net,
+        "printed_gross": "2999.62",
+        "printed_net": "2102.62",
     }
+    unknown = fields.keys() - payload.keys()
+    if unknown:
+        raise KeyError(f"not a field the stub form posts: {sorted(unknown)}")
+    return {**payload, **fields}
 
 
 def _printed_under(world: dict, payload: dict, **kinds) -> dict:

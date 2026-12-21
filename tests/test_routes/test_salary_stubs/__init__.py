@@ -27,7 +27,11 @@ refusal, driven through the test client:
   words are **R-SAL114** to **R-SAL117**'s (the approved list, **R-SAL115**);
 * a saved stub's page says a one-off can affect its taxes exactly when the
   engine's picker treats it as one that does (**R-SAL123**), in **R-SAL126**'s
-  words.
+  words;
+* the stub's year-to-date column (step#2637): each box beside the figure the
+  stub prints it beside, required on every save (ruling#5249), refused under
+  its own box, and filled from a saved stub, whose page says when it records
+  none.
 
 The figures are the service suite's worked example
 (``tests/test_services/test_pay_stub_service.py``): the 03-27 stub prints a

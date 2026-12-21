@@ -386,6 +386,32 @@ def add_test_pay_stub(profile, payday, base_pay, taxes, lines=()):
     return stub
 
 
+def empty_pay_stub_year_to_date(stub_id):
+    """Empty one saved stub's five year-to-date figures past the door, and commit.
+
+    A stub saved before migration ``59ed0a8d3ea0`` (step#2637) records none,
+    and the entry door refuses to save one without them (ruling#5249), so
+    this is how a case reaches that state: a stub recorded through the door,
+    then its year-to-date gross and each tax's year to date set to ``NULL``.
+
+    Args:
+        stub_id: The saved :class:`~app.models.pay_stub.PayStub`'s id.
+    """
+    # Pylint: ``import-outside-toplevel`` -- as :func:`add_test_pay_stub`.
+    # pylint: disable=import-outside-toplevel
+    from sqlalchemy import text
+
+    from app.extensions import db
+
+    db.session.execute(text(
+        "UPDATE salary.pay_stubs SET ytd_gross = NULL WHERE id = :id"
+    ), {"id": stub_id})
+    db.session.execute(text(
+        "UPDATE salary.pay_stub_withholdings SET ytd_amount = NULL WHERE pay_stub_id = :id"
+    ), {"id": stub_id})
+    db.session.commit()
+
+
 def _stub_line_amount(entry):
     """One :func:`add_test_pay_stub` line entry as its ``PayStubLineAmount`` row."""
     # Pylint: ``import-outside-toplevel`` -- as :func:`add_test_pay_stub`.

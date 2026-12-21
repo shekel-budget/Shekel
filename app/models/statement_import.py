@@ -881,7 +881,7 @@ def _stated_by_the_naming_sighting(column):
     shadows the outer one.  So the correlate is the guarantee and the join
     chain is the shape; a rewrite that drops both is what
     ``test_the_set_holds_the_LINES_merchant_not_the_filing_sightings``
-    (``tests/test_services/test_statement_match/test_bars.py``) fails on.
+    (``tests/test_services/test_statement_match/test_bars/``) fails on.
     The composite joins and the order are the model's own spellings
     (:meth:`StatementLineSighting.of_its_line`, :meth:`~StatementLineSighting
     .of_its_import`, :meth:`StatementImport.act_order`), not a second one.

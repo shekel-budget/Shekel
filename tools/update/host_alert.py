@@ -14,7 +14,9 @@ as GitHub's workflow has one for every job, and one mark, :data:`tools.update.te
 **What it says** is what systemd hands a unit that ``OnFailure=`` starts as an instance for one
 unit (the ``MONITOR_`` variables, systemd.exec(5), since version 251): the unit that failed, its
 result, how its process ended where one ran, and the command that prints that run's log, as
-GitHub's alert links its run.
+GitHub's alert links its run.  systemd starts it too for a unit that never started, one it
+requires having failed, and hands it that unit's last run as this one's; so no unit of the update
+requires another (``forge/updates/shekel-update-prepare.service``).
 
 **It installs nothing** (plan#2481): the standard library alone, run by ``python3 -S``, so a
 failed install cannot stop the one command that reports it.
@@ -26,7 +28,7 @@ installed ``quill`` on the path::
 
 It prints the plan's answer, as :func:`tools.update.alert.reported` says.  Exit status: 0 the
 plan took it (it filed a card, or the card open for the failure holds it already); 1 the plan
-took nothing, saying why; 2 systemd named no failed unit.
+took nothing, saying why; 2 systemd named no run that failed.
 """
 from __future__ import annotations
 
@@ -72,7 +74,7 @@ def main(argv: Sequence[str] | None = None, environment: Mapping[str, str] = os.
                             ).parse_args(argv)
     if unset := [name for name in (_UNIT, _INVOCATION, _RESULT) if not environment.get(name)]:
         print(f"update alert: nothing was told: systemd set no {', '.join(unset)}, which it sets "
-              "only in a unit OnFailure= starts for one unit", file=sys.stderr)
+              "only in a unit OnFailure= starts for one unit that ran", file=sys.stderr)
         return 2
     return reported(lambda: tell(inputs(environment)))
 

@@ -5,7 +5,7 @@
 #   - the refresh's account (sysusers.conf), and the folders under STATE, each its owner's to write:
 #     clone and keyed josh's alone, share josh's for the refresh's account to read, refresh that
 #     account's for josh to read;
-#   - the units, and the two weekly timers started: Renovate's and the publish's. The daily
+#   - the units, and the two weekly timers started: Renovate's and the Monday update's. The daily
 #     queue's timer is turned on by hand once Gitea runs a merge queue (README.md).
 #
 # Three files are made by hand first, since they say which repository and whose tokens (README.md,
@@ -30,9 +30,9 @@ readonly UNIT_DIR=/etc/systemd/system
 # Where systemd keeps when each Persistent= timer last fired, past the unit's own removal.
 readonly STAMPS=/var/lib/systemd/timers
 # The timers apply starts, and every unit it installs.
-readonly STARTED=(shekel-update-renovate.timer shekel-update-publish.timer)
-readonly UNITS=(shekel-update-prepare.service shekel-update-refresh.service
-    shekel-update-publish.service shekel-update-publish.timer shekel-update-daily.service
+readonly STARTED=(shekel-update-renovate.timer shekel-update-prepare.timer)
+readonly UNITS=(shekel-update-prepare.service shekel-update-prepare.timer
+    shekel-update-refresh.service shekel-update-publish.service shekel-update-daily.service
     shekel-update-daily.timer shekel-update-renovate.service shekel-update-renovate.timer
     shekel-update-alert@.service)
 # What the units run beside update.sh: git and flock for every one, docker for the exports and
@@ -108,7 +108,7 @@ cmd_apply() {
     done
     systemctl daemon-reload
     systemctl enable --now "${STARTED[@]}"
-    echo "applied: Renovate's and the publish's timers are on, the daily queue's is not." \
+    echo "applied: Renovate's and the Monday update's timers are on, the daily queue's is not." \
         "Next: README.md, \"Check it\""
 }
 

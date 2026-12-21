@@ -1,7 +1,6 @@
 """A unit a timer starts, as a release reads its runs from this host's journal
 (:mod:`tools.release._journal`): the journal's answer read as data, a record not as PID 1 writes
-it refused whole; the read PID 1's own records of the unit's start jobs; and a run that never
-started, a unit it requires having failed, read as failed with no invocation of its own."""
+it refused whole; and the read PID 1's own records of the unit's start jobs."""
 from __future__ import annotations
 
 import subprocess
@@ -10,9 +9,9 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from tools.release import _journal
-from tools.release._journal import DONE, LINES, Ran, Scheduled, command, read
+from tools.release._journal import DONE, Ran, Scheduled, command, read
 from tools.release._model import ReleaseError
-from tools.release.conftest import answering, never_started, unit_ended
+from tools.release.conftest import answering, unit_ended
 
 NOW = datetime(2026, 11, 13, 12, 0, tzinfo=UTC)
 #: A unit no other test reads, whose window is a day.
@@ -51,43 +50,20 @@ def test_a_run_s_record_not_as_pid_1_writes_it_is_refused_whole(field, value):
                                      record))
 
 
-@pytest.mark.parametrize("value", ["", None])
-def test_a_done_run_naming_no_invocation_is_refused_whole(value):
-    """PID 1 names every run that started, and only a run that started is done: a done run's
-    end with its invocation id empty or missing is no record PID 1 writes."""
-    record = unit_ended(NIGHTLY.unit, _ago(hours=1))
-    if value is None:
-        del record["INVOCATION_ID"]
-    else:
-        record["INVOCATION_ID"] = value
-    with pytest.raises(ReleaseError, match="holds INVOCATION_ID as "):
-        read(NIGHTLY, NOW, answering(record))
+@pytest.mark.parametrize("result", [DONE, "dependency"])
+def test_an_end_naming_no_run_is_refused_whole(result):
+    """PID 1 writes one with the id empty for a unit that never started, which no unit read here
+    is: the release is judged on nothing, though the run before it was done."""
+    record = unit_ended(NIGHTLY.unit, _ago(hours=1), result) | {"INVOCATION_ID": ""}
+    with pytest.raises(ReleaseError, match="holds INVOCATION_ID as '', which is not how PID 1"):
+        read(NIGHTLY, NOW, answering(unit_ended(NIGHTLY.unit, _ago(days=1)), record))
 
 
-def test_a_run_that_never_started_is_failed_and_its_refusal_names_pid_1_s_lines_up_to_it():
-    """A unit it requires failed an hour and 7 microseconds ago: PID 1's two ends of its start
-    job, each dependency and naming no invocation, are a failed run with none, and the
-    refusal shows PID 1's lines up to the whole second after, where the unit that failed is."""
-    at = _ago(hours=1) + timedelta(microseconds=7)
-    judged = read(NIGHTLY, NOW, answering(*never_started(NIGHTLY.unit, at)))
-    assert judged.newest == Ran(at, "dependency", None)
-    assert judged.refusals == (
-        "the newest nightly job, ended 2026-11-13 11:00 UTC, dependency before it started: "
-        f"`journalctl _PID=1 --until=@1794567601 --lines={LINES}` names the unit it needs that "
-        "failed, and once that is fixed `sudo systemctl start nightly.service` starts one",)
-
-
-def test_a_run_that_never_started_on_a_whole_second_shows_lines_up_to_that_second():
-    """Ended on a whole second, the lines shown end at that second, not the one after."""
-    judged = read(NIGHTLY, NOW, answering(*never_started(NIGHTLY.unit, _ago(hours=1))))
-    assert "--until=@1794567600 " in judged.refusals[0]
-
-
-def test_a_run_that_never_started_refuses_though_the_run_before_it_was_done():
-    """Last night's run was done; tonight's never started: the newest is judged, and fails."""
-    judged = read(NIGHTLY, NOW, answering(unit_ended(NIGHTLY.unit, _ago(days=1)),
-                                          *never_started(NIGHTLY.unit, _ago(hours=1))))
-    assert (judged.newest.result, len(judged.refusals)) == ("dependency", 1)
+def test_a_run_is_started_by_hand_as_its_timer_starts_it():
+    """By the unit the timer is named for, which starts the unit read where that is another."""
+    chained = Scheduled("last step", "last.service", "first.timer", timedelta(days=1))
+    assert (NIGHTLY.start, chained.start) == ("sudo systemctl start nightly.service",
+                                              "sudo systemctl start first.service")
 
 
 def test_a_run_done_is_read_with_its_invocation():

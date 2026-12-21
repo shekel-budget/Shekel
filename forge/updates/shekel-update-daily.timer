@@ -5,7 +5,7 @@ Description=Shekel weekly update's daily queue (08:45 local)
 Documentation=file:///usr/local/lib/shekel-update/update.sh
 
 [Timer]
-# After the Monday publish (06:15), so that day's pull requests have had their checks, and what
+# After the Monday update (06:15), so that day's pull requests have had their checks, and what
 # it queues is read as due the next day. Persistent=true runs a missed day at the next boot.
 OnCalendar=*-*-* 08:45:00
 Persistent=true

@@ -1,9 +1,8 @@
 """The Monday update as a release reads it (:mod:`tools.release._updates`, ruling plan#2351):
 while production's tree holds the workflow, the newest run on ``main`` whose publish succeeded,
 dated by its refresh's start, and the refusal when none published in the eight days to the
-release; once the tree lacks it, the newest run of the publish on this host, from the journal
-(plan#4379), refused when it failed, never started, is more than eight days old, or is not
-there."""
+release; once the tree lacks it, the newest run of each of the update's steps on this host, from
+the journal (plan#4379), refused when one failed, is more than eight days old, or is not there."""
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
@@ -13,7 +12,7 @@ import yaml
 
 from tools.ci.arcs import REPO
 from tools.ci.scratch import run
-from tools.release._journal import DONE, LINES, Ran
+from tools.release._journal import DONE, Ran
 from tools.release._model import ReleaseError
 from tools.release._updates import (
     HOST,
@@ -32,8 +31,8 @@ from tools.release.conftest import (
     Runs,
     answering,
     daily,
+    host_ended,
     monday,
-    never_started,
     scan_ended,
     unit_ended,
 )
@@ -64,11 +63,12 @@ def _lacking(repo) -> str:
     return repo.commit("base", {"app.py": "x\n"})
 
 
-def test_production_lacking_the_workflow_reads_this_host_s_publish_and_not_github(repo):
-    """Main lacks the workflow: the publish's run on this host, done a day ago, is the update,
-    and refuses nothing; GitHub is not read, no way to read it being given."""
+def test_production_lacking_the_workflow_reads_this_host_s_steps_and_not_github(repo):
+    """Main lacks the workflow: each step's run on this host was done a day ago, so the publish's
+    is the update, and refuses nothing; GitHub is not read, no way to read it being given."""
     update = read(repo.root, _lacking(repo), NOW, None,
-                  answering(unit_ended(HOST.unit, _ago(days=1), invocation=3)))
+                  answering(*host_ended(_ago(days=1), publish=(DONE, 3))))
+    assert update.scheduled.unit == "shekel-update-publish.service"
     assert (update.newest, update.refusals) == (Ran(_ago(days=1), DONE, f"{3:032x}"), ())
 
 
@@ -82,65 +82,71 @@ def test_production_holding_the_workflow_reads_github_and_not_this_host_s_journa
 
 def test_on_this_host_no_way_to_read_the_journal_judges_nothing(repo):
     """Main lacks the workflow, so the journal must be read: no reader is a stop."""
-    with pytest.raises(ReleaseError, match="a release reads the Monday update's runs from "
-                                           "this host's journal, and no way to read it"):
+    with pytest.raises(ReleaseError, match="a release reads the runs of the preparation of the "
+                                           "Monday update from this host's journal, and no way"):
         read(repo.root, _lacking(repo), NOW, None)
 
 
-def test_on_this_host_no_run_of_the_publish_refuses_and_says_how_to_start_one(repo):
-    """The journal holds the image scan's run and none of the publish: refused, never passed by
-    default, naming the unit and how to start it."""
+def test_on_this_host_no_run_on_record_refuses_and_says_how_to_start_one(repo):
+    """The journal holds the image scan's run and none of the update's: refused, never passed by
+    default, naming the first step and how to start it."""
     update = read(repo.root, _lacking(repo), NOW, None,
                   answering(scan_ended(_ago(hours=1))))
     assert update.refusals == (
-        "no run of the Monday update (shekel-update-publish.service) is in the journal this "
-        "user reads, so its timer is not installed or has never run: `sudo systemctl start "
-        "shekel-update-publish.service` starts one",)
+        "no run of the preparation of the Monday update (shekel-update-prepare.service) is in the "
+        "journal this user reads, so its timer is not installed or has never run: `sudo systemctl "
+        "start shekel-update-prepare.service` starts one",)
 
 
-def test_on_this_host_a_failed_refresh_refuses_though_last_week_s_run_was_done(repo):
-    """The refresh, or its preparation, failed an hour ago, so the publish never started:
-    PID 1's two ends of its start job, each dependency, refuse the release, though last week's
-    run, seven days ago and in the window, was done.  The refusal shows PID 1's lines where the
-    unit that failed is."""
-    failed = _ago(hours=1) + timedelta(microseconds=7)
+@pytest.mark.parametrize("missing", HOST, ids=lambda step: step.name.partition(" ")[0])
+def test_on_this_host_each_step_must_be_on_record(repo, missing):
+    """Two steps done an hour ago and no run of the third: refused for that one."""
+    held = [record for record in host_ended(_ago(hours=1)) if record["UNIT"] != missing.unit]
+    update = read(repo.root, _lacking(repo), NOW, None, answering(*held))
+    assert update.refusals[0].startswith(f"no run of the {missing.name} ({missing.unit}) is in ")
+
+
+@pytest.mark.parametrize(("failed", "ran"), [("preparation", 1), ("refresh", 2), ("publish", 3)])
+def test_on_this_host_a_failed_step_refuses_naming_its_own_run_and_how_to_start_the_update(
+        repo, failed, ran):
+    """An hour ago one step failed, so those after it never ran and hold last week's, seven days
+    ago, done and in the window: that step's run alone refuses, naming its lines and the step a
+    run starts from."""
+    newest = host_ended(_ago(hours=1), **{failed: ("failed", 4)})[:ran]
     update = read(repo.root, _lacking(repo), NOW, None,
-                  answering(unit_ended(HOST.unit, _ago(days=7)),
-                            *never_started(HOST.unit, failed)))
+                  answering(*host_ended(_ago(days=7)), *newest))
+    ended = datetime(2026, 11, 10, 11, 0, tzinfo=UTC) - timedelta(minutes=3 - ran)
     assert update.refusals == (
-        "the newest Monday update, ended 2026-11-10 11:00 UTC, dependency before it started: "
-        f"`journalctl _PID=1 --until=@1794308401 --lines={LINES}` names the unit it needs that "
-        "failed, and once that is fixed `sudo systemctl start shekel-update-publish.service` "
-        "starts one",)
+        f"the newest {failed} of the Monday update, ended {ended:%Y-%m-%d %H:%M} UTC, failed: "
+        f"read why with `journalctl _SYSTEMD_INVOCATION_ID={4:032x}`, and once that is fixed "
+        "`sudo systemctl start shekel-update-prepare.service` starts one",)
 
 
-def test_on_this_host_a_failed_publish_refuses_naming_its_own_run(repo):
-    """The publish itself exited 1 an hour ago: refused, naming the run's own lines."""
+def test_on_this_host_a_publish_run_again_does_not_hide_an_old_refresh(repo):
+    """The timer stopped nine days ago and the publish was started by hand an hour ago, of what the
+    refresh left then: refused, for the preparation, whose run is as old as the lock."""
     update = read(repo.root, _lacking(repo), NOW, None,
-                  answering(unit_ended(HOST.unit, _ago(hours=1), "failed", 4)))
-    assert update.refusals == (
-        "the newest Monday update, ended 2026-11-10 11:00 UTC, failed: read why with "
-        f"`journalctl _SYSTEMD_INVOCATION_ID={4:032x}`, and once that is fixed `sudo systemctl "
-        "start shekel-update-publish.service` starts one",)
+                  answering(*host_ended(_ago(days=9)), unit_ended(HOST[-1].unit, _ago(hours=1))))
+    assert (update.scheduled, len(update.refusals)) == (HOST[0], 1)
 
 
-def test_on_this_host_a_run_exactly_eight_days_old_is_not_more_than_eight_days_old(repo):
+def test_on_this_host_runs_exactly_eight_days_old_are_not_more_than_eight_days_old(repo):
     """The refusal is for an update MORE than eight days old (ruling plan#2351)."""
-    assert not read(repo.root, _lacking(repo), NOW, None,
-                    answering(unit_ended(HOST.unit, NOW - STALE_AFTER))).refusals
+    ended = [unit_ended(step.unit, NOW - STALE_AFTER) for step in HOST]
+    assert not read(repo.root, _lacking(repo), NOW, None, answering(*ended)).refusals
 
 
 def test_on_this_host_a_run_eight_days_and_a_microsecond_old_refuses_as_a_stopped_timer(repo):
     """One microsecond past the window: refused, saying the timer stopped and how to start a
     run."""
+    ended = NOW - STALE_AFTER - timedelta(microseconds=1)
     update = read(repo.root, _lacking(repo), NOW, None,
-                  answering(unit_ended(HOST.unit, NOW - STALE_AFTER
-                                       - timedelta(microseconds=1))))
+                  answering(*(unit_ended(step.unit, ended) for step in HOST)))
     assert update.refusals == (
-        "the newest Monday update ended 2026-11-02 11:59 UTC, more than 8 days before "
-        "2026-11-10 12:00 UTC, so its timer has stopped: `systemctl status "
-        "shekel-update-publish.timer` says why, and `sudo systemctl start "
-        "shekel-update-publish.service` starts one",)
+        "the newest preparation of the Monday update ended 2026-11-02 11:59 UTC, more than 8 days "
+        "before 2026-11-10 12:00 UTC, so its timer has stopped: `systemctl status "
+        "shekel-update-prepare.timer` says why, and `sudo systemctl start "
+        "shekel-update-prepare.service` starts one",)
 
 
 def test_production_holding_the_workflow_with_no_way_to_read_its_runs_judges_nothing(repo):

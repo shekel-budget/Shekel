@@ -11,21 +11,21 @@ internet (ruling plan#4457).
 | Unit | When | As | What it does |
 | --- | --- | --- | --- |
 | `shekel-update-renovate` | Mondays 05:30 | josh, Renovate's token | Renovate opens a pull request for each new image, CI action and download (`renovate.yaml`) |
-| `shekel-update-prepare` | with the publish | josh, the update token | `dev`'s tip copied for the refresh, with that commit's uv |
-| `shekel-update-refresh` | with the publish | `shekel-update-refresh`, no token | the Monday lock refresh, which runs package code (`tools/update/refresh.py`) |
-| `shekel-update-publish` | Mondays 06:15 | josh, the update token | one pull request for each change the refresh found (`tools/update/gitea_publish.py`) |
+| `shekel-update-prepare` | Mondays 06:15 | josh, the update token | `dev`'s tip copied for the refresh, with that commit's uv |
+| `shekel-update-refresh` | after the preparation | `shekel-update-refresh`, no token | the Monday lock refresh, which runs package code (`tools/update/refresh.py`) |
+| `shekel-update-publish` | after the refresh | josh, the update token | one pull request for each change the refresh found (`tools/update/gitea_publish.py`) |
 | `shekel-update-daily` | daily 08:45, once turned on | josh, the update token | each pull request ready to land queued, the rest told to the plan (`tools/update/gitea_queue.py`); a release due told (`tools/update/release_told.py`) |
 | `shekel-update-alert@` | when any of them fails | josh | the failure told to the plan (`tools/update/host_alert.py`) |
 
 Each runs `update.sh`, installed in `/usr/local/lib/shekel-update/`; its header says what each
-command does. The publish's timer starts the publish, which requires the refresh, which requires the
-preparation, so each Monday runs all three anew, and the publish ends `done` only when all three
-exited 0.
+command does. On Mondays each step starts the next once it has succeeded, and none requires another,
+so a step that fails stops the update there and is the one step whose failure is told
+(`shekel-update-prepare.service` says why so).
 
-**A release reads this.** Once `main` lacks `updates.yml`, the release check reads the publish's
-newest run from the journal, and refuses a release while it failed, never started, or ended more
-than 8 days ago (`tools/release/_updates.py`). `test_units.py` holds the units to what that reading
-rests on.
+**A release reads this.** Once `main` lacks `updates.yml`, the release check reads the newest run of
+each of the three from the journal, and refuses a release while one failed, ended more than 8 days
+ago, or is not on record (`tools/release/_updates.py`). `test_units.py` holds the units to what that
+reading rests on.
 
 **Whose code** (ruling plan#5023). Each run reads `dev`'s tip once and runs that commit's code: on
 Mondays the commit the preparation copied, which the refresh runs and the publish runs and builds
@@ -127,8 +127,8 @@ sudo forge/updates/install.sh apply
 ```
 
 It installs `update.sh`, the refresh's account, the folders and the units, and starts Renovate's and
-the publish's timers. Run again after any change in this folder; it changes nothing that is already
-so.
+the Monday update's timers. Run again after any change in this folder; it changes nothing that is
+already so.
 
 **The daily run's timer stays off until Gitea runs a merge queue** (version 29; plan#4381). On
 28.4.0 the queue's call answers 404, so each pull request ready to land counts as a failure each
@@ -144,7 +144,7 @@ Each unit runs by hand at once, and its log is the journal's:
 
 ```bash
 sudo systemctl start shekel-update-renovate.service
-sudo systemctl start shekel-update-publish.service    # the preparation and the refresh first
+sudo systemctl start shekel-update-prepare.service    # then the refresh and the publish run by themselves
 sudo systemctl start shekel-update-daily.service
 journalctl -u 'shekel-update-*' --since today
 ```

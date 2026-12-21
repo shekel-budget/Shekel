@@ -1,19 +1,27 @@
 # The weekly update, its first step (plan#4379; rulings plan#5013, plan#5023): dev's tip fetched
 # from Gitea and copied where the refresh's account reads it, with that commit's own uv. josh runs
 # it, holding the update account's token, which the fetch needs: Gitea's repositories are private.
-# Nothing starts it but the refresh's unit, which requires it (update.sh, `prepare`).
+# Its timer starts it Mondays, and it starts the refresh (update.sh, `prepare`).
+#
+# EACH OF THE THREE STEPS STARTS THE NEXT once it has succeeded, and none requires another. Were
+# the publish to require the refresh, a refresh that failed would start the publish's alert too,
+# for a publish that never ran, and systemd would hand that alert the publish's last run, `success`
+# (measured 2026-12-20 on josh's user manager, systemd 262). So a unit here that fails has run, its
+# alert names that run, and a release reads each step's own runs (tools/release/_updates.py, HOST:
+# renamed, they are renamed there too). forge/updates/test_units.py holds the units to it.
 [Unit]
 Description=Shekel weekly update: dev copied for the refresh, with its uv
+OnSuccess=shekel-update-refresh.service
 OnFailure=shekel-update-alert@%n.service
 After=network-online.target user@1000.service
 Wants=network-online.target user@1000.service
 RequiresMountsFor=/var/lib/shekel-update
 
 [Service]
-# oneshot, with no RemainAfterExit=: its start job ends when the command exits, and each start of
-# the publish runs it again. The release check reads the publish's record, which is `done` only
-# when this exited 0 in the same start (tools/release/_updates.py, _journal.py): under another
-# type, or kept active, every release would pass whatever this did.
+# oneshot, with no RemainAfterExit=: its start job ends when the command exits, so its result is
+# the command's, and it has succeeded only once the command has exited 0. Under another type every
+# release would pass whatever this did (tools/release/_journal.py); kept active, it would start
+# nothing after it.
 Type=oneshot
 User=josh
 Group=josh

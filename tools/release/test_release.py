@@ -22,13 +22,13 @@ from tools.release.conftest import (
     answering,
     daily,
     fresh,
+    host_ended,
     lock,
     migration,
     monday,
     pull_request,
     scan_ended,
     ship,
-    unit_ended,
 )
 
 COMPOSED = ("services:\n  db:\n    container_name: dev-db\n    environment:\n"
@@ -57,8 +57,7 @@ def test_plan_prints_what_refuses_the_release_and_the_cut_to_offer_and_exits_1(r
     assert release.main(["plan", "--base", base, "--cut", second], root=repo.root,
                         readers=Readers(cards=planned,
                                         journal=answering(scan_ended(ran),
-                                                          unit_ended(HOST.unit,
-                                                                     published)))) == 1
+                                                          *host_ended(published)))) == 1
     out = capsys.readouterr().out.splitlines()
     assert out[0] == f"release plan: base {base}"
     assert out[1] == f"cut {second} 'Merge pull request'"
@@ -67,7 +66,7 @@ def test_plan_prints_what_refuses_the_release_and_the_cut_to_offer_and_exits_1(r
     assert out[4].startswith("  plan#41  moves money: yes  (claimed at ")
     assert out[5:] == [
         "migrations (0):",
-        f"Monday update: newest run ended {published:%Y-%m-%d %H:%M} UTC, done",
+        f"publish of the Monday update: newest run ended {published:%Y-%m-%d %H:%M} UTC, done",
         f"image scan: newest run ended {ran:%Y-%m-%d %H:%M} UTC, done",
         "REFUSED -- it carries 2 steps that move money (plan#40, plan#41); a release "
         "carries one at most",
@@ -163,7 +162,7 @@ def test_plan_names_when_the_monday_update_s_lock_was_refreshed(repo, capsys):
 
 
 def test_plan_refuses_a_release_whose_monday_update_on_this_host_stopped(repo, capsys):
-    """The base lacks the workflow and the journal holds no run of the publish: refused
+    """The base lacks the workflow and the journal holds no run of the update: refused
     whatever the cut, so no earlier cut is offered, and no line of the update's beside the
     refusal."""
     base, first, _, planned = _two_movers(repo)
@@ -171,11 +170,11 @@ def test_plan_refuses_a_release_whose_monday_update_on_this_host_stopped(repo, c
     assert release.main(["plan", "--base", base, "--cut", first], root=repo.root,
                         readers=Readers(cards=planned, journal=scanned)) == 1
     out = capsys.readouterr().out.splitlines()
-    assert out[-2] == (f"REFUSED -- no run of the Monday update ({HOST.unit}) is in the "
-                       "journal this user reads, so its timer is not installed or has never "
-                       f"run: `{HOST.start}` starts one")
+    assert out[-2] == (f"REFUSED -- no run of the {HOST[0].name} ({HOST[0].unit}) is in "
+                       "the journal this user reads, so its timer is not installed or has "
+                       f"never run: `{HOST[0].start}` starts one")
     assert out[-1] == "verdict: refused (exit 1)"
-    assert not [line for line in out if line.startswith(("newest earlier cut", "Monday update"))]
+    assert not [line for line in out if "newest earlier cut" in line or "Monday update: " in line]
 
 
 def test_plan_exits_2_and_judges_nothing_when_the_runs_cannot_be_read(repo, capsys):
@@ -220,9 +219,9 @@ def test_plan_given_no_way_to_read_the_journal_exits_2(repo, capsys):
                         readers=Readers(cards=planned)) == 2
     captured = capsys.readouterr()
     assert captured.out == ""
-    assert captured.err == ("release plan: nothing was judged: a release reads the Monday "
-                            "update's runs from this host's journal, and no way to read it "
-                            "was given\n")
+    assert captured.err == ("release plan: nothing was judged: a release reads the runs of "
+                            "the preparation of the Monday update from this host's journal, "
+                            "and no way to read it was given\n")
 
 
 def test_plan_reading_github_s_update_given_no_way_to_read_the_journal_exits_2(repo, capsys):
@@ -233,8 +232,8 @@ def test_plan_reading_github_s_update_given_no_way_to_read_the_journal_exits_2(r
     assert release.main(["plan", "--base", base, "--cut", cut], root=repo.root,
                         readers=Readers(cards=planned, actions=runs.actions)) == 2
     assert capsys.readouterr().err == ("release plan: nothing was judged: a release reads the "
-                                       f"{SCAN.name}'s runs from this host's journal, and no "
-                                       "way to read it was given\n")
+                                       f"runs of the {SCAN.name} from this host's journal, and "
+                                       "no way to read it was given\n")
 
 
 def test_plan_exits_2_when_journalctl_fails(repo, capsys):

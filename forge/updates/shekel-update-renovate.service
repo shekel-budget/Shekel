@@ -7,8 +7,9 @@
 Description=Shekel weekly update: Renovate's run
 OnFailure=shekel-update-alert@%n.service
 After=network-online.target docker.service
-Wants=network-online.target
-Requires=docker.service
+# Docker wanted, not required: with it down this fails, and is told, where a unit that never
+# started would be told as its last run (shekel-update-prepare.service).
+Wants=network-online.target docker.service
 RequiresMountsFor=/var/lib/shekel-update
 
 [Service]

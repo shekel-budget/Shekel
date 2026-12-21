@@ -103,14 +103,15 @@ def test_an_alert_the_plan_took_nothing_of_exits_1_saying_why(capsys):
 @pytest.mark.parametrize("unset", ["MONITOR_UNIT", "MONITOR_INVOCATION_ID",
                                    "MONITOR_SERVICE_RESULT"])
 def test_with_no_failed_unit_named_nothing_is_told_and_it_exits_2(unset, capsys):
-    """Run by hand, or from a unit started for more than one, systemd names no failed unit."""
+    """Run by hand, from a unit started for more than one, or for a unit that never started and
+    never ran before, systemd names no run that failed."""
     quill = _Quill()
     handed = {name: value for name, value in _FAILED.items() if name != unset}
     assert host_alert.main([], handed, quill) == 2
     assert not quill.sent
     assert capsys.readouterr().err == (
         f"update alert: nothing was told: systemd set no {unset}, which it sets only in a unit "
-        "OnFailure= starts for one unit\n")
+        "OnFailure= starts for one unit that ran\n")
 
 
 def test_the_module_runs_with_no_package_installed():

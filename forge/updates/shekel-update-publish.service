@@ -1,27 +1,18 @@
-# The weekly update, the step its timer starts (plan#4379; rulings plan#5013, plan#5023): what the
-# refresh left, published on Gitea from the commit the preparation copied, one pull request for
-# each change (tools/update/gitea_publish.py), by josh, holding the update account's token. The
-# clone's checkout and venv are moved to that commit first, so the code that publishes is the code
-# that refreshed (update.sh, `publish`).
-#
-# A release reads this unit's runs from the journal by its name and its timer's
-# (tools/release/_updates.py, HOST), and is refused while the newest failed, never started, or
-# ended more than 8 days ago: renamed, they are renamed there too. forge/updates/test_units.py
-# holds this file and the two it requires to what that reading rests on.
+# The weekly update, its last step (plan#4379; rulings plan#5013, plan#5023): what the refresh left,
+# published on Gitea from the commit the preparation copied, one pull request for each change
+# (tools/update/gitea_publish.py), by josh, holding the update account's token. The clone's
+# checkout and venv are moved to that commit first, so the code that publishes is the code that
+# refreshed (update.sh, `publish`). The refresh starts it (shekel-update-prepare.service says why
+# so); started by hand, it publishes again what the refresh last left.
 [Unit]
 Description=Shekel weekly update: the refreshed lock published on Gitea
-Requires=shekel-update-refresh.service
-After=shekel-update-refresh.service
 OnFailure=shekel-update-alert@%n.service
 After=network-online.target
 Wants=network-online.target
 RequiresMountsFor=/var/lib/shekel-update
 
 [Service]
-# oneshot, with no RemainAfterExit=: its start job ends when the command exits, so its JOB_RESULT
-# is `done` only when the preparation, the refresh and this each exited 0 in this start, and
-# `dependency` when either before it failed (tools/release/_journal.py). Under another type, or
-# kept active, every release would pass whatever the update did.
+# oneshot, with no RemainAfterExit=, as the preparation's.
 Type=oneshot
 User=josh
 Group=josh

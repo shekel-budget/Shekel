@@ -1,12 +1,11 @@
 """The units in this folder against what reads them.
 
-A release reads the Monday update from the journal by the publish's name and its timer's
-(``tools/release/_updates.py``, ``HOST``), and that reading rests on how the units chain: the timer
-starts the publish, which ``Requires=`` and is ``After=`` the refresh, which requires and follows
-the preparation, each ``Type=oneshot`` and none ``RemainAfterExit=``.  Then the publish's run is
-``done`` only when all three exited 0 in that start, and each start runs all three anew
-(``tools/release/_journal.py``).  A failure is told through an instance of the alert's unit for
-each unit (``tools/update/host_alert.py``), and the refresh's account reaches no token.
+A release reads each of the Monday update's three steps from the journal, by the names
+``tools/release/_updates.py``'s ``HOST`` holds, and that reading rests on how the units chain: the
+timer starts the preparation, which starts the refresh once it has succeeded, which starts the
+publish the same way, each ``Type=oneshot`` and none ``RemainAfterExit=``.  No unit requires
+another service, so one that fails has run, and its alert (``tools/update/host_alert.py``), an
+instance for that unit alone, names that run.  And the refresh's account reaches no token.
 """
 from __future__ import annotations
 
@@ -42,31 +41,34 @@ def unit(name: str) -> dict[str, dict[str, list[str]]]:
     return sections
 
 
-def test_the_release_check_names_the_publish_and_its_timer() -> None:
-    """HOST's unit is the publish's file, and its timer is the timer's, which starts it."""
-    assert (HERE / HOST.unit).is_file()
-    assert unit(HOST.timer)["Timer"]["Unit"] == [HOST.unit]
-    assert HOST.unit == PUBLISH
+def test_the_release_check_names_the_three_steps_and_their_timer() -> None:
+    """HOST holds each step's unit in order, and the timer that starts the first, which is named
+    for it, as the release tells whoever starts a run by hand."""
+    assert [step.unit for step in HOST] == [PREPARE, REFRESH, PUBLISH]
+    (timer,) = {step.timer for step in HOST}
+    assert unit(timer)["Timer"]["Unit"] == [PREPARE]
+    assert timer == PREPARE.replace(".service", ".timer")
 
 
-@pytest.mark.parametrize(("name", "needs"), [(PUBLISH, REFRESH), (REFRESH, PREPARE)])
-def test_each_step_requires_and_follows_the_one_before(name: str, needs: str) -> None:
-    """So the publish ends ``dependency`` when either before it failed, and its start runs each
-    anew."""
-    sections = unit(name)["Unit"]
-    assert needs in sections["Requires"]
-    assert needs in sections["After"]
+def test_each_step_starts_the_next_and_no_other_unit_starts_one() -> None:
+    """Once it has succeeded, so a step that fails is followed by none."""
+    assert {name: unit(name)["Unit"]["OnSuccess"] for name in SERVICES} == {
+        PREPARE: [REFRESH], REFRESH: [PUBLISH], PUBLISH: [],
+        "shekel-update-daily.service": [], "shekel-update-renovate.service": []}
 
 
-def test_the_preparation_requires_no_step() -> None:
-    """It is the chain's first."""
-    assert not unit(PREPARE)["Unit"]["Requires"]
+@pytest.mark.parametrize("name", SERVICES)
+def test_no_unit_requires_another(name: str) -> None:
+    """systemd starts the alert of a unit whose requirement failed, though it never ran, and hands
+    it that unit's last run (measured 2026-12-20)."""
+    needs = unit(name)["Unit"]
+    assert not {"Requires", "Requisite", "BindsTo", "PartOf", "Upholds"} & set(needs)
 
 
 @pytest.mark.parametrize("name", SERVICES)
 def test_each_is_a_oneshot_that_does_not_stay_active(name: str) -> None:
-    """Its start job ends when its command exits, so its result is the command's, and a start of
-    the publish runs it again."""
+    """Its start job ends when its command exits, so its result is the command's, and it has
+    succeeded, which starts the next step, only once the command exited 0."""
     service = unit(name)["Service"]
     assert service["Type"] == ["oneshot"]
     assert "RemainAfterExit" not in service

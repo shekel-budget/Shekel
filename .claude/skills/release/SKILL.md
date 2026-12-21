@@ -191,11 +191,11 @@ Then, line by line:
   <date> UTC, published by <run>`; a week with nothing to move still counts. None in the 8 days
   before the run refuses the release whatever the cut (ruling plan#2351), so no earlier cut
   answers it. Once the tree lacks the workflow (the switch-over to Gitea deletes it, plan#4383),
-  `plan` reads this host's journal of the update's publish instead (its unit
-  `shekel-update-publish.service`, plan#4379) and prints `Monday update: newest run ended <date>
-  UTC, done`. A newest run that failed or never started, one more than 8 days old, or none on
-  record refuses the release whatever the cut; a journal that cannot be read judges nothing
-  (exit 2).
+  `plan` reads this host's journal of the update's three steps instead (their units,
+  `shekel-update-prepare`, `-refresh` and `-publish`, plan#4379) and prints `publish of the Monday
+  update: newest run ended <date> UTC, done`. A newest run of any of them that failed, one more
+  than 8 days old, or none on record refuses the release whatever the cut, named for the first such
+  step; a journal that cannot be read judges nothing (exit 2).
 - `plan` reads this host's journal of the daily image scan's runs at every release (its unit
   `shekel-image-scan.service`, ruling plan#4027) and prints `image scan: newest run ended <date>
   UTC, done`. A newest run that failed, one that ended longer before the run than

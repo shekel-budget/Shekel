@@ -2,25 +2,22 @@
 # (tools/update/refresh.py), which runs package code nothing has judged yet, so it runs as an
 # account of its own (sysusers.conf) that is handed no credential, sees of this host's disk what is
 # listed below alone, keeps nothing outside its own folder and reaches none of this host's own
-# services (update.sh, `run`). It clones the
-# commit the preparation copied, and the publish reads what it leaves as data. Nothing starts it
-# but the publish's unit, which requires it.
+# services (update.sh, `run`). It clones the commit the preparation copied, and the publish reads
+# what it leaves as data. The preparation starts it, and it starts the publish
+# (shekel-update-prepare.service says why so).
 [Unit]
 Description=Shekel weekly update: the lock refreshed, by an account holding nothing
-Requires=shekel-update-prepare.service
-After=shekel-update-prepare.service
+OnSuccess=shekel-update-publish.service
 OnFailure=shekel-update-alert@%n.service
 After=network-online.target
 Wants=network-online.target
 RequiresMountsFor=/var/lib/shekel-update
 
 [Service]
-# oneshot, with no RemainAfterExit=: its start job ends when the command exits, and each start of
-# the publish runs it again, so a re-run cannot pass an old lock off as new. The release check
-# reads the publish's record, which ends `dependency` when this failed (tools/release/_updates.py,
-# _journal.py): under another type, or kept active, every release would pass whatever this did.
-# When the command exits, systemd stops what is left of its processes before the publish starts,
-# so nothing of this account writes the folder while josh reads it.
+# oneshot, with no RemainAfterExit=, as the preparation's. A release reads this unit's own runs, so
+# a publish started again by hand cannot pass an old lock off as new. When the command exits,
+# systemd stops what is left of its processes before the unit has succeeded and the publish starts
+# (measured 2026-12-20), so nothing of this account writes the folder while josh reads it.
 Type=oneshot
 User=shekel-update-refresh
 Group=shekel-update-refresh

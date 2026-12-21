@@ -39,20 +39,16 @@ older run re-run since can hold a later refresh, which is not looked for.
 
 **On this host**, once the switch-over to Gitea has deleted the workflow from production's tree
 (plan#4383), the update runs from ``forge/updates/`` (plan#4379), and its record is the
-journal's, read as the image scan's is (:mod:`tools.release._journal`): the newest run of
-:data:`HOST`'s unit, the publish, refusing the release when it failed, ended more than
-:data:`STALE_AFTER` before, or none is on record.  The reading rests on how the units chain, as
-their sources say beside them: the timer starts the publish, which ``Requires=`` and is
-``After=`` the refresh, which requires and follows the preparation, each ``Type=oneshot`` and
-none ``RemainAfterExit=``.  So the publish's run is ``done`` only when all three ran and exited
-0, and ends ``dependency`` when either before it failed (:mod:`tools.release._journal`, a run
-that never started); and each start of the publish runs the other two again (measured
-2026-12-20 on josh's user manager: a second start of a oneshot unit requiring another ran that
-one again), so a run is dated, by its end, after uv resolved its lock in that same run, and
-starting it again cannot make an old lock look new.  A week with nothing to move publishes
-nothing and is ``done``: the refresh and the publish each exit 0 then.  Unlike GitHub's reading,
-a newer failed run refuses the release though one before it in the window was ``done``: the
-newest run is the one judged, as the scan's is.
+journal's, read as the image scan's is (:mod:`tools.release._journal`): the newest run of each
+of its three steps (:data:`HOST`), refusing the release when any failed, ended more than
+:data:`STALE_AFTER` before, or is not on record.  Each step starts the next once it has
+succeeded (``OnSuccess=``), as their sources say beside them, so a step that fails leaves no run
+of those after it, whose last runs stand as they were: so each is read, and the first that
+refuses answers for the update.  A publish started again by hand cannot make an old lock look
+new, as the refresh that made it is read too.  A week with nothing to move publishes nothing and
+is ``done``: the refresh and the publish each exit 0 then.  Unlike GitHub's reading, a newer
+failed run refuses the release though one before it in the window was ``done``: the newest run
+is the one judged, as the scan's is.
 """
 from __future__ import annotations
 
@@ -85,11 +81,14 @@ STALE_AFTER = timedelta(days=8)
 START = f"gh workflow run {NAME} --ref {BRANCH}"
 #: GitHub's page size for a listing of runs, its largest.
 PAGE = 100
-#: The update on this host, read once production's tree lacks :data:`WORKFLOW`: the unit its
-#: timer starts, the publish, which requires the refresh, which requires the preparation
-#: (``forge/updates/``, plan#4379), and that timer.
-HOST = Scheduled("Monday update", "shekel-update-publish.service", "shekel-update-publish.timer",
-                 STALE_AFTER)
+#: The update on this host, read once production's tree lacks :data:`WORKFLOW`: its three steps,
+#: each of which starts the next, and the timer that starts the first (``forge/updates/``,
+#: plan#4379).
+HOST = tuple(Scheduled(f"{step} of the Monday update", unit, "shekel-update-prepare.timer",
+                       STALE_AFTER)
+             for step, unit in (("preparation", "shekel-update-prepare.service"),
+                                ("refresh", "shekel-update-refresh.service"),
+                                ("publish", "shekel-update-publish.service")))
 #: A GitHub remote's URL, as ``git remote get-url`` prints it over SSH or HTTPS, and the
 #: repository it names, ``owner/name``.
 _REMOTE = re.compile(r"(?:git@github\.com:|(?:https|ssh)://(?:git@)?github\.com/)"
@@ -162,7 +161,8 @@ def read(root: Path, base: str, now: datetime, actions: Callable[[], Actions] | 
          read_journal: Callable[[str], str] | None = None) -> Update | Judged:
     """The Monday update at ``now``: while production's tree ``base`` holds the workflow, as
     its runs on GitHub say (``actions``), and this host's journal is not read; else as the
-    journal ``read_journal`` answers for :data:`HOST`'s unit, and GitHub is not read.
+    journal ``read_journal`` answers for each of :data:`HOST`, and GitHub is not read: the first
+    step that refuses the release, or the last, the publish, where none does.
 
     Raises:
         ReleaseError: when the one that must be read was given no way to read it, ``base``'s
@@ -172,7 +172,8 @@ def read(root: Path, base: str, now: datetime, actions: Callable[[], Actions] | 
         subprocess.CalledProcessError, OSError: when the journal cannot be read.
     """
     if not git(root, "ls-tree", "--name-only", base, "--", WORKFLOW).strip():
-        return _journal.read(HOST, now, read_journal)
+        steps = [_journal.read(step, now, read_journal) for step in HOST]
+        return next((step for step in steps if step.refusals), steps[-1])
     if actions is None:
         raise ReleaseError(f"production's tree holds {WORKFLOW}, and no way to read its runs "
                            "was given")

@@ -24,4 +24,4 @@ def test_every_unit_here_is_installed() -> None:
 def test_apply_starts_the_weekly_timers_and_not_the_daily_one() -> None:
     """The daily queue fails each day on Gitea 28.4.0, whose merge queue does not exist, so it is
     turned on by hand once one does (plan#4381)."""
-    assert listed("STARTED") == {"shekel-update-renovate.timer", "shekel-update-publish.timer"}
+    assert listed("STARTED") == {"shekel-update-renovate.timer", "shekel-update-prepare.timer"}

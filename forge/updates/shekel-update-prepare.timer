@@ -1,6 +1,6 @@
-# The weekly update, Mondays (ruling plan#2351): the publish, which requires the refresh, which
-# requires the preparation, so each start runs all three anew (shekel-update-publish.service). A
-# release reads this timer by its name (tools/release/_updates.py, HOST).
+# The weekly update, Mondays (ruling plan#2351): the preparation, which starts the refresh once it
+# has succeeded, which starts the publish the same way. A release names this timer
+# (tools/release/_updates.py, HOST).
 [Unit]
 Description=Shekel weekly update, Mondays (06:15 local)
 Documentation=file:///usr/local/lib/shekel-update/update.sh
@@ -11,7 +11,7 @@ Documentation=file:///usr/local/lib/shekel-update/update.sh
 OnCalendar=Mon *-*-* 06:15:00
 Persistent=true
 RandomizedDelaySec=5min
-Unit=shekel-update-publish.service
+Unit=shekel-update-prepare.service
 
 [Install]
 WantedBy=timers.target

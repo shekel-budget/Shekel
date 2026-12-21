@@ -22,9 +22,9 @@ from tools.ci import scratch
 from tools.ci.scratch import run
 from tools.quill.door import MARKERS
 from tools.release._plan import Inputs, Readers, plan
-from tools.release._journal import DONE, INVOCATION
+from tools.release._journal import DONE
 from tools.release._scans import SCAN
-from tools.release._updates import JOB, PAGE, REFRESH, Actions
+from tools.release._updates import HOST, JOB, PAGE, REFRESH, Actions
 
 
 def lock(*packages: tuple[str, str]) -> str:
@@ -333,7 +333,7 @@ def unit_started(unit: str, at: datetime, invocation: int) -> dict[str, str]:
     """The journal's record of the start of run ``invocation`` of ``unit`` at ``at``, as PID 1
     writes it: no result."""
     return {"__REALTIME_TIMESTAMP": str((at - _EPOCH) // timedelta(microseconds=1)),
-            "_PID": "1", "UNIT": unit, "JOB_TYPE": "start", INVOCATION: f"{invocation:032x}",
+            "_PID": "1", "UNIT": unit, "JOB_TYPE": "start", "INVOCATION_ID": f"{invocation:032x}",
             "MESSAGE": f"Starting {unit}..."}
 
 
@@ -345,16 +345,13 @@ def unit_ended(unit: str, at: datetime, result: str = DONE,
             "MESSAGE": f"Finished {unit}."}
 
 
-def never_started(unit: str, at: datetime) -> tuple[dict[str, str], dict[str, str]]:
-    """The journal's two records of the end of a start job of ``unit`` at ``at`` that ended
-    before the unit started, a unit it requires having failed, as PID 1 writes them: each
-    ``dependency``, the first with its invocation id empty, the second with none (measured
-    2026-12-20, :mod:`tools.release._journal`)."""
-    ended = unit_ended(unit, at, "dependency")
-    unnamed = {field: value for field, value in ended.items() if field != INVOCATION}
-    return ({**ended, INVOCATION: "", "MESSAGE": f"Dependency failed for {unit}."},
-            {**unnamed, "MESSAGE": f"{unit}: Job {unit}/start failed with result "
-                                   "'dependency'."})
+def host_ended(at: datetime, **steps: tuple[str, int]) -> list[dict[str, str]]:
+    """The journal's records of a run of each of the Monday update's three steps on this host, one
+    a minute, the publish's ended at ``at``, each ``done``: but for each of ``steps``, by its first
+    word (``preparation``, ``refresh``, ``publish``), its result and invocation."""
+    return [unit_ended(step.unit, at - timedelta(minutes=len(HOST) - 1 - place),
+                       *steps.get(step.name.partition(" ")[0], (DONE, 1)))
+            for place, step in enumerate(HOST)]
 
 
 def scan_started(at: datetime, invocation: int) -> dict[str, str]:

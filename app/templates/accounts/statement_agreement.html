@@ -168,7 +168,7 @@
       empty across them. The day-by-day comparison does not need one -- it
       compares what moved, which your lines say on their own. The balance
       columns fill in as soon as a recorded statement covering these days
-      states a balance its own lines can reach.
+      states a balance for one of them.
       {% else %}
       {% set copy = evidence_copy[run.anchor.evidence] %}
       The bank's balances are walked from
@@ -184,7 +184,7 @@
       {% for checkpoint in run.checkpoints %}
       {% set copy = evidence_copy[checkpoint.evidence] %}
       <br>
-      Also stated: <span class="font-mono">{{ money(checkpoint.observed) }}</span> on
+      Also stated: <span class="font-mono">{{ money(checkpoint.observed) }}</span> for
       {{ checkpoint.day }} ({{ checkpoint.file_name }}) --
       <span class="badge {{ copy.badge }}" title="{{ copy.sentence }}">{{ copy.label }}</span>
       {% if checkpoint.agrees %}
@@ -194,9 +194,8 @@
       -- the walk from the figure above says
       <span class="font-mono">{{ money(checkpoint.walked) }}</span> for that day.
       Every line between the two days is recorded, so either one of the two
-      figures is placed on a day it is not the balance for, or the lines
-      recorded between them are not what the bank posted; a figure the app
-      had to assume a day for is the usual case.
+      figures is wrong or is not the balance for its day, or the lines recorded
+      between them are not what the bank posted.
       {% endif %}
       {% endfor %}
       {% endif %}
@@ -209,7 +208,7 @@
       they lie between your imports, where nobody has recorded the lines,
       after your latest statement, where you have recorded what no statement
       covers yet, or in a stretch no statement places a balance on. Import the
-      missing span, or a statement stating a balance its own lines reach, and
+      missing span, or a statement stating a balance for one of those days, and
       they fill in.
     </p>
     {% endif %}

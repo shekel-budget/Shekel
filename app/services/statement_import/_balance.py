@@ -17,7 +17,7 @@ strongest standing bank level the run reaches, then the latest day.  Every
 other standing bank level the run reaches is read as a checkpoint,
 ``walked - observed``, which is the bank's record checked against itself: two
 of its own figures with every line between them recorded either agree to the
-cent or one of them was placed on a day it is not the balance for.  Until this
+cent or one of them is wrong, or on a day it is not the balance for.  Until this
 step ONE level was chosen for the whole account, so a ``file_chain`` level in
 an old run left every day of a later, disconnected run unpriced -- including
 that run's own placed day, whose crossing is empty.  A run holding lines and
@@ -51,11 +51,14 @@ fold's result rather than present with a guess, and
 :func:`~._anchor.window_opening` says which kind of absence it met: a gap, or
 an account the record prices nowhere.
 
-**The windows it reads are trustworthy only because deletion releases
-anchors** (:func:`~._anchor.release_anchors_from`): an import's window claims
+**A worked-out balance is trustworthy here only because deletion releases
+it** (:func:`~._anchor.release_anchors_from`): an import's window claims
 days its lines covered, and ``delete_import`` takes the lines only it sighted
 while a later overlapping import keeps its own window.  Before that release
-existed this reported "covered" over a `$150.00` hole.
+existed this reported "covered" over a `$150.00` hole.  A balance on the day its
+own file states (:mod:`._stated_day`) is the bank's for that day whatever lines
+go, so it stays, and a line missing between two of them shows as the difference
+of a checkpoint.
 
 Services-boundary discipline: no Flask import, no clock read.  It queries, which
 is this package's shape (:mod:`._identity`, :mod:`._anchor`) and for the same
@@ -80,6 +83,7 @@ from app.models.statement_import import (
     StatementLineSighting,
 )
 
+from ._adapters import exact_balance_day_source_ids
 from ._evidence import StandingFigure, evidence_among
 
 _ZERO_MONEY = Decimal("0.00")
@@ -102,8 +106,9 @@ class BankAnchor:
     name.
 
     Attributes:
-        day: The day the figure is the balance FOR -- the level's solved
-            ``observed_on``, never the day the file's header names.
+        day: The day the figure is the balance FOR -- the level's
+            ``observed_on``.  The day the file's header names only where its
+            source states the balance's own day (:mod:`._stated_day`).
         balance: What the bank said the account held at the end of that day.
         evidence: How firmly that figure is held, as the record stands
             (:mod:`._evidence`).
@@ -140,9 +145,9 @@ class Checkpoint:
     walks from its anchor, and every OTHER standing bank level the run
     reaches states a figure for a day the walk can price.  With every line
     between the two days recorded, the two figures either agree to the cent
-    or one of them is placed on a day it is not the balance for -- most often
-    a level whose day the import door had to ASSUME (ruling **R-GN**) rather
-    than solve.  It is REPORTED and it moves nothing (**R-BAL66**).
+    or one of them is wrong, or is placed on a day it is not the balance for,
+    which only a source whose day the import door has to work out can be
+    (:mod:`._anchor`).  It is REPORTED and it moves nothing (**R-BAL66**).
 
     Attributes:
         day: The level's own day.
@@ -152,6 +157,7 @@ class Checkpoint:
             is.
         evidence: How firmly the observed figure is held.
         file_name: The uploaded name of the statement that stated it.
+        import_id: The import that placed it.
     """
 
     day: date
@@ -159,6 +165,7 @@ class Checkpoint:
     walked: Decimal
     evidence: StatementBalanceEvidenceEnum
     file_name: str
+    import_id: int
 
     @property
     def difference(self) -> Decimal:
@@ -498,7 +505,7 @@ def _merged_runs(
 
 @dataclass(frozen=True)
 class Placement:
-    """One figure a file stated, placed on a day, and the days it rests on.
+    """One figure whose day was worked out, and the days it rests on.
 
     **It rests on the unbroken stretch of days that were imported when it was
     worked out**, from the first of them through the day it is for
@@ -533,7 +540,13 @@ class Placement:
 def placements_of(
     account_id: int, levels: "list[AccountAnchorHistory]",
 ) -> "list[Placement]":
-    """Return each of *levels* with the stretch of days it was worked out over.
+    """Return each WORKED-OUT one of *levels* with the days it was worked out over.
+
+    **A level whose file states its balance's own day is absent**
+    (:mod:`._stated_day`, **ruling#5117**): it was worked out from no line, so it
+    rests on none and no change of lines can undercut it.  It was withdrawn like
+    the rest until then, and deleting one of two statements that agreed took the
+    other's balance with it.
 
     The stretch is read off the windows of the imports up to and including
     the one that placed the level, in the order they ran
@@ -552,27 +565,31 @@ def placements_of(
             placed it.
 
     Returns:
-        One :class:`Placement` per level, in *levels*' order.  One query
-        however many are asked about, and none for an empty list.
+        One :class:`Placement` per worked-out level, in *levels*' order.  One
+        query however many are asked about, and none for an empty list.
     """
     if not levels:
         return []
     acts = (
         db.session.query(
-            StatementImport.id,
+            StatementImport.id, StatementImport.source_id,
             StatementImport.declared_start, StatementImport.declared_end,
         )
         .filter(StatementImport.account_id == account_id)
         .order_by(*StatementImport.act_order())
         .all()
     )
-    windows = [(start, end) for _import_id, start, end in acts]
+    windows = [(start, end) for _import_id, _source_id, start, end in acts]
+    exact = exact_balance_day_source_ids()
     through = {
         import_id: count
-        for count, (import_id, _start, _end) in enumerate(acts, start=1)
+        for count, (import_id, source_id, _start, _end) in enumerate(acts, start=1)
+        if source_id not in exact
     }
     placements = []
     for level in levels:
+        if level.statement_import_id not in through:
+            continue
         # Exactly one run holds it: ``budget.level_lies_within_file`` keeps a
         # level on its own file's window or the day before, and two runs are
         # never closer than a whole day nobody imported.
@@ -824,6 +841,7 @@ def _recorded_runs(
                     ),
                     evidence=evidence[level.statement_import_id],
                     file_name=names[level.statement_import_id],
+                    import_id=level.statement_import_id,
                 )
                 for level in reached
                 if level is not chosen

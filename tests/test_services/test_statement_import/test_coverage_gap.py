@@ -24,6 +24,7 @@ from app.services.statement_import import (
     BankBalances,
     BankAnchor,
     CoverageGap,
+    DayFinding,
     KnownOpening,
     ParsedStatement,
     RecordedRun,
@@ -115,7 +116,7 @@ class TestTheArmIsPure:
         assert balance.stated_on == date(2026, 3, 10)
         assert not balance.is_anchored
         assert balance.effective_on is None
-        assert balance.day_is_solved is False
+        assert balance.finding is DayFinding.BEYOND_A_GAP
         assert balance.disagreement is None
 
     def test_NOTHING_priced_is_a_first_import_and_still_assumes_its_day(self):
@@ -129,7 +130,7 @@ class TestTheArmIsPure:
         balance = resolve_anchor(parsed, None)
 
         assert balance.effective_on == date(2026, 3, 10)
-        assert balance.day_is_solved is False
+        assert balance.finding is DayFinding.ASSUMED
         assert balance.disagreement is None
 
     def test_a_PRICED_opening_solves_or_names_what_it_disagreed_with(self):
@@ -245,7 +246,7 @@ class TestThroughTheUploadDoor:
         )
 
         assert next_day.balance.effective_on == date(2026, 3, 4)
-        assert next_day.balance.day_is_solved is True
+        assert next_day.balance.finding is DayFinding.WORKED_OUT
         assert next_day.balance.evidence is _CORROBORATED
         assert len(bank_levels(seed_user["account"].id)) == 2
 
@@ -286,7 +287,7 @@ class TestThroughTheUploadDoor:
         assert earlier.balance.disagreement.still_stands is False
         assert later.balance.effective_on == date(2026, 3, 20)
         assert later.balance.evidence is _UNCORROBORATED
-        assert later.balance.day_is_solved is False
+        assert later.balance.finding is DayFinding.ASSUMED
         standing = [
             level for level, release in bank_levels(seed_user["account"].id)
             if release is None

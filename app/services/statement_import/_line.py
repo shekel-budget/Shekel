@@ -126,10 +126,11 @@ class ParsedStatement:
         declared_end: The last such day, inclusive.
         stated_balance: The balance the file's own header CLAIMS, or ``None``
             for a source that states none.  **It is the bank's claim, and the
-            day it is the balance FOR is a second fact the lines solve**
-            (:mod:`._anchor`, ruling **R-GF**): a bank writes this figure as of
-            the export INSTANT, so on the developer's 2026-08-16 export it read
-            ``$4,747.63`` -- 2026-08-13's closing -- over a file listing two
+            day it is the balance FOR is a second fact**, which some sources
+            state (:mod:`._stated_day`, **ruling#5117**) and the lines solve for
+            the rest (:mod:`._anchor`, ruling **R-GF**): SECU writes this figure
+            as of the export INSTANT, so on the developer's 2026-08-16 export it
+            read ``$4,747.63`` -- 2026-08-13's closing -- over a file listing two
             2026-08-14 lines worth ``-$1,006.72``.  It is recorded verbatim and
             never rewritten; what the import worked out about it is a LEVEL
             row naming the import (plan step ``balance:X-bj-1``).

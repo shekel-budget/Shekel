@@ -34,6 +34,10 @@ The public surface, and what each piece is for:
   returned as a :class:`StatementPlan` and read without performing it: what a
   file WOULD add, for a reader deriving the reconcile's acts on a copy before
   any of them (plan step ``balance:X-bk-2``, step#1192).
+* :class:`DayFinding` -- how the day of a file's own balance was reached, or why
+  the file has none.  A source that states that day has its balance placed there
+  (**ruling#5117**); one whose header is only the day of the export has it worked
+  out by :func:`resolve_anchor`.
 * :func:`record_statement` -- the one write door, performing that plan and
   returning :class:`ImportOutcome`.  A placed figure is a LEVEL row naming the import
   (plan step ``balance:X-bj-1``), and :func:`bank_levels` is the one read of
@@ -65,6 +69,7 @@ difference at the cash cutover (``balance:X-f3c``).
 from ._adapters import parse_statement, supported_sources
 from ._anchor import (
     CoverageGap,
+    DayFinding,
     Disagreement,
     ImportedBalance,
     KnownOpening,
@@ -130,6 +135,7 @@ __all__ = [
     "BankBalances",
     "Checkpoint",
     "CoverageGap",
+    "DayFinding",
     "Disagreement",
     "GroupPairing",
     "ImportOutcome",

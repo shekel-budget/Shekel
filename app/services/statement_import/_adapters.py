@@ -20,6 +20,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from app import ref_cache
 from app.enums import StatementSourceEnum
 from app.models.account import Account
 from app.services.account_category import is_liability_account
@@ -42,6 +43,12 @@ class SourceAdapter:
             about the SOURCE rather than about one file, so it is known before
             a byte is read, and a reader whose format can state the other kind
             refuses such a file as one it does not read.
+        balance_day_is_exact: ``True`` when the day a file writes beside its
+            balance is the day that balance is for, so nothing is worked out
+            (:mod:`._stated_day`, **ruling#5117**).  ``False`` when it is only
+            the day of the export, which the lines can be behind
+            (:mod:`._anchor`).  A fact about the source, measured on its real
+            files, as :attr:`for_a_card` is.
         file_types: The files the form's picker shows, as its ``accept`` list.
             A convenience for the owner: the reader decides what the bytes are.
         download_note: What to ask the bank for, in words for the owner: which
@@ -50,6 +57,7 @@ class SourceAdapter:
 
     parse: "Callable[[bytes], ParsedStatement]"
     for_a_card: bool
+    balance_day_is_exact: bool
     file_types: str
     download_note: str
 
@@ -84,6 +92,8 @@ _ADAPTERS = {
     StatementSourceEnum.SECU_CHECKING_CSV: SourceAdapter(
         parse=_secu_csv.parse,
         for_a_card=False,
+        # The 2026-08-21 export is headed 08-21 and states 08-18's closing.
+        balance_day_is_exact=False,
         file_types=".csv,text/csv",
         # **It offers the running-balance column rather than requiring it.**
         # The note once read "with the running-balance column included", which
@@ -101,6 +111,8 @@ _ADAPTERS = {
     StatementSourceEnum.CAPITAL_ONE_CARD_OFX: SourceAdapter(
         parse=_capital_one_ofx.parse,
         for_a_card=True,
+        # ``DTASOF`` is the moment of the download in all three real files.
+        balance_day_is_exact=True,
         file_types=".ofx",
         download_note=(
             "Download your card's transactions from Capital One as OFX, not "
@@ -150,6 +162,22 @@ def adapter_for(source: StatementSourceEnum) -> SourceAdapter:
             f"imported."
         )
     return adapter
+
+
+def exact_balance_day_source_ids() -> "frozenset[int]":
+    """Return the sources whose files state the day their balance is for.
+
+    :attr:`SourceAdapter.balance_day_is_exact` for a reader holding stored
+    imports, which name their source by its ``ref.statement_sources`` id.
+
+    Returns:
+        Those sources' ids.
+    """
+    return frozenset(
+        ref_cache.statement_source_id(member)
+        for member, adapter in _ADAPTERS.items()
+        if adapter.balance_day_is_exact
+    )
 
 
 def parse_statement(

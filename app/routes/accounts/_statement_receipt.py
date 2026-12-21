@@ -11,6 +11,7 @@ Split out of that module as it neared pylint's 1,000-line ceiling (ruling#3544).
 from dataclasses import dataclass
 
 from app.enums import StatementBalanceEvidenceEnum
+from app.services.statement_import import DayFinding
 
 
 @dataclass(frozen=True)
@@ -85,6 +86,68 @@ EVIDENCE_COPY = {
 }
 
 
+#: What the statements page's badge says of a balance no day holds, by what the
+#: stored import still tells (:attr:`~app.services.statement_import
+#: .ImportedBalance.finding`).  ``None`` is a cause only the import itself knew:
+#: the record reached the file and no day reconciled it, or nothing recorded
+#: reached it at all.  So that sentence names both and says how to read the cause
+#: again: a file refused against a wrong first balance stays refused however many
+#: later ones come (task#5054).  Importing again changes nothing for the other
+#: two, which turn on the file's own days alone.
+NOT_PLACED_COPY = {
+    DayFinding.BEFORE_THE_FILE: (
+        "This balance is as of a day earlier than any this file covers, so it "
+        "does not say what the account held on any of them."
+    ),
+    DayFinding.AFTER_THE_FILE: (
+        "This balance is as of a day later than any this file covers, so it "
+        "does not say what the account held on any of them."
+    ),
+    None: (
+        "No day holds this figure: either no day this file covers reconciled it "
+        "with what was already recorded before it was imported, or nothing "
+        "already recorded reached this file to check it. Importing the file "
+        "again says which, and what to do about it."
+    ),
+}
+
+
+def _apart(balance):
+    """Return how far a balance is from the one it disagrees with, as text.
+
+    Args:
+        balance: The :class:`~app.services.statement_import.ImportedBalance`,
+            its disagreement present.
+
+    Returns:
+        The unsigned difference on the day the two are compared.
+    """
+    return f"{abs(balance.stated - balance.disagreement.comes_to)} apart"
+
+
+def _compared(balance):
+    """Return the other balance, what it comes to on this one's day, and the gap.
+
+    **"Its balance for", and not "on"**: the day is the one the app holds the
+    figure on, which for a SECU file is worked out and is often not the day the
+    file's header names.
+
+    Args:
+        balance: The :class:`~app.services.statement_import.ImportedBalance`,
+            its disagreement present.
+
+    Returns:
+        The sentence.
+    """
+    recorded = balance.disagreement.recorded
+    return (
+        f"{recorded.file_name} states {recorded.balance}, its balance for "
+        f"{recorded.day}, which the lines carry to "
+        f"{balance.disagreement.comes_to} on {balance.disagreement.on}: "
+        f"{_apart(balance)}."
+    )
+
+
 def _unplaced_sentence(outcome):
     """Return what the receipt says of a stated balance no day could hold.
 
@@ -95,15 +158,16 @@ def _unplaced_sentence(outcome):
     Returns:
         The reason, and what the owner can do about it.
 
-    **Three reasons, calling for different acts** (ruling
+    **Four reasons, calling for different acts** (ruling
     **bank_import:R-BI35**).  Where the balance is dated before the file's own
-    days, no act here can place it (**finding#5090**).  Where nothing recorded
-    reaches the file, the remedy is the span nobody imported.  Where a recorded
-    balance did reach it and no day reconciled the two, the sentence names that
-    balance, its file and how far apart they are (task#5054): a first import has
-    nothing to be checked against, so one whose own figure is a cent out is
-    recorded, and until this named it every right file after it was refused with
-    no way to find out why.
+    days, no act here can place it (**finding#5090**).  Where it is dated after
+    them, the remedy is a file that runs to the day it is downloaded
+    (**ruling#5117**).  Where nothing recorded reaches the file, it is the span
+    nobody imported.  Where a recorded balance did reach it and no day reconciled
+    the two, the sentence names that balance, its file and how far apart they are
+    (task#5054): a first import has nothing to be checked against, so one whose
+    own figure is a cent out is recorded, and until this named it every right
+    file after it was refused with no way to find out why.
 
     **It asserts no cause** (finding **BI-489**, developer ruling 2026-09-12):
     a date-range export states a balance its lines stop short of, and an
@@ -118,13 +182,21 @@ def _unplaced_sentence(outcome):
     """
     balance = outcome.balance
     stated = f"It states {balance.stated} as of {balance.stated_on}"
-    if outcome.balance_predates_it:
+    if balance.finding is DayFinding.BEFORE_THE_FILE:
         return (
             f"{stated}, earlier than any day this file covers (it starts on "
             f"{outcome.declared_start}), so it does not say what the account "
             f"held on any of them and no balance was recorded from it."
         )
-    if balance.disagreement is None:
+    if balance.finding is DayFinding.AFTER_THE_FILE:
+        return (
+            f"{stated}, later than any day this file covers (it ends on "
+            f"{outcome.declared_end}), so it does not say what the account "
+            f"held on any of them and no balance was recorded from it.  A file "
+            f"whose days run to the day you download it states one that can be "
+            f"recorded."
+        )
+    if balance.finding is DayFinding.BEYOND_A_GAP:
         # **"Give no balance for", and not "cover"**: a second file after the
         # gap follows on from the first, whose lines DO cover the day before it
         # and whose own figure was placed nowhere.
@@ -136,16 +208,13 @@ def _unplaced_sentence(outcome):
             f"the span that is missing lets a later import place one."
         )
     recorded = balance.disagreement.recorded
-    apart = abs(balance.stated - balance.disagreement.comes_to)
     # **"Before it was imported" and not "before it"**: the record checked
     # against may lie INSIDE the file's own days, its opening worked back from
     # there (**ruling#4859** and **ruling#4870**).
     reason = (
         f"{stated}, which no day it covers reconciles with what was already "
         f"recorded before it was imported, so no balance was recorded from it.  "
-        f"{recorded.file_name} states {recorded.balance} on {recorded.day}, "
-        f"which the lines carry to {balance.disagreement.comes_to} on "
-        f"{balance.disagreement.on}: {apart} apart."
+        f"{_compared(balance)}"
     )
     if not balance.disagreement.still_stands:
         return (
@@ -158,10 +227,60 @@ def _unplaced_sentence(outcome):
     return (
         f"{reason}  Nothing has confirmed the balance in {recorded.file_name}, "
         f"so either file may be the one that is wrong.  If a later statement is "
-        f"{apart} apart from it too, it is {recorded.file_name}: delete that "
+        f"{_apart(balance)} from it too, it is {recorded.file_name}: delete that "
         f"import, import this file again, and then import "
         f"{recorded.file_name} again to put back any line only it held."
     )
+
+
+def _placed_sentence(balance):
+    """Return what the receipt says of a balance the import placed on a day.
+
+    Args:
+        balance: The :class:`~app.services.statement_import.ImportedBalance`.
+
+    Returns:
+        How firmly it is held, then whatever the owner has to judge: a day that
+        is not the one the file names, a day that was guessed, or a recorded
+        balance it disagrees with.
+
+    **The gap between the two days is stated for every evidence level** rather
+    than only the weakest.  An ordinary export's header sits a day past its last
+    line; the developer's 2026-01-02..2026-03-31 export, pulled 2026-08-23, sits
+    **145 days** past it and `$255.41` out.  A gap the owner can see is a gap the
+    owner can judge.
+
+    **A balance that disagrees is kept, and it offers no act** (**ruling#5117**):
+    nothing has to be deleted or imported again for the next right file to be
+    placed.
+    """
+    sentences = [EVIDENCE_COPY[balance.evidence].sentence]
+    if balance.effective_on != balance.stated_on:
+        sentences.append(
+            f"The figure is placed at {balance.effective_on}, where "
+            f"the file states it as of {balance.stated_on}."
+        )
+    if balance.finding is DayFinding.ASSUMED:
+        # **A GUESSED day is said out loud** (plan step ``bank_import:X-gc``,
+        # ruling **R-GN**).  The evidence level cannot carry it: a figure whose
+        # day was solved can read ``uncorroborated`` too, once the balance it was
+        # checked against is withdrawn.
+        #
+        # **It says no balance could check it, and never that nothing recorded
+        # reaches the file** (**finding#4905**): the days before it can all be
+        # recorded, the balance they held withdrawn.
+        sentences.append(
+            "Its day was taken from the file rather than worked out: this "
+            "account held no balance from another statement to check it "
+            "against."
+        )
+    if balance.disagreement is not None:
+        sentences.append(_compared(balance))
+        sentences.append(
+            "Both balances are kept, and Books vs bank shows which one the app "
+            "goes by."
+        )
+    return "  ".join(sentences)
 
 
 def _balance_sentence(outcome):
@@ -171,59 +290,24 @@ def _balance_sentence(outcome):
         outcome: The :class:`~app.services.statement_import.ImportOutcome`.
 
     Returns:
-        One sentence, plus the PLACEMENT whenever the day the figure is placed
-        at differs from the day the file names.
-
-    **The gap between those two days is the number the owner has to judge**,
-    and it is stated for every evidence level rather than only the weakest.  An
-    ordinary export's header sits a day past its last line; the developer's
-    2026-01-02..2026-03-31 export, pulled 2026-08-23, sits **145 days** past it
-    and `$255.41` out.  A gap the owner can see is a gap the owner can judge.
+        The sentences for a file stating none, for one placed nowhere, or for
+        one on a day.
     """
     if outcome.balance is None:
         return "It states no balance, so there was none to check."
     if not outcome.balance.is_anchored:
         return _unplaced_sentence(outcome)
-    copy = EVIDENCE_COPY[outcome.balance.evidence]
-    placement = (
-        ""
-        if outcome.balance.effective_on == outcome.balance.stated_on
-        else (
-            f"  The figure is placed at {outcome.balance.effective_on}, where "
-            f"the file states it as of {outcome.balance.stated_on}."
-        )
-    )
-    # **A GUESSED day is said out loud** (plan step ``bank_import:X-gc``,
-    # ruling **R-GN**).  The evidence level cannot carry it: a figure whose day
-    # was solved can read ``uncorroborated`` too, once the balance it was
-    # checked against is withdrawn.
-    #
-    # **It says no balance could check it, and never that nothing recorded
-    # reaches the file** (**finding#4905**): the days before it can all be
-    # recorded, the balance they held withdrawn.  Nor that the day is its last
-    # line's: a file that declares its own window is placed at the window's end.
-    guessed = (
-        ""
-        if outcome.balance.day_is_solved
-        else (
-            "  Its day was taken from the file rather than worked out: this "
-            "account held no balance from another statement to check it "
-            "against."
-        )
-    )
-    return f"{copy.sentence}{placement}{guessed}"
+    return _placed_sentence(outcome.balance)
 
 
 def import_flash(outcome):
     """Return the flash text and category for a successful import.
 
-    **A file whose figure the app could not CHECK gets a warning, not a green
-    tick**, and there are four such states.  Three are absences: a file
-    stating no balance at all, one stating a balance no day it covers
-    reconciles with what was already recorded, and one the record could not
-    check because a span nobody imported lies between them (ruling
-    **bank_import:R-BI35**).  The fourth is a placement the app GUESSED
-    (ruling **R-GN**, 2026-08-25).
+    **Three things about a file's figure earn a warning rather than a green
+    tick**: no balance was recorded from it, whether because it states none or
+    for any of :func:`_unplaced_sentence`'s reasons; its day was GUESSED (ruling
+    **R-GN**, 2026-08-25); or it was recorded and disagrees with another
+    statement held at least as firmly (**ruling#5117**).
 
     **The evidence level cannot tell a guess from a proof, and reading it alone
     was measured wrong.**  ``uncorroborated`` is what a figure reads in two
@@ -236,9 +320,10 @@ def import_flash(outcome):
     whose header names a day **145 days** past its last line and `$255.41` from
     what its own 139 lines imply: as an account's first import it came back
     ``effective_on=2026-03-31``, ``is_anchored=True``, category ``success``.
-    :attr:`~app.services.statement_import.ImportedBalance.day_is_solved` is the
+    :attr:`~app.services.statement_import.ImportedBalance.finding` is the
     fact that separates them, and :func:`_balance_sentence` says it in words
-    beside this colour.
+    beside this colour.  A source that states its balance's own day never
+    guesses one, so a card's first import earns no warning here.
 
     **What the ruling removed, and what it did not.**  It removed the warning
     that fired on the corroboration LEVEL, which SECU's dropped running-balance
@@ -283,7 +368,8 @@ def import_flash(outcome):
     unproven = (
         outcome.balance is None
         or not outcome.balance.is_anchored
-        or not outcome.balance.day_is_solved
+        or outcome.balance.finding is DayFinding.ASSUMED
+        or outcome.balance.disagreement is not None
     )
     balance = f"  {_balance_sentence(outcome)}"
     if not outcome.recorded_count:

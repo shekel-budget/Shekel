@@ -73,7 +73,7 @@ class TestTheAccountPageLinksHere:
         plan step ``bank_import:X-gc`` deliberately did not remove.**  A first
         import has nothing to solve its day against, so
         :func:`~app.services.statement_import.resolve_anchor` takes the file's
-        last line -- ``day_is_solved`` is ``False`` -- and the developer's
+        last line -- the finding is ``ASSUMED`` -- and the developer's
         ruling **R-GN** (2026-08-25) is that a GUESSED placement earns the
         warning
         where a merely uncorroborated LEVEL no longer does.

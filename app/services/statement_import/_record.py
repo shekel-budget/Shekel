@@ -69,9 +69,9 @@ from app.models.statement_import import (
 )
 
 from ._anchor import (
+    DayFinding,
     ImportedBalance,
     LineChange,
-    predates_window,
     release_anchors_from,
 )
 from ._balance import bank_record
@@ -79,6 +79,7 @@ from ._identity import record_identity
 from ._line import KeyedLine, StatementLine
 from ._merchants import resolve_merchants
 from ._plan import _Reconciled, plan_statement
+from ._stated_day import disagreement_on_record
 
 
 @dataclass(frozen=True)
@@ -125,17 +126,6 @@ class ImportOutcome:
     declared_end: date
     balance: ImportedBalance | None
     anchors_released: int
-
-    @property
-    def balance_predates_it(self) -> bool:
-        """Return whether the balance is dated before any day this file covers.
-
-        Such a claim was placed on no day (:func:`~._anchor.predates_window`),
-        and the receipt says so rather than naming a cause it does not have.
-        """
-        return self.balance is not None and predates_window(
-            self.declared_start, self.balance.stated_on,
-        )
 
     @property
     def already_known(self) -> int:
@@ -363,20 +353,27 @@ def _as_recorded(
     Returns:
         *balance*, with how firmly it is held where the import placed one -- its
         own level always stands here, since an import never releases it with its
-        own lines (:class:`~._anchor.LineChange`) -- and, where it disagreed
-        with a recorded balance, whether that one still stands.
+        own lines (:class:`~._anchor.LineChange`).  One placed on the day its
+        file states also says which balance it disagrees with, which nothing
+        asked before it was placed (**ruling#5117**); one placed nowhere for
+        disagreeing says whether that balance still stands.
     """
     if balance is None:
         return None
-    # One entry for every balance that stands, so it answers both questions.
-    standing = bank_record(account_id).evidence
+    record = bank_record(account_id)
+    if balance.finding is DayFinding.STATED:
+        return replace(
+            balance, evidence=record.evidence[import_id],
+            disagreement=disagreement_on_record(record, import_id),
+        )
     if balance.is_anchored:
-        return replace(balance, evidence=standing[import_id])
+        return replace(balance, evidence=record.evidence[import_id])
     if balance.disagreement is None:
         return balance
     return replace(balance, disagreement=replace(
         balance.disagreement,
-        still_stands=balance.disagreement.recorded.import_id in standing,
+        # One entry for every balance that stands.
+        still_stands=balance.disagreement.recorded.import_id in record.evidence,
     ))
 
 
@@ -466,8 +463,7 @@ def record_statement(
     # for, as a row in the same relation the owner's true-ups occupy, naming
     # this import.  Its amount is the claim -- the key
     # ``fk_anchor_history_statement_import_claim`` would refuse anything else.
-    # Written after the lines because it is a conclusion drawn from them,
-    # and inside the declared window by ``budget.level_lies_within_file``.
+    # Inside the declared window by ``budget.level_lies_within_file``.
     if balance is not None and balance.is_anchored:
         db.session.add(AccountAnchorHistory(
             account_id=account_id,

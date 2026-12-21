@@ -739,6 +739,14 @@ inbox on the card account, and the balance is a level in the held sign, negative
   one a merchant rule names. It is a negative purchase on the card, never income.
 - **An interest line** matches the finance-charge row, and **a reward credit** matches a redemption.
 
+**Its balance goes on the day the file states** (ruling#5117), and nothing is worked out from the
+lines, because the file states the balance's own moment (`DTASOF`) beside the days it covers. A
+checking export states only the day it was downloaded, so its day is still worked out. A card
+balance is recorded when the file covers its day and left out otherwise; its lines are recorded
+either way. Two that agree confirm each other, one that agrees with nothing is kept and shows on
+Books vs bank as off by its difference, and nothing recorded or deleted later withdraws one. So the
+order the files come in changes nothing.
+
 These are bank_import steps, not card steps, and they are what make the card's history real.
 
 ## 4. What this deletes

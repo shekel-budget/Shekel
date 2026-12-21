@@ -20,17 +20,16 @@ _FILE_CHAIN = StatementBalanceEvidenceEnum.FILE_CHAIN
 _UNCORROBORATED = StatementBalanceEvidenceEnum.UNCORROBORATED
 
 
-def _parsed(lines, stated, stated_on, *, window=None):
-    """Return the file *lines* came from, declaring *window* or its extremes.
+def _parsed(lines, stated, stated_on):
+    """Return the file *lines* came from, declaring its first..last line day.
 
     The shape :func:`solve_effective_day` and :func:`resolve_anchor` take
     since plan step ``bank_import:X-f6b-1``: the claim and the declared
-    window ride with the lines.  A CSV declares its first..last line day, so
-    that is the default; a case about a QUIET day inside a declared window
-    states one wider than its lines.
+    window ride with the lines.  SECU's CSV is the one source whose day is
+    solved, and its window is its own line extremes.
     """
     days = [line.posted_on for line in lines]
-    start, end = window or (min(days), max(days))
+    start, end = min(days), max(days)
     return ParsedStatement(
         external_account_id="X",
         lines=lines,

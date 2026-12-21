@@ -28,6 +28,7 @@ from app.enums import StatementBalanceEvidenceEnum, StatementSourceEnum
 from app.services.statement_import import (
     BankAnchor,
     CoverageGap,
+    DayFinding,
     KnownOpening,
     ParsedStatement,
     StatementLine,
@@ -109,7 +110,7 @@ class TestTheClaimIsPlacedFromABalanceInsideTheFile:
         )
 
         assert longer.balance.effective_on == date(2026, 3, 12)
-        assert longer.balance.day_is_solved is True
+        assert longer.balance.finding is DayFinding.WORKED_OUT
         # The 965.00 was a first import's, confirmed by nothing until this:
         # the -3.00 on 03-12 lies between the two and carries one to the other
         # (**ruling#5087**; it read uncorroborated under ruling#150).
@@ -128,7 +129,7 @@ class TestTheClaimIsPlacedFromABalanceInsideTheFile:
         )
 
         assert longer.balance.effective_on == date(2026, 3, 10)
-        assert longer.balance.day_is_solved is True
+        assert longer.balance.finding is DayFinding.WORKED_OUT
 
     def test_an_OLDER_overlapping_export_is_placed_though_the_balance_is_later(
         self, app, db, seed_user,
@@ -146,7 +147,7 @@ class TestTheClaimIsPlacedFromABalanceInsideTheFile:
         )
 
         assert older.balance.effective_on == date(2026, 3, 12)
-        assert older.balance.day_is_solved is True
+        assert older.balance.finding is DayFinding.WORKED_OUT
         # The -7.00 on 03-20 lies between the two (**ruling#5087**).
         assert older.balance.evidence is _CORROBORATED
 

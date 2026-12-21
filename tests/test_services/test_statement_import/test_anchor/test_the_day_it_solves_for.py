@@ -9,8 +9,8 @@ import pytest
 
 from app.services.statement_import import (
     CoverageGap,
+    DayFinding,
     StatementBalanceUnexplained,
-    ParsedStatement,
     resolve_anchor,
     solve_effective_day,
 )
@@ -140,50 +140,23 @@ class TestTheSolveFindsTheDayTheFigureIsFor:
             Decimal("1000.00"),
         ) == date(2026, 3, 2)
 
-    def test_a_window_WIDER_than_its_lines_lands_on_the_STATED_day(self):
-        """The wide-window case R-BAL71 was ruled for, with a line in it (R-BAL74).
+    def test_a_header_dated_BETWEEN_two_lines_is_a_day_in_its_own_right(self):
+        """The quiet day the header itself names (ruling **R-BAL74**).
 
-        A window 03-01..03-10 holding one line on 03-02; the header states
-        1100.00 (the closing after it) as of 03-08.  The figure is the
-        balance at the end of 03-08 too, and 03-08 is the day the bank
-        stated it, so 03-08 is named -- not 03-02, and not 03-10, which the
-        bank had not reached.
+        Lines on 03-02 (+100) and 03-10 (-5), the header stating 1100.00 as of
+        03-08: a file listing a line past its own header.  The figure is the
+        balance at the end of 03-08 as well as of 03-02, and 03-08 is the day
+        the bank stated it, so 03-08 is named -- not 03-02, and not 03-10, which
+        the bank had not reached.
         """
-        lines = [_line(date(2026, 3, 2), "100.00")]
+        lines = [
+            _line(date(2026, 3, 2), "100.00"), _line(date(2026, 3, 10), "-5.00"),
+        ]
 
         assert solve_effective_day(
-            _parsed(
-                lines, Decimal("1100.00"), date(2026, 3, 8),
-                window=(date(2026, 3, 1), date(2026, 3, 10)),
-            ),
+            _parsed(lines, Decimal("1100.00"), date(2026, 3, 8)),
             Decimal("1000.00"),
         ) == date(2026, 3, 8)
-
-    def test_a_window_with_NO_line_lands_on_the_stated_day_or_nowhere(self):
-        """A quiet window: the figure IS the opening, or the file says nothing."""
-        placed = resolve_anchor(
-            ParsedStatement(
-                external_account_id="X", lines=[],
-                declared_start=date(2026, 3, 1), declared_end=date(2026, 3, 7),
-                stated_balance=Decimal("1000.00"),
-                stated_balance_on=date(2026, 3, 7),
-            ),
-            _known("1000.00"),
-        )
-        unplaced = resolve_anchor(
-            ParsedStatement(
-                external_account_id="X", lines=[],
-                declared_start=date(2026, 3, 1), declared_end=date(2026, 3, 7),
-                stated_balance=Decimal("1001.00"),
-                stated_balance_on=date(2026, 3, 7),
-            ),
-            _known("1000.00"),
-        )
-
-        assert placed.effective_on == date(2026, 3, 7)
-        assert placed.day_is_solved
-        assert unplaced.effective_on is None
-        assert not unplaced.is_anchored
 
 
 class TestWhichOpeningItSolvesAgainst:
@@ -204,7 +177,7 @@ class TestWhichOpeningItSolvesAgainst:
         )
 
         assert balance.effective_on == date(2026, 3, 2)
-        assert balance.day_is_solved
+        assert balance.finding is DayFinding.WORKED_OUT
         assert balance.is_anchored
         assert balance.evidence is None
 
@@ -218,7 +191,7 @@ class TestWhichOpeningItSolvesAgainst:
         )
 
         assert balance.effective_on == date(2026, 3, 2)
-        assert balance.day_is_solved
+        assert balance.finding is DayFinding.WORKED_OUT
         assert balance.evidence is None
 
     def test_with_NOTHING_to_check_against_the_day_is_ASSUMED(self):
@@ -231,7 +204,7 @@ class TestWhichOpeningItSolvesAgainst:
         )
 
         assert balance.effective_on == date(2026, 3, 2)
-        assert not balance.day_is_solved
+        assert balance.finding is DayFinding.ASSUMED
         assert balance.disagreement is None
 
     def test_the_assumed_day_is_BOUNDED_by_the_day_the_header_names(self):
@@ -308,6 +281,7 @@ class TestAFileMayStateABalanceItsOwnLinesCannotReach:
         assert balance.stated_on == date(2026, 8, 23)
         assert balance.effective_on is None
         assert not balance.is_anchored
+        assert balance.finding is DayFinding.UNRECONCILED
 
     def test_a_mismatch_against_RECORDED_history_is_never_the_files_fault(
         self,
@@ -433,7 +407,7 @@ class TestAFileThatCONTRADICTSItselfIsRefused:
         )
 
         assert balance.effective_on == date(2026, 3, 1)
-        assert balance.day_is_solved
+        assert balance.finding is DayFinding.WORKED_OUT
 
 
 class TestABalanceDatedBeforeTheFilesOwnDays:
@@ -460,6 +434,7 @@ class TestABalanceDatedBeforeTheFilesOwnDays:
         assert balance.stated == Decimal("777.00")
         assert balance.stated_on == date(2026, 2, 20)
         assert not balance.is_anchored
+        assert balance.finding is DayFinding.BEFORE_THE_FILE
         assert balance.disagreement is None
 
     @pytest.mark.parametrize("stated_on, placed_on", [

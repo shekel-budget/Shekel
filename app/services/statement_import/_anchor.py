@@ -1,6 +1,13 @@
-"""Which day is a statement's stated balance the balance FOR, and how firmly?
+"""Which day is a stated balance the balance FOR, where its file cannot say?
 
-**A bank states its balance as of the EXPORT INSTANT and labels it with the
+**This serves a source whose header names only the day of the export**
+(:attr:`~._adapters.SourceAdapter.balance_day_is_exact` ``False``), which is
+SECU's checking CSV and no other.  A source that states its balance's own day has
+nothing to work out, and :mod:`._stated_day` places it; what both hand back
+(:class:`ImportedBalance`) is here, and so is the release, which reaches the
+placements worked out here and no others.
+
+**SECU states its balance as of the EXPORT INSTANT and labels it with the
 export's own day, so the day on the header is not the day the figure is for.**
 Measured on the developer's own SECU exports: the 2026-08-21 file reads
 ``Balance as of 08/21/2026,2501.310000`` while its last line is 08-18 and
@@ -19,16 +26,12 @@ day} + {the day the window ends, or the day the header names if earlier}``,
 bounded above by the day the header itself names.  **The line days and the
 stated day, NOT every day of the window** (ruling **R-BAL74**, amending
 **R-BAL71**'s candidate clause; developer 2026-09-18 on X-f6b-1's adversarial
-review): a source that declares its own window, and shows no line since
-its last file, still places the bank's figure on the day the bank stated
-it, because that day is a candidate in its own right; a CSV, whose window is
-its own line extremes, keeps exactly the candidates it had.  The build's
-first cut took EVERY day of the window and named the LATEST satisfying one,
-which put a figure that lags its file onto the last QUIET day after the line
-it is the closing of -- and that is money, not naming: the cash walk treats
-an app row settled on or before a level's day as already inside the bank's
-figure, so on the developer's own 08-16 lag shape over a weekend a purchase
-settled on the Saturday was absorbed into Friday's closing and Monday's
+review).  The build's first cut took EVERY day of the window and named the
+LATEST satisfying one, which put a figure that lags its file onto the last QUIET
+day after the line it is the closing of -- and that is money, not naming: the
+cash walk treats an app row settled on or before a level's day as already inside
+the bank's figure, so on the developer's own 08-16 lag shape over a weekend a
+purchase settled on the Saturday was absorbed into Friday's closing and Monday's
 derived balance read `$25.00` high until the next assertion.  Found by
 adversarial review 2026-09-18.
 
@@ -54,8 +57,8 @@ file disagreeing with itself.  An earlier draft refused on a mismatch against
 RECORDED history too, and an adversarial review reproduced it rejecting an
 honest export while blaming the file for the app's own stale anchor.
 
-**An anchor is a conclusion drawn from lines, so the doors that CHANGE lines
-release it** (:func:`release_anchors_from`).  Recording a line inside the
+**An anchor placed here is a conclusion drawn from lines, so the doors that
+CHANGE lines release it** (:func:`release_anchors_from`).  Recording a line inside the
 unbroken stretch of days that were imported when an anchor was worked out
 means that anchor was solved without it; deleting an import means the lines it
 was solved against are gone.  Both were reproduced as silently wrong openings
@@ -97,6 +100,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from decimal import Decimal
+from enum import Enum
 
 from app.enums import StatementBalanceEvidenceEnum
 from app.extensions import db
@@ -116,6 +120,36 @@ from ._integrity import opening_balance
 from ._line import ParsedStatement
 
 _ONE_DAY = timedelta(days=1)
+
+
+class DayFinding(Enum):
+    """What an import found out about the day a stated balance is for.
+
+    One answer rather than several to infer from: the receipt words each of the
+    seven differently, and warns on some.  The first three PLACED the balance.
+
+    Attributes:
+        STATED: The source states the balance's own day, and the file covers it.
+        WORKED_OUT: The lines solved it against a balance already known.
+        ASSUMED: Nothing recorded could check it, so the file's last day was
+            taken: a guess, which earns a warning (ruling **R-GN**).
+        BEFORE_THE_FILE: Dated too early for the file to vouch for
+            (**finding#5090**).
+        AFTER_THE_FILE: The source states the balance's own day, and it is later
+            than any the file covers (**ruling#5117**).
+        BEYOND_A_GAP: A span nobody imported lies between the file and every
+            recorded balance (:class:`CoverageGap`).
+        UNRECONCILED: A recorded balance reached the file, and no day of it
+            agreed (:class:`Disagreement`).
+    """
+
+    STATED = "stated"
+    WORKED_OUT = "worked_out"
+    ASSUMED = "assumed"
+    BEFORE_THE_FILE = "before_the_file"
+    AFTER_THE_FILE = "after_the_file"
+    BEYOND_A_GAP = "beyond_a_gap"
+    UNRECONCILED = "unreconciled"
 
 
 @dataclass(frozen=True)
@@ -150,21 +184,26 @@ class PlacementRelease:
 
 @dataclass(frozen=True)
 class Disagreement:
-    """The recorded balance an unplaced figure could not be reconciled with.
+    """The recorded balance a file's own does not agree with.
 
     What the receipt names so the owner can judge which of the two files is
-    wrong (task#5054).  A first import whose own stated balance is wrong is
-    placed, since nothing can check it, and every right file after it is then
-    refused a place; until this the receipt said only that no day reconciled the
-    figure, which named neither the file at fault nor the way out.
+    wrong (task#5054).  **What it means for the file turns on its source**:
+
+    * One whose day has to be worked out was placed NOWHERE because of it, and
+      it is known at the resolve (:func:`resolve_anchor`).  A first import whose
+      own stated balance is wrong is placed, since nothing can check it, and
+      every right file after it is then refused a place.
+    * One that states its own day is placed all the same (**ruling#5117**), and
+      this is read off the record once the import is in it
+      (:func:`~._stated_day.disagreement_on_record`).
 
     Attributes:
-        recorded: The balance the file's opening was worked from, and the
-            statement that stated it.
-        on: The day the two figures are compared: the last day the file could be
-            stating its balance for (:func:`_day_stated_for`).
+        recorded: The other balance, and the statement that stated it.
+        on: The day the two figures are compared: the day the file's balance is
+            on, or the last it could be stating it for
+            (:func:`_day_stated_for`).
         comes_to: What :attr:`recorded` comes to at the end of that day, over the
-            recorded lines and then the file's own.
+            lines.
         still_stands: Whether :attr:`recorded` stands once the import is
             recorded.  ``False`` when the file adds a line that balance was
             worked out without, which withdraws it
@@ -191,35 +230,51 @@ class ImportedBalance:
     threaded through the door, its receipt and the page, because every one of
     those surfaces needs the same facts together.
 
-    **:attr:`day_is_solved` is stored NOWHERE and that is a stated limit rather
+    **:attr:`finding` is stored NOWHERE and that is a stated limit rather
     than an oversight** (plan step ``bank_import:X-gc``).  It
-    records HOW this import reached its day, which only the resolve knows, and
-    it is not derivable afterwards: an assumed day is
-    ``min(declared_end, stated_balance_on)``, and a SOLVED day can land on that
-    same value by coincidence, so a reader comparing the stored columns would
-    call a proven placement a guess.  So the receipt -- which holds this value
-    -- can say it and the imports TABLE, which reads stored rows, cannot.
-    Giving it a column is a schema decision this step did not take.
+    records HOW this import reached its day, which only the import knows, and
+    most of it is not derivable afterwards: an assumed day is
+    ``min(declared_end, stated_balance_on)``, and a worked-out day can land on
+    that same value by coincidence, so a reader comparing the stored columns
+    would call a proven placement a guess.  So the receipt -- which holds this
+    value -- can say it and the imports TABLE, which reads stored rows, cannot.
+    Giving it a column is a schema decision this step did not take.  **Only a
+    balance dated outside its file's days says so in the stored columns**
+    (:func:`dated_outside`), and the table names that much.
     :attr:`disagreement` is the same kind of fact for the same reason (plan
-    step ``bank_import:X-f6b-2``, ruling **bank_import:R-BI35**): why an
-    unplaced figure was not placed is known at the resolve, so the receipt
-    names the cause and the table's badge names both.
+    step ``bank_import:X-f6b-2``, ruling **bank_import:R-BI35**).
 
     Attributes:
         stated: The figure the file's header claims, verbatim.
-        stated_on: The day that header names -- the EXPORT's day.
-        effective_on: The day the figure IS the balance for, solved from the
-            lines, or ``None`` where the file's own lines cannot reach the day
-            it claims.  NOT a copy of :attr:`stated_on`: on the developer's
-            2026-08-16 export the two are three days apart, and on his
-            2026-01-02..2026-03-31 one this is ``None`` because that header
-            states TODAY's balance, 145 days past the file's last line.
+        stated_on: The day that header names: the EXPORT's day, or the balance's
+            own where the source states it (:mod:`._stated_day`).
+        effective_on: The day the figure IS the balance for, or ``None`` where
+            the import placed it on none.  NOT a copy of :attr:`stated_on`: on
+            the developer's 2026-08-16 SECU export the two are three days apart,
+            and on his 2026-01-02..2026-03-31 one this is ``None`` because that
+            header states TODAY's balance, 145 days past the file's last line.
+        finding: How :attr:`effective_on` was reached, or why it was not
+            (:class:`DayFinding`).  On a value read back from the record, only
+            what the stored columns still say: ``None`` for a figure that was
+            ever placed, and for one not placed for a cause only its import
+            knew.
+
+            **It and the evidence are not the same quality of fact.**
+            ``uncorroborated`` is what a figure reads both where its day is
+            known and nothing confirms it, and where its day was guessed
+            outright.  A receipt reading the level alone reports those
+            identically, which is what
+            :func:`~app.routes.accounts._statement_receipt.import_flash` was
+            measured doing on 2026-08-25: the developer's
+            2026-01-02..2026-03-31 export, whose header names a day **145 days**
+            past its last line and `$255.41` from what its own 139 lines imply,
+            reported as an ordinary success when it was an account's FIRST
+            import.
         evidence: How firmly the figure is held, as a
             :class:`~app.enums.StatementBalanceEvidenceEnum` member, read off
             the record it stands in (:attr:`~._balance.BankRecord.evidence`).
-            ``None`` for an unplaced figure, and on the value
-            :func:`resolve_anchor` returns: that is a plan, and nothing is held
-            until the import has recorded it.
+            ``None`` for an unplaced figure, and on the plan, before the import
+            has recorded it: nothing is held until then.
         release: Why a once-placed figure no longer stands
             (:class:`PlacementRelease`), or ``None``.  Set only by the
             statements page's read model (:func:`~._reads.import_history`),
@@ -227,38 +282,16 @@ class ImportedBalance:
             receipt reads an import whose level has just been written and
             can carry no release.  ``None`` with :attr:`effective_on` ``None``
             means the figure was never placed.
-        disagreement: The recorded balance no day of the file reconciled this
-            figure with (:class:`Disagreement`), or ``None``: the figure was
-            placed, or predates the file (:func:`predates_window`), or nothing
-            recorded reached the file to check it (a coverage gap).  The receipt
-            reads it to say WHY an unplaced figure was not placed (ruling
-            **bank_import:R-BI35**), because each calls for a different act of
-            the owner.  Known only at the resolve, like
-            :attr:`day_is_solved`, so the read model leaves it ``None``.
-        day_is_solved: Whether :attr:`effective_on` was WORKED OUT from a
-            balance the app already held, rather than assumed.  ``False`` for
-            an unplaced figure and for the last arm of :func:`resolve_anchor`,
-            which has nothing to solve against and takes the file's last line.
-
-            **The two are not the same quality of fact, and the evidence ladder
-            does not separate them.**  ``uncorroborated`` is what a figure reads
-            BOTH where its day was solved and the balance it was solved against
-            has since been withdrawn, and where its day was guessed outright.  A
-            receipt reading the level alone reports those identically, which is
-            what
-            :func:`~app.routes.accounts._statement_receipt.import_flash` was measured
-            doing on 2026-08-25: the developer's 2026-01-02..2026-03-31 export,
-            whose header names a day **145 days** past its last line and
-            `$255.41` from what its own 139 lines imply, reported as an
-            ordinary success when it was an account's FIRST import.  Ruling **R-GN**
-            (2026-08-25): a guessed day is what earns the warning.
+        disagreement: The recorded balance this one does not agree with
+            (:class:`Disagreement`), or ``None``.  Known only to the import, like
+            :attr:`finding`, so the read model leaves it ``None``.
     """
 
     stated: Decimal
     stated_on: date
     effective_on: date | None
+    finding: DayFinding | None
     evidence: StatementBalanceEvidenceEnum | None = None
-    day_is_solved: bool = False
     disagreement: Disagreement | None = None
     release: PlacementRelease | None = None
 
@@ -353,7 +386,7 @@ def _day_stated_for(parsed: ParsedStatement) -> date:
     Returns:
         The day, never before the day before the declared window, which is the
         earliest day the file can vouch for a balance on
-        (:func:`predates_window`).
+        (:func:`dated_outside`).
     """
     return max(
         parsed.declared_start - _ONE_DAY,
@@ -361,22 +394,36 @@ def _day_stated_for(parsed: ParsedStatement) -> date:
     )
 
 
-def predates_window(declared_start: date, stated_on: date) -> bool:
-    """Return whether a balance is stated for a day the file cannot vouch for.
+def dated_outside(
+    window: "tuple[date, date]", stated_on: date, *, day_is_exact: bool,
+) -> "DayFinding | None":
+    """Return on which side of its file's days a balance is dated, if either.
 
-    The day before the window is the earliest it can: that is the balance its
-    first line moved.  Anything earlier leaves a stretch the file says nothing
-    about between the two, and ``budget.level_lies_within_file`` refuses a level
-    there.
+    The day before the window is the earliest a file can vouch for: that is the
+    balance its first line moved.  Anything earlier leaves a stretch the file
+    says nothing about between the two, and ``budget.level_lies_within_file``
+    refuses a level there.
+
+    **Later than the window counts only where the day is the balance's own.**
+    SECU's header names the day of the export, which is ordinarily past the
+    last line, and the lines are what say which day the figure is for.
 
     Args:
-        declared_start: The first day the file covers.
-        stated_on: The day its header states a balance as of.
+        window: The first and last day the file covers.
+        stated_on: The day it states a balance as of.
+        day_is_exact: Whether that is the day the balance is for
+            (:attr:`~._adapters.SourceAdapter.balance_day_is_exact`).
 
     Returns:
-        ``True`` where the claim can be placed on no day of the file.
+        :attr:`DayFinding.BEFORE_THE_FILE` or :attr:`DayFinding.AFTER_THE_FILE`
+        where the claim can be placed on no day of the file, else ``None``.
     """
-    return stated_on < declared_start - _ONE_DAY
+    first_day, last_day = window
+    if stated_on < first_day - _ONE_DAY:
+        return DayFinding.BEFORE_THE_FILE
+    if day_is_exact and stated_on > last_day:
+        return DayFinding.AFTER_THE_FILE
+    return None
 
 
 def _candidate_days(parsed: ParsedStatement) -> "list[date]":
@@ -384,9 +431,9 @@ def _candidate_days(parsed: ParsedStatement) -> "list[date]":
 
     The day before the declared window (a figure that IS the opening states a
     balance no line has moved), every day the file shows a line on, and the
-    last day the bank could be stating for (:func:`_day_stated_for`), so a
-    file over a quiet window lands on the day the bank stated.  Deduplicated:
-    for a CSV the window's end IS its last line day.
+    last day the bank could be stating for (:func:`_day_stated_for`), which is
+    a quiet day where the header is dated between two lines.  Deduplicated: a
+    CSV's window ends on its last line's day.
 
     Args:
         parsed: The file, with its claim present.
@@ -708,7 +755,9 @@ def release_anchors_from(account_id: int, change: LineChange) -> int:
     lines takes the conclusion with it.**  Both doors that change them call
     this: :func:`~._record.record_statement` with every day it freshly
     recorded a line on, and :func:`~._undo.delete_import` with every day it is
-    about to remove one from.  Which levels go is :func:`resting_on`'s
+    about to remove one from.  A balance whose file states its own day was drawn
+    from no line, so no write withdraws it (:func:`~._balance.placements_of`,
+    **ruling#5117**).  Which levels go is :func:`resting_on`'s
     answer over :func:`~._balance.standing_bank_levels`; this function only
     writes.
 
@@ -803,10 +852,7 @@ def resolve_anchor(
             fields are ``None`` together, which the adapter holds and this
             refuses to depend on: a function whose whole job is to be total
             over its inputs may not rest a guard on another module's
-            invariant.  The lines may be EMPTY (a source that declares its
-            own window can state a balance over a quiet one); only the
-            file-chain arm
-            reads a line, and an empty file carries no chain.
+            invariant.
         recorded: What the account's already-recorded statements say this
             window opens on (:func:`window_opening`): the balance held the day
             before its first day, and the recorded balance it was worked from; a
@@ -821,8 +867,7 @@ def resolve_anchor(
         claim is dated before its own days, gets
         a value with ``effective_on`` ``None`` -- the claim recorded, the
         anchor undetermined, which is the honest absence rather than a guess.
-        :attr:`~ImportedBalance.day_is_solved` says which arm answered: the
-        first two WORK OUT a day, the last assumes one;
+        :attr:`~ImportedBalance.finding` says which arm answered;
         :attr:`~ImportedBalance.disagreement` names the recorded balance an
         unplaced one was checked against.  **It never states the evidence**:
         that is a reading of the record the import is about to change.
@@ -860,8 +905,12 @@ def resolve_anchor(
     claim = {
         "stated": parsed.stated_balance, "stated_on": parsed.stated_balance_on,
     }
-    if predates_window(parsed.declared_start, parsed.stated_balance_on):
-        return ImportedBalance(**claim, effective_on=None)
+    outside = dated_outside(
+        (parsed.declared_start, parsed.declared_end), parsed.stated_balance_on,
+        day_is_exact=False,
+    )
+    if outside is not None:
+        return ImportedBalance(**claim, effective_on=None, finding=outside)
     chain = opening_balance(parsed.lines)
     if chain is not None:
         # The file states the opening itself, so it is answerable from the file
@@ -872,17 +921,21 @@ def resolve_anchor(
                 parsed.lines, parsed.stated_balance, chain,
             )
         return ImportedBalance(
-            **claim, effective_on=solved, day_is_solved=True,
+            **claim, effective_on=solved, finding=DayFinding.WORKED_OUT,
         )
     if isinstance(recorded, KnownOpening):
         # What the account already holds decides, and no failure to solve is
         # the file's fault: the movements explaining a date-range export's
         # header are simply not in it.
         solved = solve_effective_day(parsed, recorded.amount)
+        reconciled = solved is not None
         return ImportedBalance(
-            **claim, effective_on=solved, day_is_solved=solved is not None,
+            **claim, effective_on=solved,
+            finding=(
+                DayFinding.WORKED_OUT if reconciled else DayFinding.UNRECONCILED
+            ),
             disagreement=(
-                _disagreement(parsed, recorded) if solved is None else None
+                None if reconciled else _disagreement(parsed, recorded)
             ),
         )
     if isinstance(recorded, CoverageGap):
@@ -892,20 +945,18 @@ def resolve_anchor(
         # **R-BI35**); recorded unsolved, it is visible and governs nothing.
         # Once someone imports the missing span, a later window's opening is
         # priced and solves its own.
-        return ImportedBalance(**claim, effective_on=None)
+        return ImportedBalance(
+            **claim, effective_on=None, finding=DayFinding.BEYOND_A_GAP,
+        )
     # Nothing constrains it: the record prices no day at all, which is what a
     # FIRST import is -- or an account whose every level has since been
     # released, which the next import re-establishes from.  The figure is
-    # taken as the balance at the end of the declared window -- what the bank
-    # means when nothing is pending; for a CSV that is its last line's day --
-    # bounded by the day the header names, because a balance cannot be
-    # effective on a day the bank had not reached.
-    #
-    # **This arm ASSUMES a day rather than solving one, and it says so**
-    # (``day_is_solved=False``, the default made explicit here because this is
-    # the one place the answer is False for a PLACED figure).
+    # taken as the balance at the end of its last line's day -- what the bank
+    # means when nothing is pending -- bounded by the day the header names,
+    # because a balance cannot be effective on a day the bank had not reached.
+    # **This arm ASSUMES a day rather than solving one, and it says so.**
     return ImportedBalance(
         **claim,
         effective_on=_day_stated_for(parsed),
-        day_is_solved=False,
+        finding=DayFinding.ASSUMED,
     )

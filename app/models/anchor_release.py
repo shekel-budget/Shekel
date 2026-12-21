@@ -7,9 +7,10 @@ A RELEASE withdraws one bank level from the level relation without editing it
 
 **What a release is.**  A bank level
 (:class:`~app.models.account.AccountAnchorHistory` with a
-``statement_import_id``) is a conclusion solved from the lines recorded over the
-unbroken stretch of days leading up to its own that were imported when it was
-worked out (``statement_import._balance.Placement``).  Recording a line
+``statement_import_id``) whose file does not state its day is a conclusion
+solved from the lines recorded over the unbroken stretch of days leading up to
+its own that were imported when it was worked out
+(``statement_import._balance.Placement``).  Recording a line
 inside that stretch means the level was solved without it; deleting an import
 means the lines it was solved against are gone.  Either event withdraws the
 conclusion -- the import package calls it *releasing an anchor* -- and both
@@ -17,7 +18,9 @@ were reproduced as silently wrong openings (``$150.00`` on the delete path)
 before the release existed
 (``statement_import._anchor.release_anchors_from``).  A line outside the
 stretch withdraws nothing, and neither does one on a day imported later, though
-no gap is left between the two (**ruling#4869** and **ruling#4890**).
+no gap is left between the two (**ruling#4869** and **ruling#4890**).  **A level
+whose file states its own day is never released** (**ruling#5117**): it was
+solved from no line.
 
 **Why it is its own relation and not a row in the level relation.**  The level
 relation is append-only at the database tier (rulings **R-HY**, **R-IC**), so

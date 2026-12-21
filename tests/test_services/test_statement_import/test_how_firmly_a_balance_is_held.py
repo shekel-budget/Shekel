@@ -23,6 +23,7 @@ from decimal import Decimal
 
 from app.enums import StatementBalanceEvidenceEnum, StatementSourceEnum
 from app.services.statement_import import (
+    DayFinding,
     delete_import,
     fold_bank_balances,
     import_history,
@@ -275,7 +276,7 @@ class TestItNeverOutlivesTheBalanceItRestedOn:
 
         assert longer.anchors_released == 1
         assert longer.balance.effective_on == date(2026, 3, 12)
-        assert longer.balance.day_is_solved
+        assert longer.balance.finding is DayFinding.WORKED_OUT
         assert longer.balance.evidence is _UNCORROBORATED
         assert _held(seed_user) == {
             "proved.csv": None, "longer.csv": _UNCORROBORATED,

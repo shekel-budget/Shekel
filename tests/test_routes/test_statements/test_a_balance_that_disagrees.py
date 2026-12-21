@@ -1,16 +1,19 @@
 """What the receipt says when a file's balance and the record disagree, and the way out.
 
-task#5054.  A first import has nothing to be checked against, so one whose own
-stated balance is a cent out is recorded, and every right file after it is
-refused a place.  The receipt names the file it disagreed with, by how much, how
-the owner can tell which of the two is wrong and what to do then.  It also must
-not say something is missing where nothing is (**finding#4905**).
+task#5054 and **ruling#5117**.  A first import has nothing to be checked against,
+so one whose own stated balance is a cent out is recorded.  A card's file states
+which day its balance is for, so every right file after it is recorded too, and
+the receipt says how far apart they are.  A checking export's day is worked out
+against what is recorded, so every right file after it is refused a place, and the
+receipt also says how the owner can tell which of the two is wrong and what to do
+then.  It must not say something is missing where nothing is (**finding#4905**).
 
 Read off the receipt itself (:func:`~._helpers._flash_toasts`), through the
 upload door a browser uses.
 """
 
 import html
+import re
 from datetime import date
 from decimal import Decimal
 
@@ -56,107 +59,204 @@ def _import_named(db, account_id, file_name):
     )
 
 
-class TestACardsFirstBalanceIsACentOut:
-    """A card's file states no balance beside its lines, so nothing in it can
-    show that its own figure is wrong."""
+@pytest.fixture(name="card_id")
+def _card_id(db, seed_user):
+    """The owner's credit card, beside the seeded Checking account."""
+    card = create_account_of_type(
+        seed_user, db.session, "Credit Card", "Everyday Card",
+        anchor_balance=Decimal("0.00"),
+    )
+    db.session.commit()
+    return card.id
 
-    #: Purchases of 40.00 and 23.70, the 63.70 paid, then 8.00 more: the card
-    #: owes 63.70 on 08-04, 0.00 on 08-16 and 8.00 on 08-21.
+
+def _send_card(auth_client, card_id, name, lines, days, balance, as_of):
+    """Import one card file and return its receipt.
+
+    *days* is the first and last it covers, and *as_of* the balance's moment, in
+    UTC as the bank writes it.
+    """
+    return _receipt(_upload(
+        auth_client, card_id,
+        ofx.build(
+            lines, start=days[0], end=days[1], balance=balance, as_of=as_of,
+        ),
+        source="capital_one_card_ofx", filename=name,
+    ))
+
+
+def _badge(auth_client, account_id):
+    """Return the title of the statements page's one *not placed* badge."""
+    page = auth_client.get(
+        f"/accounts/{account_id}/statements",
+    ).get_data(as_text=True)
+    [title] = re.findall(r'title="([^"]*)">not placed</span>', page)
+    return " ".join(html.unescape(title).split())
+
+
+class TestACardsBalanceIsKeptWhereItDisagrees:
+    """**ruling#5117**: the file states the balance's own day, so it goes there,
+    and the receipt says what it disagrees with.
+
+    Purchases of 40.00 and 23.70, the 63.70 paid, then 8.00 more: the card owes
+    63.70 on 08-04, 0.00 on 08-16 and 8.00 on 08-21.  *This class pinned the way
+    out of a refusal until then: delete the wrong first file, import the right
+    ones again, and then the first.*
+    """
+
     _FOOD = ofx.line(date(2026, 8, 1), "-40.00", "FOOD LION")
     _SHELL = ofx.line(date(2026, 8, 3), "-23.70", "SHELL")
     _PAID = ofx.line(date(2026, 8, 14), "63.70", "CAPITAL ONE MOBILE PYMT")
     _ACE = ofx.line(date(2026, 8, 20), "-8.00", "ACE")
 
-    def _files(self):
-        """Return the three files, the first of them stating 63.71 owed."""
-        return {
-            "aug04.ofx": ofx.build(
-                [self._SHELL, self._FOOD],
-                start=date(2026, 8, 1), end=date(2026, 8, 4),
-                balance="-63.71", as_of="20260805012500.000",
-            ),
-            "aug16.ofx": ofx.build(
-                [self._PAID, self._SHELL],
-                start=date(2026, 8, 2), end=date(2026, 8, 16),
-                balance="0.00", as_of="20260817012500.000",
-            ),
-            "aug21.ofx": ofx.build(
-                [self._ACE, self._PAID],
-                start=date(2026, 8, 10), end=date(2026, 8, 21),
-                balance="-8.00", as_of="20260822012500.000",
-            ),
-        }
+    def test_the_owner_does_nothing_and_the_third_file_settles_it(
+        self, auth_client, db, card_id,
+    ):
+        """The first states 63.71, a cent out, and nothing can show it.  The
+        second is a cent from it and says so.  The third agrees with the second,
+        and Books vs bank walks from those two."""
+        category, message = _send_card(
+            auth_client, card_id, "aug04.ofx", [self._SHELL, self._FOOD],
+            (date(2026, 8, 1), date(2026, 8, 4)), "-63.71",
+            "20260805012500.000",
+        )
+        # Its day is stated and not guessed, so nothing here is a warning.
+        assert category == "success"
+        assert "Nothing has confirmed its stated balance" in message
+        assert "Its day was taken from the file" not in message
+
+        category, message = _send_card(
+            auth_client, card_id, "aug16.ofx", [self._PAID, self._SHELL],
+            (date(2026, 8, 2), date(2026, 8, 16)), "0.00",
+            "20260817012500.000",
+        )
+        assert category == "warning"
+        assert (
+            "aug04.ofx states -63.71, its balance for 2026-08-04, which the "
+            "lines carry to -0.01 on 2026-08-16: 0.01 apart. Both balances are "
+            "kept, and Books vs bank shows which one the app goes by." in message
+        )
+        assert "delete that import" not in message
+
+        category, message = _send_card(
+            auth_client, card_id, "aug21.ofx", [self._ACE, self._PAID],
+            (date(2026, 8, 10), date(2026, 8, 21)), "-8.00",
+            "20260822012500.000",
+        )
+        assert category == "success"
+        assert "agrees to the cent with another statement" in message
+        assert " apart" not in message
+
+        for name, day in (("aug04.ofx", 4), ("aug16.ofx", 16), ("aug21.ofx", 21)):
+            assert _placed_on(
+                card_id, _import_named(db, card_id, name).id,
+            ) == date(2026, 8, day)
+        page = " ".join(auth_client.get(
+            f"/accounts/{card_id}/statements/agreement",
+        ).get_data(as_text=True).split())
+        assert "-$8.00</span> on 2026-08-21 (aug21.ofx)" in page
+        assert "-$63.71</span> for 2026-08-04 (aug04.ofx)" in page
+        assert page.count("off by $0.01</span>") == 1
+
+    def test_a_balance_dated_after_the_files_last_day(
+        self, auth_client, db, card_id,
+    ):
+        """January's charges, downloaded on March 20: the 175.00 is March's.  No
+        missing span would place it, and the page's badge gives the same
+        reason."""
+        category, message = _send_card(
+            auth_client, card_id, "january.ofx",
+            [ofx.line(date(2026, 1, 10), "-100.00", "FOOD LION")],
+            (date(2026, 1, 1), date(2026, 1, 31)), "-175.00",
+            "20260320160000.000",
+        )
+
+        assert category == "warning"
+        assert message.startswith("Recorded 1 new line(s)")
+        assert (
+            "It states -175.00 as of 2026-03-20, later than any day this file "
+            "covers (it ends on 2026-01-31), so it does not say what the account "
+            "held on any of them and no balance was recorded from it. A file "
+            "whose days run to the day you download it states one that can be "
+            "recorded." in message
+        )
+        assert "Importing the span that is missing" not in message
+        assert _placed_on(
+            card_id, _import_named(db, card_id, "january.ofx").id,
+        ) is None
+        assert _badge(auth_client, card_id) == (
+            "This balance is as of a day later than any this file covers, so it "
+            "does not say what the account held on any of them."
+        )
+
+
+class TestACheckingExportsFirstBalanceIsACentOut:
+    """SECU's day is worked out against what is recorded, so a wrong first
+    balance holds the right ones back and the receipt says what to do."""
 
     def test_every_receipt_names_it_and_its_steps_put_it_right(
         self, auth_client, db, seed_user,
     ):
-        """The first is taken at face value and says so.  The next two are each
-        0.01 from it, which is how the owner knows it is the wrong one; and the
-        steps the receipt gives end with the right two confirmed."""
-        card = create_account_of_type(
-            seed_user, db.session, "Credit Card", "Everyday Card",
-            anchor_balance=Decimal("0.00"),
+        """965.01 on 03-10 is a cent out: 962.00 on 03-12 and 955.00 on 03-20 are
+        right.  Each receipt is 0.01 from it, which is how the owner knows it is
+        the wrong one, and the steps it gives end with the right two
+        confirmed."""
+        account_id = seed_user["account"].id
+        big_cheese, shell, lowes, ace = (
+            _on(5, "-10.00", "Big Cheese"), _on(10, "-5.00", "Shell"),
+            _on(12, "-3.00", "Lowes"), _on(20, "-7.00", "Ace"),
         )
-        db.session.commit()
-        card_id = card.id
-        files = self._files()
+        files = {
+            "wrong.csv": _csv([big_cheese, shell], "965.01"),
+            "two.csv": _csv([shell, lowes], "962.00"),
+            "three.csv": _csv([lowes, ace], "955.00"),
+        }
 
         def _send(name):
             return _receipt(_upload(
-                auth_client, card_id, files[name],
-                source="capital_one_card_ofx", filename=name,
+                auth_client, account_id, files[name], filename=name,
             ))
 
-        category, message = _send("aug04.ofx")
-        assert category == "warning"
-        assert "Nothing has confirmed its stated balance" in message
-        assert "Another statement whose balance agrees with it" in message
-        # The card's file declares its days, so the day is the window's end
-        # (08-04) and not its last line's (08-03).
-        assert "Its day was taken from the file rather than worked out" in message
-        assert "last line" not in message
-
+        assert _send("wrong.csv")[0] == "warning"
         for name, comes_to, on in (
-            ("aug16.ofx", "-0.01", "2026-08-16"),
-            ("aug21.ofx", "-8.01", "2026-08-21"),
+            ("two.csv", "962.01", "2026-03-12"),
+            ("three.csv", "955.01", "2026-03-20"),
         ):
             category, message = _send(name)
             assert category == "warning"
             assert (
-                f"aug04.ofx states -63.71 on 2026-08-04, which the lines carry "
-                f"to {comes_to} on {on}: 0.01 apart." in message
+                f"wrong.csv states 965.01, its balance for 2026-03-10, which the "
+                f"lines carry to {comes_to} on {on}: 0.01 apart." in message
             )
             assert (
-                "Nothing has confirmed the balance in aug04.ofx, so either file "
+                "Nothing has confirmed the balance in wrong.csv, so either file "
                 "may be the one that is wrong. If a later statement is 0.01 "
-                "apart from it too, it is aug04.ofx: delete that import, import "
-                "this file again, and then import aug04.ofx again to put back "
+                "apart from it too, it is wrong.csv: delete that import, import "
+                "this file again, and then import wrong.csv again to put back "
                 "any line only it held." in message
             )
+        assert "Importing the file again says which" in " ".join(auth_client.get(
+            f"/accounts/{account_id}/statements",
+        ).get_data(as_text=True).split())
 
         auth_client.post(
-            f"/accounts/{card_id}/statements/delete",
-            data={"import_id": _import_named(db, card_id, "aug04.ofx").id},
+            f"/accounts/{account_id}/statements/delete",
+            data={"import_id": _import_named(db, account_id, "wrong.csv").id},
             follow_redirects=True,
         )
-        category, message = _send("aug21.ofx")
+        _category, message = _send("three.csv")
         assert "Nothing has confirmed its stated balance" in message
-        category, message = _send("aug04.ofx")
-        # Its own line of 08-01 is back, and its cent is now its own.
+        _category, message = _send("wrong.csv")
+        # Its own line of 03-05 is back, and its cent is now its own.
         assert message.startswith("Recorded 1 new line(s)")
-        assert "aug21.ofx states -8.00 on 2026-08-21" in message
-        assert "-63.70 on 2026-08-04: 0.01 apart." in message
-        category, message = _send("aug16.ofx")
+        assert "three.csv states 955.00, its balance for 2026-03-20" in message
+        assert "965.00 on 2026-03-10: 0.01 apart." in message
+        category, message = _send("two.csv")
         assert category == "info"
         assert "agrees to the cent with another statement" in message
 
-        for name, day in (("aug16.ofx", 16), ("aug21.ofx", 21)):
-            assert _placed_on(
-                card_id, _import_named(db, card_id, name).id,
-            ) == date(2026, 8, day)
-
         # Two agree against it now, so the receipt offers no delete of either.
-        _category, message = _send("aug04.ofx")
+        _category, message = _send("wrong.csv")
         assert "0.01 apart." in message
         assert "delete that import" not in message
 
@@ -197,8 +297,8 @@ class TestTheBalanceItDisagreedWithIsNotInDoubt:
 
         assert category == "warning"
         assert (
-            "proved.csv states 965.00 on 2026-03-10, which the lines carry to "
-            "962.00 on 2026-03-12: 0.01 apart." in message
+            "proved.csv states 965.00, its balance for 2026-03-10, which the "
+            "lines carry to 962.00 on 2026-03-12: 0.01 apart." in message
         )
         assert "delete that import" not in message
         assert "may be the one that is wrong" not in message
@@ -227,7 +327,7 @@ class TestTheBalanceItDisagreedWithIsNotInDoubt:
         # 97.00 on 03-03 less its -2.00 is 99.00 on 03-02 over the lines one.csv
         # was worked out with; less the -9.00 this file adds that day, 90.00.
         assert category == "warning"
-        assert "one.csv states 97.00 on 2026-03-03" in message
+        assert "one.csv states 97.00, its balance for 2026-03-03" in message
         assert (
             "This file adds a line that balance was worked out without, so it "
             "no longer stands: import this file again" in message
@@ -330,15 +430,9 @@ class TestABalanceDatedBeforeTheFilesOwnDays:
             },
         )
 
-    def test_a_first_card_file(self, auth_client, db, seed_user):
+    def test_a_first_card_file(self, auth_client, db, card_id):
         """It declares 08-05 to 08-09 and states its balance as of 08-01."""
-        card = create_account_of_type(
-            seed_user, db.session, "Credit Card", "Everyday Card",
-            anchor_balance=Decimal("0.00"),
-        )
-        db.session.commit()
-
-        self._refuses_nothing_and_says_so(auth_client, db, card.id, {
+        self._refuses_nothing_and_says_so(auth_client, db, card_id, {
             "payload": ofx.build(
                 [ofx.line(date(2026, 8, 6), "-12.00", "SHELL")],
                 start=date(2026, 8, 5), end=date(2026, 8, 9),

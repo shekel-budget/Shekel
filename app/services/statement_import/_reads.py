@@ -27,12 +27,16 @@ from app.models.statement_line_skip import StatementLineSkip
 from app.models.statement_match import StatementMatchMember
 from app.services.statement_match import removals_by_match
 
-from ._adapters import adapter_for, supported_sources
+from ._adapters import (
+    adapter_for,
+    exact_balance_day_source_ids,
+    supported_sources,
+)
 from ._anchor import (
     ImportedBalance,
     LineChange,
     PlacementRelease,
-    predates_window,
+    dated_outside,
     resting_on,
 )
 from ._balance import (
@@ -548,17 +552,6 @@ class ImportRecord:  # pylint: disable=too-many-instance-attributes
     removes: "ImportRemovalPreview"
     balance: "ImportedBalance | None"
 
-    @property
-    def balance_predates_it(self) -> bool:
-        """Return whether the balance is dated before any day this file covers.
-
-        Such a claim was placed on no day, and importing the file again cannot
-        change that (:func:`~._anchor.predates_window`).
-        """
-        return self.balance is not None and predates_window(
-            self.declared_start, self.balance.stated_on,
-        )
-
 
 def import_history(
     owner_id: int, account_id: int, limit: int = 20,
@@ -689,8 +682,9 @@ def _imported_balances(
         ``ck_statement_imports_stated_balance_paired`` holds it and its day NULL
         together.  A placed figure carries the level's day and how firmly the
         record holds it; a withdrawn one carries neither and says why
-        (:class:`~._anchor.PlacementRelease`); a never-placed one carries
-        nothing.
+        (:class:`~._anchor.PlacementRelease`); a never-placed one says only
+        whether it is dated outside its file's days, which is a cause importing
+        the file again cannot change (:func:`~._anchor.dated_outside`).
     """
     # Keyed by import id, which ``uq_anchor_history_statement_import`` makes
     # exact: an import owns at most one level.
@@ -703,6 +697,7 @@ def _imported_balances(
         for _level, release in record.levels
         if release is not None and release.released_by_import_id is not None
     )
+    exact = exact_balance_day_source_ids()
     balances: "dict[int, ImportedBalance | None]" = {}
     for row in imports:
         level, release = placements.get(row.id, (None, None))
@@ -711,6 +706,10 @@ def _imported_balances(
             stated=row.stated_balance,
             stated_on=row.stated_balance_on,
             effective_on=level.observed_on if stands else None,
+            finding=None if level is not None else dated_outside(
+                (row.declared_start, row.declared_end), row.stated_balance_on,
+                day_is_exact=row.source_id in exact,
+            ),
             evidence=record.evidence[row.id] if stands else None,
             release=None if release is None else PlacementRelease(
                 placed_on=level.observed_on,

@@ -189,7 +189,7 @@ class AccountAnchorHistory(AccountScopedMixin, CreatedAtMixin, db.Model):
     plan step ``balance:X-bj-1`` (ruling R-JN; the forks ruled 2026-09-16).**
     A row says *account A held $B at the close of day D*, and who observed it
     is :attr:`statement_import_id`: a bank STATEMENT (the import that stated
-    the figure and solved its day) or, when that column is NULL, the OWNER,
+    the figure and placed it on its day) or, when that column is NULL, the OWNER,
     who read their bank and typed it.  The two were held in unrelated places
     -- this table, and two columns on ``budget.statement_imports`` -- with no
     rule saying which governed, which was finding **N-314**; one relation
@@ -225,11 +225,12 @@ class AccountAnchorHistory(AccountScopedMixin, CreatedAtMixin, db.Model):
 
     **A release is an APPENDED row in ``budget.anchor_releases``, never an
     edit here** (:class:`~app.models.anchor_release.AnchorRelease`).  A bank
-    level is solved from the lines recorded over the days that were imported
-    when it was worked out, so a later import recording a line on one of those
-    days, or a delete removing one from them, withdraws it; the
-    withdrawal names the level and its cause.  A level STANDS when no release
-    names it.
+    level whose file does not state its day is solved from the lines recorded
+    over the days that were imported when it was worked out, so a later import
+    recording a line on one of those days, or a delete removing one from them,
+    withdraws it; the withdrawal names the level and its cause.  One whose file
+    does state its day rests on no line, so nothing withdraws it
+    (**ruling#5117**).  A level STANDS when no release names it.
 
     **What reads which rows, until the flip.**  The cash fold still RESETS at
     the owner's levels and at nothing else (``X-f3c-5`` deletes that reset),

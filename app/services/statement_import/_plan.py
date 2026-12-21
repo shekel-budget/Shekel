@@ -39,7 +39,7 @@ from app.extensions import db
 from app.models.line_source_id import LineSourceId
 from app.models.statement_import import BankStatementLine
 
-from ._adapters import parse_statement
+from ._adapters import adapter_for, parse_statement
 from ._anchor import ImportedBalance, resolve_anchor, window_opening
 from ._errors import (
     StatementLineConflict,
@@ -58,6 +58,7 @@ from ._line import (
     group_key,
     pair_by_statement,
 )
+from ._stated_day import place_on_stated_day
 
 
 def _recorded_groups(
@@ -621,7 +622,7 @@ class StatementPlan:
         reconciled: Which lines are fresh and which the record already holds
             (:func:`_reconcile`).
         balance: What the import makes of the file's own balance, or ``None``
-            when the file states none (:func:`~._anchor.resolve_anchor`).
+            when the file states none (:func:`_balance_of`).
     """
 
     parsed: ParsedStatement
@@ -634,6 +635,34 @@ class StatementPlan:
     def fresh_lines(self) -> "list[StatementLine]":
         """Return the lines the import would ADD, in the file's own order."""
         return [keyed.line for keyed in self.reconciled.fresh]
+
+
+def _balance_of(
+    account_id: int, source: StatementSourceEnum, parsed: ParsedStatement,
+) -> "ImportedBalance | None":
+    """Return which day the file's balance is for, by whatever its source says.
+
+    Args:
+        account_id: The account the file is for, none of it recorded yet.
+        source: The source, which says whether the day it writes beside a balance
+            is the balance's own
+            (:attr:`~._adapters.SourceAdapter.balance_day_is_exact`).
+        parsed: What the file states.
+
+    Returns:
+        :func:`~._stated_day.place_on_stated_day`'s answer where it is, and
+        :func:`~._anchor.resolve_anchor`'s, worked out against what is recorded,
+        where it is not.  ``None`` when the file states no balance.
+
+    Raises:
+        StatementBalanceUnexplained: The file's own running balances contradict
+            the balance it states.
+    """
+    if adapter_for(source).balance_day_is_exact:
+        return place_on_stated_day(parsed)
+    # The opening read tells a coverage gap from a true first import (ruling
+    # **bank_import:R-BI35**), which send the claim to different arms.
+    return resolve_anchor(parsed, window_opening(account_id, parsed))
 
 
 def plan_statement(
@@ -705,13 +734,11 @@ def plan_statement(
         source_id,
         held_ids,
     )
-    # Read BEFORE the import row exists, so the walk sees only what was
-    # recorded before this act -- and resolve the anchor here, with the other
+    # Settled BEFORE the import row exists, so a day worked out from the record
+    # sees only what was recorded before this act -- and here, with the other
     # refusals, because an unexplained balance must refuse the file rather
-    # than be discovered after its lines are staged.  The opening read tells
-    # a coverage gap from a true first import (ruling **bank_import:R-BI35**),
-    # which send the claim to different arms.
-    balance = resolve_anchor(parsed, window_opening(account_id, parsed))
+    # than be discovered after its lines are staged.
+    balance = _balance_of(account_id, source, parsed)
     return StatementPlan(
         parsed=parsed,
         source_id=source_id,

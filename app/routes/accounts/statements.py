@@ -70,6 +70,7 @@ from app.routes.accounts._statement_doors import (
 from app.routes.accounts._cash_page import load_cash_account_or_404
 from app.routes.accounts._statement_receipt import (
     EVIDENCE_COPY,
+    NOT_PLACED_COPY,
     filing_sentence,
     import_flash,
 )
@@ -138,6 +139,7 @@ def statements(account_id):
         imports=import_history(current_user.id, account_id),
         lines=recent_lines(account_id),
         evidence_copy=EVIDENCE_COPY,
+        not_placed_copy=NOT_PLACED_COPY,
         # **The receipt ruling R-GH asks for, and it is a READ** (plan step
         # ``bank_import:X-ge``).  What a standing rule filed is stored -- the
         # purchase, the match naming it, and ``applied_by_rule`` saying a rule

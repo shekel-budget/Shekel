@@ -54,12 +54,12 @@ from app.services.statement_match import (
     review_set,
     state_rules,
 )
-from app.services.statement_match import _create  # pylint: disable=protected-access
-from app.services.statement_match._vocabulary import (  # pylint: disable=protected-access
+from app.services.statement_match import _create
+from app.services.statement_match._vocabulary import (
     ACCOUNT_PAYMENT_CATEGORIES,
 )
 
-from ._builders import (
+from tests.test_services.test_statement_match._builders import (
     a_bank_line,
     a_bars,
     a_merchant,

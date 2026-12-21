@@ -86,11 +86,12 @@ echo 'REPOSITORY=http://127.0.0.1:3000/OWNER/NAME.git' |
     sudo install -m 0600 /dev/stdin /etc/shekel-update/update.env
 ```
 
-The update account's scopes: a push and a pull request need `write:repository`, and the publish and
-the queue read each pull request's timeline, which needs `read:issue`. Renovate's are what its Gitea
-calls reach (`modules/platform/gitea` of 45.44.5, read 2026-12-20): its own account (`/user`), its
-organization and that organization's labels (`/orgs`), the repository and its pull requests, and the
-comments and labels on them, which Gitea serves as issues.
+The update account's scopes: a push and a pull request need `write:repository`; the publish and the
+queue read each pull request's timeline at `/issues/N/timeline`, under Gitea's issues, hence
+`read:issue`, inferred from the path and not yet measured. Renovate's are what its Gitea calls reach
+(`modules/platform/gitea` of 45.44.5, read 2026-12-20): its own account (`/user`), its organization
+and that organization's labels (`/orgs`), the repository and its pull requests, and the comments and
+labels on them, which Gitea serves as issues.
 
 **The repository's settings**, Josh, on `OWNER/NAME`:
 

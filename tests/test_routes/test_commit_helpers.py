@@ -22,8 +22,8 @@ Tests use real blueprint endpoints for the redirect target (the
 session-scoped ``app`` fixture is frozen once a request has been
 handled; see ``test_recurrence_form_helpers/__init__.py``), and forge
 ``IntegrityError`` objects with the ``orig.diag.constraint_name``
-shape psycopg produces (the ``test_c19_credit_payback_unique.py``
-idiom) so :func:`app.utils.db_errors.is_unique_violation` discriminates
+shape psycopg produces (the
+``test_c19_credit_payback_unique/test_the_writers.py`` idiom) so :func:`app.utils.db_errors.is_unique_violation` discriminates
 exactly as it does against a live PostgreSQL error packet.
 """
 import logging

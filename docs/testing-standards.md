@@ -440,8 +440,8 @@ reproducible in a dev shell:
 
 | site | was | is |
 |---|---|---|
-| `test_c19_credit_payback_unique.py` -- posted `entry_date` | `date.today()` | `display_today()` |
-| `test_c19_credit_payback_unique.py` -- period window | `date.today()` | `display_today()` |
+| `test_c19_credit_payback_unique/test_the_writers.py` -- posted `entry_date` | `date.today()` | `display_today()` |
+| `test_c19_credit_payback_unique/_helpers.py` -- period window | `date.today()` | `display_today()` |
 | `test_optimistic_locking_c18/_helpers.py::_make_entry` | `date.today()` | `display_today()` |
 | `test_account_anchor_invariant.py` -- signup period | `date.today()` | `display_today()` |
 

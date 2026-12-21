@@ -37,9 +37,9 @@ repository).  A stub of its own lines now prices it.
   year-to-date and the rhythm in force on the STUB's payday and the law of
   the stub's own tax year (**R-SAL77**: a December stub prices a January
   paycheck through both years' tables, so a new year's law reaches every
-  estimate).  The year-to-date is the app's own count of the year's earlier
-  paychecks at what each was charged (:class:`YearToDate`), the figure the
-  formulas price the paycheck side with.
+  estimate).  The year-to-date is :class:`YearToDate`'s on both sides: the
+  latest stub of the year's printed year to date, plus the app's own count
+  of each paycheck since at what it was charged.
 
 The W-4 entries, filing status and state are TODAY's on both sides (ruling
 **R-SAL101**): the app keeps no dated history of them yet, so a change made
@@ -53,17 +53,25 @@ priced as, the stub's by the kind the STUB records each figure under
 its paycheck line now has prices the paycheck by that difference, which
 the entry door lists as a kind that differs.
 
-**Around the limit it still errs where the app and the employer disagree,
-and that is finding#1595** (owner step#2637).  The year to date is the APP's
-count, so where the app and the employer disagree about whether the stub's
-paycheck had reached the limit -- the employer counting wages the app never
-saw -- the stub's Medicare difference, or a Social Security figure the limit
-did not set in the app's count, is carried into the paychecks it prices.  The
-stub's printed year-to-date column, which the employer counts by, closes it;
-step#2637 reads it in a later piece.  It moves ``$0.00`` for pay that never
-reaches the limit.  S11-e removed one cause, an all-payroll-taxes line
-counted toward the base, and step#2637's limit on the whole charge another, a
-stub's difference added past the limit (finding#2658).
+**Around the limit the employer's count decides, since step#2637**
+(ruling#5247, finding#1595).  The year to date starts from the printed
+year-to-date column of the latest switched-on stub of the year that records
+one (:class:`YearToDate`), so where the app and the employer disagree about
+whether the stub's paycheck had reached the limit -- the employer counting
+wages the app never saw -- the employer's figures say whether the limit set
+the stub's Social Security and where its Medicare met the surtax threshold,
+and neither a whole tax nor its absence is carried into the paychecks it
+prices.  Until then the year to date was the app's count alone.  S11-e
+removed another cause, an all-payroll-taxes line counted toward the base,
+and step#2637's limit on the whole charge a third, a stub's difference added
+past the limit (finding#2658).
+
+**What is left of it is a stub with no year-to-date.**  A stub saved before
+the column existed records none (:func:`~._stub_figures.records_year_to_date`),
+and the count passes over it to the latest stub of the year that does, else
+to the app's own paychecks from the year's first, so a year whose stubs
+record none keeps the disagreement until their figures are typed; the stub
+page says so.  It moves ``$0.00`` for pay that never reaches the limit.
 
 **A worker Social Security does not cover is ledger row SAL-596** (owner
 step#2636).  The formulas always charge 6.2%, so a stub that prints
@@ -97,13 +105,22 @@ from app.services.payroll_basis import PayrollBasis
 from app.services.tax_calculator import (
     FicaYearToDate,
     calculate_fica,
+    medicare_wages_of_year_to_date,
     social_security_rule,
 )
 from app.utils.money import ZERO, round_money
 
 from ._breakdown import TaxLines, pre_fica_total, waterfall_fica_wages, waterfall_taxable
 from ._lines import _LineContext, priced_gross, priced_pre_tax
-from ._stub_figures import Pay, _carried, _pricing_stub, _printed_taxes, stub_totals
+from ._stub_figures import (
+    Pay,
+    _carried,
+    _pricing_stub,
+    _printed_taxes,
+    _tax_rows,
+    records_year_to_date,
+    stub_totals,
+)
 from ._withholding import _income_taxes, _IncomeTaxes, _WageBasis
 
 
@@ -312,20 +329,35 @@ class _StubFacts:
     medicare_rule: Decimal
 
 
-@dataclass
-class _YearWalk:
-    """One tax year's payroll taxes, walked forward from its first payday.
+@dataclass(frozen=True)
+class _PrintedYearToDate:
+    """The year to date a pay stub prints, either side of its own paycheck.
 
     Attributes:
-        reach: Every payday of the year strictly before this day is walked.
-        paydays: The paydays walked, ascending.
-        before: ``before[i]`` is the year to date before ``paydays[i]``.
-        total: The year to date after the last payday walked.
+        before: Before its paycheck: what it prints less its own figures.
+        after: Through its paycheck: what it prints.
     """
+    before: FicaYearToDate
+    after: FicaYearToDate
+
+
+@dataclass
+class _YearWalk:
+    """One tax year's payroll taxes, walked forward from its first day.
+
+    Attributes:
+        starts: The year's switched-on pay stubs that record their year
+            to date (:func:`~._stub_figures.records_year_to_date`), by
+            payday: where the count starts again from the employer's figure.
+        reach: Every payday and start of the year strictly before this day
+            is walked.
+        days: The days walked, ascending: the paydays and the starts'.
+        after: ``after[i]`` is the year to date after ``days[i]``.
+    """
+    starts: dict[date, object]
     reach: date
-    paydays: list[date] = field(default_factory=list)
-    before: list[FicaYearToDate] = field(default_factory=list)
-    total: FicaYearToDate = _NOTHING_YET
+    days: list[date] = field(default_factory=list)
+    after: list[FicaYearToDate] = field(default_factory=list)
 
 
 class YearToDate:
@@ -349,11 +381,28 @@ class YearToDate:
     stub's Medicare difference stands for at the base Medicare rate, so a
     paycheck no stub prices adds its wages alone, as the replay did.
 
+    **The count starts from the latest pay stub's printed year to date**
+    (ruling#5247, finding#1595).  What was withheld before a paycheck is the
+    year to date printed on the latest switched-on stub of its year on or
+    before it that records one
+    (:func:`~._stub_figures.records_year_to_date`), whichever stub prices
+    the paycheck, plus what the app charged each paycheck since;
+    for that stub's own paycheck, the figure less the stub's own amount.
+    With no such stub it is what the app charged from the year's first
+    paycheck.  The Medicare wages are those the printed Medicare stands for
+    (:func:`~app.services.tax_calculator.medicare_wages_of_year_to_date`).
+    So where the app and the employer disagree about the year, the employer's
+    count decides: a stub whose Social Security the employer's limit set
+    supplies no steady difference, and its Medicare rule is measured at the
+    employer's threshold, so neither a whole tax nor its absence is carried
+    into the paychecks it prices.
+
     **Each tax year is walked ONCE, forward, and remembered** (a
-    :class:`_YearWalk` per year): the paydays in ascending order, never by
+    :class:`_YearWalk` per year): its paydays and the paydays of the stubs it
+    starts again from, in ascending order, never by
     recursion on the previous payday, because a legal one-day cadence holds
     365 paydays a year, past Python's recursion limit.  A paycheck reads its
-    year to date by a bisect over the paydays walked.  A pay stub of an
+    year to date by a bisect over the days walked.  A pay stub of an
     earlier tax year that prices one of this year's paydays reads ITS year's
     walk, on its own year's law (**R-SAL77**), so a December stub carries
     the year it was printed in, never the one it prices.
@@ -380,13 +429,13 @@ class YearToDate:
     every earlier payday a count walks.
 
     **A refusal part-way through a walk leaves no count that stops short.**
-    A walk's reach moves onto a payday BEFORE the payday is priced
-    (:meth:`_walked_to`), so every payday strictly before a walk's reach has
-    been counted, and a payday whose pricing was refused -- a stub of a year
-    the law refuses, a stub missing a tax -- has not.  A later ask past it
-    prices it again, and is refused again as a fresh count would be, rather
-    than reading the year without it; an ask up to it reads only paydays
-    counted whole.
+    A walk's reach moves onto a day BEFORE the day is counted
+    (:meth:`_walk_to`), so every day strictly before a walk's reach has
+    been counted, and one whose count was refused -- a payday priced through
+    a stub of a year the law refuses, a stub missing a tax -- has not.  A
+    later ask past it counts it again, and is refused again as a fresh count
+    would be, rather than reading the year without it; an ask up to it reads
+    only days counted whole.
 
     Args:
         basis: The :class:`~app.services.payroll_basis.PayrollBasis` whose
@@ -409,7 +458,11 @@ class YearToDate:
         self._facts: dict[int, tuple[object, _StubFacts]] = {}
 
     def at(self, day: date) -> FicaYearToDate:
-        """Return what *day*'s year charged on its paydays strictly before *day*.
+        """Return what *day*'s year had withheld before the paycheck paid *day*.
+
+        The class docstring's rule: from the latest stub of the year on or
+        before *day* that records its year to date, else from the year's
+        first payday, each payday since counted at what it was charged.
 
         Args:
             day: The day the year to date is wanted at: a payday, or a pay
@@ -417,16 +470,21 @@ class YearToDate:
                 **R-SAL53**) and is still counted to.
 
         Returns:
-            The :class:`~app.services.tax_calculator.FicaYearToDate`,
-            nothing charged for the year's first payday.
+            The :class:`~app.services.tax_calculator.FicaYearToDate`:
+            nothing withheld for the year's first payday when no stub
+            prints a year to date before it.
 
         Raises:
-            ValueError: A payday of *day*'s year walked for the first time
-                is refused (the class docstring).
+            ValueError: A day of *day*'s year counted for the first time is
+                refused (the class docstring).
         """
-        walk = self._walked_to(day)
-        index = bisect_left(walk.paydays, day)
-        return walk.before[index] if index < len(walk.paydays) else walk.total
+        walk = self._walk_of(day.year)
+        start = walk.starts.get(day)
+        if start is not None:
+            return self._printed(start).before
+        self._walk_to(walk, day)
+        index = bisect_left(walk.days, day)
+        return walk.after[index - 1] if index else _NOTHING_YET
 
     def charged(self, pay: Pay, carried: frozenset, stub) -> PayrollCharge:
         """Return the Social Security and Medicare the paycheck *pay* is charged.
@@ -543,36 +601,94 @@ class YearToDate:
             stub = _pricing_stub(candidates, payday, carried)
         return stub
 
-    def _walked_to(self, day: date) -> _YearWalk:
-        """Return *day*'s year walked through every payday strictly before *day*.
+    def _walk_of(self, year: int) -> _YearWalk:
+        """Return *year*'s walk, begun on the first ask with the stubs it starts again from.
 
-        Extends the year's walk from where it stopped, never re-walking a
-        payday: each payday is priced once (:meth:`_charged_on`) and its
-        charge added to the year.  A pay stub read while a payday is priced
-        is dated on or before it, so its year to date is already walked.
-        The reach moves onto a payday BEFORE it is priced, and onto *day*
-        only once every payday before it is counted, so a refusal leaves the
-        reach on the payday refused, which the next ask past it prices again
-        (the class docstring).
+        A start is a switched-on stub of the year that records its year to
+        date (:func:`~._stub_figures.records_year_to_date`), of any lines: the count starts
+        from the latest one whichever stub prices the paycheck.
         """
-        walk = self._walks.get(day.year)
+        walk = self._walks.get(year)
         if walk is None:
-            walk = self._walks[day.year] = _YearWalk(date(day.year, 1, 1))
-        if day <= walk.reach:
-            return walk
-        for payday in paydays_in_year_before(self._basis.calendar, day):
-            if payday < walk.reach:
-                continue
-            walk.reach = payday
-            adds = self._charged_on(payday).adds
-            walk.paydays.append(payday)
-            walk.before.append(walk.total)
-            walk.total = FicaYearToDate(
-                social_security=walk.total.social_security + adds.social_security,
-                medicare_wages=walk.total.medicare_wages + adds.medicare_wages,
+            walk = self._walks[year] = _YearWalk(
+                starts={
+                    stub.payday: stub for stub in self._basis.profile.pay_stubs
+                    if stub.use_for_pricing and stub.payday.year == year
+                    and records_year_to_date(
+                        stub.ytd_gross, (row.ytd_amount for row in stub.withholdings),
+                    )
+                },
+                reach=date(year, 1, 1),
             )
-        walk.reach = day
         return walk
+
+    def _walk_to(self, walk: _YearWalk, day: date) -> None:
+        """Walk *walk* through every payday and start of its year strictly before *day*.
+
+        Extends the walk from where it stopped, never re-walking a day.  A
+        payday is priced once (:meth:`_charged_on`) and its charge added to
+        the year; a start sets the year to what its stub prints through its
+        own paycheck (:meth:`_printed`), whatever was counted before it, and
+        so a payday that is a start's is not priced: the employer's figure
+        for it is printed.  A pay stub read while a payday is priced is dated
+        on or before it, so its year to date is already walked.  The reach
+        moves onto a day BEFORE it is counted, and onto *day* only once every
+        day before it is counted, so a refusal leaves the reach on the day
+        refused, which the next ask past it counts again (the class
+        docstring).
+        """
+        if day <= walk.reach:
+            return
+        days = {
+            *paydays_in_year_before(self._basis.calendar, day),
+            *(start for start in walk.starts if start < day),
+        }
+        for each in sorted(days):
+            if each < walk.reach:
+                continue
+            walk.reach = each
+            start = walk.starts.get(each)
+            if start is not None:
+                after = self._printed(start).after
+            else:
+                adds = self._charged_on(each).adds
+                total = walk.after[-1] if walk.after else _NOTHING_YET
+                after = FicaYearToDate(
+                    social_security=total.social_security + adds.social_security,
+                    medicare_wages=total.medicare_wages + adds.medicare_wages,
+                )
+            walk.days.append(each)
+            walk.after.append(after)
+        walk.reach = day
+
+    def _printed(self, stub) -> "_PrintedYearToDate":
+        """Return the year to date *stub* prints, before its own paycheck and through it.
+
+        Its Social Security as printed, and as Medicare wages those its
+        printed Medicare stands for on its own year's law
+        (:func:`~app.services.tax_calculator.medicare_wages_of_year_to_date`);
+        before its paycheck, each less the stub's own figure.
+
+        Raises:
+            ValueError: The law refuses the stub's tax year, or the stub
+                lacks one of its four taxes (:func:`~._stub_figures._tax_rows`).
+        """
+        rows = _tax_rows(stub)
+        social_security = rows[WithholdingKindEnum.SOCIAL_SECURITY]
+        medicare = rows[WithholdingKindEnum.MEDICARE]
+        fica_config = self._law(stub.payday.year)["fica_config"]
+        return _PrintedYearToDate(
+            before=FicaYearToDate(
+                social_security=social_security.ytd_amount - social_security.amount,
+                medicare_wages=medicare_wages_of_year_to_date(
+                    medicare.ytd_amount - medicare.amount, fica_config,
+                ),
+            ),
+            after=FicaYearToDate(
+                social_security=social_security.ytd_amount,
+                medicare_wages=medicare_wages_of_year_to_date(medicare.ytd_amount, fica_config),
+            ),
+        )
 
     def _charged_on(self, payday: date) -> PayrollCharge:
         """Price an earlier payday's lines and return what it was charged.

@@ -113,6 +113,7 @@ from app.services.pay_stub_year_to_date import year_to_date_refusals
 from app.services.paycheck_calculator import (
     StubTotals,
     one_offs_change_taxes,
+    records_year_to_date,
     stub_totals,
 )
 from app.services.salary_paydays import paycheck_on, payday_refusal_for_door
@@ -301,8 +302,11 @@ class StubReport:
             ruling **R-SAL123**), which the page states rather than restating
             the rule (plan step salary:S11-c-2c), in **R-SAL126**'s words.
         year_to_date_entered: Whether the stub records its year-to-date
-            gross and every tax's year to date (step#2637).  Only a stub saved
-            before the column existed records none, and the page says so.
+            gross and every tax's year to date (step#2637): the engine's own
+            answer (:func:`app.services.paycheck_calculator
+            .records_year_to_date`), which decides whether the year's count
+            starts from the stub.  Only a stub saved before the column
+            existed records none, and the page says so.
     """
     totals: StubTotals
     app_base_pay: Decimal | None
@@ -515,9 +519,8 @@ def stub_report(profile: SalaryProfile, stub: PayStub, ctx: "BalanceContext") ->
             for one_off in figures.one_offs
         ),
         one_off_changes_taxes=one_offs_change_taxes(figures.one_offs),
-        year_to_date_entered=(
-            figures.ytd_gross is not None
-            and all(tax.ytd is not None for tax in figures.withholdings.values())
+        year_to_date_entered=records_year_to_date(
+            figures.ytd_gross, (tax.ytd for tax in figures.withholdings.values()),
         ),
     )
 

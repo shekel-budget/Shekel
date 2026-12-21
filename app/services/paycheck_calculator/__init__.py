@@ -26,7 +26,8 @@ names), :mod:`._withholding` (the income-tax formulas), :mod:`._stub_figures`
 :mod:`._stubs` since step#2637), :mod:`._stubs` (the
 four taxes, priced from the paycheck's pay stub through the formulas, since
 plan step salary:S11-c-2c, and the year's Social Security and Medicare,
-counted forward a payday at a time at what each was charged, since step#2637,
+counted forward a payday at a time at what each was charged from the latest
+stub's printed year to date, since step#2637,
 in the one :class:`~._stubs.Payroll` a pricer holds, since ruling#5356)
 and :mod:`._pricing` (the two public entries, which compose the
 rest).  The
@@ -55,8 +56,9 @@ about where its payday SITS among this owner's other paydays:
 * the Social Security and Medicare this owner has already been charged this
   calendar year -- the Social Security withheld, which the yearly limit is
   measured against, and the Medicare wages, which the surtax threshold is,
-  each earlier paycheck counted at what it was charged since step#2637
-  (:class:`~._stubs.YearToDate`); and
+  counted since step#2637 from the latest pay stub's printed year to date,
+  each paycheck since at what it was charged (:class:`~._stubs.YearToDate`);
+  and
 * how much of a capped deduction has already been taken this calendar year.
 
 **All four are answered from the owner's** :class:`~app.services.pay_calendar.PayCalendar`,
@@ -225,7 +227,7 @@ from ._breakdown import (
 )
 from ._lines import line_per_paycheck
 from ._pricing import calculate_paycheck, project_salary
-from ._stub_figures import StubTotals, one_offs_change_taxes, stub_totals
+from ._stub_figures import StubTotals, one_offs_change_taxes, records_year_to_date, stub_totals
 from ._stubs import Payroll
 
 __all__ = [
@@ -241,6 +243,7 @@ __all__ = [
     "line_per_paycheck",
     "project_salary",
     "one_offs_change_taxes",
+    "records_year_to_date",
     "stub_totals",
     "waterfall_fica_wages",
     "waterfall_gross",

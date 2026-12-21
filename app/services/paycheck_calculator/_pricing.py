@@ -143,13 +143,13 @@ def calculate_paycheck(payroll: Payroll, period: DerivedPeriod):
 
     # Steps 6-7: the four taxes, from the latest switched-on pay stub on or
     # before the payday with the same TAXED lines -- the kinds a tax formula
-    # reads, kept by ``_stubs``' one filter off every line this paycheck
-    # priced -- else of any lines, else the formulas alone (plan step
+    # reads, kept by ``_stub_figures``' one filter off every line this
+    # paycheck priced -- else of any lines, else the formulas alone (plan step
     # salary:S11-c-2c; rulings R-SAL42, R-SAL54).  The Social Security
-    # withheld and the Medicare wages before each side's payday, each earlier
-    # paycheck counted at what it was charged (step#2637), feed the
-    # yearly Social Security limit and the Medicare surtax threshold
-    # (CRIT-03 / F-037).
+    # withheld and the Medicare wages before each side's payday, counted from
+    # the latest stub's printed year to date and each paycheck since at what
+    # it was charged (step#2637), feed the yearly Social Security limit and
+    # the Medicare surtax threshold (CRIT-03 / F-037).
     taxes = priced_taxes(
         payroll,
         Pay(

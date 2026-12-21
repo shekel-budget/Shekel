@@ -370,13 +370,14 @@ class TestTheStubSideTakesTheRhythmOnItsOwnPayday:
         profile = FakeProfile(
             pay=Decimal("4800.00"), pay_from=date(2026, 1, 1), created_at=date(2026, 1, 1),
         )
+        # A stub saved before the year-to-date column (step#2637): none recorded.
         profile.pay_stubs = [SimpleNamespace(
             payday=date(2026, 6, 1), base_pay=Decimal("4800.00"), use_for_pricing=True,
-            line_amounts=[], one_offs=[],
+            line_amounts=[], one_offs=[], ytd_gross=None,
             withholdings=[
                 SimpleNamespace(
                     withholding_kind_id=ref_cache.withholding_kind_id(kind),
-                    amount=Decimal(amount),
+                    amount=Decimal(amount), ytd_amount=None,
                 )
                 for kind, amount in (
                     (_FEDERAL, "0.00"), (_STATE, "180.00"),

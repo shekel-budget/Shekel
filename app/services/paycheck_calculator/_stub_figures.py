@@ -190,6 +190,28 @@ def one_offs_change_taxes(one_offs) -> bool:
     return bool(_taxed(one_offs))
 
 
+def records_year_to_date(ytd_gross: Decimal | None, tax_ytds: Iterable[Decimal | None]) -> bool:
+    """Whether a stub records its year-to-date column: the gross's and every tax's (step#2637).
+
+    The entry door writes all five or refuses (ruling#5249), so a stub
+    without them is one saved before the column existed; a mix is reachable
+    only past the door and counts as none.  The year's count
+    (:class:`~._stubs.YearToDate`) starts from a stub only when this holds,
+    and the stub page's sentence saying the app counts the year from its own
+    paychecks (:attr:`app.services.pay_stub_service.StubReport
+    .year_to_date_entered`) reads it too, so the page cannot say what the
+    count does not do.
+
+    Args:
+        ytd_gross: The stub's year-to-date gross, or ``None``.
+        tax_ytds: Each of its taxes' year to date, ``None`` where it has none.
+
+    Returns:
+        ``True`` when none of them is ``None``.
+    """
+    return ytd_gross is not None and all(ytd is not None for ytd in tax_ytds)
+
+
 def _carried(lines) -> frozenset:
     """Return the taxed paycheck lines a priced paycheck or a stub carries money on.
 
@@ -263,18 +285,35 @@ def _printed_taxes(stub) -> dict[WithholdingKindEnum, Decimal]:
         member.
 
     Raises:
+        ValueError: The stub lacks one of the four (:func:`_tax_rows`).
+    """
+    return {member: row.amount for member, row in _tax_rows(stub).items()}
+
+
+def _tax_rows(stub) -> dict:
+    """Return *stub*'s four tax rows, by kind: its printed taxes and their year to date.
+
+    The one read of a stub's taxes, so :func:`_printed_taxes` and the year
+    to date the count starts from (:meth:`~._stubs.YearToDate._printed`)
+    refuse a missing tax by one rule.
+
+    Returns:
+        ``{kind: PayStubWithholding}`` over every
+        :class:`~app.enums.WithholdingKindEnum` member.
+
+    Raises:
         ValueError: The stub lacks one of the four.  The entry door refuses
             such a stub (a ``$0.00`` is a figure, a blank is not), so this is
             a writer's defect, named rather than priced as ``$0.00``.
     """
-    printed = {row.withholding_kind_id: row.amount for row in stub.withholdings}
-    figures = {}
+    rows = {row.withholding_kind_id: row for row in stub.withholdings}
+    by_kind = {}
     for member in WithholdingKindEnum:
         kind_id = ref_cache.withholding_kind_id(member)
-        if kind_id not in printed:
+        if kind_id not in rows:
             raise ValueError(
                 f"the pay stub dated {stub.payday.isoformat()} records no "
                 f"{member.name} figure, so it cannot price a paycheck"
             )
-        figures[member] = printed[kind_id]
-    return figures
+        by_kind[member] = rows[kind_id]
+    return by_kind

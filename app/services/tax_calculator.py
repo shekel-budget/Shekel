@@ -771,3 +771,55 @@ def calculate_fica(wages, fica_config, year_to_date, steady_difference):
 
     total = ss_tax + medicare_tax
     return {"ss": ss_tax, "medicare": medicare_tax, "total": total}
+
+
+def medicare_wages_of_year_to_date(medicare, fica_config):
+    """Return the Medicare wages a year's Medicare withheld stands for: the rule run backwards.
+
+    A pay stub prints the year's Medicare WITHHELD, and the surtax threshold
+    is a figure of WAGES (:class:`FicaYearToDate`), so the paycheck engine
+    measures a stub's year-to-date Medicare in the wages that, charged by
+    :func:`calculate_fica`'s rule, withhold it (step#2637, ruling#5247).
+    The base rate ``r`` covers every dollar and the surtax ``s`` the
+    dollars above the threshold ``T``, so with ``y`` the Medicare withheld::
+
+        y <= r x T:   wages = y / r
+        y >  r x T:   wages = T + (y - r x T) / (r + s)
+
+    Made-up, at 1.45%, 0.9% and ``$200,000.00``: ``$2,755.00`` stands for
+    ``$190,000.00`` and ``$4,075.00`` for ``200,000 + 1,175 / 2.35% =
+    $250,000.00``.  A year withheld a paycheck at a time carries each
+    paycheck's rounding to the cent, so the wages found can differ from
+    the wages paid by that rounding's worth: half a cent at 1.45% is about
+    34 cents of wages.
+
+    **Above the line no priced figure depends on which wages it names**:
+    ``y / r`` puts the year past the threshold too, and past it every
+    dollar takes the surtax, so a paycheck is priced alike either way.  The
+    upper branch keeps :attr:`FicaYearToDate.medicare_wages` the wages it
+    says it is, and only this function's own tests grade it (measured
+    2026-12-21: with the base rate alone above the line, every test of a
+    stub's year to date passed but this function's own).
+
+    Args:
+        medicare: The Medicare withheld, a year's to date.
+        fica_config: The year's :class:`app.tax_law.FicaRules`, or ``None``
+            when the law resolved no FICA year at all.
+
+    Returns:
+        Decimal: The wages, at full precision; ``$0.00`` when the law
+        prices no Medicare (no FICA rules, or a base rate of zero, which
+        :class:`app.tax_law.FicaRules` admits), since no figure then stands
+        for any wages.
+    """
+    if fica_config is None or Decimal(str(fica_config.medicare_rate)) == ZERO:
+        return ZERO
+    medicare = Decimal(str(medicare))
+    rate = Decimal(str(fica_config.medicare_rate))
+    threshold = Decimal(str(fica_config.medicare_surtax_threshold))
+    at_threshold = rate * threshold
+    if medicare <= at_threshold:
+        return medicare / rate
+    return threshold + (
+        (medicare - at_threshold) / (rate + Decimal(str(fica_config.medicare_surtax_rate)))
+    )

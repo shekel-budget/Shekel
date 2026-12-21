@@ -93,6 +93,19 @@ def test_a_fingerprint_left_out_is_still_there() -> None:
     assert sum(WITH_FIRECRACKER in line for _, line in _pins()) == 1
 
 
+def test_an_open_pull_request_follows_dev() -> None:
+    """The judge leaves one that Gitea removed from the merge queue until it has a new commit
+    (ruling plan#2468), and Renovate's run is what makes one: on ``dev`` as it is then, where one
+    made again only on a conflict could wait for good."""
+    assert SETTINGS["rebaseWhen"] == "behind-base-branch"
+
+
+def test_a_closed_release_stays_closed() -> None:
+    """Closing a pull request says "not this release" (ruling plan#2774): Renovate opens none again
+    with the title of one that was closed."""
+    assert SETTINGS["recreateWhen"] == "never"
+
+
 def test_every_title_names_the_release_whole() -> None:
     """Closing a pull request skips what its title names (ruling plan#2774).  Set above the rules,
     this gives way to Renovate's own title for an image, which names of a major its number alone

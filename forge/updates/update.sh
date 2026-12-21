@@ -56,7 +56,9 @@
 #                                   (tools/update/gitea_queue.py), then tells the plan of a release
 #                                   due (tools/update/release_told.py), whatever the queue did
 #   update.sh renovate              as josh, in the clone: runs Renovate once, as dev's tip's
-#                                   forge/updates/docker-compose.yml says, with RENOVATE's token
+#                                   forge/updates/docker-compose.yml says, with RENOVATE's token,
+#                                   and fails unless its log says it did its work, as dev's tip's
+#                                   renovate_run.py there reads it
 #
 # The credentials are systemd's, in CREDENTIALS_DIRECTORY, each in the two lines git's credential
 # helpers answer with (username= and password=): `gitea` the update account's, which the clone's
@@ -64,7 +66,8 @@
 # from a checkout: bash reads a script as it goes, and `publish` and `daily` move the clone's.
 #
 # Exit status: 0 done; 2 the command line or the environment was wrong; else the status of the
-# command that failed, for `daily` the queue's where it failed, else the notice's.
+# command that failed: for `daily` the queue's where it failed, else the notice's; for `renovate`
+# docker's where it failed, else the reading of the log's.
 
 set -euo pipefail
 shopt -s inherit_errexit
@@ -205,6 +208,7 @@ cmd_daily() {
 
 cmd_renovate() {
     local token commit tree repository
+    local -a ended=(0 0)
     token=$(sed -n 's/^password=//p' "${CREDENTIALS_DIRECTORY:-/nonexistent}/renovate" 2>/dev/null) \
         || true
     if [[ -z ${token} ]]; then
@@ -222,10 +226,15 @@ cmd_renovate() {
     repository=${REPOSITORY#*://*/}
     repository=${repository%.git}
     echo "renovate: dev at ${commit}, ${repository}"
-    # Not exec: the compose file and the settings it mounts stay until Renovate has run, and the
-    # trap removes them after.
+    # Renovate exits 0 for a run that did nothing, so what it logged is read too, by python3 -S as
+    # it needs no package.
     RENOVATE_TOKEN=${token} RENOVATE_REPOSITORIES=${repository} \
-        docker compose --file "${tree}/forge/updates/docker-compose.yml" run --rm --no-deps renovate
+        docker compose --file "${tree}/forge/updates/docker-compose.yml" run --rm --no-deps renovate \
+        | python3 -S "${tree}/forge/updates/renovate_run.py" || ended=("${PIPESTATUS[@]}")
+    if ((ended[0] != 0)); then
+        exit "${ended[0]}"
+    fi
+    exit "${ended[1]}"
 }
 
 case "${1:-}:$#" in

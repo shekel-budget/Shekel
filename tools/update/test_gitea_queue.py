@@ -274,8 +274,9 @@ def test_a_removal_counts_until_a_push_follows_it(world, timeline, at_head):
     if at_head:
         assert (f"Gitea removed this pull request from the merge queue at {head[:12]} "
                 "(checks_failed). The daily update queue leaves it until its commit changes "
-                "(Renovate's next run, or the next Monday's update); the merge button on its page "
-                "puts it back by hand (ruling plan#2468).") in world.told[0]["body"]
+                "(the next Monday's update, if dev or the update itself has moved by then; "
+                "Renovate leaves a branch that holds another's commit); the merge button on its "
+                "page puts it back by hand (ruling plan#2468).") in world.told[0]["body"]
 
 
 @pytest.mark.parametrize(("fields", "said", "reads"), [

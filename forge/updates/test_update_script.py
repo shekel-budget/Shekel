@@ -1,8 +1,9 @@
 """``update.sh``, the weekly update's commands on this host (rulings plan#5013, plan#5023), run
 against repositories of its own: a bare origin stands in for Gitea's, reached at Gitea's address
 through git's ``insteadOf``, and each commit on its ``dev`` holds stand-ins for the Dockerfile's uv
-export, uv, the refresh, the publish, the queue, the notice of a release due and Renovate's compose
-file, each labelled with the commit it came in, so a test reads which commit's code ran.
+export, uv, the refresh, the publish, the queue, the notice of a release due, Renovate's compose
+file and the reading of its log, each labelled with the commit it came in, so a test reads which
+commit's code ran.
 
 What these cannot run is the refresh's account reading a copy josh owns: git refuses that clone
 unless told the copy is safe, which was measured by hand (2026-12-20, git 2.56.1). Nor do they run
@@ -78,9 +79,16 @@ sys.exit(int(os.environ.get("VARIABLE", "0")))
 """
 #: The stand-in for Renovate's compose file: its label is the commit's.
 COMPOSE = "# LABEL\n"
+#: The stand-in for the reading of Renovate's log: it keeps a line in the file ``READ_LOG`` names,
+#: saying which commit's code it is and what it was handed, and exits ``READ_STATUS``, else 0.
+READING = """import json, os, sys
+with open(os.environ["READ_LOG"], "a", encoding="utf-8") as log:
+    log.write(json.dumps({"label": "LABEL", "read": sys.stdin.read()}) + "\\n")
+sys.exit(int(os.environ.get("READ_STATUS", "0")))
+"""
 #: The stand-in for docker: it keeps what it was handed in the file ``DOCKER_LOG`` names, the
-#: compose file it was given and whether Renovate's settings were beside it, and exits
-#: ``DOCKER_STATUS``, else 0.
+#: compose file it was given and whether Renovate's settings were beside it, says ``its log`` as
+#: Renovate would its own, and exits ``DOCKER_STATUS``, else 0.
 DOCKER = f"""#!{sys.executable}
 import json, os, sys
 from pathlib import Path
@@ -91,6 +99,7 @@ with open(os.environ["DOCKER_LOG"], "a", encoding="utf-8") as log:
                           "settings": settings.read_text(encoding="utf-8"),
                           "token": os.environ.get("RENOVATE_TOKEN"),
                           "repositories": os.environ.get("RENOVATE_REPOSITORIES")}}) + "\\n")
+print("its log")
 sys.exit(int(os.environ.get("DOCKER_STATUS", "0")))
 """
 
@@ -146,7 +155,8 @@ class Host:
                  "tools/update/refresh.py": REFRESH.replace("LABEL", label)
                                                    .replace("STATUS", str(status)),
                  "forge/updates/docker-compose.yml": COMPOSE.replace("LABEL", label),
-                 "forge/updates/renovate.yaml": f"# {label}\n", **keyed}
+                 "forge/updates/renovate.yaml": f"# {label}\n",
+                 "forge/updates/renovate_run.py": READING.replace("LABEL", label), **keyed}
         git("init", "--quiet", "--initial-branch=dev", str(work), cwd=self.root)
         for name, text in files.items():
             (work / name).parent.mkdir(parents=True, exist_ok=True)
@@ -169,7 +179,8 @@ class Host:
                 "GIT_CONFIG_KEY_0": f"url.{self.root}/.insteadOf",
                 "GIT_CONFIG_VALUE_0": "http://127.0.0.1:3000/",
                 "UV_LOG": str(self.root / "uv.log"), "RAN": str(self.root / "ran.log"),
-                "DOCKER_LOG": str(self.root / "docker.log"), **more}
+                "DOCKER_LOG": str(self.root / "docker.log"),
+                "READ_LOG": str(self.root / "read.log"), **more}
 
     def started(self, *args: str | Path, cwd: Path | None = None,
                 **more: str) -> subprocess.Popen[str]:
@@ -200,7 +211,8 @@ class Host:
         return git("rev-parse", "HEAD", cwd=self.clone)
 
     def log(self, name: str) -> list[dict[str, object]]:
-        """Each line the stand-in keeping the log ``name`` (``uv``, ``ran``, ``docker``) kept."""
+        """Each line the stand-in keeping the log ``name`` (``uv``, ``ran``, ``docker``,
+        ``read``) kept."""
         path = self.root / f"{name}.log"
         if not path.exists():
             return []
@@ -500,6 +512,21 @@ def test_a_failed_renovate_run_fails_with_docker_s_status(host: Host) -> None:
     host.renovate_credential("username=shekel-renovate\npassword=its-token\n")
     done = host.run("renovate", CREDENTIALS_DIRECTORY=str(host.credentials), DOCKER_STATUS="5")
     assert done.returncode == 5
+
+
+@pytest.mark.parametrize(("docker", "reading", "status"), [
+    ("0", "0", 0), ("0", "1", 1), ("5", "1", 5),
+], ids=["both passed", "the reading failed", "both failed"])
+def test_what_renovate_logged_is_read_by_dev_s_tip(
+        host: Host, docker: str, reading: str, status: int) -> None:
+    """Renovate exits 0 for a run that did nothing, so dev's tip's own reading of its log is run
+    whatever docker's status was, and fails the run too, with docker's status first."""
+    host.push("B")
+    host.renovate_credential("username=shekel-renovate\npassword=its-token\n")
+    done = host.run("renovate", CREDENTIALS_DIRECTORY=str(host.credentials), DOCKER_STATUS=docker,
+                    READ_STATUS=reading)
+    assert done.returncode == status
+    assert host.log("read") == [{"label": "B", "read": "its log\n"}]
 
 
 @pytest.mark.parametrize("credential", [None, "username=shekel-renovate\n"],

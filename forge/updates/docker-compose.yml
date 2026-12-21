@@ -23,6 +23,9 @@ services:
       RENOVATE_TOKEN:
       RENOVATE_REPOSITORIES:
       LOG_LEVEL: info
+      # What renovate_run.py reads: a JSON record a line, the run's report among them.
+      LOG_FORMAT: json
+      RENOVATE_REPORT_TYPE: logging
     volumes:
       - ./renovate.yaml:/etc/renovate/renovate.yaml:ro
     networks:

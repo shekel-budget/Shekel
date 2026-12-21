@@ -33,8 +33,10 @@ fetchChangeLogs: "off"
 prHourlyLimit: 0
 prConcurrentLimit: 0
 branchConcurrentLimit: 0
-# A pull request keeps its commit, which the judge reads, until the next run or a conflict.
-rebaseWhen: conflicted
+# Each run makes an open pull request again on dev as it is then, so one that Gitea removed from the
+# merge queue, which the judge leaves until it has a new commit (ruling plan#2468), gets one. One
+# whose branch holds another's commit is left as it is (both measured 2026-12-20).
+rebaseWhen: behind-base-branch
 
 # Renovate opens no second pull request with the title of one that was closed, so closing one skips
 # the release its title names (the first of packageRules).

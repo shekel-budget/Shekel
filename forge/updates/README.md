@@ -45,6 +45,13 @@ the next release gets one of its own (ruling plan#2774; measured 2026-12-20 on a
 Renovate's, an image's digest, a download and a major stayed closed on the next run, and two images'
 next releases were opened; of the publish's, a major stayed closed).
 
+**An open pull request follows `dev`.** Each Monday's run makes it again on `dev` as it is then, so
+its checks run afresh, and one that Gitea removed from the merge queue gets the new commit the daily
+run waits for (ruling plan#2468). Renovate leaves a branch that holds another's commit, a session's
+say, as it is (measured 2026-12-20 on a throwaway Gitea: once `dev` had moved, all 15 open pull
+requests holding Renovate's commit alone moved onto it; one with another's commit and a closed one
+did not).
+
 **Renovate runs on the system daemon, on Gitea's network.** Gitea answers on the host's loopback
 alone, which no container on josh's rootless daemon reaches; on Gitea's network a container reaches
 Gitea by its name and the internet both (measured 2026-12-20).
@@ -158,6 +165,11 @@ tokens josh reached.
 
 A failure files a card in the plan ("The weekly update on this computer failed"), and a failure to
 file one pushes its log to Josh's phone (`notify-failure@`).
+
+Renovate exits 0 for a run that found or proposed nothing, a registry being down, say, so its unit
+fails unless its log says that it finished, looked up every pin and pushed every update
+(`renovate_run.py`), and the journal's lines starting `renovate: failed:` say which did not. A good
+run warns once, that GitHub's API limits a caller with no token.
 
 ## Replace a token
 

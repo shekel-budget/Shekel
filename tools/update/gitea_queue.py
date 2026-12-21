@@ -111,7 +111,8 @@ class _OnGitea(judge.Host[judge.Pull]):
     name = "Gitea"
     refusals = (GiteaError,)
     passed, failed = _PASSED, frozenset({_FAILED})
-    moves = "Renovate's next run, or the next Monday's update"
+    moves = ("the next Monday's update, if dev or the update itself has moved by then; Renovate "
+             "leaves a branch that holds another's commit")
 
     def __init__(self, gitea: Gitea, account: str) -> None:
         """Ask ``gitea`` as ``account``, whose token it sends."""

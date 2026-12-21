@@ -99,6 +99,12 @@ class TestAPass:
         pypis = sha256_of(filling.site.served[WHEEL_PAGE]("")[2])
         assert not list(filling.store.glob(f"files/*/{pypis}"))
 
+    def test_a_releases_tag_is_the_fillers_own(self, filling: Filling) -> None:
+        """It names the commit itself, and holds nothing of what the publisher's own says."""
+        filling.filler.run_pass()
+        assert filling.tags("third") == {"v3.0.1": ("commit", filling.site.commits["3"])}
+        assert filling.tags("first") == {}, "its comment names no release"
+
     @pytest.mark.parametrize("first", ["1", "2"])
     def test_two_branches_may_pin_two_versions_of_a_build_tool(
         self, filling: Filling, first: str,
@@ -312,6 +318,22 @@ class TestWhatIsRefused:
         assert f"not stored, and tried again in 600 s: git {url} {'f' * 40}" in said
         repository = Store(filling.store).repository_for("github.com", "acme", "first")
         assert not Store(filling.store).holds_commits(repository, ["f" * 40])
+
+    @pytest.mark.parametrize("pinned, why", [
+        ("v3.0.1", "its repository's names "), ("v3.0.2", "its repository has no such tag"),
+    ])
+    def test_a_releases_tag_that_does_not_name_the_pinned_commit_is_not_stored(
+        self, filling: Filling, capsys: pytest.CaptureFixture[str], pinned: str, why: str,
+    ) -> None:
+        """The commit is stored all the same: GitHub runs it too, whatever the comment says."""
+        moved = filling.move_action(b"moved", "third", pinned)
+        filling.filler.run_pass()
+        said = capsys.readouterr().out
+        assert ("not stored, and tried again in 600 s: tag "
+                f"https://github.com/acme/third#{pinned} {moved}: {why}" in said)
+        repository = Store(filling.store).repository_for("github.com", "acme", "third")
+        assert Store(filling.store).holds_commits(repository, [moved])
+        assert filling.tags("third") == {}
 
     def test_the_real_uv_refuses_a_python_it_does_not_know(
         self, filling: Filling, capsys: pytest.CaptureFixture[str],
@@ -643,6 +665,33 @@ class TestWhatIsDeleted:
         shown = subprocess.run(["git", "-C", repository, "show", f"{moved}:action.yml"],
                                check=True, capture_output=True, text=True).stdout
         assert shown == "moved"
+
+    def test_an_action_moved_to_a_new_release_drops_the_old_ones_tag(
+        self, filling: Filling,
+    ) -> None:
+        """Once no branch has named it for a month, and the new one's stays."""
+        filling.filler.run_pass()
+        moved = filling.move_action(b"moved", "third", "v3.0.2")
+        filling.site.tag("third", "v3.0.2", moved)
+        filling.filler.run_pass()
+        both = {"v3.0.1": ("commit", filling.site.commits["3"]), "v3.0.2": ("commit", moved)}
+        assert filling.tags("third") == both
+        old = "https://github.com/acme/third"
+        for pin in (filling.site.pin_at(f"{old}#"), Pin("git", old, filling.site.commits["3"])):
+            filling.age(pin, 31)
+        filling.age(filling.site.pin_at(COMPILED), 1)
+        filling.started().run_pass()
+        assert filling.tags("third") == {"v3.0.2": ("commit", moved)}
+        repository = filling.store / "git" / "github.com" / "acme" / "third.git"
+        assert not Store(filling.store).holds_commits(repository, [filling.site.commits["3"]])
+
+    def test_a_tag_its_repository_moved_is_stored_anew(self, filling: Filling) -> None:
+        """A branch pins the release at the commit it names now, which the stored tag does not."""
+        filling.filler.run_pass()
+        moved = filling.move_action(b"moved", "third")
+        filling.site.tag("third", "v3.0.1", moved)
+        filling.filler.run_pass()
+        assert filling.tags("third") == {"v3.0.1": ("commit", moved)}
 
     def test_what_a_stopped_filler_was_fetching_is_cleared(self, filling: Filling) -> None:
         """Half a download is no input, and takes room."""

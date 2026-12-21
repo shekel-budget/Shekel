@@ -29,6 +29,14 @@ by Debian's signature.
 A job may start before the filler has looked at its commit. Its requests then wait, for up to 10
 minutes, until the filler has finished a pass that began after they were made.
 
+**An action's release tag** is stored beside its commit. CI's landing check takes an update of an
+action only at the commit that its repository tags with the release (ruling#2474,
+`tools/quill/_versions.py`), and asks for that tag. The filler asks the action's repository, and
+makes the tag itself only when it names the commit pinned. So a release whose tag names another
+commit reads there as one that is not tagged, and the filler's log says which commit it names. A
+list of tags always waits for the filler's next pass, since the repository may be stored without the
+newest one.
+
 **An action's archive is always refused.** Gitea's runner asks for one before it fetches the action
 by git, and never checks it against the pinned commit (finding#4710). So the server's log holds a
 line `refused (not stored) GET https://codeload.github.com/...` for each action a job uses, and that
@@ -127,6 +135,7 @@ read that commit. The job:
 
 - takes its checkout by an action, installs the lock, and builds the tests' database image and the
   app's image, by the repository's own actions and scripts;
+- asks which commit that action's release tag names, as the landing check does;
 - asks for an altered copy of a wheel, an image, an action's commit and a Debian package. Each has
   one byte changed. The server must serve each one, and uv, Docker, git and `apt` must refuse it;
 - asks for a file that is not stored and a site that is no publisher, which the server must refuse.
@@ -151,6 +160,7 @@ journalctl -u shekel-ci-filler.service --since -1h
 | --- | --- |
 | `nothing is fetched for BRANCH (COMMIT) of OWNER/NAME: ...` | The commit pins something by no fingerprint, or in a form `pins.py` does not read. The line names the file. Nothing is fetched for that commit until that is put right. |
 | `not stored, and tried again in 600 s: ...` | The publisher did not answer, or its file is not the one pinned. |
+| `not stored, ...: tag ACTION#TAG COMMIT: ...` | The action's repository has no such tag, or its tag names another commit than the one pinned beside it. Jobs that use the action run, and the landing check refuses an update to it. |
 | `Debian's packages not fetched anew, ...` | The last day's stay in use. Builds stop once Debian's security list expires, 7 days after its date. |
 | `Debian's packages left out those of a step apt refuses: ...` | A branch's `apt-get` step names a package Debian does not have, say. That branch's image cannot be built; the others' can. |
 | `OWNER/NAME does not answer: ...` | Gitea is down, refused the filler's token, or holds no such repository that the filler's account may read. |

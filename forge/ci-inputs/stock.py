@@ -2,8 +2,9 @@
 
 Each input has a map of its own, named for its pin, so an input is in the store whole or not at
 all: its map is written once every file it names is there.  An action is there once its commit has
-its ref.  Debian's packages, which no pin names, have one map for them all (``debian.py``).  A file
-no map names is never served, and the next ``tidy`` deletes it.
+its ref, and a release's tag once it names that commit.  Debian's packages, which no pin names,
+have one map for them all (``debian.py``).  A file no map names is never served, and the next
+``tidy`` deletes it.
 """
 
 import hashlib
@@ -13,7 +14,7 @@ import shutil
 import subprocess
 import time
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import urldefrag, urlsplit
 
 from pins import Pin
 from store import (
@@ -29,6 +30,9 @@ from web import ANYTHING, SILENCE_SECONDS, FetchError, Web
 
 # What a wheel, an image's layer or a tool is served as: its client reads the bytes alone.
 BYTES = "application/octet-stream"
+# What git is told whenever it asks a publisher: to ask over TLS alone, and to be sent on nowhere.
+_ASKING = ("-c", "http.followRedirects=false", "-c", "protocol.allow=never",
+           "-c", "protocol.https.allow=always")
 
 
 class Stock:
@@ -50,10 +54,16 @@ class Stock:
 
     def holds(self, pin: Pin) -> bool:
         """Whether the input ``pin`` names is in the store."""
-        if pin.kind != "git":
+        if pin.kind not in ("git", "tag"):
             return self._map(pin).exists()
         repository = self._repository(pin)
-        return repository.is_dir() and self._store.holds_commits(repository, [pin.fingerprint])
+        if not repository.is_dir():
+            return False
+        if pin.kind == "git":
+            return self._store.holds_commits(repository, [pin.fingerprint])
+        # A tag may be there and name another commit: one a branch pinned it by before.
+        named = git("-C", repository, "for-each-ref", "--format=%(objectname)", _tag_ref(pin))
+        return named.strip() == pin.fingerprint
 
     def answers(self, pin: Pin) -> dict[str, StoredFile]:
         """The stored files the input ``pin`` names is made of, by address; FetchError if none."""
@@ -148,9 +158,8 @@ class Stock:
             repository.parent.mkdir(parents=True, exist_ok=True)
             made.rename(repository)
         try:
-            git("-C", repository, "-c", "http.followRedirects=false",
-                "-c", "maintenance.auto=false", "-c", "fetch.unpackLimit=1",
-                "-c", "protocol.allow=never", "-c", "protocol.https.allow=always",
+            git("-C", repository, *_ASKING, "-c", "maintenance.auto=false",
+                "-c", "fetch.unpackLimit=1",
                 "fetch", "--quiet", "--depth", "1", "--no-tags", "--", pin.address,
                 f"+{pin.fingerprint}:{pinned_ref(pin.fingerprint)}", largest_file=self._room())
         except FetchError:
@@ -158,11 +167,26 @@ class Stock:
                 half.unlink()
             raise
 
+    def add_tag(self, pin: Pin) -> None:
+        """Make the tag ``pin`` names, once its repository says that it names the commit pinned.
+
+        Its commit is here already, or git makes no tag of it.  An annotated tag is made a plain
+        one: what else it says is checked by nothing.
+        """
+        tag = _tag_ref(pin)
+        listed = git(*_ASKING, "ls-remote", "--", urldefrag(pin.address).url, tag, f"{tag}^{{}}")
+        commits = {name: commit for commit, name in map(str.split, listed.splitlines())}
+        named = commits.get(f"{tag}^{{}}", commits.get(tag))
+        if named != pin.fingerprint:
+            raise FetchError("its repository has no such tag" if named is None
+                             else f"its repository's names {named}")
+        git("-C", self._repository(pin), "update-ref", tag, pin.fingerprint)
+
     # -- deleting --------------------------------------------------------------
 
     def tidy(self, kept: set[Pin]) -> None:
         """Delete every input but those in ``kept``, and every file none of those is made of."""
-        maps = {self._map(pin) for pin in kept if pin.kind != "git"}
+        maps = {self._map(pin) for pin in kept if pin.kind not in ("git", "tag")}
         maps |= {self._debian, self._debian.with_name(DEBIAN_MAP_BEFORE)}
         named = set()
         for path in (self._root / "maps").iterdir():
@@ -174,13 +198,14 @@ class Stock:
         for path in (self._root / "files").glob("*/*"):
             if path.name not in named:
                 path.unlink()
-        commits: dict[Path, set[str]] = {}
+        refs: dict[Path, set[str]] = {}
         for pin in kept:
-            if pin.kind == "git":
-                commits.setdefault(self._repository(pin), set()).add(pinned_ref(pin.fingerprint))
+            if pin.kind in ("git", "tag"):
+                ref = _tag_ref(pin) if pin.kind == "tag" else pinned_ref(pin.fingerprint)
+                refs.setdefault(self._repository(pin), set()).add(ref)
         for repository in (self._root / "git").glob("*/*/*.git"):
-            if repository in commits:
-                _tidy_repository(repository, commits[repository])
+            if repository in refs:
+                _tidy_repository(repository, refs[repository])
             else:
                 shutil.rmtree(repository)
 
@@ -226,7 +251,7 @@ class Stock:
         _finish(part, path)
 
     def _repository(self, pin: Pin) -> Path:
-        """The stored repository of the action ``pin`` names."""
+        """The stored repository of the action, or the release's tag, that ``pin`` names."""
         asked = urlsplit(pin.address)
         return self._root / "git" / asked.netloc / f"{asked.path.removeprefix('/')}.git"
 
@@ -250,6 +275,11 @@ def git(*arguments: str | Path, largest_file: int | None = None) -> str:
     return ran.stdout
 
 
+def _tag_ref(pin: Pin) -> str:
+    """The name git gives the release's tag that ``pin`` names."""
+    return f"refs/tags/{urldefrag(pin.address).fragment}"
+
+
 def _finish(part: Path, place: Path) -> None:
     """Give ``part`` its name, once it is on the disk: a power cut then leaves it whole or gone."""
     with part.open("rb") as written:
@@ -264,7 +294,7 @@ def _sha256(path: Path) -> str:
 
 
 def _tidy_repository(repository: Path, kept: set[str]) -> None:
-    """Delete from ``repository`` every commit but those whose refs are in ``kept``."""
+    """Delete from ``repository`` every ref not in ``kept``, and what none of those names."""
     dropped = set(git("-C", repository, "for-each-ref", "--format=%(refname)").split()) - kept
     for ref in dropped:
         git("-C", repository, "update-ref", "-d", ref)

@@ -8,6 +8,8 @@
 # (../ci-runner/gitea-job.sh).  The job:
 #   - takes its checkout by an action, installs the lock, and builds the tests' database image and
 #     the app's, by this repository's own actions and scripts, as CI's jobs do;
+#   - asks for the tag of that action's release as CI's landing check does (tools/quill/_versions.py),
+#     which must name the commit pinned;
 #   - asks for each altered copy, which the server must serve and the client must refuse, and for
 #     two things the server must refuse (sealed-job.sh).
 # And the server must have refused nothing else but an action's archive, which the runner asks for
@@ -81,6 +83,8 @@ pin() {
 wheel="$(pin file '/flask-[0-9][^/]*[.]whl$')"
 image="$(pin image /library/nginx/)"
 action="$(pin git "^${ACTION}\$")"
+release="$(pin tag "^${ACTION}#")"
+release=${release% *}
 base="$(sed -n 's/^FROM \(python:[^ ]*\).*/\1/p' "${checkout}/Dockerfile" | sort -u)"
 asked="${run_id} ${wheel% *} ${image#* } ${action#* } ${base} ${PACKAGE}"
 
@@ -93,6 +97,9 @@ render_workflow() {
         uses: ${ACTION#https://github.com/}@${action#* }
         with:
           persist-credentials: false
+      - name: The action's release
+        run: |
+          echo "RESULT release \$(git ls-remote ${ACTION} refs/tags/${release#*#} | cut -f1)"
       - name: The lock
         uses: \$/.github/actions/install-lock
         with:
@@ -146,6 +153,7 @@ await_job "${JOB_SECONDS}"
 # -- verdicts ------------------------------------------------------------------
 read_results machine <<<"${log}"
 judge_job
+check "the commit ${release#*#} names, asked as the landing check does" "${machine[release]:-}" "${action#* }"
 
 echo "the altered copies, each served by the server and refused by its client:"
 said="$(journalctl -q --namespace="${LOG_NAMESPACE}" -u shekel-ci-inputs.service --since "@${began}" -o cat)"

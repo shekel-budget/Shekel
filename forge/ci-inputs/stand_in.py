@@ -196,7 +196,9 @@ class Site:
             "d": self.image(f"{HUB}/valkey/valkey", layer_of({"valkey": b"valkey"})),
             "e": self.image(f"{HUB}/library/postgres", layer_of({"postgres": b"two"})),
         }
-        self.commits = {"1": self._action("first"), "2": self._action("second")}
+        self.commits = {"1": self._action("first"), "2": self._action("second"),
+                        "3": self._action("third")}
+        self.tag("third", "v3.0.1", self.commits["3"], "--annotate", "--message", "The release.")
         self.serve(PYTHON, python)
         self.debian({"openssl": "3.5-1", "libpq-dev": "17-1", "g++": "14-1", "libpq5": "17-1"})
 
@@ -300,6 +302,12 @@ class Site:
                         f"HEAD:{pinned_ref(commit)}"], check=True)
         return commit
 
+    def tag(self, name: str, tag: str, commit: str, *options: str) -> None:
+        """Make ``tag`` name ``commit`` in the repository ``acme/NAME`` as it is served."""
+        subprocess.run(["git", "-C", self._published(name), "-c", "user.name=t", "-c",
+                        "user.email=t@example.com", "-c", "tag.gpgSign=false", "tag", "--force",
+                        *options, tag, commit], check=True, capture_output=True)
+
     def _published(self, name: str) -> Path:
         """Where the repository ``acme/NAME`` is served from."""
         return self._repositories / "git" / "github.com" / "acme" / f"{name}.git"
@@ -350,16 +358,27 @@ class Filling:
             (self.gitea / name).write_text(text, encoding="utf-8")
         commit_all(self.gitea)
 
-    def move_action(self, content: bytes) -> str:
-        """Publish a commit of the action ``acme/first`` holding ``content``, push one that names
-        it, and return its own.
+    def move_action(self, content: bytes, name: str = "first", tag: str = "v3.0.1") -> str:
+        """Publish a commit of the action ``acme/NAME`` holding ``content``, push one that names
+        it, and return its own.  The one pushed names the release of ``acme/third`` by ``tag``.
         """
-        (self.folder / "first" / "action.yml").write_bytes(content)
-        commit_all(self.folder / "first")
-        moved = self.site.publish("first")
-        self.push({path: self.site.real(SMALL[path]).replace(self.site.commits["1"], moved)
+        old = self.site.commits[{"first": "1", "third": "3"}[name]]
+        (self.folder / name / "action.yml").write_bytes(content)
+        commit_all(self.folder / name)
+        moved = self.site.publish(name)
+        self.push({path: self.site.real(SMALL[path]).replace(old, moved).replace("v3.0.1", tag)
                    for path in (".github/workflows/ci.yml", ".github/actions/ours/action.yml")})
         return moved
+
+    def tags(self, name: str) -> dict[str, tuple[str, str]]:
+        """The tags stored of the action ``acme/NAME``, each with the kind and id of what it
+        names.
+        """
+        listed = subprocess.run(
+            ["git", "-C", self.store / "git" / "github.com" / "acme" / f"{name}.git",
+             "for-each-ref", "--format=%(refname:lstrip=2) %(objecttype) %(objectname)",
+             "refs/tags"], check=True, capture_output=True, text=True).stdout
+        return {tag: (kind, named) for tag, kind, named in map(str.split, listed.splitlines())}
 
     def git(self, *arguments: str) -> None:
         """Run git in the repository followed."""

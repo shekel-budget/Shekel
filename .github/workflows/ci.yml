@@ -562,6 +562,12 @@ jobs:
   # first to make the deploys: 3.43 min, 2.08 of them the deploys' (run
   # 49966392636, 2026-12-16).
   #
+  # In a CI machine of this computer's (2560 MiB, 2 vCPUs), main's release
+  # built too, it took 157 s alone and 164 s beside a whole run's other
+  # jobs.  The guest kept at least 1,651 MiB of its memory available, the
+  # least while main's release was built, and each stack about 1,760 (the
+  # copy in Gitea, runs 18 and 19, 2026-12-21).
+  #
   # Each check's refusal is measured against real images, dated where it is
   # written.  Measured 2026-10-30, the checks' texts run on the rootless
   # daemon: the built image passes them, and an extra package, a missing one

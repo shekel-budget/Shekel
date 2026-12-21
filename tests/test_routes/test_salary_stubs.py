@@ -20,11 +20,8 @@ refusal, driven through the test client:
 * deleting a paycheck line a stub names is refused with **R-SAL51** (c)'s
   wording, and the line stays;
 * the job's answer to "my stub's gross includes after-tax earnings"
-  (**R-SAL102**) reaches the door, the line under the gross box says what
-  this job's gross counts, a refusal naming the setting ends in a link to it
-  (**R-SAL104**, **R-SAL106**), and both links open a new tab (**R-SAL107**)
-  -- changing the setting there leaves the open stub form submittable.  The
-  words are **R-SAL114** to **R-SAL117**'s (the approved list, **R-SAL115**);
+  (**R-SAL102**) at the door and on the form: ``test_salary_stub_gross_setting.py``,
+  split out of this suite at task#5277;
 * a saved stub's page says a one-off can affect its taxes exactly when the
   engine's picker treats it as one that does (**R-SAL123**), in **R-SAL126**'s
   words.
@@ -50,37 +47,26 @@ from app.models.paycheck_line import PaycheckLine
 from app.models.salary_profile import SalaryProfile
 from app.services import pay_stub_service
 from app.services.balance_at import BalanceContext
-from tests._form_controls import rendered_form_controls
 from tests._test_helpers import (
-    build_pay_stub_world,
-    freeze_today,
     make_flat_paycheck_line,
     make_income_template,
     make_salary_profile,
 )
 
-_PAYDAY = "2026-03-27"
-
-
-@pytest.fixture(autouse=True)
-def _freeze_today(monkeypatch):
-    """Today is 2026-03-20: inside the seeded schedule, the 03-27 payday next."""
-    freeze_today(monkeypatch, date(2026, 3, 20))
-
-
-@pytest.fixture(name="world")
-def _world(seed_user, seed_periods):  # pylint: disable=unused-argument
-    """The worked example's profile and lines, committed; ids only.
-
-    Pylint: ``unused-argument`` -- ``seed_periods`` is requested for the pay
-    schedule it writes, which the Dental line's rule and every payday need.
-    """
-    profile, lines = build_pay_stub_world(seed_user)
-    return {
-        "profile_id": profile.id,
-        "lines": {key: line.id for key, line in lines.items()},
-        "kinds": {key: line.paycheck_line_kind_id for key, line in lines.items()},
-    }
+# The worked example's fixtures and helpers have one home (task#5277), shared
+# with test_salary_stub_gross_setting.py; each is imported under the name this
+# suite always used, and importing a fixture's function registers it here.
+# Pylint: ``unused-import`` -- importing ``freeze_fixture`` and
+# ``world_fixture`` IS their use: pytest finds a fixture by the module-level name.
+from tests.test_routes._salary_stub_example import (  # pylint: disable=unused-import
+    PAYDAY as _PAYDAY,
+    freeze_fixture,
+    payload as _payload,
+    record as _record,
+    stub as _stub,
+    tax_field as _tax_field,
+    world_fixture,
+)
 
 
 @pytest.fixture(name="victim")
@@ -96,45 +82,6 @@ def _victim(seed_second_user):
     db.session.add(stub)
     db.session.commit()
     return {"profile_id": profile.id, "stub_id": stub.id}
-
-
-def _tax_field(member):
-    """The form field of one tax."""
-    return f"tax-{ref_cache.withholding_kind_id(member)}"
-
-
-def _payload(world, *, payday=_PAYDAY, printed_net="2102.62", printed_gross="2999.62",
-             roth="110.00", one_off=("Retro pay", "55.00")):
-    """The worked example as the form posts it: every field the template emits.
-
-    Vision is left blank (the stub does not print it).  Every line posts its
-    kind select at the line's own kind, as the form pre-sets it (ruling
-    R-SAL58; :func:`_printed_under` moves one).  A new stub's form renders two
-    one-off rows; the first carries the one-off and the second is posted
-    blank, as a browser posts it.
-    """
-    lines = world["lines"]
-    taxable = str(ref_cache.paycheck_line_kind_id(PaycheckLineKindEnum.TAXABLE_EARNING))
-    return {
-        "payday": payday,
-        "base_pay": "2884.62",
-        f"line-{lines['health']}": "280.00",
-        f"line-{lines['vision']}": "",
-        f"line-{lines['dental']}": "35.00",
-        f"line-{lines['roth']}": roth,
-        f"line-{lines['phone']}": "60.00",
-        **{f"line-kind-{lines[key]}": str(world["kinds"][key]) for key in lines},
-        _tax_field(WithholdingKindEnum.FEDERAL_INCOME): "150.00",
-        _tax_field(WithholdingKindEnum.STATE_INCOME): "100.00",
-        _tax_field(WithholdingKindEnum.SOCIAL_SECURITY): "180.00",
-        _tax_field(WithholdingKindEnum.MEDICARE): "42.00",
-        "one_off_name": [one_off[0], ""],
-        "one_off_kind": [taxable, ""],
-        "one_off_amount": [one_off[1], ""],
-        "notes": "",
-        "printed_gross": printed_gross,
-        "printed_net": printed_net,
-    }
 
 
 def _printed_under(world: dict, payload: dict, **kinds) -> dict:
@@ -153,19 +100,6 @@ def _printed_under(world: dict, payload: dict, **kinds) -> dict:
             for key, member in kinds.items()
         },
     }
-
-
-def _record(client, world, **overrides):
-    """POST the record door; return the response."""
-    return client.post(
-        f"/salary/{world['profile_id']}/stubs", data=_payload(world, **overrides),
-    )
-
-
-def _stub():
-    """The one stub, freshly read."""
-    db.session.expire_all()
-    return db.session.query(PayStub).one()
 
 
 def _stub_on(day):
@@ -809,9 +743,9 @@ class TestTheOneOffSentence:
         # - 110.00 = 2047.62
         (PaycheckLineKindEnum.TAXABLE_EARNING, "0.00", "2944.62", "2047.62", False),
     ])
-    def test_the_sentence_shows_only_under_a_one_off_that_changes_the_taxes(
+    def test_the_sentence_shows_only_under_a_one_off_that_changes_the_taxes(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         self, auth_client, world, kind, amount, gross, net, shown,
-    ):  # pylint: disable=too-many-arguments,too-many-positional-arguments
+    ):
         """Recorded through the door with a one-off of *kind*, the saved page says so or not.
 
         Pylint: ``too-many-arguments`` / ``too-many-positional-arguments`` --
@@ -867,189 +801,3 @@ class TestTheLineDelete:
         assert auth_client.post(f"/salary/lines/{vision}/delete").status_code == 302
         db.session.expire_all()
         assert db.session.get(PaycheckLine, vision) is None
-
-
-def _say_yes(world):
-    """Set the world's job to "my stub's gross includes after-tax earnings" (R-SAL102)."""
-    db.session.get(SalaryProfile, world["profile_id"]).stub_gross_includes_after_tax = True
-    db.session.commit()
-
-
-def _reimbursed_payload(world, printed_gross, *, roth="110.00", printed_net="2067.62"):
-    """The worked example with a $20.00 AFTER-TAX one-off "Reimbursement" for Retro pay.
-
-    gross (base + Phone) 2884.62 + 60.00 = 2944.62; net 2944.62 - 315.00 -
-    472.00 - 110.00 + 20.00 = 2067.62.  A stub whose gross holds the
-    reimbursement prints 2964.62.
-    """
-    payload = _payload(world, one_off=("Reimbursement", "20.00"), printed_net=printed_net,
-                       printed_gross=printed_gross, roth=roth)
-    after_tax = ref_cache.paycheck_line_kind_id(PaycheckLineKindEnum.AFTER_TAX_EARNING)
-    payload["one_off_kind"] = [str(after_tax), ""]
-    return payload
-
-
-def _setting_link(world, words):
-    """The anchor the stub form draws to the profile's setting, worded *words*.
-
-    Both setting links open a new tab (ruling R-SAL107).
-    """
-    return (
-        f'<a href="/salary/{world["profile_id"]}/edit#stub_gross_includes_after_tax" '
-        f'target="_blank" rel="noopener">{words}</a>'
-    )
-
-
-def _say(client, world, answer):
-    """Switch the job's answer through the PROFILE's own door, as another tab would."""
-    profile = db.session.get(SalaryProfile, world["profile_id"])
-    response = client.post(f"/salary/{world['profile_id']}", data={
-        "name": profile.name, "version_id": profile.version_id,
-        "stub_gross_includes_after_tax": answer,
-    })
-    assert response.status_code == 302
-
-
-class TestTheJobsGrossSetting:
-    """R-SAL102, R-SAL104 to R-SAL107 and R-SAL110 at the stub door and on the profile page.
-
-    In the words of R-SAL114 to R-SAL116.
-    """
-
-    def test_a_refusal_naming_the_setting_links_to_it(self, auth_client, world):
-        """A "no" job, gross 2964.62 holding the reimbursement: a 422 asking both, with the link.
-
-        The setting's sentence ends in its link, then the full stop, inside
-        the printed gross's own feedback (rulings R-SAL114 to R-SAL116), and
-        nothing is written.
-        """
-        response = auth_client.post(
-            f"/salary/{world['profile_id']}/stubs",
-            data=_reimbursed_payload(world, "2964.62"),
-        )
-        assert response.status_code == 422
-        page = unescape(response.data.decode())
-        start = page.index("Base pay plus your taxable earnings come to $2,944.62")
-        feedback = " ".join(page[start:page.index("</div>", start)].split())
-        assert (
-            "$20.00 less, the same as your untaxed earnings. Check the Gross Pay you "
-            "typed. If it's right, is one of those earnings taxed on your stub? Then "
-            "choose Taxable earning for it. Or, if your stub counts untaxed pay in its "
-            "Gross Pay, " + _setting_link(world, "change that on your salary profile") + "."
-        ) in feedback
-        assert db.session.query(PayStub).count() == 0
-
-    def test_a_yes_job_whose_gross_leaves_them_out_is_linked_to_the_setting(
-        self, auth_client, world,
-    ):
-        """"yes", the stub prints 2944.62 (no reimbursement in it), net exact.
-
-        The refusal names the typed gross or the setting, the setting's
-        sentence ending in the link (worded by R-SAL114 and R-SAL115).
-        """
-        _say_yes(world)
-        response = auth_client.post(
-            f"/salary/{world['profile_id']}/stubs",
-            data=_reimbursed_payload(world, "2944.62"),
-        )
-        assert response.status_code == 422
-        page = unescape(response.data.decode())
-        start = page.index(
-            "Base pay plus your earnings, taxable and untaxed, come to $2,964.62",
-        )
-        feedback = " ".join(page[start:page.index("</div>", start)].split())
-        assert (
-            "$20.00 more, the same as your untaxed earnings. Check the Gross Pay you "
-            "typed. If it's right, your stub leaves untaxed pay out of its Gross Pay: "
-            + _setting_link(world, "change that on your salary profile") + "."
-        ) in feedback
-
-    def test_a_new_stub_form_survives_the_setting_changed_elsewhere(self, auth_client, world):
-        """R-SAL107: refused on "no", the job switched in another tab, the SAME form saves.
-
-        The refused page's own form -- every control it re-renders, read off
-        the page before the switch -- is what is posted after it: the form
-        carries nothing that pins the profile, and the door reads the answer
-        afresh.
-        """
-        url = f"/salary/{world['profile_id']}/stubs"
-        refused = auth_client.post(url, data=_reimbursed_payload(world, "2964.62"))
-        assert refused.status_code == 422
-        original = rendered_form_controls(refused.data.decode(), url)
-        assert original["printed_gross"] == ["2964.62"]
-        _say(auth_client, world, "true")
-        assert auth_client.post(url, data=original).status_code == 302
-        assert [(o.name, o.amount) for o in _stub().one_offs] == [
-            ("Reimbursement", Decimal("20.00")),
-        ]
-
-    def test_an_edit_form_survives_the_setting_changed_elsewhere(self, auth_client, world):
-        """R-SAL107 on the edit door: the stub's own version is all its form pins.
-
-        Recorded on "yes" (gross 2964.62).  Its page's form is read off the
-        page and typed into -- Roth 110 -> 100, which moves the net to
-        2077.62, and the gross a "no" job checks, base + Phone = 2944.62 --
-        then the job is switched to "no" elsewhere, and exactly that form is
-        posted: saved, not stale.
-        """
-        _say_yes(world)
-        url = f"/salary/{world['profile_id']}/stubs"
-        assert auth_client.post(
-            url, data=_reimbursed_payload(world, "2964.62"),
-        ).status_code == 302
-        stub = _stub()
-        edit_url = f"/salary/stubs/{stub.id}/edit"
-        original = rendered_form_controls(
-            auth_client.get(f"/salary/stubs/{stub.id}").data.decode(), edit_url,
-        )
-        original[f"line-{world['lines']['roth']}"] = ["100.00"]
-        original["printed_gross"] = ["2944.62"]
-        original["printed_net"] = ["2077.62"]
-        _say(auth_client, world, "false")
-        response = auth_client.post(edit_url, data=original)
-        assert response.status_code == 302
-        roth = world["lines"]["roth"]
-        assert {r.paycheck_line_id: r.amount for r in _stub().line_amounts}[roth] == (
-            Decimal("100.00")
-        )
-
-    def test_a_yes_job_records_that_stub(self, auth_client, world):
-        """The same form on a "yes" job saves: base + taxable + after-tax is 2964.62."""
-        _say_yes(world)
-        response = auth_client.post(
-            f"/salary/{world['profile_id']}/stubs",
-            data=_reimbursed_payload(world, "2964.62"),
-        )
-        assert response.status_code == 302
-        assert [(o.name, o.amount) for o in _stub().one_offs] == [
-            ("Reimbursement", Decimal("20.00")),
-        ]
-
-    def test_the_line_under_the_gross_box_says_what_this_job_counts(self, auth_client, world):
-        """"no": the taxable earnings; "yes": taxed and untaxed; both link the setting.
-
-        Worded by R-SAL114 (the approved list, R-SAL115).
-        """
-        url = f"/salary/{world['profile_id']}/stubs/new?payday={_PAYDAY}"
-        link = _setting_link(world, "change that")
-
-        def help_line(page):
-            """The line under the gross box, its whitespace collapsed."""
-            start = page.index("Checks your typing and isn't saved.")
-            return " ".join(page[start:page.index("</div>", start)].split())
-
-        opening = "Checks your typing and isn't saved. Base pay plus your "
-        closing = (
-            " should equal it, because your salary profile says that's what your "
-            f"stub's Gross Pay includes ({link})."
-        )
-        page = auth_client.get(url).data.decode()
-        assert help_line(page) == f"{opening}taxable earnings{closing}"
-        _say_yes(world)
-        page = auth_client.get(url).data.decode()
-        assert help_line(page) == f"{opening}earnings, taxable and untaxed,{closing}"
-
-    def test_the_link_lands_on_the_setting(self, auth_client, world):
-        """The profile page carries the control the link's fragment names."""
-        page = auth_client.get(f"/salary/{world['profile_id']}/edit").data.decode()
-        assert 'id="stub_gross_includes_after_tax"' in page

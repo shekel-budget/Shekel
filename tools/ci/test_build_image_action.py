@@ -28,6 +28,14 @@ USES = f"$/{DIRECTORY}"
 ACTION_FILE = arcs.REPO / DIRECTORY / "action.yml"
 #: The third-party build action it runs, by name.
 BUILD_PUSH = "docker/build-push-action"
+#: The variable naming a CI job machine's folder of settings for the build, which the machine's
+#: boot sets (:data:`BOOT`) and the action's first step reads.
+FOLDER_VARIABLE = "SHEKEL_CI_BUILD_SECRETS"
+#: The boot of CI's own job machines, which fills that folder.
+BOOT = arcs.REPO / "forge" / "ci-runner" / "init.sh"
+#: The Dockerfile the action builds from the checkout, whose steps that download mount the
+#: folder's files as secrets.
+DOCKERFILE = arcs.REPO / "Dockerfile"
 
 
 def _action() -> dict:
@@ -111,20 +119,21 @@ class TestTheAppImageHasOneRecipe:
 
 class TestAMachinesSettings:
     """The action's first step, its script run as a runner runs it: the files a CI job machine
-    names in ``SHEKEL_CI_BUILD_SECRETS`` (``forge/ci-runner/init.sh``), each as
-    build-push-action's ``secret-files`` reads a line, ``ID=PATH``; none where the variable is
-    unset, as on GitHub's runners."""
+    names in :data:`FOLDER_VARIABLE` (:data:`BOOT`), each as build-push-action's
+    ``secret-files`` reads a line, ``ID=PATH``; none where the variable is unset, as on GitHub's
+    runners.  The machine's boot and the Dockerfile are held to the names the step passes
+    (finding#5016)."""
 
     @staticmethod
     def _files(tmp_path: Path, folder: str | None) -> str:
-        """The step's output ``files``, its script run with ``SHEKEL_CI_BUILD_SECRETS`` set to
+        """The step's output ``files``, its script run with :data:`FOLDER_VARIABLE` set to
         ``folder``, or unset when it is None."""
         settings, _ = _action()["runs"]["steps"]
         output = tmp_path / "github_output"
         output.unlink(missing_ok=True)  # A runner gives each step a file of its own.
         env = {"PATH": os.environ["PATH"], "GITHUB_OUTPUT": str(output)}
         if folder is not None:
-            env["SHEKEL_CI_BUILD_SECRETS"] = folder
+            env[FOLDER_VARIABLE] = folder
         subprocess.run(["bash", "-c", settings["run"]], env=env, check=True, timeout=30)
         heredoc = re.fullmatch(r"files<<(\w+)\n(.*?)\1\n", output.read_text(encoding="utf-8"),
                                re.DOTALL)
@@ -132,7 +141,7 @@ class TestAMachinesSettings:
         return heredoc[2]
 
     def test_a_runner_that_names_no_folder_passes_no_secret(self, tmp_path: Path) -> None:
-        """GitHub's runners set no ``SHEKEL_CI_BUILD_SECRETS``: the build gets no secret, and
+        """GitHub's runners set no :data:`FOLDER_VARIABLE`: the build gets no secret, and
         the Dockerfile's steps download as they always have."""
         assert self._files(tmp_path, None) == ""
 
@@ -150,3 +159,22 @@ class TestAMachinesSettings:
         assert self._files(tmp_path, str(folder)).splitlines() == [
             f"certificates={folder}/certificates", f"inputs-proxy={folder}/inputs-proxy",
             f"uv-settings={folder}/uv-settings"]
+
+    def test_the_machine_s_boot_names_its_folder_by_the_variable_the_step_reads(self) -> None:
+        """The boot writes the folder into each job's environment under
+        :data:`FOLDER_VARIABLE`, the name the step reads (CLAUDE.md, rule 14): were one side
+        renamed alone, every test would pass while a build on CI's own machines was handed none
+        of the machine's settings, and its downloads, which reach no internet there, failed."""
+        assert f'"{FOLDER_VARIABLE}=${{build_secrets}}"' in BOOT.read_text(encoding="utf-8")
+
+    def test_the_folder_holds_each_secret_the_dockerfile_mounts_and_no_other(self) -> None:
+        """Each file the boot puts in the folder is passed as the secret of its name, so the
+        names it writes are the ids the Dockerfile's steps mount (``type=secret,id=``): a
+        secret the Dockerfile mounts and the folder lacks is optional, so it would be skipped
+        without a word, and the step would download as on GitHub, which it cannot there."""
+        written = set(re.findall(r'"\$\{build_secrets\}/([\w.-]+)"',
+                                 BOOT.read_text(encoding="utf-8")))
+        mounted = set(re.findall(r"\btype=secret,id=([\w.-]+)",
+                                 DOCKERFILE.read_text(encoding="utf-8")))
+        assert written, f"{BOOT} puts no file in the folder by the form this test reads"
+        assert written == mounted

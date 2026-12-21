@@ -678,6 +678,28 @@ class TestTheRequiredCheckJudgesEveryGrader:
         )
 
 
+class TestTheShellLintersReadWhatTheHooksRead:
+    """finding#4469: CI's shellcheck and shfmt picked their files by name, ``*.sh``, where the
+    commit hooks pick any shell script, so a script with no ``.sh`` was linted by its
+    committer's hooks alone.  CI now runs those two hooks themselves, so which files are shell
+    is decided in ``.pre-commit-config.yaml`` alone."""
+
+    def test_the_polyglot_job_runs_each_hook_over_every_file(self):
+        """Each of the two steps is ``pre-commit run`` of its hook over every tracked file,
+        and each hook picks its files by pre-commit's type ``shell`` and nothing else: a
+        ``files`` or ``exclude`` of its own would make a name the rule again."""
+        steps = _steps("polyglot-lint")
+        assert steps["shellcheck (shell)"]["run"] == "pre-commit run shellcheck --all-files"
+        assert steps["shfmt (shell format check)"]["run"] == "pre-commit run shfmt --all-files"
+        config = yaml.safe_load(
+            (arcs.REPO / ".pre-commit-config.yaml").read_text(encoding="utf-8"))
+        assert not {"files", "exclude"} & set(config)
+        hooks = {hook["id"]: hook for repo in config["repos"] for hook in repo["hooks"]}
+        for name in ("shellcheck", "shfmt"):
+            assert hooks[name]["types"] == ["shell"], name
+            assert not {"files", "exclude", "types_or", "exclude_types"} & set(hooks[name]), name
+
+
 class TestEveryJobInstallsTheLock:
     """Every job that runs Python installs it through ``.github/actions/install-lock``, but
     the update alerts (:data:`RUNNER_PYTHON`).

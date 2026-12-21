@@ -820,8 +820,9 @@ jobs:
       - name: Checkout code
         uses: $/.github/actions/checkout
 
-      # The Python linters (yamllint, jactionlint, zizmor, djlint, rumdl) and
-      # jinja2 for the template parse check, all from the lock.
+      # The Python linters (yamllint, jactionlint, zizmor, djlint, rumdl),
+      # pre-commit for the shell linters' hooks and jinja2 for the template
+      # parse check, all from the lock.
       - name: Install the lock
         uses: $/.github/actions/install-lock
         with:
@@ -840,11 +841,15 @@ jobs:
               shellcheck typos shfmt biome hadolint gitleaks
           echo "${HOME}/.local/bin" >> "${GITHUB_PATH}"
 
+      # pre-commit's own two hooks, so CI reads the scripts a commit's hooks
+      # read, by the hooks' one rule: a shell script by its name, or by its
+      # first line when it is executable (finding#4469).  A selection by name
+      # here passed a script with no .sh, which only its committer's hooks read.
       - name: shellcheck (shell)
-        run: git ls-files -z '*.sh' 'entrypoint.sh' | xargs -0 -r shellcheck
+        run: pre-commit run shellcheck --all-files
 
       - name: shfmt (shell format check)
-        run: git ls-files -z '*.sh' 'entrypoint.sh' | xargs -0 -r shfmt -d -i 4 -ci -bn
+        run: pre-commit run shfmt --all-files
 
       - name: yamllint
         run: git ls-files -z '*.yml' '*.yaml' | xargs -0 -r yamllint

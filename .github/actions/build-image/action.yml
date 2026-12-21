@@ -56,7 +56,8 @@
 # A machine names the folder holding them in SHEKEL_CI_BUILD_SECRETS
 # (forge/ci-runner/init.sh), each file the secret of its name, and the first
 # step passes each.  GitHub's runners name none, so none is passed and the
-# build is as it was.
+# build is as it was.  tools/ci/test_build_image_action.py holds the boot to
+# this variable's name and its files' names to the Dockerfile's secrets.
 
 name: Build the app image
 description: The app image from the checkout's Dockerfile, or another tree's, pushed or loaded as its caller says.

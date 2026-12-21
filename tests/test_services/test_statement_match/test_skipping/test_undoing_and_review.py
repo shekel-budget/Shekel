@@ -24,7 +24,6 @@ from tests.test_services.test_statement_match._builders import (
 )
 
 from ._helpers import (
-    _FILE_CHAIN,
     _real_agreement,
     _day_of,
     _real_hero,
@@ -317,7 +316,7 @@ class TestASkipMovesNoMoney:
         day = seed_user["bootstrap_period"].start_date
         _seed_import(
             db, seed_user["account"], stated="1000.00",
-            effective_on=day, evidence=_FILE_CHAIN,
+            effective_on=day, proved=True,
             lines=[(day, "-25.00"), (day, "-40.00")],
         )
         db.session.commit()
@@ -372,7 +371,7 @@ class TestASkipMovesNoMoney:
         day = seed_user["bootstrap_period"].start_date
         _seed_import(
             db, seed_user["account"], stated="960.00",
-            effective_on=day, evidence=_FILE_CHAIN,
+            effective_on=day, proved=True,
             lines=[(day, "-25.00")],
         )
         db.session.commit()

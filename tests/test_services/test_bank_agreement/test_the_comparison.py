@@ -14,7 +14,7 @@ from tests.test_services.test_cash_fold._helpers import _instant
 from tests.test_services.test_outstanding_difference import _settle
 from tests.test_services.test_statement_import._placement_builder import _seed_import
 
-from ._helpers import _FILE_CHAIN, _UNCORROBORATED, _ZERO, _settled, _agreement, _day
+from ._helpers import _ZERO, _settled, _agreement, _day
 
 
 class TestThereIsNothingToCompareWithoutAStatement:
@@ -45,7 +45,7 @@ class TestATrueUpCannotHideADisagreement:
         with app.app_context():
             _seed_import(
                 db, seed_user["account"], stated="1000.00",
-                effective_on=date(2026, 3, 4), evidence=_FILE_CHAIN,
+                effective_on=date(2026, 3, 4), proved=True,
                 lines=[(date(2026, 3, 2), "50.00"),
                        (date(2026, 3, 4), "-25.00")],
             )
@@ -80,7 +80,7 @@ class TestATrueUpCannotHideADisagreement:
         with app.app_context():
             _seed_import(
                 db, seed_user["account"], stated="1000.00",
-                effective_on=date(2026, 3, 4), evidence=_FILE_CHAIN,
+                effective_on=date(2026, 3, 4), proved=True,
                 lines=[(date(2026, 3, 2), "50.00"),
                        (date(2026, 3, 4), "-25.00")],
             )
@@ -119,7 +119,7 @@ class TestTheResidueIsWhatTheTwoRecordsDisagreeAbout:
         with app.app_context():
             _seed_import(
                 db, seed_user["account"], stated="1000.00",
-                effective_on=date(2026, 3, 3), evidence=_FILE_CHAIN,
+                effective_on=date(2026, 3, 3), proved=True,
                 lines=[(date(2026, 3, 2), "-60.00"),
                        (date(2026, 3, 3), "10.00")],
             )
@@ -139,7 +139,7 @@ class TestTheResidueIsWhatTheTwoRecordsDisagreeAbout:
         with app.app_context():
             _seed_import(
                 db, seed_user["account"], stated="1000.00",
-                effective_on=date(2026, 3, 3), evidence=_FILE_CHAIN,
+                effective_on=date(2026, 3, 3), proved=True,
                 lines=[(date(2026, 3, 3), "-40.00")],
             )
             _settled(
@@ -173,7 +173,7 @@ class TestTheSpanStopsAtTheReadersNow:
             beyond = ctx.as_of + timedelta(days=7)
             _seed_import(
                 db, seed_user["account"], stated="1000.00",
-                effective_on=ctx.as_of, evidence=_FILE_CHAIN,
+                effective_on=ctx.as_of, proved=True,
                 lines=[(ctx.as_of, "-10.00"), (beyond, "-99.00")],
             )
             db.session.commit()
@@ -199,7 +199,7 @@ class TestTheSpanStopsAtTheReadersNow:
             beyond = ctx.as_of + timedelta(days=5)
             _seed_import(
                 db, seed_user["account"], stated="1000.00",
-                effective_on=beyond, evidence=_FILE_CHAIN,
+                effective_on=beyond, proved=True,
                 lines=[(beyond, "-99.00"),
                        (beyond + timedelta(days=1), "-1.00")],
             )
@@ -227,7 +227,7 @@ class TestTheSpanStopsAtTheReadersNow:
             beyond = ctx.as_of + timedelta(days=7)
             _seed_import(
                 db, seed_user["account"], stated="1000.00",
-                effective_on=ctx.as_of, evidence=_FILE_CHAIN,
+                effective_on=ctx.as_of, proved=True,
                 lines=[(ctx.as_of, "-10.00"), (beyond, "-99.00")],
             )
             db.session.commit()
@@ -244,7 +244,7 @@ class TestTheSpanStopsAtTheReadersNow:
         with app.app_context():
             _seed_import(
                 db, seed_user["account"], stated="1000.00",
-                effective_on=date(2026, 3, 3), evidence=_FILE_CHAIN,
+                effective_on=date(2026, 3, 3), proved=True,
                 lines=[(date(2026, 3, 3), "-40.00")],
             )
             db.session.commit()
@@ -286,7 +286,7 @@ class TestTheDrawnDaysRunToTheBooksLastRecord:
         """
         _seed_import(
             db, seed_user["account"], stated="1000.00",
-            effective_on=lines[-1][0], evidence=_FILE_CHAIN, lines=list(lines),
+            effective_on=lines[-1][0], proved=True, lines=list(lines),
         )
 
     def test_rows_settled_after_every_statement_are_drawn_UNPRICED(
@@ -441,7 +441,7 @@ class TestTheDrawnDaysRunToTheBooksLastRecord:
             )
             _seed_import(
                 db, seed_user["account"], stated="500.00",
-                effective_on=second, evidence=_UNCORROBORATED,
+                effective_on=second,
                 lines=[(first, "-40.00"), (second, "-10.00")],
             )
             _settled(

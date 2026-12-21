@@ -23,11 +23,7 @@ import re
 import pytest
 
 from app import ref_cache
-from app.enums import (
-    StatementBalanceEvidenceEnum,
-    StatusEnum,
-    TxnTypeEnum,
-)
+from app.enums import StatusEnum, TxnTypeEnum
 from app.models.account import Account
 from app.models.ref import AccountType
 from app.models.user import User, UserSettings
@@ -44,8 +40,6 @@ from tests.test_services.test_cash_fold._helpers import _instant
 from tests.test_services.test_outstanding_difference import _settle
 from tests.test_services.test_statement_import._placement_builder import _seed_import
 
-_FILE_CHAIN = StatementBalanceEvidenceEnum.FILE_CHAIN
-_UNCORROBORATED = StatementBalanceEvidenceEnum.UNCORROBORATED
 
 
 def _url(account_id):
@@ -173,7 +167,7 @@ def a_disagreement(db, seed_user, seed_periods):
     day = date(2026, 3, 3)
     _seed_import(
         db, seed_user["account"], stated="1000.00",
-        effective_on=date(2026, 3, 4), evidence=_FILE_CHAIN,
+        effective_on=date(2026, 3, 4), proved=True,
         lines=[(date(2026, 3, 2), "50.00"), (date(2026, 3, 4), "-25.00")],
     )
     _settled(db, seed_user, seed_periods[4], "Card payback", "100.00", day)
@@ -250,7 +244,7 @@ class TestThePageReportsForItsOwner:
         before = walk.anchor_facts[0].observed_on - timedelta(days=3)
         _seed_import(
             db, seed_user["account"], stated="1000.00",
-            effective_on=before, evidence=_FILE_CHAIN,
+            effective_on=before, proved=True,
             lines=[(before, "-77.00")],
         )
         db.session.commit()
@@ -358,7 +352,7 @@ class TestThePageReportsForItsOwner:
         )
         _seed_import(
             db, seed_user["account"], stated="1000.00",
-            effective_on=beyond, evidence=_FILE_CHAIN,
+            effective_on=beyond, proved=True,
             lines=[(beyond, "-99.00")],
         )
         db.session.commit()
@@ -391,7 +385,7 @@ class TestThePageSaysWhatTheStepIsOBLIGEDToSay:
         """
         _seed_import(
             db, seed_user["account"], stated="1000.00",
-            effective_on=date(2026, 3, 3), evidence=_UNCORROBORATED,
+            effective_on=date(2026, 3, 3),
             lines=[(date(2026, 3, 3), "-40.00")],
         )
         db.session.commit()
@@ -418,7 +412,7 @@ class TestThePageSaysWhatTheStepIsOBLIGEDToSay:
         """
         _seed_import(
             db, seed_user["account"], stated="1000.00",
-            effective_on=date(2026, 3, 3), evidence=_UNCORROBORATED,
+            effective_on=date(2026, 3, 3),
             lines=[(date(2026, 3, 3), "-40.00")],
         )
         db.session.commit()
@@ -445,7 +439,7 @@ class TestThePageSaysWhatTheStepIsOBLIGEDToSay:
         """The other side of the same control, so it discriminates."""
         _seed_import(
             db, seed_user["account"], stated="1000.00",
-            effective_on=date(2026, 3, 3), evidence=_FILE_CHAIN,
+            effective_on=date(2026, 3, 3), proved=True,
             lines=[(date(2026, 3, 3), "-40.00")],
         )
         db.session.commit()
@@ -473,7 +467,7 @@ class TestThePageSaysWhatTheStepIsOBLIGEDToSay:
         )
         _seed_import(
             db, seed_user["account"], stated="500.00",
-            effective_on=second, evidence=_UNCORROBORATED,
+            effective_on=second,
             lines=[(first, "-40.00"), (second, "-10.00")],
         )
         _settled(db, seed_user, seed_periods[0], "Groceries", "40.00", first)
@@ -495,7 +489,7 @@ class TestThePageSaysWhatTheStepIsOBLIGEDToSay:
         )
         _seed_import(
             db, seed_user["account"], stated="1000.00",
-            effective_on=date(2026, 3, 3), evidence=_FILE_CHAIN,
+            effective_on=date(2026, 3, 3), proved=True,
             lines=[(date(2026, 3, 3), "-40.00"), (beyond, "-1.00")],
         )
         db.session.commit()
@@ -551,14 +545,14 @@ class TestThePageListsEachRunWithItsAnchorAndCheckpoints:
         """Two disconnected runs, two blocks, two files; the later run priced."""
         _seed_import(
             db, seed_user["account"], stated="1000.00",
-            effective_on=date(2026, 1, 31), evidence=_FILE_CHAIN,
+            effective_on=date(2026, 1, 31), proved=True,
             lines=[(date(2026, 1, 31), "10.00")],
             period=(date(2026, 1, 1), date(2026, 1, 31)),
             file_name="january.csv",
         )
         _seed_import(
             db, seed_user["account"], stated="500.00",
-            effective_on=date(2026, 3, 10), evidence=_UNCORROBORATED,
+            effective_on=date(2026, 3, 10),
             file_name="march.csv",
             lines=[(date(2026, 3, 5), "50.00"), (date(2026, 3, 10), "-5.00")],
         )
@@ -584,14 +578,14 @@ class TestThePageListsEachRunWithItsAnchorAndCheckpoints:
         """A proved run and an assumed run: the caption appears once, under the second."""
         _seed_import(
             db, seed_user["account"], stated="1000.00",
-            effective_on=date(2026, 1, 31), evidence=_FILE_CHAIN,
+            effective_on=date(2026, 1, 31), proved=True,
             lines=[(date(2026, 1, 31), "10.00")],
             period=(date(2026, 1, 1), date(2026, 1, 31)),
             file_name="january.csv",
         )
         _seed_import(
             db, seed_user["account"], stated="500.00",
-            effective_on=date(2026, 3, 10), evidence=_UNCORROBORATED,
+            effective_on=date(2026, 3, 10),
             file_name="march.csv", lines=[(date(2026, 3, 10), "-5.00")],
         )
         db.session.commit()
@@ -601,6 +595,10 @@ class TestThePageListsEachRunWithItsAnchorAndCheckpoints:
         )
 
         assert body.count("Nothing has confirmed that figure") == 1
+        # What would confirm it, and it is not a running balance: no Capital
+        # One file has one, and SECU's stopped (**ruling#5087**).
+        assert "agrees with it to the cent confirms it" in " ".join(body.split())
+        assert "Only a statement that proves" not in " ".join(body.split())
         assert body.index("(january.csv)") < body.index(
             "Nothing has confirmed that figure",
         )
@@ -614,7 +612,7 @@ class TestThePageListsEachRunWithItsAnchorAndCheckpoints:
         """One agreeing statement and one off by -$100.00, each named."""
         _seed_import(
             db, seed_user["account"], stated="1000.00",
-            effective_on=date(2026, 3, 5), evidence=_FILE_CHAIN,
+            effective_on=date(2026, 3, 5), proved=True,
             file_name="ytd.csv",
             lines=[(date(2026, 3, 1), "100.00"),
                    (date(2026, 3, 3), "-40.00"),
@@ -622,14 +620,13 @@ class TestThePageListsEachRunWithItsAnchorAndCheckpoints:
         )
         _seed_import(
             db, seed_user["account"], stated="1075.00",
-            effective_on=date(2026, 3, 3), evidence=_UNCORROBORATED,
+            effective_on=date(2026, 3, 3),
             file_name="guessed.csv", lines=[],
             period=(date(2026, 3, 1), date(2026, 3, 3)),
         )
         _seed_import(
             db, seed_user["account"], stated="975.00",
             effective_on=date(2026, 3, 3),
-            evidence=StatementBalanceEvidenceEnum.CORROBORATED,
             file_name="agreeing.csv", lines=[],
             period=(date(2026, 3, 1), date(2026, 3, 3)),
         )
@@ -663,7 +660,7 @@ class TestThePageListsEachRunWithItsAnchorAndCheckpoints:
         """Ruling **R-BAL64**: both blocks on one page, and the count."""
         _seed_import(
             db, seed_user["account"], stated="500.00",
-            effective_on=date(2026, 2, 20), evidence=_UNCORROBORATED,
+            effective_on=date(2026, 2, 20),
             file_name="february.csv", lines=[(date(2026, 2, 20), "-5.00")],
         )
         _seed_import(
@@ -845,7 +842,7 @@ class TestRecordsPastTheLastStatementAreListed:
         """
         _seed_import(
             db, seed_user["account"], stated="1000.00",
-            effective_on=date(2026, 2, 2), evidence=_FILE_CHAIN,
+            effective_on=date(2026, 2, 2), proved=True,
             lines=[(date(2026, 2, 2), "-20.00")],
         )
         _settle(seed_user, seed_periods[4], "40.00", date(2026, 2, 15))

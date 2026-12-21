@@ -11,9 +11,6 @@ from app.services.balance_at import BalanceContext
 from tests._test_helpers import one_off_row_of, settle_day_columns, cover_bare_settled_row
 
 
-_FILE_CHAIN = StatementBalanceEvidenceEnum.FILE_CHAIN
-
-
 _UNCORROBORATED = StatementBalanceEvidenceEnum.UNCORROBORATED
 
 

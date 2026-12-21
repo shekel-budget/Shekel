@@ -16,7 +16,6 @@ from decimal import Decimal
 
 import pytest
 
-from app.enums import StatementBalanceEvidenceEnum
 from app.models.ref import AccountType
 from app.services import account_service
 from tests._test_helpers import (
@@ -150,7 +149,7 @@ class TestBooksVsBankSaysWhichSideOwesMore:
         account = _account(seed_user, db, type_name, opening)
         _seed_import(
             db, account, stated=opening, effective_on=date(2026, 3, 2),
-            evidence=StatementBalanceEvidenceEnum.FILE_CHAIN,
+            proved=True,
             lines=[(date(2026, 3, 5), "-30.00")],
             period=(date(2026, 3, 2), date(2026, 3, 6)),
         )

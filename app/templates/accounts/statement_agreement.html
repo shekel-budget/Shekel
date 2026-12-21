@@ -177,10 +177,9 @@
       <span class="badge {{ copy.badge }}" title="{{ copy.sentence }}">{{ copy.label }}</span>.
       {% if run.anchor.unconfirmed %}
       Nothing has confirmed that figure, so these days' bank column could be
-      uniformly wrong by however much it is out. Only a statement that proves
-      its own balance -- one carrying a running balance beside every line --
-      can confirm it; a later statement continuing from this one inherits its
-      strength rather than raising it.
+      uniformly wrong by however much it is out. Another statement whose
+      balance agrees with it to the cent confirms it, as long as at least one
+      line lies between their two days.
       {% endif %}
       {% for checkpoint in run.checkpoints %}
       {% set copy = evidence_copy[checkpoint.evidence] %}

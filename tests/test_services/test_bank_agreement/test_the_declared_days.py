@@ -25,7 +25,7 @@ from tests.test_services.test_outstanding_difference import (
 )
 from tests.test_services.test_statement_import._placement_builder import _seed_import
 
-from ._helpers import _FILE_CHAIN, _ZERO, _day, _agreement
+from ._helpers import _ZERO, _day, _agreement
 
 #: The file's own days, with its lines well inside them.
 _FIRST, _LAST = date(2026, 3, 2), date(2026, 3, 13)
@@ -46,7 +46,7 @@ def _a_file_quiet_at_both_ends(seed_user, seed_periods, db):
     account = _opened_on(seed_user, date(2026, 3, 1))
     _seed_import(
         db, account, stated="425.00", effective_on=_LAST,
-        evidence=_FILE_CHAIN, lines=_LINES, period=(_FIRST, _LAST),
+        proved=True, lines=_LINES, period=(_FIRST, _LAST),
     )
     for day, amount in _LINES:
         _settle(
@@ -134,7 +134,7 @@ class TestAQuietDeclaredDayIsCompared:
             account = _opened_on(seed_user, date(2026, 3, 1))
             _seed_import(
                 db, account, stated="500.00", effective_on=_LAST,
-                evidence=_FILE_CHAIN, period=(_FIRST, _LAST),
+                period=(_FIRST, _LAST),
             )
             _settle(
                 seed_user, seed_periods[4], "10.00", date(2026, 3, 6),
@@ -272,7 +272,7 @@ class TestTheLevelIsReadOnTheDeclaredEnd:
             account = _opened_on(seed_user, date(2026, 3, 9))
             _seed_import(
                 db, account, stated="400.00", effective_on=_LAST,
-                evidence=_FILE_CHAIN, lines=_LINES, period=(_FIRST, _LAST),
+                proved=True, lines=_LINES, period=(_FIRST, _LAST),
             )
             db.session.commit()
 
@@ -295,7 +295,7 @@ class TestTheLevelIsReadOnTheDeclaredEnd:
             account = _opened_on(seed_user, date(2026, 3, 1))
             _seed_import(
                 db, account, stated="400.00", effective_on=_LAST,
-                evidence=_FILE_CHAIN, lines=_LINES, period=(_FIRST, _LAST),
+                proved=True, lines=_LINES, period=(_FIRST, _LAST),
             )
             for day, amount in _LINES:
                 _settle(

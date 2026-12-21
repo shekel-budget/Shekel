@@ -6,13 +6,15 @@ from datetime import date
 from decimal import Decimal
 
 from app.enums import StatementBalanceEvidenceEnum
-from app.services.statement_import import KnownOpening, ParsedStatement, StatementLine
+from app.services.statement_import import (
+    BankAnchor,
+    KnownOpening,
+    ParsedStatement,
+    StatementLine,
+)
 
 
 _FILE_CHAIN = StatementBalanceEvidenceEnum.FILE_CHAIN
-
-
-_CORROBORATED = StatementBalanceEvidenceEnum.CORROBORATED
 
 
 _UNCORROBORATED = StatementBalanceEvidenceEnum.UNCORROBORATED
@@ -74,6 +76,16 @@ def _plain(moves, first_day=date(2026, 3, 1)):
     ]
 
 
-def _known(amount, evidence=_CORROBORATED):
-    """Return a :class:`KnownOpening` for a solve to run against."""
-    return KnownOpening(amount=Decimal(amount), evidence=evidence)
+def _known(amount):
+    """Return a :class:`KnownOpening` for a solve to run against.
+
+    Worked from a balance on the last day of February, before every line these
+    cases build, so the opening IS that balance.
+    """
+    return KnownOpening(
+        amount=Decimal(amount),
+        worked_from=BankAnchor(
+            day=date(2026, 2, 28), balance=Decimal(amount),
+            evidence=_UNCORROBORATED, file_name="february.csv", import_id=1,
+        ),
+    )

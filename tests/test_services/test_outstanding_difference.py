@@ -39,7 +39,6 @@ from decimal import Decimal
 
 import pytest
 
-from app.enums import StatementBalanceEvidenceEnum
 from app.exceptions import ForeignAccountError
 from app.models.account import Account
 from app.services import (
@@ -59,7 +58,6 @@ from tests._test_helpers import (
 from tests.test_services.test_cash_fold._helpers import _instant
 from tests.test_services.test_statement_import._placement_builder import _seed_import
 
-_FILE_CHAIN = StatementBalanceEvidenceEnum.FILE_CHAIN
 
 #: The seeded owner's Checking books open the day BEFORE its origination
 #: assertion (``tests/_seed_owner_fixtures.py``: ``open_books_before_the_first_assertion``),
@@ -495,7 +493,7 @@ class TestWhetherAStatementReconcilesTheSPAN:
             account = _opened_on(seed_user, date(2026, 3, 1))
             _seed_import(
                 db, account, stated="1000.00",
-                effective_on=date(2026, 3, 4), evidence=_FILE_CHAIN,
+                effective_on=date(2026, 3, 4), proved=True,
                 period=(date(2026, 3, 2), date(2026, 3, 4)),
                 lines=[(date(2026, 3, 2), "-50.00"),
                        (date(2026, 3, 4), "-25.00")],
@@ -539,7 +537,7 @@ class TestWhetherAStatementReconcilesTheSPAN:
             account = _opened_on(seed_user, date(2026, 3, 1))
             _seed_import(
                 db, account, stated="1000.00",
-                effective_on=date(2026, 3, 4), evidence=_FILE_CHAIN,
+                effective_on=date(2026, 3, 4), proved=True,
                 period=(date(2026, 3, 2), date(2026, 3, 4)),
                 lines=[(date(2026, 3, 2), "-50.00"),
                        (date(2026, 3, 4), "-25.00")],
@@ -597,7 +595,7 @@ class TestWhetherAStatementReconcilesTheSPAN:
             account = _opened_on(seed_user, date(2026, 2, 28))
             _seed_import(
                 db, account, stated="1000.00",
-                effective_on=date(2026, 3, 2), evidence=_FILE_CHAIN,
+                effective_on=date(2026, 3, 2), proved=True,
                 lines=[(date(2026, 3, 1), "-50.00"),
                        (date(2026, 3, 2), "-20.00")],
                 file_name="first.csv",
@@ -664,7 +662,7 @@ class TestWhetherAStatementReconcilesTheSPAN:
             )
             _seed_import(
                 db, late, stated="500.00",
-                effective_on=date(2026, 3, 19), evidence=_FILE_CHAIN,
+                effective_on=date(2026, 3, 19), proved=True,
                 period=(date(2026, 1, 2), date(2026, 3, 19)),
                 lines=[(date(2026, 1, 2), "-40.00"),
                        (date(2026, 3, 19), "-15.00")],
@@ -766,7 +764,7 @@ class TestWhetherAStatementReconcilesTheSPAN:
             account = _opened_on(seed_user, date(2026, 3, 1))
             _seed_import(
                 db, account, stated="1000.00",
-                effective_on=date(2026, 3, 4), evidence=_FILE_CHAIN,
+                effective_on=date(2026, 3, 4), proved=True,
                 lines=[(date(2026, 3, 2), "-50.00"),
                        (date(2026, 3, 4), "-25.00")],
             )
@@ -948,7 +946,7 @@ class TestTheStatesADVERSARIALReviewAskedFor:
             )
             _seed_import(
                 db, seed_user["account"], stated="1000.00",
-                effective_on=date(2026, 3, 3), evidence=_FILE_CHAIN,
+                effective_on=date(2026, 3, 3), proved=True,
                 lines=[(date(2026, 3, 2), "-50.00"),
                        (date(2026, 3, 3), "-25.00")],
             )

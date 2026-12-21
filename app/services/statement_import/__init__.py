@@ -65,12 +65,12 @@ difference at the cash cutover (``balance:X-f3c``).
 from ._adapters import parse_statement, supported_sources
 from ._anchor import (
     CoverageGap,
+    Disagreement,
     ImportedBalance,
     KnownOpening,
     release_anchors_from,
     resolve_anchor,
     solve_effective_day,
-    weaker_of,
     window_opening,
 )
 from ._balance import (
@@ -130,6 +130,7 @@ __all__ = [
     "BankBalances",
     "Checkpoint",
     "CoverageGap",
+    "Disagreement",
     "GroupPairing",
     "ImportOutcome",
     "ImportedBalance",
@@ -178,6 +179,5 @@ __all__ = [
     "solve_effective_day",
     "supported_sources",
     "verify_running_balance",
-    "weaker_of",
     "window_opening",
 ]

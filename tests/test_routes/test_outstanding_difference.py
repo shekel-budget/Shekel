@@ -27,7 +27,6 @@ from decimal import Decimal
 from app.extensions import db
 from app.services import account_service, outstanding_difference
 from app.services.balance_at import BalanceContext
-from app.enums import StatementBalanceEvidenceEnum
 from tests._test_helpers import (
     append_balance_assertion,
     create_account_of_type,
@@ -82,7 +81,7 @@ def _reconciled_account(seed_user, seed_periods):
     _seed_import(
         db, account, stated="350.00",
         effective_on=date(2026, 3, 2),
-        evidence=StatementBalanceEvidenceEnum.FILE_CHAIN,
+        proved=True,
         lines=[(date(2026, 3, 2), "-50.00")],
     )
     create_settled_cash_transaction(
@@ -381,7 +380,7 @@ class TestTheFooterSaysWhatHasCheckedTheDays:
             )
             _seed_import(
                 db, account, stated="1000.00", effective_on=date(2026, 3, 2),
-                evidence=StatementBalanceEvidenceEnum.FILE_CHAIN,
+                proved=True,
                 lines=[(date(2026, 3, 1), "-50.00"),
                        (date(2026, 3, 2), "-20.00")],
                 file_name="first.csv",

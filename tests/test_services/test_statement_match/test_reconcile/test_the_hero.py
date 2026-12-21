@@ -6,7 +6,6 @@ from decimal import Decimal
 
 import pytest
 
-from app.enums import StatementBalanceEvidenceEnum
 from app.services import bank_agreement
 from app.services.balance_at import BalanceContext
 from app.services.statement_match import Tab, reconcile_page
@@ -308,7 +307,7 @@ class TestTheHeroReportsADayBOTHRecordsCanSpeakFor:
         account = _opened_on(seed_user, date(2026, 2, 2), typed)
         _seed_import(
             db, account, stated="500.00", effective_on=date(2026, 2, 2),
-            evidence=StatementBalanceEvidenceEnum.FILE_CHAIN,
+            proved=True,
             lines=[(date(2026, 1, 30), "-25.00"),
                    (date(2026, 2, 2), "-10.00")],
         )
@@ -349,7 +348,7 @@ class TestTheHeroReportsADayBOTHRecordsCanSpeakFor:
         account = _opened_on(seed_user, date(2026, 2, 2))
         _seed_import(
             db, account, stated="460.00", effective_on=date(2026, 2, 3),
-            evidence=StatementBalanceEvidenceEnum.FILE_CHAIN,
+            proved=True,
             lines=[(date(2026, 2, 3), "-40.00")], file_name="first.csv",
         )
         _seed_import(

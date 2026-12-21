@@ -7,11 +7,14 @@ from decimal import Decimal
 import pytest
 from sqlalchemy.exc import IntegrityError
 
-from app import ref_cache
 from app.enums import StatementBalanceEvidenceEnum
 from app.models.statement_import import BankStatementLine, StatementImport
 from app.models.transaction import Transaction
-from app.services.statement_import import StatementBalanceUnexplained, plan_statement
+from app.services.statement_import import (
+    StatementBalanceUnexplained,
+    import_history,
+    plan_statement,
+)
 from app.services.statement_import._balance import bank_levels
 from app.services.ledger_lines import linked_key
 from app.services.row_valuation import settled_figure
@@ -104,10 +107,9 @@ class TestItRecordsWhatTheBankSaid:
         """The stored LEVEL, not just the value the door returned.
 
         **The row itself had no assertion for an ANCHORED import**, so forcing
-        the placed day to ``period_end`` or the evidence to a constant left
-        the whole suite green -- the column this step exists to add could
-        have stored the wrong thing forever.  Found by adversarial review
-        2026-08-23.  Since plan step ``balance:X-bj-1`` the placement is a
+        the placed day to ``period_end`` left the whole suite green -- the
+        column could have stored the wrong thing forever.  Found by adversarial
+        review 2026-08-23.  Since plan step ``balance:X-bj-1`` the placement is a
         row in the level relation naming the import, its amount the claim,
         so that is what is read.
 
@@ -123,13 +125,14 @@ class TestItRecordsWhatTheBankSaid:
         assert level.statement_import_id == row.id
         assert level.anchor_balance == Decimal("1534.19")
         assert level.observed_on == date(2026, 3, 4)
-        assert ref_cache.statement_balance_evidence_member(
-            level.evidence_id
-        ) is StatementBalanceEvidenceEnum.FILE_CHAIN
         assert release is None
-        # The receipt and the row say ONE thing.
+        # The receipt and the page say ONE thing.
         assert outcome.balance.effective_on == level.observed_on
         assert outcome.balance.evidence is StatementBalanceEvidenceEnum.FILE_CHAIN
+        [shown] = import_history(
+            seed_user["user"].id, seed_user["account"].id,
+        )
+        assert shown.balance.evidence is outcome.balance.evidence
 
     def test_the_stored_day_is_NOT_the_day_the_header_names(
         self, app, db, seed_user,

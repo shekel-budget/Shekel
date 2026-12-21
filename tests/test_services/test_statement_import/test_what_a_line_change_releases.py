@@ -19,7 +19,6 @@ from decimal import Decimal
 
 import pytest
 
-from app.enums import StatementBalanceEvidenceEnum
 from app.models.account import AccountAnchorHistory
 from app.services.statement_import import (
     bank_levels,
@@ -47,7 +46,6 @@ from .test_worked_back_opening import (
     _upload,
 )
 
-_FILE_CHAIN = StatementBalanceEvidenceEnum.FILE_CHAIN
 
 #: August, which proves 2,000.00 - 10.00 - 5.00 = 1,985.00 on 08-21.
 _AUGUST = [
@@ -129,7 +127,7 @@ class TestTheDaysAPlacementWasWorkedOutOver:
             (_march(20, 25), 19), (_march(11, 19), 15),
         ):
             _seed_import(
-                db, account, stated="100.00", evidence=_FILE_CHAIN,
+                db, account, stated="100.00",
                 effective_on=date(2026, 3, placed_on), period=(first, last),
                 file_name=f"{first.day}.csv",
             )

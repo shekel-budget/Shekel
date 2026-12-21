@@ -201,44 +201,98 @@ EVIDENCE_COPY = {
     StatementBalanceEvidenceEnum.CORROBORATED: _EvidenceCopy(
         label="corroborated",
         sentence=(
-            "Its stated balance agrees with the statements already recorded "
-            "for this account, so two of them say the same thing."
+            "Its stated balance agrees to the cent with another statement "
+            "recorded for this account, so two of them say the same thing."
         ),
         badge="text-bg-secondary",
     ),
-    # **The badge is neutral like its two siblings, and the sentence
-    # prescribes nothing** (plan step ``bank_import:X-gc``).  It said "Export
-    # once with your bank's running-balance option ticked" -- an option SECU
-    # dropped between the developer's 2026-07-19 and 2026-08-16 pulls, so
-    # every export he can take today carries no balance column and the
-    # instruction names an act he cannot perform.
-    #
-    # **What replaces it states the RULE and diagnoses nothing**, because the
-    # cause is per-import and this map is per-LEVEL: an import lands here
-    # either because the record prices no day at all (a FIRST import, whose
-    # day is assumed) or because the chain behind it is itself unconfirmed.
-    # *A COVERAGE gap was the first of the two until ruling
-    # **bank_import:R-BI35**, since when such a file places no figure and
-    # reaches no rung.*  A
-    # first draft said *nothing can confirm it until a self-proving statement
-    # is recorded for this account*, which was measured FALSE twice over on
-    # 2026-08-25 -- the developer HAS a chained 2026-07-19 export on disk, it
-    # reaches ``file_chain`` when imported (306 lines, `$2,229.73` at
-    # 07-17, measured), and a statement opening 2026-07-18 then reads
-    # ``corroborated``.  What actually holds his imports at this rung is a
-    # 17-day gap between 2026-07-17 and 2026-08-03.
+    # **The badge is neutral like its two siblings** (plan step
+    # ``bank_import:X-gc``), and the sentence states the RULE: what would
+    # confirm it is another statement agreeing across at least one line
+    # (**ruling#5087**).  It never sends the owner to their bank for a
+    # running-balance option, which SECU dropped and no Capital One file has.
     StatementBalanceEvidenceEnum.UNCORROBORATED: _EvidenceCopy(
         label="uncorroborated",
         sentence=(
             "Nothing has confirmed its stated balance, so it is taken at face "
-            "value.  It is checked against what this account has already "
-            "recorded, and stays unconfirmed when that record cannot reach "
-            "back to this file's first day, or is itself unconfirmed -- a "
-            "figure is only ever as firm as the weakest one behind it."
+            "value.  Another statement whose balance agrees with it to the "
+            "cent confirms it, as long as at least one line lies between "
+            "their two days."
         ),
         badge="text-bg-secondary",
     ),
 }
+
+
+def _unplaced_sentence(outcome):
+    """Return what the receipt says of a stated balance no day could hold.
+
+    Args:
+        outcome: The :class:`~app.services.statement_import.ImportOutcome`,
+            whose balance was placed nowhere.
+
+    Returns:
+        The reason, and what the owner can do about it.
+
+    **Two reasons, calling for different acts** (ruling
+    **bank_import:R-BI35**).  Where nothing recorded reaches the file, the
+    remedy is the span nobody imported.  Where a recorded balance did reach it
+    and no day reconciled the two, the sentence names that balance, its file and
+    how far apart they are (task#5054): a first import has nothing to be checked
+    against, so one whose own figure is a cent out is recorded, and until this
+    named it every right file after it was refused with no way to find out why.
+
+    **It asserts no cause** (finding **BI-489**, developer ruling 2026-09-12):
+    a date-range export states a balance its lines stop short of, and an
+    ordinary one can meet a recorded balance that is itself wrong, and the solve
+    cannot tell the two apart.  So the way out is offered only where the
+    recorded balance is one nothing has confirmed, and with the test that tells
+    the two apart: a later statement out by the same amount agrees with this one
+    and not with that.  The earlier file is imported AGAIN at the end because its delete
+    takes the lines only it held; checked against the right figure by then, its
+    own is the one not placed.  Where this file's own lines withdrew that
+    balance there is nothing to delete, and it says so instead.
+    """
+    balance = outcome.balance
+    stated = f"It states {balance.stated} as of {balance.stated_on}"
+    if balance.disagreement is None:
+        # **"Give no balance for", and not "cover"**: a second file after the
+        # gap follows on from the first, whose lines DO cover the day before it
+        # and whose own figure was placed nowhere.
+        return (
+            f"{stated}, but the statements already "
+            f"recorded for this account give no balance for the day before "
+            f"{outcome.declared_start}, so the figure could not be "
+            f"checked and no balance was recorded from it.  Importing "
+            f"the span that is missing lets a later import place one."
+        )
+    recorded = balance.disagreement.recorded
+    apart = abs(balance.stated - balance.disagreement.comes_to)
+    # **"Before it was imported" and not "before it"**: the record checked
+    # against may lie INSIDE the file's own days, its opening worked back from
+    # there (rulings **plan#4859** and **plan#4870**).
+    reason = (
+        f"{stated}, which no day it covers reconciles with what was already "
+        f"recorded before it was imported, so no balance was recorded from it.  "
+        f"{recorded.file_name} states {recorded.balance} on {recorded.day}, "
+        f"which the lines carry to {balance.disagreement.comes_to} on "
+        f"{balance.disagreement.on}: {apart} apart."
+    )
+    if not balance.disagreement.still_stands:
+        return (
+            f"{reason}  This file adds a line that balance was worked out "
+            f"without, so it no longer stands: import this file again to have "
+            f"its own looked at afresh."
+        )
+    if not recorded.unconfirmed:
+        return reason
+    return (
+        f"{reason}  Nothing has confirmed the balance in {recorded.file_name}, "
+        f"so either file may be the one that is wrong.  If a later statement is "
+        f"{apart} apart from it too, it is {recorded.file_name}: delete that "
+        f"import, import this file again, and then import "
+        f"{recorded.file_name} again to put back any line only it held."
+    )
 
 
 def _balance_sentence(outcome):
@@ -256,52 +310,11 @@ def _balance_sentence(outcome):
     ordinary export's header sits a day past its last line; the developer's
     2026-01-02..2026-03-31 export, pulled 2026-08-23, sits **145 days** past it
     and `$255.41` out.  A gap the owner can see is a gap the owner can judge.
-    An earlier draft said *"that assumes nothing moved between"* those days,
-    which stopped being true when the weakest-link rule made ``uncorroborated``
-    cover solved days too -- a solved day assumes nothing about the span; it is
-    the OPENING behind it that is unconfirmed.
     """
     if outcome.balance is None:
         return "It states no balance, so there was none to check."
     if not outcome.balance.is_anchored:
-        if outcome.balance.opening_known is False:
-            # Nothing recorded PRICES the day before this file or any day in
-            # it, while the record prices other days (ruling
-            # **bank_import:R-BI35**): a coverage gap lies between them, a
-            # span nobody imported.  The remedy is that span, which is what
-            # the sentence points at; the sentence below names a figure the
-            # record REACHED and could not reconcile, which calls for a
-            # different act.
-            # **"Give no balance for", and not "cover"**: a second file
-            # after the gap follows on from the first, whose lines DO cover
-            # the day before it and whose own figure was placed nowhere.
-            return (
-                f"It states {outcome.balance.stated} as of "
-                f"{outcome.balance.stated_on}, but the statements already "
-                f"recorded for this account give no balance for the day before "
-                f"{outcome.declared_start}, so the figure could not be "
-                f"checked and no balance was recorded from it.  Importing "
-                f"the span that is missing lets a later import place one."
-            )
-        # **It asserts no cause** (plan step ``bank_import:X-gr``, finding
-        # **BI-489**, developer ruling 2026-09-12).  This arm is
-        # :func:`~app.services.statement_import.resolve_anchor` finding no
-        # candidate day that reconciles the figure with the opening the app
-        # already holds, and that has two causes the solve cannot tell apart:
-        # a date-range export whose header states a balance its lines stop
-        # short of, and an ordinary export whose lines reach fine while the
-        # RECORDED opening is what does not agree.  It read "which its own
-        # lines do not reach", the first cause, on files in the second state.
-        # **"Before it was imported" and not "before it"**: the record checked
-        # against may lie INSIDE the file's own days, its opening worked back
-        # from there (rulings **plan#4859** and **plan#4870**).
-        return (
-            f"It states {outcome.balance.stated} as of "
-            f"{outcome.balance.stated_on}, which no day it covers reconciles "
-            f"with what was already recorded before it was imported, so "
-            f"nothing here could place that figure and no balance was recorded "
-            f"from it."
-        )
+        return _unplaced_sentence(outcome)
     copy = EVIDENCE_COPY[outcome.balance.evidence]
     placement = (
         ""
@@ -312,17 +325,21 @@ def _balance_sentence(outcome):
         )
     )
     # **A GUESSED day is said out loud** (plan step ``bank_import:X-gc``,
-    # ruling **R-GN**).  The evidence level cannot carry it: the
-    # solve-against-an-unconfirmed-opening arm and the assume-the-last-line arm
-    # both mint ``uncorroborated``, so a receipt reading the level alone
-    # reports a proven placement and a guess in identical words.
+    # ruling **R-GN**).  The evidence level cannot carry it: a figure whose day
+    # was solved can read ``uncorroborated`` too, once the balance it was
+    # checked against is withdrawn.
+    #
+    # **It says no balance could check it, and never that nothing recorded
+    # reaches the file** (**finding#4905**): the days before it can all be
+    # recorded, the balance they held withdrawn.  Nor that the day is its last
+    # line's: a file that declares its own window is placed at the window's end.
     guessed = (
         ""
         if outcome.balance.day_is_solved
         else (
-            "  Its day was taken from its last line rather than worked out: "
-            "nothing already recorded for this account reaches back to this "
-            "file's first day."
+            "  Its day was taken from the file rather than worked out: this "
+            "account held no balance from another statement to check it "
+            "against."
         )
     )
     return f"{copy.sentence}{placement}{guessed}"
@@ -340,11 +357,11 @@ def _import_flash(outcome):
     (ruling **R-GN**, 2026-08-25).
 
     **The evidence level cannot tell a guess from a proof, and reading it alone
-    was measured wrong.**  ``uncorroborated`` is minted by two different arms of
-    :func:`~app.services.statement_import.resolve_anchor`: a solve against an
-    opening that is itself unconfirmed, where the DAY is proven and only the
-    chain is weak; and the arm that has nothing to solve against and takes the
-    file's last line.  A first version of this predicate exempted the level
+    was measured wrong.**  ``uncorroborated`` is what a figure reads in two
+    states: its day was solved, and the balance it was solved against no longer
+    stands or has no line between them; or there was nothing to solve against
+    and the day was taken from the file.  A first version of this predicate
+    exempted the level
     outright, which green-ticked the second -- reproduced 2026-08-25 through
     the real producers on the developer's own 2026-01-02..2026-03-31 export,
     whose header names a day **145 days** past its last line and `$255.41` from

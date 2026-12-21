@@ -42,7 +42,7 @@ from app.utils.log_events import (
 from ._accounts import PassAccounts
 from ._creations import NewEnvelope, PurchaseDestination
 from ._rules import RuleAnswer, account_merchants, offerable_templates
-from ._vocabulary import account_payment_merchants
+from ._vocabulary import FiledMerchants, filed_merchants
 
 
 _logger = logging.getLogger(__name__)
@@ -306,10 +306,15 @@ def _reject_incomplete_new_envelope(
 
 
 def _reject_spending_answer(
-    statement: RuleSubmission, merchant: str,
-    account_payments: "frozenset[int]",
+    statement: RuleSubmission, merchant: str, filed: FiledMerchants,
 ) -> None:
     """Refuse filing a merchant's money as spending when it pays an ACCOUNT.
+
+    **Another account the owner holds, or THIS one, a credit card** (plan task
+    plan#5052, ruling plan#5048).  The second is the same movement seen from
+    the card: each line is the transfer that paid it, so it is neither filed in
+    a budget line nor income, and no answer but *never a purchase* is true of
+    it.  Its refusal says to match the line, which the first cannot.
 
     Ruling **R-GJ**, plan step ``bank_import:X-ga``.  A merchant whose lines a
     SOURCE files as a payment to an account the owner holds has no
@@ -368,17 +373,25 @@ def _reject_spending_answer(
     Args:
         statement: What the owner submitted for one merchant.
         merchant: What that merchant is called, for the refusal.
-        account_payments: The merchant ids a source files as paying an account
-            (:attr:`~._bars.CreationBars.account_payments`).
+        filed: What this account's sources say of its merchants
+            (:class:`~._vocabulary.FiledMerchants`).
 
     Raises:
-        ValidationError: When a spending answer is stated for one of them.
+        ValidationError: When any other answer is stated for one of them.
             Refuses THIS statement only -- the pass's other answers land, which
             is what the per-item savepoint is for.
     """
-    if statement.merchant_id not in account_payments:
-        return
     if statement.answer is RuleAnswer.NEVER:
+        return
+    if statement.merchant_id in filed.payments_received:
+        raise ValidationError(
+            f"This card's statement calls {merchant} a payment to the card, so "
+            f"each one is the transfer that paid it: it is not spending, a "
+            f"refund or income, and it is matched to that transfer rather than "
+            f"filed.  \"Never a purchase\" is the answer that fits.  Nothing "
+            f"was changed for it."
+        )
+    if statement.merchant_id not in filed.account_payments:
         return
     raise ValidationError(
         f"Your bank files {merchant} as a payment to an account you "
@@ -465,8 +478,8 @@ class _Answering:
             where every sentence gets the name it prints.
         templates: The recurring definitions an answer on this account may
             name (:func:`offerable_templates`).
-        account_payments: The merchants a source files as paying an account
-            the owner holds (ruling **R-GJ**).
+        filed: What this account's sources say of its merchants, which decides
+            the answers one may take (ruling **R-GJ**).
     """
 
     owner_id: int
@@ -474,7 +487,7 @@ class _Answering:
     stored: "dict[int, MerchantRule]"
     names: "dict[int, str]"
     templates: "dict[int, str]"
-    account_payments: "frozenset[int]"
+    filed: FiledMerchants
 
 
 def _apply_one(
@@ -764,7 +777,7 @@ def state_rules(
         templates=offerable_templates(
             PassAccounts.of(owner_id, account_id).budget_ids,
         ),
-        account_payments=account_payment_merchants(account_id),
+        filed=filed_merchants(account_id),
     )
     said, refused, unchanged = [], [], 0
     for statement in statements:
@@ -781,7 +794,7 @@ def state_rules(
             # whose quiet end is an illegal answer stored forever.
             _reject_spending_answer(
                 statement, answering.names[statement.merchant_id],
-                answering.account_payments,
+                answering.filed,
             )
             sentence = _apply_one(statement, answering)
             # Inside this statement's savepoint, for the reason

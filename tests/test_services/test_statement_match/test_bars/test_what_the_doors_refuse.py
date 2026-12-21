@@ -485,5 +485,5 @@ class TestACARDPAYMENTMerchantsCREDITIsBarredToo:
         # time.
         assert credit.id not in [item.line.line_id for item in offered.parked]
         assert credit.id not in [
-            item.line.line_id for item in offered.answered_never
+            item.line.line_id for item in offered.add_shut
         ]

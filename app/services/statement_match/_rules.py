@@ -228,15 +228,16 @@ def is_inflow(amount: Decimal) -> bool:
 
 def pipeline_for(
     *, amount: Decimal, answer: "RuleAnswer | None",
+    unclaimed: LinePipeline,
 ) -> LinePipeline:
     """Return which act an unexplained line is a candidate for.
 
     **THE ONE PLACE THE TWO PIPELINES ARE TOLD APART** (plan step
-    ``bank_import:X-gj-2b-2``), asked by the SCREEN
-    (:func:`~._leftovers.leftovers`) and by the WRITE DOOR
-    (:func:`~._create._load_line`) so the screen cannot render a control the
-    door would refuse -- the invariant this package states at every other door
-    it has.
+    ``bank_import:X-gj-2b-2``), reached through :func:`~._bars.line_pipeline`
+    by the SCREEN (:func:`~._leftovers.leftovers`) and by both WRITE DOORS
+    (:func:`~._create._load_line`, :func:`~._income._load_line`) so the screen
+    cannot render a control the door would refuse -- the invariant this package
+    states at every other door it has.
 
     **The discriminant is the ANSWER and the direction only bounds it, which is
     the correction this step makes.**  The partition used to be the line's
@@ -256,10 +257,20 @@ def pipeline_for(
     ``TEMPLATE``        PURCHASE             PURCHASE (a refund)
     ``NEW_ENVELOPE``    PURCHASE             PURCHASE (a refund)
     ``INCOME_CATEGORY`` PURCHASE, no rule    INCOME
-    ``NEVER``           PURCHASE, then bar   INCOME, no rule
-    ``ALWAYS_ASK``      PURCHASE, no rule    INCOME, no rule
-    ``None``            PURCHASE, no rule    INCOME, no rule
+    ``NEVER``           PURCHASE, then bar   *unclaimed*, no rule
+    ``ALWAYS_ASK``      PURCHASE, no rule    *unclaimed*, no rule
+    ``None``            PURCHASE, no rule    *unclaimed*, no rule
     ==================  ===================  ==========================
+
+    **What money coming in IS when no answer claims it depends on the ACCOUNT,
+    and the caller states it** (plan task plan#5052, ruling plan#5048).  On a
+    bank account it is INCOME.  On a credit card it is not: money coming in on
+    a card is a payment, a refund or cash back, so an unclaimed line is a
+    PURCHASE candidate -- a refund the owner names the envelope for -- unless
+    the card's own statement calls it cash back
+    (:meth:`~._bars.CreationBars.unclaimed_money_in`).  Under ``NEVER`` a
+    card's line is therefore a PURCHASE candidate that the bar then refuses,
+    exactly as an outflow is.
 
     **TEN of those twelve cells RESTATE what the code already did, and TWO
     change** -- the money-IN row of ``TEMPLATE`` and of ``NEW_ENVELOPE``, both
@@ -322,6 +333,10 @@ def pipeline_for(
             deliberately: they differ in what the SCREEN says (*you have not
             said* against *you said to ask*), never in which act the line is a
             candidate for.
+        unclaimed: What money coming in is where no answer claims it.  **No
+            default**: ``INCOME`` is right on a bank account and wrong on a
+            card, so a caller that forgot it would offer a card's payment as
+            income without a word.
 
     Returns:
         The :class:`LinePipeline` this line belongs to.
@@ -330,7 +345,9 @@ def pipeline_for(
         return LinePipeline.PURCHASE
     if answer in CONTAINER_ANSWERS:
         return LinePipeline.PURCHASE
-    return LinePipeline.INCOME
+    if answer is RuleAnswer.INCOME_CATEGORY:
+        return LinePipeline.INCOME
+    return unclaimed
 
 
 @dataclass(frozen=True)

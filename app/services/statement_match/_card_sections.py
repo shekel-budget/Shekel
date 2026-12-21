@@ -36,7 +36,7 @@ from ._cards import (
     LineCard,
     Section,
     SkipCard,
-    answered_never_card,
+    add_shut_card,
     creatable_card,
     inflow_card,
     proposal_card,
@@ -54,7 +54,7 @@ def to_explain_sections(
 
     Ruling **bank_import:R-HP**.  **The four source lists are DISJOINT and
     that is what lets them be concatenated**: ``creatable``,
-    ``recordable_inflows`` and ``answered_never`` are all subsets of
+    ``recordable_inflows`` and ``add_shut`` are all subsets of
     ``unmatched``, which :func:`~._reads._unexplained` has already taken every
     proposal's line out of, and :func:`~._leftovers._creatable_lines` puts each
     barred line in exactly one of its two lists -- so no line can appear on two
@@ -62,10 +62,11 @@ def to_explain_sections(
 
     **``parked`` is absent** (**R-HQ**): a line a source files as paying an
     account the owner holds is a holding state on its own tab, never inbox
-    work.  **``answered_never`` is PRESENT** (**R-JH**), and the two used to be
+    work.  **``add_shut`` is PRESENT** (**R-JH**), and the two used to be
     one list: a standing *never a purchase* answer shuts the ADD door and
     claims nothing about what the line is, so such a line is still work and
-    still has MATCH.
+    still has MATCH.  So does a payment to this card, which is matched to the
+    transfer that made it (ruling plan#5048).
 
     Args:
         review: The pass.
@@ -82,8 +83,8 @@ def to_explain_sections(
             for one in review.recordable_inflows
         ]
         + [
-            answered_never_card(review, one)
-            for one in review.answered_never
+            add_shut_card(review, one)
+            for one in review.add_shut
         ]
     )
     sections = []

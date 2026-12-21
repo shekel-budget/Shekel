@@ -28,6 +28,7 @@ from app.services.statement_match._card_sections import to_explain_sections
 from app.services.statement_match._cards import parked_card
 from app.services.statement_match._panel import (
     AddAct,
+    AddTab,
     MatchCandidates,
 )
 from app.services.statement_match._placement import placements_for
@@ -156,14 +157,21 @@ class TestTheADDVerbSaysWHICHActItPerforms:
         assert card.panel.add.destinations == ()
         assert card.panel.add.placement is None
 
-    def test_the_two_predicates_PARTITION_the_enum(self):
-        """Neither arm may be silently added to.
+    @pytest.mark.parametrize("act", tuple(AddAct))
+    def test_the_predicates_PARTITION_the_enum(self, act):
+        """No act may be silently added.
 
-        The template renders one arm each with no ``else``, so a third act
-        added without a pane would render NOTHING -- which is why the
-        partition is graded here rather than trusted.
+        The template renders one arm each with no ``else``, so an act added
+        without a pane would render NOTHING -- which is why the partition is
+        graded here rather than trusted.  *There were two until plan task
+        plan#5052 gave a credit card's cash back a pane of its own.*
         """
-        assert set(AddAct) == {AddAct.PURCHASE, AddAct.INCOME}
+        tab = AddTab(
+            act=act, destinations=(), placement=None, records_a_refund=False,
+        )
+        assert [
+            tab.records_a_purchase, tab.records_income, tab.credits_this_card,
+        ].count(True) == 1
 
     def test_a_line_ruling_R_GJ_bars_has_no_ADD_ACT_AT_ALL(
         self, app, db, seed_user,

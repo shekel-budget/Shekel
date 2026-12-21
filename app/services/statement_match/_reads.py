@@ -51,7 +51,7 @@ from ._already_held import (
     arrivals_already_held,
     spending_already_held,
 )
-from ._bars import BarredLine, MerchantAnswers
+from ._bars import BarredLine, CreationBars, MerchantAnswers
 from ._gaps import ReviewBounds, search_gap
 from ._leftovers import CreatableLine, RecordableInflow, leftovers
 from ._propose import propose
@@ -91,11 +91,11 @@ class ReviewSet:  # pylint: disable=too-many-instance-attributes
     screen renders eleven distinct things**, not because the value wants
     splitting.  Nine are cards the owner reads and acts in;
     :attr:`declined_lines` annotates two of them; and
-    :attr:`account_payments` is neither -- it is a pass-level MERCHANT set,
+    :attr:`bars` is neither -- it is a pass-level fact about MERCHANTS,
     carried here because the question it answers is asked of every CARD and
     cannot be answered from any of the lists (its own entry below argues the
     placement).  *This said NINE over eight cards, and was already wrong by
-    one at plan step ``bank_import:X-gj-4c``, which added ``answered_never``
+    one at plan step ``bank_import:X-gj-4c``, which added :attr:`add_shut`
     without re-counting; ``X-gj-4b`` added the eleventh.*  Re-counted off the
     field block rather than incremented, which is the discipline
     :class:`~._leftovers.Leftovers` states for its own count and this file did
@@ -156,7 +156,7 @@ class ReviewSet:  # pylint: disable=too-many-instance-attributes
             GROUP and to the create door as something to RECORD, because those
             are different acts on the same fact and the owner is the one who
             knows which it is.  **INFLOWS ARE PRESENT, and which ones is
-            :func:`~._rules.pipeline_for`'s answer rather than the sign's**
+            :func:`~._bars.line_pipeline`'s answer rather than the sign's**
             (ruling **bank_import:R-II**, plan step
             ``bank_import:X-gj-2b-2``).  This held only outflows while
             ``ck_transaction_entries_positive_amount`` said ``amount > 0`` and
@@ -164,9 +164,10 @@ class ReviewSet:  # pylint: disable=too-many-instance-attributes
             ``amount <> 0`` now, so a merchant credit IS a purchase the table
             can hold -- a NEGATIVE one, against the container that merchant's
             rule names -- and the inflows here are exactly the ones a container
-            answer claims.  Every other inflow is in
+            answer claims, and on a credit card one no answer does (ruling
+            plan#5048).  Every other inflow is in
             :attr:`recordable_inflows`.  **A line that ruling R-GJ bars is not
-            here** -- it is in :attr:`parked` or :attr:`answered_never` -- so
+            here** -- it is in :attr:`parked` or :attr:`add_shut` -- so
             this list is exactly the lines a create control may be rendered
             for, and the screen cannot render one for a line the door would
             refuse.  *That was one list until plan step
@@ -189,14 +190,17 @@ class ReviewSet:  # pylint: disable=too-many-instance-attributes
             second is a disposition.  A line carrying BOTH bars is here, since
             the money did move between two of the owner's accounts whatever
             else they said about it.
-        answered_never: The unmatched lines barred ONLY by the owner's own
-            *never a purchase* answer (:class:`~._bars.BarredLine`, ruling
-            **bank_import:R-JH**, plan step ``bank_import:X-gj-4c``).  **Inbox
-            work, and that is the whole of the ruling**: the answer shuts the
-            ADD door and claims nothing about what the line IS, since a
-            paycheck is not a purchase either -- so these are rendered under
-            *Nothing suggested* keeping MATCH, rather than filed as though the
-            owner had disposed of them.  A SUBSET of ``unmatched`` like the
+        add_shut: The unmatched lines no create door takes and the owner can
+            still finish (:class:`~._bars.BarredLine`).  **Inbox work, and
+            that is the whole of the ruling** (**bank_import:R-JH**, plan step
+            ``bank_import:X-gj-4c``) for the ones barred ONLY by the owner's
+            own *never a purchase* answer: it shuts the ADD door and claims
+            nothing about what the line IS, since a paycheck is not a purchase
+            either -- so these are rendered under *Nothing suggested* keeping
+            MATCH, rather than filed as though the owner had disposed of them.
+            **And, on a credit card, the payments made TO the card** (plan
+            task plan#5052, ruling plan#5048), which wait on being matched to
+            the transfer that made them.  A SUBSET of ``unmatched`` like the
             two lists above it.
         recordable_inflows: The unmatched INFLOW lines, each with the period
             that would hold it (:class:`RecordableInflow`, ruling **bank_import:R-GW**).
@@ -231,20 +235,21 @@ class ReviewSet:  # pylint: disable=too-many-instance-attributes
             about, which is a decision they owe.  **It counts EVERY list a
             line can land in**, because a merchant a source files as an account
             payment is barred for want of an answer and this is the control
-            that gives one.  *It said* ``parked`` *beside* ``creatable`` *until
-            plan step ``bank_import:X-gj-4c``*, when ``answered_never`` became
-            a third: those lines were inside ``parked`` and therefore already
-            counted, so naming two lists after the split would have narrowed
-            this control silently.  An ANSWERED merchant is on the merchants
+            that gives one.  :attr:`add_shut` is not one of them: a line there
+            is answered for already, or is a payment to this card, which no
+            answer files.  An ANSWERED merchant is on the merchants
             list instead (rulings **bank_import:R-GX** and **R-IC**).
         bounds: What this pass did NOT look at (:class:`ReviewBounds`).
-        account_payments: The merchant row ids this account's sources file as a
-            payment to an account the owner holds, carried up from
-            :attr:`~._leftovers.Leftovers.account_payments` verbatim (plan step
-            ``bank_import:X-gj-4b``).  **It is the only fact here that is about
-            every card rather than about one of the lists**, and that is why it
-            is a set on the pass instead of a field on a line value: ruling
-            **bank_import:R-JI** shuts SKIP for these merchants, and the lines
+        bars: Which merchants may not become purchases and what this
+            account's sources say of them, carried up from
+            :attr:`~._leftovers.Leftovers.bars` verbatim (plan step
+            ``bank_import:X-gj-4b``; it was one set of merchants,
+            ``account_payments``, until plan task plan#5052 gave the card's
+            own statement words to read).  **It is the only fact here that is
+            about every card rather than about one of the lists**, and that is
+            why it is on the pass instead of a field on a line value: ruling
+            **bank_import:R-JI** shuts SKIP for the merchants a source files as
+            paying another account, and the lines
             it has to shut it for include the ones a tier PROPOSED a match for,
             which are in :attr:`proposals` and in none of the barred lists.
             :func:`~._cards._offers` is the one reader, and this is the one
@@ -262,14 +267,14 @@ class ReviewSet:  # pylint: disable=too-many-instance-attributes
             :func:`~._undisposed.inbox_partition` takes the holding states off
             the proposer (ruling **R-HQ**) -- but an INFLOW from one still can:
             a deposit no container answer claims routes to INCOME
-            (:func:`~._rules.pipeline_for`), so it is not a holding state, it
+            (:func:`~._bars.line_pipeline`), so it is not a holding state, it
             is in the inbox, and it reaches this pass as a
             :class:`~._leftovers.RecordableInflow` rather than a
             :class:`~._bars.BarredLine`.  :attr:`~._bars.BarredLine
             .also_pays_an_account` cannot answer for such a line AT ALL, which
-            is why the narrower spelling is still wrong and this set is still
+            is why the narrower spelling is still wrong and this value is still
             the one :func:`~._cards._offers` asks.  It is also the DOOR's own
-            set (:func:`~._vocabulary.account_payment_merchants`, read once per
+            reading (:func:`~._vocabulary.filed_merchants`, read once per
             pass), so a card builder added later shuts the verb by asking the
             question :func:`~._skipping.skip_line` asks rather than by
             remembering a list.  Shutting the verb anywhere but on this set
@@ -283,8 +288,8 @@ class ReviewSet:  # pylint: disable=too-many-instance-attributes
             **A line naming NO merchant is never shut**, and that is
             :meth:`~._bars.CreationBars.bar_for`'s own totality rather than a
             guard restated by a reader:
-            :func:`~._vocabulary.account_payment_merchants` filters
-            ``merchant_id.isnot(None)``, so ``None`` is absent from this set
+            :func:`~._vocabulary.filed_merchants` filters
+            ``merchant_id.isnot(None)``, so ``None`` is absent from every set
             and falls through to the same answer a branch for it would give.
             The DOOR asks the same question the same way.
             **No default**, for :attr:`~._bars.BarredLine.also_pays_an_account`'s
@@ -314,12 +319,28 @@ class ReviewSet:  # pylint: disable=too-many-instance-attributes
     unmatched_rows: "tuple[CandidateRow, ...]"
     creatable: "tuple[CreatableLine, ...]"
     parked: "tuple[BarredLine, ...]"
-    answered_never: "tuple[BarredLine, ...]"
+    add_shut: "tuple[BarredLine, ...]"
     recordable_inflows: "tuple[RecordableInflow, ...]"
     merchants: MerchantSection
     bounds: ReviewBounds
-    account_payments: "frozenset[int]"
+    bars: CreationBars
     declined_lines: "dict[int, str]" = field(default_factory=dict)
+
+    @property
+    def offers_a_transfer_in(self) -> bool:
+        """Return whether this pass offers a transfer INTO the account to match.
+
+        Plan task plan#5052.  What a payment to this card can be matched to,
+        and so the difference between *match it* and *add the transfer first*
+        on its card (:func:`~._cards.add_shut_card`).
+
+        Returns:
+            Whether any unexplained row is a transfer's receiving side.
+        """
+        return any(
+            row.transfer_id is not None and is_inflow(row.cash_amount)
+            for row in self.unmatched_rows
+        )
 
     def card_subject(self, line_id: int) -> "CardSubject | None":
         """Return the line this pass renders a card for, and what claims it.
@@ -764,12 +785,9 @@ def review_set(scope: ReviewScope) -> ReviewSet:
     return ReviewSet(
         proposals=proposals,
         unmatched=tuple(unmatched),
-        # **The bars' own set, carried rather than re-read** (plan step
-        # ``bank_import:X-gj-4b``): ``leftovers`` has already asked
-        # ``account_payment_merchants`` at this pass's instant, and asking
-        # again here would be the redundant producer call inside one request
-        # this package refuses.
-        account_payments=parts.account_payments,
+        # **Carried rather than re-read** (plan step ``bank_import:X-gj-4b``):
+        # the answers this pass was given hold them already.
+        bars=parts.bars,
         unmatched_rows=never_shown,
         # **What the owner's own rules came to for this pass** (finding
         # **N-359**), attached to the LINES rather than derived inside ruling
@@ -780,7 +798,7 @@ def review_set(scope: ReviewScope) -> ReviewSet:
             _already_held_by_line(parts.creatable, never_shown),
         ),
         parked=parts.parked,
-        answered_never=parts.answered_never,
+        add_shut=parts.add_shut,
         recordable_inflows=parts.recordable_inflows,
         merchants=parts.merchants,
         bounds=bounds,

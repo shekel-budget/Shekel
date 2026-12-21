@@ -139,11 +139,25 @@ _WORDS: "dict[Verb, tuple[str, str]]" = {
 #: seeded reference row, so an owner can hold one today.  What is missing is
 #: the model that makes a card PAYMENT one movement between two accounts
 #: instead of paybacks against the purchases it covers.
+#:
+#: **It is what every line but a payment to THIS card is told**; that one is
+#: :data:`TRANSFER_WAITS_TO_BE_ADDED`'s.
 TRANSFER_WAITS = (
     "Nothing here can pair a bank line with another of your own accounts "
     "yet. A payment to a credit card is one movement between two accounts, "
     "and the app still records it as paybacks against the purchases it "
     "covers."
+)
+
+#: Why TRANSFER cannot be pressed yet on a payment made TO this card (plan task
+#: plan#5052, ruling plan#5048).  :data:`TRANSFER_WAITS` is false of one: the
+#: app does pair such a line, with the transfer's card side.  What it cannot do
+#: is ADD the transfer, so the sentence says who does and what comes next; the
+#: button that adds it is plan#5047, which deletes this.
+TRANSFER_WAITS_TO_BE_ADDED = (
+    "That line is a payment to this card, so it is a transfer from the "
+    "account that paid it.  Nothing here can add that transfer yet: if your "
+    "records have none, add it yourself and then match this line to it."
 )
 
 #: Why SKIP is shut for a line whose merchant a source files as paying an
@@ -270,7 +284,7 @@ class VerbOffer:
 
 def offers_for(
     *, add_waits: "str | None", has_rows_to_match: bool,
-    skip_waits: "str | None",
+    transfer_waits: str, skip_waits: "str | None",
 ) -> "tuple[VerbOffer, ...]":
     """Return all four verbs for one line, each with its door's state.
 
@@ -299,12 +313,16 @@ def offers_for(
             One fact about the pass that every line shares, so it is passed in
             rather than re-derived per line -- the redundant producer call
             this package treats as a DRY violation rather than a cost.
+        transfer_waits: Why TRANSFER may not be pressed for this line, which is
+            never ``None`` while no line has that door.  Stated by the caller
+            because the reason is the line's: :data:`TRANSFER_WAITS`, or
+            :data:`TRANSFER_WAITS_TO_BE_ADDED` for a payment to this card.
         skip_waits: Why this line may not be recorded as explained by nothing,
             or ``None`` when it may.  **Stated by the caller for the same
             reason ``add_waits`` is**, and with a sharper edge: the ONE line
             class it is ever set for (ruling **bank_import:R-JI**) is not
             derivable from any of the pass's lists, which is argued once on
-            :attr:`~._reads.ReviewSet.account_payments`.
+            :attr:`~._reads.ReviewSet.bars`.
 
     Returns:
         One :class:`VerbOffer` per :class:`Verb`, in the enum's own order,
@@ -316,6 +334,6 @@ def offers_for(
             waiting_for=None if has_rows_to_match else MATCH_SHUT_NO_ROWS,
         ),
         VerbOffer(verb=Verb.ADD, waiting_for=add_waits),
-        VerbOffer(verb=Verb.TRANSFER, waiting_for=TRANSFER_WAITS),
+        VerbOffer(verb=Verb.TRANSFER, waiting_for=transfer_waits),
         VerbOffer(verb=Verb.SKIP, waiting_for=skip_waits),
     )

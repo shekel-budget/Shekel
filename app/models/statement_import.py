@@ -867,7 +867,7 @@ def _stated_by_the_naming_sighting(column):
     scalar subquery auto-correlates every table the enclosing statement also
     selects from, and one reader encloses this in a statement that joins
     the sightings and the imports itself
-    (``statement_match._vocabulary.account_payment_merchants`` files a line
+    (``statement_match._vocabulary.filed_merchants`` files a line
     under a category by ANY of its sightings).  Measured 2026-09-18 on that
     reader, four ways: written with an IMPLICIT ``FROM`` (every table named
     only in the ``WHERE``) and left to auto-correlate, the inner sightings

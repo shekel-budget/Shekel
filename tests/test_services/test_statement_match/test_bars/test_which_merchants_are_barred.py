@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 
 from app.enums import StatementSourceEnum
 from app.services.statement_match import CreationBar
-from app.services.statement_match._vocabulary import ACCOUNT_PAYMENT_CATEGORIES
+from app.services.statement_match._vocabulary import SOURCE_WORDS
 
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
@@ -155,7 +155,7 @@ class TestWhichMerchantsAreBarred:
 
         bars = a_bars(seed_user)
 
-        assert bars.account_payments == frozenset()
+        assert bars.filed.account_payments == frozenset()
         assert bars.bar_for(None) is None
         assert bars.pays_an_account(None) is False
 
@@ -163,36 +163,30 @@ class TestWhichMerchantsAreBarred:
 class TestTheSourcesLabelOnlyASKS:
     """Where the bank's own words are read, and how far they reach.
 
-    **ONE SURFACE HERE HAS NO FIRING CONTROL, and it is named rather than
-    left to be discovered.**  ``_CARD_PAYMENT_CATEGORIES`` is keyed by
-    :class:`~app.enums.StatementSourceEnum`, so a category string means what it
-    means only for the adapter that wrote it -- and that keying cannot be
-    graded today, because the enum has exactly one member and
-    ``ref.statement_sources`` exactly one row, so an import from a source
-    OUTSIDE the map is unrepresentable.  Measured by mutation 2026-08-24:
-    deleting the ``source_id`` clause from the query leaves all 411 tests in
-    this package green.  The first case that can grade it is the second
-    adapter, ``bank_import:X-f6b``'s SimpleFIN feed.  What IS graded below is
-    the category comparison itself, which is the half a live statement can be
-    wrong about.
+    ``SOURCE_WORDS`` is keyed by :class:`~app.enums.StatementSourceEnum`, so a
+    word means what it means only for the adapter that wrote it.  That keying
+    had no firing control while the app read one bank (measured by mutation
+    2026-08-24: the ``source_id`` clause deleted, this whole package stayed
+    green); the credit card's OFX is the second adapter, and
+    :meth:`test_ANOTHER_sources_identical_words_mean_nothing` is the control.
     """
 
     def test_EVERY_source_declares_its_own_card_payment_vocabulary(self):
         """THE FIRING CONTROL for the registry's fail-OPEN.
 
-        A source absent from ``ACCOUNT_PAYMENT_CATEGORIES`` contributes no clause
+        A source absent from ``SOURCE_WORDS`` contributes no clause
         to the query, so no line it recorded is ever barred -- silently, with
         every test green.  ``statement_import._adapters``, which that map
         mirrors, fails LOUD in the same position by design; an adversarial
         review 2026-08-24 measured this one failing open.
 
-        This is what makes adding an adapter a DECISION about the second bar
-        rather than an omission: ``bank_import:X-f6b``'s SimpleFIN member
-        cannot land without an entry here, empty or not.  An empty set is a
-        legitimate answer -- a source that files nothing as a card payment --
-        and stating it is the point.
+        This is what makes adding an adapter a DECISION about what its words
+        mean rather than an omission: a new member cannot land without an
+        entry here, empty or not.  An empty set is a legitimate answer -- the
+        credit card's OFX states no category, so it files nothing as a payment
+        to another account -- and stating it is the point.
         """
-        assert set(ACCOUNT_PAYMENT_CATEGORIES) == set(StatementSourceEnum)
+        assert set(SOURCE_WORDS) == set(StatementSourceEnum)
 
     def test_the_category_is_read_from_the_SOURCE_that_recorded_it(
         self, app, db, seed_user,
@@ -210,9 +204,43 @@ class TestTheSourcesLabelOnlyASKS:
         _a_card_payment(seed_user, statement)
         db.session.flush()
 
-        assert a_bars(seed_user).account_payments == frozenset(
+        assert a_bars(seed_user).filed.account_payments == frozenset(
             {a_merchant(seed_user, CARD_MERCHANT).id},
         )
+
+    def test_ANOTHER_sources_identical_words_mean_nothing(
+        self, app, db, seed_user,
+    ):
+        """THE FIRING CONTROL for the ``source_id`` clause, both ways round.
+
+        SECU's category on a line the credit card's OFX brought says nothing
+        about an account payment, and the OFX's payment name on a line SECU
+        brought is not a payment to this account: SECU's statement is a
+        checking account's, and a line there reading so is money leaving for a
+        card.  Read either word without asking whose it is and one of these
+        sets fills.
+        """
+        _a_card_payment(
+            seed_user,
+            an_import(
+                seed_user, source=StatementSourceEnum.CAPITAL_ONE_CARD_OFX,
+            ),
+        )
+        a_bank_line(
+            seed_user, an_import(seed_user), amount="-800.00",
+            merchant="CAPITAL ONE MOBILE PYMT", sequence_in_group=1,
+        )
+        a_bank_line(
+            seed_user, an_import(seed_user), amount="15.00",
+            merchant="CASH BACK", sequence_in_group=2,
+        )
+        db.session.flush()
+
+        filed = a_bars(seed_user).filed
+
+        assert filed.account_payments == frozenset()
+        assert filed.payments_received == frozenset()
+        assert filed.cash_back == frozenset()
 
     def test_another_category_from_the_same_source_is_not_one(
         self, app, db, seed_user,
@@ -231,7 +259,7 @@ class TestTheSourcesLabelOnlyASKS:
         )
         db.session.flush()
 
-        assert a_bars(seed_user).account_payments == frozenset()
+        assert a_bars(seed_user).filed.account_payments == frozenset()
 
     def test_a_second_spelling_of_one_payee_is_a_second_merchant(
         self, app, db, seed_user,
@@ -255,7 +283,7 @@ class TestTheSourcesLabelOnlyASKS:
 
         bars = a_bars(seed_user)
 
-        assert bars.account_payments == frozenset({
+        assert bars.filed.account_payments == frozenset({
             a_merchant(seed_user, CARD_MERCHANT).id,
             a_merchant(seed_user, OLD_CARD_MERCHANT).id,
         })
@@ -279,8 +307,8 @@ class TestTheSourcesLabelOnlyASKS:
         _a_card_payment(seed_second_user, other)
         db.session.flush()
 
-        assert a_bars(seed_user).account_payments == frozenset()
-        assert a_bars(seed_second_user).account_payments == frozenset({
+        assert a_bars(seed_user).filed.account_payments == frozenset()
+        assert a_bars(seed_second_user).filed.account_payments == frozenset({
             a_merchant(
                 seed_second_user, CARD_MERCHANT,
                 account=seed_second_user["account"],
@@ -335,7 +363,7 @@ class TestTheSourcesLabelOnlyASKS:
         bars = a_bars(seed_user)
 
         assert line.merchant_id == a_merchant(seed_user, CARD_MERCHANT).id
-        assert bars.account_payments == frozenset({line.merchant_id})
+        assert bars.filed.account_payments == frozenset({line.merchant_id})
         assert bars.bar_for(line.merchant_id) is (
             CreationBar.PAYS_AN_ACCOUNT_YOU_HOLD
         )

@@ -28,7 +28,7 @@ tab                  source
 ===================  ==========================================================
 To explain           the pass: :attr:`~._reads.ReviewSet.proposals`,
                      ``creatable``, ``recordable_inflows`` and
-                     ``answered_never``, in three sections by what SUGGESTED
+                     ``add_shut``, in three sections by what SUGGESTED
                      the verb (**R-HP**)
 Explained            :func:`~._accepted_view.accepted_register`, acts a person
                      ticked

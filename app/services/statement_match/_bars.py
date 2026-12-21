@@ -19,8 +19,8 @@ this module leaves open.  R-GJ's answer is structural: for a barred line the
 create arm does not exist -- not on the screen, not in the sweep, and not at
 the door for a crafted request.
 
-**Two bars, and the second is the developer's ruling of 2026-08-24 about who
-may decide.**
+**Three bars.  The second is the developer's ruling of 2026-08-24 about who
+may decide, and the third is the same movement seen from its other end.**
 
 * :attr:`CreationBar.NEVER_A_PURCHASE` -- the owner has answered *never a
   purchase* for this merchant (:class:`~._rules.RuleAnswer`'s third
@@ -32,6 +32,13 @@ may decide.**
 * :attr:`CreationBar.PAYS_AN_ACCOUNT_YOU_HOLD` -- the SOURCE files this
   merchant's lines as a payment to an account the owner holds.  **No answer
   lifts it**, because there is no answer that would make such a line spending.
+* :attr:`CreationBar.PAYS_THIS_ACCOUNT` -- the card's own statement calls the
+  line a payment made TO the card (plan task plan#5052, ruling plan#5048).  It
+  is the transfer that paid the card, so it is not a purchase, a refund or
+  income, and no answer lifts this one either.  **It is not a holding state**,
+  which is what parts it from the bar above: the transfer's card side is
+  offered to the card's statement, so the line is matched like any other, and
+  where the books hold no such transfer the owner can add one.
 
 **What the source's opinion is read FOR, and the correction that got it
 right.**  ``source_category`` is the bank's own words, and
@@ -86,14 +93,16 @@ a transfer, and the checking line matches the transfer's checking-side shadow
 ruled model -- finding **N-337**, owner ``credit_card:CC3b`` -- and when it
 ships such a line is MATCHED before it ever reaches the creatable list, at
 which point :attr:`CreationBar.PAYS_AN_ACCOUNT_YOU_HOLD`,
-:data:`~._vocabulary.ACCOUNT_PAYMENT_CATEGORIES` and
-:func:`~._vocabulary.account_payment_merchants` delete whole.  **R-GJ closes
+the words behind it (:attr:`~._vocabulary.SourceWords
+.account_payment_categories`) delete whole.  **R-GJ closes
 nothing of N-337**; it removes the wrong answer until the right one ships, and
 it writes no data and teaches the owner no decision that has to be un-taught on
 the way out.
 
 :attr:`CreationBar.NEVER_A_PURCHASE` is NOT interim and does not go with it: a
 stated decision the money door honours is correct whatever the card arc does.
+Nor is :attr:`CreationBar.PAYS_THIS_ACCOUNT`: a card's payment is a transfer
+under the card arc's model as well, and that is what it says.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): plain data in,
 frozen dataclasses out, no Flask import, no clock read.  It READS and never
@@ -109,7 +118,10 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from app.exceptions import ValidationError
+from app.extensions import db
+from app.models.account import Account
 from app.models.statement_import import BankStatementLine
+from app.services.account_projection import is_revolving
 
 from ._accounts import PassAccounts
 from ._offers import BankLine
@@ -120,21 +132,22 @@ from ._rules import (
     pipeline_for,
     rules_for,
 )
-from ._vocabulary import account_payment_merchants
+from ._vocabulary import FiledMerchants, filed_merchants
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from decimal import Decimal
 
+
 class CreationBar(enum.Enum):
     """Why one merchant's lines may not become purchases.
 
-    Two, and they are not the same kind of fact: the first is a DECISION the
-    owner made, and the second is an OBSERVATION about what the money did.  A
+    Three, and they are not one kind of fact: the first is a DECISION the
+    owner made, and the others are OBSERVATIONS about what the money did.  A
     screen that collapsed them would tell someone who answered *never* that
     their bank had decided for them, and someone whose bank filed a transfer
     that they had once said something they never said.
 
-    Neither is a question.  A first version made the second one an
+    None is a question.  A first version made the second one an
     *unanswered* state that any answer lifted, and an adversarial review
     2026-08-24 measured what that left open: the answer that lifts it is
     ``a new envelope``, which is the answer the developer had actually saved
@@ -144,6 +157,7 @@ class CreationBar(enum.Enum):
 
     NEVER_A_PURCHASE = "never_a_purchase"
     PAYS_AN_ACCOUNT_YOU_HOLD = "pays_an_account_you_hold"
+    PAYS_THIS_ACCOUNT = "pays_this_account"
 
 
 def _core_sentence(
@@ -193,6 +207,19 @@ def _core_sentence(
             f"account you hold, which no answer lifts, so saying something "
             f"else about it would not open this either."
         )
+    if barred_by is CreationBar.PAYS_THIS_ACCOUNT:
+        # **What to do is part of the CLAIM here**, where the other two leave
+        # it to the door: the line is the transfer that paid the card, so
+        # naming the transfer is naming what the line is, and the screen has to
+        # say it too -- a payment with no transfer in the books waits on the
+        # owner adding one (ruling plan#5048).
+        return (
+            f"This statement calls {merchant} a payment to this card, so it "
+            f"is the transfer that paid the card and not a purchase, a refund "
+            f"or income.  Match it to that transfer.  If your records have no "
+            f"such transfer, add it first, from the account the money came "
+            f"from to this card, and then match this line to it."
+        )
     return (
         f"Your bank files {merchant} as a payment to an account you hold "
         f"rather than as spending.  Money that moves between your own accounts "
@@ -225,8 +252,11 @@ def _refusal_for(
         The refusal sentence, ending in the phrase every designed refusal in
         this package ends in, because the door leaves nothing behind.
     """
+    core = _core_sentence(barred_by, merchant, also_pays_an_account)
+    if barred_by is CreationBar.PAYS_THIS_ACCOUNT:
+        return f"{core}  Nothing was changed."
     return (
-        f"{_core_sentence(barred_by, merchant, also_pays_an_account)}  Match "
+        f"{core}  Match "
         f"it to rows you already hold instead, or leave it where it is.  "
         f"Nothing was changed."
     )
@@ -251,10 +281,13 @@ class CreationBars:
 
     Attributes:
         never: The merchant ROW IDS answered *never a purchase*.
-        account_payments: The merchant row ids whose lines this account's
-            sources file as a payment to an account the owner holds.
+        filed: What this account's sources say of its merchants in their own
+            words (:class:`~._vocabulary.FiledMerchants`), by row id.
+        on_a_card: Whether the statement's account is a credit card
+            (:func:`~app.services.account_projection.is_revolving`), which is
+            what decides what money coming in is when nobody has said.
 
-    **Both are sets of ids and not of names** (plan step
+    **Merchants are ids here and not names** (plan step
     ``bank_import:X-gd-1``).  A merchant is a row, so a bar is about that row;
     two sets of strings compared against a line's own string was the same
     equality join in three places, each free to fold case differently from the
@@ -268,7 +301,8 @@ class CreationBars:
     """
 
     never: "frozenset[int]"
-    account_payments: "frozenset[int]"
+    filed: FiledMerchants
+    on_a_card: bool
 
     @classmethod
     def build(
@@ -290,7 +324,7 @@ class CreationBars:
 
         Returns:
             The :class:`CreationBars`.  Two indexed reads, or one when the
-            answers arrive with the call.
+            answers arrive with the call; the account is the session's own.
         """
         if rules is None:
             rules = rules_for(owner_id, account_id)
@@ -299,7 +333,8 @@ class CreationBars:
                 merchant_id for merchant_id, rule in rules.items()
                 if rule.is_never
             ),
-            account_payments=account_payment_merchants(account_id),
+            filed=filed_merchants(account_id),
+            on_a_card=is_revolving(db.session.get(Account, account_id)),
         )
 
     def bar_for(self, merchant_id: "int | None") -> "CreationBar | None":
@@ -308,11 +343,11 @@ class CreationBars:
         **Total over ``None`` without a branch for it**, and an adversarial
         review 2026-08-24 is why there is no branch: a first version opened
         with ``if merchant is None: return None``, which no mutation could ever
-        reach.  Neither of the two sets can hold ``NULL`` --
-        :func:`~._vocabulary.account_payment_merchants` filters
+        reach.  None of the sets can hold ``NULL`` --
+        :func:`~._vocabulary.filed_merchants` filters
         ``merchant_id.isnot(None)``, and the other is keyed on
         ``merchant_rules.merchant_id``, which is ``NOT NULL`` -- so
-        ``None`` is absent from both and falls through
+        ``None`` is absent from all of them and falls through
         to the same answer the branch gave.  Two guards for one fact meant
         neither could fail while the other stood, and the case written to grade
         it asserted ``None is None``.  The surviving guard is the QUERY's,
@@ -328,10 +363,13 @@ class CreationBars:
         Returns:
             The :class:`CreationBar`, or ``None`` when this merchant's lines
             may be recorded as purchases.  **The owner's own answer is asked
-            FIRST**, so a merchant they have answered *never* is told they
-            decided rather than told what their bank filed -- and that ordering
-            is the whole of the difference between the two, because both
-            refuse.
+            before the bank's filing**, so a merchant they have answered
+            *never* is told they decided rather than told what their bank
+            filed -- and that ordering is the whole of the difference between
+            those two, because both refuse.  **A payment to this card is asked
+            before either**: its sentence is the only one that says what to do
+            with the line, and *you have said this is never a purchase* would
+            hide it.
 
             **No answer lifts the second bar**, and a first version's
             ``if merchant in self.answered: return None`` between the two arms
@@ -344,9 +382,11 @@ class CreationBars:
             cannot sit inert and a stated one cannot be traded away for *ask
             me every time* either.
         """
+        if self.pays_this_account(merchant_id):
+            return CreationBar.PAYS_THIS_ACCOUNT
         if merchant_id in self.never:
             return CreationBar.NEVER_A_PURCHASE
-        if merchant_id in self.account_payments:
+        if self.pays_an_account(merchant_id):
             return CreationBar.PAYS_AN_ACCOUNT_YOU_HOLD
         return None
 
@@ -368,7 +408,42 @@ class CreationBars:
         Returns:
             Whether it is one.
         """
-        return merchant_id in self.account_payments
+        return merchant_id in self.filed.account_payments
+
+    def pays_this_account(self, merchant_id: "int | None") -> bool:
+        """Return whether a source calls this merchant a payment to this account.
+
+        Args:
+            merchant_id: The line's merchant row, or ``None``, which is never
+                one (:meth:`bar_for`).
+
+        Returns:
+            Whether it is one.
+        """
+        return merchant_id in self.filed.payments_received
+
+    def unclaimed_money_in(self, merchant_id: "int | None") -> LinePipeline:
+        """Return what money coming in from *merchant_id* is when nobody said.
+
+        Plan task plan#5052, ruling plan#5048.  **On a bank account it is
+        income and on a card it is not.**  A card owes money, so what comes in
+        is a payment (barred before this is reached: :func:`line_pipeline`), a
+        refund, or cash back.  A refund goes back into the envelope the owner
+        names, which is the purchase door's; cash back is a row on the card
+        that lowers what it owes (design
+        ``docs/design/credit_card_from_scratch.md`` 3.7, 3.8), which the income
+        door writes, and only the card's own words can tell it from a refund.
+
+        Args:
+            merchant_id: The line's merchant row, or ``None`` where the source
+                names none, which no source calls cash back.
+
+        Returns:
+            The :class:`~._rules.LinePipeline`.
+        """
+        if self.on_a_card and merchant_id not in self.filed.cash_back:
+            return LinePipeline.PURCHASE
+        return LinePipeline.INCOME
 
 
 @dataclass(frozen=True)
@@ -380,7 +455,8 @@ class BarredLine:
     destinations: a line a source files as paying an account the owner holds is
     parked on the Transfers tab, and one barred only by the owner's own *never
     a purchase* answer goes back to the INBOX, because that answer shuts the
-    ADD door and claims nothing about what the line is.  The bar is what every
+    ADD door and claims nothing about what the line is.  A payment to this card
+    is in the inbox too, because its transfer can be matched.  The bar is what every
     instance shares, so the bar is what it is named for.  Renamed rather than
     re-documented, which is the call :func:`~._undisposed.undisposed_lines`
     made one step earlier for its own reason: a name that has to be corrected
@@ -571,6 +647,22 @@ class MerchantAnswers:
             ),
         )
 
+    def pipeline_of(
+        self, line: "BankLine | BankStatementLine",
+    ) -> LinePipeline:
+        """Return which act *line* is a candidate for (:func:`line_pipeline`).
+
+        Args:
+            line: The line, as the screen holds it or as the door loaded it.
+
+        Returns:
+            The :class:`~._rules.LinePipeline`.
+        """
+        return line_pipeline(
+            amount=line.amount, merchant_id=line.merchant_id,
+            rules=self.view.rules, bars=self.bars,
+        )
+
     def is_a_holding_state(
         self, *, amount: "Decimal", merchant_id: "int | None",
     ) -> bool:
@@ -591,6 +683,47 @@ class MerchantAnswers:
             amount=amount, merchant_id=merchant_id,
             rules=self.view.rules, bars=self.bars,
         )
+
+
+def line_pipeline(
+    *,
+    amount: "Decimal",
+    merchant_id: "int | None",
+    rules: "dict[int, StandingRule]",
+    bars: CreationBars,
+) -> LinePipeline:
+    """Return which act one line is a candidate for, from what is known of it.
+
+    Plan task plan#5052.  :func:`~._rules.pipeline_for` reads an ANSWER; this is
+    the one place a line's merchant is turned into that answer and into what
+    unclaimed money is, which the screen, both write doors and the holding-state
+    test each spelled for themselves.
+
+    **A payment to this card is the PURCHASE pipeline's whatever was answered**,
+    because that pipeline is the one the bars are asked in and its bar refuses
+    it.  No answer but *never a purchase* can be stated for one
+    (:func:`~._stating.state_rules`); one stored before the card's words were
+    known to mean a payment would otherwise file it as income.
+
+    Args:
+        amount: The line's own figure, on the bank's convention.
+        merchant_id: The line's merchant row, or ``None`` where the source
+            names none.
+        rules: What the owner has answered, by merchant.
+        bars: What this account's sources say of its merchants, read at the
+            same instant as *rules*.
+
+    Returns:
+        The :class:`~._rules.LinePipeline`.
+    """
+    if bars.pays_this_account(merchant_id):
+        return LinePipeline.PURCHASE
+    rule = rules.get(merchant_id)
+    return pipeline_for(
+        amount=amount,
+        answer=rule.answer if rule is not None else None,
+        unclaimed=bars.unclaimed_money_in(merchant_id),
+    )
 
 
 def is_a_holding_state(
@@ -619,9 +752,13 @@ def is_a_holding_state(
     ``credit_card:CC3b``), so there is nothing the owner can do about it and
     counting it as outstanding work asks a question they cannot answer.
 
+    **A payment to THIS account is not one** (plan task plan#5052): the
+    transfer that made it has a side here to match, so the line is offered to
+    the proposer and is work the owner can finish.
+
     **It asks the PIPELINE and not only the merchant**, and the difference is a
     whole direction: a deposit from such a merchant that no container answer
-    claims routes to INCOME (:func:`~._rules.pipeline_for`) and is an ordinary
+    claims routes to INCOME (:func:`line_pipeline`) and is an ordinary
     recordable inflow -- so it IS in the inbox, IS given to the proposer, and
     CAN be proposed.  Whether ruling **R-GJ**'s bar should reach that line at
     all is an OPEN question -- argued at :func:`reject_barred_line` and in
@@ -667,11 +804,9 @@ def is_a_holding_state(
     Returns:
         Whether this line is a holding state.
     """
-    rule = rules.get(merchant_id)
     return (
-        pipeline_for(
-            amount=amount,
-            answer=rule.answer if rule is not None else None,
+        line_pipeline(
+            amount=amount, merchant_id=merchant_id, rules=rules, bars=bars,
         ) is LinePipeline.PURCHASE
         and bars.pays_an_account(merchant_id)
     )
@@ -681,6 +816,10 @@ def reject_barred_line(
     line: BankStatementLine, bars: CreationBars,
 ) -> None:
     """Refuse a line ruling **R-GJ** says may never become a purchase.
+
+    Both write doors ask it: the purchase door of every line, and the income
+    door of the lines its own test has already turned away, for the sentence
+    (:func:`~._income._load_line`).
 
     **EVERY line is asked, in both directions, and a bound that exempted
     inflows is what this step's own review measured as a hole** (plan step
@@ -694,7 +833,7 @@ def reject_barred_line(
 
     **What the bound actually reached was exactly one class, and it is the
     dangerous one.**  An inflow reaches this door only where
-    :func:`~._rules.pipeline_for` routed it to ``PURCHASE``, which for an
+    :func:`line_pipeline` routed it to ``PURCHASE``, which for an
     inflow requires a CONTAINER answer -- and a merchant carrying one is by
     construction absent from :attr:`CreationBars.never`.  So the only bar the
     exemption could lift was ``PAYS_AN_ACCOUNT_YOU_HOLD``, on a merchant whose
@@ -704,15 +843,17 @@ def reject_barred_line(
     own ``Capital One Credit Card -> a new envelope`` WAS one.  Under ruling
     **R-GH** that line files with no press.
 
-    The ``NEVER`` arm loses nothing by being asked: an inflow under it routes
-    to the INCOME pipeline and never arrives here at all.  The screen makes the
+    The ``NEVER`` arm loses nothing by being asked: on a bank account an inflow
+    under it routes to the INCOME pipeline and never arrives here, and on a
+    card (plan task plan#5052) it is a refund the owner has said is not one,
+    which this refuses and rightly.  The screen makes the
     same call at :func:`~._leftovers._creatable_lines`, and it is stated in
     both places because the screen and the door are graded separately.
 
     **The door's half of a structural refusal**, plan step
     ``bank_import:X-ga``.  The screen does not render a create control for such
     a line at all -- whichever list the pass put it in
-    (:attr:`~._reads.ReviewSet.parked` or ``answered_never``, plan step
+    (:attr:`~._reads.ReviewSet.parked` or ``add_shut``, plan step
     ``bank_import:X-gj-4c``, and this door is blind to which) -- so this fires
     only on a stale page or a crafted body -- and it has to exist for exactly that
     reason: the last version of this rule was a paragraph on the screen with a

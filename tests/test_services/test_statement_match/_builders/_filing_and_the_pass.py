@@ -30,6 +30,7 @@ from app.services.statement_match import (
     as_reviewed,
 )
 from app.services.statement_match._accounts import PassAccounts
+from app.services.statement_match._vocabulary import FiledMerchants
 from app.services.statement_match._offers import (  # pylint: disable=protected-access
     day_made,
 )
@@ -409,6 +410,24 @@ def a_bars(seed_user, account=None):
     """
     return CreationBars.build(
         seed_user["user"].id, (account or seed_user["account"]).id,
+    )
+
+
+def no_bars():
+    """Return bars that bar nothing, for a case whose subject is not a bar.
+
+    Returns:
+        A :class:`~app.services.statement_match.CreationBars` over an account
+        that is not a card, whose merchants nobody has answered *never* for and
+        no source says anything about.
+    """
+    return CreationBars(
+        never=frozenset(),
+        filed=FiledMerchants(
+            account_payments=frozenset(), payments_received=frozenset(),
+            cash_back=frozenset(),
+        ),
+        on_a_card=False,
     )
 
 

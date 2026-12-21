@@ -477,7 +477,29 @@ class TestWhichPipelineALineEnters:
         """Every cell, one case each."""
         assert pipeline_for(
             amount=self.AMOUNTS[arriving], answer=answer,
+            unclaimed=LinePipeline.INCOME,
         ) is self.EXPECTED[(answer, arriving)]
+
+    def test_on_a_CARD_only_the_unclaimed_arrivals_move(self):
+        """Money in that no answer claims is a refund there, not income.
+
+        Plan task plan#5052, ruling plan#5048.  What unclaimed money is comes
+        from the ACCOUNT, and it may move nothing the owner has answered: an
+        income answer still files as income, a container answer as a purchase,
+        and money leaving is a purchase whatever is said.
+        """
+        moved = {
+            cell for cell, on_a_bank_account in self.EXPECTED.items()
+            if pipeline_for(
+                amount=self.AMOUNTS[cell[1]], answer=cell[0],
+                unclaimed=LinePipeline.PURCHASE,
+            ) is not on_a_bank_account
+        }
+
+        assert moved == {
+            (RuleAnswer.NEVER, True), (RuleAnswer.ALWAYS_ASK, True),
+            (None, True),
+        }
 
     def test_a_CONTAINER_answer_is_what_makes_an_inflow_a_purchase(self):
         """The whole content of the change, stated as one property.
@@ -498,6 +520,7 @@ class TestWhichPipelineALineEnters:
         for answer in list(RuleAnswer) + [None]:
             files_a_purchase = pipeline_for(
                 amount=self.AMOUNTS[True], answer=answer,
+                unclaimed=LinePipeline.INCOME,
             ) is LinePipeline.PURCHASE
             assert files_a_purchase is (
                 answer in (RuleAnswer.TEMPLATE, RuleAnswer.NEW_ENVELOPE)
@@ -514,4 +537,5 @@ class TestWhichPipelineALineEnters:
         for answer in list(RuleAnswer) + [None]:
             assert pipeline_for(
                 amount=self.AMOUNTS[False], answer=answer,
+                unclaimed=LinePipeline.INCOME,
             ) is LinePipeline.PURCHASE

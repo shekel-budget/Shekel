@@ -18,7 +18,6 @@ from app.services.statement_match import (
     StandingRule,
     state_rules,
 )
-from app.services.statement_match._bars import CreationBars
 from app.services.statement_match._section import merchant_summary
 from app.services.statement_match._rules import _named_templates, rules_for
 
@@ -31,6 +30,7 @@ from tests.test_services.test_statement_match._builders import (
     a_transaction,
     the_merchant_id,
     an_import,
+    no_bars,
     the_accounts,
 )
 
@@ -156,7 +156,7 @@ class TestTheSectionTheScreenRenders:
         since plan step ``bank_import:X-ga`` it cannot render a control either.
         A merchant answered *never a purchase* is not one line of the create
         card with its select disabled: it is not in that card at all, and it is
-        listed among the pass's ``answered_never`` lines instead -- which is
+        listed among the pass's ``add_shut`` lines instead -- which is
         where ruling **bank_import:R-JH** put it at plan step
         ``bank_import:X-gj-4c``, having been in ``parked`` before that.  Both
         lists are out of ``creatable``, which is the fact this case grades:
@@ -185,7 +185,7 @@ class TestTheSectionTheScreenRenders:
 
         assert [item.line.merchant for item in review.creatable] == ["Amazon"]
         assert [
-            item.line.merchant for item in review.answered_never
+            item.line.merchant for item in review.add_shut
         ] == ["Capital One"]
         # **And in NEITHER of the other two**, which is what makes the line
         # above a partition claim rather than a membership one: a line counted
@@ -696,7 +696,7 @@ class TestTheControlAlwaysCarriesTheAnswerItHOLDS:
         # MERCHANTS surface always shared, so the row graded is the same one.*
         row = merchant_summary(
             merchant.id, "Amazon", view,
-            CreationBars(never=frozenset(), account_payments=frozenset()),
+            no_bars(),
         )
 
         assert row.unofferable.template == "a recurring envelope"
@@ -731,7 +731,7 @@ class TestTheControlAlwaysCarriesTheAnswerItHOLDS:
 
         row = merchant_summary(
             merchant.id, "Amazon", view,
-            CreationBars(never=frozenset(), account_payments=frozenset()),
+            no_bars(),
         )
 
         assert row.unofferable.template is None

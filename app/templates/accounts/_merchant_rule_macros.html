@@ -41,6 +41,16 @@
   <em>Never a purchase</em> is the answer that fits.
 </div>
 {% endif %}
+{# The same movement seen from the CARD's own statement (ruling plan#5048): the
+   line is the transfer that paid it, so the only act it has is a match. #}
+{% if row.pays_this_account %}
+<div class="small text-body-secondary">
+  <i class="bi bi-arrow-left-right"></i>
+  This card's statement calls this a payment to the card, so each one is matched
+  to the transfer that paid it.  It is not spending, a refund or income, and
+  <em>Never a purchase</em> is the answer that fits.
+</div>
+{% endif %}
 {% endmacro %}
 
 {% macro merchant_answer_cell(row, idx, templates, categories) %}
@@ -88,7 +98,7 @@
          options would be the "chooser whose submission can never succeed"
          shape this file's own note above says the package has closed four
          times -- and the fifth would be this one. #}
-      {% if not row.pays_an_account %}
+      {% if not row.takes_only_never %}
       <optgroup label="Money coming IN from this merchant">
         {% for category in categories %}
         <option value="i:{{ category.id }}"{% if row.rule and row.rule.income_category_id == category.id %} selected{% endif %}>

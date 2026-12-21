@@ -359,7 +359,7 @@ def for_parked_transfer(parked: "BarredLine") -> "tuple[Span, ...]":
     a line IS, so a past-tense sentence reporting a disposition the owner never
     made was the card stating the app's own inference as their decision.  Such
     a line reads :func:`choose` in the inbox now
-    (:func:`~._cards.answered_never_card`) -- which is a sentence about what
+    (:func:`~._cards.add_shut_card`) -- which is a sentence about what
     the app does NOT know, composed from no bar at all, and is why the claim
     above is about the composition and not about the line.  Recorded here
     because the remaining sentence's name -- *for a parked line* -- reads as a
@@ -378,6 +378,33 @@ def for_parked_transfer(parked: "BarredLine") -> "tuple[Span, ...]":
         Span.words("to", Ink.PLAIN),
         Span.words(parked.line.merchant_label, Ink.STRONG),
         Span.words("waiting for that account", Ink.MUTED),
+    )
+
+
+def for_card_payment(*, can_match: bool) -> "tuple[Span, ...]":
+    """Return the sentence for a payment made TO this card.
+
+    Plan task plan#5052, ruling plan#5048.  **The one inbox card whose line the
+    app can name and has no suggestion for**: the card's own statement says it
+    is a payment, so what is left is which transfer it is, or adding that
+    transfer.
+
+    Args:
+        can_match: Whether this pass offers a transfer into the card
+            (:attr:`~._reads.ReviewSet.offers_a_transfer_in`).
+
+    Returns:
+        The spans.
+    """
+    if can_match:
+        return (
+            Span.words(Verb.MATCH.word, Ink.CHOOSE),
+            Span.words("the transfer that paid this card", Ink.PLAIN),
+        )
+    return (
+        Span.words(Verb.TRANSFER.word, Ink.VERB),
+        Span.words("to this card", Ink.PLAIN),
+        Span.words("add it first, then match this line to it", Ink.MUTED),
     )
 
 

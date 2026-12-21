@@ -22,7 +22,6 @@ from app.services.statement_match import (
     PurchaseCreation,
     record_income_from_line,
     review_set,
-    RuleView,
 )
 
 from tests.test_services.test_statement_match._builders import (
@@ -32,6 +31,7 @@ from tests.test_services.test_statement_match._builders import (
     a_submission,
     a_transaction,
     a_rule,
+    an_answers,
     an_import,
     the_accounts,
 )
@@ -338,7 +338,7 @@ class TestTheThreeDoorsRefuseIt:
         ):
             record_income_from_line(
                 IncomeCreation(line_id=line.id), scope,
-                RuleView.build(scope.accounts),
+                an_answers(seed_user),
             )
 
         assert db.session.query(Transaction).filter(

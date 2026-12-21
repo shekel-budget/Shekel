@@ -733,7 +733,10 @@ inbox on the card account, and the balance is a level in the held sign, negative
   phone numbers, so one rule covers a store; the line keeps the full wording (ruling plan#5046).
 - **A payment line** matches the transfer's card leg and is never offered as income (ruling
   plan#5048). With no such transfer in the app it waits while the owner adds one; the button that
-  creates it is plan#5047.
+  creates it is plan#5047. The statement names a payment and cash back in its own words, and
+  `statement_match/_vocabulary.py` holds them.
+- **A refund line**, any other money coming in, goes back into the envelope the owner names, or the
+  one a merchant rule names. It is a negative purchase on the card, never income.
 - **An interest line** matches the finance-charge row, and **a reward credit** matches a redemption.
 
 These are bank_import steps, not card steps, and they are what make the card's history real.

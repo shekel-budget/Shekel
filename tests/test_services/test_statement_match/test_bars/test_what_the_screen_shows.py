@@ -149,7 +149,7 @@ class TestWhatTheScreenShowsInstead:
         # would pass while the line sat in the fourth.
         after = review_set(a_scope(seed_user))
         assert after.parked == ()
-        assert after.answered_never == ()
+        assert after.add_shut == ()
         assert after.creatable == ()
         assert [row.line_id for row in after.unmatched] == []
         # The bar refused a PURCHASE and never touched the match: both rows
@@ -252,12 +252,12 @@ class TestWhereABarredLineSAnswerIsCHANGED:
         a_rule(seed_user, "Food Lion")
         db.session.commit()
 
-        # **Off ``answered_never`` and not ``parked`` since plan step
+        # **Off ``add_shut`` and not ``parked`` since plan step
         # ``bank_import:X-gj-4c``** (ruling **bank_import:R-JH**): a line
         # barred ONLY by the owner's own answer is inbox work, so the pass
         # files it in the list the inbox draws from.  What this case grades is
         # unchanged -- the value, its two bars and its door.
-        barred = review_set(a_scope(seed_user)).answered_never[0]
+        barred = review_set(a_scope(seed_user)).add_shut[0]
 
         assert barred.barred_by is CreationBar.NEVER_A_PURCHASE
         assert barred.also_pays_an_account is False
@@ -340,8 +340,8 @@ class TestWhereABarredLineSAnswerIsCHANGED:
         a_rule(seed_user, "Food Lion")
         db.session.commit()
 
-        # ``answered_never`` for the reason the case three above states.
-        reason = review_set(a_scope(seed_user)).answered_never[0].reason
+        # ``add_shut`` for the reason the case three above states.
+        reason = review_set(a_scope(seed_user)).add_shut[0].reason
 
         assert "You have said" in reason
         assert "Your bank also" not in reason

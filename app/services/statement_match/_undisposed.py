@@ -302,7 +302,7 @@ def inbox_partition(
     runs with the session expired between: **1.21 ms** for the SQL count this
     replaced, **1.64 ms** for a prototype SQL mirror of the same answer, and
     **3.05 ms** for this walk as shipped.  It would also have had to restate
-    :func:`~._rules.pipeline_for` in SQL, which means restating
+    :func:`~._bars.line_pipeline` in SQL, which means restating
     :meth:`~._rules.RuleAnswer.of` -- a discriminator ``merchant_rules``
     deliberately does not store, because "a stored discriminator is a second
     statement of what the columns already say".  Three SQL restatements of

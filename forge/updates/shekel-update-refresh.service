@@ -45,6 +45,8 @@ RestrictAddressFamilies=AF_INET AF_INET6
 # left every other file any account may read in its sight.
 TemporaryFileSystem=/:ro /usr/local:ro /dev/shm
 MountAPIVFS=yes
+# Said, since MountAPIVFS= lays the journal's three sockets over the root too (measured 2026-12-21).
+BindLogSockets=no
 BindReadOnlyPaths=/usr /bin /lib /lib64
 BindReadOnlyPaths=/etc/passwd /etc/group /etc/nsswitch.conf /etc/hosts /etc/resolv.conf
 BindReadOnlyPaths=/etc/ssl /etc/ca-certificates

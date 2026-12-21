@@ -101,7 +101,9 @@ def test_the_refresh_sees_only_what_is_listed() -> None:
     assert service["BindPaths"] == ["/var/lib/shekel-update/refresh"]
     assert (service["PrivateTmp"], service["PrivateIPC"], service["PrivateDevices"]) == (
         ["yes"], ["yes"], ["yes"])
-    assert not {"RootDirectory", "RootImage", "BindLogSockets", "ReadWritePaths"} & set(service)
+    # Unsaid, it is yes: MountAPIVFS= lays the journal's sockets over the root (2026-12-21).
+    assert service["BindLogSockets"] == ["no"]
+    assert not {"RootDirectory", "RootImage", "ReadWritePaths"} & set(service)
 
 
 def test_the_refresh_has_limits() -> None:

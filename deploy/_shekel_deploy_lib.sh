@@ -6,12 +6,13 @@
 # itself, as it loads scripts/_container_lib.sh (ruling R-BAL254), and refuses
 # to start without it.  It holds the helpers the script's run calls, moved
 # whole from the script so neither file passes the 1,000-line rule
-# (ruling#3544); the script keeps its header, its configuration, its arguments
-# with `usage`, the run's order, and two functions beside what each serves:
-# `_cannot_load`, the refusal it needs before this file is loaded, and
-# `sweep_part_file`, with the `trap ... EXIT` that runs it.  The functions read
-# the configuration and the run's state from the script's globals, so they mean
-# nothing sourced anywhere else.
+# (ruling#3544); the script keeps its header, its settings, its arguments with
+# `usage`, the run's order, and the functions it runs before this file is
+# loaded or beside what each serves: `_cannot_load`, `_untrusted`, `trusted`
+# and `trusted_tree`, which check this file before it is loaded; `docker`,
+# beside the path it runs; and `sweep_part_file`, with the `trap ... EXIT` that
+# runs it.  The functions read the settings and the run's state from the
+# script's globals, so they mean nothing sourced anywhere else.
 # shellcheck shell=bash
 
 log() { printf '[shekel-deploy] %s\n' "$*"; }
@@ -29,7 +30,7 @@ ntfy_notify() {
     fi
     local token
     token=$(tr -d '\r\n' <"$NTFY_TOKEN_FILE")
-    curl -fsS --max-time 10 \
+    "$CURL" -fsS --max-time 10 \
         -H "Authorization: Bearer ${token}" \
         -H "Title: ${title}" \
         -H "Priority: ${prio}" \
@@ -69,30 +70,40 @@ write_env_pin() {
 
 # shellcheck disable=SC2154 ## _self is the script's: the file running,
 # resolved before this file loads.
-report_installed_copy() {
-    # Say which file is executing and whether it is the repository's copy.
-    # MEASURED rather than asserted: this header previously claimed the host
-    # path was a symlink to the repo, and a stale hand-copy made that claim
-    # false while reading as reassurance.  Printing the answer on every run is
-    # what keeps it honest.
-    local running="$_self" canonical canonical_real
-    log "running: ${running}"
-    canonical="${SHEKEL_CANONICAL_COPY:-/home/josh/projects/Shekel/deploy/shekel-deploy.sh}"
-    [ -r "$canonical" ] || return 0
-    canonical_real=$(readlink -f "$canonical")
-    if [ "$running" = "$canonical_real" ]; then
-        return 0
-    fi
-    log "WARN: this is NOT the repository's copy (${canonical})."
-    if diff -q "$running" "$canonical" >/dev/null 2>&1; then
-        log "      Contents match today, but nothing keeps them in step."
-    else
-        log "      Contents DIFFER -- the reviewed script is not the one about"
-        log "      to roll production.  Compare them before continuing:"
-        log "        diff '${running}' '${canonical}'"
-    fi
-    log "      Install the symlink: sudo ln -sfn '${canonical}' \\"
-    log "        /opt/docker/scripts/shekel-deploy.sh"
+load_settings() {
+    # load_settings <file>: set each SHEKEL_ variable the settings file names
+    # (deploy/shekel-deploy.sh's Settings block).  A line is blank, a comment
+    # starting `#`, or KEY=value, the value taken as written: no quotes, no
+    # expansion, nothing run.  Refused, before anything is touched: a line of
+    # another shape; a key the script reads no default for, found as its line
+    # spells it, `${KEY:-`, so a key misspelt or retired never goes unnoticed
+    # while the default it was meant to replace stays in force; a key given
+    # twice; and an empty value, which the script's `:-` would read as none.
+    local file="$1" line key value number=0
+    local -A given=()
+    while IFS= read -r line || [ -n "$line" ]; do
+        number=$((number + 1))
+        case "$line" in
+            "" | "#"*) continue ;;
+        esac
+        if ! [[ "$line" =~ ^(SHEKEL_[A-Z0-9_]+)=(.*)$ ]]; then
+            die "${file}, line ${number}, is not KEY=value with a SHEKEL_ key."
+        fi
+        key="${BASH_REMATCH[1]}"
+        value="${BASH_REMATCH[2]}"
+        if ! grep -qF -- "\${${key}:-" "$_self"; then
+            die "${file}, line ${number}, sets ${key}, which ${_self} reads no
+   default for: a key misspelt or no longer read."
+        fi
+        if [ -n "${given[$key]+set}" ]; then
+            die "${file}, line ${number}, sets ${key} a second time."
+        fi
+        if [ -z "$value" ]; then
+            die "${file}, line ${number}, gives ${key} no value."
+        fi
+        given[$key]=1
+        printf -v "$key" '%s' "$value"
+    done <"$file"
 }
 
 image_migration_revisions() {
@@ -529,7 +540,7 @@ append_container_log() {
     image=$(docker inspect --format '{{.Config.Image}}' "$container" 2>/dev/null || true)
     {
         printf '# docker logs %s (image: %s)\n' "$container" "${image:-unknown}"
-        timeout 30 docker logs "$container" 2>&1 || status=$?
+        timeout 30 "$DOCKER" logs "$container" 2>&1 || status=$?
         if [ "$status" -ne 0 ]; then
             printf '# docker logs %s exited %s: no log saved\n' "$container" "$status"
         fi

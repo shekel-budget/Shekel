@@ -4,10 +4,12 @@ the repository the script names, and the one signing identity cosign is handed.
 
 from __future__ import annotations
 
+import pytest
+
 from tests.test_deploy._repository import image_address, signing_identity
 
 from ._helpers import (
-    _EARLIER_HOME, _OLD, _NEW, _NEW_DIGEST, _said, _NO_MIGRATIONS, _ISSUER, _PAYLOAD,
+    _EARLIER_HOME, _OLD, _NEW, _NEW_DIGEST, _said, _flat, _NO_MIGRATIONS, _ISSUER, _PAYLOAD,
     _install_cosign, _verifies,
 )
 
@@ -148,17 +150,17 @@ class TestOnlyMainsBuildInTheNamedRepositoryVerifies:
         assert _PAYLOAD not in result.stdout + result.stderr, _said(result, calls)
 
     def test_no_variable_moves_the_identity(self, stack):
-        """``SHEKEL_IMAGE_REPO`` moves where the target is pulled from, as the throwaway-stack
-        rehearsal needs, and no variable moves whose signature is accepted: neither the
-        script's own names for the repository and the identity nor the ``SHEKEL_`` names its
-        overrides take."""
+        """The settings file's ``SHEKEL_IMAGE_REPO`` moves where the target is pulled from, as
+        the throwaway-stack rehearsal needs, and no variable moves whose signature is accepted:
+        neither the script's own names for the repository and the identity nor the ``SHEKEL_``
+        names an override would take, in the environment it is started with."""
         log = _install_cosign(stack)
         elsewhere = "registry.example:5000/rehearsal/shekel"
         someone_else = "someone-else/Shekel"
         result = stack.run(
             args=["--dry-run", _NEW_DIGEST],
+            settings={"SHEKEL_IMAGE_REPO": elsewhere},
             environment={
-                "SHEKEL_IMAGE_REPO": elsewhere,
                 "REPOSITORY": someone_else,
                 "SHEKEL_REPOSITORY": someone_else,
                 "COSIGN_IDENTITY": (
@@ -181,6 +183,23 @@ class TestOnlyMainsBuildInTheNamedRepositoryVerifies:
             "--certificate-oidc-issuer", _ISSUER,
             f"{elsewhere}@{_NEW_DIGEST}",
         ]], _said(result, calls)
+
+    @pytest.mark.parametrize("key", ["SHEKEL_REPOSITORY", "SHEKEL_COSIGN_IDENTITY"])
+    def test_the_settings_file_cannot_name_the_identity(self, stack, key):
+        """A settings line for the repository or the identity, which the script reads from no
+        setting, is refused before cosign, docker and the pin, naming its key."""
+        log = _install_cosign(stack)
+        result = stack.run(
+            args=["--dry-run", _NEW_DIGEST], settings={key: "someone-else/Shekel"},
+            **_NO_MIGRATIONS,
+        )
+        calls = stack.invocations
+        assert result.returncode == 1, _said(result, calls)
+        assert f"sets {key}, which {stack.script} reads no default for" in _flat(
+            result.stderr), _said(result, calls)
+        assert _verifies(log) == [], _said(result, calls)
+        assert calls == [], _said(result, calls)
+        assert stack.pin == _OLD, _said(result, calls)
 
     def test_a_refused_signature_ends_the_run_saying_why(self, stack):
         """cosign's refusal ends the run before the pre-flight, the dump, the pin and any

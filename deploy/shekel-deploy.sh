@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/usr/bin/bash -p
 # shekel-deploy.sh -- pull, verify, and roll shekel-prod-app to a new image.
 #
 # Usage:
@@ -33,32 +33,35 @@
 # restores is taken here and nowhere else (card X-cx L9, the coordinator's
 # ruling under R-BAL207).
 
-# ── Which copy of this file is actually running ────────────────────
-# The canonical copy is `deploy/shekel-deploy.sh` in the Shekel repository.
-# The INTENDED install (developer ruling 2026-08-08) makes
-# /opt/docker/scripts/shekel-deploy.sh -- which /usr/local/bin/shekel-deploy
-# symlinks -- a SYMLINK to that copy, so the two cannot drift:
+# ── Where it runs, and what it reads ───────────────────────────────
+# Production runs the copy root installed, in a tree only root writes: this
+# file, deploy/_shekel_deploy_lib.sh beside it, which holds the run's helpers
+# but three (where it is loaded says which; ruling#3544),
+# scripts/_container_lib.sh at ../scripts/ (ruling R-BAL254), and its settings
+# file, deploy/shekel-deploy.conf beside it (the Settings block below).  A tree
+# without any of the three refuses to start, naming itself and the file it
+# lacks, before it touches anything.  The tree is found through `readlink -f`
+# of this file, so a link to it runs it in place.
 #
-#   sudo ln -sfn /home/josh/projects/Shekel/deploy/shekel-deploy.sh \
-#                /opt/docker/scripts/shekel-deploy.sh
+# Nothing of the environment it was started in reaches a run (step#5223).  The
+# first line's -p stops bash reading BASH_ENV and importing exported functions,
+# a `docker` among them; the first lines start the script again with PATH and
+# HOME alone, fixed, and fix the umask and the working folder; and docker,
+# cosign and curl are named by full path.  So no caller's SHEKEL_IMAGE, which
+# compose would put above .env's, DOCKER_CONFIG, DOCKER_HOST, PATH or home
+# folder decides what a deploy does: its settings are its tree's alone.
 #
-# Until that link exists the host carries a HAND-COPY, and a hand-copy is how
-# finding F-14 happened: the one path that rolls production was untracked and
-# unreviewed, which is why F-8 below survived unnoticed.  This script does not
-# assert which arrangement is in place -- it MEASURES it at startup
-# (`report_installed_copy`) and says so in its own output, because a comment
-# claiming "these are the same file" is exactly the claim that goes stale.
-# Since plan step balance:X-dm a working copy also needs
-# scripts/_container_lib.sh at ../scripts/ (ruling R-BAL254), and since
-# step#4352 deploy/_shekel_deploy_lib.sh beside it, holding the run's helpers
-# but three (where it is loaded says which; ruling#3544), which the
-# symlink has by construction: a bare hand-copy refuses to start, naming
-# itself and the file it lacks, before this measurement could run.
-#
-# Accepted cost of the symlink, ruled: the CHECKED-OUT WORKING TREE becomes
-# the live deploy path.  A half-finished edit or a feature branch is live the
-# moment it is saved.  Check out the revision you mean to deploy from.
-#
+# Before it loads or reads a file, it checks it (`trusted`): the file, every
+# folder above it and every link met on the way to it must be owned by root or
+# by the account running this, and writable by no other.  A folder above a
+# path may be writable by others only when it is sticky, as /tmp is, since
+# none of them can then rename or remove an entry they do not own.  The check
+# covers this file and the path it was started by, its libraries and settings,
+# docker, cosign and curl, the ntfy token, the dumps' folder, and the stack's
+# folder and every entry in it, which compose reads.  An account other than
+# root that can write any of them could decide what root's deploy does, so the
+# run stops there, having changed nothing.
+
 # ── F-8, and what this script does about it ────────────────────────
 # Plan step R-F8, ruling R-R14.  Migrations run at step 3 of the deploy
 # (scripts/deploy.sh), BEFORE the health check, so a failed deploy can leave
@@ -142,42 +145,181 @@
 
 set -euo pipefail
 
-# The file running, resolved once: /usr/local/bin/shekel-deploy reaches the
-# repository through symlinks.  `usage` reads its header from it and
-# `report_installed_copy` reports it.
-_self=$(readlink -f "${BASH_SOURCE[0]}")
+# ── Nothing of the caller's ────────────────────────────────────────
+# The path this file was started by, made absolute against the folder it was
+# started in: `trusted` follows it from /, links and all.  Then, unless the
+# environment this process was started with is PATH and HOME alone, as below,
+# the script starts itself again with that environment and nothing else, so
+# no variable of the caller's reaches it or a program it runs.  Unsetting
+# variables in place cannot do that: bash hands its programs every entry of
+# its environment it could not take as a variable, an exported function's
+# among them (measured 2026-12-21, bash 5.3).  The environment is read from
+# /proc, with builtins alone, since the caller's PATH still stands until the
+# new start.  systemd starts production's run with an environment of its own,
+# which is not this one, so production's run starts itself again once too.
+# The umask and the working folder are this script's after it.
+_invoked="${BASH_SOURCE[0]}"
+if [[ "$_invoked" != /* ]]; then
+    _invoked="$(pwd -P)/${_invoked}"
+fi
+mapfile -d '' -t _environ </proc/$$/environ
+if [ "${#_environ[@]}" -ne 2 ] || [ "${_environ[0]}" != PATH=/usr/bin ] \
+    || [ "${_environ[1]}" != HOME=/root ]; then
+    exec /usr/bin/env -i PATH=/usr/bin HOME=/root /usr/bin/bash -p "$_invoked" "$@"
+fi
+unset -v _environ
+umask 0022
+cd /
 
-# The two files this script loads from its own checkout, first, so a copy
-# without either refuses to start, before it touches anything (ruling
-# R-BAL254's words) -- and names itself, since the startup report below does
-# not run.  `_cannot_load` is that refusal, one wording for both.
+# The file running, resolved once, its tree found from it: `usage` reads its
+# header, and the refusals name the restore beside it.
+_self=$(readlink -f -- "$_invoked")
+# The account running this, the one beside root that may own what it reads.
+_runner_uid=$(id -u)
+_runner_name=$(id -un)
+
+# The refusals of the lines below, which run before _shekel_deploy_lib.sh's
+# `die` is loaded.  `_cannot_load` names the file running, since nothing else
+# has said which it is.
 _cannot_load() {
-    # _cannot_load <file> <what the script reads from it> <where a copy needs it>
-    printf '[shekel-deploy] ERROR: %s cannot load %s,\n   %s.  Run the repository copy\n   (see its header): a copy needs %s.\n' \
+    # _cannot_load <file> <what the script reads from it> <where a tree holds it>
+    printf '[shekel-deploy] ERROR: %s cannot load %s,\n   %s.  Run an installed tree\n   (see its header): a tree holds %s.\n' \
         "$_self" "$1" "$2" "$3" >&2
     exit 1
 }
+_untrusted() {
+    # _untrusted <entry> <what is wrong with it> <the path it lies on>
+    local on="$1, on the way to $3,"
+    if [ "$1" = "$3" ]; then
+        on="$3"
+    fi
+    printf '[shekel-deploy] ERROR: %s %s.\n   This deploy reads %s, so an account other than root or %s\n   could decide what it does.  Refusing to run; nothing has been changed.\n' \
+        "$on" "$2" "$3" "$_runner_name" >&2
+    exit 1
+}
+
+trusted() {
+    # trusted <path>: return when the path, every folder above it and every
+    # link met on the way, followed as the kernel follows them, is owned by
+    # root or the account running this and writable by no other; refuse
+    # otherwise (`_untrusted`).  A folder above the path's end may be writable
+    # by others when it is sticky: none of them can rename or remove an entry
+    # they do not own, and each entry below it is checked for its own owner.
+    # The path's end may not be, a folder included, since a deploy writes
+    # into the folders it names.
+    #
+    # Where the walk meets nothing it stops, content: nothing is there to
+    # read, and only root or this account could put something there, the
+    # folder holding it having passed.  An entry `stat` cannot read is one
+    # this run cannot read either.
+    local path="$1" reached="" rest part entry info uid mode type links=0
+    [[ "$path" == /* ]] || _untrusted "$path" "is not an absolute path" "$path"
+    entry=/
+    rest="${path#/}"
+    while :; do
+        info=$(stat -c '%u %a %F' -- "$entry" 2>/dev/null) || return 0
+        read -r uid mode type <<<"$info"
+        if [ "$uid" != 0 ] && [ "$uid" != "$_runner_uid" ]; then
+            _untrusted "$entry" "is owned by the account numbered ${uid}" "$path"
+        fi
+        case "$type" in
+            "symbolic link")
+                links=$((links + 1))
+                if [ "$links" -gt 40 ]; then
+                    _untrusted "$entry" "is reached through more than 40 links" "$path"
+                fi
+                local target
+                target=$(readlink -- "$entry")
+                if [[ "$target" == /* ]]; then
+                    reached=""
+                    target="${target#/}"
+                fi
+                rest="${target}${rest:+/${rest}}"
+                ;;
+            *)
+                if ((8#$mode & 8#022)); then
+                    if [ "$type" != directory ] || [ -z "$rest" ] || ! ((8#$mode & 8#1000)); then
+                        _untrusted "$entry" "is writable by another account (mode ${mode})" "$path"
+                    fi
+                fi
+                reached="${entry%/}"
+                ;;
+        esac
+        # The next entry: the first part of what is left, `.` and empty parts
+        # skipped and `..` taken back from what has been reached, as the
+        # kernel does once each link before it is followed.
+        while :; do
+            [ -n "$rest" ] || return 0
+            part="${rest%%/*}"
+            if [[ "$rest" == */* ]]; then
+                rest="${rest#*/}"
+            else
+                rest=""
+            fi
+            case "$part" in
+                "" | .) ;;
+                ..) reached="${reached%/*}" ;;
+                *) break ;;
+            esac
+        done
+        entry="${reached}/${part}"
+    done
+}
+
+trusted_tree() {
+    # trusted_tree <folder>: `trusted` of the folder and of every entry in it,
+    # at any depth.  `find` names the entries that are not plainly the
+    # owner's, and the links, so each is followed and judged in full; one it
+    # cannot read through refuses, since what it could not list it could not
+    # check.
+    local folder="$1" entry
+    local -a named
+    trusted "$folder"
+    [ -d "$folder" ] || return 0
+    # shellcheck disable=SC2312 ## find's status is read on the next line, by
+    # `wait` of the substitution it ran in.
+    mapfile -d '' -t named < <(find "$folder" -mindepth 1 \
+        \( -type l -o \( ! -uid 0 ! -uid "$_runner_uid" \) -o -perm /022 \) -print0)
+    wait "$!" || _untrusted "$folder" "holds an entry this account cannot list" "$folder"
+    for entry in "${named[@]}"; do
+        trusted "$entry"
+    done
+}
+
+# The path this file was started by, which `_self` resolves; then the three
+# files it loads, each before it is loaded, so a tree without one refuses
+# before it touches anything (ruling R-BAL254's words).
+trusted "$_invoked"
 
 # "Is this container running?" has one home in the shell scripts, shared
 # with the backup scripts (plan step balance:X-dm, ruling R-BAL254), and so
-# has the dump's readback, shared with scripts/restore.sh
-# (ruling#3675), where scripts/_container_lib.sh sits beside deploy/.
-_container_lib="${_self%/*}/../scripts/_container_lib.sh"
+# has the dump's readback, shared with scripts/restore.sh (ruling#3675),
+# where scripts/_container_lib.sh sits beside deploy/.
+_container_lib="${_self%/*/*}/scripts/_container_lib.sh"
+trusted "$_container_lib"
 # shellcheck source=../scripts/_container_lib.sh
 source "$_container_lib" \
-    || _cannot_load "$_container_lib" "the running-check and the dump's readback it reads from its own checkout" \
+    || _cannot_load "$_container_lib" "the running-check and the dump's readback it reads from its tree" \
         "scripts/_container_lib.sh at ../scripts/"
 
 # The helpers the run below calls, beside this file in deploy/: moved out
-# whole so neither file passes the 1,000-line rule (ruling#3544).  Three
-# stay here, each beside what it serves: `_cannot_load` above, needed before
-# this load; `usage`, with the arguments; and `sweep_part_file`, with the
-# `trap ... EXIT` that runs it.
+# whole so neither file passes the 1,000-line rule (ruling#3544).  The ones
+# that stay here are those this load needs first, above, and three beside what
+# each serves: `docker`, with the path it runs; `usage`, with the arguments;
+# and `sweep_part_file`, with the `trap ... EXIT` that runs it.
 _deploy_lib="${_self%/*}/_shekel_deploy_lib.sh"
+trusted "$_deploy_lib"
 # shellcheck source=_shekel_deploy_lib.sh
 source "$_deploy_lib" \
     || _cannot_load "$_deploy_lib" "the helpers its run calls" \
         "_shekel_deploy_lib.sh beside it, in deploy/"
+
+# The settings, read here and applied in the Settings block below.
+_settings="${_self%/*}/shekel-deploy.conf"
+trusted "$_settings"
+[ -r "$_settings" ] \
+    || _cannot_load "$_settings" "its settings" "shekel-deploy.conf beside it, in deploy/"
+load_settings "$_settings"
 
 # ── The repository, named once ─────────────────────────────────────
 # Shekel's home, and the one place this script names it (ruling D12, ruling#4384
@@ -192,13 +334,17 @@ source "$_deploy_lib" \
 # `SaltyReformed-labs/Shekel` (measured 2026-12-14, task#4393).
 REPOSITORY="shekel-budget/Shekel"
 
-# ── Configuration ──────────────────────────────────────────────────
-# Every value is overridable from the environment, defaulting to production.
-# That is not configurability for its own sake: R-F8's negative control has to
-# drive this script end to end against a THROWAWAY stack and a restored clone
-# -- planting a failing health check on a migration-bearing deploy and
-# watching it refuse -- and a script whose targets are literals can only be
-# tested by reading it.
+# ── Settings ───────────────────────────────────────────────────────
+# Every value below defaults to production's, and the tree's settings file,
+# deploy/shekel-deploy.conf beside this one, may override it by the SHEKEL_
+# name its line reads (`load_settings`, which refuses any other).  That is not
+# configurability for its own sake: R-F8's negative control has to drive this
+# script end to end against a THROWAWAY stack and a restored clone -- planting
+# a failing health check on a migration-bearing deploy and watching it refuse
+# -- and a script whose targets are literals can only be tested by reading it.
+# Production's file sets nothing, so each of production's values has one home,
+# its line here.  The file is the only way in: the caller's environment was
+# emptied above.
 SHEKEL_DIR="${SHEKEL_DIR:-/opt/docker/shekel}"
 ENV_FILE="${SHEKEL_ENV_FILE:-${SHEKEL_DIR}/.env}"
 COMPOSE_SERVICE="${SHEKEL_COMPOSE_SERVICE:-app}"
@@ -258,7 +404,8 @@ COSIGN_OIDC_ISSUER="https://token.actions.githubusercontent.com"
 
 # ntfy.  Overridable for the same reason as the block above -- a rehearsal
 # that paged the operator with a fake "deploy FAILED" would be worse than no
-# rehearsal.  Point NTFY_TOKEN_FILE at a nonexistent path to silence it.
+# rehearsal.  Point SHEKEL_NTFY_TOKEN_FILE at a path that holds nothing to
+# silence it.
 NTFY_URL="${SHEKEL_NTFY_URL:-https://ntfy.saltyreformed.com}"
 NTFY_TOPIC="${SHEKEL_NTFY_TOPIC:-alerts}"
 NTFY_TOKEN_FILE="${SHEKEL_NTFY_TOKEN_FILE:-/opt/docker/monitoring/secrets/wud_ntfy_token}"
@@ -266,6 +413,31 @@ NTFY_TOKEN_FILE="${SHEKEL_NTFY_TOKEN_FILE:-/opt/docker/monitoring/secrets/wud_nt
 # Health poll
 HEALTH_TIMEOUT_S="${SHEKEL_HEALTH_TIMEOUT_S:-240}"
 HEALTH_INTERVAL_S="${SHEKEL_HEALTH_INTERVAL_S:-5}"
+
+# The three programs this script runs whose answers decide what a deploy does,
+# by full path (the header's "Where it runs").  Every other program it runs is
+# found on the PATH fixed above.
+DOCKER="${SHEKEL_DOCKER:-/usr/bin/docker}"
+COSIGN="${SHEKEL_COSIGN:-/usr/bin/cosign}"
+CURL="${SHEKEL_CURL:-/usr/bin/curl}"
+
+# Each `docker` this script and the two files it loaded run, scripts/
+# _container_lib.sh among them, which the backup scripts share and which runs
+# `docker` by name: a function is found before any program, so every call
+# reaches DOCKER.  A program that runs another by name finds it on PATH and
+# never this function, so `timeout` is handed DOCKER itself
+# (`append_container_log`).
+docker() { "$DOCKER" "$@"; }
+
+# What the settings name on this machine, checked as the tree's files were
+# (`trusted`): the programs, the ntfy token, sent to NTFY_URL, the dumps'
+# folder, which a deploy writes into, and the stack's folder and every entry
+# in it, which compose reads, .env among them.
+for _read in "$DOCKER" "$COSIGN" "$CURL" "$NTFY_TOKEN_FILE" "$ENV_FILE" "$BACKUP_DIR"; do
+    trusted "$_read"
+done
+unset -v _read
+trusted_tree "$SHEKEL_DIR"
 
 # ── Arg parsing ────────────────────────────────────────────────────
 usage() {
@@ -367,8 +539,6 @@ sweep_part_file() {
 }
 trap sweep_part_file EXIT
 
-report_installed_copy
-
 # Captured once rather than substituted inside each message: a command
 # substitution inside a string masks the inner command's status (SC2312), and
 # the value is the same for the whole run.
@@ -376,6 +546,8 @@ whoami_name=$(id -un)
 [ -r "$ENV_FILE" ] || die "$ENV_FILE not readable."
 # Only a run that writes the pin needs it writable; a dump-only run reads it.
 $dumponly || [ -w "$ENV_FILE" ] || die "$ENV_FILE not writable by ${whoami_name}."
+# shellcheck disable=SC2310 ## docker() is one call of DOCKER, whose status
+# is the program's own: errexit being off inside it masks nothing.
 docker info >/dev/null 2>&1 || die "docker daemon unreachable for ${whoami_name}."
 
 # The layout before the pin was a full reference: the digest alone, in
@@ -437,6 +609,8 @@ if $rollback; then
     log "rollback target: $new_ref, the copy this machine holds"
     # Held, or refused here: the pre-flight's `docker run` and compose would
     # each try to pull an image the daemon does not hold.
+    # shellcheck disable=SC2310 ## docker() is one call of DOCKER, whose status
+    # is the program's own: errexit being off inside it masks nothing.
     if ! docker image inspect --format '{{.Id}}' "$new_ref" >/dev/null; then
         die "this machine's docker holds no image ${new_ref}.  --rollback runs
    the copy held here and pulls nothing: give the previous pin's full
@@ -445,11 +619,15 @@ if $rollback; then
 elif [ -n "$explicit_digest" ]; then
     new_ref="${IMAGE_REPO}@${explicit_digest}"
     log "explicit target: $new_ref"
+    # shellcheck disable=SC2310 ## docker() is one call of DOCKER, whose status
+    # is the program's own: errexit being off inside it masks nothing.
     if ! docker pull -q "$new_ref" >/dev/null; then
         die "docker pull ${new_ref} failed."
     fi
 else
     log "pulling ${IMAGE_REPO}:${MOVING_TAG} ..."
+    # shellcheck disable=SC2310 ## docker() is one call of DOCKER, whose status
+    # is the program's own: errexit being off inside it masks nothing.
     if ! docker pull -q "${IMAGE_REPO}:${MOVING_TAG}" >/dev/null; then
         die "docker pull ${IMAGE_REPO}:${MOVING_TAG} failed."
     fi
@@ -462,6 +640,8 @@ else
     # its line, and set -e then ended the run with no message of its own -- as
     # it did for a failed inspect, and for an answer holding no digest, whose
     # refusal below never ran.
+    # shellcheck disable=SC2310,SC2311 ## docker() is one call of DOCKER, whose
+    # status is the program's own: errexit being off inside it masks nothing.
     if ! repo_digests=$(docker image inspect "${IMAGE_REPO}:${MOVING_TAG}" \
         --format '{{range .RepoDigests}}{{println .}}{{end}}'); then
         die "docker image inspect ${IMAGE_REPO}:${MOVING_TAG} failed."
@@ -494,6 +674,8 @@ if [ "$old_ref" = "$new_ref" ]; then
     # pin deliberately equals the target while the app is down, and re-running
     # this script is the operator's most natural next move -- so exiting 0
     # here without looking at the container reports success over a dead stack.
+    # shellcheck disable=SC2310,SC2311 ## docker() is one call of DOCKER, whose
+    # status is the program's own: errexit being off inside it masks nothing.
     health=$(docker inspect "$CONTAINER_NAME" \
         --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' \
         2>/dev/null || echo missing)
@@ -516,17 +698,17 @@ fi
 if $rollback; then
     log "no signature check: a rollback runs the copy held here, as the automatic rollback does."
 elif $verify; then
-    if ! command -v cosign >/dev/null 2>&1; then
+    if ! [ -x "$COSIGN" ]; then
         cat >&2 <<EOF
-[shekel-deploy] ERROR: cosign is not installed.
+[shekel-deploy] ERROR: cosign is not installed at ${COSIGN}.
   Your prod image is keyless-signed by .github/workflows/docker-publish.yml
   and your audit posture (F-155) requires verification before deploy.
 
   Install (one-shot, current stable):
     curl -sSL -o /tmp/cosign \\
       https://github.com/sigstore/cosign/releases/latest/download/cosign-linux-amd64
-    sudo install -m 0755 /tmp/cosign /usr/local/bin/cosign
-    cosign version
+    sudo install -m 0755 /tmp/cosign ${COSIGN}
+    ${COSIGN} version
 
   Then re-run this script.
   Override (NOT recommended -- bypasses the supply-chain check):
@@ -540,7 +722,7 @@ EOF
     # refusal it names the identity the signature does carry.  After a move
     # the release's dry run is that identity's first read (ruling#4384 point 6),
     # and a bare "FAILED" would leave the operator to run cosign again by hand.
-    if ! cosign_said=$(cosign verify \
+    if ! cosign_said=$("$COSIGN" verify \
         --certificate-identity "$COSIGN_IDENTITY" \
         --certificate-oidc-issuer "$COSIGN_OIDC_ISSUER" \
         "$new_ref" 2>&1 >/dev/null); then

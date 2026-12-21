@@ -129,7 +129,7 @@ class TestTheRunningImageIsNamedByThePin:
         """A capital in the address: refused before the pre-flight, the dump and the pin."""
         capitalised = "registry.example/Earlier-Home/shekel"
         result = stack.run(
-            environment={"SHEKEL_IMAGE_REPO": capitalised}, **_NO_MIGRATIONS,
+            settings={"SHEKEL_IMAGE_REPO": capitalised}, **_NO_MIGRATIONS,
         )
         calls = stack.invocations
         assert result.returncode == 1, _said(result, calls)

@@ -8,6 +8,7 @@ import hashlib
 import os
 import pathlib
 import shlex
+import shutil
 import subprocess
 import textwrap
 
@@ -17,10 +18,6 @@ from tests._repo_root import REPO_ROOT
 from tests.test_deploy._repository import (
     DEPLOY_LIB as _DEPLOY_LIB, DEPLOY_SCRIPT as _DEPLOY_SCRIPT, image_address,
 )
-
-
-#: The restore a refusal names, in the script's own checkout (ruling#3675).
-_RESTORE_SCRIPT = REPO_ROOT / "scripts" / "restore.sh"
 
 
 #: The digest of the image the stack runs before a deploy.
@@ -76,6 +73,60 @@ _DUMP_MAGIC = "PGDMP-FAKE"
 _DUMP_END = "ENDOFARCHIVE"
 
 
+#: The file beside the stub ``docker`` that holds its scripted answers, one ``export FAKE_*=``
+#: line each, written by :meth:`_Stack.run` before each run.
+_FAKE_ANSWERS = "fake_answers.sh"
+
+
+#: The tree each stack runs: the deploy's three files, laid out as an installed tree lays them
+#: out (the script's header, "Where it runs"), and the settings file the stack writes beside
+#: the script.  The restore the script's refusals name is the tree's own, which the tests read
+#: and never run, so it is named and never copied.
+_TREE_FILES = {
+    pathlib.Path("deploy") / "shekel-deploy.sh": _DEPLOY_SCRIPT,
+    pathlib.Path("deploy") / "_shekel_deploy_lib.sh": _DEPLOY_LIB,
+    pathlib.Path("scripts") / "_container_lib.sh": REPO_ROOT / "scripts" / "_container_lib.sh",
+}
+
+
+def _write_tree(root: pathlib.Path, *, leave_out: tuple[pathlib.Path, ...] = ()) -> pathlib.Path:
+    """Copy the deploy's files into a tree at *root*, laid out as production's is installed.
+
+    Args:
+        root: The tree's folder, made here.
+        leave_out: The files, as :data:`_TREE_FILES` names them, the tree does not get.
+
+    Returns:
+        The tree's copy of the script.
+    """
+    for relative, source in _TREE_FILES.items():
+        if relative in leave_out:
+            continue
+        copy = root / relative
+        copy.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, copy)
+    return root / "deploy" / "shekel-deploy.sh"
+
+
+def _write_settings(script: pathlib.Path, settings: dict[str, str]) -> pathlib.Path:
+    """Write *settings*, one ``KEY=value`` line each, as the settings file beside *script*.
+
+    Args:
+        script: The tree's script; the file is written beside the file it resolves to.
+        settings: The settings, by key.
+
+    Returns:
+        The file written.
+    """
+    path = script.resolve().parent / "shekel-deploy.conf"
+    assert not path.is_relative_to(REPO_ROOT), (
+        f"{script} resolves into the repository, whose settings file is production's: a "
+        "test writes settings only into a tree of its own")
+    path.write_text("".join(f"{key}={value}\n" for key, value in settings.items()),
+                    encoding="utf-8")
+    return path
+
+
 def _write_fake_docker(bin_dir: pathlib.Path) -> None:
     """Install a scripted ``docker`` stub onto a PATH directory.
 
@@ -86,7 +137,16 @@ def _write_fake_docker(bin_dir: pathlib.Path) -> None:
     stub.write_text(textwrap.dedent(f"""\
         #!/usr/bin/env bash
         # Scripted stand-in for the docker CLI.  Every invocation is logged so
-        # the test can assert ORDER; behaviour is driven by FAKE_* env vars.
+        # the test can assert ORDER; behaviour is driven by FAKE_* variables,
+        # read from the file beside it, since the deploy hands the programs it
+        # runs none of its caller's environment.  The environment it was handed
+        # is logged first, two lines a call, its variables' names and then
+        # PATH's and HOME's values, before that file adds to it.
+        {{
+            env -0 | tr '\\0' '\\n' | grep -o '^[^=]*=' | tr -d '=' | LC_ALL=C sort | tr '\\n' ' '
+            printf '\\nPATH=%s HOME=%s\\n' "${{PATH-}}" "${{HOME-}}"
+        }} >>"${{BASH_SOURCE[0]%/*}}/../docker-env.log"
+        . "${{BASH_SOURCE[0]%/*}}/{_FAKE_ANSWERS}"
         # `compose config` reads the compose files and starts nothing, so it is
         # logged apart: a line that begins `compose` can start a container.
         if [ "$1 ${{2-}}" = "compose config" ]; then
@@ -332,6 +392,9 @@ class _Stack:
         self.bin_dir = tmp_path / "bin"
         for path in (self.shekel_dir, self.backup_dir, self.bin_dir):
             path.mkdir(parents=True, exist_ok=True)
+        self.tree = tmp_path / "tree"
+        self.script = _write_tree(self.tree)
+        self.restore_script = self.tree / "scripts" / "restore.sh"
         self.env_file = self.shekel_dir / ".env"
         self.env_file.write_text(f"SHEKEL_IMAGE={_OLD}\n", encoding="utf-8")
         self.env_file.chmod(0o600)
@@ -360,6 +423,45 @@ class _Stack:
         pin = self._pin_line()
         assert pin is not None, "the stack's .env lost its pin line entirely"
         return pin
+
+    def settings(self, overrides: dict[str, str] | None = None) -> dict[str, str]:
+        """The settings a run of this stack writes: every value naming something on the machine
+        the stack's, every program its stub, then *overrides*.
+
+        Args:
+            overrides: Settings replacing or joining the stack's.
+
+        Returns:
+            The settings, by key.
+        """
+        return {
+            "SHEKEL_DIR": str(self.shekel_dir),
+            "SHEKEL_BACKUP_DIR": str(self.backup_dir),
+            "SHEKEL_CONTAINER_NAME": "probe-app",
+            "SHEKEL_DB_CONTAINER": "probe-db",
+            "SHEKEL_MIGRATE_CONTAINER": "probe-migrate",
+            "SHEKEL_NTFY_TOKEN_FILE": str(self.root / "no-token"),
+            "SHEKEL_HEALTH_TIMEOUT_S": "1",
+            "SHEKEL_HEALTH_INTERVAL_S": "1",
+            "SHEKEL_DOCKER": str(self.bin_dir / "docker"),
+            "SHEKEL_COSIGN": str(self.bin_dir / "cosign"),
+            "SHEKEL_CURL": str(self.bin_dir / "curl"),
+            **(overrides or {}),
+        }
+
+    @property
+    def docker_environments(self) -> list[tuple[str, str]]:
+        """What each stub ``docker`` call was handed: its variables' names, then PATH and HOME.
+
+        Returns:
+            One pair a call, in order: the names, space-separated and sorted, and the line
+            naming PATH's and HOME's values.
+        """
+        path = self.root / "docker-env.log"
+        if not path.exists():
+            return []
+        lines = path.read_text(encoding="utf-8").splitlines()
+        return list(zip(lines[::2], lines[1::2]))
 
     @property
     def dumps(self) -> list[pathlib.Path]:
@@ -408,6 +510,8 @@ class _Stack:
             config_rc: str = "0",
             script: pathlib.Path | None = None,
             args: list[str] | None = None,
+            settings: dict[str, str] | None = None,
+            settings_file: bool = True,
             environment: dict[str, str] | None = None,
             ) -> subprocess.CompletedProcess:
         """Run the real deploy script against this stack.
@@ -472,13 +576,19 @@ class _Stack:
                 compose files in place, one service a line.
             config_rc: Exit status for that read (non-zero: files compose
                 cannot read).
-            script: The script to run, a symlink or copy; defaults to the
-                repository's ``deploy/shekel-deploy.sh``.
+            script: The script to run, by its path, so its first line's
+                interpreter runs it as production's does; defaults to the
+                stack's tree's.  A link runs the tree it resolves to.
             args: The script's arguments, given whole; when absent they are
                 ``--no-verify``, then ``--dry-run`` per *dry_run*, then
                 *target* unless *pull_latest*, or those of a *rollback*.
-            environment: Variables set for the run beyond the stack's own,
-                set last, so one of the same name replaces the stack's.
+            settings: Settings joining or replacing the stack's
+                (:meth:`settings`) in the file written beside the script,
+                unless *settings_file* is False.
+            settings_file: Whether to write that file; False runs the tree as
+                it stands.
+            environment: Variables the run is started with beyond this
+                process's own, which the script is to ignore.
 
         Returns:
             The completed process, stdout and stderr captured separately.
@@ -487,7 +597,7 @@ class _Stack:
         new_listing = self.root / "new_migrations.txt"
         old_listing.write_text(old_migrations, encoding="utf-8")
         new_listing.write_text(new_migrations, encoding="utf-8")
-        address = (environment or {}).get("SHEKEL_IMAGE_REPO", image_address())
+        address = (settings or {}).get("SHEKEL_IMAGE_REPO", image_address())
         target_reference = f"{address}@{target}" if rollback is None else rollback
         digests = self.root / "repo_digests.txt"
         digests.write_text(
@@ -505,21 +615,7 @@ class _Stack:
         serving.write_text(
             "".join(f"{reference}\n" for reference in served), encoding="utf-8",
         )
-        # No SHEKEL_* variable is inherited: the script reads every target
-        # from one, so an exported SHEKEL_ENV_FILE would aim these runs at
-        # that file's pin.
-        env = {key: value for key, value in os.environ.items()
-               if not key.startswith("SHEKEL_")}
-        env.update({
-            "PATH": f"{self.bin_dir}:{env['PATH']}",
-            "SHEKEL_DIR": str(self.shekel_dir),
-            "SHEKEL_BACKUP_DIR": str(self.backup_dir),
-            "SHEKEL_CONTAINER_NAME": "probe-app",
-            "SHEKEL_DB_CONTAINER": "probe-db",
-            "SHEKEL_MIGRATE_CONTAINER": "probe-migrate",
-            "SHEKEL_NTFY_TOKEN_FILE": str(self.root / "no-token"),
-            "SHEKEL_HEALTH_TIMEOUT_S": "1",
-            "SHEKEL_HEALTH_INTERVAL_S": "1",
+        answers = {
             "FAKE_LOG": str(self.log),
             "FAKE_BACKUP_DIR": str(self.backup_dir),
             "FAKE_REPO_DIGESTS_FILE": str(digests),
@@ -565,8 +661,14 @@ class _Stack:
             "FAKE_CONFIG_RC": config_rc,
             "FAKE_CONFIG_ERR": "required variable OWNER_ROLE_PASSWORD is missing a value",
             "FAKE_STAMP_REREAD_RC": stamp_reread_rc,
-        })
-        env.update(environment or {})
+        }
+        (self.bin_dir / _FAKE_ANSWERS).write_text(
+            "".join(f"export {key}={shlex.quote(value)}\n" for key, value in answers.items()),
+            encoding="utf-8",
+        )
+        script = script or self.script
+        if settings_file:
+            _write_settings(script, self.settings(settings))
         if args is None and rollback is not None:
             args = ["--rollback", rollback] + (["--dry-run"] if dry_run else [])
         elif args is None:
@@ -576,7 +678,7 @@ class _Stack:
             if not pull_latest:
                 args.append(target)
         return subprocess.run(
-            ["bash", str(script or _DEPLOY_SCRIPT), *args], env=env,
+            [str(script), *args], env={**os.environ, **(environment or {})},
             capture_output=True, text=True, timeout=120, check=False,
         )
 

@@ -11,8 +11,6 @@ import subprocess
 import pytest
 
 from ._helpers import (
-    _DEPLOY_SCRIPT,
-    _RESTORE_SCRIPT,
     _OLD,
     _NEW,
     _image_id,
@@ -70,7 +68,7 @@ class TestTheMigrationBearingReleaseIsNotRePinned:
             "the refusal does not name the dump it took, so the operator has "
             "nothing to restore from"
         )
-        assert str(_RESTORE_SCRIPT) in output, "no restore command was given"
+        assert str(stack.restore_script) in output, "no restore command was given"
         assert "0002_b.py" in output and "0003_c.py" in output, (
             "the refusal does not name the migrations the release added"
         )
@@ -331,7 +329,7 @@ class TestARunningDeployIsStoppedBeforeTheRead:
         assert "probe-migrate could not be stopped" in _flat(output), (
             _said(result, calls))
         assert "docker stop probe-migrate" in output, _said(result, calls)
-        assert f"{_DEPLOY_SCRIPT} --rollback {_OLD}" in _flat(output), (
+        assert f"{stack.script} --rollback {_OLD}" in _flat(output), (
             _said(result, calls))
         assert stack.pin == _NEW, _said(result, calls)
         assert (
@@ -550,7 +548,7 @@ class TestTheRefusalSaysOnlyWhatTheStampShows:
         assert "UNKNOWN" in refusal
         assert "COMMITTED" not in refusal
         assert "stamped at" not in refusal
-        assert f"{_DEPLOY_SCRIPT} --rollback {_OLD}" in _flat(refusal)
+        assert f"{stack.script} --rollback {_OLD}" in _flat(refusal)
 
     def test_a_stamp_the_target_resolves_names_starting_it_again(self, stack):
         """Step 3 committed a stamp the new image wrote: restart first, restore second."""
@@ -564,8 +562,8 @@ class TestTheRefusalSaysOnlyWhatTheStampShows:
         restart = f"cd {stack.shekel_dir} && docker compose up -d app"
         assert restart in refusal
         assert "It resolves this stamp, so" in refusal
-        assert str(_RESTORE_SCRIPT) in refusal, output
-        assert refusal.index(restart) < refusal.index(str(_RESTORE_SCRIPT))
+        assert str(stack.restore_script) in refusal, output
+        assert refusal.index(restart) < refusal.index(str(stack.restore_script))
 
     def test_a_stamp_neither_image_resolves_names_only_the_restore(self, stack):
         """A stamp the new image cannot resolve either: no commit claimed, no restart offered.
@@ -587,7 +585,7 @@ class TestTheRefusalSaysOnlyWhatTheStampShows:
         )
         assert "It resolves this stamp" not in refusal
         assert f"start {_NEW_SHORT} again" not in refusal
-        assert str(_RESTORE_SCRIPT) in refusal
+        assert str(stack.restore_script) in refusal
 
     def test_the_refusal_saves_the_failed_log_and_names_it(self, stack):
         """The log is kept beside the dump, since the restore recreates the container."""
@@ -629,7 +627,7 @@ class TestTheRefusalRestoresThroughTheRestoreScript:
         restore = (
             f"BACKUP_LOCAL_DIR='{stack.backup_dir}' DB_CONTAINER=probe-db \\ "
             "APP_CONTAINER=probe-app PGUSER=shekel_user PGDATABASE=shekel \\ "
-            f"{_RESTORE_SCRIPT} '{stack.dumps[0]}'"
+            f"{stack.restore_script} '{stack.dumps[0]}'"
         )
         for instruction in (stop, repin, restore):
             assert instruction in refusal, refusal

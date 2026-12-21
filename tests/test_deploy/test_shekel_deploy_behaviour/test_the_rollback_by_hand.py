@@ -18,7 +18,6 @@ import shlex
 import pytest
 
 from ._helpers import (
-    _DEPLOY_SCRIPT,
     _OLD,
     _OLD_DIGEST,
     _NEW,
@@ -236,7 +235,7 @@ class TestTheRefusalsPrintARollbackThatRuns:
         assert refused.returncode == 1, _said(refused, stack.invocations)
         assert stack.pin == _NEW, _said(refused, stack.invocations)
         printed = _printed_rollback(refused.stdout)
-        assert printed == [str(_DEPLOY_SCRIPT), "--rollback", _OLD], (
+        assert printed == [str(stack.script), "--rollback", _OLD], (
             _said(refused, stack.invocations))
         stack.log.write_text("", encoding="utf-8")
         result = stack.run(
@@ -264,7 +263,7 @@ class TestTheRefusalsPrintARollbackThatRuns:
             encoding="utf-8",
         )
         curl.chmod(0o755)
-        result = stack.run(environment={"SHEKEL_NTFY_TOKEN_FILE": str(token)}, **failure)
+        result = stack.run(settings={"SHEKEL_NTFY_TOKEN_FILE": str(token)}, **failure)
         calls = stack.invocations
         assert result.returncode == 1, _said(result, calls)
         sent = [line.split("\t") for line in alerts.read_text(encoding="utf-8").splitlines()]

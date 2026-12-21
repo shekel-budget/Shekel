@@ -236,8 +236,8 @@ class ReviewSet:  # pylint: disable=too-many-instance-attributes
             line can land in**, because a merchant a source files as an account
             payment is barred for want of an answer and this is the control
             that gives one.  :attr:`add_shut` is not one of them: a line there
-            is answered for already, or is a payment to this card, which no
-            answer files.  An ANSWERED merchant is on the merchants
+            is answered for already, or is a payment to this card or one
+            returned, which no answer files.  An ANSWERED merchant is on the merchants
             list instead (rulings **bank_import:R-GX** and **R-IC**).
         bounds: What this pass did NOT look at (:class:`ReviewBounds`).
         bars: Which merchants may not become purchases and what this

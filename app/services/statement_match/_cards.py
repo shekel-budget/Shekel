@@ -54,6 +54,7 @@ from ._verbs import (
     ADD_SHUT_BY_A_PROPOSAL,
     SKIP_SHUT_PAYS_AN_ACCOUNT,
     TRANSFER_WAITS,
+    TRANSFER_WAITS_ON_A_CARD,
     TRANSFER_WAITS_TO_BE_ADDED,
     Verb,
     VerbOffer,
@@ -535,6 +536,28 @@ class CardSection:
         return len(self.cards)
 
 
+def _transfer_waits(review: "ReviewSet", line: "BankLine") -> str:
+    """Return why TRANSFER may not be pressed for one line.
+
+    Args:
+        review: The pass, for whose statement this is and what it calls the
+            line's merchant.
+        line: The bank line.
+
+    Returns:
+        One of the three sentences of :mod:`._verbs`: a payment to this card, any
+        other line of a card's statement, or a bank account's line.
+    """
+    barred_by = review.bars.bar_for(
+        amount=line.amount, merchant_id=line.merchant_id,
+    )
+    if barred_by is CreationBar.PAYS_THIS_ACCOUNT:
+        return TRANSFER_WAITS_TO_BE_ADDED
+    return (
+        TRANSFER_WAITS_ON_A_CARD if review.bars.on_a_card else TRANSFER_WAITS
+    )
+
+
 def _offers(
     review: "ReviewSet", line: "BankLine", add_waits: "str | None",
     proposal: "MatchProposal | None",
@@ -555,9 +578,9 @@ def _offers(
     cannot do it, and why a line naming no merchant is never shut, are stated
     once on :attr:`~._reads.ReviewSet.bars`, which is where the
     fact is published.  **It stays open for a payment to THIS card**
-    (task#5052): what shuts it for the other is that the app cannot pair such a
-    line, and it pairs this one with its transfer -- so a payment the owner has
-    no transfer for, and wants none for, has an act.
+    (task#5052): what shuts it for the other is that the app proposes no match
+    for such a line (finding#1292), and it proposes one for this -- so a payment
+    the owner has no transfer for, and wants none for, has an act.
 
     Args:
         review: The pass, which owns the pool of unexplained app rows and the
@@ -572,11 +595,7 @@ def _offers(
     return offers_for(
         add_waits=add_waits,
         has_rows_to_match=proposal is not None or bool(review.unmatched_rows),
-        transfer_waits=(
-            TRANSFER_WAITS_TO_BE_ADDED
-            if review.bars.pays_this_account(line.merchant_id)
-            else TRANSFER_WAITS
-        ),
+        transfer_waits=_transfer_waits(review, line),
         skip_waits=(
             SKIP_SHUT_PAYS_AN_ACCOUNT
             if review.bars.pays_an_account(line.merchant_id) else None
@@ -673,6 +692,7 @@ def creatable_card(
                 # :func:`~._rules.is_inflow`, which is the ONE statement of the
                 # bank's sign convention this package has.
                 records_a_refund=is_inflow(creatable.line.amount),
+                income_category=None,
             ),
             proposal=None,
         ),
@@ -757,6 +777,7 @@ def inflow_card(
                     else AddAct.INCOME
                 ),
                 destinations=(), placement=None, records_a_refund=False,
+                income_category=placement.category if files_here else None,
             ),
             proposal=None,
         ),
@@ -856,7 +877,8 @@ def add_shut_card(
     :func:`~._sentence.for_card_payment`, and where this pass offers no
     transfer to match it to, the card opens on TRANSFER, whose tab says to add
     that transfer first.  Everything below is about the other kind, a line the
-    owner answered *never a purchase*.
+    owner answered *never a purchase*; a payment to this card that was returned
+    gets the same card, because the pass has nothing to suggest for it either.
 
     Ruling **bank_import:R-JH**, plan step ``bank_import:X-gj-4c``.  **That
     answer bars the create door and stops there.**  *Not a purchase* is not

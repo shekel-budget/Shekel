@@ -116,8 +116,8 @@ _ADAPTERS = {
         file_types=".ofx",
         download_note=(
             "Download your card's transactions from Capital One as OFX, not "
-            "CSV. Only the OFX file says what you owe and which days it "
-            "covers, and the import records both."
+            "CSV. The OFX file says what you owe and which days it covers, "
+            "and the import records both; the CSV says neither."
         ),
     ),
 }

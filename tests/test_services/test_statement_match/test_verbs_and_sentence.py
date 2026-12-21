@@ -533,6 +533,7 @@ class TestNoSweptCardCarriesASentenceOrMoneyAtRisk:
                     # defaulted direction silently means CHARGE, which is the
                     # sentence the field exists to stop printing over a refund.
                     records_a_refund=False,
+                    income_category=None,
                 ),
                 proposal=None,
             ),

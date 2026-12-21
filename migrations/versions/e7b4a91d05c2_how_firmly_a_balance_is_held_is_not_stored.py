@@ -28,7 +28,8 @@ A level that read ``corroborated`` comes back ``uncorroborated``.  That was a
 statement about another balance as it stood on some earlier day, and nothing
 stored says which day.  The older code then walks from the latest such balance
 where it would have walked from the agreeing one, on the bank-comparison pages
-alone; no cash balance reads it.
+and at the import, which checks the next file's balance against that walk; no
+cash balance reads it.
 
 **The table refuses an UPDATE** (``ck_append_only``), so the downgrade disables
 that one trigger for its one statement.  The audit trigger stays on and records

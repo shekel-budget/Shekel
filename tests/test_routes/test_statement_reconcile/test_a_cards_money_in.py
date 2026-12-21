@@ -3,8 +3,8 @@
 task#5052 of ``bank_import:X-hf`` (card step#1242), ruling#5048.
 The service's half is ``test_statement_match/test_money_in_on_a_card.py``; what
 only a render and a browser's own submission can grade is here: which pane each
-kind of line gets, that nothing calls it income, and that the bytes the page
-emits do what the pane says.
+kind of line gets, that this page calls none of it income, and that the bytes
+the page emits do what the pane says.
 """
 
 from datetime import timedelta
@@ -20,6 +20,7 @@ from tests._test_helpers import create_account_of_type
 from tests.test_routes._statement_forms import reconcile_form_fields
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
+    a_rule,
     a_transaction,
     an_import,
     the_merchant_id,
@@ -44,13 +45,14 @@ def _card(app, db, seed_user):  # pylint: disable=unused-argument
     return card
 
 
-def _money_in(db, seed_user, card, merchant, amount):
+def _money_in(
+    db, seed_user, card, merchant, amount,
+    *, source=StatementSourceEnum.CAPITAL_ONE_CARD_OFX,
+):
     """Commit one line of money coming in on the card's statement."""
     line = a_bank_line(
         seed_user,
-        an_import(
-            seed_user, card, source=StatementSourceEnum.CAPITAL_ONE_CARD_OFX,
-        ),
+        an_import(seed_user, card, source=source),
         amount=amount, merchant=merchant, description=merchant,
         posted_on=seed_user["bootstrap_period"].start_date + timedelta(days=5),
     )
@@ -106,6 +108,51 @@ class TestWhatEachKindOfLineIsOffered:
         (row,) = db.session.query(Transaction).all()
         assert row.account_id == card.id
         assert row.status.is_settled
+        assert row.category_id is None
+
+    @pytest.mark.parametrize("on_the_card", (True, False))
+    def test_the_pane_says_which_CATEGORY_the_press_files_it_under(
+        self, auth_client, db, seed_user, card, on_the_card,
+    ):
+        """None until the owner's rule names one, and then that one.
+
+        Cash back on the card and interest on Checking: one door writes both
+        rows, so one sentence says it for both.  Cash back's pane said nothing
+        of its category, and the income pane said *no category* over a rule that
+        names one.
+        """
+        account = card if on_the_card else seed_user["account"]
+        name = "CASH BACK" if on_the_card else "Dividend Paid"
+        line = _money_in(
+            db, seed_user, account, name, "15.00",
+            source=(
+                StatementSourceEnum.CAPITAL_ONE_CARD_OFX if on_the_card
+                else StatementSourceEnum.SECU_CHECKING_CSV
+            ),
+        )
+        no_category = "with <strong>no category</strong> until you give it one."
+        assert no_category in _said(_rendered(auth_client, _url(account.id)))
+
+        category = seed_user["categories"]["Salary"]
+        a_rule(
+            seed_user, name, account=account, income_category_id=category.id,
+        )
+        db.session.commit()
+        page = _rendered(auth_client, _url(account.id))
+        said = _said(page)
+        assert no_category not in said
+        assert f"under <strong>{category.display_name}</strong>." in said
+
+        answered = auth_client.post(
+            _url(account.id),
+            data=MultiDict(
+                reconcile_form_fields(page) + [("ok", str(line.id))],
+            ),
+        )
+
+        assert answered.status_code == 200
+        (row,) = db.session.query(Transaction).all()
+        assert row.category_id == category.id
 
     def test_a_REFUND_goes_into_the_envelope_the_owner_picks(
         self, auth_client, db, seed_user, card,

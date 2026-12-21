@@ -41,7 +41,6 @@ from ._anchor import (
 )
 from ._balance import (
     BankRecord,
-    bank_record,
     file_names_of,
     placements_of,
 )
@@ -108,50 +107,53 @@ def available_sources(account: Account) -> "list[SourceOption]":
 
 @dataclass(frozen=True)
 class RecordedSpan:
-    """What an account's recorded statement lines cover, in total.
+    """What an account's imports have recorded, in total.
 
     Attributes:
         line_count: How many lines are recorded.
-        first_day: The earliest day recorded, or ``None`` when none is.
-        last_day: The latest, or ``None``.
+        runs: The days the files DECLARE, as ``(first, last)`` for each unbroken
+            stretch, ascending.  Empty exactly when nothing is imported, which is
+            what a page may call *nothing recorded*: a file covering a quiet
+            month holds no line and still records its days.
         net_amount: The signed sum of every recorded line.  Shown because it is
-            the one figure that says at a glance whether a span is plausible;
-            it is NOT compared against any app balance here, because comparing
-            them is the next leaf's whole subject.
+            the one figure that says at a glance whether a record is plausible;
+            it is NOT compared against any app balance here, which is
+            :mod:`app.services.bank_agreement`'s subject.
     """
 
     line_count: int
-    first_day: date | None
-    last_day: date | None
+    runs: "list[tuple[date, date]]"
     net_amount: Decimal
 
 
-def recorded_span(account_id: int) -> RecordedSpan:
-    """Return what *account_id* has recorded, as one aggregate query.
+def recorded_span(account_id: int, record: BankRecord) -> RecordedSpan:
+    """Return what *account_id* has recorded, for the statements page to state.
+
+    **The days are the files', never the lines'** (task#5115): a first and last
+    LINE day leaves out the quiet days at either end, and claims as covered a
+    gap between two files that nobody imported -- finding#1516's reading, on
+    another page.
 
     Args:
         account_id: The account to summarise.
+        record: Its :func:`~._balance.bank_record`, taken from the caller
+            because :func:`import_history` needs the same one.
 
     Returns:
-        Its :class:`RecordedSpan`.  An account with nothing recorded gets a
-        zero-count span with ``None`` days and a ``$0.00`` net, which is the
-        honest answer rather than an absence the caller has to branch on.
+        Its :class:`RecordedSpan`.  An account with nothing recorded gets a zero
+        count, no run and a ``$0.00`` net, which is the honest answer rather
+        than an absence the caller has to branch on.
     """
-    row = (
-        db.session.query(
-            db.func.count(BankStatementLine.id),
-            db.func.min(BankStatementLine.posted_on),
-            db.func.max(BankStatementLine.posted_on),
-            db.func.coalesce(db.func.sum(BankStatementLine.amount), 0),
-        )
-        .filter(BankStatementLine.account_id == account_id)
-        .one()
-    )
     return RecordedSpan(
-        line_count=row[0],
-        first_day=row[1],
-        last_day=row[2],
-        net_amount=Decimal(str(row[3])),
+        line_count=(
+            db.session.query(db.func.count(BankStatementLine.id))
+            .filter(BankStatementLine.account_id == account_id)
+            .scalar()
+        ),
+        runs=[(run.first_day, run.last_day) for run in record.runs],
+        net_amount=(
+            record.cumulative[-1] if record.cumulative else Decimal("0.00")
+        ),
     )
 
 
@@ -554,7 +556,7 @@ class ImportRecord:  # pylint: disable=too-many-instance-attributes
 
 
 def import_history(
-    owner_id: int, account_id: int, limit: int = 20,
+    owner_id: int, account_id: int, record: BankRecord, limit: int = 20,
 ) -> "list[ImportRecord]":
     """Return *account_id*'s most recent imports, newest first.
 
@@ -565,6 +567,10 @@ def import_history(
             confirmation narrows by the same two columns the write door
             itself uses.
         account_id: The account whose imports to list.
+        record: The account's :func:`~._balance.bank_record`, for which figure
+            stands and how firmly, and which was withdrawn and why.  ONE read
+            for every import on the page (plan step ``balance:X-bj-1``), and the
+            caller's, because :func:`recorded_span` states its days from it.
         limit: How many to return.  Bounded rather than unbounded because this
             feeds a page section, and an account imported weekly for years
             would otherwise render thousands of rows.
@@ -626,11 +632,8 @@ def import_history(
     # import's lines post on; the merchants are one aggregate keyed by
     # import.  An import owning no line releases nothing and is absent from
     # ``owned``, which is the act's own reading of that absence.
-    # ONE read of the bank's record for every import on the page (plan step
-    # ``balance:X-bj-1``): which figure stands and how firmly, which was
-    # withdrawn and why.  Standing levels feed the same predicate the delete
-    # acts on; every level feeds the badge.
-    record = bank_record(account_id)
+    # Standing levels feed the same predicate the delete acts on; every level
+    # feeds the badge.
     standing = placements_of(
         account_id,
         [level for level, release in record.levels if release is None],

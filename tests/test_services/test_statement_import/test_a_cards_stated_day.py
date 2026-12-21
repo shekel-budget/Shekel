@@ -123,7 +123,9 @@ def _held(card):
     """Return ``{file name: (its day, how firmly)}`` as the statements page has it."""
     return {
         record.file_name: (record.balance.effective_on, record.balance.evidence)
-        for record in import_history(card.user_id, card.id)
+        for record in import_history(
+            card.user_id, card.id, bank_record(card.id),
+        )
     }
 
 
@@ -332,7 +334,9 @@ class TestDeletingOneOfTwoThatAgree:
         assert _held(card)[survivor] == (day, _CORROBORATED)
         previewed = {
             record.file_name: record.removes.anchors
-            for record in import_history(card.user_id, card.id)
+            for record in import_history(
+                card.user_id, card.id, bank_record(card.id),
+            )
         }
 
         removal = delete_import(

@@ -642,43 +642,6 @@ def reaches_end_of(
     return first <= first_needed and last >= high
 
 
-def bank_daily_movements(
-    account_id: int,
-) -> "list[tuple[date, Decimal]]":
-    """Return what the bank's recorded lines moved on each day, ascending.
-
-    Args:
-        account_id: The account whose lines to read.
-
-    Returns:
-        ``[(day, signed total), ...]`` -- one entry per DISTINCT day the
-        account has recorded lines for, ascending.  Empty for an account with
-        no recorded line.
-
-    Keyed by DAY rather than by line, because a balance is a fact about a day's
-    end: a boundary that split a day between two of its lines would name a
-    moment no bank reports.
-
-    **ONE aggregate over ``bank_statement_lines``, and two readers.**
-    :func:`_recorded_day_totals` prefix-sums it into the fold's running total,
-    and the books-vs-bank report reads the movements themselves -- which it
-    needs WITHOUT an anchor, because comparing what moved requires no level.
-    Each spelling its own ``SUM(amount) GROUP BY posted_on`` is the duplicate
-    an adversarial review measured on 2026-08-24, in a module whose own
-    docstring preaches one derivation sampled.
-    """
-    return (
-        db.session.query(
-            BankStatementLine.posted_on,
-            db.func.sum(BankStatementLine.amount),
-        )
-        .filter(BankStatementLine.account_id == account_id)
-        .group_by(BankStatementLine.posted_on)
-        .order_by(BankStatementLine.posted_on)
-        .all()
-    )
-
-
 def _recorded_day_totals(
     account_id: int,
 ) -> "tuple[list[date], list[Decimal]]":
@@ -692,13 +655,28 @@ def _recorded_day_totals(
         lines for, ascending, and the sum of every line posted on or before
         each.  Both empty for an account with no recorded line.
 
-    The prefix-sum half of :func:`bank_daily_movements`: a reader asking for
-    one day and a reader asking for two hundred consult the same running total.
+    Keyed by DAY rather than by line, because a balance is a fact about a day's
+    end: a boundary that split a day between two of its lines would name a
+    moment no bank reports.
+
+    **THE sum over ``bank_statement_lines``, and every figure is read off it**:
+    a balance walks it and a day's own movement is
+    :meth:`BankRecord.moved_on`.  *The books-vs-bank report read the movements
+    in a second statement until task#5115*, so an import committed between the
+    two could price a day by lines the walk beside it never held.
     """
     days: "list[date]" = []
     cumulative: "list[Decimal]" = []
     running = _ZERO_MONEY
-    for day, amount in bank_daily_movements(account_id):
+    for day, amount in (
+        db.session.query(
+            BankStatementLine.posted_on,
+            db.func.sum(BankStatementLine.amount),
+        )
+        .filter(BankStatementLine.account_id == account_id)
+        .group_by(BankStatementLine.posted_on)
+        .order_by(BankStatementLine.posted_on)
+    ):
         running += amount
         days.append(day)
         cumulative.append(running)
@@ -905,6 +883,21 @@ class BankRecord:
                     run.anchor, self.days, self.cumulative, day,
                 )
         return BankBalances(runs=self.runs, balances=balances)
+
+    def moved_on(self, day: date) -> Decimal:
+        """Return the signed total of the lines recorded on *day*.
+
+        Args:
+            day: The civil day.
+
+        Returns:
+            The movement, ``0.00`` where no line is recorded.  Whether a day
+            without one is quiet or merely not imported is :attr:`runs`' to say.
+        """
+        return (
+            _through(self.days, self.cumulative, day)
+            - _through(self.days, self.cumulative, day - _ONE_DAY)
+        )
 
 
 def bank_record(account_id: int) -> BankRecord:

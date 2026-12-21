@@ -305,7 +305,7 @@ class TestASkipMovesNoMoney:
         did not move.  So the bank's own movement for that day must still carry
         the line's full amount -- and the one way this claim fails in future is
         somebody teaching
-        :func:`~app.services.statement_import.bank_daily_movements` to honour
+        :func:`~app.services.statement_import.bank_record`'s sum to honour
         skips, which would quietly close the gap and let the hero say the two
         records agree.  Add a skip filter to that query and this case fails.
 
@@ -363,8 +363,8 @@ class TestASkipMovesNoMoney:
         It does NOT grade the MOVEMENT half -- this fixture anchors the bank
         balance to the import's own stated figure ON the compared day, so a
         producer taught to drop skipped lines from the bank's movements leaves
-        this figure untouched.  Measured: mutating
-        :func:`~app.services.statement_import.bank_daily_movements` to filter
+        this figure untouched.  Measured: mutating the sum in
+        :func:`~app.services.statement_import.bank_record` to filter
         skips fails only the sibling case above, not this one.  The two are a
         PAIR and neither is redundant.
         """

@@ -94,12 +94,14 @@ _LAST_FOUR = re.compile(r"[0-9]{4}\Z")
 #: * A phone number at the end, written with dashes.
 #:
 #: Each asks for something BEFORE it, so a name can lose its additions and never
-#: all of itself: a station called ``76`` stays ``76``.
+#: all of itself: a station called ``76`` stays ``76``.  Each takes every space it
+#: stands off by, or one store would have a name with a space after it and a name
+#: without.
 _NOT_THE_NAME = re.compile(
     r"(?<=\S)\*[A-Z0-9]*[0-9][A-Z0-9]*\Z"
-    r"|\s\#[0-9]+\*?(?=\s|\Z)"
-    r"|\s(?:T-)?[0-9]+\Z"
-    r"|\s[0-9]{3}-[0-9]{3}-[0-9]{4}\Z"
+    r"|\s+\#[0-9]+\*?(?=\s|\Z)"
+    r"|\s+(?:T-)?[0-9]+\Z"
+    r"|\s+[0-9]{3}-[0-9]{3}-[0-9]{4}\Z"
 )
 
 #: The last words of every refusal here: a file is not the owner's to repair.
@@ -223,13 +225,19 @@ def _merchant_name(name: str) -> str:
     to be one name however many orders it holds.  The line itself keeps the
     full wording (:attr:`~._line.StatementLine.description`).
 
+    **Taken until none is left**, because dropping one can leave another at the
+    end: ``GROCER 1234 #0042`` ends in a marked number, and only without it does
+    ``1234`` stand last.  One pass gave that store two names (task#5115).
+
     Args:
         name: The line's ``NAME``, as the file states it.
 
     Returns:
         The name, never blank (:data:`_NOT_THE_NAME`).
     """
-    return _NOT_THE_NAME.sub("", name)
+    while (shorter := _NOT_THE_NAME.sub("", name)) != name:
+        name = shorter
+    return name
 
 
 def _line(transaction: ElementTree.Element) -> StatementLine:

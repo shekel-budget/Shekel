@@ -140,13 +140,27 @@ _WORDS: "dict[Verb, tuple[str, str]]" = {
 #: the model that makes a card PAYMENT one movement between two accounts
 #: instead of paybacks against the purchases it covers.
 #:
-#: **It is what every line but a payment to THIS card is told**; that one is
-#: :data:`TRANSFER_WAITS_TO_BE_ADDED`'s.
+#: **It is what a BANK ACCOUNT's lines are told, and no card's**: on a card's
+#: own statement a payment is matched to its transfer, so *still records it as
+#: paybacks* is false there (task#5115).  A card's lines get
+#: :data:`TRANSFER_WAITS_TO_BE_ADDED` or :data:`TRANSFER_WAITS_ON_A_CARD`.
+#: What is left of it on checking is finding#1292's.
 TRANSFER_WAITS = (
     "Nothing here can pair a bank line with another of your own accounts "
     "yet. A payment to a credit card is one movement between two accounts, "
     "and the app still records it as paybacks against the purchases it "
     "covers."
+)
+
+#: Why TRANSFER cannot be pressed yet on any other line of a CARD's statement
+#: (task#5115): a purchase, a refund, cash back, or a payment returned.  It
+#: names the one transfer a card can take, because the app refuses one going out
+#: of a card (``transfer_service``), so *add it yourself* may not be said of any
+#: other; and a payment the statement did not name as one is still a payment.
+TRANSFER_WAITS_ON_A_CARD = (
+    "Nothing here can turn a bank line into a transfer yet.  The only transfer "
+    "a card takes is a payment to it: if this line is one, add that transfer "
+    "yourself and then match this line to it."
 )
 
 #: Why TRANSFER cannot be pressed yet on a payment made TO this card
@@ -315,8 +329,9 @@ def offers_for(
             this package treats as a DRY violation rather than a cost.
         transfer_waits: Why TRANSFER may not be pressed for this line, which is
             never ``None`` while no line has that door.  Stated by the caller
-            because the reason is the line's: :data:`TRANSFER_WAITS`, or
-            :data:`TRANSFER_WAITS_TO_BE_ADDED` for a payment to this card.
+            because the reason is the line's: :data:`TRANSFER_WAITS` on a bank
+            account; on a card :data:`TRANSFER_WAITS_TO_BE_ADDED` for a payment
+            to it and :data:`TRANSFER_WAITS_ON_A_CARD` for any other line.
         skip_waits: Why this line may not be recorded as explained by nothing,
             or ``None`` when it may.  **Stated by the caller for the same
             reason ``add_waits`` is**, and with a sharper edge: the ONE line

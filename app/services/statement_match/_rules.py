@@ -302,8 +302,9 @@ def pipeline_for(
       argues this should be the mirror of the refund** -- a withdrawal from an
       income merchant is a clawback or a fee, a contra-INCOME -- and that is an
       open question for the developer rather than a settled cell.
-    * **money IN under ``NEVER``** enters the income pipeline with NO
-      suggestion, and is not barred HERE.  Whether ruling **R-GJ**'s bar should
+    * **money IN under ``NEVER``** enters the pipeline *unclaimed* names, with
+      NO suggestion, and is not barred HERE: income on a bank account; on a card
+      a purchase, which the bar then refuses.  Whether ruling **R-GJ**'s bar should
       reach an inflow at all is a separate open question, argued at
       :func:`~._bars.reject_barred_line`; this cell only records that routing
       does not decide it.

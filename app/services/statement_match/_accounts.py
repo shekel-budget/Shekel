@@ -75,8 +75,10 @@ class PassAccounts:
             account_id: The account the statement is for.
 
         Returns:
-            The :class:`PassAccounts`.  An owner with no checking-like account
-            at all has no set, and the statement's account budgets on itself.
+            The :class:`PassAccounts`.  An owner with no account the grid can
+            show has no set (:func:`~app.services.account_resolver
+            .resolve_owner_cash_flow_set`), and the statement's account budgets
+            on itself.
         """
         account = db.session.get(Account, account_id)
         owned = resolve_owner_cash_flow_set(owner_id)
@@ -93,9 +95,10 @@ class PassAccounts:
     def new_envelope_id(self) -> int:
         """Return the account an envelope made for a line of this statement sits on.
 
-        The FIRST budget account: Checking for a card's statement and for
-        Checking's own, and the statement's account itself for one that
-        budgets on itself.  The purchase filed into it names
+        The FIRST budget account: the owner's PRIMARY one, which is the grid's
+        default account and so Checking only while the owner leaves it so, for
+        that account's statement and for a card's; and the statement's account
+        itself for one that budgets on itself.  The purchase filed into it names
         :attr:`statement_id` all the same.
         """
         return self.budget_ids[0]

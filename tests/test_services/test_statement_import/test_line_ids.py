@@ -41,7 +41,7 @@ from app.services.statement_import import (
     StatementLine,
     StatementLineIdMoved,
     StatementLineIdsShareALine,
-    bank_daily_movements,
+    bank_record,
     delete_import,
     record_statement,
 )
@@ -199,9 +199,9 @@ class TestTheIdStaysWithItsLine:
             caught.value
         )
         # -42.17 is the one coffee; the refused file added nothing.
-        assert bank_daily_movements(seed_user["account"].id) == [
-            (_OCT_8, Decimal("-42.17")),
-        ]
+        record = bank_record(seed_user["account"].id)
+        assert record.days == [_OCT_8]
+        assert record.moved_on(_OCT_8) == Decimal("-42.17")
         assert _lines(db) == [(_OCT_8, Decimal(_COFFEE))]
 
     def test_the_id_is_FREE_once_every_import_showing_its_line_is_undone(

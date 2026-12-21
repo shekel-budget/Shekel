@@ -481,9 +481,10 @@ def outstanding_difference(
     **What it costs, measured rather than estimated.**  On a pass whose cash
     fold is already assembled -- which is the cash detail page's situation,
     since the band builder folds the account before this card is built -- the
-    whole instrument is **5 SQL statements** (a production copy, 2026-12-21),
-    every one of them the bank comparison's; the FIGURE itself is **0**,
-    because it reads the fold the pass already holds.  On a COLD pass it was 25
+    whole instrument is **5 SQL statements** where a bank balance stands and 3
+    where none does (a test's account each, 2026-12-21), every one of them the
+    bank comparison's; the FIGURE itself is **0**, because it reads the fold the
+    pass already holds.  On a COLD pass it was 25
     (the dev database, 2026-09-01), which is the fold's own assembly and not
     this function's.
     """

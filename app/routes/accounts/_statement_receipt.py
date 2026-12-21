@@ -89,11 +89,12 @@ EVIDENCE_COPY = {
 #: What the statements page's badge says of a balance no day holds, by what the
 #: stored import still tells (:attr:`~app.services.statement_import
 #: .ImportedBalance.finding`).  ``None`` is a cause only the import itself knew:
-#: the record reached the file and no day reconciled it, or nothing recorded
-#: reached it at all.  So that sentence names both and says how to read the cause
-#: again: a file refused against a wrong first balance stays refused however many
-#: later ones come (task#5054).  Importing again changes nothing for the other
-#: two, which turn on the file's own days alone.
+#: a recorded balance reached the file and no day reconciled the two, or none
+#: did, whether days between were never imported or the lines before it hold no
+#: standing balance (**finding#4905**).  So that sentence names both and says how
+#: to read the cause again: a file refused against a wrong first balance stays
+#: refused however many later ones come (task#5054).  Importing again changes
+#: nothing for the other two, which turn on the file's own days alone.
 NOT_PLACED_COPY = {
     DayFinding.BEFORE_THE_FILE: (
         "This balance is as of a day earlier than any this file covers, so it "
@@ -106,8 +107,9 @@ NOT_PLACED_COPY = {
     None: (
         "No day holds this figure: either no day this file covers reconciled it "
         "with what was already recorded before it was imported, or nothing "
-        "already recorded reached this file to check it. Importing the file "
-        "again says which, and what to do about it."
+        "already recorded gave a balance that reaches this file, so there was "
+        "none to check it against. Importing the file again says which, and "
+        "what to do about it."
     ),
 }
 
@@ -162,10 +164,10 @@ def _unplaced_sentence(outcome):
     **bank_import:R-BI35**).  Where the balance is dated before the file's own
     days, no act here can place it (**finding#5090**).  Where it is dated after
     them, the remedy is a file that runs to the day it is downloaded
-    (**ruling#5117**).  Where nothing recorded reaches the file, it is the span
-    nobody imported.  Where a recorded balance did reach it and no day reconciled
-    the two, the sentence names that balance, its file and how far apart they are
-    (task#5054): a first import has nothing to be checked against, so one whose
+    (**ruling#5117**).  Where no recorded balance reaches the file, it is the
+    span nobody imported.  Where a recorded balance did reach it and no day
+    reconciled the two, the sentence names that balance, its file and how far
+    apart they are (task#5054): a first import has nothing to be checked against, so one whose
     own figure is a cent out is recorded, and until this named it every right
     file after it was refused with no way to find out why.
 
@@ -372,6 +374,16 @@ def import_flash(outcome):
         or outcome.balance.disagreement is not None
     )
     balance = f"  {_balance_sentence(outcome)}"
+    if not outcome.line_count:
+        # A source that states the days it covers can cover a quiet month, and
+        # what it recorded is those days: "nothing new" is false of it, and no
+        # line of it was *already recorded* (task#5115).
+        return (
+            f"Recorded the days from {outcome.declared_start} to "
+            f"{outcome.declared_end}.  This file holds no lines, so your bank "
+            f"shows nothing posted on them.{balance}",
+            "warning" if unproven else "success",
+        )
     if not outcome.recorded_count:
         # **The balance sentence belongs on THIS branch too**, and leaving it
         # off was a defect only driving the real app exposed: re-importing the

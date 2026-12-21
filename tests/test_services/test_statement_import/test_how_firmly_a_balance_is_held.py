@@ -24,6 +24,7 @@ from decimal import Decimal
 from app.enums import StatementBalanceEvidenceEnum, StatementSourceEnum
 from app.services.statement_import import (
     DayFinding,
+    bank_record,
     delete_import,
     fold_bank_balances,
     import_history,
@@ -72,6 +73,7 @@ def _held(seed_user):
         record.file_name: record.balance.evidence
         for record in import_history(
             seed_user["user"].id, seed_user["account"].id,
+            bank_record(seed_user["account"].id),
         )
     }
 

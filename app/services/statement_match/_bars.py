@@ -19,8 +19,9 @@ this module leaves open.  R-GJ's answer is structural: for a barred line the
 create arm does not exist -- not on the screen, not in the sweep, and not at
 the door for a crafted request.
 
-**Three bars.  The second is the developer's ruling of 2026-08-24 about who
-may decide, and the third is the same movement seen from its other end.**
+**Four bars.  The second is the developer's ruling of 2026-08-24 about who
+may decide, the third is the same movement seen from its other end, and the
+fourth is that movement undone.**
 
 * :attr:`CreationBar.NEVER_A_PURCHASE` -- the owner has answered *never a
   purchase* for this merchant (:class:`~._rules.RuleAnswer`'s third
@@ -39,6 +40,13 @@ may decide, and the third is the same movement seen from its other end.**
   which is what parts it from the bar above: the transfer's card side is
   offered to the card's statement, so the line is matched like any other, and
   where the books hold no such transfer the owner can add one.
+* :attr:`CreationBar.PAYMENT_RETURNED` -- money going back OUT of the card under
+  the name its statement gives a payment (task#5115).  It bought nothing, so
+  recording it as a purchase would count it as spending, and no answer lifts it.
+  It has a bar of its own because the one above tells the owner to add a
+  transfer to the card, which this line is not; the app refuses a transfer going
+  out of a card, so no sentence may offer that either.  No real file holds one
+  yet (0 of 378 lines, 2026-12-21).
 
 **What the source's opinion is read FOR, and the correction that got it
 right.**  ``source_category`` is the bank's own words, and
@@ -101,8 +109,9 @@ the way out.
 
 :attr:`CreationBar.NEVER_A_PURCHASE` is NOT interim and does not go with it: a
 stated decision the money door honours is correct whatever the card arc does.
-Nor is :attr:`CreationBar.PAYS_THIS_ACCOUNT`: a card's payment is a transfer
-under the card arc's model as well, and that is what it says.
+Nor are :attr:`CreationBar.PAYS_THIS_ACCOUNT` and
+:attr:`CreationBar.PAYMENT_RETURNED`: a card's payment is a transfer under the
+card arc's model as well, and that is what they say.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): plain data in,
 frozen dataclasses out, no Flask import, no clock read.  It READS and never
@@ -129,6 +138,7 @@ from ._rules import (
     LinePipeline,
     RuleView,
     StandingRule,
+    is_inflow,
     pipeline_for,
     rules_for,
 )
@@ -141,7 +151,7 @@ if TYPE_CHECKING:  # pragma: no cover -- annotations only
 class CreationBar(enum.Enum):
     """Why one merchant's lines may not become purchases.
 
-    Three, and they are not one kind of fact: the first is a DECISION the
+    Four, and they are not one kind of fact: the first is a DECISION the
     owner made, and the others are OBSERVATIONS about what the money did.  A
     screen that collapsed them would tell someone who answered *never* that
     their bank had decided for them, and someone whose bank filed a transfer
@@ -158,6 +168,7 @@ class CreationBar(enum.Enum):
     NEVER_A_PURCHASE = "never_a_purchase"
     PAYS_AN_ACCOUNT_YOU_HOLD = "pays_an_account_you_hold"
     PAYS_THIS_ACCOUNT = "pays_this_account"
+    PAYMENT_RETURNED = "payment_returned"
 
 
 def _core_sentence(
@@ -219,6 +230,13 @@ def _core_sentence(
             f"or income.  Match it to that transfer.  If your records have no "
             f"such transfer, add it first, from the account the money came "
             f"from to this card, and then match this line to it."
+        )
+    if barred_by is CreationBar.PAYMENT_RETURNED:
+        return (
+            f"{merchant} is what this statement calls a payment to this card, "
+            f"and on this line the money went back out, so it is a payment that "
+            f"was returned.  It bought nothing, so recording it here would "
+            f"count it as spending."
         )
     return (
         f"Your bank files {merchant} as a payment to an account you hold "
@@ -337,8 +355,16 @@ class CreationBars:
             on_a_card=is_revolving(db.session.get(Account, account_id)),
         )
 
-    def bar_for(self, merchant_id: "int | None") -> "CreationBar | None":
-        """Return why *merchant_id* may not become a purchase, or ``None``.
+    def bar_for(
+        self, *, amount: "Decimal", merchant_id: "int | None",
+    ) -> "CreationBar | None":
+        """Return why one line may not become a purchase, or ``None``.
+
+        **The merchant decides WHETHER a line is barred and its direction only
+        which bar says so** (task#5115), so a merchant's lines are still all
+        barred or none is.  A payment to this card and that payment returned
+        carry one name and need two sentences: a first version read the name
+        alone and told the owner of a returned payment to add a transfer.
 
         **Total over ``None`` without a branch for it**, and an adversarial
         review 2026-08-24 is why there is no branch: a first version opened
@@ -355,6 +381,8 @@ class CreationBars:
         merchant would be false about the data as well as dangerous here.
 
         Args:
+            amount: The line's own figure, on the bank's convention, for which
+                way the money went (:func:`~._rules.is_inflow`).
             merchant_id: The line's merchant row, or ``None`` where the source
                 names none -- which keys no rule and is filed under no category
                 this account can be asked about, so it is never barred.  The
@@ -366,10 +394,9 @@ class CreationBars:
             before the bank's filing**, so a merchant they have answered
             *never* is told they decided rather than told what their bank
             filed -- and that ordering is the whole of the difference between
-            those two, because both refuse.  **A payment to this card is asked
-            before either**: its sentence is the only one that says what to do
-            with the line, and *you have said this is never a purchase* would
-            hide it.
+            those two, because both refuse.  **A payment to this card, or one
+            returned, is asked before either**: its sentence says what the line
+            is, and *you have said this is never a purchase* would hide it.
 
             **No answer lifts the second bar**, and a first version's
             ``if merchant in self.answered: return None`` between the two arms
@@ -383,7 +410,10 @@ class CreationBars:
             me every time* either.
         """
         if self.pays_this_account(merchant_id):
-            return CreationBar.PAYS_THIS_ACCOUNT
+            return (
+                CreationBar.PAYS_THIS_ACCOUNT if is_inflow(amount)
+                else CreationBar.PAYMENT_RETURNED
+            )
         if merchant_id in self.never:
             return CreationBar.NEVER_A_PURCHASE
         if self.pays_an_account(merchant_id):
@@ -412,6 +442,9 @@ class CreationBars:
 
     def pays_this_account(self, merchant_id: "int | None") -> bool:
         """Return whether a source calls this merchant a payment to this account.
+
+        The merchant's fact and so the RULE door's question.  Whether one LINE
+        is a payment turns on its direction too, and that is :meth:`bar_for`'s.
 
         Args:
             merchant_id: The line's merchant row, or ``None``, which is never
@@ -699,7 +732,8 @@ def line_pipeline(
     unclaimed money is, which the screen, both write doors and the holding-state
     test each spelled for themselves.
 
-    **A payment to this card is the PURCHASE pipeline's whatever was answered**,
+    **A payment to this card, or one returned, is the PURCHASE pipeline's
+    whatever was answered**,
     because that pipeline is the one the bars are asked in and its bar refuses
     it.  No answer but *never a purchase* can be stated for one
     (:func:`~._stating.state_rules`); one stored before the card's words were
@@ -882,7 +916,7 @@ def reject_barred_line(
         ValidationError: When a bar applies.  A 400: an owner working from a
             page rendered before they answered for the merchant reaches it.
     """
-    barred_by = bars.bar_for(line.merchant_id)
+    barred_by = bars.bar_for(amount=line.amount, merchant_id=line.merchant_id)
     if barred_by is not None:
         raise ValidationError(_refusal_for(
             barred_by,

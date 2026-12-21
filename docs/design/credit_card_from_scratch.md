@@ -726,8 +726,8 @@ The owner downloads the card's OFX and imports it on the card's own statements p
 states the card, the days it covers, an id for each line and what is owed. The lines land in the ONE
 inbox on the card account, and the balance is a level in the held sign, negative when owed.
 
-- **A purchase line** matches a card movement (3.2) or mints one (`mint_uncategorized`, the one
-  door, into the envelope a merchant rule names: `R-GK`'s "an envelope fills from the bank"). The
+- **A purchase line** matches a card movement (3.2) or mints one (`create_purchase_from_line`, into
+  the envelope the owner or a merchant rule names: `R-GK`'s "an envelope fills from the bank"). The
   minted purchase takes the STATEMENT's account and the envelope stays on the budget account, the
   two `statement_match` readers 3.2 names. The merchant's name drops order codes, store numbers and
   phone numbers, so one rule covers a store; the line keeps the full wording (ruling#5046).

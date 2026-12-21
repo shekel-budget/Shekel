@@ -13,9 +13,10 @@ facts are translated here and no other:
 * a line is CASH BACK the card gave, said the same way.
 
 **The first two are the two ends of one movement and they are told apart
-because the app can act on one of them.**  A card's payment is a transfer whose
-card side is offered to the card's statement, so its line is work the owner can
-finish; checking's line is held on the Transfers tab (finding#1292).
+because the app proposes the match for one of them.**  A card's payment is a
+transfer whose card side is proposed to the card's line, so that line is work in
+the inbox; checking's line is proposed nothing, so it is held on the Transfers
+tab, where the owner can still match it by hand (finding#1292).
 
 **Several modules ask it and none may import another**, which is why it is a
 leaf.  :mod:`._bars` asks it of a LINE, to decide which act could record it;

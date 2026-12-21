@@ -62,6 +62,16 @@
 {%- endif %}{% endfor %}
 {%- endmacro %}
 
+{% macro filed_under(add) -%}
+{#- What category the row ADD writes for money coming in is filed under, said
+    once for the income pane and the cash-back one: one door writes both. -#}
+{%- if add.income_category is none -%}
+with <strong>no category</strong> until you give it one.
+{%- else -%}
+under <strong>{{ add.income_category }}</strong>.
+{%- endif %}
+{%- endmacro %}
+
 {% macro verb_pane(account, card, categories, offer, tab, opened) %}
 {#- What ONE of the four verb tabs renders for this line.
 
@@ -271,8 +281,8 @@
   {% elif offer.is_add and card.panel.add.records_income %}
   <p class="small mb-2">
     Add records this as income your budget did not have, dated
-    <span class="font-mono">{{ card.line.posted_on }}</span>, with
-    <strong>no category</strong> until you give it one.
+    <span class="font-mono">{{ card.line.posted_on }}</span>,
+    {{ filed_under(card.panel.add) }}
   </p>
   {# ONE FIELD NAMING ONE ARM.  An income row is filed against no container
      (R-GW), so there is nothing to choose between -- but the arm is STATED
@@ -286,7 +296,8 @@
      (ruling#5048): cash back lowers what the card is owed and is not income. #}
   <p class="small mb-2">
     Add records this as a credit on this card, lowering what you owe on it,
-    dated <span class="font-mono">{{ card.line.posted_on }}</span>.
+    dated <span class="font-mono">{{ card.line.posted_on }}</span>,
+    {{ filed_under(card.panel.add) }}
   </p>
   <input type="hidden" name="destination-{{ card.line.line_id }}" value="income">
   {% if card.already_held %}{{ held_alert(card.already_held) }}{% endif %}

@@ -2,6 +2,8 @@
 ``tests/test_services/test_statement_match/test_bars.py``, moved verbatim by ``tools/split``.
 """
 
+from decimal import Decimal
+
 from tests.test_services.test_statement_match._builders import a_bank_line
 
 
@@ -40,3 +42,18 @@ def _a_swipe(seed_user, statement, *, amount="-25.00", sequence=0,
         description=f"POINT OF SALE DEBIT {merchant}", merchant=merchant,
         source_category="Food & Drink/Groceries",
     )
+
+
+def the_bar(bars, merchant_id):
+    """Return the bar on a merchant whose lines are barred alike both ways.
+
+    :meth:`~app.services.statement_match.CreationBars.bar_for` asks a line's
+    direction, for a payment to a card and one returned; every bar this package
+    grades is the merchant's alone, so both directions are asked and must agree.
+    """
+    out, back = (
+        bars.bar_for(amount=Decimal(amount), merchant_id=merchant_id)
+        for amount in ("-25.00", "25.00")
+    )
+    assert out is back
+    return out

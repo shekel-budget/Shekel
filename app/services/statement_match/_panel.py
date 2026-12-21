@@ -155,6 +155,14 @@ class AddTab:
     # reason, and ``create_purchase_from_line``'s own arguments record the
     # rule: a default would silently mean something.
     records_a_refund: bool
+    #: What the row the income door writes would be filed under: the category a
+    #: standing rule names for this merchant, which is what
+    #: :func:`~._income.record_income_from_line` files it under, or ``None``
+    #: where none reaches it and the row carries no category until the owner
+    #: gives it one.  Always ``None`` for a purchase, whose category is its
+    #: envelope's.  Required, because the pane says *no category* for ``None``:
+    #: it said so over a rule that named one until task#5115.
+    income_category: "str | None"
 
     @property
     def records_a_purchase(self) -> bool:

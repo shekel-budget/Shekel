@@ -18,6 +18,7 @@ import pytest
 from app.services import outstanding_difference as service
 from app.services.balance_at import BalanceContext
 from app.services.statement_match._hero import hero as statement_hero
+from tests._test_helpers import capture_sql_statements
 from tests.test_services.test_outstanding_difference import (
     _assert_balance,
     _opened_on,
@@ -55,6 +56,30 @@ def _a_file_quiet_at_both_ends(seed_user, seed_periods, db):
         )
     db.session.commit()
     return account
+
+
+def test_the_banks_lines_are_summed_ONCE(
+    app, seed_user, seed_periods, db,
+):
+    """What the lines moved and what the walk adds up are one read.
+
+    Two reads could straddle an import committed between them, and price a day
+    by lines the comparison beside it never drew.
+    """
+    with app.app_context():
+        account = _a_file_quiet_at_both_ends(seed_user, seed_periods, db)
+
+        agreement, statements = capture_sql_statements(
+            lambda: _compared_with(account, seed_user),
+        )
+
+        assert _day(agreement, date(2026, 3, 5)).bank_lines == Decimal("-50.00")
+        assert _day(agreement, date(2026, 3, 9)).bank_lines == Decimal("-25.00")
+        summed = [
+            said for said, _parameters in statements
+            if "sum(budget.bank_statement_lines.amount)" in said
+        ]
+        assert len(summed) == 1
 
 
 class TestAQuietDeclaredDayIsCompared:

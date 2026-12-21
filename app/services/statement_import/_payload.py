@@ -108,8 +108,10 @@ def money(raw: str, label: str, *, ignoring: str = "") -> Decimal:
     **The size is refused before the rounding, against the column's own
     width.**  A larger figure either raised ``InvalidOperation`` from
     ``quantize`` (``1E+30``, found by adversarial robustness review 2026-08-22)
-    or rounded and reached the database as an overflow; this is the sentence
-    that comes before both.
+    or rounded and reached the database as an overflow.  Its size is taken with
+    ``copy_abs``, which only drops the sign: ``abs`` is arithmetic, rounds to
+    the context and so raised ``Overflow`` itself on an exponent past it
+    (``1E+9999999``, task#5115), which nothing here catches.
 
     Args:
         raw: The text the file holds.
@@ -141,7 +143,7 @@ def money(raw: str, label: str, *, ignoring: str = "") -> Decimal:
             f"This file has {label} that is not a real number: {raw!r}.  "
             f"Nothing was imported."
         )
-    if abs(value) > _LARGEST_FIGURE:
+    if value.copy_abs() > _LARGEST_FIGURE:
         raise StatementParseError(
             f"This file has {label} too large to record: {raw!r}.  Nothing "
             f"was imported."

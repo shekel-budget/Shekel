@@ -19,7 +19,14 @@ from tests.test_services.test_statement_match._builders import (
     the_merchant_id,
 )
 
-from ._helpers import CARD_PAYMENT, CARD_MERCHANT, OLD_CARD_MERCHANT, _a_card_payment, _a_swipe
+from ._helpers import (
+    CARD_MERCHANT,
+    CARD_PAYMENT,
+    OLD_CARD_MERCHANT,
+    _a_card_payment,
+    _a_swipe,
+    the_bar,
+)
 
 
 class TestWhichMerchantsAreBarred:
@@ -39,8 +46,8 @@ class TestWhichMerchantsAreBarred:
 
         bars = a_bars(seed_user)
 
-        assert bars.bar_for(
-            the_merchant_id(seed_user, CARD_MERCHANT),
+        assert the_bar(
+            bars, the_merchant_id(seed_user, CARD_MERCHANT),
         ) is CreationBar.NEVER_A_PURCHASE
 
     def test_a_line_that_PAYS_AN_ACCOUNT_is_barred_with_no_answer_at_all(
@@ -59,7 +66,7 @@ class TestWhichMerchantsAreBarred:
 
         bars = a_bars(seed_user)
 
-        assert bars.bar_for(the_merchant_id(seed_user, CARD_MERCHANT)) is (
+        assert the_bar(bars, the_merchant_id(seed_user, CARD_MERCHANT)) is (
             CreationBar.PAYS_AN_ACCOUNT_YOU_HOLD
         )
 
@@ -86,7 +93,7 @@ class TestWhichMerchantsAreBarred:
         a_rule(seed_user, CARD_MERCHANT, template_id=envelope.template_id)
         db.session.flush()
 
-        assert a_bars(seed_user).bar_for(the_merchant_id(seed_user, CARD_MERCHANT)) is (
+        assert the_bar(a_bars(seed_user), the_merchant_id(seed_user, CARD_MERCHANT)) is (
             CreationBar.PAYS_AN_ACCOUNT_YOU_HOLD
         )
 
@@ -104,7 +111,7 @@ class TestWhichMerchantsAreBarred:
         a_rule(seed_user, "Geico")
         db.session.flush()
 
-        assert a_bars(seed_user).bar_for(the_merchant_id(seed_user, "Geico")) is (
+        assert the_bar(a_bars(seed_user), the_merchant_id(seed_user, "Geico")) is (
             CreationBar.NEVER_A_PURCHASE
         )
 
@@ -121,7 +128,7 @@ class TestWhichMerchantsAreBarred:
         _a_swipe(seed_user, statement)
         db.session.flush()
 
-        assert a_bars(seed_user).bar_for(the_merchant_id(seed_user, "Food Lion")) is None
+        assert the_bar(a_bars(seed_user), the_merchant_id(seed_user, "Food Lion")) is None
 
     def test_a_line_naming_NO_merchant_puts_NOTHING_in_the_bars(
         self, app, db, seed_user,
@@ -156,7 +163,7 @@ class TestWhichMerchantsAreBarred:
         bars = a_bars(seed_user)
 
         assert bars.filed.account_payments == frozenset()
-        assert bars.bar_for(None) is None
+        assert the_bar(bars, None) is None
         assert bars.pays_an_account(None) is False
 
 
@@ -287,7 +294,7 @@ class TestTheSourcesLabelOnlyASKS:
             a_merchant(seed_user, CARD_MERCHANT).id,
             a_merchant(seed_user, OLD_CARD_MERCHANT).id,
         })
-        assert bars.bar_for(the_merchant_id(seed_user, OLD_CARD_MERCHANT)) is (
+        assert the_bar(bars, the_merchant_id(seed_user, OLD_CARD_MERCHANT)) is (
             CreationBar.PAYS_AN_ACCOUNT_YOU_HOLD
         )
 
@@ -364,6 +371,6 @@ class TestTheSourcesLabelOnlyASKS:
 
         assert line.merchant_id == a_merchant(seed_user, CARD_MERCHANT).id
         assert bars.filed.account_payments == frozenset({line.merchant_id})
-        assert bars.bar_for(line.merchant_id) is (
+        assert the_bar(bars, line.merchant_id) is (
             CreationBar.PAYS_AN_ACCOUNT_YOU_HOLD
         )

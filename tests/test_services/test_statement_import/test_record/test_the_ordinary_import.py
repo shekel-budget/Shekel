@@ -12,6 +12,7 @@ from app.models.statement_import import BankStatementLine, StatementImport
 from app.models.transaction import Transaction
 from app.services.statement_import import (
     StatementBalanceUnexplained,
+    bank_record,
     import_history,
     plan_statement,
 )
@@ -131,6 +132,7 @@ class TestItRecordsWhatTheBankSaid:
         assert outcome.balance.evidence is StatementBalanceEvidenceEnum.FILE_CHAIN
         [shown] = import_history(
             seed_user["user"].id, seed_user["account"].id,
+            bank_record(seed_user["account"].id),
         )
         assert shown.balance.evidence is outcome.balance.evidence
 

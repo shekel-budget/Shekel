@@ -161,8 +161,13 @@ class TestAStoresNAME:
         ("GROCER.COM 8005550100", "GROCER.COM"),
         ("GROCER.COM 800-555-0100", "GROCER.COM"),
         ("Grocer+ Member 2026", "Grocer+ Member"),
-        # Two additions on one name.
+        # Two additions on one name, in either order.
         ("LUMBER BARN #0042 8005550100", "LUMBER BARN"),
+        ("GROCER 1234 #0042", "GROCER"),
+        ("GROCER 1234 8005550100", "GROCER"),
+        # More than one space before an addition.
+        ("GROCER  1234", "GROCER"),
+        ("LUMBER BARN   #0042", "LUMBER BARN"),
     ])
     def test_it_drops_what_is_not_the_name(self, stated, name):
         """The rule's key is the store; the line keeps the bank's full wording."""
@@ -329,6 +334,7 @@ class TestWhatItRefuses:
         ("10000000000.00", "too large"),
         ("9999999999.995", "too large"),
         ("1E+30", "too large"),
+        ("1E+9999999", "too large"),
         ("0.00", "moves no money"),
         ("-0.004", "moves no money"),
     ])

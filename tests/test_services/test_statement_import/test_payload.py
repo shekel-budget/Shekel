@@ -24,7 +24,10 @@ def _parse_debit(cell):
     row[9] = cell
     return parse_statement(
         StatementSourceEnum.SECU_CHECKING_CSV,
-        build.build([row], totals=build.totals_row([row], debit="-1234.56")),
+        # Both totals stated, so the builder adds up no figure under test.
+        build.build([row], totals=build.totals_row(
+            [row], credit="0.00", debit="-1234.56",
+        )),
     )
 
 
@@ -40,6 +43,10 @@ def test_a_checking_figure_drops_its_DOLLAR_SIGN_and_THOUSANDS_comma():
     # ``Numeric(12, 2)`` overflow.
     ("0.00", "moves no money: its amount is '0.00'"),
     ("-10000000000.00", "too large to record: '-10000000000.00'"),
+    # Past what ``Decimal`` arithmetic itself will hold: taking its size with
+    # ``abs`` raised ``decimal.Overflow``, which nothing catches.
+    ("1E+9999999", r"too large to record: '1E\+9999999'"),
+    ("-1E+9999999", r"too large to record: '-1E\+9999999'"),
 ])
 def test_an_amount_the_database_would_refuse_is_refused_FIRST(cell, said):
     """In a sentence that names the figure, with nothing staged."""

@@ -168,6 +168,7 @@ class TestTheADDVerbSaysWHICHActItPerforms:
         """
         tab = AddTab(
             act=act, destinations=(), placement=None, records_a_refund=False,
+            income_category=None,
         )
         assert [
             tab.records_a_purchase, tab.records_income, tab.credits_this_card,

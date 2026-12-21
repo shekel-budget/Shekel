@@ -723,7 +723,6 @@ def bank_agreement(
     series = balance_at.cash_daily_facts_series(
         account, ctx, first_day, last_day,
     )
-    bank_moves = _bank_moves(account.id, first_day, last_day)
     folded = record.sampled_at(days)
     return BankAgreement(
         account_id=account.id,
@@ -737,7 +736,7 @@ def bank_agreement(
         last_record_on=last_record_on,
         runs=folded.runs,
         days=[
-            _agreement_day(day, series, bank_moves, folded) for day in days
+            _agreement_day(day, series, record, folded) for day in days
         ],
     )
 
@@ -745,7 +744,7 @@ def bank_agreement(
 def _agreement_day(
     day: date,
     series: "balance_at.CashDaySeries",
-    bank_moves: "dict[date, Decimal]",
+    record: "statement_import.BankRecord",
     folded: "statement_import.BankBalances",
 ) -> AgreementDay:
     """Return one day of the two records, each figure ``None`` where its side does not know it.
@@ -759,8 +758,9 @@ def _agreement_day(
     Args:
         day: The civil day.
         series: The account's day facts, and the day its books opened.
-        bank_moves: What the bank's lines moved on each drawn day carrying one.
-        folded: The bank's fold, whose runs are the imported windows.
+        record: The bank's own record, for what its lines moved on the day.
+        folded: That record sampled at the drawn days, whose runs are the
+            imported windows.
 
     Returns:
         The :class:`AgreementDay`.
@@ -770,7 +770,7 @@ def _agreement_day(
     return AgreementDay(
         day=day,
         bank_lines=(
-            bank_moves.get(day, _ZERO_MONEY)
+            record.moved_on(day)
             if _imported(folded.runs, day) else None
         ),
         recorded=facts.recorded if books_moved else None,
@@ -830,32 +830,3 @@ def covered_pieces(
         for run in runs
         if max(run.first_day, first_day) <= min(run.last_day, last_day)
     ]
-
-
-def _bank_moves(
-    account_id: int, first_day: date, last_day: date,
-) -> "dict[date, Decimal]":
-    """Return what the bank's recorded lines moved on each day of a range.
-
-    Args:
-        account_id: The account whose lines to read.
-        first_day: Inclusive first day.
-        last_day: Inclusive last day.
-
-    Returns:
-        ``{day: signed total}``, one entry per day in the range carrying at
-        least one line.
-
-    **The aggregate is the import package's**
-    (:func:`~app.services.statement_import.bank_daily_movements`), narrowed to
-    the range here rather than restated as a second
-    ``SUM(amount) GROUP BY posted_on`` -- which is what this was, and what an
-    adversarial review measured on 2026-08-24 as two queries answering one
-    question.  The narrowing is in Python because an account holds a few
-    hundred recorded days and the same list is what the fold prefix-sums.
-    """
-    return {
-        day: amount
-        for day, amount in statement_import.bank_daily_movements(account_id)
-        if first_day <= day <= last_day
-    }

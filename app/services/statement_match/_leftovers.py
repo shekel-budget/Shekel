@@ -34,12 +34,12 @@ below the three carries what that class was and what deleting it took:
   :attr:`Leftovers.add_shut` where it is still work the owner can finish -- the
   only bar is their own answer, which says nothing about what the line IS, or
   the line is a payment to THIS card, whose transfer they match or add
-  (ruling#5048);
+  (ruling#5048), or one that was returned;
 * every OTHER inflow becomes an uncategorized INCOME row
   (:class:`RecordableInflow`, ruling **bank_import:R-GW**).  On a CREDIT CARD
-  that is its cash back and nothing else: money coming in that no answer claims
-  is a refund the owner names an envelope for
-  (:meth:`~._bars.CreationBars.unclaimed_money_in`).
+  that is its cash back, and what a merchant answered with an income category
+  sends: money coming in that no answer claims is a refund the owner names an
+  envelope for (:meth:`~._bars.CreationBars.unclaimed_money_in`).
 
 **THERE IS NO FOURTH CLASS SINCE PLAN STEP ``bank_import:X-gm``, and deleting
 it is that step's own root cause.**  A line the bank dates MADE after it POSTED
@@ -311,7 +311,7 @@ def _barred_line(
         The :class:`~._bars.BarredLine`, or ``None`` when this line's merchant
         bars nothing -- in which case the caller resolves a destination for it.
     """
-    barred_by = bars.bar_for(line.merchant_id)
+    barred_by = bars.bar_for(amount=line.amount, merchant_id=line.merchant_id)
     if barred_by is None:
         return None
     return BarredLine(
@@ -529,8 +529,9 @@ def _recordable_inflows(
     review measured FALSE in a first draft of this docstring.
 
     **No bar is asked** (ruling **R-GJ**).  Two of the bars say this merchant's
-    money was SPENT, which a deposit is not; the third, a payment to this card,
-    is true of money arriving and its line is never routed here.
+    money was SPENT, which a deposit is not; a payment to this card is true of
+    money arriving and its line is never routed here; and one returned is money
+    going out.
 
     **A RULE is asked, since plan step ``bank_import:X-gj-2a``** (ruling
     **R-HT(a)**), and the two are not in tension: a bar refuses an act, and
@@ -600,7 +601,7 @@ def _one_inflow(
     return RecordableInflow(
         # **The POSTING day**, which is the day this row would settle on and
         # the day its period is resolved from -- one derivation, so the screen
-        # cannot offer a control the door then refuses.
+        # and the door cannot name two periods.
         line=line, pay_period_id=pay_period_id, withheld=withheld,
         placement=placement,
     )
@@ -752,7 +753,7 @@ def _add_refusal(line: BankLine, period_id: "int | None") -> "str | None":
         period_id: The pay period covering the day it was MADE, or ``None``.
             **The MADE day**, which is the day this purchase would be placed
             by and the day this was resolved from -- one derivation, so the
-            screen cannot offer a control the door refuses.
+            screen and the door cannot name two periods.
 
     Returns:
         The refusal sentence, or ``None`` when the door would take the line.
@@ -819,8 +820,8 @@ class Leftovers:
             work and this list is a holding state.
         add_shut: The offerable unexplained lines whose create door is shut and
             that are the owner's to finish: barred only by their own *never a
-            purchase* answer (**R-JH**), or a payment to this card
-            (ruling#5048).  **The same value as** :attr:`parked`
+            purchase* answer (**R-JH**), or a payment to this card or one
+            returned (ruling#5048).  **The same value as** :attr:`parked`
             **in a different list, and the list IS the difference**: a source's
             OBSERVATION that the money went to another account the owner holds
             is a disposition here, and neither of these is one -- the owner's

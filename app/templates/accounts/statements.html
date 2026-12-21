@@ -161,20 +161,23 @@
     <div class="card h-100">
       <div class="card-header"><i class="bi bi-bank"></i> What the bank has told us</div>
       <div class="card-body">
-        {% if span.line_count %}
+        {% if span.runs %}
         <div class="row text-center g-2 mb-3">
           <div class="col-4">
             <div class="fs-4 font-mono">{{ span.line_count }}</div>
             <div class="text-muted small">lines recorded</div>
           </div>
           <div class="col-4">
-            <div class="fs-6 font-mono">{{ span.first_day }} <span class="text-muted">to</span></div>
-            <div class="fs-6 font-mono">{{ span.last_day }}</div>
+            {# One line for each stretch the files declare, so days nobody
+               imported between two of them are never shown as covered. #}
+            {% for first_day, last_day in span.runs %}
+            <div class="fs-6 font-mono">{{ first_day }} <span class="text-muted">to</span> {{ last_day }}</div>
+            {% endfor %}
             <div class="text-muted small">covering</div>
           </div>
           <div class="col-4">
             <div class="fs-4 font-mono">{{ money(span.net_amount) }}</div>
-            <div class="text-muted small">net over that span</div>
+            <div class="text-muted small">net of those lines</div>
           </div>
         </div>
         {% else %}

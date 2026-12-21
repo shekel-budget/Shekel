@@ -83,6 +83,7 @@ from app.schemas.validation.statements import (
 from app.services.statement_import import (
     StatementImportError,
     available_sources,
+    bank_record,
     delete_import,
     import_history,
     recent_lines,
@@ -130,13 +131,16 @@ def statements(account_id):
         answer for both "not found" and "not yours".
     """
     account = load_cash_account_or_404(account_id)
+    # Read once: what the page says is covered and what each import's balance
+    # came to are both read off it.
+    record = bank_record(account_id)
 
     return render_template(
         "accounts/statements.html",
         account=account,
         sources=available_sources(account),
-        span=recorded_span(account_id),
-        imports=import_history(current_user.id, account_id),
+        span=recorded_span(account_id, record),
+        imports=import_history(current_user.id, account_id, record),
         lines=recent_lines(account_id),
         evidence_copy=EVIDENCE_COPY,
         not_placed_copy=NOT_PLACED_COPY,

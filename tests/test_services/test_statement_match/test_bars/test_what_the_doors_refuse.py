@@ -37,7 +37,7 @@ from tests.test_services.test_statement_match._builders import (
     the_merchant_id,
 )
 
-from ._helpers import CARD_MERCHANT, _a_card_payment, _a_swipe
+from ._helpers import CARD_MERCHANT, _a_card_payment, _a_swipe, the_bar
 
 
 class TestTheDoorRefusesABarredLine:
@@ -405,7 +405,7 @@ class TestACARDPAYMENTMerchantsCREDITIsBarredToo:
             seed_user["user"].id, seed_user["account"].id,
         )
 
-        assert bars.bar_for(the_merchant_id(seed_user, CARD_MERCHANT)) is (
+        assert the_bar(bars, the_merchant_id(seed_user, CARD_MERCHANT)) is (
             CreationBar.PAYS_AN_ACCOUNT_YOU_HOLD
         )
 

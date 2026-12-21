@@ -783,9 +783,12 @@ class TestTheAccountPageLinksHere:
         Once a release is told apart, TWO states reach this branch since
         ruling **bank_import:R-BI35**: the record reached the file and no day
         reconciled it (this case: the date-range export shape, whose header
-        states a figure its own lines cannot reach), or nothing recorded
+        states a figure its own lines cannot reach), or no recorded BALANCE
         reached the file (a file after a coverage gap while a level stands,
-        ``test_a_file_after_a_GAP_says_the_record_did_not_reach_it``).  The
+        ``test_a_file_after_a_GAP_says_the_record_did_not_reach_it``).  *The
+        badge said nothing already recorded reached it until task#5115*, which
+        is false of a file that follows straight on from recorded lines whose
+        own balance was placed nowhere (**finding#4905**).  The
         row cannot tell them apart -- the cause is known at the resolve
         alone, and the receipt says it -- so the badge names both.  *It said
         "its one cause" until the ruling, whose arm created the second*, and
@@ -819,9 +822,9 @@ class TestTheAccountPageLinksHere:
         assert badge.group(1).replace("&#39;", "'") == (
             "No day holds this figure: either no day this file covers "
             "reconciled it with what was already recorded before it was "
-            "imported, or nothing already recorded reached this file to "
-            "check it. Importing the file again says which, and what to do "
-            "about it."
+            "imported, or nothing already recorded gave a balance that "
+            "reaches this file, so there was none to check it against. "
+            "Importing the file again says which, and what to do about it."
         )
         assert "released" not in badge.group(1)
 

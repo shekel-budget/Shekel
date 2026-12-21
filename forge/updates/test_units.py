@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from tools.release._updates import HOST
+from tools.release import HOST
 
 HERE = Path(__file__).resolve().parent
 PREPARE, REFRESH, PUBLISH = ("shekel-update-prepare.service", "shekel-update-refresh.service",

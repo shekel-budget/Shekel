@@ -85,9 +85,10 @@ DOCKER = f"""#!{sys.executable}
 import json, os, sys
 from pathlib import Path
 compose = Path(sys.argv[sys.argv.index("--file") + 1])
+settings = compose.with_name("renovate.yaml")
 with open(os.environ["DOCKER_LOG"], "a", encoding="utf-8") as log:
     log.write(json.dumps({{"args": sys.argv[1:], "compose": compose.read_text(encoding="utf-8"),
-                          "settings": compose.with_name("renovate.yaml").read_text(encoding="utf-8"),
+                          "settings": settings.read_text(encoding="utf-8"),
                           "token": os.environ.get("RENOVATE_TOKEN"),
                           "repositories": os.environ.get("RENOVATE_REPOSITORIES")}}) + "\\n")
 sys.exit(int(os.environ.get("DOCKER_STATUS", "0")))

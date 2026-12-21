@@ -97,7 +97,8 @@ def test_every_title_names_the_release_whole() -> None:
     """Closing a pull request skips what its title names (ruling plan#2774).  Set above the rules,
     this gives way to Renovate's own title for an image, which names of a major its number alone
     (measured 2026-12-20); set by a rule for every package, and by no other, it stands."""
-    titled = [rule for rule in [SETTINGS, *SETTINGS["packageRules"]] if "commitMessageExtra" in rule]
+    titled = [rule for rule in [SETTINGS, *SETTINGS["packageRules"]]
+              if "commitMessageExtra" in rule]
     assert [rule.get("matchPackageNames") for rule in titled] == [["*"]]
     assert "newValue" in titled[0]["commitMessageExtra"]
     assert "newDigestShort" in titled[0]["commitMessageExtra"]

@@ -1,8 +1,13 @@
 # Shekel Budget App -- Tax law watch
 #
 # Fails every week from November 1 until next year's tax law is in the app,
-# so GitHub emails the failure even when nobody is pushing (plan step
-# salary:X-at-4; rulings salary:R-SAL74, R-SAL86, R-SAL87).
+# so the failure reaches the developer even when nobody is pushing (plan step
+# salary:X-at-4; rulings salary:R-SAL74, R-SAL86, R-SAL87): GitHub emails it,
+# and on the Gitea on this project's own computer, which sends no mail, a
+# program there files a card in the plan tracker from Gitea's record of the
+# run (tools/update/scheduled_alert.py; ruling#5416).  This file holds no
+# alert job: on Gitea any job is handed every secret, the tracker's alerts'
+# key with them.
 #
 # WHY THIS EXISTS.  The tax law is one copy in the code (app/tax_law/), so a
 # new year arrives only in a release that adds it, and nothing the app
@@ -14,14 +19,17 @@
 # before any release image is built (ruling R-SAL88).
 #
 # WHAT IT CANNOT DO, stated because the other two alarms carry these cases:
-#   * GitHub runs a schedule only from the DEFAULT branch, so this watch
-#     exists from the release that brings it to main;
+#   * GitHub, and Gitea 28.4.0 (measured 2026-12-21), run a schedule only
+#     from the DEFAULT branch, so this watch exists from the release that
+#     brings it to main;
 #   * in a public repository GitHub turns a schedule off after 60 days with
 #     no repository activity -- the quiet stretch this watch is for.  The
 #     in-app banner needs no pushes and no email, which is why ruling
 #     R-SAL87 put it on every page;
-#   * the failure email goes to whoever last edited the cron line below,
-#     subject to that account's notification settings.
+#   * on GitHub the failure email goes to whoever last edited the cron line
+#     below, subject to that account's notification settings;
+#   * on Gitea a run cancelled, by hand or at a job's own time limit, files
+#     no card (ruling#5417).
 #
 # It reads the REAL clock (scripts/check_tax_law.py docstring): it is not
 # part of the suite, so the calendar sweep's faked date cannot reach it.

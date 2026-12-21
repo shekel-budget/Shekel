@@ -25,6 +25,14 @@
 #
 # WEEKLY, not per-PR.  It is a full suite run per date; the per-PR clock
 # gate lives in ci.yml (``TZ: Pacific/Kiritimati``) and costs nothing.
+#
+# A FAILED RUN reaches the developer by GitHub's email, and on the Gitea on
+# this project's own computer, which sends no mail, by a card a program there
+# files in the plan tracker from Gitea's record of the run
+# (tools/update/scheduled_alert.py; ruling#5416).  This file holds no alert
+# job: on Gitea any job is handed every secret, the tracker's alerts' key with
+# them.  On Gitea a run cancelled, by hand or at a job's own time limit,
+# files no card (ruling#5417).
 
 name: Calendar sweep
 

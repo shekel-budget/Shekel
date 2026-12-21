@@ -29,11 +29,14 @@ UMask=0022
 Environment=PATH=/usr/bin
 ExecStart=/usr/local/lib/shekel-update/update.sh run /var/lib/shekel-update/share /var/lib/shekel-update/refresh
 # It reaches PyPI, and GitHub for uv's own Python, never this host: no address of the host's own
-# (the loopback interface carries each), and none of Docker's networks, where Gitea and
-# production's database answer. The resolver is on the LAN (/etc/resolv.conf, 2026-12-20).
+# (the loopback interface carries each), none of Docker's networks, where Gitea and production's
+# database answer, and no local socket, so no AF_UNIX: with it a program under this sandbox opened
+# 28 of this host's, the system bus's, systemd's and the desktop's X server's among them, and
+# without it none, while the whole refresh ran (measured 2026-12-20, as a user unit). The resolver
+# is on the LAN (/etc/resolv.conf, 2026-12-20).
 RestrictNetworkInterfaces=~lo
 IPAddressDeny=172.16.0.0/12
-RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictAddressFamilies=AF_INET AF_INET6
 ProtectSystem=strict
 ReadWritePaths=/var/lib/shekel-update/refresh
 InaccessiblePaths=/var/lib/shekel-update/clone /var/lib/shekel-update/keyed /etc/shekel-update

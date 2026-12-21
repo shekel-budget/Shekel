@@ -36,14 +36,21 @@ lands in `dev` is what the next run runs, with no release between.
 update account publishes the Monday refresh and is on `dev`'s list of who may merge, so the daily
 run can queue what is ready. Of what `forge/` pins, a pull request waits for a session, since a
 session installs it by hand; Renovate's own image is the exception, as `docker-compose.yml` runs
-from `dev`'s tip (`tools/quill/_versions.py`).
+from `dev`'s tip (`tools/quill/_versions.py`). With `dev`'s rule as "Before apply" sets it, Gitea
+refused Renovate's account and the sessions' a merge into `dev`, at once or once green (405), and
+Renovate's and the update account's a push to it (measured 2026-12-20 on a throwaway Gitea 28.4.0).
+
+**To skip a release, close its pull request.** Neither Renovate nor the publish opens it again, and
+the next release gets one of its own (ruling plan#2774; measured 2026-12-20 on a throwaway Gitea: of
+Renovate's, an image's digest, a download and a major stayed closed on the next run, and two images'
+next releases were opened; of the publish's, a major stayed closed).
 
 **Renovate runs on the system daemon, on Gitea's network.** Gitea answers on the host's loopback
 alone, which no container on josh's rootless daemon reaches; on Gitea's network a container reaches
 Gitea by its name and the internet both (measured 2026-12-20).
 
 **The refresh's account** is handed no credential, reads no home folder, writes its own folder
-alone, and reaches no address of this host's own and none of Docker's networks
+alone, and reaches no address or local socket of this host's own and none of Docker's networks
 (`shekel-update-refresh.service`). It reaches PyPI, and GitHub for uv's own Python.
 
 ## Where everything lives
@@ -87,11 +94,12 @@ echo 'REPOSITORY=http://127.0.0.1:3000/OWNER/NAME.git' |
 ```
 
 The update account's scopes: a push and a pull request need `write:repository`; the publish and the
-queue read each pull request's timeline at `/issues/N/timeline`, under Gitea's issues, hence
-`read:issue`, inferred from the path and not yet measured. Renovate's are what its Gitea calls reach
-(`modules/platform/gitea` of 45.44.5, read 2026-12-20): its own account (`/user`), its organization
-and that organization's labels (`/orgs`), the repository and its pull requests, and the comments and
-labels on them, which Gitea serves as issues.
+queue read each pull request's timeline at `/issues/N/timeline`, which answers 403 without
+`read:issue`. Renovate's are what its Gitea calls reach (`modules/platform/gitea` of 45.44.5, read
+2026-12-20): the repository and its pull requests, and three that each answer 403 without their own
+scope: its account (`/user`, `read:user`), an organization's labels (`/orgs`, `read:organization`)
+and a comment on a pull request (`write:issue`). Measured 2026-12-20 on a throwaway Gitea 28.4.0
+with the live one's settings.
 
 **The repository's settings**, Josh, on `OWNER/NAME`:
 
@@ -150,7 +158,7 @@ next run reads the new one; nothing need be restarted.
 sudo forge/updates/install.sh remove
 ```
 
-It stops and deletes every unit, the refresh's account, `/var/lib/shekel-update`,
-`/usr/local/lib/shekel-update` and Renovate's image. Left, for Josh to delete by hand: the three
-files in `/etc/shekel-update`, and the two accounts in Gitea (Site Administration, User Accounts),
-which deletes their tokens too.
+It stops and deletes every unit, the timers' record of when each last ran, the refresh's account,
+`/var/lib/shekel-update`, `/usr/local/lib/shekel-update` and Renovate's image. Left, for Josh to
+delete by hand: the three files in `/etc/shekel-update`, and the two accounts in Gitea (Site
+Administration, User Accounts), which deletes their tokens too.

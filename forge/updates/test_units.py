@@ -87,3 +87,9 @@ def test_the_refresh_holds_no_credential_and_reads_nothing_of_the_tokens() -> No
     assert {"/var/lib/shekel-update/clone", "/var/lib/shekel-update/keyed",
             "/etc/shekel-update"} <= set(service["InaccessiblePaths"])
     assert service["ProtectHome"] == ["yes"]
+
+
+def test_the_refresh_opens_no_local_socket() -> None:
+    """The system bus and systemd answer any account on one, and the package code it runs is
+    judged by nothing yet."""
+    assert unit(REFRESH)["Service"]["RestrictAddressFamilies"] == ["AF_INET", "AF_INET6"]

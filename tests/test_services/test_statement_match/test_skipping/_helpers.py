@@ -5,20 +5,12 @@
 
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
-from app.enums import StatementBalanceEvidenceEnum
 from app.services import bank_agreement
 from app.services.balance_at import BalanceContext
 from app.services.statement_match import Tab, reconcile_page, skip_line
 from tests._ledger_reads import nets_by_key_and_day
 
 from tests.test_services.test_statement_match._builders import a_scope
-
-
-#: The evidence class an anchored import states, so the agreement can price a
-#: bank balance at all.  The cases that need a REAL comparison use it; the rest
-#: pass ``None`` for the agreement, which is the state of an account no import
-#: has anchored.
-_FILE_CHAIN = StatementBalanceEvidenceEnum.FILE_CHAIN
 
 
 def _real_agreement(seed_user):

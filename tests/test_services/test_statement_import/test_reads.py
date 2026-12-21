@@ -35,6 +35,7 @@ from app.ref_seeds import _REF_TABLE_SEEDS
 from app.services import account_service
 from app.services.statement_import import (
     available_sources,
+    bank_record,
     import_history,
     recent_lines,
     record_statement,
@@ -52,6 +53,7 @@ from app.services.statement_import._reads import (
     orphan_merchants_by_import,
 )
 
+from tests._test_helpers import create_account_of_type, create_custom_debt
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
     a_merchant,
@@ -95,6 +97,16 @@ def _record(seed_user, account, entries, number=build.ACCOUNT_NUMBER,
     )
 
 
+def _span(account_id):
+    """What the statements page is told *account_id* has recorded."""
+    return recorded_span(account_id, bank_record(account_id))
+
+
+def _history(owner_id, account_id):
+    """The imports the statements page lists for *account_id*."""
+    return import_history(owner_id, account_id, bank_record(account_id))
+
+
 @pytest.fixture()
 def two_accounts(db, seed_user):
     """Return the seeded account plus a SECOND one owned by the same user."""
@@ -130,8 +142,8 @@ class TestEveryReaderIsScopedToItsOwnAccount:
             file_name="other.csv",
         )
 
-        assert recorded_span(mine.id).line_count == 3
-        assert recorded_span(theirs.id).line_count == 1
+        assert _span(mine.id).line_count == 3
+        assert _span(theirs.id).line_count == 1
 
     def test_recorded_span_dates_only_its_own_lines(
         self, app, db, seed_user, two_accounts,
@@ -146,9 +158,7 @@ class TestEveryReaderIsScopedToItsOwnAccount:
             file_name="other.csv",
         )
 
-        span = recorded_span(mine.id)
-        assert span.first_day == date(2026, 3, 2)
-        assert span.last_day == date(2026, 3, 4)
+        assert _span(mine.id).runs == [(date(2026, 3, 2), date(2026, 3, 4))]
 
     def test_recent_lines_returns_only_its_own(
         self, app, db, seed_user, two_accounts,
@@ -181,7 +191,7 @@ class TestEveryReaderIsScopedToItsOwnAccount:
             file_name="theirs.csv",
         )
 
-        assert [row.file_name for row in import_history(seed_user["user"].id, mine.id)] == [
+        assert [row.file_name for row in _history(seed_user["user"].id, mine.id)] == [
             "mine.csv",
         ]
 
@@ -371,7 +381,7 @@ class TestTheTwoReadsTheDeleteConfirmationSharesWithTheAct:
 
         by_id = {
             row.import_id: row
-            for row in import_history(seed_user["user"].id, account.id)
+            for row in _history(seed_user["user"].id, account.id)
         }
 
         assert by_id[first.import_id].removes.anchors == 1
@@ -400,7 +410,7 @@ class TestTheImportRowCarriesWhatTheBankSaid:
         mine, _ = two_accounts
         _record(seed_user, mine, _ENTRIES)
 
-        balance = import_history(seed_user["user"].id, mine.id)[0].balance
+        balance = _history(seed_user["user"].id, mine.id)[0].balance
 
         assert balance is not None
         assert balance.stated == Decimal("1534.19")
@@ -424,7 +434,7 @@ class TestTheImportRowCarriesWhatTheBankSaid:
             file_name="nobalance.csv", payload=without,
         )
 
-        assert import_history(seed_user["user"].id, mine.id)[0].balance is None
+        assert _history(seed_user["user"].id, mine.id)[0].balance is None
 
 
 class TestTheSpanIsArithmeticallyTrue:
@@ -437,7 +447,7 @@ class TestTheSpanIsArithmeticallyTrue:
         """
         _record(seed_user, seed_user["account"], _ENTRIES)
 
-        assert recorded_span(seed_user["account"].id).net_amount == Decimal(
+        assert _span(seed_user["account"].id).net_amount == Decimal(
             "1434.19"
         )
 
@@ -446,18 +456,17 @@ class TestTheSpanIsArithmeticallyTrue:
         _record(seed_user, seed_user["account"], _ENTRIES)
 
         assert isinstance(
-            recorded_span(seed_user["account"].id).net_amount, Decimal
+            _span(seed_user["account"].id).net_amount, Decimal
         )
 
     def test_an_account_with_nothing_recorded_answers_rather_than_raising(
         self, app, db, seed_user,
     ):
-        """A zero-count span with ``None`` days, not an absence to branch on."""
-        span = recorded_span(seed_user["account"].id)
+        """A zero-count span with no run, not an absence to branch on."""
+        span = _span(seed_user["account"].id)
 
         assert span.line_count == 0
-        assert span.first_day is None
-        assert span.last_day is None
+        assert span.runs == []
         assert span.net_amount == Decimal("0")
 
 
@@ -492,7 +501,7 @@ class TestTheLineListIsOrderedAndBounded:
         _record(seed_user, seed_user["account"], _ENTRIES, file_name="two.csv")
 
         assert [row.file_name for row in
-                import_history(seed_user["user"].id, seed_user["account"].id)][0] == "two.csv"
+                _history(seed_user["user"].id, seed_user["account"].id)][0] == "two.csv"
 
     def test_the_counts_and_the_window_are_DERIVED_per_import(
         self, app, db, seed_user,
@@ -513,7 +522,7 @@ class TestTheLineListIsOrderedAndBounded:
             [(date(2026, 3, 9), "-99.00", "LATER")], file_name="later.csv",
         )
 
-        rows = import_history(seed_user["user"].id, account.id)
+        rows = _history(seed_user["user"].id, account.id)
 
         assert [
             (row.file_name, row.line_count, row.recorded_count,
@@ -556,28 +565,49 @@ class TestTheLineListIsOrderedAndBounded:
         assert matches_by_import(account.id) == {}
         assert {
             row.import_id: row.matches_affected
-            for row in import_history(seed_user["user"].id, account.id)
+            for row in _history(seed_user["user"].id, account.id)
         } == {first.import_id: 0, again.import_id: 0}
 
 
 class TestTheOfferedSourcesAreTheUSABLEOnes:
-    """The form's options are the intersection of the ref table and the
-    adapter registry."""
+    """The form's options are the intersection of the ref table, the adapter
+    registry and the account's kind."""
 
-    def test_every_offered_source_has_a_label_and_a_parser(
-        self, app, db,
+    def test_each_KIND_of_account_is_offered_its_own_source(
+        self, app, db, seed_user,
     ):
-        """A source with no label could not be rendered; one with no parser
-        would fail deeper in with a worse message."""
-        offered = available_sources()
+        """A choice the door refuses every file of is not a choice.
 
-        assert offered
-        assert all(option.label for option in offered)
-        assert {option.value for option in offered} == {
+        And every member is offered to some account, so none is unreachable: a
+        source with no label could not be rendered, and one with no parser
+        would fail deeper in with a worse message.
+        """
+        card = create_account_of_type(
+            seed_user, db.session, "Credit Card", "Everyday Card",
+            anchor_balance=Decimal("0.00"),
+        )
+
+        on_checking = available_sources(seed_user["account"])
+        on_the_card = available_sources(card)
+
+        assert [option.value for option in on_checking] == ["secu_checking_csv"]
+        assert [option.value for option in on_the_card] == [
+            "capital_one_card_ofx",
+        ]
+        assert on_the_card[0].label == "Capital One card -- OFX download"
+        assert {option.value for option in on_checking + on_the_card} == {
             member.value for member in StatementSourceEnum
         }
 
-    def test_the_label_comes_from_the_ref_table(self, app, db):
+    def test_a_debt_that_is_NOT_a_card_is_offered_nothing(
+        self, app, db, seed_user,
+    ):
+        """No reader answers for the sign its bank would state a balance in."""
+        debt = create_custom_debt(seed_user, db.session)
+
+        assert available_sources(debt) == []
+
+    def test_the_label_comes_from_the_ref_table(self, app, db, seed_user):
         """IDs for logic, strings for display -- and the string lives in ref.
 
         **The expected string changed at plan step ``bank_import:X-gc``.**  It
@@ -591,7 +621,9 @@ class TestTheOfferedSourcesAreTheUSABLEOnes:
         graded -- that the label is READ FROM ``ref`` rather than written into
         the reader -- and the value it pins is now the true one.
         """
-        assert available_sources()[0].label == "SECU checking -- CSV export"
+        assert available_sources(seed_user["account"])[0].label == (
+            "SECU checking -- CSV export"
+        )
 
     def test_the_SEEDER_and_the_DATABASE_agree_about_that_label(
         self, app, db,

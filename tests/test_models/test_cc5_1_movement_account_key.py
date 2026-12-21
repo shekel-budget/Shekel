@@ -56,6 +56,27 @@ from tests._test_helpers import (
 #: This step's own revision, loaded so its SHIPPED callables are what runs.
 _M_CC5_1 = load_migration_module("9900b309f0b0_a_movements_account_is_its_own.py")
 
+#: The NEWER revision this one's downgrade depends on (task#5051): it
+#: dropped ``uq_transactions_id_account``, the superkey the old key returns on,
+#: once nothing pointed at it.  Alembic runs downgrades newest-first; these
+#: cases do the same by hand, as ``test_c13a_owner_backfill`` does.
+_M_CARD = load_migration_module(
+    "c6e1d4f8a27b_a_cards_spending_is_budgeted_on_checking.py",
+)
+
+
+def _downgrade(session):
+    """Run this revision's ``downgrade`` after its newer dependent's."""
+    _run(_M_CARD.downgrade, session)
+    _run(_M_CC5_1.downgrade, session)
+
+
+def _upgrade(session):
+    """Run this revision's ``upgrade``, then its newer dependent's."""
+    _run(_M_CC5_1.upgrade, session)
+    _run(_M_CARD.upgrade, session)
+
+
 _NEW_KEYS = (
     "fk_transaction_entries_account_id",
     "fk_transaction_entries_owner_transaction",
@@ -141,12 +162,12 @@ class TestTheRevisionRoundTrips:
         assert before >= 1
 
         assert _installed(db.session) == _UPGRADED
-        _run(_M_CC5_1.downgrade, db.session)
+        _downgrade(db.session)
         assert _installed(db.session) == _DOWNGRADED
         assert db.session.execute(
             text("SELECT count(*) FROM budget.transaction_entries"),
         ).scalar() == before
-        _run(_M_CC5_1.upgrade, db.session)
+        _upgrade(db.session)
         assert _installed(db.session) == _UPGRADED
 
     def test_upgrade_backfills_every_movement_from_its_row(
@@ -184,9 +205,9 @@ class TestTheRevisionRoundTrips:
             "longer tell a per-row backfill from a table-wide one"
         )
 
-        _run(_M_CC5_1.downgrade, db.session)
+        _downgrade(db.session)
         assert _installed(db.session)["column"] == 0
-        _run(_M_CC5_1.upgrade, db.session)
+        _upgrade(db.session)
 
         owners = _owners_of(
             db.session, ids_by_row[mine.id] + ids_by_row[theirs.id],
@@ -233,7 +254,7 @@ class TestTheDowngradeREFUSESAMovementOffItsRowsAccount:
         assert swipe.account_id != row.account_id
 
         with pytest.raises(RuntimeError) as exc:
-            _run(_M_CC5_1.downgrade, db.session)
+            _downgrade(db.session)
         assert str(exc.value).startswith(
             "1 budget.transaction_entries row(s) sit on an account other "
             "than their parent row's"
@@ -258,9 +279,9 @@ class TestTheDowngradeREFUSESAMovementOffItsRowsAccount:
         )
         db.session.commit()
 
-        _run(_M_CC5_1.downgrade, db.session)
+        _downgrade(db.session)
         assert _installed(db.session) == _DOWNGRADED
-        _run(_M_CC5_1.upgrade, db.session)
+        _upgrade(db.session)
         assert _installed(db.session) == _UPGRADED
 
 

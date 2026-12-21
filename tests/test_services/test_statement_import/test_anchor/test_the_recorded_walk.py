@@ -5,13 +5,13 @@ over the recorded lines, forward and backward, and the gap it will not cross.
 from datetime import date
 from decimal import Decimal
 
-from app.services.statement_import import CoverageGap
+from app.services.statement_import import BankAnchor, CoverageGap
 from tests.test_services.test_statement_import._placement_builder import (
     _seed_import,
     opening_of_a_file_on,
 )
 
-from ._helpers import _FILE_CHAIN, _CORROBORATED, _UNCORROBORATED
+from ._helpers import _FILE_CHAIN, _UNCORROBORATED
 
 
 class TestTheRecordedHistoryWalk:
@@ -45,7 +45,7 @@ class TestTheRecordedHistoryWalk:
         """
         _seed_import(
             db, seed_user["account"], stated="2459.60", effective_on=None,
-            evidence=None, lines=[(date(2026, 3, 1), "100.00")],
+            lines=[(date(2026, 3, 1), "100.00")],
         )
 
         assert opening_of_a_file_on(
@@ -63,7 +63,7 @@ class TestTheRecordedHistoryWalk:
         """
         _seed_import(
             db, seed_user["account"], stated="1085.00",
-            effective_on=date(2026, 3, 3), evidence=_FILE_CHAIN,
+            effective_on=date(2026, 3, 3), proved=True,
             lines=[(date(2026, 3, 1), "100.00"),
                    (date(2026, 3, 2), "-40.00"),
                    (date(2026, 3, 3), "25.00")],
@@ -86,7 +86,7 @@ class TestTheRecordedHistoryWalk:
         """
         _seed_import(
             db, seed_user["account"], stated="1085.00",
-            effective_on=date(2026, 3, 3), evidence=_FILE_CHAIN,
+            effective_on=date(2026, 3, 3), proved=True,
             lines=[(date(2026, 3, 1), "100.00"),
                    (date(2026, 3, 2), "-40.00"),
                    (date(2026, 3, 3), "25.00")],
@@ -100,39 +100,28 @@ class TestTheRecordedHistoryWalk:
             account_id, date(2026, 3, 1),
         ).amount == Decimal("1000.00")
 
-    def test_the_evidence_is_CAPPED_at_corroborated(self, app, db, seed_user):
-        """Agreeing with a proved anchor is corroboration, not proof.
-
-        The file being imported states no chain of its own, so it cannot
-        inherit ``file_chain`` however strong the anchor behind it is.
-        """
-        _seed_import(
-            db, seed_user["account"], stated="1100.00",
-            effective_on=date(2026, 3, 1), evidence=_FILE_CHAIN,
-            lines=[(date(2026, 3, 1), "100.00")],
-        )
-
-        known = opening_of_a_file_on(
-            seed_user["account"].id, date(2026, 3, 2),
-        )
-
-        assert known.evidence is _CORROBORATED
-
-    def test_the_evidence_is_no_STRONGER_than_the_anchor_behind_it(
+    def test_the_opening_NAMES_the_balance_it_was_worked_from(
         self, app, db, seed_user,
     ):
-        """The weakest link, at the database tier rather than in a unit."""
-        _seed_import(
+        """What a receipt names when no day of the file reconciles with it.
+
+        1,100.00 on 03-01 is the whole record, so a file opening on 03-02 is
+        worked from it: its file, its day, its figure and its import.
+        """
+        first = _seed_import(
             db, seed_user["account"], stated="1100.00",
-            effective_on=date(2026, 3, 1), evidence=_UNCORROBORATED,
-            lines=[(date(2026, 3, 1), "100.00")],
+            effective_on=date(2026, 3, 1), proved=True,
+            lines=[(date(2026, 3, 1), "100.00")], file_name="first.csv",
         )
 
         known = opening_of_a_file_on(
             seed_user["account"].id, date(2026, 3, 2),
         )
 
-        assert known.evidence is _UNCORROBORATED
+        assert known.worked_from == BankAnchor(
+            day=date(2026, 3, 1), balance=Decimal("1100.00"),
+            evidence=_FILE_CHAIN, file_name="first.csv", import_id=first.id,
+        )
 
     def test_the_STRONGEST_anchor_is_chosen_not_the_most_recent(
         self, app, db, seed_user,
@@ -143,25 +132,24 @@ class TestTheRecordedHistoryWalk:
         Two anchors on one account: a proved one at 03-01 and a later
         uncorroborated one at 03-02.  ``created_at`` is the IMPORT ACT's time,
         so ordering by it would take the weaker.  Walking from the proved
-        anchor gives 1100.00 and corroboration; from the weaker one it would
-        give 1150.00 and no corroboration.
+        anchor gives 1100.00; from the weaker one it would give 1150.00.
         """
         account = seed_user["account"]
         _seed_import(
             db, account, stated="1100.00", effective_on=date(2026, 3, 1),
-            evidence=_FILE_CHAIN, lines=[(date(2026, 3, 1), "100.00")],
+            proved=True, lines=[(date(2026, 3, 1), "100.00")],
             file_name="proved.csv",
         )
         _seed_import(
             db, account, stated="1150.00", effective_on=date(2026, 3, 2),
-            evidence=_UNCORROBORATED, lines=[(date(2026, 3, 2), "50.00")],
+            lines=[(date(2026, 3, 2), "50.00")],
             file_name="assumed.csv",
         )
 
         known = opening_of_a_file_on(account.id, date(2026, 3, 2))
 
         assert known.amount == Decimal("1100.00")
-        assert known.evidence is _CORROBORATED
+        assert known.worked_from.file_name == "proved.csv"
 
     def test_a_GAP_in_coverage_answers_NOTHING_rather_than_a_wrong_figure(
         self, app, db, seed_user,
@@ -178,7 +166,7 @@ class TestTheRecordedHistoryWalk:
         """
         _seed_import(
             db, seed_user["account"], stated="1100.00",
-            effective_on=date(2026, 3, 3), evidence=_FILE_CHAIN,
+            effective_on=date(2026, 3, 3), proved=True,
             lines=[(date(2026, 3, 1), "100.00"),
                    (date(2026, 3, 3), "0.01")],
             period=(date(2026, 3, 1), date(2026, 3, 3)),
@@ -198,7 +186,7 @@ class TestTheRecordedHistoryWalk:
         """
         _seed_import(
             db, seed_user["account"], stated="1100.00",
-            effective_on=date(2026, 3, 3), evidence=_FILE_CHAIN,
+            effective_on=date(2026, 3, 3), proved=True,
             lines=[(date(2026, 3, 1), "100.00"),
                    (date(2026, 3, 3), "0.01")],
             period=(date(2026, 3, 1), date(2026, 3, 3)),
@@ -222,12 +210,12 @@ class TestTheRecordedHistoryWalk:
         """
         _seed_import(
             db, seed_user["account"], stated="1100.00",
-            effective_on=date(2026, 3, 1), evidence=_FILE_CHAIN,
+            effective_on=date(2026, 3, 1), proved=True,
             lines=[(date(2026, 3, 1), "100.00")],
         )
         _seed_import(
             db, seed_second_user["account"], stated="9000.00",
-            effective_on=date(2026, 3, 1), evidence=_FILE_CHAIN,
+            effective_on=date(2026, 3, 1), proved=True,
             lines=[(date(2026, 3, 1), "8000.00")],
             file_name="other.csv",
         )
@@ -243,12 +231,12 @@ class TestTheRecordedHistoryWalk:
     def test_a_file_continuing_an_ASSUMED_run_opens_from_THAT_runs_anchor(
         self, app, db, seed_user,
     ):
-        """Ruling **R-BAL66**: the anchor that priced the day is the cap.
+        """Ruling **R-BAL66**: the anchor that priced the day is the one named.
 
         January holds a proved level; March, across an unimported February,
         holds an assumed 500.00 at 03-20.  A file starting 03-21 opens at
-        500.00 -- walked from March's own anchor -- and is held
-        ``uncorroborated``, never stronger than that anchor.  Before plan
+        500.00, walked from March's own anchor and not from the stronger one
+        January holds.  Before plan
         step ``balance:X-bj-1b`` the account-wide walk from the proved
         January level could not reach 03-20, so this file got no opening and
         a GUESSED day; it gets a SOLVED one now.
@@ -256,19 +244,20 @@ class TestTheRecordedHistoryWalk:
         account = seed_user["account"]
         _seed_import(
             db, account, stated="1000.00", effective_on=date(2026, 1, 31),
-            evidence=_FILE_CHAIN, lines=[(date(2026, 1, 31), "10.00")],
+            proved=True, lines=[(date(2026, 1, 31), "10.00")],
             file_name="january.csv",
         )
         _seed_import(
             db, account, stated="500.00", effective_on=date(2026, 3, 20),
-            evidence=_UNCORROBORATED, file_name="march.csv",
+            file_name="march.csv",
             lines=[(date(2026, 3, 20), "-5.00")],
         )
 
         known = opening_of_a_file_on(account.id, date(2026, 3, 21))
 
         assert known.amount == Decimal("500.00")
-        assert known.evidence is _UNCORROBORATED
+        assert known.worked_from.file_name == "march.csv"
+        assert known.worked_from.evidence is _UNCORROBORATED
 
     def test_a_file_starting_inside_a_GAP_still_opens_on_nothing(
         self, app, db, seed_user,
@@ -277,12 +266,12 @@ class TestTheRecordedHistoryWalk:
         account = seed_user["account"]
         _seed_import(
             db, account, stated="1000.00", effective_on=date(2026, 1, 31),
-            evidence=_FILE_CHAIN, lines=[(date(2026, 1, 31), "10.00")],
+            proved=True, lines=[(date(2026, 1, 31), "10.00")],
             file_name="january.csv",
         )
         _seed_import(
             db, account, stated="500.00", effective_on=date(2026, 3, 20),
-            evidence=_UNCORROBORATED, file_name="march.csv",
+            file_name="march.csv",
             lines=[(date(2026, 3, 20), "-5.00")],
         )
 
@@ -298,25 +287,25 @@ class TestTheRecordedHistoryWalk:
         Anchor: proved 1000.00 at 03-05 over +100.00 (03-01), -40.00
         (03-03), +25.00 (03-05).  A statement that assumed 1075.00 for 03-03
         sits between the anchor and the opening day and is off by -100.00.
-        The balance before 03-02 is still the anchor's walk, 1015.00, and
-        still ``corroborated``: the checkpoint is the weaker figure by rank,
+        The balance before 03-02 is still the anchor's walk, 1015.00, worked
+        from the proved file: the checkpoint is the weaker figure by rank,
         and the comparison is an instrument, never a gate (**R-GF**).
         """
         account = seed_user["account"]
         _seed_import(
             db, account, stated="1000.00", effective_on=date(2026, 3, 5),
-            evidence=_FILE_CHAIN, file_name="ytd.csv",
+            proved=True, file_name="ytd.csv",
             lines=[(date(2026, 3, 1), "100.00"),
                    (date(2026, 3, 3), "-40.00"),
                    (date(2026, 3, 5), "25.00")],
         )
         _seed_import(
             db, account, stated="1075.00", effective_on=date(2026, 3, 3),
-            evidence=_UNCORROBORATED, file_name="guessed.csv", lines=[],
+            file_name="guessed.csv", lines=[],
             period=(date(2026, 3, 1), date(2026, 3, 3)),
         )
 
         known = opening_of_a_file_on(account.id, date(2026, 3, 2))
 
         assert known.amount == Decimal("1015.00")
-        assert known.evidence is _CORROBORATED
+        assert known.worked_from.file_name == "ytd.csv"

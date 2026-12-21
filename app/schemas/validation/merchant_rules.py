@@ -347,7 +347,7 @@ _PREFIXED_ANSWERS: "tuple[tuple[str, RuleAnswer], ...]" = (
 #: statement writes at most one small row and moves nothing, and the section
 #: submits every merchant it renders -- so most of a real pass is no-ops.
 #: Bounded by what an account can actually show: the developer's own 361-line
-#: export names 59 distinct merchants, and ``_secu_csv.MAX_LINES`` caps an
+#: export names 59 distinct merchants, and ``_payload.MAX_LINES`` caps an
 #: import at 20,000 lines.  2,000 is far past any real statement and still
 #: refuses a body inventing merchants.
 _MAX_RULE_ITEMS: int = 2000

@@ -271,15 +271,16 @@ def _line_token(document, line_id):
     """Return the ONE ``line-<line_id>`` token *document* rendered.
 
     Plan step ``bank_import:X-f6b-2``, ruling **bank_import:R-BI14**: a
-    card and its MATCH pane each carry the bank line AS THE SCREEN SHOWED IT
-    as a hidden input, and a browser submits it with every press and every
-    re-price (``hx-include="closest .rec-card"``).  A case that posts a
-    fragment body by hand reads the token off the document it rendered
+    card carries the bank line AS THE SCREEN SHOWED IT as a hidden input
+    beside the day its header prints, and a browser submits it with every
+    press and every re-price (``hx-include="closest .rec-card"``).  The MATCH
+    pane carries none (task#5055), so it is read off the PAGE.  A case that
+    posts a fragment body by hand reads the token off the page it rendered
     rather than spelling one, for :func:`_post`'s reason: a hand-picked
     payload is the shape that hid a dead control once.
 
     Args:
-        document: The rendered page or pane, as text.
+        document: The rendered page, as text.
         line_id: The bank line.
 
     Returns:
@@ -399,13 +400,10 @@ class _TestThePaneOffersWHEREADifferenceGoesMembers:
             The rendered pane, as text.
         """
         # The line AS THE SCREEN SHOWED IT travels with every re-price
-        # (ruling R-BI14); it is read off the pane's own bare render rather
-        # than spelled here, as :func:`_line_token` says.
-        bare = auth_client.post(
-            _match_url(seed_user["account"].id, line.id),
-            data={"csrf_token": "x"},
-        ).get_data(as_text=True)
-        body = [("csrf_token", "x"), (f"line-{line.id}", _line_token(bare, line.id))]
+        # (ruling R-BI14); it is read off the page rather than spelled here,
+        # as :func:`_line_token` says.
+        page = _page(auth_client, seed_user)
+        body = [("csrf_token", "x"), (f"line-{line.id}", _line_token(page, line.id))]
         body += [(f"rows-{line.id}", token) for token in rows]
         if chosen is not None:
             body.append((f"consent-{line.id}", chosen))
@@ -413,6 +411,12 @@ class _TestThePaneOffersWHEREADifferenceGoesMembers:
             _match_url(seed_user["account"].id, line.id),
             data=MultiDict(body),
         ).get_data(as_text=True)
+
+
+def _open_url(account_id, line_id, tab=None):
+    """Return the Reconcile page's URL with one card's MATCH pane in the document."""
+    query = f"?open={line_id}" if tab is None else f"?tab={tab}&open={line_id}"
+    return f"/accounts/{account_id}/statements/reconcile{query}"
 
 
 def _open(auth_client, seed_user, line_id, tab=None):
@@ -427,9 +431,8 @@ def _open(auth_client, seed_user, line_id, tab=None):
     Returns:
         The rendered page, as text.
     """
-    query = f"?open={line_id}" if tab is None else f"?tab={tab}&open={line_id}"
     response = auth_client.get(
-        f"/accounts/{seed_user['account'].id}/statements/reconcile{query}"
+        _open_url(seed_user["account"].id, line_id, tab),
     )
     assert response.status_code == 200, (
         f"the page did not render: {response.status_code}"

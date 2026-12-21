@@ -196,7 +196,7 @@ class Transfer(
         # -- ``id`` is already the primary key -- and exist only because
         # PostgreSQL requires a UNIQUE over exactly the referenced columns
         # before a composite foreign key may target them: the construction
-        # ``uq_transactions_id_account`` uses one table over.
+        # ``uq_transactions_id_user`` uses one table over.
         db.UniqueConstraint(
             "id", "from_account_id", name="uq_transfers_id_from_account",
         ),

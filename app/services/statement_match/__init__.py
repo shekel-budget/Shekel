@@ -87,7 +87,8 @@ The public surface, and what each piece is for:
   ``bank_import:X-gj-2b-2``).
 * :class:`CreationBars` -- which of an account's merchants may NOT become
   purchases at all, and why (ruling **R-GJ**, plan step ``bank_import:X-ga``).
-  Two bars: the owner answered *never a purchase*, or a SOURCE files the
+  Three bars: the owner answered *never a purchase*, a card's own statement
+  calls the line a payment to that card, or a SOURCE files the
   merchant as a payment to a credit card and they have not answered for it at
   all.  A barred line is not offered a create control and is refused at the
   door; it is listed as a :class:`BarredLine` beside the hand-build form, where

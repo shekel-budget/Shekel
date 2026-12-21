@@ -19,11 +19,11 @@ from decimal import Decimal
 
 import pytest
 
-from app.enums import StatementBalanceEvidenceEnum
 from app.models.account import AccountAnchorHistory
 from app.services.statement_import import (
     bank_levels,
     covered_runs,
+    bank_record,
     delete_import,
     fold_bank_balances,
     import_history,
@@ -47,7 +47,6 @@ from .test_worked_back_opening import (
     _upload,
 )
 
-_FILE_CHAIN = StatementBalanceEvidenceEnum.FILE_CHAIN
 
 #: August, which proves 2,000.00 - 10.00 - 5.00 = 1,985.00 on 08-21.
 _AUGUST = [
@@ -129,7 +128,7 @@ class TestTheDaysAPlacementWasWorkedOutOver:
             (_march(20, 25), 19), (_march(11, 19), 15),
         ):
             _seed_import(
-                db, account, stated="100.00", evidence=_FILE_CHAIN,
+                db, account, stated="100.00",
                 effective_on=date(2026, 3, placed_on), period=(first, last),
                 file_name=f"{first.day}.csv",
             )
@@ -317,7 +316,9 @@ class TestADeleteWithdrawsByTheSameRule:
         )
         previewed = {
             row.import_id: row.removes.anchors
-            for row in import_history(user_id, account_id)
+            for row in import_history(
+                user_id, account_id, bank_record(account_id),
+            )
         }
 
         removal = delete_import(older.import_id, user_id, account_id)
@@ -349,7 +350,9 @@ class TestADeleteWithdrawsByTheSameRule:
         )
         previewed = {
             row.import_id: row.removes.anchors
-            for row in import_history(user_id, account_id)
+            for row in import_history(
+                user_id, account_id, bank_record(account_id),
+            )
         }
 
         removal = delete_import(earlier.import_id, user_id, account_id)
@@ -375,7 +378,9 @@ class TestADeleteWithdrawsByTheSameRule:
         )
         previewed = {
             row.import_id: row.removes.anchors
-            for row in import_history(user_id, account_id)
+            for row in import_history(
+                user_id, account_id, bank_record(account_id),
+            )
         }
 
         removal = delete_import(mistaken.import_id, user_id, account_id)
@@ -417,7 +422,9 @@ class TestADeleteWithdrawsByTheSameRule:
         assert (emptied.lines_removed, emptied.anchors_released) == (0, 0)
         previewed = {
             row.import_id: row.removes.anchors
-            for row in import_history(user_id, account_id)
+            for row in import_history(
+                user_id, account_id, bank_record(account_id),
+            )
         }
 
         removal = delete_import(third.import_id, user_id, account_id)

@@ -136,7 +136,7 @@ class StatementMatch(AccountScopedMixin, UserScopedMixin, CreatedAtMixin,
         # and exists only because PostgreSQL requires a UNIQUE over exactly the
         # referenced columns before a composite foreign key may target them.
         # The same construction, for the same reason, as
-        # ``uq_transactions_id_account``.
+        # ``uq_transactions_id_user``.
         db.UniqueConstraint(
             "id", "account_id", name="uq_statement_matches_id_account",
         ),
@@ -412,11 +412,19 @@ class StatementMatchCreation(db.Model):
 
     Columns:
         match_id -- the act that created this row.
-        account_id -- the account, held equal to the act's by
-            ``fk_statement_match_creations_match_account`` and to the SUBJECT's
-            by whichever of the two composite keys applies.  The same
-            construction, for the same reason, as
+        account_id -- the STATEMENT's account, held equal to the act's by
+            ``fk_statement_match_creations_match_account`` and to a created
+            PURCHASE's by ``fk_statement_match_creations_entry_account``: the
+            purchase is the money the bank showed, so it moved on this account.
+            The same construction, for the same reason, as
             :class:`StatementMatchMember`'s.
+        user_id -- the owner, held equal to the account's by
+            ``fk_statement_match_creations_owner`` so it is a co-located key
+            rather than a copy, and to a created ROW's by
+            ``fk_statement_match_creations_transaction_owner``.  **It is what a
+            created row is held by** (task#5051): a card's act makes
+            its envelope on Checking, where the spending is budgeted, so that
+            row's account is not the statement's and its owner is.
         transaction_id -- the budget row, when the subject is one.
         transaction_entry_id -- the purchase, when the subject is one.
         created_version_id -- the subject's ``version_id`` as this act left it.
@@ -424,8 +432,8 @@ class StatementMatchCreation(db.Model):
             existed" state left for a NULL to mean.
 
     Whichever of the two the arc carries is reachable as :attr:`transaction` or
-    :attr:`entry`, joined on the composite key exactly as
-    :class:`StatementMatchMember`'s two are.
+    :attr:`entry`, joined on its own composite key: the row with its owner, the
+    purchase with its account.
 
     **The revision is the whole predicate, and that is why it is a version
     rather than a flag.**  "Still has no category and still holds the figure we
@@ -488,16 +496,29 @@ class StatementMatchCreation(db.Model):
             name="fk_statement_match_creations_match_account",
             ondelete="CASCADE",
         ),
-        # ...and IS its subject's.  ``MATCH SIMPLE`` (PostgreSQL's default) is
-        # what lets the two sit beside one another: a creation whose
-        # ``transaction_id`` is NULL satisfies that key whatever
-        # ``account_id`` says.
+        # ...and this creation's owner IS that account's, guaranteed rather
+        # than maintained -- keyed onto ``uq_accounts_id_user``, the
+        # construction ``fk_merchant_rules_owner`` uses.
         db.ForeignKeyConstraint(
-            ["transaction_id", "account_id"],
-            ["budget.transactions.id", "budget.transactions.account_id"],
-            name="fk_statement_match_creations_transaction_account",
+            ["account_id", "user_id"],
+            ["budget.accounts.id", "budget.accounts.user_id"],
+            name="fk_statement_match_creations_owner",
             ondelete="CASCADE",
         ),
+        # ...and IS the created ROW's owner.  **The owner and not the account
+        # since task#5051** (finding#1511): a card's act makes
+        # its envelope on Checking, which the account key refused.  ``MATCH
+        # SIMPLE`` (PostgreSQL's default) is what lets the two subject keys sit
+        # beside one another: a creation whose ``transaction_id`` is NULL
+        # satisfies this one whatever ``user_id`` says.
+        db.ForeignKeyConstraint(
+            ["transaction_id", "user_id"],
+            ["budget.transactions.id", "budget.transactions.user_id"],
+            name="fk_statement_match_creations_transaction_owner",
+            ondelete="CASCADE",
+        ),
+        # ...while a created PURCHASE is on the statement's own account, whose
+        # money it is.
         db.ForeignKeyConstraint(
             ["transaction_entry_id", "account_id"],
             ["budget.transaction_entries.id",
@@ -524,10 +545,11 @@ class StatementMatchCreation(db.Model):
 
     id = db.Column(db.Integer, primary_key=True)
     # No direct single-column keys: every relationship above is reached through
-    # a composite key that also holds the account equal.  Same shape, same
-    # reason, as ``statement_match_members``'.
+    # a composite key that also holds the account or the owner equal.  Same
+    # shape, same reason, as ``statement_match_members``'.
     match_id = db.Column(db.Integer, nullable=False)
     account_id = db.Column(db.Integer, nullable=False)
+    user_id = db.Column(db.Integer, nullable=False)
     transaction_id = db.Column(db.Integer)
     transaction_entry_id = db.Column(db.Integer)
     created_version_id = db.Column(db.Integer, nullable=False)
@@ -538,6 +560,10 @@ class StatementMatchCreation(db.Model):
     )
     # The same two-column join, for the same reason, as
     # :class:`StatementMatchMember`'s two -- and here it does one more thing.
+    # **The row is joined with its OWNER, as its key is**: joined with the
+    # statement's account, an envelope a card's act made on Checking would load
+    # as ``None``, which the undo reads as *that row has gone* and leaves
+    # standing without a word.
     # The undo reached each subject with ``db.session.get`` and paid 478
     # queries folding 230 acts, so a bulk reader had to WARM the identity map
     # first and then HOLD the result, SQLAlchemy's identity map being weak.  A
@@ -546,7 +572,7 @@ class StatementMatchCreation(db.Model):
     # thing a caller can forget.
     transaction = db.relationship(
         "Transaction",
-        foreign_keys=[transaction_id, account_id],
+        foreign_keys=[transaction_id, user_id],
         viewonly=True,
     )
     entry = db.relationship(

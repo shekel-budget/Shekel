@@ -118,6 +118,47 @@ class StatementBalanceUnexplained(StatementImportError):
         )
 
 
+class StatementAccountKindMismatch(StatementImportError):
+    """The source exports one KIND of account and this account is another.
+
+    A card's export chosen on an account that is not a card, or a bank
+    account's export chosen on a debt (plan step ``bank_import:X-hf``,
+    step#1242).  :class:`StatementAccountMismatch` cannot catch it: that one
+    compares the file's own account name with the one recorded before, and a
+    FIRST import has none recorded, so the wrong account would be learned as
+    the right one.
+
+    **It is also what keeps a debt's balance in the held sign**
+    (**finding#1512**, ruling **credit_card:R-CC47**).  A bank that states what is
+    OWED as a positive figure would otherwise have it recorded as money the
+    account holds, off by twice the debt; only a reader built for a card's
+    file has answered for that sign.
+
+    Attributes:
+        account_name: The Shekel account the file was offered to.
+        for_a_card: Whether the source exports a card's statement.
+    """
+
+    def __init__(self, account_name, *, for_a_card):
+        self.account_name = account_name
+        self.for_a_card = for_a_card
+        cause, remedy = (
+            (
+                f"This kind of file is a credit card's statement, and "
+                f"'{account_name}' is not a credit card.",
+                "Import it on the statements page of the card it is for.",
+            )
+            if for_a_card else
+            (
+                f"This kind of file is a bank account's statement, and "
+                f"'{account_name}' is an account you owe money on.",
+                "Import it on the statements page of the bank account it is "
+                "for.",
+            )
+        )
+        super().__init__(f"{cause}  Nothing was imported.  {remedy}")
+
+
 class StatementAccountMismatch(StatementImportError):
     """The file names an account other than the one it is being imported into.
 

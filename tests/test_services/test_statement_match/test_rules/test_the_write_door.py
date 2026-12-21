@@ -346,9 +346,12 @@ class TestWhatTheWriteDoorRefuses:
     ):
         """A statement is one bank's record of ONE account.
 
-        ``fk_merchant_rules_template_account`` makes it unwritable
+        ``fk_merchant_rules_template_owner`` makes it unwritable
         anyway, and this is what turns that into a sentence rather than an
-        ``IntegrityError`` reaching the owner as "Something went wrong".
+        ``IntegrityError`` reaching the owner as "Something went wrong".  The
+        account is another OWNER's here; one of this owner's own that the
+        statement's spending is not budgeted on is
+        ``test_a_cards_statement``'s, where the door is the only refusal.
         """
         other = a_transaction(
             seed_second_user, name="Groceries", is_envelope=True,
@@ -363,7 +366,7 @@ class TestWhatTheWriteDoorRefuses:
 
         assert recorded.stated == ()
         assert len(recorded.refused) == 1
-        assert "no recurring envelope on this account" in recorded.refused[0]
+        assert "no recurring envelope for Amazon to go into" in recorded.refused[0]
         assert db.session.query(MerchantRule).count() == 0
 
     def test_a_template_that_does_NOT_TRACK_PURCHASES_is_refused(
@@ -581,7 +584,7 @@ class TestWhatARuleMayNAME:
             seed_user, name="Paycheck", income=True, is_envelope=True,
         )
 
-        offered = offerable_templates(seed_user["account"].id)
+        offered = offerable_templates((seed_user["account"].id,))
 
         assert offered == {envelope.template_id: "Groceries"}
 
@@ -592,7 +595,7 @@ class TestWhatARuleMayNAME:
         a_transaction(seed_second_user, name="Groceries", is_envelope=True)
         db.session.flush()
 
-        assert offerable_templates(seed_user["account"].id) == {}
+        assert offerable_templates((seed_user["account"].id,)) == {}
 
 
 class TestRestatingOneCOLUMNIsStillAChange:

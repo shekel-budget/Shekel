@@ -103,7 +103,7 @@ class StatementUploadSchema(BaseSchema):
 #: replaces the one this paragraph used to quote.*
 #:
 #: **A bound that fires is REFUSED and said, never silently truncated.**  An
-#: import may carry ``_secu_csv.MAX_LINES`` = 20,000 lines, so an account can
+#: import may carry ``_payload.MAX_LINES`` = 20,000 lines, so an account can
 #: in principle offer more acts than this; the owner is told to apply the pass
 #: in two rather than having half of what they ticked dropped without a word.
 MAX_BATCH_ITEMS: int = 500

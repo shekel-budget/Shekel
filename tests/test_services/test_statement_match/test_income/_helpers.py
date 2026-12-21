@@ -4,9 +4,14 @@
 
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.services.statement_match import RuleView, IncomeCreation, record_income_from_line
+from app.services.statement_match import IncomeCreation, record_income_from_line
 
-from tests.test_services.test_statement_match._builders import a_bank_line, a_scope, an_import
+from tests.test_services.test_statement_match._builders import (
+    a_bank_line,
+    a_scope,
+    an_answers,
+    an_import,
+)
 
 
 def _a_deposit(seed_user, amount="0.15", **kwargs):
@@ -30,10 +35,10 @@ def _a_deposit(seed_user, amount="0.15", **kwargs):
 def _record(seed_user, line, account=None):
     """Run the door for one line, through a scope derived at the point of use.
 
-    **The RULE VIEW is derived at the point of use too**, for the reason the
-    scope is (:func:`a_scope`): the door reads it to decide what the deposit is
-    filed under (**R-HT(a)**), and a stale one would answer with rules a case
-    had just replaced.  ``apply_reviewed`` derives it once per batch and
+    **The ANSWERS are derived at the point of use too**, for the reason the
+    scope is (:func:`a_scope`): the door reads them to decide whether the line
+    is its own and what it is filed under (**R-HT(a)**), and a stale read would
+    answer with rules a case had just replaced.  ``apply_reviewed`` derives it once per batch and
     threads it; a case calling this door directly stands in for that caller.
 
     Args:
@@ -44,10 +49,9 @@ def _record(seed_user, line, account=None):
     Returns:
         The :class:`~app.services.statement_match.RecordedIncome`.
     """
-    scope = a_scope(seed_user, account)
     return record_income_from_line(
-        IncomeCreation(line_id=line.id), scope,
-        RuleView.build(scope.owner_id, scope.account_id),
+        IncomeCreation(line_id=line.id), a_scope(seed_user, account),
+        an_answers(seed_user, account),
     )
 
 

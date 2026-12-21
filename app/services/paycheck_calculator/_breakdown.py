@@ -58,9 +58,9 @@ class PricedLine:
     ``paycheck_line_kind_id`` is the kind the line was priced AS, since plan
     step **salary:S11-c-2c**: the engine's stub picker keeps the taxed kinds'
     lines by it, on the paycheck's side and the stub's alike, so the set of
-    kinds a tax formula reads is written once (``_stubs.TAXED_KINDS``).
+    kinds a tax formula reads is written once (``_stub_figures.TAXED_KINDS``).
     **REQUIRED and keyword-only since plan step salary:S11-e** (ledger row
-    **SAL-597**): it defaulted to ``None``, and ``_stubs._taxed`` keeps a line
+    **SAL-597**): it defaulted to ``None``, and ``_stub_figures._taxed`` keeps a line
     only by its kind, so a constructor that forgot it had the line dropped
     from the taxed set with no error and the stub picker comparing the wrong
     lines.  Required, no constructor can forget it; keyword-only, none can
@@ -162,7 +162,7 @@ def waterfall_net(
     plan step **salary:S11-b**).  With :func:`waterfall_gross` it is the whole
     arithmetic the two share; which LINES feed each total is each caller's own
     grouping (the engine's pass per kind, a stub's sum per kind in
-    :func:`~._stubs.stub_totals`), so a new kind changes these signatures and
+    :func:`~._stub_figures.stub_totals`), so a new kind changes these signatures and
     both callers answer the change.
 
     Args:
@@ -203,7 +203,7 @@ def totals_by_kind(rows: Iterable) -> dict[PaycheckLineKindEnum, Decimal]:
     """Return what *rows* add up to, kind by kind: every kind keyed, ``ZERO`` where none.
 
     **The one summation of a kind's amounts** (plan step salary:S11-e), read
-    by a pay stub's totals (:func:`~._stubs.stub_totals`, where it lived until
+    by a pay stub's totals (:func:`~._stub_figures.stub_totals`, where it lived until
     then) and by :func:`pre_fica_total`, so the paycheck side and the stub
     side of a stub-priced paycheck total each kind by the same rule.  Each
     row counts under the kind it carries: the kind a priced line was priced
@@ -288,7 +288,7 @@ class TaxLines:
     default would let a constructor forget it, and a paycheck priced on
     another year's rules would render as a plain figure again, the defect
     N-235 names.  So nothing builds figures priced on no law as this value:
-    a pay stub's printed taxes are read by kind (``_stubs._printed_taxes``).
+    a pay stub's printed taxes are read by kind (``_stub_figures._printed_taxes``).
     """
     federal: Decimal = ZERO
     state: Decimal = ZERO

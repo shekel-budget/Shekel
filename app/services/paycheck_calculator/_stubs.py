@@ -72,58 +72,27 @@ above the stub's (``0.00 + formulas(paycheck) - formulas(stub)``, floored),
 and every paycheck before the first stub at the full 6.2%, where the deleted
 calibration priced ``$0.00``.  It moves ``$0.00`` for a worker the tax covers.
 
-**What "the same lines" means, decided here** (applications of
-**balance:R-BAL207**, the developer's standing rule that behaviour he cannot
-see is decided by the best from-scratch design): a stub has the paycheck's
-lines when the TAXED lines it records at a NON-ZERO amount -- its taxable
-earnings and pre-tax deductions, each by the kind the stub records it under
-(:data:`TAXED_KINDS`) -- are exactly the ones the engine prices at a non-zero
-amount that payday, and it records no one-off of those kinds carrying money
-(:func:`_has_the_lines`, through ONE filter, :func:`_taxed`, on all three).
-The one-off half is ruling **R-SAL123** ("Only tax-changing one-offs",
-amending R-SAL42 fork 8b and R-SAL54's reading, :func:`one_offs_change_taxes`):
-a one-off of a taxed kind still makes a stub one of other lines, and one that
-changes no tax -- an after-tax reimbursement, a post-tax deduction -- does not,
-so it no longer sends the picker to an older stub.  Only those two kinds for
-the paycheck lines too (an application of R-BAL207), because the question is whether
-the stub's taxes describe this paycheck and no tax formula reads a post-tax
-deduction or an after-tax earning: comparing them too would pass over a
-newer stub that differs only in such a line for an older one, losing what
-the newer stub's taxes reflect (the leaf's review, LOW-3; narrowed by the
-coordinator under R-BAL207, 2026-10-05).  Only NON-ZERO amounts, because a
-line worth ``$0.00`` moves no tax on either side, and the engine prices a
-line its annual cap has used up at ``$0.00`` where no stub prints it, so
-comparing the recorded keys alone would pass over a correct same-lines stub
-for one of other lines at exactly the paycheck a cap runs out.
-
-**One producer of what a stub adds up to.**  :func:`stub_totals` sums a
-stub's figures by the kind each records and runs the waterfall the engine's
-paycheck runs (:func:`~._breakdown.waterfall_gross`,
-:func:`~._breakdown.waterfall_net`); the entry door's checks
-(:func:`app.services.pay_stub_service.totals_of`) read it too, so the gross
-the door checked is the gross the formulas price.  It lives here because the
-door's module imports the engine and the engine may not import it back.
+**Which stub prices a paycheck, and what its figures add up to,** are
+:mod:`._stub_figures`'s (the picker, :func:`~._stub_figures.stub_totals`
+and the four printed taxes), moved there at step#2637.
 
 **What the engine prices from is one value, :class:`Payroll`** (ruling#5356):
 the pay contract, the law of each tax year, and the year's count, built once
 by the pricer and held for its life.
 
-Imports :mod:`._breakdown`, :mod:`._lines` and :mod:`._withholding`.
-:mod:`._pricing` composes it, and the package re-exports the names a caller
-outside it reads (:class:`Payroll`, :class:`StubTotals`, :func:`stub_totals`,
-:func:`one_offs_change_taxes`).
+Imports :mod:`._breakdown`, :mod:`._lines`, :mod:`._stub_figures` and
+:mod:`._withholding`.  :mod:`._pricing` composes it, and the package
+re-exports the name a caller outside it reads (:class:`Payroll`).
 """
 
 from bisect import bisect_left
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
 
-from app import ref_cache
-from app.enums import PaycheckLineKindEnum, WithholdingKindEnum
+from app.enums import WithholdingKindEnum
 from app.services.pay_calendar import paydays_in_year_before
-from app.services.paycheck_line_kinds import PRE_TAX_KINDS
 from app.services.payroll_basis import PayrollBasis
 from app.services.tax_calculator import (
     FicaYearToDate,
@@ -132,164 +101,10 @@ from app.services.tax_calculator import (
 )
 from app.utils.money import ZERO, round_money
 
-from ._breakdown import (
-    TaxLines,
-    pre_fica_total,
-    totals_by_kind,
-    waterfall_fica_wages,
-    waterfall_gross,
-    waterfall_net,
-    waterfall_taxable,
-)
+from ._breakdown import TaxLines, pre_fica_total, waterfall_fica_wages, waterfall_taxable
 from ._lines import _LineContext, priced_gross, priced_pre_tax
+from ._stub_figures import Pay, _carried, _pricing_stub, _printed_taxes, stub_totals
 from ._withholding import _income_taxes, _IncomeTaxes, _WageBasis
-
-
-#: The kinds whose lines a tax formula reads -- the gross holds the taxable
-#: earnings, the Social Security and Medicare wages are the gross less the
-#: all-payroll-taxes deductions, and the taxable wage is the gross less both
-#: pre-tax kinds -- and so the kinds "the same lines" compares (the module
-#: docstring).  A post-tax deduction and an after-tax earning move no tax.
-TAXED_KINDS = (PaycheckLineKindEnum.TAXABLE_EARNING, *PRE_TAX_KINDS)
-
-
-@dataclass(frozen=True)
-class StubTotals:
-    """What a stub's figures ADD UP to -- derived, never stored.
-
-    Attributes:
-        gross: Base pay plus the taxable earnings.
-        pre_tax: The pre-tax deductions, both pre-tax kinds.
-        pre_fica: The "Pre-tax, all payroll taxes" deductions alone: what
-            leaves the Social Security and Medicare wages (plan step
-            salary:S11-e).
-        taxes: The four taxes.
-        post_tax: The post-tax deductions.
-        after_tax: The after-tax earnings.
-        net: :func:`~._breakdown.waterfall_net` of the five above, the rule a
-            priced paycheck's net uses too.
-    """
-    gross: Decimal
-    pre_tax: Decimal
-    pre_fica: Decimal
-    taxes: Decimal
-    post_tax: Decimal
-    after_tax: Decimal
-    net: Decimal
-
-
-def stub_totals(base_pay: Decimal, kinded: Iterable, taxes: Iterable[Decimal]) -> StubTotals:
-    """Return what a stub's figures add up to, each by the kind the STUB prints it under.
-
-    Ruling **R-SAL58**: a stub line and a one-off each carry their own kind,
-    so nothing here reads a paycheck line.  The ONE producer of a stub's
-    totals: the entry door checks a form's figures with it and the engine
-    prices a saved stub's paycheck with it.  The figures are summed by
-    :func:`~._breakdown.totals_by_kind`, the summation a priced paycheck's
-    all-payroll-taxes total reads too (plan step salary:S11-e), so the two
-    sides of the stub's difference total that kind by one rule.
-
-    Args:
-        base_pay: The base pay the stub prints.
-        kinded: Every line figure and one-off the stub prints -- anything
-            with a ``paycheck_line_kind_id`` and an ``amount``, which the
-            saved rows and the entry form's values both are.
-        taxes: The stub's four tax figures.
-
-    Returns:
-        The :class:`StubTotals`.
-    """
-    by_kind = totals_by_kind(kinded)
-    gross = waterfall_gross(base_pay, by_kind[PaycheckLineKindEnum.TAXABLE_EARNING])
-    total_taxes = sum(taxes, ZERO)
-    pre_fica = by_kind[PaycheckLineKindEnum.PRE_FICA_DEDUCTION]
-    pre_tax = sum((by_kind[kind] for kind in PRE_TAX_KINDS), ZERO)
-    post_tax = by_kind[PaycheckLineKindEnum.POST_TAX_DEDUCTION]
-    after_tax = by_kind[PaycheckLineKindEnum.AFTER_TAX_EARNING]
-    return StubTotals(
-        gross=gross, pre_tax=pre_tax, pre_fica=pre_fica, taxes=total_taxes,
-        post_tax=post_tax, after_tax=after_tax,
-        net=waterfall_net(gross, pre_tax, total_taxes, post_tax, after_tax),
-    )
-
-
-@dataclass(frozen=True)
-class Pay:
-    """What one paycheck pays before tax: the figures the formulas read off it.
-
-    Attributes:
-        payday: The day it is paid, which fixes its year-to-date and rhythm.
-        gross: Base pay plus the taxable earnings.
-        pre_tax: The pre-tax deductions' total, both pre-tax kinds.
-        pre_fica: The all-payroll-taxes deductions' total (plan step
-            salary:S11-e): what leaves the Social Security and Medicare wages.
-    """
-    payday: date
-    gross: Decimal
-    pre_tax: Decimal
-    pre_fica: Decimal
-
-
-def _taxed(rows) -> list:
-    """Return the *rows* of a :data:`TAXED_KINDS` kind carrying money.
-
-    The ONE filter "the same lines" reads (the module docstring), on every
-    row it compares: a priced paycheck's lines by the kind the engine priced
-    each as, and a stub's line amounts and one-offs by the kind the STUB
-    records each under (**R-SAL58**); a row worth ``$0.00`` moves no tax and
-    is dropped too.
-
-    Args:
-        rows: Anything with a ``paycheck_line_kind_id`` and an ``amount``.
-
-    Returns:
-        The rows kept, in order.
-    """
-    taxed = {ref_cache.paycheck_line_kind_id(kind) for kind in TAXED_KINDS}
-    return [
-        row for row in rows
-        if row.paycheck_line_kind_id in taxed and row.amount != ZERO
-    ]
-
-
-def one_offs_change_taxes(one_offs) -> bool:
-    """Whether a stub's *one_offs* make it a stub of other lines (ruling **R-SAL123**).
-
-    "Only tax-changing one-offs": a one-off of a :data:`TAXED_KINDS` kind
-    carrying money changes the stub's taxes, so the stub prices a paycheck
-    only when no SWITCHED-ON stub of that paycheck's own lines is on or
-    before it (a third paycheck that skips a twice-a-month line, say, has
-    lines a normal one does not); an
-    after-tax or post-tax one-off, or one worth ``$0.00``, does not.  The
-    picker's rule (:func:`_has_the_lines`) and the stub page's sentence
-    (:attr:`app.services.pay_stub_service.StubReport.one_off_changes_taxes`)
-    both read it, so the page cannot say what the picker does not do.
-
-    Args:
-        one_offs: A stub's one-offs (rows or figures), each with a
-            ``paycheck_line_kind_id`` and an ``amount``.
-
-    Returns:
-        ``True`` when any of them changes the stub's taxes.
-    """
-    return bool(_taxed(one_offs))
-
-
-def _carried(lines) -> frozenset:
-    """Return the taxed paycheck lines a priced paycheck or a stub carries money on.
-
-    The ``paycheck_line_id`` of each :func:`_taxed` line: what both sides of
-    "the same lines" are compared on, the paycheck's in :func:`priced_taxes`
-    and a stub's in :func:`_has_the_lines`, which adds the one-off half of
-    the rule.
-
-    Args:
-        lines: Priced lines or a stub's line amounts, of any kind.
-
-    Returns:
-        The line ids.
-    """
-    return frozenset(line.paycheck_line_id for line in _taxed(lines))
 
 
 class Payroll:
@@ -374,8 +189,8 @@ def priced_taxes(payroll: Payroll, pay: Pay, lines) -> TaxLines:
             profile's ``pay_stubs`` are the candidates, its law prices the
             paycheck on its own year's and a stub on the stub's (**R-SAL77**),
             and its count is the year to date.
-        pay: The paycheck's :class:`Pay`.
-        lines: The paycheck's priced lines, of any kind; :func:`_carried`
+        pay: The paycheck's :class:`~._stub_figures.Pay`.
+        lines: The paycheck's priced lines, of any kind; :func:`~._stub_figures._carried`
             keeps the taxed ones.
 
     Returns:
@@ -388,7 +203,7 @@ def priced_taxes(payroll: Payroll, pay: Pay, lines) -> TaxLines:
     Raises:
         ValueError: The law refuses the paycheck's year or a stub's year it
             reads, or a stub it reads lacks one of its four taxes
-            (:func:`_printed_taxes`).
+            (:func:`~._stub_figures._printed_taxes`).
     """
     basis = payroll.basis
     configs = payroll.law(pay.payday.year)
@@ -420,86 +235,13 @@ def priced_taxes(payroll: Payroll, pay: Pay, lines) -> TaxLines:
     )
 
 
-def _pricing_stub(stubs, payday: date, lines: frozenset):
-    """Return the stub that prices the paycheck paid *payday*, or ``None``.
-
-    Rulings **R-SAL42** (fork 1, "Latest same-lines stub") and **R-SAL54**
-    ("Nearest stub, then formulas"): among the switched-on stubs (fork 8a,
-    "A switch on each stub": off prices every paycheck as if it had never
-    been entered) dated on or before the payday, the latest with the same
-    lines, else the latest of any lines.  A profile holds one stub per
-    payday, so "the latest" is never a tie.
-
-    Args:
-        stubs: The profile's stubs.
-        payday: The paycheck's payday.
-        lines: :func:`_carried` of the paycheck.
-
-    Returns:
-        The stub, or ``None`` when no switched-on stub is on or before it.
-    """
-    candidates = [
-        stub for stub in stubs if stub.use_for_pricing and stub.payday <= payday
-    ]
-    same = [stub for stub in candidates if _has_the_lines(stub, lines)]
-    return max(same or candidates, key=lambda stub: stub.payday, default=None)
-
-
-def _has_the_lines(stub, lines: frozenset) -> bool:
-    """Whether *stub* has the paycheck's lines: the module docstring's rule, whole.
-
-    Its paycheck lines carrying money under a :data:`TAXED_KINDS` kind -- the
-    kind the STUB records each under (R-SAL58) -- are exactly *lines*, and no
-    one-off of it changes its taxes (:func:`one_offs_change_taxes`, ruling
-    R-SAL123).
-
-    Args:
-        stub: A candidate stub.
-        lines: :func:`_carried` of the paycheck.
-
-    Returns:
-        ``True`` when the stub is a same-lines stub for the paycheck.
-    """
-    return _carried(stub.line_amounts) == lines and not one_offs_change_taxes(stub.one_offs)
-
-
-def _printed_taxes(stub) -> dict[WithholdingKindEnum, Decimal]:
-    """Return the four taxes *stub* prints, by kind.
-
-    By kind rather than as :class:`~._breakdown.TaxLines` since plan step
-    salary:X-at-6: tax lines carry the law that priced them
-    (:attr:`~._breakdown.TaxLines.rules`), and a stub's printed figures were
-    priced on none of the app's.
-
-    Returns:
-        ``{kind: amount}`` over every :class:`~app.enums.WithholdingKindEnum`
-        member.
-
-    Raises:
-        ValueError: The stub lacks one of the four.  The entry door refuses
-            such a stub (a ``$0.00`` is a figure, a blank is not), so this is
-            a writer's defect, named rather than priced as ``$0.00``.
-    """
-    printed = {row.withholding_kind_id: row.amount for row in stub.withholdings}
-    figures = {}
-    for member in WithholdingKindEnum:
-        kind_id = ref_cache.withholding_kind_id(member)
-        if kind_id not in printed:
-            raise ValueError(
-                f"the pay stub dated {stub.payday.isoformat()} records no "
-                f"{member.name} figure, so it cannot price a paycheck"
-            )
-        figures[member] = printed[kind_id]
-    return figures
-
-
 def _income_taxes_of(basis, pay: Pay, configs: dict) -> _IncomeTaxes:
     """Run the income-tax formulas on one paycheck's pay, at its payday's rhythm.
 
     Args:
         basis: The :class:`~app.services.payroll_basis.PayrollBasis`, read
             for the W-4 inputs and the rhythm in force on the payday.
-        pay: The paycheck's :class:`Pay`, the app's own or a stub's.
+        pay: The paycheck's :class:`~._stub_figures.Pay`, the app's own or a stub's.
         configs: The law of the paycheck's tax year.
 
     Returns:
@@ -553,8 +295,8 @@ class _StubFacts:
         pay: The stub's own paycheck as the formulas price it: its base pay
             plus the earnings it records as taxable, less the lines it
             records as pre-tax, each by the kind THE STUB prints it under
-            (**R-SAL58**, :func:`stub_totals`).
-        printed: Its four printed taxes, by kind (:func:`_printed_taxes`).
+            (**R-SAL58**, :func:`~._stub_figures.stub_totals`).
+        printed: Its four printed taxes, by kind (:func:`~._stub_figures._printed_taxes`).
         limit_set: Whether the yearly Social Security limit set its printed
             Social Security: the rule on its wages is more than what was left
             of the limit before its payday.
@@ -700,9 +442,9 @@ class YearToDate:
         with none), and Medicare the rule alone with no *stub*.
 
         Args:
-            pay: The paycheck's :class:`Pay`.
-            carried: :func:`_carried` of its priced lines.
-            stub: The pay stub that prices it (:func:`_pricing_stub`), or
+            pay: The paycheck's :class:`~._stub_figures.Pay`.
+            carried: :func:`~._stub_figures._carried` of its priced lines.
+            stub: The pay stub that prices it (:func:`~._stub_figures._pricing_stub`), or
                 ``None``.
 
         Returns:
@@ -750,7 +492,7 @@ class YearToDate:
             ValueError: The law refuses the stub's tax year (ruling
                 **R-SAL77**: a stub is priced on its own payday's law, never
                 the paycheck's), or it lacks one of its four taxes
-                (:func:`_printed_taxes`).
+                (:func:`~._stub_figures._printed_taxes`).
         """
         remembered = self._facts.get(id(stub))
         if remembered is not None:
@@ -788,7 +530,7 @@ class YearToDate:
 
         Args:
             payday: The paycheck's payday.
-            carried: :func:`_carried` of its priced lines.
+            carried: :func:`~._stub_figures._carried` of its priced lines.
             stub: The stub that prices its other taxes, or ``None``.
 
         Returns:

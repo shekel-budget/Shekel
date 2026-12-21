@@ -127,7 +127,7 @@ class TestPaycheckBreakdownProperties:
         """A priced line must name its kind, by keyword (plan step salary:S11-e, SAL-597).
 
         The stub picker keeps a paycheck's taxed lines by kind alone
-        (``_stubs._taxed``), so a line built without one was dropped from the
+        (``_stub_figures._taxed``), so a line built without one was dropped from the
         taxed set with no error.  It is refused where it is built now, and a
         kind id passed by POSITION (after the account and line ids) is refused
         too, so none can be slipped in as the wrong figure.

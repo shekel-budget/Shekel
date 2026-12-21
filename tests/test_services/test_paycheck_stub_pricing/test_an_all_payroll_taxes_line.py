@@ -118,7 +118,7 @@ class TestAnAllPayrollTaxesLineThroughAStub:
         Medicare 44.37.  The 02-13 paycheck carries Health, so the 01-16 stub
         is its one same-lines stub and prices it at its own pay: its four
         figures exactly, federal ``240.00``.  Were the kind left out of the
-        taxed set (``_stubs.TAXED_KINDS``), Health would drop from "the same
+        taxed set (``_stub_figures.TAXED_KINDS``), Health would drop from "the same
         lines" on every side, both stubs would match, and the later 01-30
         would price it: federal ``250.00``, and the stub the Taxes tab names
         the wrong one.

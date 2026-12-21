@@ -21,7 +21,9 @@ import order: :mod:`._breakdown` (the six value types a priced paycheck IS),
 :mod:`._lines` (the one pass that prices a line of any kind, with its
 cadence, cap and escalation rules, and the one producer of the gross),
 :mod:`._calendar_questions` (the month-position reads the next section
-names), :mod:`._withholding` (the income-tax formulas), :mod:`._stubs` (the
+names), :mod:`._withholding` (the income-tax formulas), :mod:`._stub_figures`
+(which pay stub prices a paycheck and what its figures add up to, out of
+:mod:`._stubs` since step#2637), :mod:`._stubs` (the
 four taxes, priced from the paycheck's pay stub through the formulas, since
 plan step salary:S11-c-2c, and the year's Social Security and Medicare,
 counted forward a payday at a time at what each was charged, since step#2637,
@@ -223,7 +225,8 @@ from ._breakdown import (
 )
 from ._lines import line_per_paycheck
 from ._pricing import calculate_paycheck, project_salary
-from ._stubs import Payroll, StubTotals, one_offs_change_taxes, stub_totals
+from ._stub_figures import StubTotals, one_offs_change_taxes, stub_totals
+from ._stubs import Payroll
 
 __all__ = [
     "DeductionBreakdown",

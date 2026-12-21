@@ -321,7 +321,7 @@ class TestAStubMissingATaxIsRefused:
 class TestTheStubSideTakesTheRhythmOnItsOwnPayday:
     """A stub paid under another rhythm is priced at ITS rhythm (review L3, plan step S11-c-2c).
 
-    ``_stubs._formulas`` reads the paychecks-a-year in force on the payday it
+    ``_stubs._income_taxes_of`` reads the paychecks-a-year in force on the payday it
     is handed, so the stub's side runs at the rhythm of the STUB's payday and
     the paycheck's side at the paycheck's.  Every case above has one rhythm,
     where the two agree; this one crosses an era, in memory: monthly paydays

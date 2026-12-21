@@ -37,7 +37,8 @@ from ._lines import (
     priced_after_tax,
     priced_gross,
 )
-from ._stubs import Pay, Payroll, priced_taxes
+from ._stub_figures import Pay
+from ._stubs import Payroll, priced_taxes
 
 
 def calculate_paycheck(payroll: Payroll, period: DerivedPeriod):

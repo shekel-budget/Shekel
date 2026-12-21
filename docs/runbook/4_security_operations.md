@@ -460,23 +460,23 @@ sudo docker run --rm \
     -c 'chown -R 70:70 /d'
 ```
 
-**2. Verify the `shekel-prod-app-state` volume is shekel-owned.**
+**2. Verify the `shekel-prod_app-state-65520` volume is shekel-owned.**
 
-The migrate service runs as the `shekel` user (Dockerfile USER directive) and writes the
-seed-complete sentinel under `/home/shekel/app/state`. The volume was created under Commit C-34 and
-inherits the in-image directory ownership, so this is mostly defensive. Verify once:
+The migrate service runs as the `shekel` user, uid and gid 65520 (the Dockerfile's `USER`,
+ruling#5382), and writes the seed-complete sentinel under `/home/shekel/app/state`. The volume,
+`app-state-65520` in `docker-compose.yml`, takes the in-image directory's ownership when it is first
+made, so this is mostly defensive. Verify once:
 
 ```bash
 sudo docker run --rm \
-    -v shekel-prod-app-state:/d \
+    -v shekel-prod_app-state-65520:/d \
     --entrypoint sh \
     ghcr.io/shekel-budget/shekel:latest \
     -c 'stat -c "%u:%g %n" /d'
-# Expected: <shekel uid>:<shekel gid> /d
+# Expected: 65520:65520 /d
 ```
 
-If the volume came up root-owned, chown it the same way as the PGDATA volume above (substituting the
-correct uid/gid for `shekel`).
+If the volume came up root-owned, chown it to `65520:65520` the same way as the PGDATA volume above.
 
 **3. Bring up the stack and watch for healthy state.**
 

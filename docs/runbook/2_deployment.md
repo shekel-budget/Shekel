@@ -260,6 +260,20 @@ next: after a transaction that rolled back, the same command again once its erro
 `/var/backups/shekel`, is root's, and a directory it cannot write is refused by name before it asks
 (finding#4251).
 
+**After any rollback**, automatic, by hand or by the restore, the image production runs is graded by
+the check it passed at its own release: `deploy/verify_prod_deploy.sh` at the commit the image was
+built from, which its label names (ruling#3701). This checkout's copy may check what that image
+never promised, and fail it for that. It must print `VERIFY OK`:
+
+```bash
+rev=$(docker inspect shekel-prod-app --format '{{index .Config.Labels "org.opencontainers.image.revision"}}') \
+    && [ -n "$rev" ] && f=$(mktemp) \
+    && git -C ~/projects/Shekel show "$rev:deploy/verify_prod_deploy.sh" > "$f" \
+    && bash "$f" "<the time the rollback started>"; echo "exit=$?"
+```
+
+Against an image with no label it stops at the label and runs no check (measured 2026-11-13).
+
 ### 2.4 First-Time Setup
 
 A new install follows the README's Quick Start. The host-side jobs of 1's Cron Schedule
@@ -411,8 +425,10 @@ Valkey switch, whose `.env` names `SHEKEL_REDIS_PASSWORD`, rename that variable 
 cd /opt/shekel
 git pull --ff-only
 bash scripts/reconcile_prod_to_canonical.sh
-# sudo will prompt once -- the script needs root only for the cert
-# chown to uid 70 (postgres) on deploy/postgres/server.key.
+# sudo may prompt -- the script needs root only for the cert chown to
+# uid 70 (postgres) on deploy/postgres/server.key, and to give the two
+# secret files the app alone reads the app's group (step 3), which a
+# file already in that group does not need.
 ```
 
 The script:
@@ -425,7 +441,9 @@ The script:
    empty or the placeholder a previous run left, since it must be the value in use. It also makes
    `owner_role_password`, the database owner's: `.env`'s `OWNER_ROLE_PASSWORD` when that holds a
    real value, else a new URL-safe password, never printed. On every run, a file already there
-   included, it sets each file's mode for the container user that reads it (the gotcha below)
+   included, it sets each file's group and mode for the container users that read it (the gotcha
+   below), the group of the app's two by `sudo`. It reads that group from the repository's two
+   compose files, before it writes any file: the one the base file gives the app (its `group_add`)
 4. Rewrites `/opt/docker/shekel/.env` with `replaced_by_docker_secret` placeholders for the five
    secrets, `OWNER_ROLE_PASSWORD` among them, and `SHEKEL_VALKEY_PASSWORD`, plus `SHEKEL_IMAGE`
    carried forward and `REGISTRATION_ENABLED=false`. It refuses a `.env` without `SHEKEL_IMAGE`,
@@ -449,8 +467,9 @@ the trigger. What it prints last is what to run next, and it asks the pinned ima
   before the script existed and changes nothing on one it already ran on, and only then the rest of
   the stack, whose migrate service logs in as the owner.
 - **It does not**, as an image built before card step#2166 does not: `DO NOT RECREATE THE STACK`,
-  since under the new files that image's app would not start, with 2.6's section to go on in and the
-  two paths its rollback needs. The block under "Post-script verification" is not for that run.
+  since under the new files that image's app would not start, with `shekel-deploy` (2.1) to pin an
+  image that holds it, and the two paths that hold what the run replaced. The block under
+  "Post-script verification" is not for that run.
 - **Docker gives no answer:** neither text, and exit 1. The files are in place and no container has
   changed: put docker right and run it again.
 
@@ -462,10 +481,12 @@ the trigger. What it prints last is what to run next, and it asks the pinned ima
   `app_role_password` and `owner_role_password`. Since the host files are josh:josh, the script
   makes those three 0644, so the postgres user reads them through the "other" bits. Directory
   containment (`/opt/docker/shekel/secrets/` is mode 0700 josh-only) keeps the values protected from
-  host-side enumeration. `secret_key` and `totp_encryption_key` are read by uid 1000 (shekel) inside
-  the app container alone, which matches the host file owner, so they are 0600, and
-  `valkey_password` is 0640 for the valkey container's gid 1000. The script sets each mode on every
-  run, so a file left at another mode is put right: an `app_role_password` an earlier run wrote
+  host-side enumeration. `secret_key` and `totp_encryption_key` are read by the app container alone,
+  whose user is 65520 and which the base file gives group 65520, so the script gives them that group
+  and makes them 0640; an image from before ruling#5382 runs as uid 1000, the host files' owner, and
+  reads them as such (ruling#5384). `valkey_password` is 0644: the valkey container (uid 999 gid
+  1000) and the app both read it, and no one group holds both. The script sets each group and mode
+  on every run, so a file left at another is put right: an `app_role_password` an earlier run wrote
   0600, when the app alone read it, becomes 0644.
 
 - **Repo `deploy/nginx-shared/nginx.conf` drift.** The audit B7 hardening (`limit_req_zone`,
@@ -539,260 +560,127 @@ from `~/projects/Shekel` at `main`. A step marked as coming before the merge int
 `/release` step 5 instead, and one marked as coming before the dry run at step 9. Once production
 runs a card, its subsection is history, and the next change to this section deletes it.
 
-#### The deploy moves out of the web container (step#2166)
+#### The app runs as 65520, set in the image (step#5296)
 
-The release carrying step#2166 moves the deploy (the migrations, the seeds, the web login's grants)
-out of the web container into the one-shot migrate service, run as a new login that is not a
-superuser, the database owner `shekel_owner`; the web server is left the web login's password and no
-other database credential. The host files and the image move together, in this order:
+The release carrying step#5296 moves the app's user from uid and gid 1000, the operating user's
+number on this host, to 65520, set in the image (ruling#5382), and makes the app's code root's
+(ruling#5386). The three volumes the app shares take names ending `-65520`, as a volume keeps the
+owner and the options it was made with (ruling#5383); the socket's folder is group 65520, which the
+base file gives the app's container whatever image it runs (ruling#5385); and production's app
+mounts no static-files volume. Nothing in the database changes. The host and the image move in this
+order:
 
-- **The files before the image.** The new image's web entrypoint runs no deploy, and only the new
-  compose files have the migrate service that runs one. Under today's files `shekel-deploy` refuses
-  the new image with nothing changed, and that image, started by hand, refuses the superuser's
-  password they hand its web server.
-- **Today's image cannot run under the new files.** Their migrate service runs
-  `scripts/owner_entrypoint.sh`, which today's image does not hold. `shekel-deploy`'s pre-flight
-  asks, and step 3 prints `CANNOT run under the compose files in place`: expected there, and the
-  reason a failed deploy is not re-pinned. The script refuses instead, leaves the pin at the new
-  image and names the way back, step 4.
-- **The database moves once, and needs nothing to go back.** The provisioning script makes
-  `shekel_owner` and hands it every object outside the system catalogs. It changes no row and keeps
-  each grant, re-made in the owner's name, so today's app goes on serving through it; and today's
-  image, which deploys as the superuser, still reaches every table, whoever owns it.
+- **The host before the image.** The new image's app reads `secret_key` and `totp_encryption_key`
+  only through group 65520, and Valkey's socket only through the group the new compose files give
+  it. Its entrypoint refuses a secret file it cannot read (`exists but is not readable`,
+  finding#4709), so under today's host it would not start, and the deploy that runs before it may
+  already have moved the stamp past what a re-pin can serve.
+- **Today's image runs under the new host**, so `shekel-deploy`'s automatic rollback re-pins it as
+  for any release. It reads every secret file as its owner, the operating user; it reaches the
+  socket through the group the base file gives the app; and with no static-files volume mounted its
+  entrypoint copies nothing, as `/proc/mounts` names none.
 
-**The dry run** (`/release` step 9) comes before step 1, so it meets today's files and ends in a
-refusal, exit 1: `the compose files in /opt/docker/shekel hold no migrate service`. That refusal is
-this release's expected one, not a STOP, and it comes last: every line `/release` reads there, the
-two pins, the stamp and the migrations, is above it. Any other refusal is a STOP. Step 3 asks again,
-of the files step 1 brought.
+The dry run (`/release` step 9) meets today's host, and its pre-flight asks nothing this card
+changes (the stamp, the migrate service and its program), so it adds no refusal there.
 
-**1. Host steps**, before `shekel-deploy`, from the main checkout at `main`:
+**1. The secret files**, before `shekel-deploy` (ruling#5384):
 
 ```bash
-cd ~/projects/Shekel && bash scripts/reconcile_prod_to_canonical.sh; echo "exit=$?"
+S=/opt/docker/shekel/secrets
+sudo chgrp 65520 "$S/secret_key" "$S/totp_encryption_key" \
+    && chmod 0640 "$S/secret_key" "$S/totp_encryption_key" \
+    && chmod 0644 "$S/valkey_password" \
+    && stat -c '%a %u:%g %n' "$S"/*; echo "exit=$?"
 ```
 
-This is 2.5's script, run unchanged. Against today's host it makes `secrets/owner_role_password` (a
-new password, never printed), sets each secret file's mode for its readers (`app_role_password` from
-0600 to 0644, as the database container now reads it too), rewrites `.env` with
-`OWNER_ROLE_PASSWORD=replaced_by_docker_secret` added and the pin and the settings it carries
-unchanged (it carries a fixed list, which held every variable production's `.env` held on
-2026-12-16), and copies from `main` both compose files, `deploy/valkey/` and
-`deploy/postgres/provision_roles.sh` (0755), and the shared Nginx files where they differ, which on
-2026-12-16 none did. This card changes `users.acl` by one comment line, the runbook path it names,
-so Valkey needs no reload for it. The base file also carries each image pin `main` moved since
-production's copy was made, `main`'s at release 2026-12-15-3: steps 2 and 3 start each, and step 4
-puts each back. On 2026-12-16 one service production runs had moved in `dev`, Valkey, from 9.1.3 to
-9.2.1: step 3 makes its container again, and the rate limiter's counts, which it keeps in memory
-alone, start from zero. The script prints its snapshot directory
-(`snapshot saved to /opt/docker/shekel/.reconcile-snapshot-<ts>/`) and the old `.env`'s copy
-(`backed up to /opt/docker/shekel/.env.bak.<ts>`): keep both paths for step 4.
+It must print six lines and `exit=0`: `640 1000:65520` for `secret_key` and `totp_encryption_key`,
+and `644 1000:1000` for the other four. Nothing running changes, as each container read its files
+when it started. This is the state `scripts/reconcile_prod_to_canonical.sh` step 3 keeps from this
+release on. The way back needs nothing: today's image reads each file as its owner, and Valkey reads
+`valkey_password` through the 0644 mode.
 
-Exit 0 goes on to step 2. Any other exit is a STOP: the script stops at the step that failed and
-prints what it changed before it, and no container has changed.
-
-A run that exits 0 here ends `RECONCILIATION COMPLETE -- DO NOT RECREATE THE STACK`, naming this
-section and the two paths: it asks the pinned image, today's, which cannot run the new files'
-migrate service, so an `up -d` now would leave nothing serving. An ending that prints a recreate
-instead is a STOP: the pin is not today's image.
-
-**2. The database**, in one call:
+**2. The compose files**, from `~/projects/Shekel` at `main`, today's two kept for the way back:
 
 ```bash
-cd /opt/docker/shekel && docker compose up -d --wait db \
-    && docker exec shekel-prod-db /docker-entrypoint-initdb.d/10-provision-roles.sh; echo "exit=$?"
-```
-
-Compose makes the database container again with its new mounts (the provisioning script, the two
-logins' password files) and no other: the running app, today's image, reconnects once the database
-is back. The script then makes `shekel_owner` and hands it every object in one transaction, ending
-`NOTICE: shekel_owner and shekel_app provisioned; <n> object(s) handed to shekel_owner.` On
-2026-12-16 production held no kind of object the script refuses (a view, a free-standing sequence, a
-type of its own): a read-only census, and the script run on that day's nightly dump. Exit 0 goes on
-to step 3. Any other exit is a STOP: a refusal names the object and changes nothing, and production
-is still today's image on a database it reaches.
-
-**3. Deploy and verify**, as every release does (`/release` step 11). `shekel-deploy` pins the new
-image and runs `docker compose up -d app`: the migrate service runs the deploy as the owner and
-exits 0, and only then does the app start, holding the web login's password alone. Exit 0 and
-`VERIFY OK` go on to the two ways in, below. A failure goes to step 4.
-
-`VERIFY OK` asks the app from inside its own container. Then ask it as its users do, by each way in:
-the shared Nginx, which is where this machine's DNS sends the name, and the Cloudflare tunnel, whose
-address public DNS gives. Only production has the tunnel, so this is where that hop is measured:
-
-```bash
-H=shekel.saltyreformed.com; A=$(dig +short @1.1.1.1 "$H" A | sed -n 1p)
-curl -sS -o /dev/null -D - "https://$H/login" | grep -iE '^(HTTP|server)'
-curl -sS -o /dev/null -D - --resolve "$H:443:$A" "https://$H/login" | grep -iE '^(HTTP|server)'
-```
-
-It must print `HTTP/2 200` and `server: nginx`, then `HTTP/2 200` and `server: cloudflare`, as it
-did on 2026-12-16 before the cutover. Nginx looks the app's address up again by itself, at most 30
-seconds after it moves, so it needs no reload: run the block again after that long before reading a
-`502` as a failure. Anything else is a STOP to report: the app answers inside its own container, so
-what fails is the hop, and whether to go back (step 4) is the developer's call. Both ways in go on
-to step 5.
-
-**4. Rollback**, when step 3 fails. `shekel-deploy` refuses to re-pin, leaves the pin at the new
-image, and says what the re-read stamp needs: `it needs no restore`, or
-`the dump must be restored before it starts` when the new image's deploy committed its migrations
-and something after them failed.
-
-Going back takes two blocks, with step 1's two paths. The first puts back today's pin, both compose
-files and the Valkey copy, and starts nothing:
-
-```bash
-P=/opt/docker/shekel; S=<step 1's snapshot directory>; B=<step 1's .env copy>
-[ -s "$B" ] && [ -s "$S/docker-compose.yml.pre-reconcile" ] && [ -s "$S/docker-compose.override.yml.pre-reconcile" ] \
-    && cp -p "$B" "$P/.env" \
-    && cp -p "$S/docker-compose.yml.pre-reconcile" "$P/docker-compose.yml" \
-    && cp -p "$S/docker-compose.override.yml.pre-reconcile" "$P/docker-compose.override.yml" \
-    && cp -p "$S/valkey.pre-reconcile/"* "$P/deploy/valkey/" \
+P=/opt/docker/shekel; K=/opt/docker/shekel/.pre-step-5296
+if [ ! -e "$K" ]; then install -d -m 0700 "$K" \
+    && cp -p "$P/docker-compose.yml" "$P/docker-compose.override.yml" "$K/"; fi \
+    && [ -s "$K/docker-compose.yml" ] && [ -s "$K/docker-compose.override.yml" ] \
+    && cp ~/projects/Shekel/docker-compose.yml "$P/docker-compose.yml" \
+    && cp ~/projects/Shekel/deploy/docker-compose.prod.yml "$P/docker-compose.override.yml" \
     && (cd "$P" && docker compose config -q); echo "exit=$?"
 ```
 
-The second makes the database container again without the new mounts and the app on today's image,
-whose own start deploys as the superuser, and removes the migrate container, an orphan to today's
-files:
+Nothing running changes: compose reads the files at the next `up`, step 3's. The two files carry
+every other change `main` made to them since production's copies were made, which step 3 applies
+too. The copies are made once, before either file is replaced, so a second run keeps the first
+run's, today's. `exit=1` with no other message is `$K` there without both: a first run that stopped
+between its two lines, which a look at `$K` shows. The way back, before step 3, or after step 4's
+re-pin when today's image does not come up under the new files:
 
 ```bash
-cd /opt/docker/shekel && docker compose up -d --wait --remove-orphans; echo "exit=$?"
+P=/opt/docker/shekel; K=/opt/docker/shekel/.pre-step-5296
+[ -s "$K/docker-compose.yml" ] && [ -s "$K/docker-compose.override.yml" ] \
+    && cp "$K/docker-compose.yml" "$P/docker-compose.yml" \
+    && cp "$K/docker-compose.override.yml" "$P/docker-compose.override.yml" \
+    && (cd "$P" && docker compose config -q && docker compose up -d --wait); echo "exit=$?"
 ```
 
-When no restore is needed, run the two blocks in turn. When the dump must be restored, the restore
-runs between them, as 2.3's does but for the pin, which the first block puts back:
+Its `up` makes Valkey and the app again on the old volumes, which step 5 has not removed yet.
 
-1. `cd /opt/docker/shekel && docker compose stop app`, as 2.3 opens.
-2. The first block.
-3. 2.3's third command, `scripts/restore.sh` on the dump `shekel-deploy` named, from
-   `~/projects/Shekel` at `main`. The database container is still the new files', so the
-   provisioning script the restore hands the objects over with is still in it; the second block
-   would make it again without that script, and the restore would then refuse before changing
-   anything. The restore reads the app container's labels, which name the paths that now hold
-   today's files, so its start runs today's image under them. That start makes the database
-   container again from today's files too, once the hand-over is done.
-4. The second block, which then removes the migrate container and finds the rest as today's files
-   make it.
-
-Before step 2 the restore cannot run: its start would bring up the failed release's image under the
-new files, or, with only the pin put back, today's image, which cannot run the new files' migrate
-service.
-
-Without a restore the database needs no change: `shekel_owner` keeps every object, and the superuser
-reaches them all; the restore's hand-over leaves them the owner's too. What else step 1 changed
-stays, and today's image runs alike with it: the owner's password file, which the database's
-`shekel_owner` holds and a later run of step 1 keeps; the provisioning script's copy; and
-`app_role_password` at 0644, which today's app reads as the file's owner. A later deploy of today's
-image makes any new table the superuser's, which a retry's step 2 hands to the owner. Production is
-then behind `main`, as after any rolled-back release.
-
-Then the check today's image passed at its own release grades it: the copy at the commit the image
-was built from, which its label names (ruling#3701). It must print `VERIFY OK`:
+**3. Deploy and verify**, as every release does (`/release` step 11). `shekel-deploy` pins the new
+image and runs `docker compose up -d app`: compose makes Valkey again on the new socket volume,
+`shekel-prod_valkey-socket-65520`; runs the deploy in the migrate service, with a new, empty
+`shekel-prod_app-state-65520`, which production's deploy neither reads nor writes, as its `.env`
+seeds no user; and starts the app. Valkey keeps the rate limiter's counts in memory alone, so they
+start from zero. Exit 0 and `VERIFY OK` go on to these checks, each of which only reads:
 
 ```bash
-rev=$(docker inspect shekel-prod-app --format '{{index .Config.Labels "org.opencontainers.image.revision"}}') \
-    && [ -n "$rev" ] && f=$(mktemp) \
-    && git -C ~/projects/Shekel show "$rev:deploy/verify_prod_deploy.sh" > "$f" \
-    && bash "$f" "<the time step 3 started>"; echo "exit=$?"
+cd /opt/docker/shekel
+docker top shekel-prod-app -o pid,uid,gid,args
+docker inspect shekel-prod-migrate --format '{{.Config.User}}'
+docker compose exec valkey stat -c '%a %u:%g %n' /run/valkey /run/valkey/valkey.sock
 ```
 
-This checkout's copy fails there by design: it also checks that gunicorn holds no superuser or owner
-password, and today's image holds the superuser's.
+Each line of the first after its header must show `65520 65520` for the user and the group: no
+process of the app's is the operating user's. The second must print `65520:65520`, and the third
+`2710 999:65520` and `660 999:65520`. Then sign in: the sign-in is rate-limited, so it reaches
+Valkey over the socket, which `/health`, the check behind `VERIFY OK`, does not (step#5331), and a
+`500` there is 7.1's row for it. Anything else is a STOP to report, and whether to go back (step 4)
+is the developer's call. All of it passing goes on to step 5.
 
-**5. After `VERIFY OK`, the nightly audit cleanup.** Its unit,
-`/etc/systemd/system/shekel-audit-cleanup.service` (its reference copy beside the compose files),
-runs the cleanup in the app service, where today's image ran it as the superuser. Under the new
-files the app holds no owner login, and the cleanup exits 1 there, naming `DATABASE_URL`: move it to
-the migrate service, then preview a run:
+**4. Rollback**, when step 3 fails. `shekel-deploy` re-pins today's image under the new files, or
+refuses where the re-read stamp needs the restore, as for any release (2.3): this card adds no
+migration, so only another card's can move the stamp. Steps 1 and 2 stay, as today's image runs
+under both. Where today's image does not come up under the new files either, step 2's way back puts
+today's files back and starts it under them. Then 2.3's check of the image's own release grades it.
+
+**5. After step 3's checks**, the old volumes and today's kept files. No container mounts the old
+volumes after step 3, and `docker volume rm` refuses one a container still holds:
 
 ```bash
-U=/etc/systemd/system/shekel-audit-cleanup.service; R=/opt/docker/shekel/shekel-audit-cleanup.service
-OLD='--pull never app python scripts/audit_cleanup.py'; NEW='--pull never migrate python scripts/audit_cleanup.py'
-sudo sed -i "s|$OLD|$NEW|" "$U" && sed -i "s|$OLD|$NEW|" "$R" \
-    && [ "$(grep -c -- "$NEW" "$U")" = 1 ] && [ "$(grep -c -- "$NEW" "$R")" = 1 ] \
-    && sudo systemctl daemon-reload \
-    && systemctl show -p NeedDaemonReload -p ExecStart shekel-audit-cleanup.service \
-    && (cd /opt/docker/shekel && docker compose run --rm --no-deps --pull never migrate python scripts/audit_cleanup.py --dry-run); echo "exit=$?"
+docker volume rm shekel-prod_static_files shekel-prod_shekel-prod-app-state shekel-prod_valkey-socket \
+    && rm -r /opt/docker/shekel/.pre-step-5296; echo "exit=$?"
 ```
 
-Only production has the unit and the timer that keeps it loaded, so `systemctl show` is where the
-reload is measured: it must print `NeedDaemonReload=no` and an `ExecStart` naming
-`--pull never migrate python scripts/audit_cleanup.py`. `NeedDaemonReload=yes` with `app` still
-named is a reload that did not happen, and the timer would run the old line.
+It prints the three names and `exit=0`. From here a way back is 2.3's re-pin of today's image, which
+runs under the new files.
 
-The reference copy is the operating user's, so it is edited without `sudo`, which would leave it
-root's. The preview prints the count of rows the next run deletes and deletes none. Exit 0 ends the
-cutover. The unit's comment still says the app's image loads the owner's URL; the line it runs is
-what changed. Should production later go back to today's image, step 4 is joined by the same `sed`
-the other way, `migrate` to `app`.
+**Measured** on 2026-12-21:
 
-**The dev stack** needs the provisioning script once too, as the shared dev database has no owner
-login: the session that lands this card in `dev` runs it right after the merge, on the developer's
-go (ruling#3513).
-
-**Measured**, of the pieces, on throwaway stacks from this card's branch on the rootless daemon: the
-provisioning script on a database the superuser owned (2026-11-12), a grant to the web login kept
-through the hand-over (2026-11-13: the web login wrote a table the script had just handed to the
-owner), the owner's audit cleanup and the web login's refusal of it (2026-11-12), and
-`shekel-deploy`'s layout refusal (task#3424). On 2026-12-16 (task#4770), with production's image of
-that day installed by its own commit's bundled files: the dry run and the deploy of this card's
-image were each refused before the dump, the pin and every container, the stamp and migration lines
-above the refusal; that image, started under those files by hand, refused the superuser's password
-and served nothing; and under this card's files the dry run exited 0, printing the `CANNOT run`
-line. Production's own two files that day list no migrate service either.
-
-**Measured in sequence** on 2026-12-16 (task#4204), steps 1 to 5 as written above, on a throwaway
-stack on the rootless daemon laid out as production is that day: its two compose files and `.env`,
-its running image (release 2026-12-15-3's, `main` at `d84cc234d`), its secret files' names and modes
-with new values, its nightly dump of that morning, in which the superuser owned every object and no
-`shekel_owner` existed, and its shared Nginx's image, `nginx.conf` and Shekel vhost in front. Only
-the paths differ (a stand-in for `/opt/docker/shekel` and the shared Nginx files, and a local
-registry), and `shekel-deploy` ran with `--no-verify`, as the rehearsal's images are unsigned. The
-new image is this card's branch merged with `dev` at `fa76f9b31`. task#3669 (2026-11-13) and
-task#4259 (2026-11-14) ran it on production's earlier layouts with the same results.
-
-- **Steps 1 and 2, with today's image serving.** Step 1 exited 0, making the owner's password file
-  and adding to `.env`'s settings only its placeholder and three empty `SEED_USER_*` lines, which
-  seed nothing; production's own comments in `.env` are in the `.env` copy alone. Step 2 handed over
-  124 objects (the database, 5 schemas, 91 tables, 27 routines), after which every object was the
-  owner's. As the database came back, the app's `/health` answered 500 for at most two seconds, as
-  did a signed-in page asked in that moment; each then answered 200.
-- **Step 3.** `deploy OK`, the app down about 7 seconds while Valkey was made again and the migrate
-  service ran the deploy, then `VERIFY OK`, and the signed-in page 200 before and after on one
-  session. The shared Nginx served the new app in the same second the app itself answered, with no
-  reload. The app held its four secret files and no superuser or owner password, in its files or in
-  gunicorn's environment.
-- **Step 4, no restore needed:** a release whose migration raised before the deploy committed. The
-  refusal said `it needs no restore`; the first block exited 0 and started nothing, and the second
-  exited 0, making the database, Valkey and app containers again and removing the migrate container,
-  17 seconds for the two.
-- **Step 4, with the restore:** a release whose migration committed a table before its app failed.
-  The refusal said `the dump must be restored before it starts`; the stop, the first block,
-  `scripts/restore.sh` and the second block each exited 0, 19 seconds from the stop to the end. The
-  restore validated the dump, took its safety dump, restored the dump in its one transaction, which
-  took the release's table with the schemas, handed over nothing (the dump, taken after step 2,
-  already names the owner) and started today's image under today's files from the app's labels; that
-  start made the database and Valkey containers again too, so the second block removed only the
-  migrate container.
-- **After each way back:** today's image, healthy and served through the shared Nginx, with
-  `VERIFY OK` from step 4's verify block (it read the label, `d84cc234d`, and ran that commit's
-  check), today's files byte for byte, every object the owner's, the stamp at today's head and no
-  table of either release left. A retry then kept the owner's password file in step 1 and handed
-  over nothing in step 2. What a later deploy of today's image makes as the superuser, a retry's
-  step 2 hands over: measured 2026-11-13 with one table made so.
-- **The verify block** against an image with no label stopped at the label and ran none
-  (2026-11-13).
-- **Step 5, on copies of the two unit files.** The `sed` changed one line in each, and the dry run
-  exited 0, deleting nothing; the old line under the new files exited 1,
-  `DATABASE_URL must be set in production.` Against a copy of the unit in a user's own systemd, kept
-  loaded by a timer as production's is, `systemctl show` printed `NeedDaemonReload=yes` and the old
-  line after the `sed`, and the two it must print after the reload; the reloaded unit, started, ran
-  the cleanup in the migrate service and exited 0.
-
-The restore alone is also measured on a cluster of the db service's image by
-`tests/test_deploy/test_provision_roles.py`.
-
-Rehearsal only: the rootless daemon shows a container the host's operating user as root, so the
-secret files were owned by the uid it shows as 1000, production's operating user, and step 1 ran in
-that daemon's user namespace to set their modes.
+- **Production, read-only:** the secret files as step 1 expects them before it, `secret_key` and
+  `totp_encryption_key` 0600, `valkey_password` 0640 and the other three 0644, all `1000:1000` in
+  the 0700 directory; the three volumes step 5 names; and the app run as `1000:1000`, mounting
+  `shekel-prod_static_files` and `shekel-prod_valkey-socket`.
+- **The dev compose file under this card's files,** brought up whole as a throwaway project on the
+  rootless daemon: the app ran as 65520 and refused the sixth sign-in in a row with `429` after
+  five, so the rate limiter reached Valkey over the new socket volume (task#5388).
+- **The socket volume as the base file declares it,** in `tests/test_deploy/test_valkey_store.py`: a
+  client run as `1000:1000` and given the app's group, as today's image runs under the new files,
+  reached Valkey; one given no group was refused.
+- **Why the volumes are renamed:** Docker Compose 5.8.1 keeps a volume whose options changed under
+  the same name. It asks whether to make it again and, with no terminal, answers no and exits 0, so
+  an `up` would leave the socket's folder in group 1000 (this card's root-cause check).
+- **The checks of step 3** on a throwaway container of this card's image: `docker top` needs the
+  `pid` column (without it the daemon answers `Couldn't find PID field in ps output`), and printed
+  `65520 65520`; `.Config.User` was `65520:65520`.

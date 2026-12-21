@@ -10,18 +10,21 @@
 # config (step 7 says where it is) before pulling the trigger.  What it
 # prints last is what to run next, and it asks the pinned image which that
 # is: the recreate, or, when that image cannot run under the files step 7
-# copied, runbook 2.6 and no recreate.
+# copied, no recreate and shekel-deploy to pin one that can.
 #
-# Sudo is required ONLY for the cert chown (uid 70).  Everything else
-# runs as the invoking user, relying on josh:josh ownership of
-# /opt/docker/shekel/ and the docker group membership for ``docker``
-# commands.
+# Sudo is required ONLY for the cert chown (uid 70) and for giving the
+# two secret files the app alone reads the app's group (step 3), which
+# the invoking user is not in; a file already in that group needs none.
+# Everything else runs as the invoking user, relying on josh:josh
+# ownership of /opt/docker/shekel/ and the docker group membership for
+# ``docker`` commands.
 #
 # Step-list:
 #   1. Generate Postgres TLS cert (sudo for chown)
 #   2. Create /opt/docker/shekel/{secrets,deploy/postgres} dirs
 #   3. Migrate the secrets from .env to files, and make the database
-#      owner's password file; set each file's mode for its readers
+#      owner's password file; set each file's group and mode for its
+#      readers (sudo for the group)
 #   4. Rewrite /opt/docker/shekel/.env (placeholders + new vars)
 #   5. Create shekel-frontend network if missing
 #   6. Update shared Nginx vhost (deploy/nginx-shared/conf.d/shekel.conf)
@@ -111,14 +114,16 @@ secret_from_env() {
 }
 
 make_secret() {
-    # make_secret FILE MODE ENV_KEY [generate]: make secrets/FILE when it is
-    # missing or empty, then set its MODE, a file already there included.
+    # make_secret FILE MODE ENV_KEY [IF_ABSENT [GROUP]]: make secrets/FILE when
+    # it is missing or empty, then give it GROUP, when one is named, and set
+    # its MODE, a file already there included.
     #
     # Its value is .env's ENV_KEY.  With no real value there, a migrated
-    # secret is refused, since it must be the one already in use (a session
-    # key, the key the TOTP secrets are encrypted with, a password the
-    # database holds), and one marked ``generate`` is made new: the
-    # database owner's, which the provisioning script sets from this file.
+    # secret is refused (IF_ABSENT ``refuse``, the default), since it must be
+    # the one already in use (a session key, the key the TOTP secrets are
+    # encrypted with, a password the database holds), and one marked
+    # ``generate`` is made new: the database owner's, which the provisioning
+    # script sets from this file.
     # A new one is the documented generator's (docs/runbook_secrets.md),
     # URL-safe because _database_url puts it in the migrate service's URL
     # unencoded (scripts/_entrypoint_lib.sh).
@@ -128,8 +133,14 @@ make_secret() {
     # form.  umask-first so the file is never more open than owner-only,
     # even for the instant before chmod (OPS/SH-22).  Only the byte count
     # and the value's origin are printed, never the value.
-    local file=$1 mode=$2 env_key=$3 if_absent=${4:-refuse}
-    local target="$PROD_ROOT/secrets/$file" value origin
+    #
+    # GROUP is given before MODE is set, so a file is never open to the
+    # invoking user's own group on its way to GROUP.  It takes sudo, since the
+    # invoking user is not in GROUP; a file already in it is left as it is, so
+    # a run that changes no group asks for no password.  A refused sudo stops
+    # the run with the file's mode as it was.
+    local file=$1 mode=$2 env_key=$3 if_absent=${4:-refuse} group=${5:-}
+    local target="$PROD_ROOT/secrets/$file" value origin current_group
     if [[ -s "$target" ]]; then
         warn "$target already non-empty -- keeping its value"
     else
@@ -149,27 +160,48 @@ make_secret() {
         # shellcheck disable=SC2312 # wc -c is a display-only byte count for the wrote message; the file was just written (the redirection above would have aborted on a failed write)
         echo "wrote $target ($(wc -c <"$target") bytes, $origin)"
     fi
+    if [[ -n "$group" ]]; then
+        current_group=$(stat -c %g "$target")
+        if [[ "$current_group" != "$group" ]]; then
+            sudo chgrp "$group" "$target" \
+                || die "sudo chgrp $group $target failed (exit $?): $target is left in group $current_group at its mode before this run, which the app's user cannot read"
+            echo "gave $target group $group (it was $current_group)"
+        fi
+    fi
     chmod "$mode" "$target"
 }
 
-# Each file, its mode and where its value comes from.  Compose v2 ignores
-# a secret reference's uid, gid and mode, so the container sees the HOST
-# file, and the mode follows the container user that reads it:
-#   0600  read by the app alone, as uid 1000, the operating user, the
-#         file's owner.
-#   0644  read by the db container too, as uid 70 (postgres), which gets
-#         only the "other" bits: the superuser's password, and the two
-#         logins' passwords that deploy/postgres/provision_roles.sh sets
-#         (ruling#3413).  The 0700 secrets/ directory contains them.
-#   0640  Valkey's, which the valkey service and the app both read
-#         (ruling#2633): the valkey image runs as uid 999 gid 1000, and gid
-#         1000 is the operating user's group on this host.
-make_secret secret_key 0600 SECRET_KEY
-make_secret totp_encryption_key 0600 TOTP_ENCRYPTION_KEY
+# The group the app service is given beyond its image's own, its one
+# group_add entry (ruling#5385), read from the two compose files step 7
+# copies in, as compose merges them, never restated here.  Every app
+# container holds it, whatever image runs.  --no-interpolate: the render
+# needs none of .env's values, which step 4 has not rewritten yet.
+app_group=$(docker compose -f "$REPO_ROOT/docker-compose.yml" \
+    -f "$REPO_ROOT/deploy/docker-compose.prod.yml" config --no-interpolate --format json \
+    | python3 -I -c 'import json, sys; (group,) = json.load(sys.stdin)["services"]["app"]["group_add"]; print(group)') \
+    || die "could not read the app service's one added group (its group_add) from the compose files in $REPO_ROOT"
+
+# Each file, its group and mode, and where its value comes from.  Compose v2
+# ignores a secret reference's uid, gid and mode, so the container sees the
+# HOST file, and the group and mode follow the container users that read it
+# (ruling#5384):
+#   0640, the app's group: read by the app alone, through that group; an
+#         image from before ruling#5382, which runs as uid 1000, the
+#         operating user, reads them as their owner, so a rollback to one
+#         reads them too.
+#   0644  read by a container whose user is neither the file's owner nor in
+#         its group, through the "other" bits: the db container's, uid 70
+#         (postgres), reads the superuser's password and the two logins'
+#         passwords that deploy/postgres/provision_roles.sh sets
+#         (ruling#3413); and Valkey's, which the valkey service (uid 999 gid
+#         1000) and the app both read (ruling#2633), no one group holding
+#         both.  The 0700 secrets/ directory contains them.
+make_secret secret_key 0640 SECRET_KEY refuse "$app_group"
+make_secret totp_encryption_key 0640 TOTP_ENCRYPTION_KEY refuse "$app_group"
 make_secret postgres_password 0644 POSTGRES_PASSWORD
 make_secret app_role_password 0644 APP_ROLE_PASSWORD
 make_secret owner_role_password 0644 OWNER_ROLE_PASSWORD generate
-make_secret valkey_password 0640 SHEKEL_VALKEY_PASSWORD
+make_secret valkey_password 0644 SHEKEL_VALKEY_PASSWORD
 
 # ── 4. Rewrite /opt/docker/shekel/.env ────────────────────────────
 log "Step 4: rewrite $PROD_ROOT/.env"
@@ -449,10 +481,12 @@ app and leave nothing serving.
 Spot-check the merged config:
     less $snap_dir/merged-config.yml
 
-Then go on in docs/runbook/2_deployment.md, 2.6, "The deploy moves out of
-the web container (step#2166)", at its step 2: the database and its
-provisioning script first, then shekel-deploy, with an image that holds
-that program.  Its way back, step 4, needs these two paths:
+Then pin an image that holds that program with shekel-deploy
+(docs/runbook/2_deployment.md 2.1), whose pre-flight refuses an image
+without it before it changes anything.  To go back instead, the files this
+run replaced are kept here: the compose files, and deploy/valkey/ and
+provision_roles.sh where this host had them, in the first; the .env in the
+second:
     $snap_dir
     $backup
 ────────────────────────────────────────────────────────────────────

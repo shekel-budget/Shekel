@@ -164,6 +164,22 @@ whose service the new `docker-compose.yml` no longer names, as it removes `sheke
 Valkey replaces it. Database migrations run in the deploy, in the `migrate` service, which every
 `docker compose up` runs before it starts the app.
 
+If `docker volume ls` still lists `shekel-prod_static_files`, `shekel-prod_shekel-prod-app-state` or
+`shekel-prod_valkey-socket` once the update runs, they are an earlier release's. The app ran as uid
+1000 then, the number most Linux machines give their first login account, and now runs as 65520,
+which none hands out. A volume keeps the owner it was made with, so the release makes three new ones
+whose names end `-65520`. The old ones hold nothing it reads, and `docker compose down -v` does not
+remove them; remove them by name:
+
+```bash
+docker volume rm shekel-prod_static_files shekel-prod_shekel-prod-app-state shekel-prod_valkey-socket
+```
+
+The new `app-state-65520` volume holds no record of the first user's seed, so an `.env` that still
+sets `SEED_USER_EMAIL` runs the seed again at that update. It creates no user, as yours exists, but
+a `SEED_USER_PASSWORD` under 12 characters, or `.env.example`'s, stops the update: remove the
+`SEED_USER_` lines, as [Security](#security) step 5 says.
+
 ### Stopping and Removing
 
 ```bash
@@ -266,15 +282,12 @@ server {
         proxy_set_header   X-Forwarded-Proto $scheme;
         proxy_read_timeout 120;
     }
-
-    location /static/ {
-        # Optional: serve static files directly if you mount the
-        # static_files volume into your Nginx container.
-        # Otherwise, Gunicorn serves them (slightly slower but simpler).
-        proxy_pass http://shekel-prod-app:8000;
-    }
 }
 ```
+
+The app serves its own static files (CSS, JavaScript, images) through that one `location`: the
+override mounts no static-files volume on the app, so there is none for your Nginx to serve them
+from.
 
 **3. Start and verify:**
 

@@ -383,7 +383,7 @@ class TestCashAnchorHistory:
             # Non-vacuity: the row's two cells ARE the walk's own figures,
             # read back rather than recomputed here.
             walk = cash_ledger.walk_cash_ledger(later.id, ctx.scenario_id)
-            booked = assertion_corrections(walk, ())[-1]
+            booked = assertion_corrections(walk, None)[-1]
             assert booked.balance_before == Decimal("3046.58")
             assert booked.delta == Decimal("-300.00")
             assert walk.opening.opening_equity == Decimal("2746.58")

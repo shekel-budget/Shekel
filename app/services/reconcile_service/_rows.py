@@ -323,8 +323,9 @@ class Statement:
         ``None`` off a card, for a row planned on another account (the "Paid
         from this account" list), for an item with no date of its own (an
         envelope's unspent budget, an undated row), which the card holds forward
-        by ruling R-G, and for one dated by the card's books' opening, which
-        already holds it.
+        by ruling R-G, and for a row or a payment dated by the card's books'
+        opening, which already holds it.  A purchase dated by then has the day
+        after, the first the card counts it from (ruling plan#5060).
 
         Args:
             item: A row, a purchase, or a leg on this account.

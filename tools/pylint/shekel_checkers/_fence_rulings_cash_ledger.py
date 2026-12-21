@@ -519,9 +519,11 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     "loan_pricing",
     # ``_clearing`` (plan step X-f3a-1, ruling **R-FL**) -- WHICH STATEMENT
     # showed a line, which is the recorded fact that replaced ``covers``'
-    # date comparison on the cash side.  Five names, one ruling, because
+    # date comparison on the cash side.  Six names, one ruling, because
     # they are one question at three surfaces:
     # ``clearing_anchor_id`` names the assertion that cleared ONE line,
+    # ``named_anchor_id`` names it for a card's ticked purchase, which only
+    # its tick puts inside one (ruling plan#5060),
     # ``is_cleared`` is that answer reduced to a bool for the entry
     # reservation, ``statement_coverage`` builds the rule from an account's
     # assertion facts, ``coverage_for`` is its database twin for a caller
@@ -545,5 +547,6 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     "coverage_for",
     "is_cleared",
     "latest_statement_day",
+    "named_anchor_id",
     "statement_coverage",
 })

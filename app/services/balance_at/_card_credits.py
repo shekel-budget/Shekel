@@ -281,9 +281,10 @@ def _planned_credits(plan: _CashPlan, calendar: PayCalendar) -> "list[_Credit]":
 
     Listed one item at a time, because the rule reads each credit's own two
     days, each at the plan's one price for it
-    (:attr:`~._cash_plan._CashPlan.deltas`): an item landing by ruling R-G
-    here, and one counted from its own date
-    (:attr:`~._cash_plan._CashPlan.priced_on_their_dates`).
+    (:attr:`~._cash_plan._CashPlan.deltas`): an item landing by ruling R-G,
+    and one counted from its own date
+    (:attr:`~._cash_plan._CashPlan.priced_on_their_dates`), which it is held
+    from but for a refund made by the books' opening, held from the day after.
 
     Args:
         plan: The card's plan.
@@ -292,23 +293,23 @@ def _planned_credits(plan: _CashPlan, calendar: PayCalendar) -> "list[_Credit]":
     Returns:
         One :class:`_Credit` per planned item worth more than zero.
     """
-    dated = [
-        (item, dated_on_a_card(item, calendar), lands_on, plan.deltas[item])
+    coming = [
+        (item, lands_on, plan.deltas[item])
         for lands_on, items in plan.by_day.items()
         for item in items
     ]
-    dated.extend(
-        (priced.item, priced.day, priced.day, priced.net)
+    coming.extend(
+        (priced.item, priced.day, priced.net)
         for priced in plan.priced_on_their_dates
     )
     return [
         _Credit(
-            dated_on=dated_on,
+            dated_on=dated_on_a_card(item, calendar),
             held_from=held_from,
             amount=net,
             transfer_id=item.transfer.id if isinstance(item, TransferLeg) else None,
             is_payment=isinstance(item, TransferLeg),
         )
-        for item, dated_on, held_from, net in dated
+        for item, held_from, net in coming
         if net > ZERO
     ]

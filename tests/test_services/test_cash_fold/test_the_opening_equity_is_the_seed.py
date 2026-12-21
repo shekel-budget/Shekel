@@ -41,7 +41,7 @@ def _recorded_steps(account, scenario):
     return sorted(
         dated_deltas(walk) + [
             (correction.observed_on, correction.delta)
-            for correction in assertion_corrections(walk, ())
+            for correction in assertion_corrections(walk, None)
         ],
         key=lambda step: step[0],
     )

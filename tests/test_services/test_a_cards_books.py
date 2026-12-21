@@ -158,10 +158,13 @@ class TestACardsTrueUps:
     """The corrections are the card's own fold's, so no reader replays them again."""
 
     def test_a_true_up_is_measured_with_the_items_in(self, seed_user, example):
-        """Jan 2: $0.00 over $0.00.  Jan 10: -$600.00 stated over -$660.00 books +$60.00.
+        """Jan 2: $0.00 over $0.00.  Jan 10: -$600.00 stated over -800 + 200 = -$600.00.
 
-        Over the records alone, none of which is marked, the books before Jan 10's
-        true-up would read $0.00 and it would book the whole -$600.00.
+        The $60.00 swipe, not ticked, is not in the figure before it: it counts on top of
+        the $600.00, so there is nothing to correct (ruling plan#5060, which changed this
+        test from -$660.00 and +$60.00).  Over the records alone, none of which is
+        marked, the books before Jan 10's true-up would read $0.00 and it would book the
+        whole -$600.00.
         """
         card, *_ = example
 
@@ -169,7 +172,7 @@ class TestACardsTrueUps:
 
         assert [(c.observed_on, c.balance_before, c.delta) for c in corrections] == [
             (_JAN_2, _ZERO, _ZERO),
-            (_JAN_10, Decimal("-660.00"), Decimal("60.00")),
+            (_JAN_10, Decimal("-600.00"), _ZERO),
         ]
         of_the_records = assertion_corrections(
             walk_cash_ledger(card.id, seed_user["scenario"].id), (),
@@ -196,7 +199,7 @@ class TestOffACard:
         assert books.on_their_dates == ()
         assert books.corrections
         assert books.corrections == tuple(assertion_corrections(
-            walk_cash_ledger(checking.id, seed_user["scenario"].id), (),
+            walk_cash_ledger(checking.id, seed_user["scenario"].id), None,
         ))
 
 

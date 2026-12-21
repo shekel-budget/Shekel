@@ -4,7 +4,8 @@ Plan step ``credit_card:CC-6``, task plan#4582 (ruling plan#4578, from the
 root-cause check of plan#2960).  A card counts some of its plan from each item's
 own date, marked or not (ruling plan#2926; :mod:`._cash_plan`), so its books hold
 more than the movements recorded on it: those items, and the true-ups measured
-with them in.  The worked-out ledger the Statements read books both, and reads
+with them in, all but a purchase nobody has seen post, which counts on top (ruling
+plan#5060).  The worked-out ledger the Statements read books both, and reads
 them here, off the fold every balance of the card is read from, so it neither
 prices an item nor replays a true-up a second time.
 
@@ -39,7 +40,9 @@ class CardBooks:
             has happened stops at its own day (ruling plan#4580).  Grouped by
             day, in no promised order.
         corrections: One :class:`~._assertions.CashAnchorCorrection` per true-up,
-            by business date, each measured with the items dated by it in.
+            by business date, each measured with the items dated by it in, but
+            those that count on top
+            (:attr:`~._cash_plan.OwnDatedItem.counts_on_top`).
     """
 
     on_their_dates: "tuple[OwnDatedItem, ...]"

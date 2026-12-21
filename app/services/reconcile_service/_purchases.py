@@ -328,11 +328,12 @@ def _stamp(statement: "_rows.Statement", entry_ids: "set[int]") -> "_Stamp | Non
     Off a card every tick takes the statement's own day
     (:attr:`~._rows.Statement.settle_day`).  **On a card each purchase takes
     the day the card counts it from** (:meth:`~._rows.Statement.settle_day_of`,
-    plan#2958): the day it was made, ``entered``, where the card's books hold
-    it.  Stamped with the statement's day, $800 bought Jan 3 and ticked on the
-    Jan 20 statement left the Jan 5 one, so Jan 27 paid $0.00 and Feb 27
-    $800.00.  So the ticked purchases in scope are loaded to date each, and the
-    pair is a ``CASE`` over their ids.  **Loaded locked, in id order**: the day
+    plan#2958), ``entered``: the day it was made, or the day after the card's
+    books opened where it was made by then (ruling plan#5060).  Stamped with
+    the statement's day, $800 bought Jan 3 and ticked on the Jan 20 statement
+    left the Jan 5 one, so Jan 27 paid $0.00 and Feb 27 $800.00.  So the ticked
+    purchases in scope are loaded to date each, and the pair is a ``CASE`` over
+    their ids.  **Loaded locked, in id order**: the day
     is read here and written by the ``UPDATE``, so a purchase day edited, or the
     purchase stamped by another save, in between would otherwise be written
     stale (the review of plan#2958).
@@ -427,9 +428,9 @@ def record_settled_days(
             :func:`app.services.cash_ledger.reject_movement_before_books_open`,
             plan step X-f3c-2b).  Refused whole rather than per entry: the day
             being stamped is the STATEMENT's, so either every tick lands inside
-            the opening equity or none does.  On a card a purchase dated by its
-            own day is inside the books by construction (:func:`_stamp`), and
-            the rest take this day.
+            the opening equity or none does.  On a card each purchase takes a
+            day inside the books by construction (:func:`_stamp`), never past
+            this one once it is itself inside them.
     """
     if not entry_ids:
         return 0
@@ -446,9 +447,9 @@ def record_settled_days(
     # statement recorded for that day would stamp every ticked purchase inside
     # the opening equity.  Asked BEFORE the UPDATE so a refused act writes
     # nothing, and asked ONCE rather than per entry because the day is the
-    # statement's, not the purchase's.  On a card a purchase dated by its own
-    # day is inside the books by construction (``_stamp``), so this still
-    # grades every day the UPDATE can write.
+    # statement's, not the purchase's.  On a card each purchase takes a day
+    # inside the books by construction (``_stamp``), so this still grades every
+    # day the UPDATE can write.
     reject_movement_before_books_open(account_id, observed_on)
 
     # ``synchronize_session=False``, which CLOSES finding **N-223**, and the
@@ -475,7 +476,7 @@ def record_settled_days(
     # **THREE columns, and the third says what KIND of day the first is** (plan
     # step **X-az**, finding **N-332**).  ``asserted`` is not a nicety: this
     # writer's own docstring calls the statement's day an UPPER BOUND (on a
-    # card a purchase's own day is ``entered``: ``_stamp``), and until this step
+    # card the day is ``entered``: ``_stamp``), and until this step
     # the only way a reader could tell was to test whether ``reconciled_by_id``
     # was populated -- which is exactly the "infer a fact from a column being
     # populated" shape finding **N-241** deleted one column over (the row's

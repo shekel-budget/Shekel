@@ -4,7 +4,10 @@ Shekel Budget App -- a bill on the card counts from its date, marked or not
 Plan step **credit_card:CC-6**, its task plan#2928 (ruling **plan#2926**, option A):
 a dated row on a card keeps its date in the card's fold, where the standing rule
 R-G lands an overdue row tomorrow, and a true-up includes any unmarked row dated on
-or before it.  Each figure is computed by hand in the test that asserts it.
+or before it.  A purchase the bank has not been seen to take keeps its date too and
+counts on top of a true-up (ruling plan#5060, whose own tests are
+``test_a_card_purchase_waits_for_its_tick.py``).  Each figure is computed by hand in the
+test that asserts it.
 
 **The one example**: $800 dated Jan 3, on a card whose books open Jan 1 with its
 first balance stated Jan 2, closing on the 5th and falling due on the 27th, so the
@@ -330,14 +333,22 @@ class TestWhatKeepsTheStandingRule:
         assert _card_at(seed_user, card, _JAN_20, _JAN_20) == Decimal("-300.00")
         assert _card_at(seed_user, card, _JAN_20, _JAN_21) == Decimal("-800.00")
 
-    def test_a_swipe_dated_by_the_opening_is_inside_it(self, seed_user, seed_periods):
-        """Books open Jan 1, $60 swiped Jan 1 under a $60 envelope: the card reads $0.00."""
+    def test_a_swipe_dated_by_the_opening_counts_from_the_day_after(
+        self, seed_user, seed_periods,
+    ):
+        """Books open Jan 1, $60 swiped Jan 1 under a $60 envelope: $60.00 owed from Jan 2.
+
+        Neither the opening nor the $0.00 stated Jan 2 is taken to hold a purchase nobody
+        has seen post (ruling plan#5060, which changed this test from $0.00 on Jan 10).
+        """
         card = _card(seed_user)
         row = _envelope(seed_user, seed_periods[0], "60.00", on_card=card)
         add_entry(db.session, seed_user, row, Decimal("60.00"), _JAN_1)
         db.session.commit()
 
-        assert _card_at(seed_user, card, _JAN_10, _JAN_10) == _ZERO
+        assert _card_at(seed_user, card, _JAN_10, _JAN_1) == _ZERO
+        assert _card_at(seed_user, card, _JAN_10, _JAN_2) == Decimal("-60.00")
+        assert _card_at(seed_user, card, _JAN_10, _JAN_10) == Decimal("-60.00")
 
     def test_a_row_dated_by_the_opening_is_inside_it(self, seed_user, seed_periods):
         """Books open Jan 1, $800 dated Jan 1: the opening holds it, so it moves nothing.
@@ -377,21 +388,22 @@ class TestAnEnvelopeOnTheCard:
         assert _card_at(seed_user, card, _JAN_10, _JAN_10) == Decimal("-60.00")
         assert _card_at(seed_user, card, _JAN_10, _JAN_11) == Decimal("-500.00")
 
-    def test_a_true_up_holds_the_swipe_and_not_the_budget(
+    def test_a_true_up_holds_neither_the_swipe_nor_the_budget(
         self, seed_user, seed_periods,
     ):
-        """$60 stated Jan 5, read Jan 10: -$60.00 Jan 10, then -$500.00 Jan 11.
+        """$60 stated Jan 5, read Jan 10: 60 + 60 = -$120.00 Jan 10, then -$560.00 Jan 11.
 
-        The swipe is inside it, or it would read -$120.00 and pay twice.  The $440.00
-        unspent is still to come, or the budget would vanish at each true-up.
+        The swipe, not ticked, is on top of what was stated (ruling plan#5060, which
+        changed this test from -$60.00 and -$500.00).  The 500 - 60 = $440.00 unspent is
+        still to come, or the budget would vanish at each true-up.
         """
         card = _card(seed_user)
         row = _envelope(seed_user, seed_periods[0], "500.00", on_card=card)
         _swipe(seed_user, row, card, "60.00", _JAN_3)
         _true_up(card, "60.00", _JAN_5)
 
-        assert _card_at(seed_user, card, _JAN_10, _JAN_10) == Decimal("-60.00")
-        assert _card_at(seed_user, card, _JAN_10, _JAN_11) == Decimal("-500.00")
+        assert _card_at(seed_user, card, _JAN_10, _JAN_10) == Decimal("-120.00")
+        assert _card_at(seed_user, card, _JAN_10, _JAN_11) == Decimal("-560.00")
 
     def test_a_swipe_under_an_envelope_on_checking(self, seed_user, seed_periods):
         """$500 on checking, $60 on the card Jan 3, read Jan 10.
@@ -490,14 +502,18 @@ class TestATrueUpIncludesARowDatedByIt:
         ]
         assert _card_at(seed_user, card, _JAN_25, _JAN_10) == Decimal("-500.00")
 
-    def test_a_swipe_in_flight_is_inside_it(self, seed_user, seed_periods):
-        """$60 envelope on the card, swiped Jan 3, $60 stated Jan 5: -$60.00, not -$120.00."""
+    def test_a_swipe_in_flight_is_on_top_of_it(self, seed_user, seed_periods):
+        """$60 envelope on the card, swiped Jan 3, $60 stated Jan 5: 60 + 60 = -$120.00.
+
+        A swipe the $60.00 did hold is ticked to say so (ruling plan#5060, which changed
+        this test from -$60.00).
+        """
         card = _card(seed_user)
         row = _envelope(seed_user, seed_periods[0], "60.00", on_card=card)
         _swipe(seed_user, row, card, "60.00", _JAN_3)
         _true_up(card, "60.00", _JAN_5)
 
-        assert _card_at(seed_user, card, _JAN_25, _JAN_26) == Decimal("-60.00")
+        assert _card_at(seed_user, card, _JAN_25, _JAN_26) == Decimal("-120.00")
 
     def test_the_true_up_form_and_the_history_read_it(
         self, seed_user, seed_periods,
@@ -669,14 +685,20 @@ class TestATransferDatedBeforeATrueUp:
 class TestARefundInFlight:
     """plan#2879's review: a refund counts from the day it was made, like any swipe."""
 
-    @pytest.mark.parametrize("posted_on", [None, date(2026, 1, 18)])
-    def test_a_true_up_holds_it_posted_or_not(
-        self, seed_user, seed_periods, posted_on,
+    @pytest.mark.parametrize(
+        "posted_on,owed",
+        [(None, Decimal("900.00")), (date(2026, 1, 18), Decimal("950.00"))],
+        ids=["in_flight", "posted"],
+    )
+    def test_a_true_up_holds_it_once_posted(
+        self, seed_user, seed_periods, posted_on, owed,
     ):
         """$1,000 bought Jan 3, $50 back Jan 10, $950 stated Jan 20, read Jan 25.
 
-        The card reads -$950.00 on Jan 25 and on Jan 26, where in flight it read
-        -$900.00 on Jan 26.  Jan 27's row is 1,000 - 50 = $950.00 and Feb 27's $0.00.
+        Posted Jan 18 the $950.00 holds it: $950.00 owed, and Jan 27's row pays the Jan 5
+        statement's 1,000 - 50 = $950.00.  In flight it is on top: 950 - 50 = $900.00
+        owed, which is as much as Jan 27's row may pay (ruling plan#5060, which changed
+        that half of this test from $950.00).  Feb 27's row is $0.00 either way.
         """
         card = _card(seed_user)
         _bought_and_refunded(
@@ -686,9 +708,9 @@ class TestARefundInFlight:
         _true_up(card, "950.00", _JAN_20)
         template = _scheduled(seed_user, card)
 
-        assert _card_at(seed_user, card, _JAN_25, _JAN_25) == Decimal("-950.00")
-        assert _card_at(seed_user, card, _JAN_25, _JAN_26) == Decimal("-950.00")
-        assert _price(template, _JAN_27, _JAN_25) == Decimal("950.00")
+        assert _card_at(seed_user, card, _JAN_25, _JAN_25) == -owed
+        assert _card_at(seed_user, card, _JAN_25, _JAN_26) == -owed
+        assert _price(template, _JAN_27, _JAN_25) == owed
         assert _price(template, _FEB_27, _JAN_25) == _ZERO
 
     def test_posted_after_the_true_up_it_comes_on_top(self, seed_user, seed_periods):

@@ -126,7 +126,7 @@ def _corrections(account, scenario):
             correction.balance_before,
             correction.anchor.anchor_balance - correction.balance_before,
         )
-        for correction in assertion_corrections(walk, ())
+        for correction in assertion_corrections(walk, None)
     }
 
 
@@ -169,7 +169,7 @@ def _running_balance(account, scenario):
         (delta for _day, delta in dated_deltas(walk)),
         Decimal("0.00"),
     ) + sum(
-        (correction.delta for correction in assertion_corrections(walk, ())),
+        (correction.delta for correction in assertion_corrections(walk, None)),
         Decimal("0.00"),
     )
 

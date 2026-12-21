@@ -108,7 +108,7 @@ def records_corrections(account_id, scenario_id):
         The :class:`~app.services.ledger_lines.AccountAnchorCorrection` list.
     """
     walk = walk_cash_ledger(account_id, scenario_id)
-    return account_corrections(walk, assertion_corrections(walk, ()))
+    return account_corrections(walk, assertion_corrections(walk, None))
 
 
 def scenario_lines(db_session, scenario_id):

@@ -684,10 +684,11 @@ class TestASwipeOnTheCard:
     def test_each_swipe_in_one_save_takes_its_own_day(
         self, seed_user, seed_periods,
     ):
-        """Jan 1, Jan 3 and Jan 7 ticked together: Jan 20, Jan 3 and Jan 7.
+        """Jan 1, Jan 3 and Jan 7 ticked together: Jan 2, Jan 3 and Jan 7.
 
         One save dates each by its own day (the writer's ``CASE`` over the ids);
-        Jan 1 is the day the card's books open, so it takes the statement's.  The
+        Jan 1 is the day the card's books open, so it takes Jan 2, the first day they
+        hold (ruling plan#5060, which changed it from the statement's Jan 20).  The
         review's mutation, every swipe taking the first one's day, read Jan 1 or
         Jan 3 for all three.
         """
@@ -709,25 +710,35 @@ class TestASwipeOnTheCard:
             for name, key in ids.items()
         }
         assert stamped == {
-            "Kroger 1": (_JAN_20, SettledDayBasisEnum.ASSERTED),
+            "Kroger 1": (_JAN_2, SettledDayBasisEnum.ENTERED),
             "Kroger 3": (_JAN_3, SettledDayBasisEnum.ENTERED),
             "Kroger 7": (_JAN_7, SettledDayBasisEnum.ENTERED),
         }
 
-    def test_one_inside_the_opening_keeps_the_statements_day(
+    def test_one_made_by_the_opening_takes_the_day_after(
         self, seed_user, seed_periods,
     ):
-        """Swiped Jan 1, the day the card's books open: dated Jan 20, not refused."""
+        """Swiped Jan 1, the day the card's books open: dated Jan 2, not refused.
+
+        The card owes $800.00 from Jan 2 before the tick and after it.  Dated the
+        statement's Jan 20, as it was until ruling plan#5060, the tick would take the
+        $800.00 off Jan 2 through Jan 19.
+        """
         card = _card(seed_user)
         row = _envelope(seed_user, seed_periods[0], "800.00")
         _swipe(seed_user, row, card, "800.00", _JAN_1)
         _true_up(card, "800.00", _JAN_20)
         swipe = _the_swipe(card)
+        days = (_JAN_1, _JAN_2, _JAN_19)
+        read = [_ZERO, _OWED, _OWED]
+        assert [_card_at(seed_user, card, day) for day in days] == read
 
         assert _tick(_statement(seed_user, card), purchases={swipe.id}) == 1
         swipe = _the_swipe(card)
-        assert swipe.settled_on == _JAN_20
-        assert recorded_settle_day(swipe).basis is SettledDayBasisEnum.ASSERTED
+        assert swipe.settled_on == _JAN_2
+        assert recorded_settle_day(swipe).basis is SettledDayBasisEnum.ENTERED
+        assert [_card_at(seed_user, card, day) for day in days] == read
+        assert _card_at(seed_user, card, _JAN_20) == _OWED
 
 
 def _checking_true_up(seed_user, balance, on):

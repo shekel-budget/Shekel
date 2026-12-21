@@ -241,7 +241,7 @@ class TestTheThreeTiersSumToTheDaysMovement:
                 account.id,
                 get_baseline_scenario(seed_user["user"].id).id,
             )
-            opening = assertion_corrections(walk, ())[0]
+            opening = assertion_corrections(walk, None)[0]
             assert walk.opening.opening_equity == Decimal("400.00")
             assert opening.delta == Decimal("600.00")
 
@@ -278,7 +278,7 @@ class TestTheThreeTiersSumToTheDaysMovement:
                 seed_user["account"].id,
                 get_baseline_scenario(seed_user["user"].id).id,
             )
-            opening = assertion_corrections(walk, ())[0]
+            opening = assertion_corrections(walk, None)[0]
 
             facts = _series(
                 seed_user, opening.observed_on, opening.observed_on,
@@ -414,7 +414,7 @@ class TestTheThreeTiersSumToTheDaysMovement:
                 account.id,
                 get_baseline_scenario(seed_user["user"].id).id,
             )
-            second = assertion_corrections(reread, ())[1]
+            second = assertion_corrections(reread, None)[1]
             facts = balance_at.cash_daily_facts_series(
                 account,
                 BalanceContext.build(seed_user["user"].id),

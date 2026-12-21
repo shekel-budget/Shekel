@@ -279,11 +279,12 @@ def _account_lines(
     **Its corrections are measured as its balance is** (task plan#4583, ruling
     plan#4578).  A card counts some of its plan from each item's own date, marked
     or not (ruling plan#2926), so its books hold those items and its true-ups
-    are measured with them in: both come off the card's fold on the pass
+    are measured with them in, all but a purchase nobody has seen post, which
+    counts on top (ruling plan#5060): both come off the card's fold on the pass
     (:func:`app.services.balance_at.card_books`), never a second replay.  Every
     other account's books are its records, so its true-ups are the replay over
     its walk, which no plan joins (:func:`app.services.balance_at.assertion_corrections`
-    with no items), the replay its fold runs.  Which accounts count an item from
+    as no card's), the replay its fold runs.  Which accounts count an item from
     its date is :func:`app.services.account_projection.is_revolving`'s answer,
     the predicate the fold's plan load asks (``balance_at._cash_plan``); asked
     here so an account with no such item costs no fold.
@@ -311,7 +312,7 @@ def _account_lines(
     if not is_revolving(account):
         return account_correction_lines(
             account,
-            account_corrections(walk, balance_at.assertion_corrections(walk, ())),
+            account_corrections(walk, balance_at.assertion_corrections(walk, None)),
         )
     books = balance_at.card_books(account, ctx)
     return [

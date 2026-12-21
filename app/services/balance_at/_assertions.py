@@ -59,8 +59,18 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
+from typing import TYPE_CHECKING
 
-from app.services.cash_ledger import CashAnchorFact, CashLedgerWalk
+from app.services.cash_ledger import (
+    CashAnchorFact,
+    CashLedgerWalk,
+    CashSourceFact,
+    StatementCoverage,
+)
+
+if TYPE_CHECKING:
+    # Type-only: the plan's items are the fold's to load and hand in.
+    from ._cash_plan import OwnDatedItem
 
 _ZERO_MONEY = Decimal("0.00")
 
@@ -90,8 +100,9 @@ class CashAnchorCorrection:
         balance_before: The replay's running balance JUST BEFORE this assertion
             resets it -- the account's OPENING EQUITY plus every source this
             assertion or an earlier one cleared, on top of the prior
-            assertions.  It starts from the stored opening rather than from
-            zero since plan step **X-f3c-2a**, which is what makes the FIRST
+            assertions.  A purchase on a card that no balance holds yet is not
+            in it (ruling plan#5060).  It starts from the stored opening rather
+            than from zero since plan step **X-f3c-2a**, which is what makes the FIRST
             assertion an ordinary correction: for an account whose books opened
             at the level its records imply, the opening's ``delta`` is
             ``0.00``, where it used to be the whole opening equity that the
@@ -143,13 +154,13 @@ class CashAnchorCorrection:
 
 @dataclass(frozen=True)
 class _PlannedLine:
-    """One day of a card's rows counted from their dates, as the clearing rule asks.
+    """One row a card counts from its date, as the clearing rule asks.
 
     A :class:`~app.services.cash_ledger.ClearableLine`: nothing has recorded a
     statement showing a row the owner has not marked, so the date rule answers.
 
     Attributes:
-        settled_on: The day the rows count from.
+        settled_on: The day the row counts from.
         reconciled_by_id: Always ``None``.
     """
 
@@ -157,9 +168,35 @@ class _PlannedLine:
     reconciled_by_id: None = None
 
 
+def _true_up_holding(
+    source: CashSourceFact, coverage: StatementCoverage, *, on_a_card: bool,
+) -> "int | None":
+    """Return the assertion a recorded movement is inside, or ``None``.
+
+    The clearing rule for every movement but one: **a purchase ticked on a card is
+    inside the balance it was ticked on, that one exactly** (ruling plan#5060).
+    Its tick records the day it was bought, not the day it posted (plan#2958), so
+    the date rule would put it in the first balance typed from that day, which
+    may be one that left it out.  A purchase with a posting day and no tick goes
+    by that day, and a bill that lives on the card by its own, ticked or not
+    (ruling plan#2926, "marked or not").
+
+    Args:
+        source: The movement.
+        coverage: The account's clearing rule.
+        on_a_card: Whether the account is a card.
+
+    Returns:
+        The assertion's id, or ``None`` where no assertion holds it.
+    """
+    if on_a_card and source.is_purchase and source.reconciled_by_id is not None:
+        return coverage.named_anchor_id(source)
+    return coverage.clearing_anchor_id(source)
+
+
 def assertion_corrections(
     walk: CashLedgerWalk,
-    planned_on_their_dates: "Iterable[tuple[date, Decimal]]",
+    card_items: Iterable["OwnDatedItem"] | None,
 ) -> list[CashAnchorCorrection]:
     """Replay *walk*'s facts under the RESET, returning one correction each.
 
@@ -239,20 +276,30 @@ def assertion_corrections(
     the balance just before the reset holds it, and the reset then books the
     difference from THAT rather than laying the row on top: typed $800 over an
     unmarked $800 reads $800 and not $1,600.  The clearing rule is the same one a
-    recorded movement takes.  **Every caller says what it lays on the records,
-    and nothing is the default** (task plan#4583): the read fold hands a card's
-    items (:func:`~._cash_fold._fold_walk`), and the worked-out ledger reads a
-    card's corrections off that fold (:func:`~._card_books.card_books`) and asks
-    this with no items only of an account that counts none from its date
+    recorded movement takes.
+
+    **It does not include a purchase on the card nobody has seen post** (ruling
+    plan#5060; :attr:`~._cash_plan.OwnDatedItem.counts_on_top`).  A card company
+    leaves a pending charge out of the balance it shows, so the balance typed is
+    taken not to hold one until its tick or its posting day says so: typed $250
+    with a $55 purchase bought by then, the card owes $305 from that day.  The
+    purchase stays a step on its own date and no correction absorbs it.  Ticked, it
+    is a recorded movement (:func:`_true_up_holding`).
+
+    **Every caller says whether the account is a card, and what it lays on the
+    records, and nothing is the default** (task plan#4583): the read fold hands a
+    card's items (:func:`~._cash_fold._fold_walk`), and the worked-out ledger reads
+    a card's corrections off that fold (:func:`~._card_books.card_books`) and asks
+    this with ``None`` only of an account that is no card
     (``ledger_lines._worked_out._account_lines``).  The items defaulted to none
     until then, and the ledger's framing took the default for a card too, so
     its true-ups parted from the fold's while a row on the card was unmarked.
 
     Args:
         walk: The account's :class:`~app.services.cash_ledger.CashLedgerWalk`.
-        planned_on_their_dates: ``(day, net)`` for a card's rows counted from
-            their dates (:attr:`~._cash_plan._CashPlan.nets_on_their_dates`);
-            empty for an account that counts none so.
+        card_items: What a card counts from each item's own date
+            (:attr:`~._cash_plan._CashPlan.priced_on_their_dates`), empty where it
+            counts nothing so; ``None`` for an account that is no card.
 
     Returns:
         One :class:`CashAnchorCorrection` per assertion, in the walk's
@@ -261,10 +308,19 @@ def assertion_corrections(
     """
     coverage = walk.coverage
     cleared: dict[int, Decimal] = {}
-    lines = [(source, source.delta) for source in walk.source_facts]
-    lines.extend((_PlannedLine(day), net) for day, net in planned_on_their_dates)
-    for line, amount in lines:
-        anchor_id = coverage.clearing_anchor_id(line)
+    held = [
+        (
+            _true_up_holding(source, coverage, on_a_card=card_items is not None),
+            source.delta,
+        )
+        for source in walk.source_facts
+    ]
+    held.extend(
+        (coverage.clearing_anchor_id(_PlannedLine(item.day)), item.net)
+        for item in card_items or ()
+        if not item.counts_on_top
+    )
+    for anchor_id, amount in held:
         if anchor_id is not None:
             cleared[anchor_id] = cleared.get(anchor_id, _ZERO_MONEY) + amount
 

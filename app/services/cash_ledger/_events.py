@@ -260,7 +260,7 @@ class CashAnchorFact:
 class CashSourceFact:  # pylint: disable=too-many-instance-attributes
     """One dated movement's signed effect on the account, when, and whose column.
 
-    Pylint: ``too-many-instance-attributes`` (10/7) -- one movement, its two
+    Pylint: ``too-many-instance-attributes`` (11/7) -- one movement, its two
     parent links (a plan row's, a transfer's) and what the fold reads of it.
     A leg's fact carries both until ``X-bi-6-4d`` (its shadow's id and its
     transfer's); from then the table takes an exactly-one-parent shape
@@ -384,6 +384,12 @@ class CashSourceFact:  # pylint: disable=too-many-instance-attributes
             Its one reader is the card rule too, where a refund counts from the
             day it was made whether or not it has posted, as it does in flight
             (:attr:`InFlightMovement.purchased_on`).
+        is_purchase: Whether the movement is a purchase recorded against an
+            envelope rather than its parent's own payment, a bill's, a paycheck's
+            or a transfer side's (``covers_settlement``).  Its one reader is the
+            fold's assertion replay, where a ticked purchase on a card is inside
+            the balance it was ticked on alone (ruling plan#5060;
+            ``balance_at._assertions``).
 
     **There is no instant on this record, and its absence is the ruling** (R-DH).
     It carried ``occurred_at`` -- ``paid_at`` normalized to UTC -- until
@@ -407,6 +413,7 @@ class CashSourceFact:  # pylint: disable=too-many-instance-attributes
     delta: Decimal
     parent_due_date: "date | None"
     purchased_on: date
+    is_purchase: bool
 
 
 def cash_anchor_facts(account_id: int) -> list[CashAnchorFact]:
@@ -703,6 +710,7 @@ def _source_fact(entry, parent, *, transfer_id: "int | None") -> CashSourceFact:
         delta=movement_cash_leg(parent, entry),
         parent_due_date=parent.due_date,
         purchased_on=entry.purchased_on,
+        is_purchase=not entry.covers_settlement,
     )
 
 

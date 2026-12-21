@@ -94,7 +94,7 @@ class TransferTemplateCreateSchema(RecurrenceFormFieldsMixin, BaseSchema):
     # :class:`~app.schemas.validation._recurrence.RecurrenceFormFieldsMixin`.
 
     # The pay period a NON-REPEATING transfer lands in
-    # (``_instances._materialize_one_time_transfer``), and the transfer form's
+    # (``_instances.create_one_time_transfer``), and the transfer form's
     # alone.  It is NOT a recurrence control and has not been one since plan
     # step R7b-4: it sat on the shared mixin while ONE ``<select>`` meant two
     # things -- "First paycheck" for a repeating definition and "Pay period"

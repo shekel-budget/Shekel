@@ -88,16 +88,16 @@ def _get_owned_period(pay_period_id, user_id):
     does two jobs: it supplies the ``start_date`` the one-time branch needs as
     a ``due_date``, and its ``None`` arm REFUSES a period the owner's calendar
     does not hold.  On a RECURRING cadence the refusal is the whole of it --
-    ``materialize_initial_transfers`` ignores ``start_period`` for a rule and
-    the fan-out uses the calendar's own periods, so the submitted id never
+    the repeating half of the create route is never handed ``start_period``
+    and the fan-out uses the calendar's own periods, so the submitted id never
     reaches this function and that route resolution is the ONLY thing standing
     between a crafted POST and a silently-ignored foreign period.  Graded by
     ``test_transfers.test_one_time.TestOneTimeTransfer.test_recurring_transfer_idor_period``.
     *A first version of this paragraph called it "not to check anything"*,
     which would have invited a later reader to delete the control plan step
     R7b-4 moved here to close.  It threads the resolved period to
-    :func:`~app.routes.transfers._instances.materialize_initial_transfers`,
-    which re-fetches nothing.
+    :func:`~app.routes.transfers._instances.create_one_time_transfer` and on
+    to ``one_time_transfer.place_one_time_transfer``, which re-fetch nothing.
 
     **It is asked once per CALL and not once per REQUEST**, which matters
     because ``transfer_recurrence`` calls ``create_transfer`` once per

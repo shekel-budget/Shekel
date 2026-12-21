@@ -124,9 +124,10 @@ class Transfer(
         # constructor that sets ``transfer_template_id`` dates the row: the
         # recurrence engine splats ``DerivedTransferFields`` (whose date is
         # ``compute_due_date``'s answer, never ``None``) and the one-time
-        # branch of ``routes/transfers/_instances`` writes the chosen
-        # paycheck's start.  The one PATCH door left that could clear the date
-        # on a linked transfer refuses it first
+        # transfer's producer (``one_time_transfer.place_one_time_transfer``)
+        # writes the day its caller states or its paycheck's start.  The one
+        # PATCH door left that could clear the date on a linked transfer
+        # refuses it first
         # (``routes/transfers/mutations._reject_generated_due_date_edit``,
         # reading ``recurs`` and ``is_placed`` since plan step X-ci-1); this is
         # its backstop for a writer that is not the application.
@@ -327,8 +328,9 @@ class Transfer(
     # (migration ``b7e4c1f38a20``), and both creators of a transfer of a
     # definition write it derived since
     # (``transfer_recurrence._create_from_definition``, from
-    # ``DerivedTransferFields``, and the one-time branch of
-    # ``routes/transfers/_instances``); an ad-hoc transfer owns its figure.
+    # ``DerivedTransferFields``, and the one-time transfer's producer
+    # ``one_time_transfer.place_one_time_transfer``); an ad-hoc transfer owns
+    # its figure.
     #
     # **PRIVATE since plan step X-au-k**, with the SQL name unchanged: read it
     # through :attr:`amount`, write it through :attr:`amount_ownership`.  The
@@ -435,7 +437,7 @@ class Transfer(
     # ``PlannedOccurrence.occurrence`` and the shared skip predicate reads it
     # identically, so a divergence here would be the drift
     # ``_recurrence_common`` exists to prevent (plan step **R17**).  A transfer
-    # the one-time branch of ``routes/transfers/_instances`` PLACES answers its
+    # the one-time transfer's producer (``one_time_transfer``) PLACES answers its
     # own due date: it writes the two equal at birth, and ``transfer_service``
     # writes ``occurs_on`` beside a placed transfer's due date whenever that
     # date moves (ruling **R-BAL94**).  Two placed shapes differ until their
@@ -619,8 +621,8 @@ class Transfer(
         **The ONE accessor for "is this a one-time transfer"** (plan step
         ``balance:X-ci-1``, the twin of :attr:`Transaction.is_placed`): a
         definition with no recurrence rule PLACES its one transfer
-        (``routes/transfers/_instances._materialize_one_time_transfer``, in
-        the paycheck the owner chose, due on its start) where a definition
+        (``one_time_transfer.place_one_time_transfer``, in the paycheck its
+        caller chose, due on its start unless the caller states a day) where a definition
         with a rule GENERATES them, and an ad-hoc transfer names no
         definition at all.  Three doors fork on exactly this until ``X-ci-3``
         deletes the ad-hoc shape: the PATCH's due-date gate lets such a

@@ -575,9 +575,11 @@ def classify_maintain_work(
     **This branch is scaffolding and says so.**  The root cause is that a
     template-linked, non-override row can exist without recording the
     occurrence it answers -- ``carry_forward_service`` already avoids it by
-    flagging its rows ``is_override``, and the one-time transfer branch
-    (``routes/transfers/_instances._materialize_one_time_transfer``) does not.
-    When every such row records an occurrence this branch stops being
+    flagging its rows ``is_override``, and the one-time transfer's producer
+    (``one_time_transfer.place_one_time_transfer``) has recorded its own due
+    date as the occurrence since plan step ``balance:X-ci-1`` (ruling
+    **R-BAL94**), though the one-time transfers born undated before it still
+    stand.  When every such row records an occurrence this branch stops being
     reachable and is deleted rather than kept quiet.
 
     **The claims that decide CREATE come from *claimants*, NOT from *existing*,

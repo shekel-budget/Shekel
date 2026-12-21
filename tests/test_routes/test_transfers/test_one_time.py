@@ -13,6 +13,7 @@ from app.services.balance_at import BalanceContext
 from app.services import transfer_service
 from app.utils.dates import display_today
 from tests._test_helpers import (
+    create_account_of_type,
     cadence_payload,
     override_anchor,
     transfer_side_figure,
@@ -319,6 +320,103 @@ class TestOneTimeTransfer:
 
             assert response.status_code == 200
             assert b"has to land in one pay period" in response.data
+            assert (
+                db.session.query(TransferTemplate)
+                .filter_by(user_id=seed_user["user"].id)
+                .count()
+            ) == 0
+            assert (
+                db.session.query(Transfer)
+                .filter_by(user_id=seed_user["user"].id)
+                .count()
+            ) == 0
+
+    def test_a_taken_name_is_refused_as_the_repeating_path_refuses_it(
+        self, app, auth_client, seed_user, seed_periods_today,
+    ):
+        """A one-time transfer named like one the owner has writes nothing.
+
+        Since task#5266 the one-time transfer's producer refuses a taken
+        name before it writes (``ConflictError``), where the repeating path's
+        flush meets ``uq_transfer_templates_user_name``; the page answers
+        both alike: the same warning, the same redirect to the list
+        (``test_templates.test_create_template_double_submit`` grades the
+        repeating one).  The definition already holding the name is
+        ARCHIVED here, because the constraint covers archived definitions
+        too, so a check that skipped them would reach it.
+        """
+        with app.app_context():
+            savings = _create_savings_account(seed_user)
+            self._create_non_repeating(
+                auth_client, seed_user, savings, seed_periods_today[1],
+                name="Card Payment",
+            )
+            held = (
+                db.session.query(TransferTemplate)
+                .filter_by(user_id=seed_user["user"].id, name="Card Payment")
+                .one()
+            )
+            held.is_active = False
+            db.session.commit()
+
+            response = auth_client.post("/transfers", data={
+                "name": "Card Payment",
+                "amount": "75.00",
+                "from_account_id": str(seed_user["account"].id),
+                "to_account_id": str(savings.id),
+                "recurrence_unit": "",
+                "start_period_id": str(seed_periods_today[2].id),
+                "category_id": str(seed_user["categories"]["Rent"].id),
+            })
+
+            assert response.status_code == 302
+            location = response.headers["Location"]
+            assert location.endswith("/transfers")
+            page = auth_client.get(location, follow_redirects=True)
+            assert b"A transfer with that name already exists." in page.data
+            # Only the first create's definition and transfer exist.
+            assert (
+                db.session.query(TransferTemplate)
+                .filter_by(user_id=seed_user["user"].id)
+                .count()
+            ) == 1
+            assert [
+                (xfer.transfer_template_id, xfer.pay_period_id)
+                for xfer in db.session.query(Transfer)
+                .filter_by(user_id=seed_user["user"].id)
+            ] == [(held.id, seed_periods_today[1].id)]
+
+    def test_a_transfer_out_of_a_card_is_refused_and_rolled_back(
+        self, app, auth_client, seed_user, seed_periods_today,
+    ):
+        """``transfer_service``'s refusal reaches the form, and the definition goes.
+
+        The producer flushes the definition before ``create_transfer``
+        refuses a transfer out of a credit card (ruling CC-10), so this
+        grades the ROLLBACK: the refusal's words on the create form and no
+        definition left behind.  The repeating path's twin is
+        ``test_templates.test_create_recurring_template_from_card_flashes_not_500``.
+        """
+        with app.app_context():
+            card = create_account_of_type(
+                seed_user, db.session, "Credit Card", "Visa",
+                anchor_balance=Decimal("-500.00"),
+            )
+            db.session.commit()
+
+            response = auth_client.post("/transfers", data={
+                "name": "Cash Advance",
+                "amount": "100.00",
+                "from_account_id": str(card.id),
+                "to_account_id": str(seed_user["account"].id),
+                "recurrence_unit": "",
+                "start_period_id": str(seed_periods_today[1].id),
+                "category_id": str(seed_user["categories"]["Rent"].id),
+            }, follow_redirects=True)
+
+            assert response.status_code == 200
+            assert b"Could not create transfer" in response.data
+            assert b"out of a credit card" in response.data
             assert (
                 db.session.query(TransferTemplate)
                 .filter_by(user_id=seed_user["user"].id)

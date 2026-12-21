@@ -33,9 +33,10 @@ placing the row a rule-less envelope's leftover rolls into (**R-BAL44**).
   version the series is flat on every date, so the row's date can move
   freely and prices nothing differently.
 * **A one-off is due on its placed paycheck's START unless the owner states
-  a date** (**R-BAL22**) -- the rule the transfer twin states for its own row
-  (``routes/transfers/_instances._materialize_one_time_transfer``; ``X-ci``
-  is where the two spellings meet), balance-neutral by construction because
+  a date** (**R-BAL22**) -- the rule the transfer twin follows for its own
+  row too: ``one_time_transfer.place_one_time_transfer`` asks
+  :func:`due_date_for`, so the two spellings ``X-ci`` was to bring together
+  are one since task#5266 -- balance-neutral by construction because
   ``DerivedPeriod.attribution_day`` already budgets an undated item to its
   paycheck's start.  (The spec also named
   ``carry_forward_service._leftover_due_date``; its rule-less arm was
@@ -166,7 +167,9 @@ class OneOffToPlace:  # pylint: disable=too-many-instance-attributes
 def due_date_for(stated: "date | None", period: DerivedPeriod) -> date:
     """Return the day a one-off placed in *period* is due (**R-BAL22**).
 
-    The one statement of the rule for a row this module places: the owner's
+    The one statement of the rule for a row this module places, and for the
+    one transfer a one-time transfer definition places
+    (``one_time_transfer.place_one_time_transfer``, task#5266): the owner's
     stated day, else the paycheck's START.  Balance-neutral by construction
     -- ``DerivedPeriod.attribution_day`` already budgets an undated item to
     its paycheck's start -- and the day amount rule 3 prices the row on.

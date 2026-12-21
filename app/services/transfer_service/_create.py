@@ -104,8 +104,8 @@ class TransferSpec:  # pylint: disable=too-many-instance-attributes
         due_date: Optional due date stored on the transfer.
         occurs_on: WHICH OCCURRENCE this transfer answers: the day its
             template's cadence named (the transfer recurrence engine), or its
-            own due date for a ONE-TIME transfer (the one-time branch of
-            ``routes/transfers/_instances``, since plan step
+            own due date for a ONE-TIME transfer
+            (``one_time_transfer.place_one_time_transfer``, since plan step
             ``balance:X-ci-1``, ruling **R-BAL94**); ``None`` only for an
             ad-hoc transfer, which no definition placed.
     """

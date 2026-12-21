@@ -240,6 +240,12 @@
                   {% else %}
                   <span class="text-muted">as of {{ row.balance.stated_on }}</span>
                   <br>
+                  {% if row.balance_predates_it %}
+                  {# finding#5090: read off the stored claim and window, so it
+                     is told apart from the two states below. #}
+                  <span class="badge text-bg-warning"
+                        title="This balance is as of a day earlier than any this file covers, so it does not say what the account held on any of them.">not placed</span>
+                  {% else %}
                   {# Never placed: a released placement is told apart above.
                      TWO states reach this branch since bank_import:R-BI35 --
                      the record reached the file, from before its first day
@@ -252,6 +258,7 @@
                      many later ones come (task#5054). #}
                   <span class="badge text-bg-warning"
                         title="No day holds this figure: either no day this file covers reconciled it with what was already recorded before it was imported, or nothing already recorded reached this file to check it. Importing the file again says which, and what to do about it.">not placed</span>
+                  {% endif %}
                   {% endif %}
                   {% else %}
                   <span class="text-muted">no balance stated</span>

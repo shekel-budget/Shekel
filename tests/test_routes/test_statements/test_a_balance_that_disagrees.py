@@ -14,6 +14,8 @@ import html
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from app.models.statement_import import StatementImport
 from tests._test_helpers import create_account_of_type
 from tests.test_services.test_statement_import import _csv_builder as build
@@ -278,3 +280,69 @@ class TestAGuessedDayNeverSaysTheDaysBeforeItAreMissing:
             "against." in message
         )
         assert "reaches back" not in message
+
+
+class TestABalanceDatedBeforeTheFilesOwnDays:
+    """**finding#5090**: it failed as "something went wrong", and on a first
+    import the owner had no second file to try."""
+
+    #: The badge on the statements page, whose title is what a hover says.
+    _BADGE = "as of a day earlier than any this file covers"
+
+    def _refuses_nothing_and_says_so(self, auth_client, db, account_id, sent):
+        """Import *sent* and check the receipt, the lines and the page."""
+        category, message = _receipt(
+            _upload(auth_client, account_id, **sent),
+        )
+
+        assert category == "warning"
+        assert message.startswith("Recorded 1 new line(s)")
+        assert "earlier than any day this file covers (it starts on" in message
+        assert "no balance was recorded from it" in message
+        # Not the gap's sentence, and no other file is blamed.
+        assert "Importing the span that is missing" not in message
+        assert " apart" not in message
+        assert _placed_on(
+            account_id, _import_named(db, account_id, sent["filename"]).id,
+        ) is None
+        page = " ".join(auth_client.get(
+            f"/accounts/{account_id}/statements",
+        ).get_data(as_text=True).split())
+        assert page.count(self._BADGE) == 1
+        assert "Importing the file again says which" not in page
+
+    @pytest.mark.parametrize("proved_from", [None, "100.00"])
+    def test_a_first_checking_export(
+        self, auth_client, db, seed_user, proved_from,
+    ):
+        """One line on 03-05 and a balance as of 03-01, with and without a
+        running balance beside the line."""
+        self._refuses_nothing_and_says_so(
+            auth_client, db, seed_user["account"].id, {
+                "payload": build.build(
+                    build.chained(
+                        proved_from or "0.00", [_on(5, "-5.00", "Shell")],
+                        with_running=proved_from is not None,
+                    ),
+                    stated_balance="500.00", balance_as_of="03/01/2026",
+                ),
+                "filename": "early.csv",
+            },
+        )
+
+    def test_a_first_card_file(self, auth_client, db, seed_user):
+        """It declares 08-05 to 08-09 and states its balance as of 08-01."""
+        card = create_account_of_type(
+            seed_user, db.session, "Credit Card", "Everyday Card",
+            anchor_balance=Decimal("0.00"),
+        )
+        db.session.commit()
+
+        self._refuses_nothing_and_says_so(auth_client, db, card.id, {
+            "payload": ofx.build(
+                [ofx.line(date(2026, 8, 6), "-12.00", "SHELL")],
+                start=date(2026, 8, 5), end=date(2026, 8, 9),
+                balance="-90.00", as_of="20260802012500.000",
+            ),
+            "filename": "early.ofx", "source": "capital_one_card_ofx",
+        })

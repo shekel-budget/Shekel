@@ -32,6 +32,7 @@ from ._anchor import (
     ImportedBalance,
     LineChange,
     PlacementRelease,
+    predates_window,
     resting_on,
 )
 from ._balance import (
@@ -546,6 +547,17 @@ class ImportRecord:  # pylint: disable=too-many-instance-attributes
     matches_affected: int
     removes: "ImportRemovalPreview"
     balance: "ImportedBalance | None"
+
+    @property
+    def balance_predates_it(self) -> bool:
+        """Return whether the balance is dated before any day this file covers.
+
+        Such a claim was placed on no day, and importing the file again cannot
+        change that (:func:`~._anchor.predates_window`).
+        """
+        return self.balance is not None and predates_window(
+            self.declared_start, self.balance.stated_on,
+        )
 
 
 def import_history(

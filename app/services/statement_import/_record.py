@@ -68,7 +68,12 @@ from app.models.statement_import import (
     StatementLineSighting,
 )
 
-from ._anchor import ImportedBalance, LineChange, release_anchors_from
+from ._anchor import (
+    ImportedBalance,
+    LineChange,
+    predates_window,
+    release_anchors_from,
+)
 from ._balance import bank_record
 from ._identity import record_identity
 from ._line import KeyedLine, StatementLine
@@ -120,6 +125,17 @@ class ImportOutcome:
     declared_end: date
     balance: ImportedBalance | None
     anchors_released: int
+
+    @property
+    def balance_predates_it(self) -> bool:
+        """Return whether the balance is dated before any day this file covers.
+
+        Such a claim was placed on no day (:func:`~._anchor.predates_window`),
+        and the receipt says so rather than naming a cause it does not have.
+        """
+        return self.balance is not None and predates_window(
+            self.declared_start, self.balance.stated_on,
+        )
 
     @property
     def already_known(self) -> int:

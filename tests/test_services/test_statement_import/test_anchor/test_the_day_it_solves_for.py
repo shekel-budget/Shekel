@@ -8,6 +8,7 @@ from decimal import Decimal
 import pytest
 
 from app.services.statement_import import (
+    CoverageGap,
     StatementBalanceUnexplained,
     ParsedStatement,
     resolve_anchor,
@@ -433,3 +434,46 @@ class TestAFileThatCONTRADICTSItselfIsRefused:
 
         assert balance.effective_on == date(2026, 3, 1)
         assert balance.day_is_solved
+
+
+class TestABalanceDatedBeforeTheFilesOwnDays:
+    """**finding#5090**: one answer, whichever arm would have taken the file.
+
+    Every file here covers 03-01 and 03-02, so 02-28 is the earliest day it can
+    vouch for a balance on: what the account held before its first line.
+    """
+
+    @pytest.mark.parametrize("lines, recorded", [
+        # Its own running balance puts it at 1,060.00, and it is not
+        # contradicting itself: 777.00 was the balance eight days earlier.
+        (_chain("1000.00", ["100.00", "-40.00"]), None),
+        (_plain(["100.00", "-40.00"]), _known("1000.00")),
+        (_plain(["100.00", "-40.00"]), CoverageGap()),
+        (_plain(["100.00", "-40.00"]), None),
+    ], ids=["proves-itself", "recorded-opening", "after-a-gap", "first-import"])
+    def test_it_is_placed_on_no_day_and_disagrees_with_nothing(self, lines, recorded):
+        """The claim is kept as stated, and nothing is said to disagree."""
+        balance = resolve_anchor(
+            _parsed(lines, Decimal("777.00"), date(2026, 2, 20)), recorded,
+        )
+
+        assert balance.stated == Decimal("777.00")
+        assert balance.stated_on == date(2026, 2, 20)
+        assert not balance.is_anchored
+        assert balance.disagreement is None
+
+    @pytest.mark.parametrize("stated_on, placed_on", [
+        (date(2026, 2, 27), None), (date(2026, 2, 28), date(2026, 2, 28)),
+    ])
+    def test_the_day_before_the_first_line_is_the_earliest_that_counts(
+        self, stated_on, placed_on,
+    ):
+        """1,000.00 is what the 100.00 of 03-01 was added to."""
+        balance = resolve_anchor(
+            _parsed(
+                _plain(["100.00", "-40.00"]), Decimal("1000.00"), stated_on,
+            ),
+            None,
+        )
+
+        assert balance.effective_on == placed_on

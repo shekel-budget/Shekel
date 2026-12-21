@@ -95,13 +95,15 @@ def _unplaced_sentence(outcome):
     Returns:
         The reason, and what the owner can do about it.
 
-    **Two reasons, calling for different acts** (ruling
-    **bank_import:R-BI35**).  Where nothing recorded reaches the file, the
-    remedy is the span nobody imported.  Where a recorded balance did reach it
-    and no day reconciled the two, the sentence names that balance, its file and
-    how far apart they are (task#5054): a first import has nothing to be checked
-    against, so one whose own figure is a cent out is recorded, and until this
-    named it every right file after it was refused with no way to find out why.
+    **Three reasons, calling for different acts** (ruling
+    **bank_import:R-BI35**).  Where the balance is dated before the file's own
+    days, no act here can place it (**finding#5090**).  Where nothing recorded
+    reaches the file, the remedy is the span nobody imported.  Where a recorded
+    balance did reach it and no day reconciled the two, the sentence names that
+    balance, its file and how far apart they are (task#5054): a first import has
+    nothing to be checked against, so one whose own figure is a cent out is
+    recorded, and until this named it every right file after it was refused with
+    no way to find out why.
 
     **It asserts no cause** (finding **BI-489**, developer ruling 2026-09-12):
     a date-range export states a balance its lines stop short of, and an
@@ -116,6 +118,12 @@ def _unplaced_sentence(outcome):
     """
     balance = outcome.balance
     stated = f"It states {balance.stated} as of {balance.stated_on}"
+    if outcome.balance_predates_it:
+        return (
+            f"{stated}, earlier than any day this file covers (it starts on "
+            f"{outcome.declared_start}), so it does not say what the account "
+            f"held on any of them and no balance was recorded from it."
+        )
     if balance.disagreement is None:
         # **"Give no balance for", and not "cover"**: a second file after the
         # gap follows on from the first, whose lines DO cover the day before it

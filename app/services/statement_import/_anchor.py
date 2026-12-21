@@ -229,10 +229,11 @@ class ImportedBalance:
             means the figure was never placed.
         disagreement: The recorded balance no day of the file reconciled this
             figure with (:class:`Disagreement`), or ``None``: the figure was
-            placed, or nothing recorded reached the file to check it (a coverage
-            gap).  The receipt reads it to say WHY an unplaced figure was not
-            placed (ruling **bank_import:R-BI35**), because the two call for
-            different acts of the owner.  Known only at the resolve, like
+            placed, or predates the file (:func:`predates_window`), or nothing
+            recorded reached the file to check it (a coverage gap).  The receipt
+            reads it to say WHY an unplaced figure was not placed (ruling
+            **bank_import:R-BI35**), because each calls for a different act of
+            the owner.  Known only at the resolve, like
             :attr:`day_is_solved`, so the read model leaves it ``None``.
         day_is_solved: Whether :attr:`effective_on` was WORKED OUT from a
             balance the app already held, rather than assumed.  ``False`` for
@@ -352,12 +353,30 @@ def _day_stated_for(parsed: ParsedStatement) -> date:
     Returns:
         The day, never before the day before the declared window, which is the
         earliest day the file can vouch for a balance on
-        (``budget.level_lies_within_file``).
+        (:func:`predates_window`).
     """
     return max(
         parsed.declared_start - _ONE_DAY,
         min(parsed.declared_end, parsed.stated_balance_on),
     )
+
+
+def predates_window(declared_start: date, stated_on: date) -> bool:
+    """Return whether a balance is stated for a day the file cannot vouch for.
+
+    The day before the window is the earliest it can: that is the balance its
+    first line moved.  Anything earlier leaves a stretch the file says nothing
+    about between the two, and ``budget.level_lies_within_file`` refuses a level
+    there.
+
+    Args:
+        declared_start: The first day the file covers.
+        stated_on: The day its header states a balance as of.
+
+    Returns:
+        ``True`` where the claim can be placed on no day of the file.
+    """
+    return stated_on < declared_start - _ONE_DAY
 
 
 def _candidate_days(parsed: ParsedStatement) -> "list[date]":
@@ -798,7 +817,8 @@ def resolve_anchor(
     Returns:
         The :class:`ImportedBalance`, or ``None`` when the file states no
         balance at all.  A file that DOES state one but whose own lines cannot
-        reach the day it claims, or whose opening lies in a coverage gap, gets
+        reach the day it claims, whose opening lies in a coverage gap, or whose
+        claim is dated before its own days, gets
         a value with ``effective_on`` ``None`` -- the claim recorded, the
         anchor undetermined, which is the honest absence rather than a guess.
         :attr:`~ImportedBalance.day_is_solved` says which arm answered: the
@@ -812,6 +832,12 @@ def resolve_anchor(
             balance that reaches its own header figure on no day it covers.
             **Only that**: a mismatch against RECORDED history is not the
             file's fault, and an earlier draft refused honest exports for it.
+
+    **A claim dated before the file's own days is answered before any of the
+    four arms** (**finding#5090**), because every one of them would answer it
+    wrongly: placing it where the schema refuses a level, calling the file
+    contradictory when it is not, or comparing it with a recorded balance on a
+    day it does not state.
 
     **Four arms, and each is named rather than reached by falling out of a
     loop.**  A first draft iterated ``(chain, recorded)`` and returned on the
@@ -834,6 +860,8 @@ def resolve_anchor(
     claim = {
         "stated": parsed.stated_balance, "stated_on": parsed.stated_balance_on,
     }
+    if predates_window(parsed.declared_start, parsed.stated_balance_on):
+        return ImportedBalance(**claim, effective_on=None)
     chain = opening_balance(parsed.lines)
     if chain is not None:
         # The file states the opening itself, so it is answerable from the file
@@ -851,13 +879,11 @@ def resolve_anchor(
         # the file's fault: the movements explaining a date-range export's
         # header are simply not in it.
         solved = solve_effective_day(parsed, recorded.amount)
-        if solved is None:
-            return ImportedBalance(
-                **claim, effective_on=None,
-                disagreement=_disagreement(parsed, recorded),
-            )
         return ImportedBalance(
-            **claim, effective_on=solved, day_is_solved=True,
+            **claim, effective_on=solved, day_is_solved=solved is not None,
+            disagreement=(
+                _disagreement(parsed, recorded) if solved is None else None
+            ),
         )
     if isinstance(recorded, CoverageGap):
         # The record prices other days and reaches neither the day before this
@@ -880,6 +906,6 @@ def resolve_anchor(
     # the one place the answer is False for a PLACED figure).
     return ImportedBalance(
         **claim,
-        effective_on=min(parsed.declared_end, parsed.stated_balance_on),
+        effective_on=_day_stated_for(parsed),
         day_is_solved=False,
     )

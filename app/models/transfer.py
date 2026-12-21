@@ -204,6 +204,11 @@ class Transfer(
         db.UniqueConstraint(
             "id", "to_account_id", name="uq_transfers_id_to_account",
         ),
+        # The superkey a bank-line act's record of the transfer it MADE names
+        # to hold that transfer to the act's owner
+        # (``fk_statement_match_creations_transfer_owner``, task#5267 under
+        # step#5047), as ``uq_transactions_id_user`` serves a created row.
+        db.UniqueConstraint("id", "user_id", name="uq_transfers_id_user"),
         # **A TRANSFER'S ACCOUNTS ARE ITS OWNER'S** (plan step
         # ``balance:X-bi-6-4d-2``, ruling **R-BAL107**): each endpoint keys,
         # with ``user_id``, onto ``uq_accounts_id_user``, exactly as

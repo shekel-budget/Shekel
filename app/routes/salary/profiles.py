@@ -363,6 +363,11 @@ def create_profile():
             additional_income=data.get("additional_income", 0),
             additional_deductions=data.get("additional_deductions", 0),
             extra_withholding=data.get("extra_withholding", 0),
+            # Read as loaded, never with a fallback of 0: the schema loads
+            # a blank or absent allowances box as None, "no NC-4 on file"
+            # (ruling#5241), which a 0 would erase.
+            state_withholding_allowances=data["state_withholding_allowances"],
+            state_extra_withholding=data["state_extra_withholding"],
             stub_gross_includes_after_tax=data.get(
                 "stub_gross_includes_after_tax", False,
             ),

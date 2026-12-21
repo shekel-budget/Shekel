@@ -106,6 +106,17 @@ class SalaryProfile(
             name="ck_salary_profiles_nonneg_extra_withholding",
         ),
         db.CheckConstraint(
+            "state_withholding_allowances >= 0",
+            name="ck_salary_profiles_nonneg_state_withholding_allowances",
+        ),
+        # NC-4 line 2 asks for whole dollars (ruling#5240), so a cent is a
+        # figure the certificate cannot state.
+        db.CheckConstraint(
+            "state_extra_withholding >= 0 AND "
+            "state_extra_withholding = trunc(state_extra_withholding)",
+            name="ck_salary_profiles_state_extra_withholding_whole_dollars",
+        ),
+        db.CheckConstraint(
             "version_id > 0",
             name="ck_salary_profiles_version_id_positive",
         ),
@@ -166,6 +177,21 @@ class SalaryProfile(
         db.Numeric(12, 2), nullable=False, default=0,
         server_default=db.text("0"),
     )  # W-4 Step 4(c): extra withholding per period
+    # The state withholding certificate's two entries, North Carolina's Form
+    # NC-4 (step#2682), which an employer withholds the state's tax on under
+    # NC-30 (ruling#5239).  NULLABLE because NULL is an answer of its own
+    # (ruling#5241): the owner has given the employer no NC-4, which NC-30
+    # withholds as single with no allowances
+    # (:attr:`app.tax_law.StateWithholding.no_certificate_status`), and which
+    # a head of household's 0 allowances is not.  No backfill: a profile is
+    # blank until its owner answers.
+    state_withholding_allowances = db.Column(db.Integer)  # NC-4 line 1
+    # NC-4 line 2, in whole dollars each paycheck (ruling#5240); 0 when the
+    # owner asks for none.
+    state_extra_withholding = db.Column(
+        db.Numeric(12, 2), nullable=False, default=0,
+        server_default=db.text("0"),
+    )
     # What this job's pay stub PRINTS as its gross (plan step salary:S11-c-2b,
     # ruling R-SAL102, "A yes/no on each job"): false -- base pay plus the
     # taxable earnings, the developer's employer and where every job starts --

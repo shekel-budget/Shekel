@@ -76,6 +76,31 @@ def _require_supported_state(value: str) -> None:
         )
 
 
+#: How many allowances the state certificate may claim: the bound the W-4's
+#: counts take on this form, and well above any NC-4 worksheet's answer.
+_STATE_ALLOWANCES_RANGE = validate.Range(min=0, max=99)
+
+
+def _require_whole_dollars(value: Decimal) -> None:
+    """Refuse an additional state withholding amount that holds cents.
+
+    NC-4 line 2 asks for the additional amount "Enter whole dollars"
+    (ruling#5240, step#2682), so a cent is a figure the certificate cannot
+    state; ``ck_salary_profiles_state_extra_withholding_whole_dollars``
+    is the backstop.
+
+    Args:
+        value: The submitted amount, already read to the cent.
+
+    Raises:
+        ValidationError: *value* is not a whole number of dollars.
+    """
+    if value != value.to_integral_value():
+        raise ValidationError(
+            f"Enter whole dollars, as the NC-4 asks: {value} holds cents."
+        )
+
+
 class SalaryProfileCreateSchema(BaseSchema):
     """Validates POST data for creating a salary profile."""
 
@@ -124,6 +149,18 @@ class SalaryProfileCreateSchema(BaseSchema):
         load_default="0", places=2, as_string=True,
         validate=_NON_NEGATIVE_MONETARY,
     )
+    # The state certificate's two entries, North Carolina's NC-4 (step#2682).
+    # A blank allowances box is ``None``, "no NC-4 on file" (ruling#5241),
+    # and so is a post without it: never 0, which a head of household's
+    # withholding prices differently.
+    state_withholding_allowances = fields.Integer(
+        load_default=None, allow_none=True, validate=_STATE_ALLOWANCES_RANGE,
+    )
+    # NC-4 line 2, whole dollars each paycheck (ruling#5240).
+    state_extra_withholding = fields.Decimal(
+        load_default="0", places=2, as_string=True,
+        validate=[_NON_NEGATIVE_MONETARY, _require_whole_dollars],
+    )
     # What the job's pay stub prints as its gross (plan step salary:S11-c-2b,
     # rulings R-SAL102 and R-SAL105): "no", the column's own default, unless
     # the form says otherwise.
@@ -171,6 +208,16 @@ class SalaryProfileUpdateSchema(BaseSchema):
     extra_withholding = fields.Decimal(
         places=2, as_string=True,
         validate=_NON_NEGATIVE_MONETARY,
+    )
+    # Absent leaves the stored entry alone, like every field above, but a
+    # BLANK allowances box is ``None`` and saves over a number: the owner
+    # clearing it says the employer holds no NC-4 (ruling#5241).
+    state_withholding_allowances = fields.Integer(
+        allow_none=True, validate=_STATE_ALLOWANCES_RANGE,
+    )
+    state_extra_withholding = fields.Decimal(
+        places=2, as_string=True,
+        validate=[_NON_NEGATIVE_MONETARY, _require_whole_dollars],
     )
     # Absent leaves the stored answer alone, like every field above.  The
     # form renders it as a two-option select rather than a checkbox because

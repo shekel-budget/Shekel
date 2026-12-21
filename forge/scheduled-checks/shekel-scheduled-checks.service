@@ -1,0 +1,40 @@
+# Shekel's scheduled checks on Gitea, read daily (step#4378; ruling#5416, ruling#5417): each
+# check's newest scheduled run that has ended, the calendar sweep's and the tax-law watch's, read
+# from Gitea's own record of it, and one in which a job failed told to the plan tracker through the
+# installed `quill alert` (tools/update/scheduled_alert.py says what is read and told). The alerts'
+# key never enters Gitea, which hands every repository secret to every job of every branch. josh
+# runs it, as the plan's local door admits josh alone, by python3 -S from the files install.sh puts
+# in its folder (ruling#5159), so no install of packages and no run of either check can stop it.
+[Unit]
+Description=Shekel's scheduled checks on Gitea: a failed run told to the plan
+# When Gitea or the plan answers nothing, or what was read cannot be kept, the push reaches Josh
+# instead (/opt/docker/scripts/notify-failure@).
+OnFailure=notify-failure@%n.service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+# oneshot: its start job ends when the command exits, so its result is the command's.
+Type=oneshot
+User=josh
+Group=josh
+WorkingDirectory=/usr/local/lib/shekel-scheduled-checks
+# The installed quill (~/.local/bin/quill), which the program runs for each failure it tells.
+# install.sh apply refuses a host where this path finds none.
+Environment=PATH=/home/josh/.local/bin:/usr/local/bin:/usr/bin
+# REPOSITORY, the copy's address on this computer's Gitea.
+EnvironmentFile=/etc/shekel-scheduled-checks/checks.env
+# The filler's account and a read:repository token of this unit's own (README.md, "Before apply").
+LoadCredential=gitea:/etc/shekel-scheduled-checks/gitea
+# /var/lib/shekel-scheduled-checks, josh's, made by systemd: the newest run read of each check.
+StateDirectory=shekel-scheduled-checks
+ExecStart=/usr/bin/python3 -S -m tools.update.scheduled_alert
+# From its steps. For each of the two checks: three reads of Gitea at least (its newest run, then
+# that run's jobs page by page to the first empty one), each waiting at most 30 s to connect and
+# for each part of the answer (tools/update/gitea_access.py, TIMEOUT_SECONDS), and one
+# `quill alert` for a failure, at most 300 s (tools/update/host_teller.py, ALERT_SECONDS):
+# 2 x (3 x 30 + 300) = 780 s with every step hung. 15 minutes, which test_install.py holds to that
+# sum.
+TimeoutStartSec=15min
+StandardOutput=journal
+StandardError=journal

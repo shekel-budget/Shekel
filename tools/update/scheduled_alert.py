@@ -32,10 +32,10 @@ a failed run whose card is done with files no second card.  With no state kept, 
 that ended is read.
 
 **It installs nothing** (task#2481): the standard library alone, run by ``python3 -S`` from the
-files its install puts in place (ruling#5159), so neither a broken install of packages nor a
-run that failed can stop it.  Its reads of Gitea are ``http.client``'s, which follows no
-redirect, as :mod:`tools.update.gitea` follows none; what both are handed is read by
-:mod:`tools.update.gitea_access`.
+files its install (``forge/scheduled-checks/``, whose daily timer starts it) puts in place
+(ruling#5159), so neither a broken install of packages nor a run that failed can stop it.  Its
+reads of Gitea are ``http.client``'s, which follows no redirect, as :mod:`tools.update.gitea`
+follows none; what both are handed is read by :mod:`tools.update.gitea_access`.
 
 Usage, in its unit, in the folder that holds ``tools/``, with the installed ``quill`` on the
 path, ``REPOSITORY`` the repository's address on this computer's Gitea

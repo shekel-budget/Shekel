@@ -318,12 +318,17 @@ class TestTheWorkflowIsWiredToTheAnswer:
         assert "pylint tools/update/ --fail-under=10 --fail-on=E,F" in run
         assert "pytest tools/update -c /dev/null -q" in run
 
-    def test_the_server_of_ci_s_inputs_is_linted_and_tested(self):
-        """``forge/ci-inputs`` (step#4458), the one Python the forge runs on its host, holds the
-        same floor in the same step."""
+    def test_every_folder_of_the_forge_s_python_is_linted_and_tested(self):
+        """Each folder of ``forge/`` holding Python, a program the forge runs on its host
+        (``forge/ci-inputs``, step#4458; ``forge/updates``, step#4379;
+        ``forge/scheduled-checks``, step#4378), holds the same floor in the same step: one
+        added and not named there would be linted and tested nowhere."""
         run = _steps("tools")[TOOLS_STEP]["run"]
-        assert "pylint forge/ci-inputs/*.py --fail-under=10 --fail-on=E,F" in run
-        assert "pytest forge/ci-inputs -c /dev/null -q" in run
+        folders = {path.parent.name for path in (arcs.REPO / "forge").glob("*/*.py")}
+        assert "ci-inputs" in folders
+        for folder in folders:
+            assert f"pylint forge/{folder}/*.py --fail-under=10 --fail-on=E,F" in run, folder
+            assert f"pytest forge/{folder} -c /dev/null -q" in run, folder
 
     def test_the_rehearsal_kit_s_cluster_tests_run_on_one_shard(self):
         """The ``cluster`` tests the tools job deselects run in the test job, on ONE

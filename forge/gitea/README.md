@@ -203,6 +203,9 @@ the row already there is `shekel-session`'s, which stays at **Write**. The two w
 after replacing the token as above, write the file again and run `install.sh apply`, which starts
 the filler on it.
 
+The account holds a second token, `scheduled-checks`, of the same scope: the daily read of the
+copy's scheduled runs (`forge/scheduled-checks/README.md`, "Before apply"). Each is replaced alone.
+
 **What these accounts cannot stop.** Every session runs as `josh`, who is in the `docker` group, and
 Docker access is root on this host: a session can run Gitea's command line, as the commands above
 do, or read Gitea's files. The accounts bind what goes through Gitea, which is what guards against a

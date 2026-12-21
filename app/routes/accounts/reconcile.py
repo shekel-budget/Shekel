@@ -165,9 +165,15 @@ def _submitted_balance_answers(
 ) -> "dict[int, transfer_service.BalanceAnswer]":
     """Return ``{transfer id: answer}`` for the answers the panel posted.
 
-    Whether the balance typed for a card already includes a payment whose amount the
-    owner typed over (ruling **plan#5127**).  A value that spells no answer is dropped,
-    and the save is then refused as unanswered where the question stands.
+    Whether the balance typed for a card already includes a payment: on the paying
+    account's list one whose amount the owner typed over (ruling **plan#5127**), on the
+    card's each it shows already marked paid (ruling **plan#5128**).  A value that spells
+    no answer is dropped, and the save is then refused as unanswered where the question
+    stands.
+
+    **The last value posted under a name is the answer.**  A payment shown ticked posts
+    "not in it" from a hidden field and "in it" from the box after it, which a browser
+    leaves out once it is unticked.
 
     Args:
         form: The submitted ``request.form``.
@@ -177,7 +183,7 @@ def _submitted_balance_answers(
     """
     prefix = reconcile_service.BALANCE_ANSWER_PREFIX
     answers = {}
-    for field, raw in form.items():
+    for field, raw in form.items(multi=True):
         if not field.startswith(prefix):
             continue
         transfer_id = parse_row_id(field[len(prefix):])
@@ -504,7 +510,9 @@ def reconcile_context(
         The template context.  ``outstanding`` is an
         :class:`~app.services.reconcile_service.OutstandingSet`, and it reports
         itself empty (the partial says so) for an account with nothing to
-        reconcile or no assertion at all.  ``on_a_card`` and ``ticks_open_on``
+        reconcile or no assertion at all.  ``marked`` is the payments into a card
+        already marked paid (:class:`~app.services.reconcile_service.MarkedPayments`,
+        ruling **plan#5128**), none off a card.  ``on_a_card`` and ``ticks_open_on``
         choose the partial's words on a card (ruling plan#5060): an unticked
         purchase counts on top of the balance, and nothing can be ticked on one
         dated by the day the card's books open
@@ -522,6 +530,11 @@ def reconcile_context(
     return {
         "account": account,
         "outstanding": outstanding,
+        "marked": (
+            reconcile_service.MarkedPayments()
+            if statement is None
+            else reconcile_service.marked_payments(statement)
+        ),
         "reconciled_through": (
             None if statement is None else statement.observed_on
         ),
@@ -601,7 +614,7 @@ def prompt_fragment(
 
     Returns:
         The rendered fragment, or ``""`` -- for an account with nothing to
-        tick, and for one this panel does not serve.
+        tick or untick, and for one this panel does not serve.
     """
     if cash_detail_wrong_type(account):
         return ""
@@ -618,7 +631,7 @@ def prompt_fragment(
         ),
         ctx=ctx,
     )
-    if context["outstanding"].is_empty:
+    if context["outstanding"].is_empty and not context["marked"].held:
         return ""
     return render_template("accounts/_reconcile_modal.html", **context)
 

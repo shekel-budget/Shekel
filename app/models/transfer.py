@@ -481,7 +481,8 @@ class Transfer(
     # payment was made after the balance typed that same day; this does, and only
     # a later balance can then hold the payment (``StatementCoverage.first_after``).
     # Written as a payment into a card is marked paid
-    # (``transfer_service._card_dates``) and kept across a correction and a
+    # (``transfer_service._card_dates``), or as its owner says so
+    # (``transfer_service._balance_question``), and kept across a correction and a
     # revert, as the settled figure is.  NULL is every other transfer, and a
     # payment whose dates alone say which balance holds it.
     after_balance_id = db.Column(db.Integer, nullable=True)

@@ -1,0 +1,207 @@
+"""
+Shekel Budget App -- The card's list: PAYMENTS ALREADY MARKED PAID
+
+A balance typed for a card holds every payment dated on or before it (ruling
+plan#2963).  A card's website can lag: a payment marked paid on Jan 16 may not be in
+the balance it shows on Jan 17, and nothing said so to the app.  So the "Has your bank
+taken these yet?" list that opens when a balance is typed for a card also shows the
+payments that balance is the first to hold, each already ticked (ruling **plan#5128**,
+developer 2026-12-21):
+
+    "If the website doesn't show the payment yet, you untick it: Jan 30 asks for $0
+    and checking reads $200.  If it does show it, you do nothing."
+
+**What it cost** (measured 2026-12-21).  Checking $1,000.00, the card owes $800.00 and
+the Jan 16 payoff is marked paid for it.  $800.00 is typed for Jan 17, the payment not
+in it: the card went on owing $800.00, Jan 30 asked $800.00 and checking read -$600.00.
+
+**The answer is the transfer's stored key**
+(:attr:`~app.models.transfer.Transfer.after_balance_id`): unticked, the payment came
+after this balance, and only a later one can hold it.  So a balance typed next shows
+it again, ticked.  Left ticked nothing is written, because the balance holds it by its
+date already.
+
+**Which payments.**  Those whose first balance is one typed for this day, so a payment
+an earlier balance held is not asked about again, and a second balance typed for the
+same day asks again.  A payment the card itself showed is not listed: one ticked on
+this list before it was marked, or matched to the card's own bank line.
+
+Architecture (``CLAUDE.md``): no Flask import; the writer mutates and does NOT commit.
+"""
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
+
+from app.enums import SettledDayBasisEnum
+from app.exceptions import PageOutOfDate
+from app.models.transaction_entry import TransactionEntry
+from app.models.transfer import Transfer
+from app.services import cash_ledger, transfer_legs, transfer_service
+from app.services.match_press import Press
+from app.services.reconcile_service._offers import BALANCE_ANSWER_PREFIX
+from app.services.reconcile_service._rows import Statement
+from app.services.row_valuation import settled_contribution
+from app.services.settle_day import recorded_settle_day
+from app.services.transfer_legs import TransferLeg
+from app.services.transfer_service import BalanceAnswer
+
+#: What a save unticking a payment this list no longer shows is told.
+_NOT_LISTED = (
+    "Nothing was saved: this page was out of date. A payment you unticked is no "
+    "longer one this balance holds."
+)
+
+
+@dataclass(frozen=True)
+class MarkedPayment:
+    """A payment into a card, already marked paid, that the balance typed holds.
+
+    Ruling **plan#5128**: the card's list shows it ticked, and unticked it comes off
+    what the card owes after that balance.
+
+    Attributes:
+        transfer_id: The transfer.
+        name: The card's side's label ("Transfer from Checking").
+        counted_on: The day the card counts it from.
+        amount: What was paid.
+        balance_id: The balance the list is of.
+    """
+
+    transfer_id: int
+    name: str
+    counted_on: date
+    amount: Decimal
+    balance_id: int
+
+    @property
+    def answer_field(self) -> str:
+        """Return the form field its tick posts under, a box and the value behind it."""
+        return f"{BALANCE_ANSWER_PREFIX}{self.transfer_id}"
+
+    @property
+    def ticked(self) -> BalanceAnswer:
+        """Return what the tick says: the balance holds the payment."""
+        return BalanceAnswer(self.balance_id, already_in=True)
+
+    @property
+    def unticked(self) -> BalanceAnswer:
+        """Return what its absence says: the balance does not."""
+        return BalanceAnswer(self.balance_id, already_in=False)
+
+
+@dataclass(frozen=True)
+class MarkedPayments:
+    """The payments into a card already marked paid, by what its last balance says of them.
+
+    Beside :class:`~._offers.OutstandingSet` and never in it: their money has moved, so a
+    statement has nothing of theirs left to settle and no tally counts them.
+
+    Attributes:
+        held: Those the balance is the first to hold, oldest first: what the list
+            shows, each ticked.
+        left_out: What those known not to be in it come to, ``0.00`` with none.  The
+            list says so and offers no tick: once the card's website shows such a
+            payment, a tick here would count it in a balance that never held it.
+    """
+
+    held: "tuple[MarkedPayment, ...]" = ()
+    left_out: Decimal = Decimal("0.00")
+
+
+def marked_payments(statement: Statement) -> MarkedPayments:
+    """Return the payments into this card already marked paid, by its last balance.
+
+    Args:
+        statement: The statement being reconciled.
+
+    Returns:
+        The :class:`MarkedPayments`, none off a card.
+    """
+    if statement.card_books_open_on is None:
+        return MarkedPayments()
+    coverage = cash_ledger.coverage_for(statement.account_id)
+    held, left_out = [], Decimal("0.00")
+    for leg in _not_shown_by_the_card(statement):
+        amount = settled_contribution(leg.transfer)
+        if leg.after_balance_id == statement.anchor.anchor_id:
+            left_out += amount
+            continue
+        holder = coverage.anchor_holding(leg.record, leg.after_balance_id)
+        if holder is None or coverage.day_of(holder) != statement.observed_on:
+            continue
+        held.append(MarkedPayment(
+            transfer_id=leg.transfer.id,
+            name=leg.name,
+            counted_on=leg.settled_on,
+            amount=amount,
+            balance_id=statement.anchor.anchor_id,
+        ))
+    held.sort(key=lambda payment: (payment.counted_on, payment.transfer_id))
+    return MarkedPayments(held=tuple(held), left_out=left_out)
+
+
+def _not_shown_by_the_card(statement: Statement) -> "list[TransferLeg]":
+    """Return the paid payments into this card that no statement of its own showed.
+
+    Its owner's, each holding a dated record on the card's side.  A deleted payment and
+    one set back to Projected hold none (``app.deleted_row_infrastructure``,
+    ``app.side_band_infrastructure``), nor does one closed at ``$0.00``.
+    """
+    legs = transfer_legs.recorded_transfer_legs(
+        Transfer.user_id == statement.owner_id,
+        Transfer.to_account_id == statement.account_id,
+        TransactionEntry.account_id == statement.account_id,
+        TransactionEntry.settled_on.isnot(None),
+        TransactionEntry.reconciled_by_id.is_(None),
+    )
+    return [
+        leg for leg in legs
+        if recorded_settle_day(leg.record).basis is not SettledDayBasisEnum.OBSERVED
+    ]
+
+
+def leave_out(
+    statement: Statement,
+    answers: Mapping[int, BalanceAnswer],
+    *,
+    press: Press,
+) -> None:
+    """Record the payments unticked on this card's list as not in its balance.
+
+    Through the transfer's one edit door, which stores the key and re-derives each
+    side's day by it, and refuses an answer about a balance that is no longer the
+    card's last.  Only an untick is a change, so only an untick can be out of date.
+    Nothing off a card, whose list posts these answers for payments not marked yet
+    (``_transfers._settle_one``).
+
+    Args:
+        statement: The statement being reconciled.
+        answers: ``{transfer id: answer}`` as the list posted them.
+        press: The save's press.
+
+    Raises:
+        PageOutOfDate: A payment unticked is not one the list shows now, whatever it
+            is and whoever's.
+    """
+    if statement.card_books_open_on is None:
+        return
+    unticked = {
+        transfer_id: answer for transfer_id, answer in answers.items()
+        if not answer.already_in
+    }
+    if not unticked:
+        return
+    listed = {
+        payment.transfer_id for payment in marked_payments(statement).held
+    }
+    if not unticked.keys() <= listed:
+        raise PageOutOfDate(_NOT_LISTED)
+    for transfer_id, answer in unticked.items():
+        transfer_service.update_transfer(
+            transfer_id, statement.owner_id, press=press, balance_answer=answer,
+        )
+
+
+__all__ = ["MarkedPayment", "MarkedPayments", "leave_out", "marked_payments"]

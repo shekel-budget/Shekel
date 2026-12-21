@@ -55,7 +55,7 @@ from app.services.pay_calendar import DerivedPeriod, FiledRow
 from app.services.transfer_legs import key_order
 from app.services.transfer_service import BalanceAnswer
 
-from . import _purchases, _rows, _transactions, _transfers
+from . import _marked, _purchases, _rows, _transactions, _transfers
 from ._offers import (
     OutstandingGroup,
     ReconcileSubmission,
@@ -541,6 +541,12 @@ def record_reconciliation(
     transfer beneath them mean all six or none, so a commit between the arms
     would leave the part that failed invisible behind a rendered success.
 
+    **The payments unticked on a card's list come after every tick** (ruling
+    **plan#5128**), and that order is load-bearing: a payoff's figure is worked out
+    from what the card owes, and the page drew it with these payments in the balance.
+    Taken out first, the figure in its box would no longer be the one worked out, and
+    an untouched tick would book it as one the owner typed.
+
     **Nothing re-checks the anchor corrections at the act's close any more.**
     The act held every settle's re-check of the stored ledger's anchor
     corrections and ran it once at its close
@@ -551,19 +557,21 @@ def record_reconciliation(
     Args:
         submission: The :class:`ReconcileSubmission` -- one statement's worth of
             ticks, already parsed and owner-scoped by the route.
-        balance_answers: ``{transfer id: answer}``, what the owner said of a payment
-            whose amount they typed over: whether the balance typed for the card
-            already includes it (ruling **plan#5127**).  A door that could ask passes
-            a map, empty where nobody answered, and an unanswered question refuses
-            the save.  ``None`` is a door that asks nobody.
+        balance_answers: ``{transfer id: answer}``, whether the balance typed for the
+            card already includes a payment.  On the paying account's list, of a
+            payment whose amount the owner typed over (ruling **plan#5127**): a door
+            that could ask passes a map, empty where nobody answered, and an
+            unanswered question refuses the save.  On the card's own, of each payment
+            it shows already marked paid (ruling **plan#5128**).  ``None`` is a door
+            that asks nobody.
 
     Returns:
         How many of the submitted ticks actually LANDED, across all three arms
-        -- never what was asked for.  The caller compares it against what was
-        submitted to tell a user their ticks landed on rows something else had
-        already moved.  **One total rather than a tuple per arm**, because that
-        is the only thing the caller does with them and a per-arm breakdown
-        would be three numbers nobody adds up differently.
+        -- never what was asked for, and never a payment unticked.  The caller
+        compares it against what was submitted to tell a user their ticks landed
+        on rows something else had already moved.  **One total rather than a tuple
+        per arm**, because that is the only thing the caller does with them and a
+        per-arm breakdown would be three numbers nobody adds up differently.
 
     Raises:
         ValidationError: A ticked ``$0.00`` box (ruling **R-CC125**), or
@@ -579,7 +587,8 @@ def record_reconciliation(
             the save when its row's caption named a line, ledger row
             **BAL-597**), or an amount typed over a payoff with nobody saying
             whether the card's typed balance includes it (``PageOutOfDate``,
-            ruling **plan#5127**).
+            ruling **plan#5127**), or a payment unticked that the card's list no
+            longer shows (``PageOutOfDate``, ruling **plan#5128**).
         RuntimeError: A ticked row names a pay period the submission's calendar
             does not hold
             (:meth:`~app.services.pay_calendar.PayCalendar.require_period`, via
@@ -623,4 +632,5 @@ def record_reconciliation(
                 ),
             )
         )
+        _marked.leave_out(statement, balance_answers or {}, press=press)
     return purchases + source_rows

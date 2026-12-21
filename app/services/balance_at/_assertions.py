@@ -157,42 +157,15 @@ class _PlannedLine:
     """One row a card counts from its date, as the clearing rule asks.
 
     A :class:`~app.services.cash_ledger.ClearableLine`: nothing has recorded a
-    statement showing a row the owner has not marked, so the date rule answers,
-    from the balance the row came after where it names one.
+    statement showing a row the owner has not marked, so the date rule answers.
 
     Attributes:
         settled_on: The day the row counts from.
-        after_balance_id: The last balance its money is not in, or ``None``
-            (:attr:`~._cash_plan.OwnDatedItem.after_balance_id`).
         reconciled_by_id: Always ``None``.
     """
 
     settled_on: date
-    after_balance_id: int | None
     reconciled_by_id: None = None
-
-
-def _true_up_by_day(
-    line: "CashSourceFact | _PlannedLine", coverage: StatementCoverage,
-) -> "int | None":
-    """Return the assertion the clearing rule puts *line* in, or ``None``.
-
-    The rule of every line whose day can answer, recorded or planned, stated once so
-    that marking a payment paid moves it into no balance and out of none.  **A payment
-    into a card that came after a balance is held by none up to it** (task plan#5093):
-    the date rule starts from the next one
-    (:meth:`~app.services.cash_ledger.StatementCoverage.first_after`).
-
-    Args:
-        line: The line.
-        coverage: The account's clearing rule.
-
-    Returns:
-        The assertion's id, or ``None`` where no assertion holds it.
-    """
-    if line.after_balance_id is not None:
-        return coverage.first_after(line.after_balance_id, line.settled_on)
-    return coverage.clearing_anchor_id(line)
 
 
 def _true_up_holding(
@@ -213,7 +186,9 @@ def _true_up_holding(
       bank line matched to it states the posting day, and it goes by that day.
 
     A bill that lives on the card goes by its own date, ticked or not (ruling
-    plan#2926, "marked or not").
+    plan#2926, "marked or not").  Every such line, recorded or planned, asks the one
+    rule (:meth:`~app.services.cash_ledger.StatementCoverage.anchor_holding`), so
+    marking a payment paid moves it into no balance and out of none.
 
     Args:
         source: The movement.
@@ -228,7 +203,7 @@ def _true_up_holding(
             return coverage.named_anchor_id(source)
         if source.on_the_owners_word:
             return None
-    return _true_up_by_day(source, coverage)
+    return coverage.anchor_holding(source, source.after_balance_id)
 
 
 @dataclass(frozen=True)
@@ -295,8 +270,8 @@ def _lines(
         _Line(
             day=item.day, amount=item.net,
             held_by=None if item.counts_on_top
-            else _true_up_by_day(
-                _PlannedLine(item.day, item.after_balance_id), coverage,
+            else coverage.anchor_holding(
+                _PlannedLine(item.day), item.after_balance_id,
             ),
             came_after=item.after_balance_id is not None,
         )

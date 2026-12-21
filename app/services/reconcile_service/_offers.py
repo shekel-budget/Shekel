@@ -253,8 +253,9 @@ class Section:
     note: "str | None"
 
 
-#: The form field a transfer's :attr:`OutstandingTransaction.balance_question` posts
-#: under, followed by the transfer's id.
+#: The form field that says whether a card's balance holds a transfer, followed by the
+#: transfer's id: :attr:`OutstandingTransaction.balance_question` on the paying
+#: account's list, :class:`~._marked.MarkedPayment`'s tick on the card's.
 BALANCE_ANSWER_PREFIX = "transfer_balance_answer-"
 
 

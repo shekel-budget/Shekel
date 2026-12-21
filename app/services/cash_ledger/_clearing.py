@@ -253,6 +253,31 @@ class StatementCoverage:
         )
         return self.anchor_ids[index] if index < len(self.anchor_ids) else None
 
+    def anchor_holding(
+        self, line: ClearableLine, after_balance_id: "int | None",
+    ) -> "int | None":
+        """Return the assertion that holds *line*, or ``None`` where none does.
+
+        The rule of every line whose day can answer, recorded or planned: the clearing
+        rule (:meth:`clearing_anchor_id`), but a payment into a card that came after a
+        balance is held by none up to it (:meth:`first_after`, task plan#5093).  Asked
+        by the fold's replay (``balance_at._assertions``) and by the card's list of
+        payments already marked paid (``reconcile_service._marked``), so what the list
+        shows ticked is what the balance holds.
+
+        Args:
+            line: The line.
+            after_balance_id: The last assertion its money is not in, or ``None``.  Its
+                own argument because a payment's day is on its side's record and this
+                is on the transfer.
+
+        Returns:
+            The assertion's id, or ``None``.
+        """
+        if after_balance_id is not None:
+            return self.first_after(after_balance_id, line.settled_on)
+        return self.clearing_anchor_id(line)
+
     def _recorded_anchor_id(self, line: ClearableLine) -> "int | None":
         """Return *line*'s recorded clearing assertion where the RESET admits it.
 

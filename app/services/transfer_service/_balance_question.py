@@ -22,6 +22,10 @@ handing the answer in, ``None`` where the person gave none, and an unanswered on
 refused.  A door that hands in nothing -- a bank line, a press of Paid -- asks nothing,
 and the dates place the payment as they always did.
 
+**The card's own list says it of any payment already marked paid** (ruling
+**plan#5128**): one its last balance holds is drawn ticked, and unticked it is "not in
+it", whatever kind of payment it is (:func:`_paid_by`).
+
 **The answer is the stored key's** (:attr:`~app.models.transfer.Transfer.after_balance_id`,
 task plan#5093): "not in it" names that balance, and every reader, the plan before the
 payment is marked included, already reads it.  "Already in it" names none, so the
@@ -37,6 +41,7 @@ from decimal import Decimal
 from app.enums import SettledDayBasisEnum
 from app.exceptions import PageOutOfDate
 from app.models.transfer import Transfer
+from app.services.balance_at import card_books_open_on
 from app.services.cash_ledger import (
     AmountRule,
     CashAnchorFact,
@@ -257,20 +262,43 @@ def _answered(transfer: Transfer, answer: BalanceAnswer | None) -> int | None:
 
     Raises:
         PageOutOfDate: The question stands and has no answer, or the answer is about a
-            balance the question is not about now.
+            balance that is not the card's last, or that the payment is after by its
+            dates.
     """
     question = balance_question(transfer)
     if answer is None:
         if question is not None and question.already_in is None:
             raise PageOutOfDate(question.unanswered)
         return transfer.after_balance_id
-    if question is None or question.balance.anchor_id != answer.balance_id:
+    asked = _paid_by(transfer) if question is None else question.balance
+    if asked is None or asked.anchor_id != answer.balance_id:
         raise PageOutOfDate(_ANOTHER_BALANCE)
     if not answer.already_in:
         return answer.balance_id
     if transfer.after_balance_id == answer.balance_id:
         return None
     return transfer.after_balance_id
+
+
+def _paid_by(transfer: Transfer) -> CashAnchorFact | None:
+    """Return the card's last balance where *transfer* was paid by its day, or ``None``.
+
+    What the card's own list may be answered about: any payment into it already marked
+    paid that its dates alone put on or before that day.
+
+    Args:
+        transfer: The transfer, before any write.
+
+    Returns:
+        The balance, or ``None``: off a card, not paid, or paid after it.
+    """
+    if (
+        card_books_open_on(transfer.to_account) is None
+        or transfer.status_id not in settled_status_ids()
+    ):
+        return None
+    last = cash_anchor_facts(transfer.to_account_id)[-1]
+    return last if _its_day_is_by(transfer, last) else None
 
 
 def _typed_before(

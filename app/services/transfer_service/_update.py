@@ -856,6 +856,8 @@ def update_transfer(transfer_id, user_id, *, press=None, **kwargs):
                           **plan#5127**), or ``None`` for a figure typed over a
                           payoff with no answer, which is refused where the
                           question stands.  OMITTED by a door that asks nobody.
+                          The card's own list sends it of any payment already paid
+                          (ruling **plan#5128**).
         is_override    -- Override flag on the transfer.  It no
                           longer says anything about who owns the amount; since
                           plan step X-au-h it means exactly *this row is the

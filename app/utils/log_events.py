@@ -596,6 +596,16 @@ EVT_STATEMENT_INCOME_RECORDED = _register(
     "nothing -- so one event covering both would name neither.",
 )
 
+EVT_STATEMENT_TRANSFER_MADE = _register(
+    "statement_transfer_made", BUSINESS,
+    "A bank line of money moving between two of the owner's own accounts, "
+    "which no transfer in the app explained, became a one-time transfer "
+    "settled on the bank's day and matched to the line (step#5047).  It "
+    "MOVES MONEY on BOTH accounts: the line's side takes the bank's day and "
+    "the other side borrows it, so its own event beside the purchase and "
+    "income ones, which each move one account.",
+)
+
 EVT_STATEMENT_RESIDUAL_RECORDED = _register(
     "statement_residual_recorded", BUSINESS,
     "A matched GROUP's difference was recorded as an ordinary uncategorized "

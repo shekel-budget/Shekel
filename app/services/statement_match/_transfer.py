@@ -1,0 +1,396 @@
+"""The door that makes a bank line the TRANSFER the books lack.
+
+step#5047 (ruling#5048, option C): the TRANSFER verb of ruling **R-HP** gets
+its first act.  **It MOVES MONEY on two accounts**: a line that is money
+moving between two of the owner's own accounts, for which the app holds no
+transfer, becomes one transfer at the bank's amount and day, settled, and
+matched to the line in the same press.  Without it the owner adds the
+transfer by hand on the Transfers page and then matches the line to it.
+
+**It is shaped like** :func:`~._income.record_income_from_line`: the line is
+read under its lock, every refusal this act owes fires before the first
+write, and only then is the transfer made, settled and recorded through
+:func:`~._accept.record_match`, the one function that writes a match.
+
+**What it makes is a one-time DEFINITION and the transfer it places**
+(ruling#489, item 7 of the card), through the one producer the Transfers
+page's "Does not repeat" calls
+(:func:`~app.services.one_time_transfer.place_one_time_transfer`).  Two equal
+payments in one paycheck are two transfers, so the definition takes a name
+no other of the owner's holds (:func:`~app.services.one_time_transfer
+.free_name`): the two accounts the way the money moved, ``Checking to Card``,
+numbered where taken, which is the name ``transfer_service`` gives a transfer
+nobody named.
+
+**The amount, the day and the direction are the LOCKED line's.**  Money
+leaving this account went TO the other one; money arriving came FROM it
+(:func:`~._rules.is_inflow`, the package's one statement of the bank's sign).
+The transfer is due on the bank's day, and placed in the paycheck holding
+it (the paying account's paycheck rule is task#5269's).
+
+**This side's day is OBSERVED and the other side borrows it** (ruling
+**R-BAL142**): the bank showed THIS account's statement, and nobody has read
+the other's.  When the other account's line is matched later, that side
+takes its own bank day through the ordinary MATCH door, and no second
+transfer is made (item 3 of the card).
+
+**The record names the transfer at the revision the act LEFT it**
+(:class:`~._creations.CreatedSubject`, task#5267): read after the settle's
+flush, so the settle's own write is never taken for an owner's edit.  What
+the match NAMES is the payment the settle wrote on this account, as a minted
+residual is recorded as its row and named as its payment.
+
+**Every refusal before the first write**, for the reason the income door
+gives: the batch's savepoint would take a half-made transfer back, but a
+designed refusal must not depend on it, and a refusal the batch does not
+catch (an ``IntegrityError``, a ``ConflictError``) would lose the owner's
+whole Apply.  So the door asks, in order: the line (this account's, not
+already answered); the other account (the owner's, live, not this one);
+the source (``transfer_service.reject_unmodeled_source``: never out of a
+card or a loan); the day (not in the future, inside both accounts' books);
+and the paycheck holding it.  ``transfer_service`` asks most of them again
+at the write, as the backstop.
+
+Services-boundary discipline (``CLAUDE.md`` Architecture): plain data in, a
+frozen dataclass out, no Flask import, no clock read.  It MUTATES and does
+NOT commit: the route owns the unit of work.
+"""
+
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass
+from datetime import date
+
+from app.enums import SettledDayBasisEnum
+from app.exceptions import NotFoundError, ValidationError
+from app.extensions import db
+from app.models.account import Account
+from app.models.statement_import import BankStatementLine
+from app.models.transfer import Transfer
+from app.services import transfer_service
+from app.services.cash_ledger import books_hold, required_books_start
+from app.services.one_time_transfer import (
+    OneTimeTransferToPlace,
+    free_name,
+    place_one_time_transfer,
+)
+from app.services.pay_calendar import DerivedPeriod
+from app.services.scenario_resolver import require_baseline_scenario
+from app.services.settle_day import SettleDay
+from app.services.status_seam import reject_future_settle_day
+from app.utils.log_events import (
+    BUSINESS,
+    EVT_STATEMENT_TRANSFER_MADE,
+    log_event,
+)
+
+from ._accept import MatchContent, record_match
+from ._candidates import matched_subjects
+from ._creations import CreatedSubject, MadeTransfer, TransferCreation
+from ._resolve import load_lines
+from ._rules import is_inflow
+from ._scope import ReviewScope
+from ._subjects import CandidateRow, RowKind
+from ._valuation import recorded_leg_payment
+
+_logger = logging.getLogger(__name__)
+
+#: What this act is called in the refusals the pass words for it
+#: (:meth:`~._scope.ReviewScope.reject_line_before_books_open`,
+#: :meth:`~._scope.ReviewScope.period_holding`).
+_SUBJECT = "this transfer"
+
+
+def _other_account(creation: TransferCreation, scope: ReviewScope) -> Account:
+    """Return the account the owner named as the other end, refusing one it cannot be.
+
+    The submitted id is a wire value, so it is proved here before anything
+    is written: the owner's (a foreign or missing id answers as
+    ``transfer_service`` answers it, one sentence for both, with no existence
+    oracle), not the line's own account, and not archived -- an archived
+    account takes no new money (``IsActiveMixin``), and the Transfers page
+    offers none.
+
+    Args:
+        creation: What the owner submitted.
+        scope: The pass, the one statement of whose account the line is on.
+
+    Returns:
+        The other account.
+
+    Raises:
+        NotFoundError: The id names no account of the owner's.
+        ValidationError: It names the line's own account, or an archived one.
+    """
+    other = db.session.get(Account, creation.other_account_id)
+    if other is None or other.user_id != scope.owner_id:
+        raise NotFoundError(f"Account {creation.other_account_id} not found.")
+    if other.id == scope.account_id:
+        raise ValidationError(
+            f"That line is already on {other.name}, and a transfer moves "
+            "money between two accounts.  Pick the other account the money "
+            "moved to or came from.  Nothing was changed."
+        )
+    if not other.is_active:
+        raise ValidationError(
+            f"{other.name} is archived, so nothing new is recorded on it.  "
+            "Restore it first if this money really moved to or from it.  "
+            "Nothing was changed."
+        )
+    return other
+
+
+def _reject_before_the_other_books(
+    other: Account, line: BankStatementLine, arriving: bool,
+) -> None:
+    """Refuse a day the OTHER account's books do not reach, naming that account.
+
+    The other side borrows this line's day, so it records money moving on
+    *other* that day, and no movement may fall on or before the day an
+    account's books start (``cash_ledger.reject_movement_before_books_open``,
+    whose predicate this asks: :func:`~app.services.cash_ledger.books_hold`
+    over :func:`~app.services.cash_ledger.required_books_start`).  The settle
+    refuses that day too, but only after the transfer exists, and in words
+    about "this account" to an owner looking at the line's.  This names the
+    account, as the envelope door's twin refusal does
+    (``_container._reject_before_the_envelopes_books``).
+
+    For a configured loan the books start is its origination (ruling#3954),
+    so this is also ruling **R-C**'s refusal of a payment on or before it:
+    the transfer is due on the line's day, which is the installment it pays
+    (``loan_loaders.installment_for``).
+
+    Args:
+        other: The account at the other end, already proved the owner's.
+        line: The bank line, whose posting day the other side borrows.
+        arriving: Whether the money ARRIVED in the line's account, so came
+            from *other* rather than going to it.
+
+    Raises:
+        ValidationError: When the line posted on or before the day *other*'s
+            books start.
+    """
+    start = required_books_start(other.id)
+    if books_hold(start.opened_on, line.posted_on):
+        return
+    way = "from" if arriving else "to"
+    raise ValidationError(
+        f"Your bank posted this line on {line.posted_on.isoformat()}, and "
+        f"{other.name}'s books open on {start.opened_on.isoformat()}, so money "
+        f"moved {way} it by then is already inside what they open with.  If "
+        f"this money really moved {way} {other.name}, its books have to start "
+        f"before {line.posted_on.isoformat()} first.  Nothing was changed."
+    )
+
+
+@dataclass(frozen=True)
+class _Movement:
+    """The movement a line is, as the refusals left it to be written.
+
+    Read once, after every refusal has fired, so the writes take exactly what
+    was graded: the day the refusals asked of is the day the settle writes,
+    and the paycheck they resolved is the one the transfer is placed in.
+
+    Attributes:
+        line: The locked bank line.
+        source: The account the money left.
+        destination: The account it arrived in.
+        day: The line's posting day, OBSERVED: the bank showed it.
+        period: The paycheck holding that day.
+    """
+
+    line: BankStatementLine
+    source: Account
+    destination: Account
+    day: SettleDay
+    period: DerivedPeriod
+
+
+def _made(
+    movement: _Movement, scope: ReviewScope, made_on: date,
+) -> "tuple[Transfer, CandidateRow]":
+    """Make and settle the transfer a line is, returning it and what the match names.
+
+    The writes, every refusal having fired: the one-time definition and its
+    transfer, due on the line's day in the paycheck holding it; then the
+    settle, this side on the bank's day OBSERVED and the other side
+    borrowing it; then the flush, so the transfer's revision and this side's
+    payment are read as the act left them.
+
+    Args:
+        movement: What to write, as the refusals graded it.
+        scope: The pass.
+        made_on: The owner's civil day of the press, the price's day.
+
+    Returns:
+        ``(transfer, payment)``: the settled
+        :class:`~app.models.transfer.Transfer` and its side on this account
+        as the payment candidate a match names.
+
+    Raises:
+        RuntimeError: When the settle left this side no payment on this
+            account, a broken invariant rather than an owner's state.
+    """
+    line = movement.line
+    transfer = place_one_time_transfer(
+        OneTimeTransferToPlace(
+            user_id=scope.owner_id,
+            from_account_id=movement.source.id,
+            to_account_id=movement.destination.id,
+            name=free_name(
+                scope.owner_id,
+                f"{movement.source.name} to {movement.destination.name}",
+            ),
+            # The bank's figure, unsigned: a transfer states what moved, and
+            # its two sides carry the direction.
+            amount=abs(line.amount),
+            # No category: the bank line says money moved between two
+            # accounts and nothing about what for, and inventing one is the
+            # misfiling ruling R-FN refused for a deposit.
+            category_id=None,
+        ),
+        movement.period,
+        # **The BASELINE scenario**, for the envelope door's reason
+        # (``_container``): a bank line records money that moved, never a
+        # what-if.
+        scenario_id=require_baseline_scenario(scope.owner_id).id,
+        today=made_on,
+        due_date=line.posted_on,
+    )
+    transfer_service.settle_transfer(
+        transfer.id, scope.owner_id,
+        side_days=(transfer_service.SideDay(scope.account_id, movement.day),),
+    )
+    # **The settle's writes are FLUSHED before either read**: the revision a
+    # creation records is the one the act LEFT (``CreatedSubject``), and the
+    # payment the match names needs its id.
+    db.session.flush()
+    payment = recorded_leg_payment(
+        transfer.id, scope.calendar, scope.account_id,
+    )
+    if payment is None:
+        raise RuntimeError(
+            f"Transfer {transfer.id} was made and settled for bank line "
+            f"{line.id} and holds no payment on account {scope.account_id}: "
+            "the settle writes one on each side, dated, and the transfer is "
+            "in a paycheck this pass's calendar carries."
+        )
+    return transfer, payment
+
+
+def _graded(creation: TransferCreation, scope: ReviewScope) -> _Movement:
+    """Ask every refusal this act owes, and return what to write.
+
+    In the module docstring's order, and none after a write: the line under
+    its lock, the other account, the source, the day against today and
+    against both accounts' books, then the paycheck.
+
+    Args:
+        creation: What the owner submitted.
+        scope: The pass.
+
+    Returns:
+        What :func:`_made` writes.
+
+    Raises:
+        NotFoundError: The line or the other account is not the owner's.
+        ValidationError: On any designed refusal.
+    """
+    line = load_lines(
+        scope.account_id, frozenset({creation.line_id}),
+        matched_subjects(scope.account_id), for_write=True,
+    )[0]
+    other = _other_account(creation, scope)
+    here = db.session.get(Account, scope.account_id)
+    arriving = is_inflow(line.amount)
+    source, destination = (other, here) if arriving else (here, other)
+    # The ONE set of sources no transfer may leave: a card (a cash advance)
+    # and a loan (a disbursement).  ``create_transfer`` asks it again.
+    transfer_service.reject_unmodeled_source(source)
+    # One construction for the refusal and the settle, so the day graded is
+    # the day written.
+    day = SettleDay(day=line.posted_on, basis=SettledDayBasisEnum.OBSERVED)
+    reject_future_settle_day(day)
+    scope.reject_line_before_books_open(line.posted_on, _SUBJECT)
+    _reject_before_the_other_books(other, line, arriving)
+    # A line past the last SAVED paycheck reaches a door, so this can refuse.
+    period = scope.period_holding(line.posted_on, _SUBJECT)
+    return _Movement(
+        line=line, source=source, destination=destination, day=day,
+        period=period,
+    )
+
+
+def make_transfer_from_line(
+    creation: TransferCreation, scope: ReviewScope,
+) -> MadeTransfer:
+    """Make one bank line the transfer the books lack, and match the line to it.
+
+    The whole act, refusals first (the module docstring gives their order and
+    why none may follow a write), then the transfer made and settled
+    (:func:`_made`), then the match recorded through
+    :func:`~._accept.record_match`.  The member it names already carries the
+    bank's day, observed, so the match moves nothing more; what it records is
+    the correspondence and the transfer this act made.
+
+    Does NOT commit -- the caller owns the session boundary.
+
+    Args:
+        creation: What the owner submitted: the line, the other account and
+            the day of the press (:class:`~._creations.TransferCreation`).
+        scope: The pass, the one statement of whose account the line is on.
+
+    Returns:
+        The :class:`~._creations.MadeTransfer`.
+
+    Raises:
+        NotFoundError: The line or the other account is not the owner's.
+        ValidationError: On any of this door's refusals, all fired before
+            anything is written: a 400, each reachable from a stale page or
+            an ordinary choice.
+    """
+    movement = _graded(creation, scope)
+    transfer, payment = _made(movement, scope, creation.made_on)
+    accepted = record_match(
+        scope,
+        MatchContent(
+            lines=[movement.line], rows=[payment],
+            # **Created, and recorded as the TRANSFER** (task#5267): what
+            # an undo takes back is the transfer and its definition, never
+            # only this side's payment.
+            created=(
+                CreatedSubject(
+                    kind=RowKind.LEG, row_id=transfer.id,
+                    version_id=transfer.version_id,
+                ),
+            ),
+        ),
+        # A standing rule never reaches this door (``ReviewedBatch`` refuses
+        # a rule pass carrying a transfer): a person pressed it.
+        applied_by_rule=False,
+    )
+    made = MadeTransfer(
+        transfer_id=transfer.id,
+        match_id=accepted.match_id,
+        name=transfer.name,
+        amount=payment.cash_amount,
+        posts_on=movement.line.posted_on,
+        pay_period_id=movement.period.period_id,
+    )
+    log_event(
+        _logger, logging.INFO, EVT_STATEMENT_TRANSFER_MADE, BUSINESS,
+        "A bank statement line was made the transfer it is.",
+        user_id=scope.owner_id,
+        account_id=scope.account_id,
+        from_account_id=movement.source.id,
+        to_account_id=movement.destination.id,
+        line_id=movement.line.id,
+        transfer_id=made.transfer_id,
+        transfer_template_id=transfer.transfer_template_id,
+        match_id=made.match_id,
+        amount=str(made.amount),
+        posts_on=made.posts_on.isoformat(),
+        pay_period_id=made.pay_period_id,
+    )
+    return made

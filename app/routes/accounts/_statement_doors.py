@@ -577,6 +577,10 @@ def submitted_batch(submitted) -> ReviewedBatch:
             IncomeCreation(line_id=item["line_id"], **_what_add_was_shown(item))
             for item in submitted["incomes"]
         ),
+        # **The page submits no TRANSFER yet**: the Transfer pane and the
+        # schema's list for it are task#5274's (step#5047), which fills this
+        # from the body as each kind above is filled.
+        transfers=(),
         skips=tuple(
             SkipRequest(line_id=item["line_id"])
             for item in submitted["skips"]
@@ -651,10 +655,10 @@ def outcome_counts(outcome) -> dict:
     adversarial financial review 2026-08-23.
 
     **Every count, including the ones a given door cannot produce.**  A
-    hand-built match carries no creation, no income and no skip, so
-    ``recorded_count``, ``refunded_count``, ``envelopes_created``,
-    ``deposited_count``, ``skipped_count`` and ``already_skipped_count`` are
-    structurally zero there
+    hand-built match carries no creation, no income, no transfer and no skip,
+    so ``recorded_count``, ``refunded_count``, ``envelopes_created``,
+    ``deposited_count``, ``transferred_count``, ``skipped_count`` and
+    ``already_skipped_count`` are structurally zero there
     -- and they are still emitted, because an audit trail whose FIELDS depend
     on which door wrote the row cannot be queried across the two.
 
@@ -701,6 +705,9 @@ def outcome_counts(outcome) -> dict:
         # the reader is how "one" survived three passes.
         "skipped_count": outcome.skipped_count,
         "already_skipped_count": outcome.already_skipped_count,
+        # Added with the transfer door (step#5047), for this function's own
+        # stated reason: every count, whichever door can produce it.
+        "transferred_count": outcome.transferred_count,
     }
 
 

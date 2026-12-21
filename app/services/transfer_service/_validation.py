@@ -168,7 +168,7 @@ def _reject_transfer_out_of_loan(from_account: Account) -> None:
     MOVES one -- rather than silently corrupting the loan's balance.  Refusing
     at only the first would have left the second a way straight past it.
     Since plan step ``credit_card:CC-10`` neither door names this function:
-    both call :func:`_reject_unmodeled_source`, the ONE set of source
+    both call :func:`reject_unmodeled_source`, the ONE set of source
     refusals, which asks this and its card sibling
     :func:`_reject_transfer_out_of_revolving` together.
 
@@ -208,7 +208,7 @@ def _reject_transfer_out_of_revolving(from_account: Account) -> None:
     and :func:`._endpoints._resolve_endpoints`, where an update MOVES a
     source.  Refusing at only the first would leave the second a way straight
     past it -- and neither door names this function.  Both call
-    :func:`_reject_unmodeled_source`, the ONE set of source refusals, so a
+    :func:`reject_unmodeled_source`, the ONE set of source refusals, so a
     door cannot hold the loan's refusal and miss the card's.
 
     **It lives beside the loan refusal, in this module**, whose
@@ -242,7 +242,7 @@ def _reject_transfer_out_of_revolving(from_account: Account) -> None:
         )
 
 
-def _reject_unmodeled_source(from_account: Account) -> None:
+def reject_unmodeled_source(from_account: Account) -> None:
     """Refuse a SOURCE no engine models a transfer out of: a loan or a card.
 
     **The ONE set of source refusals, and the only name either door calls.**
@@ -258,6 +258,13 @@ def _reject_unmodeled_source(from_account: Account) -> None:
     It does not make a one-door refusal unrepresentable -- a call added
     directly at either door still is one -- which is why neither door names
     an arm of this set, and why the arms have no other caller.
+
+    **Public, for a door that must refuse BEFORE it writes** (task#5268 of
+    step#5047): the Transfer button on a bank line writes a transfer's
+    definition before ``create_transfer`` runs, and refuses everything it
+    owes before its first write, so it asks this set first and the create
+    asks it again.  One set, asked twice, rather than a second spelling of
+    which sources a transfer may not leave.
 
     The order is immaterial: ``ck_account_types_revolving_is_plain`` makes a
     type that is both amortizing and revolving unrepresentable, so at most one

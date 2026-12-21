@@ -100,6 +100,7 @@ from app.services.transfer_service._update import (
     settle_transfer,
     update_transfer,
 )
+from app.services.transfer_service._validation import reject_unmodeled_source
 
 __all__ = [
     "SideDay",
@@ -108,6 +109,7 @@ __all__ = [
     "delete_transfer",
     "restore_transfer",
     "record_leg_clearing",
+    "reject_unmodeled_source",
     "settle_transfer",
     "update_transfer",
 ]

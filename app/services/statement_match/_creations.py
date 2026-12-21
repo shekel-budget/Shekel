@@ -3,15 +3,17 @@
 Ruling **R-FS**'s THIRD shape, split out of :mod:`._offers` at plan step
 ``bank_import:X-f6d-1``.  That module answers *what a MATCH is* -- a
 correspondence between lines the bank recorded and rows the app already holds
--- and these six names answer a different question: *what the owner may ask
+-- and the names here answer a different question: *what the owner may ask
 this import to CREATE*, and where.  Two subjects, two reasons to change, and
 the package already draws that seam one tier up in :mod:`._accept` against
 :mod:`._create`.
 
-**The sixth is :class:`CreatedSubject`** (plan step ``bank_import:X-f6f``,
-ruling **R-GG**), which is the other end of the same subject: the five values
-above are what the owner may ASK for, and that one is what an act DID create,
-carried to the write door so an undo can take it back.
+**:class:`CreatedSubject`** (plan step ``bank_import:X-f6f``, ruling
+**R-GG**) is the other end of the same subject: the requests are what the
+owner may ASK for, and that one is what an act DID create, carried to the
+write door so an undo can take it back.  Each door's own pair, what was
+asked and what it did, sits beside it: a purchase, a deposit, and since
+task#5268 a transfer (:class:`TransferCreation`, :class:`MadeTransfer`).
 
 **The split is a line cap made useful rather than worked around.**  Adding the
 fact a scored near miss needs (:attr:`~._subjects.CandidateRow.states_own_figure`)
@@ -658,6 +660,76 @@ class RecordedIncome:
     transaction_id: int
     match_id: int
     label: str
+    amount: Decimal
+    posts_on: date
+    pay_period_id: int
+
+
+@dataclass(frozen=True)
+class TransferCreation:
+    """What the owner submitted to make one bank line the transfer the books lack.
+
+    step#5047 (ruling#5048): the TRANSFER verb's act, which money moving
+    between two of the owner's own accounts ends on when the app holds no
+    transfer for it.  **One line and the other account**: the figure, the day
+    and the direction are the LOCKED line's, read inside the same
+    transaction, so a stale page cannot commit a number the bank did not
+    state.  Which account the money left is the line's sign: money leaving
+    this account went to the other one, and money arriving came from it.
+
+    **It is a value of its own, beside the other doors'**, for
+    :class:`IncomeCreation`'s reason: the batch carries one list per act
+    class, and a list of bare pairs is a shape a caller can hand to the wrong
+    door.  Whose account the line is on is the
+    :class:`~._scope.ReviewScope`'s, stated once.
+
+    Attributes:
+        line_id: The bank line to make a transfer of.
+        other_account_id: The owner's account at the other end of the
+            movement, as submitted.  The door proves it the owner's, live and
+            not the line's own before anything is written.
+        made_on: The owner's civil day the press was made, which the
+            transfer's one price version is stated from
+            (:func:`~app.services.one_time_transfer.place_one_time_transfer`'s
+            ``today``).  **Read off the app's clock by the door that builds
+            this** (``app.utils.dates.display_today``), never off the wire:
+            the doors below it read no clock.
+    """
+
+    line_id: int
+    other_account_id: int
+    made_on: date
+
+
+@dataclass(frozen=True)
+class MadeTransfer:
+    """What making one bank line a transfer did.
+
+    The transfer's twin of :class:`RecordedIncome`: what the receipt says and
+    the log records, each read off what was written rather than recomposed.
+
+    Attributes:
+        transfer_id: The ``budget.transfers`` row made: the one transfer of a
+            one-time definition (ruling#489), settled on the bank's day.
+        match_id: The ``budget.statement_matches`` act recording that the line
+            IS that transfer's side on this account, and naming the transfer
+            as what it made (``budget.statement_match_creations``).
+        name: The transfer's name, which names both accounts the way the
+            money moved (``Checking to Card``, numbered where the owner holds
+            the name already), so the receipt says where it went.
+        amount: The movement on THIS account, signed the bank's way: negative
+            when the money left it, positive when it arrived.  Read off the
+            payment the settle wrote here, so a receipt prints the figure the
+            database holds.
+        posts_on: The day the bank posted the line: this side's settle day,
+            which the other side borrows.
+        pay_period_id: The paycheck the transfer is placed in, the one holding
+            :attr:`posts_on`, carried out for :class:`RecordedIncome`'s reason.
+    """
+
+    transfer_id: int
+    match_id: int
+    name: str
     amount: Decimal
     posts_on: date
     pay_period_id: int

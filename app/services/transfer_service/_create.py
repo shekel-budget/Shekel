@@ -43,7 +43,7 @@ from app.services.transfer_service._ownership import (
 )
 from app.services.transfer_service._validation import (
     _reject_payment_before_origination,
-    _reject_unmodeled_source,
+    reject_unmodeled_source,
     _validate_positive_amount,
 )
 from app.utils.log_events import (
@@ -186,7 +186,7 @@ def create_transfer(spec: TransferSpec) -> Transfer:
     # plan step credit_card:CC-10, a card (a cash advance or balance transfer)
     # -- composed in ``_validation`` so this door and the endpoint move read
     # one home rather than each spelling the set.
-    _reject_unmodeled_source(from_account)
+    reject_unmodeled_source(from_account)
     # R-C: a loan cannot receive a payment before it originates -- the fold
     # would erase it while the cash side still debits the funding account.
     #

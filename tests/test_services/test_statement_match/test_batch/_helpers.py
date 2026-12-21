@@ -33,6 +33,7 @@ def _batch(seed_user, matches=(), creations=(), incomes=(), skips=()):
     scope = a_scope(seed_user)
     return statement_match.apply_reviewed(
         ReviewedBatch(
+            transfers=(),
             consent=Consent.TICKED,
             matches=tuple(matches),
             creations=answered(scope, *creations),

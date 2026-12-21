@@ -165,7 +165,8 @@ The public surface, and what each piece is for:
   :class:`AcceptedMatch`, :class:`AcceptedGroup`, :class:`AcceptedRow`,
   :class:`ReviewedBatch`, :class:`BatchOutcome`, :class:`ReviewSet`, and
   ruling **bank_import:R-GW**'s :class:`IncomeCreation`, :class:`RecordedIncome` and
-  :class:`RecordableInflow`.
+  :class:`RecordableInflow`, and step#5047's :class:`TransferCreation` and
+  :class:`MadeTransfer`.
 
 **Three rules this package is built on, each of them the developer's ruling of
 2026-08-17 rather than an implementation choice:**
@@ -221,12 +222,15 @@ from ._creations import (
     PlaceIn,
     PurchaseCreation,
     PurchaseDestination,
+    MadeTransfer,
     RecordedIncome,
+    TransferCreation,
     parse_place_token,
     place_token,
 )
 from ._destinations import current_destinations, destinations_for
 from ._income import record_income_from_line
+from ._transfer import make_transfer_from_line
 from ._leftovers import CreatableLine, RecordableInflow
 from ._offers import (
     BankLine,
@@ -380,6 +384,8 @@ __all__ = [
     "ProposedMatches",
     "PurchaseCreation",
     "RecordedIncome",
+    "MadeTransfer",
+    "TransferCreation",
     "PurchaseDestination",
     "ReleasedMatch",
     "BooksBound",
@@ -425,6 +431,7 @@ __all__ = [
     "rules_worth_offering",
     "create_purchase_from_line",
     "record_income_from_line",
+    "make_transfer_from_line",
     "current_destinations",
     "destinations_for",
     "parse_place_token",

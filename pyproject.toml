@@ -150,7 +150,9 @@ dev = [
     # R-BAL332, ruling#2076).  0.4.3 fixes it (ruling#5591), measured
     # 2026-12-21 on the ten items 0.2.79 failed on and on items written to
     # trip it.  No document here holds an item of that shape whose first line
-    # 0.4.2 lengthens, so polyglot-lint alone cannot judge a rumdl move.  Two
+    # 0.4.2 lengthens, so polyglot-lint alone cannot judge a rumdl move:
+    # tools/ci/test_rumdl_line_limit.py does, in CI's tools job, failing 0.2.79
+    # to 0.4.2 and passing 0.2.78 and 0.4.3 (ruling#5598).  Two
     # rumdl versions can reject each other's formatting, so after a move sync
     # the venv before a Markdown commit, or a stale venv fails it:
     # ``./scripts/test.sh`` syncs it, and replaces a ``.venv`` link, which a

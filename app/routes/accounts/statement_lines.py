@@ -100,7 +100,9 @@ def _removal_flash(account_id: int, removal: LineRemoval) -> tuple:
     **It reports what was actually removed rather than "done"**, the import
     delete's rule (``statements._removal_flash``): this act can reach past
     the line, releasing a match and the rows the review created from it, and
-    withdrawing the balances worked out over its day.  Every figure was
+    withdrawing the balances worked out over its day.  It always says that
+    the imports which showed the line stop covering its day (ruling#5438),
+    because every removal does that.  Every figure was
     counted as the act ran, because afterwards the rows are gone, and each
     clause renders only when its figure is non-zero.
 
@@ -168,8 +170,10 @@ def _removal_flash(account_id: int, removal: LineRemoval) -> tuple:
         f"Removed the bank line '{removal.description}' of "
         f"{removal.amount:+,.2f} posted on {removal.posted_on}.  The "
         f"{removal.imports} import(s) that showed it stay, each one line "
-        f"fewer.{released}{removed_rows}{unskipped}{unplaced}"
-        f"{forgotten_merchants}",
+        f"fewer.  Each of them no longer covers {removal.posted_on} until you "
+        f"import a file that covers it, so none of them carries the bank's "
+        f"balance across that day.{released}{removed_rows}{unskipped}"
+        f"{unplaced}{forgotten_merchants}",
         "info",
     )
 

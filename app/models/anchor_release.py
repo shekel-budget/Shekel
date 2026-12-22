@@ -46,8 +46,12 @@ level; the delete door names the DOOMED import before destroying it, so
 therefore means exactly one thing: what changed the lines no longer exists --
 a delete released this level, the import that released it was itself deleted
 later, or one line was removed on its own (step#1241), whose release names no
-import because every import that showed the line had its own balance worked
-out over it -- and the badge says that rather than guessing.
+import because no import goes: every one that showed the line stands, and a
+balance it placed over the line's day was worked out with a line that is gone.
+The badge says that rather than guessing.  That removal also takes the line's
+day out of what each such import covers (``budget.coverage_withdrawals``,
+**ruling#5438**), since a release cannot reach a balance whose file states its
+own day and that is walked across the day from the far side.
 :attr:`lines_changed_from` is the earliest day, of those the level rested on,
 whose lines changed, and it stays whatever happens to the import.
 

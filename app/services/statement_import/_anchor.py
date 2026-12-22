@@ -696,8 +696,9 @@ class LineChange:
             single day answers for the act.
         import_id: The import whose lines these are, whose OWN placement is
             left alone, or ``None`` to leave none out: a line removed on its
-            own (``_line_removal.remove_line``), whose every import's balance
-            was worked out over it.
+            own (``_line_removal.remove_line``), whose imports all STAND, so
+            none has a level that goes with it or new lines it was worked out
+            with.  Which placements go is still whether each rests on the day.
     """
 
     days: "tuple[date, ...]"
@@ -759,11 +760,13 @@ def release_anchors_from(account_id: int, change: LineChange) -> int:
     call this: :func:`~._record.record_statement` with every day it freshly
     recorded a line on, :func:`~._undo.delete_import` with every day it is
     about to remove one from, and :func:`~._line_removal.remove_line` with the
-    one line's day.  A balance whose file states its own day was drawn
-    from no line, so no write withdraws it (:func:`~._balance.placements_of`,
-    **ruling#5117**).  Which levels go is :func:`resting_on`'s
-    answer over :func:`~._balance.standing_bank_levels`; this function only
-    writes.
+    one line's day, before the imports that showed the line stop covering it
+    (:mod:`._coverage`, **ruling#5438**).  A balance whose file states its own
+    day was drawn from no line, so no write withdraws it
+    (:func:`~._balance.placements_of`, **ruling#5117**): what keeps one from
+    being walked across a removed line's day is that day's gap.  Which levels
+    go is :func:`resting_on`'s answer over
+    :func:`~._balance.standing_bank_levels`; this function only writes.
 
     **It writes a release row per level and edits nothing** (plan step
     ``balance:X-bj-1``): the level relation is append-only at the database
@@ -782,7 +785,9 @@ def release_anchors_from(account_id: int, change: LineChange) -> int:
             it, so the cause reaches ``system.audit_log`` before the key's
             ``SET NULL`` takes it off the row, and that import's own level is
             about to cascade rather than be withdrawn.  The line door names
-            none, and writes releases with no cause.
+            none, because every import that showed the line stands and its
+            own balance resting on the day was worked out with the line; its
+            releases have no cause.
 
     Returns:
         How many anchors were released.

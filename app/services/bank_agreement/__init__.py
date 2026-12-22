@@ -50,9 +50,10 @@ both sides have a figure** (plan step ``balance:X-f3c-2b-2c``; rulings
   opening figure -- the developer's statement reaches back months before his
   books open, which is finding **N-314**'s shape and not a disagreement this
   report can act on.
-* **The bank** covers a day's MOVEMENT when the day lies inside the window an
-  import declares (:attr:`BankAgreement.runs`), and its BALANCE where a run's
-  anchor reaches the day.
+* **The bank** covers a day's MOVEMENT when some import covers the day: it
+  lies inside the window the import declares, and is not the day of a line
+  removed on its own since (:attr:`BankAgreement.runs`, ruling#5438).  It
+  covers the day's BALANCE where a run's anchor reaches the day.
 
 So a day's MOVEMENT is compared only when BOTH records cover it, and its
 BALANCE only when both state one.  A day only one side covers is still shown,
@@ -784,11 +785,12 @@ def _agreement_day(
 
 
 def _imported(runs: "list[statement_import.RecordedRun]", day: date) -> bool:
-    """Return whether *day* lies inside some import's declared window.
+    """Return whether *day* lies inside what some import covers.
 
     Args:
         runs: The account's runs (:attr:`BankAgreement.runs`) -- the declared
-            windows, merged.
+            windows less the days a removed line's imports stopped covering,
+            merged (:func:`~app.services.statement_import.covered_runs`).
         day: The civil day.
 
     Returns:

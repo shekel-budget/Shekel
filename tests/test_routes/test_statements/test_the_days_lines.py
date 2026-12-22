@@ -520,8 +520,17 @@ class TestTheConfirmationAndTheReceiptNameOnlyWhatGoes:
         for clause in ("accepted match", "removed with it", "skipped",
                        "checked balance", "merchant"):
             assert clause not in message, clause
+        # The coverage sentence is in every confirmation and receipt, since
+        # every removal does it (ruling#5438).
+        assert (
+            "Each of them stops covering 2026-03-03 until you import a file "
+            "that covers it, so none of them carries the bank's balance "
+            "across that day." in form
+        )
         assert message == (
             "Removed the bank line 'ACH DEPOSIT TOWN OF CLAYTON  PAYROLL' of "
             "+1,500.00 posted on 2026-03-03.  The 1 import(s) that showed it "
-            "stay, each one line fewer."
+            "stay, each one line fewer.  Each of them no longer covers "
+            "2026-03-03 until you import a file that covers it, so none of "
+            "them carries the bank's balance across that day."
         )

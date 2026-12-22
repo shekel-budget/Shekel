@@ -142,9 +142,11 @@ class StatementImport(AccountScopedMixin, UserScopedMixin, CreatedAtMixin,
                         states no range; a source that states its own range
                         declares that, so a quiet day inside it is covered and
                         a file showing no line still covers its range.  This
-                        is what coverage reads
-                        (``statement_import._balance.covered_runs``) and what
-                        bounds a placed level (``budget.level_lies_within_file``).
+                        is what coverage reads, less each day a line removed
+                        on its own took out of it
+                        (``statement_import._coverage``, ruling#5438), and
+                        what bounds a placed level
+                        (``budget.level_lies_within_file``).
                         *They were ``period_start`` / ``period_end`` -- the
                         line extremes, stored -- until X-f6b-1; for every
                         import recorded before it the extremes ARE what a CSV

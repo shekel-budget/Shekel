@@ -15,10 +15,11 @@ door repairs that one line.
 **It is the import delete's act, narrowed to one line, in that door's order**
 (:func:`~._undo.delete_import`): every fact is read while the rows exist; the
 match naming the line is RELEASED through the one door that releases a match;
-the balances worked out over its day are withdrawn; the line goes; and the
-merchants only it named, with no rule, are forgotten.  Each step calls the
-door the import delete calls, so what a release, a withdrawal and a forgetting
-mean is decided once.
+the balances worked out over its day are withdrawn; the imports that showed it
+stop covering its day; the line goes; and the merchants only it named, with no
+rule, are forgotten.  Each step but the coverage calls the door the import
+delete calls, so what a release, a withdrawal and a forgetting mean is decided
+once; the delete needs no coverage step, because it takes the whole window.
 
 * **The match.**  A line is in at most one (``uq_statement_match_members_line``),
   but a match may name several lines, and a match is released whole: the
@@ -26,18 +27,30 @@ mean is decided once.
   the review CREATED from the match (ruling **R-GG**), so this act MOVES MONEY
   exactly where the import delete does.  A refusing release (a created row the
   owner has edited since) blocks the whole act before anything is written.
-* **The balances.**  ``LineChange(days=(day,), import_id=None)``: no import's
-  own placement is left out, because every import that showed the line had
-  its balance worked out over it too.  The releases this writes name no
-  import, which is what a removed line is: nothing that changed the lines
-  still exists to be named.
+* **The balances.**  ``LineChange(days=(day,), import_id=None)``: every
+  placement worked out over the line's day is withdrawn, the imports' own
+  among them.  None is exempt because every import STANDS: the record door
+  spares the import whose own new lines it records, and the delete door the
+  one it deletes, whose level goes with it; here no import goes, and a
+  balance its file placed over the day was worked out with a line that is
+  gone.  Whether a balance rests on the day decides, as at both doors
+  (:func:`~._anchor.resting_on`), so an import's balance placed before the
+  day stands.  The releases this writes name no import, which is what a
+  removed line is: nothing that changed the lines still exists to be named.
+* **The coverage.**  Each import that showed the line stops covering its day
+  (:func:`~._coverage.withdraw_coverage`, **ruling#5438**) until a file whose
+  window holds the day is imported, so no balance is walked across the day
+  without the line.  A balance whose file states its own day is never
+  withdrawn (**ruling#5117**), so withdrawing more balances could not have
+  stopped that walk.  An import whose window holds the day without showing
+  the line still covers it.
 * **The line.**  Deleting its row takes every sighting, source id and skip it
   has by cascade, and ``fk_statement_match_members_line_account`` would refuse
   it while a match still named it: the release above is what makes the delete
   succeed, so that ordering is CHECKED rather than merely observed.
 * **The imports stand.**  Each one that showed the line loses one sighting,
-  so its line count on the imports table drops by one, and the pairing with
-  the bank's account is untouched.
+  so its line count on the imports table drops by one, and the line's day
+  from what it covers; the pairing with the bank's account is untouched.
 
 **What the page previews and what the door does are ONE value**
 (:class:`LineRemovalPreview`): the page of one day's lines reads
@@ -76,6 +89,7 @@ from app.services.statement_match import release_match, removals_by_match
 
 from ._anchor import LineChange, release_anchors_from, resting_on
 from ._balance import placements_of, standing_bank_levels
+from ._coverage import withdraw_coverage
 from ._merchants import forget_merchants
 from ._reads import orphan_merchants_by_line
 
@@ -95,8 +109,9 @@ class LineRemovalPreview:  # pylint: disable=too-many-instance-attributes
         line_id: The line.
         posted_on: The day the bank posted it, which is the one day a placed
             balance is asked about (:class:`~._anchor.LineChange`).
-        imports: How many imports show it.  Every one STANDS, and each one's
-            line count drops by one (``ImportRecord.line_count``).
+        imports: How many imports show it.  Every one STANDS: each one's
+            line count drops by one (``ImportRecord.line_count``), and each
+            stops covering :attr:`posted_on` (:mod:`._coverage`).
         match_id: The accepted match naming it, or ``None``.  At most one
             (``uq_statement_match_members_line``).
         freed_lines: How many OTHER lines that match names.  A match is
@@ -170,7 +185,8 @@ class LineRemoval:  # pylint: disable=too-many-instance-attributes
         amount: Its signed amount, positive INTO the account.
         description: What the latest import to show it called it, so the
             receipt names the line the owner pressed Remove on.
-        imports: How many imports showed it.  Each stands, one line fewer.
+        imports: How many imports showed it.  Each stands, one line fewer,
+            and no longer covers :attr:`posted_on` (:mod:`._coverage`).
         match_released: Whether a match naming it was released.
         freed_lines: How many other lines that match named, now unexplained.
         rows_removed: Rows the review had CREATED from that match, removed
@@ -403,9 +419,16 @@ def remove_line(line_id: int, owner_id: int, account_id: int) -> LineRemoval:
     The order is the guarantee, and it is :func:`~._undo.delete_import`'s:
     every fact the receipt needs is read while the rows exist; the match
     naming the line is RELEASED through the one door that releases a match;
-    the balances resting on its day are withdrawn; only then does the line go,
-    taking its sightings, source ids and skip with it; and the merchants
-    only it named are forgotten once no sighting names them.
+    the balances resting on its day are withdrawn; the imports that showed it
+    stop covering its day; only then does the line go, taking its sightings,
+    source ids and skip with it; and the merchants only it named are
+    forgotten once no sighting names them.
+
+    **The balances go BEFORE the coverage does**, because which balances
+    rested on the day is read off the stretches the imports covered when each
+    was worked out (:func:`~._balance.placements_of`): read after the day is
+    uncovered, a balance worked out across it would read as starting the day
+    after, and stand.
 
     Does NOT commit -- the route owns the session boundary.
 
@@ -438,18 +461,20 @@ def remove_line(line_id: int, owner_id: int, account_id: int) -> LineRemoval:
     preview = _previews(owner_id, account_id, lines)[line_id]
     amount = line.amount
     description = line.description
+    showed_it = [sighting.import_id for sighting in line.sightings]
 
     released = (
         None if preview.match_id is None
         else release_match(preview.match_id, owner_id, account_id)
     )
     # Every balance worked out over the line's day goes BEFORE the line does,
-    # the import delete's order.  No import is named: each one that showed the
-    # line had its own balance worked out over it.
+    # the import delete's order.  No import is named, because none goes: the
+    # import's own balance resting on the day was worked out with the line.
     anchors_released = release_anchors_from(account_id, LineChange(
         days=(preview.posted_on,), import_id=None,
     ))
     db.session.flush()
+    withdraw_coverage(account_id, showed_it, preview.posted_on)
 
     # ONE statement, and the database disposes of the rest: the sightings by
     # ``fk_statement_line_sightings_line_account``, the source ids by

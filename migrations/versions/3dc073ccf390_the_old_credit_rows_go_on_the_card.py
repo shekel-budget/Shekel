@@ -3,6 +3,9 @@
 Revision ID: 3dc073ccf390
 Revises: a7c4e9b2d6f1
 Create Date: 2026-12-21
+Review: Josh, 2026-12-21 (ruling#5552: the CC Payback rows are deleted and the
+old Credit rows become the card's history; ruling#5573: the release converts
+them, and refuses to install until the card exists)
 
 **step#1034's first migration** (its task#5583), under **ruling#5552** (the
 old Credit rows become the card's history: the CC Payback rows go, and the
@@ -57,10 +60,15 @@ one live CC Payback, what a Credit press writes::
 
 **The CREDIT DAY is the Credit press's** (``transaction_service._card_day
 .credit_day``), restated here because a migration imports nothing from
-``app``: the row's own date, else its paycheck's first day, and the owner's
-today (America/New_York, ``app.utils.dates.DISPLAY_TIMEZONE``) while that has
-not come.  The old press recorded no day at all, so the day the new press would
-give the row is the total rule's answer.
+``app``: the row's own date, and the owner's today (America/New_York,
+``app.utils.dates.DISPLAY_TIMEZONE``) while that has not come.  The old press
+recorded no day at all, so the day the new press would give the row is the
+total rule's answer.  The press reads a row with no date as its paycheck's
+first day, and that arm is not restated because no row converted here is
+undated: a row naming no definition is a CC Payback
+(``ck_transactions_one_pricing_link``), a payback in status Credit is refused
+below, and a row naming a definition carries its date
+(``ck_transactions_template_row_needs_due_date``).
 
 **The payback's figure is what the old shape said went on the card.**  It is a
 copy of the row's price taken when Credit was pressed, and where the payback was
@@ -144,8 +152,9 @@ are in the lane's record, not here: this repository is public.
 
 **The downgrade refuses.**  Nothing stored after the upgrade says which rows
 were Credit, which purchases carried the flag, or what each payback was and
-when it was paid, so no SQL can re-derive them; the pre-deploy dump is the
-restore, and ``system.audit_log`` holds every row as it was.
+when it was paid, so no SQL can re-derive them from the budget.  The
+pre-deploy dump is the restore; by hand, :data:`HAND_REVERT_SQL` puts back
+every row the upgrade wrote, as ``system.audit_log`` recorded it before.
 
 Self-contained dependency policy: this migration imports nothing from ``app``.
 """
@@ -231,13 +240,12 @@ _CREDIT_PAYBACKS_SQL = (
     "ORDER BY b.id"
 )
 
-#: Each Credit row with its paycheck, its owner's card, its live payback, that
-#: payback's status and its covering movement where it holds one.  Read only
-#: once the refusals above have run, so the card join finds exactly one card
-#: and the payback join exactly one payback per row.
+#: Each Credit row with its owner's card, its live payback, that payback's
+#: status and its covering movement where it holds one.  Read only once the
+#: refusals above have run, so the card join finds exactly one card and the
+#: payback join exactly one payback per row.
 _CREDIT_ROWS_FROM = (
     "FROM budget.transactions t "
-    "JOIN budget.pay_periods p ON p.id = t.pay_period_id "
     f"JOIN ({_ACTIVE_CARDS}) c ON c.owner_id = t.user_id "
     "JOIN budget.transactions b "
     "  ON b.credit_payback_for_id = t.id AND NOT b.is_deleted "
@@ -256,8 +264,9 @@ _FIGURE_SOURCE = (
     f"CASE WHEN bs.is_settled THEN m.figure_source_id ELSE {_RESOLVED} END"
 )
 
-#: The Credit press's day (``transaction_service._card_day.credit_day``).
-_CREDIT_DAY = f"LEAST(COALESCE(t.due_date, p.start_date), {_TODAY})"
+#: The Credit press's day (``transaction_service._card_day.credit_day``) for
+#: a row with a date, which every row converted here is (module docstring).
+_CREDIT_DAY = f"LEAST(t.due_date, {_TODAY})"
 
 _FIGURELESS_SQL = (
     f"SELECT t.id {_CREDIT_ROWS_FROM} "
@@ -288,7 +297,6 @@ def _outside_books(account: str, day: str) -> str:
 
 _ROWS_OUTSIDE_BOOKS_SQL = (
     "SELECT t.id FROM budget.transactions t "
-    "JOIN budget.pay_periods p ON p.id = t.pay_period_id "
     f"JOIN ({_ACTIVE_CARDS}) c ON c.owner_id = t.user_id "
     f"WHERE t.status_id = {_CREDIT} "
     f"AND ({_outside_books('c.card_id', _CREDIT_DAY)} "
@@ -630,26 +638,95 @@ def upgrade():
     )
 
 
+#: The upgrade's writes put back by hand, from ``system.audit_log``'s record
+#: of each row as it was.  Every audit row one transaction writes carries that
+#: transaction's start (``executed_at`` defaults to ``now()``), and the last CC
+#: Payback ever deleted is the upgrade's, so its instant names the upgrade's
+#: rows.  In order: the payments put on the card go; each converted row is back
+#: in status Credit with no day; each payback and then each of its payments is
+#: back as it was; each purchase that carried the flag or a payback link is back
+#: on its account, flagged and linked as it was.
+HAND_REVERT_SQL = """\
+CREATE TEMP TABLE old_credit_audit ON COMMIT DROP AS
+SELECT a.* FROM system.audit_log a
+ WHERE a.table_schema = 'budget'
+   AND a.table_name IN ('transactions', 'transaction_entries')
+   AND a.executed_at = (
+     SELECT max(d.executed_at) FROM system.audit_log d
+      WHERE d.table_schema = 'budget' AND d.table_name = 'transactions'
+        AND d.operation = 'DELETE'
+        AND d.old_data->>'credit_payback_for_id' IS NOT NULL);
+
+DELETE FROM budget.transaction_entries
+ WHERE id IN (
+   SELECT i.row_id FROM old_credit_audit i
+    WHERE i.table_name = 'transaction_entries' AND i.operation = 'INSERT'
+      AND (i.new_data->>'transaction_id')::integer IN (
+        SELECT u.row_id FROM old_credit_audit u
+         WHERE u.table_name = 'transactions' AND u.operation = 'UPDATE'
+           AND (u.old_data->>'status_id')::integer =
+               (SELECT id FROM ref.statuses WHERE name = 'Credit')));
+
+UPDATE budget.transactions t
+   SET status_id = o.status_id, settled_on = o.settled_on,
+       settled_day_basis_id = o.settled_day_basis_id,
+       version_id = o.version_id, updated_at = o.updated_at
+  FROM old_credit_audit u,
+       jsonb_populate_record(NULL::budget.transactions, u.old_data) o
+ WHERE u.table_name = 'transactions' AND u.operation = 'UPDATE'
+   AND o.status_id = (SELECT id FROM ref.statuses WHERE name = 'Credit')
+   AND t.id = o.id;
+
+INSERT INTO budget.transactions
+SELECT o.* FROM old_credit_audit d,
+       jsonb_populate_record(NULL::budget.transactions, d.old_data) o
+ WHERE d.table_name = 'transactions' AND d.operation = 'DELETE'
+   AND o.credit_payback_for_id IS NOT NULL
+ ORDER BY d.id;
+
+INSERT INTO budget.transaction_entries
+SELECT o.* FROM old_credit_audit d,
+       jsonb_populate_record(NULL::budget.transaction_entries, d.old_data) o
+ WHERE d.table_name = 'transaction_entries' AND d.operation = 'DELETE'
+   AND o.transaction_id IN (
+     SELECT p.row_id FROM old_credit_audit p
+      WHERE p.table_name = 'transactions' AND p.operation = 'DELETE'
+        AND p.old_data->>'credit_payback_for_id' IS NOT NULL)
+ ORDER BY d.id;
+
+UPDATE budget.transaction_entries e
+   SET account_id = o.account_id, is_credit = o.is_credit,
+       credit_payback_id = o.credit_payback_id, settled_on = o.settled_on,
+       settled_day_basis_id = o.settled_day_basis_id,
+       reconciled_by_id = o.reconciled_by_id,
+       version_id = o.version_id, updated_at = o.updated_at
+  FROM old_credit_audit u,
+       jsonb_populate_record(NULL::budget.transaction_entries, u.old_data) o
+ WHERE u.table_name = 'transaction_entries' AND u.operation = 'UPDATE'
+   AND (o.is_credit OR o.credit_payback_id IS NOT NULL)
+   AND e.id = o.id;
+"""
+
+
 def downgrade():
     """Refuse: the CC Payback rows and the old rows' Credit state are gone.
 
     Raises:
-        NotImplementedError: Always, naming the restore.
+        NotImplementedError: Always, naming the restore and the SQL that
+            reverts it by hand.
     """
     raise NotImplementedError(
         "Refusing to revert 3dc073ccf390: it deleted every CC Payback row and "
         "its payment, put every row in status Credit on the card as Paid, and "
-        "moved every purchase ticked CC onto the card, and nothing stored "
-        "afterwards says which rows were Credit, which purchases carried the "
-        "flag, or what each payback was and when it was paid.  No SQL can "
-        "re-derive them.  Restore the pre-deploy dump the deploy took "
-        "(deploy/shekel-deploy.sh writes one before every deploy: "
-        "~/shekel-backups/shekel_prod_predeploy_<label>_<ts>.dump).  Every row "
-        "as it was is also in system.audit_log:\n"
-        "  SELECT table_name, operation, row_id, old_data\n"
-        "    FROM system.audit_log\n"
-        "   WHERE table_schema = 'budget'\n"
-        "     AND table_name IN ('transactions', 'transaction_entries')\n"
-        "     AND operation IN ('UPDATE', 'DELETE')\n"
-        "   ORDER BY id;"
+        "moved every purchase ticked CC onto the card, and nothing stored in "
+        "the budget afterwards says which rows were Credit, which purchases "
+        "carried the flag, or what each payback was and when it was paid.  "
+        "Restore the pre-deploy dump the deploy took (deploy/shekel-deploy.sh "
+        "writes one before every deploy: "
+        "~/shekel-backups/shekel_prod_predeploy_<label>_<ts>.dump).  Or, to "
+        "keep what was entered since, revert by hand from system.audit_log, "
+        "once every later revision is reverted, in one transaction "
+        "(psql --single-transaction -f FILE), with FILE holding:\n"
+        f"{HAND_REVERT_SQL}"
+        "and then: UPDATE public.alembic_version SET version_num = 'a7c4e9b2d6f1';"
     )

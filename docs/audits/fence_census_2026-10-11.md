@@ -249,3 +249,24 @@ take that checker's verdict, and wiring stays while anything it runs stays.
 | T-54 | gone | `e79ea1087`; every pull request runs every grader |
 | T-56 | gone | `e79ea1087` and `f56f0e174`; the done file `plan/ships/N` replaced the trailer |
 | T-96 | gone | `2d9197da3`, with the replay it guarded |
+| A-02 | too high | step#4559: a writer that un-deletes a transfer and skips the check is refused by nothing |
+| A-05 | not a fence | it works a day out and refuses nothing (`app/services/transfer_service/_side_days.py:207`) |
+| A-56 | fence | step#1073: it holds the hand-written `AUDITED_TABLES` against the database's own tables |
+| A-63, the counter | too high | step#2234: four bulk writes change a row and leave its version as it was |
+| A-63, the stale-page compare | too high | step#1083: each route writes the compare by hand, and a form that sends no version passes |
+| A-64, `ck_transactions_amount_ownership`, `ck_transfers_amount_ownership` | fence | step#1196: the amount's source is the pricing link the row already carries |
+| A-64, `ck_transfers_adhoc_owns_amount` | fence | step#1189: the same source, on a transfer with no definition |
+| A-64, `ck_transactions_template_row_needs_due_date`, `ck_transfers_template_row_needs_due_date` | fence | step#1172: they require a stored copy of the date the occurrence gives |
+| A-64, `ck_transactions_settle_day_basis_pairing`, `ck_transactions_cleared_needs_settle_day`, `ck_transactions_carry_needs_settle_day` | fence | step#1177: the row's day, basis and statement link are its movement's, held twice |
+| A-64, `ck_users_security_event_kind` | fence | step#2389: its list is a copy of a Python enum |
+| A-64, `ck_escrow_component_versions_tombstone_zero_amount` | fence | step#2317: the $0.00 on a removal only repeats the removal's flag |
+| A-64, `ck_account_types_revolving_is_plain` | fence | step#2254: it keeps in step four flags that one stored kind replaces |
+| A-64, `ck_transaction_entries_side_link_is_a_record` | fence | step#2024: on a transfer's side the mark only repeats the link |
+| A-64, the other 141 of today's 153 | not a fence | each states a rule of one fact, or of facts none of which the others give; `unit_has_day_of_month`, in three of them, is a copy its foreign key holds |
+| A-65, the side-record band (`app/side_band_infrastructure.py`) | fence | step#2024: "settled" is held by a transfer's status, its figure and its records' days |
+| A-65, append-only, deleted rows, levels, openings, pay stubs, card payments, pay entries | not a fence | each refuses, for every writer, a state no other stored value rules out |
+| A-65, audit and sightings | not a fence | the one writes a record; the other deletes a bank line with its last sighting |
+| A-68, the `settled_on` validator (`app/models/mixins.py:597`) | too high | step#5862: a bulk UPDATE skips it, and no other date column has one |
+| A-68, the five append-only ORM guards | not a fence | the words in front of the append-only trigger, which refuses the same writes on all five tables |
+| A-68, `app/models/_derived_flag.py:14` | not a fence | a query built on the flag fails to build, whoever writes it |
+| A-69 | not a fence | it is the writer; the checker around it ends at step#1204, and the row's status and settle day both saying "settled" at step#1178 |

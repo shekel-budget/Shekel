@@ -117,7 +117,7 @@ logger = logging.getLogger(__name__)
 # The amount (the form's ``amount``, ``default_amount`` until plan step X-bp)
 # is deliberately absent since plan step X-au-a: the amount is a dated SERIES,
 # a definition's only price since X-bp dropped the column, and
-# ``template_amount_service.set_amount`` is its one write door.
+# ``template_amount_service.set_amount`` states a change to it.
 #
 # ``is_active`` is deliberately absent since plan step R7d-g-3 (plan ledger
 # row **REC-525**), for the reason the transaction twin
@@ -429,7 +429,7 @@ def _create_repeating_transfer(
     handed "Does not repeat" to
     :func:`~._instances.create_one_time_transfer`: the definition is written
     and its name checked by the flush, the rule authored onto it, the
-    series opened at today, and the transfers generated.  Nothing here is
+    first price stated, and the transfers generated.  Nothing here is
     committed; :func:`create_transfer_template` commits on ``None``.
 
     Args:
@@ -471,15 +471,13 @@ def _create_repeating_transfer(
     if isinstance(rule, Response):
         return rule
 
-    # Open the amount's dated series at today (plan step X-au-a).  The series
-    # is this definition's only price: no transfer it makes stores a figure,
-    # and plan step X-bp dropped the template's ``default_amount`` copy
-    # (rulings **R-IY**, **R-BAL16**), so the constructor above carries none.
-    # A template whose series never opened makes transfers ``_stated_amount``
-    # REFUSES.
-    template_amount_service.set_amount(
-        template, amount, effective_on=display_today(),
-    )
+    # State the first price, which opens the definition's series (plan step
+    # X-au-a).  The series is this definition's only price: no transfer it
+    # makes stores a figure, and plan step X-bp dropped the template's
+    # ``default_amount`` copy (rulings **R-IY**, **R-BAL16**), so the
+    # constructor above carries none.  A template whose series never opened
+    # makes transfers ``_stated_amount`` REFUSES.
+    template_amount_service.open_series(template, amount)
 
     # The recurrence-engine fan-out, its rows dated from the "Starts on" day
     # the form stated (ruling#4837); a service rejection comes back as the
@@ -727,7 +725,7 @@ def update_transfer_template(template_id):
 
     _apply_update_fields(template, data)
 
-    # State the amount through its one write door, the dated series' (plan
+    # State the amount as a change to the dated series (plan
     # step X-au-a).  ``effective_from`` is the
     # form's "Amount effective from" date, which also bounds the regeneration
     # below -- ONE value, applied by two different predicates (the series reads

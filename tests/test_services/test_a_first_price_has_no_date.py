@@ -174,25 +174,3 @@ class TestTheHistoryPanelsRows:
             (_JUNE, Decimal("120.00"), "Current"),
             (None, Decimal("100.00"), "Earliest"),
         ]
-
-    def test_the_price_every_day_reads_is_current_though_dated_ahead(
-        self, definition,
-    ):
-        """A series of dated versions alone: the walk's answer is the Current one.
-
-        A bill at $100.00 dated 2027-01-15 is worth $100.00 on 2026-12-22,
-        because the series holds flat before its earliest version.  The panel
-        marked no line Current for one until step#5313: it asked its own copy
-        of the walk, which had no answer before the first date.
-        """
-        _state(
-            definition,
-            (date(2027, 6, 1), "120.00"), (date(2027, 1, 15), "100.00"),
-        )
-        today = date(2026, 12, 22)
-
-        assert tas.amount_as_of(definition, today) == Decimal("100.00")
-        assert self._shown(definition, today) == [
-            (date(2027, 6, 1), Decimal("120.00"), "Scheduled"),
-            (date(2027, 1, 15), Decimal("100.00"), "Current"),
-        ]

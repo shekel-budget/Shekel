@@ -238,10 +238,7 @@ class TestResolveConflicts:
             state_own_amount(txn, Decimal("999.99"))
             db.session.flush()
 
-            # The series has to ANCHOR before the row, or the rise below
-            # becomes the earliest version and ``amount_as_of`` holds IT flat
-            # backwards -- which is the shape that made a first draft of this
-            # test read $120.00 and call the app wrong.
+            # The price in force on the row's due date.
             state_template_price(
                 template, Decimal("100.00"),
                 effective_on=txn.due_date - timedelta(days=1),

@@ -109,7 +109,11 @@ def _fold(db_session, source, target, rolled) -> None:
 
 
 def _first_price_from(db_session, template, day) -> None:
-    """Date *template*'s one stated price from *day*, whatever day its fixture chose."""
+    """Date *template*'s one stated price from *day*, as a first price was at this revision.
+
+    ``None`` takes the date away again, as ``7c2e9f4b1d60`` does on the way to
+    head, whose app reads the row afterwards.
+    """
     version, = template.amount_versions
     version.effective_date = day
     db_session.flush()
@@ -369,15 +373,17 @@ class TestARebuiltCarryFollowsItsEnvelope:
         assert _state(db.session, target.id).own_figure == Decimal("180.00")
 
     def test_rows_due_before_the_first_price_take_it(self, db, seed_periods, carried):
-        """The only price starts after both rows are due: it holds flat before that day.
+        """The only price is dated after both rows are due: it held before that day too.
 
-        `100 + (100 - 40) = $160.00`, as the app prices them.
+        `100 + (100 - 40) = $160.00`, as the app priced them.
         """
         source, target = carried
-        _first_price_from(db.session, source.template, seed_periods[3].start_date)
         _fold(db.session, source, target, "60.00")
+        _first_price_from(db.session, source.template, seed_periods[3].start_date)
 
         _upgrade(db.session)
+
+        _first_price_from(db.session, target.template, None)
 
         assert _state(db.session, target.id) == (Decimal("160.00"), None, False, None)
 

@@ -331,7 +331,7 @@ def create_contribution_transfer(account_id):
         name=template_name,
     )
 
-    # Open the amount's dated series at today (plan step X-au-a), the
+    # State the first price (plan step X-au-a), the
     # definition's only price since plan step X-bp.  A contribution carries no
     # loan-payment settings row, so nothing re-derives its amount afterwards
     # and the write door records it as stated.  **The FIGURE above was
@@ -341,9 +341,7 @@ def create_contribution_transfer(account_id):
     # X-au-b); what makes recording it honest here is that no mechanism ever
     # recomputes it, so from creation on it behaves as a price the owner
     # accepted.
-    template_amount_service.set_amount(
-        template, transfer_amount, effective_on=today,
-    )
+    template_amount_service.open_series(template, transfer_amount)
 
     namedup_redirect = flush_template_or_namedup_redirect(
         redirect=RedirectTarget("investment.dashboard", {"account_id": account_id}),

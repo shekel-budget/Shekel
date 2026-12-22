@@ -27,12 +27,13 @@ day the bill is due.  A recurring definition therefore prices a bill due
 2026-09-12 at the version in effect on 2026-09-12, even when the paycheck
 funding it runs past a later version's date.
 
-**Before the earliest version the series HOLDS FLAT** -- the resolver
-back-projects rather than answering "no amount", which is ruling **R-I**'s shape
-on the balance fold applied here.  A template generates rows into historical pay
-periods as readily as into future ones, so a partial resolver would refuse to
-price a row the app itself created; the honest answer for a date before any
-recorded price is the earliest price recorded.  See
+**The first price has no date, and every dated version is a change somebody
+stated** (step#5313).  The first price is in effect on every day before the
+first change, so a definition is priced on every day: it generates rows into
+historical pay periods as readily as into future ones.  Until then it carried a
+date nobody had stated, the day the item was made or its row was due, and the
+series held flat before it; a price stated from an earlier day then lost to that
+date on every row due from it.  See
 :func:`app.services.template_amount_service.amount_as_of`.
 
 **Which definitions have a series, and which must not.**  A version records an
@@ -42,8 +43,7 @@ history nobody ever stated: a salary-linked transaction template (the paycheck
 calculator prices each row) and a derive-mode loan-payment transfer template
 (amount rule 4 computes its P&I plus escrow from the loan) are both excluded.
 :func:`app.services.template_amount_service.owns_its_amount` is the single
-predicate, and :func:`app.services.template_amount_service.set_amount` is the
-single write door.
+predicate, and that module holds every write door.
 
 **This table PRICES every generated transaction row, as of plan step
 X-au-e.**  It was additive at X-au-a -- ``default_amount`` was authoritative
@@ -52,7 +52,7 @@ X-au-e cut generated rows onto it: such a row stores no figure and is worth
 what this series states on its own due date (amount rule 3,
 ``template_amount_service.amount_as_of``).  **Two consequences a reader needs.**
 A definition with NO version here generates rows nothing can price, which is
-why both create doors call ``set_amount`` immediately after the flush and why
+why every create door calls ``open_series`` and why
 the cutover migration refuses rather than declaring such a row.  And withdrawing
 a version is a money-moving act unless its predecessor states the same amount,
 which ``template_amount_service._may_withdraw`` is the one statement of.
@@ -120,10 +120,10 @@ class TemplateAmountVersion(TimestampMixin, db.Model):
         ),
         # The window a stated date may fall in, mirroring the schema bound
         # (``schemas/validation/_helpers.EFFECTIVE_DATE_MIN`` / ``_MAX``) at the
-        # storage tier.  An HTML date input accepts a four-digit-year typo and
-        # the consequence here is permanent: a stray ``0202`` becomes the
-        # series' EARLIEST version, which anchors every date before the series
-        # and which the withdrawal door refuses to remove.
+        # storage tier.  An HTML date input accepts a four-digit-year typo, and
+        # a stray ``0202`` would be a change in effect on every day the app
+        # prices, with the first price behind it answering none.  A first price
+        # has no date, and a NULL passes this check.
         db.CheckConstraint(
             "effective_date >= DATE '2000-01-01' "
             "AND effective_date <= DATE '2100-12-31'",

@@ -16,7 +16,7 @@ payment toward a statement
 (:func:`app.services.card_statement_payment.plan_statement_payment`,
 task#4119), and the Transfer button on a bank line (step#5047), which makes
 the transfer a payment the books lack.  They differ only in what they put
-in :class:`OneTimeTransferToPlace`, in the day they state and in where the
+in :class:`OneTimeTransferToPlace`, in the due date they state and in where the
 name comes from: the owner types it on the page, and the statement payment
 and the button ask :func:`free_name` for one.  The button's undo takes the
 two back through :func:`remove_one_time_transfer` (ruling#5259).
@@ -37,23 +37,17 @@ two back through :func:`remove_one_time_transfer` (ruling#5259).
   owner reads the first one's definition.  Two equal payments to one card
   in one paycheck are two definitions (step#5047, item 7), so the button
   names each with :func:`free_name`.
-* **The price is ONE version, stated from the day the transfer is made**
-  (``today``), never from its due date.  The series is flat on every date
-  either way (an earlier date reads the earliest version), so the transfer
-  is priced the same; the date decides only whether a later edit of the
-  amount reaches it.  The edit form states an amount from its "Amount
-  effective from" day, today unless the owner changes it, and the transfer
-  reads the version in effect on its due date.  Worked, a $500.00 transfer
-  made on 12-21 and due 01-02, its amount edited to $600.00 on 12-28:
-  dated 12-21 the series reads $600.00 on 01-02, and the edit reaches it;
-  dated 01-02 it still reads $500.00 there, since the edit became the
-  earliest version and 01-02's stands.  A back-dated transfer, due 12-10,
-  edited from 12-05: dated 12-21 it reads 12-05's $600.00; dated 12-10 it
-  reads 12-10's $500.00.  Dated on the due date, only an edit from that
-  very day reaches the transfer; dated on the day it is made, every such
-  edit still does, and these two besides.  It is the day the Transfers
-  page has stated the price from since plan step X-au-a.  (The budget-line
-  twin dates its one version on the row's due date, ruling **R-BAL21**.)
+* **The price is ONE version, its first price, which has no date**
+  (``template_amount_service.open_series``, as the budget-line twin's).  So a
+  price the owner states later from any day on or before the transfer's due
+  date reaches it: the edit form states an amount from its "Amount effective
+  from" day, today unless the owner changes it, and the transfer reads the
+  version in effect on its due date.  Worked, a $500.00 transfer made on
+  12-21 and due 01-02, its amount edited to $600.00 on 12-28: the series
+  reads $600.00 on 01-02.  Until step#5313 the version was dated on the day
+  the transfer was made, which lost one edit still: a $500.00 transfer made on
+  12-21 and due 01-02, its amount stated as $600.00 from 12-05, read $500.00
+  on 01-02, because 12-21 stood after 12-05.
 * **It is due on its paycheck's START unless the caller states a day**,
   the rule :func:`app.services.one_off.due_date_for` states for both twins
   (ruling **R-BAL22**; ``X-ci`` is where the two met).  Each door states
@@ -130,7 +124,7 @@ class OneTimeTransferToPlace:
             transfer definitions.  ``budget.transfer_templates.name`` is
             ``String(200)``: the page's schema bounds it, and
             :func:`free_name` cuts to fit.
-        amount: What it moves, the definition's one price version.
+        amount: What it moves, the definition's first price.
         category_id: What the money is, or ``None``: the column is nullable,
             and the page's schema requires one.
     """
@@ -208,16 +202,14 @@ def place_one_time_transfer(
     period: DerivedPeriod,
     *,
     scenario_id: int,
-    today: date,
     due_date: date | None = None,
 ) -> Transfer:
     """Mint a one-time transfer's definition and place its transfer in *period*.
 
     Four acts, in this order: the name is checked, and a taken one refused
     before anything is written; the definition is written and flushed (the
-    transfer's key needs its id); its series is opened with ONE version
-    stated from *today* through the series' one write door
-    (``template_amount_service.set_amount``); and the transfer is created
+    transfer's key needs its id); its first price is stated, undated
+    (``template_amount_service.open_series``); and the transfer is created
     through ``transfer_service.create_transfer``, Projected, priced by the
     definition, due on *due_date* or the paycheck's start, answering that
     day as its occurrence.  The module docstring says why each is so.
@@ -233,8 +225,6 @@ def place_one_time_transfer(
             already resolved, so its start is read off one derivation.
         scenario_id: The scenario the transfer is placed in, the owner's
             baseline.  The definition carries none.
-        today: The owner's civil day the transfer is made on, which the
-            price is stated from.
         due_date: The day the caller says it falls, or ``None`` for the
             paycheck's start (ruling **R-BAL22**).  A door making a transfer
             into a card has already resolved today into this
@@ -267,7 +257,7 @@ def place_one_time_transfer(
     )
     db.session.add(definition)
     db.session.flush()
-    template_amount_service.set_amount(definition, spec.amount, effective_on=today)
+    template_amount_service.open_series(definition, spec.amount)
     due = due_date_for(due_date, period)
     return transfer_service.create_transfer(
         transfer_service.TransferSpec(

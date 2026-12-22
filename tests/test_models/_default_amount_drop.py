@@ -77,6 +77,22 @@ def step_down_through_the_default_amount_drop(db_session, figures=()):
         )
 
 
+def take_the_first_prices_dates_away(db_session):
+    """Run revision ``7c2e9f4b1d60``'s upgrade: each first price loses its date again.
+
+    For a case that reads its prices through the app after
+    :func:`step_down_through_the_default_amount_drop`, which dated them.  The
+    app prices a series from an undated first price, and head is where every
+    database it runs on has been brought.
+
+    Args:
+        db_session: The test ``db.session``.
+    """
+    run_migration_callable(
+        load_migration_module(_FIRST_PRICE_REVISION_FILE).upgrade, db_session,
+    )
+
+
 def readd_the_default_amount_columns(db_session):
     """Run only the first step of revision ``4d4eb9cd3850``'s downgrade.
 

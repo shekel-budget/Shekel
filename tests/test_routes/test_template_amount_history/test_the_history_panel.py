@@ -183,21 +183,12 @@ class TestWithdrawAmountVersion:
     def test_withdrawing_a_REDUNDANT_interior_entry_still_works(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """The DOCUMENTED repair path, driven end to end.
+        """The other half of the rule at the ROUTE tier.
 
-        The other half of the rule at the ROUTE tier, and the case that shows
-        the refusal above did not swallow the feature: an entry mis-dated to
-        June is repaired by stating the same amount at the date it should have
-        had, which APPENDS, and the June entry is then withdrawable because
-        its new predecessor states the same figure -- the series answers
-        identically without it.
-
-        **A first draft of this case seeded ``[Apr 178.00, Jun 178.00, Sep
-        165.30]`` directly and found only two versions**: ``set_amount``
-        refuses to write a restatement that changes no answer, so a redundant
-        entry cannot be created through the write door at all. Building the
-        shape the repair actually produces is what makes this a test of the
-        repair rather than of a state the app cannot reach.
+        An entry its predecessor already states is withdrawable, because the
+        series answers identically without it.  **No write door leaves one since
+        step#5313** (``set_amount`` drops it as it states the May price), so the
+        May entry is appended by hand.
         """
         with app.app_context():
             template = _template_with_history(seed_user, [
@@ -205,17 +196,14 @@ class TestWithdrawAmountVersion:
                 (date(2020, 6, 1), "178.32"),
                 (date(2020, 9, 1), "165.30"),
             ])
-            # The repair: the June rise actually happened in May.
-            tas.set_amount(
-                template, Decimal("178.32"), effective_on=date(2020, 5, 1),
-            )
+            template.amount_versions.append(TemplateAmountVersion(
+                effective_date=date(2020, 5, 1), amount=Decimal("178.32"),
+            ))
             db.session.commit()
             assert len(tas.amount_versions(template)) == 4
             tid = template.id
-            # BY DATE, not by index: the repair above inserted a version
-            # ahead of it, and an index would silently select the new May
-            # entry -- whose predecessor states a different amount, so the
-            # case would assert the refusal while claiming to test the repair.
+            # BY DATE, not by index: an index would silently select the May
+            # entry, whose predecessor states a different amount.
             june_id = next(
                 v.id for v in tas.amount_versions(template)
                 if v.effective_date == date(2020, 6, 1)
@@ -350,22 +338,19 @@ class TestWithdrawAmountVersion:
         """The transfer form's control drives the same shared action."""
         with app.app_context():
             template = _transfer_template(seed_user, amount="500.00")
-            tas.set_amount(
-                template, Decimal("250.00"), effective_on=date(2020, 5, 21),
-            )
-            tas.set_amount(
-                template, Decimal("300.00"), effective_on=date(2020, 6, 4),
-            )
+            # The MIDDLE entry states the SAME figure its predecessor does:
+            # since plan step balance:X-au-e a withdrawal is legal only when the
+            # series answers identically without it, and this route shares that
+            # one rule with the transaction side.  Appended by hand, because no
+            # write door leaves one (step#5313).
+            for effective_date, amount in (
+                (date(2020, 5, 21), "500.00"), (date(2020, 6, 4), "300.00"),
+            ):
+                template.amount_versions.append(TemplateAmountVersion(
+                    effective_date=effective_date, amount=Decimal(amount),
+                ))
             db.session.commit()
             tid = template.id
-            # The MIDDLE entry, restated at the SAME figure its predecessor
-            # states: since plan step balance:X-au-e a withdrawal is legal only
-            # when the series answers identically without it, and this route
-            # shares that one rule with the transaction side.
-            tas.set_amount(
-                template, Decimal("500.00"), effective_on=date(2020, 5, 21),
-            )
-            db.session.commit()
             middle_id = tas.amount_versions(template)[1].id
 
             resp = auth_client.post(
@@ -380,7 +365,7 @@ class TestWithdrawAmountVersion:
             assert [
                 (v.effective_date, v.amount) for v in tas.amount_versions(template)
             ] == [
-                (date(2020, 4, 9), Decimal("500.00")),
+                (None, Decimal("500.00")),
                 (date(2020, 6, 4), Decimal("300.00")),
             ]
             assert newest_price(template) == Decimal("300.00")

@@ -50,7 +50,7 @@ def _template_with_history(seed_user, amounts, name="Geico"):
 
     ``amounts`` is ``[(effective_date, "amount"), ...]`` ascending, written
     through the real write door so the stored shape is the one production
-    would hold.
+    would hold: the first amount opens the series, so its date is not kept.
     """
     template = _bare_template(seed_user, TxnTypeEnum.EXPENSE, name)
     for effective_on, amount in amounts:

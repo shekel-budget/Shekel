@@ -124,7 +124,7 @@ class TestTheInlineDoor:
             assert resolved_amount(row) == Decimal("162.25")
             versions = amount_versions(row.template)
             assert len(versions) == 1
-            assert versions[0].effective_date == row.due_date
+            assert versions[0].effective_date is None
             assert Decimal(str(versions[0].amount)) == Decimal("162.25")
 
     def test_the_row_is_due_on_its_paychecks_start_and_answers_it(
@@ -220,10 +220,10 @@ class TestTheModalDoor:
             assert resolved_amount(row) == Decimal("162.25")
             assert len(amount_versions(row.template)) == 1
 
-    def test_a_stated_due_date_lands_on_the_row_and_dates_the_series(
+    def test_a_stated_due_date_lands_on_the_row_and_dates_no_price(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """R-BAL22's other arm: the owner's day, on the row and the version."""
+        """R-BAL22's other arm: the owner's day is the row's, and the price has none."""
         with app.app_context():
             stated = seed_periods_today[4].start_date + timedelta(days=5)
             resp = auth_client.post("/transactions", data=_modal_payload(
@@ -234,7 +234,7 @@ class TestTheModalDoor:
             row = _the_row_named("Kayla's Kindle")
             assert row.due_date == stated
             assert row.occurs_on == stated
-            assert amount_versions(row.template)[0].effective_date == stated
+            assert amount_versions(row.template)[0].effective_date is None
 
     def test_a_note_is_the_rows(
         self, app, auth_client, seed_user, seed_periods_today,

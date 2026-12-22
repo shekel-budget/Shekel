@@ -31,7 +31,6 @@ from app.services.statement_match import (
     apply_reviewed,
     as_reviewed,
 )
-from app.utils.dates import display_today
 from tests._test_helpers import create_transfer, transfer_amount
 
 from .._builders import a_scope, a_submission, a_transaction
@@ -534,7 +533,6 @@ class TestThePassAsksAfterItsMatches:
                 transfers=(
                     TransferCreation(
                         line_id=second.id, other_account_id=card.id,
-                        made_on=display_today(),
                     ),
                 ),
                 skips=(), consent=Consent.TICKED,

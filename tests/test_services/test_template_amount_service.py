@@ -8,12 +8,13 @@ merely unlikely:
   1. **Which definitions have a series** -- an amount somebody STATED gets one;
      an amount the app DERIVES (a salary-linked template's paycheck, a
      derive-mode loan payment's P&I + escrow) gets none.
-  2. **What a definition is worth on a date** -- supersession, holding FLAT
-     before the earliest version so the resolver is total.
-  3. **How an amount is stated** -- one write door, no version when the series
-     already answers that amount on that date, correction in place on a
-     same-day restatement, and a refusal for a definition rule 1 gives no
-     series.
+  2. **What a definition is worth on a date** -- supersession, with the undated
+     first price before every change.
+  3. **How an amount is stated** -- a first price with no date, no version when
+     the series already answers that amount on that date, correction in place on
+     a same-day restatement, and a refusal for a definition rule 1 gives no
+     series.  ``test_a_stated_price_wins_from_its_day.py`` holds what a later
+     statement does to the versions around it.
   4. **How a mis-dated version is withdrawn** -- and why the earliest is not.
 
 The figures here are the production history the backfill was designed against
@@ -70,9 +71,9 @@ def _xfer_template(seed_user, savings_acct, amount="250.00"):
 
 
 def _seed_geico_history(template):
-    """Give *template* the three-version premium history production records."""
+    """Give *template* a three-version premium history: a first price, two changes."""
     for eff, amount in (
-        (date(2026, 4, 1), "178.00"),
+        (None, "178.00"),
         (date(2026, 6, 1), "178.32"),
         (date(2026, 9, 1), "165.30"),
     ):
@@ -86,12 +87,12 @@ def _seed_geico_history(template):
 
 
 class TestAmountAsOf:
-    """Supersession resolution, and the flat hold before the first version."""
+    """Supersession resolution, and the first price before every change."""
 
     def test_resolves_the_version_in_effect(self, app, db, seed_user):
         """Each date takes the greatest version at or before it.
 
-        Geico's recorded premium history: $178.00 from Apr 1, $178.32 from
+        Geico's recorded premium history: $178.00 to start with, $178.32 from
         Jun 1, $165.30 from Sep 1.  A bill due Aug 1 is still on the June
         price -- the September version has not superseded it yet.
         """
@@ -106,14 +107,10 @@ class TestAmountAsOf:
             assert tas.amount_as_of(template, date(2026, 9, 1)) == Decimal("165.30")
             assert tas.amount_as_of(template, date(2028, 7, 1)) == Decimal("165.30")
 
-    def test_holds_flat_before_the_earliest_version(self, app, db, seed_user):
-        """A date before the series begins answers the EARLIEST amount.
-
-        Ruling R-I's shape, and what makes the resolver total: generation
-        writes rows into historical pay periods as readily as future ones, so
-        refusing a date before the first recorded price would refuse to price
-        a row the app itself created.
-        """
+    def test_the_first_price_answers_every_day_before_the_first_change(
+        self, app, db, seed_user,
+    ):
+        """However early the day: generation writes rows into historical pay periods too."""
         with app.app_context():
             template = _txn_template(seed_user)
             _seed_geico_history(template)
@@ -195,7 +192,7 @@ class TestSetAmount:
     """The one write door: a stated price is a version of the definition's series."""
 
     def test_opens_the_series(self, app, db, seed_user):
-        """A first statement writes the opening version, which is then the newest price."""
+        """A first statement writes the first price, which has no date."""
         with app.app_context():
             template = _txn_template(seed_user, amount="178.00")
 
@@ -207,15 +204,15 @@ class TestSetAmount:
             assert newest_price(template) == Decimal("178.00")
             versions = tas.amount_versions(template)
             assert len(versions) == 1
-            assert versions[0].effective_date == date(2026, 4, 1)
+            assert versions[0].effective_date is None
             assert versions[0].amount == Decimal("178.00")
 
     def test_a_price_change_appends_a_version(self, app, db, seed_user):
         """Restating a different amount at a later date supersedes, not rewrites.
 
         The defect ruling R-FI names: with a bare scalar, raising the premium in
-        June retroactively reprices March.  Here the April version still answers
-        for April.
+        June retroactively reprices March.  Here the first price still answers
+        for May.
         """
         with app.app_context():
             template = _txn_template(seed_user, amount="178.00")
@@ -230,7 +227,7 @@ class TestSetAmount:
             assert [
                 (v.effective_date, v.amount) for v in tas.amount_versions(template)
             ] == [
-                (date(2026, 4, 1), Decimal("178.00")),
+                (None, Decimal("178.00")),
                 (date(2026, 9, 1), Decimal("165.30")),
             ]
             assert tas.amount_as_of(template, date(2026, 5, 1)) == Decimal("178.00")
@@ -333,7 +330,7 @@ class TestSetAmount:
             assert [
                 (v.effective_date, v.amount) for v in tas.amount_versions(template)
             ] == [
-                (date(2026, 4, 1), Decimal("178.00")),
+                (None, Decimal("178.00")),
                 (date(2026, 12, 9), Decimal("200.00")),
             ]
 
@@ -434,7 +431,7 @@ class TestRestateInEffect:
             assert [
                 (v.effective_date, v.amount) for v in tas.amount_versions(template)
             ] == [
-                (date(2026, 4, 1), Decimal("178.00")),
+                (None, Decimal("178.00")),
                 (date(2026, 6, 1), Decimal("180.00")),
                 (date(2026, 9, 1), Decimal("165.30")),
             ]
@@ -443,10 +440,10 @@ class TestRestateInEffect:
             # The newest price stays September's, untouched by a middle correction.
             assert newest_price(template) == Decimal("165.30")
 
-    def test_before_the_earliest_version_the_earliest_is_corrected(
+    def test_before_every_change_the_first_price_is_corrected(
         self, app, seed_user,
     ):
-        """The series holds flat before its first version, so that is what a date there reads."""
+        """The first price is what a date before every change reads."""
         with app.app_context():
             template = _txn_template(seed_user)
             _seed_geico_history(template)
@@ -456,16 +453,16 @@ class TestRestateInEffect:
             db.session.flush()
             versions = tas.amount_versions(template)
             assert (versions[0].effective_date, versions[0].amount) == (
-                date(2026, 4, 1), Decimal("170.00"),
+                None, Decimal("170.00"),
             )
             assert len(versions) == 3
 
     def test_a_one_version_series_stays_one_whatever_the_date(
         self, app, seed_user,
     ):
-        """R-BAL29's own walk: the Kindle, ``on`` moved off the version's date.
+        """R-BAL29's own walk: the Kindle, ``on`` moved after its price was stated.
 
-        ``set_amount(effective_on=05-10)`` would append; this corrects 05-07.
+        ``set_amount(effective_on=05-10)`` would append; this corrects the first price.
         """
         with app.app_context():
             template = _txn_template(seed_user, amount="162.25", name="Kayla's Kindle")
@@ -478,7 +475,7 @@ class TestRestateInEffect:
             db.session.flush()
             assert [
                 (v.effective_date, v.amount) for v in tas.amount_versions(template)
-            ] == [(date(2026, 5, 7), Decimal("170.00"))]
+            ] == [(None, Decimal("170.00"))]
             assert newest_price(template) == Decimal("170.00")
             assert tas.amount_as_of(template, date(2026, 5, 7)) == Decimal("170.00")
 
@@ -505,13 +502,13 @@ class TestRestateInEffect:
             assert template.version_id == before
             assert [
                 (v.effective_date, v.amount) for v in tas.amount_versions(template)
-            ] == [(date(2026, 5, 7), Decimal("162.25"))]
+            ] == [(None, Decimal("162.25"))]
 
     def test_an_empty_series_is_refused(self, app, seed_user):
         """Nothing is in effect on any date of a series with no version."""
         with app.app_context():
             template = _txn_template(seed_user)
-            with pytest.raises(ValueError, match="no amount version"):
+            with pytest.raises(ValueError, match="holds no first price"):
                 tas.restate_in_effect(
                     template, Decimal("1.00"), on=date(2026, 5, 7),
                 )
@@ -678,68 +675,6 @@ class TestDeleteAmountVersion:
             assert len(tas.amount_versions(template)) == 3
             assert newest_price(template) == Decimal("165.30")
 
-    def test_allows_withdrawing_the_newest_when_the_price_is_unchanged(
-        self, app, db, seed_user,
-    ):
-        """Re-dating an entry: state the same amount earlier, drop the old one.
-
-        The repair the panel documents.  The surviving series still states
-        $165.30 as its newest price, so nothing generation writes moves and the
-        withdrawal is a pure correction of the record.
-        """
-        with app.app_context():
-            template = _txn_template(seed_user)
-            _seed_geico_history(template)
-            tas.set_amount(
-                template, Decimal("165.30"), effective_on=date(2026, 8, 1),
-            )
-            db.session.flush()
-            mis_dated_id = tas.amount_versions(template)[3].id
-
-            assert tas.delete_amount_version(template, mis_dated_id) is True
-            db.session.flush()
-
-            assert [
-                (v.effective_date, v.amount) for v in tas.amount_versions(template)
-            ] == [
-                (date(2026, 4, 1), Decimal("178.00")),
-                (date(2026, 6, 1), Decimal("178.32")),
-                (date(2026, 8, 1), Decimal("165.30")),
-            ]
-            assert newest_price(template) == Decimal("165.30")
-
-    def test_the_documented_repair_for_a_mis_dated_earliest_works(
-        self, app, db, seed_user,
-    ):
-        """State the amount at the right date, then withdraw the wrong one.
-
-        The whole repair, end to end, because an adversarial review found it was
-        a NO-OP: back-projection made the restatement compare equal to what the
-        series already answered, so nothing was appended and the mis-dated entry
-        stayed earliest and un-withdrawable forever.  A new earliest is now
-        always recorded -- it moves where pre-history is anchored.
-        """
-        with app.app_context():
-            template = _txn_template(seed_user, amount="178.00")
-            tas.set_amount(
-                template, Decimal("178.00"), effective_on=date(2026, 5, 1),
-            )
-            db.session.flush()
-            wrong_id = tas.amount_versions(template)[0].id
-
-            tas.set_amount(
-                template, Decimal("178.00"), effective_on=date(2026, 4, 1),
-            )
-            db.session.flush()
-            assert len(tas.amount_versions(template)) == 2
-
-            assert tas.delete_amount_version(template, wrong_id) is True
-            db.session.flush()
-
-            assert [
-                (v.effective_date, v.amount) for v in tas.amount_versions(template)
-            ] == [(date(2026, 4, 1), Decimal("178.00"))]
-
     def test_refuses_a_version_belonging_to_a_different_template(
         self, app, db, seed_user,
     ):
@@ -772,8 +707,8 @@ class TestBuildAmountHistory:
     def test_rows_are_newest_first_with_statuses(self, app, db, seed_user):
         """On 2026-07-01 the June version is current and September is scheduled.
 
-        Read top to bottom: Sep (scheduled), Jun (current), Apr (earliest).  The
-        earliest is the only one not deletable.
+        Read top to bottom: Sep (scheduled), Jun (current), the first price
+        (earliest).
         """
         with app.app_context():
             template = _txn_template(seed_user)
@@ -783,7 +718,7 @@ class TestBuildAmountHistory:
             rows = tas.build_amount_history(template, date(2026, 7, 1))
 
             assert [r.effective_date for r in rows] == [
-                date(2026, 9, 1), date(2026, 6, 1), date(2026, 4, 1),
+                date(2026, 9, 1), date(2026, 6, 1), None,
             ]
             assert [r.status_key for r in rows] == [
                 "scheduled", "current", "earliest",
@@ -926,11 +861,10 @@ class TestStorageConstraints:
     def test_a_four_digit_year_typo_is_refused(self, app, db, seed_user):
         """An HTML date input accepts ``0202``; the column does not.
 
-        The consequence would be permanent, which is why it is a CHECK and not
-        only a schema bound: a stray year becomes the series' EARLIEST version,
-        anchors every date before the series to it, and the withdrawal door
-        refuses to remove an earliest entry.  Found by adversarial review, which
-        submitted ``0202-08-11`` through the real form.
+        It is a CHECK and not only a schema bound because a stray year would be
+        a change in effect on every day the app prices, with the first price
+        behind it answering none.  Found by adversarial review, which submitted
+        ``0202-08-11`` through the real form.
         """
         with app.app_context():
             template = _txn_template(seed_user)

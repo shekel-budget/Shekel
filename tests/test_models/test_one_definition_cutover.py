@@ -59,6 +59,7 @@ from tests._test_helpers import (
 )
 from tests.test_models._default_amount_drop import (
     step_down_through_the_default_amount_drop,
+    take_the_first_prices_dates_away,
 )
 
 _MIGRATION = load_migration_module(
@@ -562,6 +563,7 @@ class TestTheResidueRowsAreReattached:
             )
             assert _copy(row.template_id) == Decimal("170.00")
             assert [v.amount for v in row.template.amount_versions] == [Decimal("170.00")]
+            take_the_first_prices_dates_away(db.session)
             assert resolved_amount(row) == Decimal("170.00")
 
     def test_a_flagged_but_template_priced_row_only_loses_the_flag(
@@ -581,6 +583,7 @@ class TestTheResidueRowsAreReattached:
             row = db.session.get(Transaction, row.id)
             assert row.is_override is False
             assert _copy(row.template_id) == Decimal("162.25")
+            take_the_first_prices_dates_away(db.session)
             assert resolved_amount(row) == Decimal("162.25")
 
     def test_a_many_row_definitions_own_row_is_left_alone(
@@ -612,6 +615,7 @@ class TestTheResidueRowsAreReattached:
             assert sibling.is_override is True
             assert sibling.estimated_amount == Decimal("120.00")
             assert _copy(sibling.template_id) == Decimal("0.00")
+            take_the_first_prices_dates_away(db.session)
             assert resolved_amount(db.session.get(Transaction, first.id)) == Decimal("0.00")
 
 
@@ -658,11 +662,14 @@ class TestTheDowngradeIsSchemaOnly:
                     was, is_envelope=None, companion_visible=None,
                 )
                 assert (now["is_envelope"], now["companion_visible"]) == (False, False)
-            # The row still names its definition and is still priced by it:
-            # the pre-cutover application reads exactly this shape.
+            # The row still names its definition, whose one stated price is
+            # what prices it: the pre-cutover application reads this shape.
             db.session.expire_all()
-            assert db.session.get(Transaction, row.id).template_id == row.template_id
-            assert resolved_amount(db.session.get(Transaction, row.id)) == Decimal("162.25")
+            stands = db.session.get(Transaction, row.id)
+            assert stands.template_id == row.template_id
+            assert [v.amount for v in stands.template.amount_versions] == [
+                Decimal("162.25"),
+            ]
 
             _run(_MIGRATION.upgrade)
 

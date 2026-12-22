@@ -119,10 +119,10 @@ class TestWhatTheProducerMints:
             assert row.tracks_purchases is True
             assert row.visible_to_companion is True
 
-    def test_the_series_holds_one_version_dated_on_the_rows_due_date(
+    def test_the_series_holds_one_version_with_no_date(
         self, app, seed_user, seed_periods_today,
     ):
-        """R-BAL21: one version, on the due date, and it is the newest price."""
+        """R-BAL21: one version, the first price, which names no day (step#5313)."""
         with app.app_context():
             period = _period(seed_user, seed_periods_today, 4)
             row = place_one_off(
@@ -132,7 +132,7 @@ class TestWhatTheProducerMints:
 
             versions = amount_versions(row.template)
             assert len(versions) == 1
-            assert versions[0].effective_date == row.due_date
+            assert versions[0].effective_date is None
             assert Decimal(str(versions[0].amount)) == Decimal("162.25")
             assert newest_price(row.template) == Decimal("162.25")
 
@@ -174,10 +174,10 @@ class TestWhatTheProducerMints:
             assert row.occurs_on == row.due_date
             assert row.pay_period_id == seed_periods_today[4].id
 
-    def test_a_stated_due_date_is_honoured_and_dates_the_series(
+    def test_a_stated_due_date_is_honoured_and_dates_no_price(
         self, app, seed_user, seed_periods_today,
     ):
-        """The owner's day wins over the paycheck's start, on the row and the version."""
+        """The owner's day wins over the paycheck's start, and the price has no day."""
         with app.app_context():
             period = _period(seed_user, seed_periods_today, 4)
             stated = period.start_date + timedelta(days=6)
@@ -189,7 +189,7 @@ class TestWhatTheProducerMints:
 
             assert row.due_date == stated
             assert row.occurs_on == stated
-            assert amount_versions(row.template)[0].effective_date == stated
+            assert amount_versions(row.template)[0].effective_date is None
 
     def test_the_row_is_born_projected_unflagged_and_the_owners(
         self, app, seed_user, seed_periods_today,
@@ -482,7 +482,7 @@ class TestRestatePrice:
             db.session.commit()
             db.session.refresh(row)
             assert [(v.effective_date, v.amount) for v in amount_versions(row.template)] == [
-                (row.due_date, Decimal("170.00")),
+                (None, Decimal("170.00")),
             ]
             assert newest_price(row.template) == Decimal("170.00")
             assert row.estimated_amount is None
@@ -532,7 +532,7 @@ class TestRestatePrice:
             db.session.commit()
             db.session.refresh(row)
             assert [(v.effective_date, v.amount) for v in amount_versions(row.template)] == [
-                (row.due_date, Decimal("170.00")),
+                (None, Decimal("170.00")),
                 (later, Decimal("200.00")),
             ]
             assert resolved_amount(row) == Decimal("170.00")
@@ -556,7 +556,7 @@ class TestTheSeriesRowIsTheDefinitions:
                 transaction_template_id=row.template_id,
             ).all()
             assert len(stored) == 1
-            assert stored[0].effective_date == row.due_date
+            assert stored[0].effective_date is None
 
 
 class TestTheDayARepeatingRowFollowsTo:

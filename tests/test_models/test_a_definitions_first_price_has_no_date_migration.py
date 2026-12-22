@@ -96,9 +96,25 @@ def _stored(definition):
 
 
 def _prices(definition):
-    """Return what *definition* is worth on each of :data:`_DAYS`."""
+    """Return what *definition* is worth on each of :data:`_DAYS`, at head."""
     _db.session.expire_all()
     return [tas.amount_as_of(definition, day) for day in _DAYS]
+
+
+def _prices_below(definition):
+    """Return what *definition* was worth on each of :data:`_DAYS` below this revision.
+
+    The rule the app read a dated series by until step#5313: the newest price at
+    or before the day, and before every date the EARLIEST one, which held flat.
+    Stated here because head's reader answers nothing before a series' first
+    date, and a migration that moves no price is graded against the reader the
+    data was written for.
+    """
+    dated = _stored(definition)
+    return [
+        Decimal(([amount for since, amount in dated if since <= day] or [dated[0][1]])[-1])
+        for day in _DAYS
+    ]
 
 
 def _schema():
@@ -186,7 +202,7 @@ class TestTheUpgrade:
             (date(2026, 6, 1), "120.00"), (date(2026, 7, 1), "120.00"),
             (date(2026, 8, 1), "120.00"), (date(2026, 9, 1), "100.00"),
         )
-        before = _prices(bill)
+        before = _prices_below(bill)
 
         _run(_MIGRATION.downgrade, db.session)
         _run(_MIGRATION.upgrade, db.session)
@@ -237,7 +253,7 @@ class TestTheDowngrade:
         _run(_MIGRATION.downgrade, db.session)
 
         assert _stored(definition) == [(expected, "100.00"), *changes]
-        assert _prices(definition) == before
+        assert _prices_below(definition) == before
 
     def test_a_first_price_with_no_day_left_is_refused_and_nothing_is_written(
         self, app, db, seed_user,

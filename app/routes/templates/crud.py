@@ -204,17 +204,14 @@ def create_template():
     if isinstance(rule, Response):
         return rule
 
-    # Open the amount's dated series at today (plan step X-au-a).  The series
-    # is the only thing that prices this definition's rows -- generation
-    # writes no figure since plan step X-au-e, and plan step X-bp dropped the
-    # ``default_amount`` copy (rulings **R-IY**, **R-BAL16**) -- so a template
-    # whose series never opened generates rows ``_stated_amount`` REFUSES.  A
-    # template created today generates rows into historical pay periods too,
-    # and those resolve by the series holding flat before its earliest version
-    # (``template_amount_service.amount_as_of``).
-    template_amount_service.set_amount(
-        template, amount, effective_on=display_today(),
-    )
+    # State the first price, which opens the definition's series (plan step
+    # X-au-a).  The series is the only thing that prices this definition's
+    # rows -- generation writes no figure since plan step X-au-e, and plan step
+    # X-bp dropped the ``default_amount`` copy (rulings **R-IY**, **R-BAL16**)
+    # -- so a template whose series never opened generates rows
+    # ``_stated_amount`` REFUSES.  It carries no date, so it prices the rows a
+    # template created today generates into historical pay periods too.
+    template_amount_service.open_series(template, amount)
 
     # Auto-generate transactions from the rule into future periods.  ONE read
     # pass carries the baseline scenario and the owner's schedule (plan step
@@ -475,7 +472,7 @@ def update_template(template_id):
     if invalid is not None:
         return invalid
 
-    # State the amount through its one write door, the dated series' (plan
+    # State the amount as a change to the dated series (plan
     # step X-au-a).  ``effective_from`` is the
     # form's "Amount effective from" date, which also bounds the regeneration
     # below -- ONE value, though the two apply it with different predicates: the

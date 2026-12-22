@@ -51,7 +51,7 @@ from app.services.one_time_transfer import (
     remove_one_time_transfer,
 )
 from app.services.pay_calendar import calendar_for
-from app.services.template_amount_service import amount_versions, set_amount
+from app.services.template_amount_service import series_image, set_amount
 from tests._test_helpers import (
     create_account_of_type,
     create_savings_account,
@@ -93,8 +93,7 @@ def _period(seed_user, seed_periods_today, index):
 
 
 def _place(seed_user, spec, period, **kwargs):
-    """Place *spec* in *period* in the baseline, made on the period's start unless told."""
-    kwargs.setdefault("today", period.start_date)
+    """Place *spec* in *period* in the baseline."""
     return place_one_time_transfer(
         spec, period, scenario_id=seed_user["scenario"].id, **kwargs,
     )
@@ -211,83 +210,47 @@ class TestWhatTheProducerMints:
 
 
 class TestThePrice:
-    """One version, stated from the day the transfer is made."""
+    """One version, the definition's first price, with no date."""
 
-    def test_the_one_version_is_dated_on_the_day_it_is_made(
+    def test_the_one_version_has_no_date(
         self, app, seed_user, seed_periods_today,
     ):
-        """Made 12 days before its due date: the version says the made day."""
+        """$500.00, and no day it is stated from: nobody stated one."""
         with app.app_context():
-            savings = _savings(seed_user)
-            period = _period(seed_user, seed_periods_today, 6)
-            made_on = period.start_date - timedelta(days=12)
             xfer = _place(
-                seed_user, _spec(seed_user, savings), period, today=made_on,
+                seed_user, _spec(seed_user, _savings(seed_user)),
+                _period(seed_user, seed_periods_today, 6),
             )
             db.session.commit()
 
-            versions = amount_versions(xfer.template)
-            assert [
-                (version.effective_date, Decimal(str(version.amount)))
-                for version in versions
-            ] == [(made_on, Decimal("500.00"))]
+            assert series_image(xfer.template) == ((None, Decimal("500.00")),)
 
-    def test_an_edit_between_the_made_day_and_the_due_date_reaches_it(
-        self, app, seed_user, seed_periods_today,
+    @pytest.mark.parametrize("days_before_due", [0, 5, 400])
+    def test_an_amount_stated_from_any_day_up_to_the_due_date_reaches_it(
+        self, app, seed_user, seed_periods_today, days_before_due,
     ):
-        """The module docstring's first worked case, run.
+        """The module docstring's worked cases, run.
 
-        Made 12 days before it is due, at $500.00; the amount edited to
-        $600.00 from 5 days before it is due.  The series is then
-        {made: 500.00, due - 5: 600.00}, and the transfer reads the version
-        in effect on its due date: due - 5's $600.00.  Dated on the due
-        date instead, the series would be {due - 5: 600.00, due: 500.00}
-        and the transfer would still read $500.00.
+        $500.00, then $600.00 stated from the due date, from 5 days before it,
+        or from 400 days before it, which is before the transfer was made.  The
+        series is {none: 500.00, that day: 600.00}, so the due date reads
+        $600.00.  The first price was dated on the day the transfer was made
+        until step#5313, and the last of the three read $500.00.
         """
         with app.app_context():
-            savings = _savings(seed_user)
             period = _period(seed_user, seed_periods_today, 6)
-            due = period.start_date
             xfer = _place(
-                seed_user, _spec(seed_user, savings), period,
-                today=due - timedelta(days=12),
+                seed_user, _spec(seed_user, _savings(seed_user)), period,
             )
             db.session.commit()
+            stated_from = period.start_date - timedelta(days=days_before_due)
 
-            set_amount(
-                xfer.template, Decimal("600.00"),
-                effective_on=due - timedelta(days=5),
-            )
+            set_amount(xfer.template, Decimal("600.00"), effective_on=stated_from)
             db.session.commit()
 
-            assert transfer_amount(xfer) == Decimal("600.00")
-
-    def test_an_edit_from_before_a_back_dated_due_date_reaches_it(
-        self, app, seed_user, seed_periods_today,
-    ):
-        """The module docstring's second worked case, run.
-
-        Due 11 days before it is made, at $500.00; the amount edited to
-        $600.00 from 5 days before it is due.  The series is then
-        {due - 5: 600.00, made: 500.00}, and on the due date the version in
-        effect is due - 5's: $600.00.
-        """
-        with app.app_context():
-            savings = _savings(seed_user)
-            period = _period(seed_user, seed_periods_today, 6)
-            due = period.start_date
-            xfer = _place(
-                seed_user, _spec(seed_user, savings), period,
-                today=due + timedelta(days=11),
+            assert series_image(xfer.template) == (
+                (None, Decimal("500.00")), (stated_from, Decimal("600.00")),
             )
-            db.session.commit()
-
-            set_amount(
-                xfer.template, Decimal("600.00"),
-                effective_on=due - timedelta(days=5),
-            )
-            db.session.commit()
-
             assert transfer_amount(xfer) == Decimal("600.00")
 
 

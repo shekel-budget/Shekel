@@ -1,5 +1,5 @@
 """Prices and recurrence rules: one row's figure asked of a set door as a set of one, a
-definition's price through its one write door, a bare template, and the rules of a stated
+definition's price through its write door, a bare template, and the rules of a stated
 cadence a definition owns.
 """
 
@@ -92,17 +92,19 @@ def resolved_amount(txn):
 
 
 def state_template_price(template, amount, *, effective_on=None):
-    """State *template*'s price through the app's ONE write door.
+    """State *template*'s price through the app's write door for a price.
+
+    **The first call for a template states its FIRST price, which has no date**,
+    whatever *effective_on* says (``template_amount_service.set_amount``), as
+    every create door does; a later call states a change from *effective_on*.
 
     **A fixture that constructs a template and stops has built a definition the
     application cannot build**, and since plan step balance:X-au-e that
     difference is fatal rather than cosmetic -- for a TRANSFER template since
     balance:X-au-f, which is the twin obligation this helper was written
-    anticipating.  Both doors that create a
-    transaction template -- ``routes/templates/crud.create_template`` and
-    ``routes/salary/profiles._salary_template`` -- call
-    ``template_amount_service.set_amount`` immediately after the flush, so every
-    real definition has a price SERIES.  A generated row stores no figure now
+    anticipating.  Every door that creates a
+    definition owning its amount calls ``template_amount_service.open_series``,
+    so every real one has a price SERIES.  A generated row stores no figure now
     and is priced by that series on its own due date, and
     ``cash_ledger._amount_source._stated_amount`` REFUSES a row whose series is
     empty rather than falling back to a scalar -- which is X-au-a's
@@ -122,10 +124,10 @@ def state_template_price(template, amount, *, effective_on=None):
         template: The flushed transaction or transfer template.
         amount: The price to state.  Required since plan step X-bp dropped
             ``default_amount``, which it defaulted to.
-        effective_on: The date it takes effect; the owner's today when omitted,
-            as both doors pass.  One version is enough for any due date --
-            ``amount_as_of`` holds FLAT before the earliest -- so a fixture
-            needs a date only when it is testing the series itself.
+        effective_on: The date a CHANGE takes effect; the owner's today when
+            omitted, which on the day the template was made corrects its first
+            price.  A first price answers any due date, so a fixture needs a
+            date only when it states a second one.
 
     Returns:
         None.  The caller flushes or commits as it already does.

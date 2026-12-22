@@ -131,9 +131,8 @@ DUE_DATE_REPEAT_KEEPS_ITS_CARD = (
 #: The refusal of a re-type that would leave a card's Cash back item on an
 #: account that is not a card (step#1038, ruling#5568): only a credit card
 #: earns and redeems cash back, and the item is what holds its redemptions.
-#: Formatted with the card's name.  The item exists only while it holds a
-#: redemption (it goes with its last row), so the one way out is a new
-#: account.
+#: Formatted with the card's name.  The item exists only while it has a row (it
+#: goes with its last one), so the one way out is a new account.
 CASH_BACK_ITEM_KEEPS_ITS_CARD = (
     "'{card}' holds the cash back it has redeemed, so it must stay a credit "
     "card. To use another type, create a new account of that type."

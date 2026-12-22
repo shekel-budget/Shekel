@@ -107,11 +107,10 @@ from ._resolve import load_lines
 from ._candidates import MatchedSubjects, matched_subjects
 from ._creations import (
     CreatedPurchase,
-    CreatedSubject,
     PurchaseCreation,
+    created_with_its_row,
 )
 from ._offers import day_made, merchant_label
-from ._subjects import CandidateRow, RowKind
 from ._outcome import FiledMerchant
 from ._reads import as_bank_line
 from ._naming import name_the_filed_definition
@@ -240,46 +239,6 @@ def _observed(line: BankStatementLine) -> SettleDay:
     """
     return SettleDay(
         day=line.posted_on, basis=SettledDayBasisEnum.OBSERVED,
-    )
-
-
-def _made_by_this_act(
-    candidate: CandidateRow, envelope: Transaction, container_created: bool,
-) -> "tuple[CreatedSubject, ...]":
-    """Return what this act BROUGHT INTO EXISTENCE, which is not what it names.
-
-    Ruling **R-GG**, plan step ``bank_import:X-f6f``.  The purchase is both --
-    created, and named, because it is what the bank line IS.  The envelope is
-    created and never named: naming a container beside its own purchase would
-    count the same money twice, so the act names the purchase alone.
-    That asymmetry is exactly why the record is its own relation rather than a
-    column on the membership, and it is why this function exists rather than
-    the door passing its own rows through.
-
-    **The envelope's revision is read AFTER the act's writes are flushed**, by
-    the caller: a container is written twice here -- born Projected, then
-    closed on the bank's day -- so the revision this act LEFT is the only one
-    an undo can compare against without reporting the door's own second write
-    as somebody else's edit.
-
-    Args:
-        candidate: The purchase this act created, already priced.
-        envelope: The budget line it went into.
-        container_created: Whether THIS act made that budget line.
-
-    Returns:
-        One :class:`~._creations.CreatedSubject` per row, purchase first.
-    """
-    purchase = CreatedSubject.of(candidate)
-    if not container_created:
-        return (purchase,)
-    return (
-        purchase,
-        CreatedSubject(
-            kind=RowKind.TRANSACTION,
-            row_id=envelope.id,
-            version_id=envelope.version_id,
-        ),
     )
 
 
@@ -418,7 +377,7 @@ def _match_content(
     candidate = purchase_candidate(entry, calendar)
     return MatchContent(
         lines=[line], rows=[candidate],
-        created=_made_by_this_act(candidate, envelope, created),
+        created=created_with_its_row(candidate, envelope, created),
     )
 
 

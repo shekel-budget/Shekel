@@ -36,6 +36,7 @@ the stored one it asks for (task#3054).
 import logging
 
 from app.exceptions import ValidationError
+from app.services.card_cash_back_item import holds_cash_back
 from app.services.card_today import a_save_may_date
 from app.services.transaction_service import (
     repays_card_spend,
@@ -286,6 +287,41 @@ def _reject_tracking_on_income(txn, data):
             txn.id, "Purchase tracking is only available for expenses.",
         )
     return None
+
+
+def _reject_remaking_cash_back(txn, data):
+    """Refuse an edit that would make a card's Cash back row something else.
+
+    step#1038, ruling#5812: the row is the redemptions under it and nothing
+    besides.  Two fields of the popover's would end that, and it renders
+    neither on such a row, so this is the crafted-request and stale-form
+    backstop every guard here is:
+
+    * **tracking turned off**: the redemptions would stay under an item that
+      no longer says it holds them;
+    * **a typed Actual**: refused by ``_apply_field_updates`` while the row
+      holds a redemption, and here for the row whose last one was deleted,
+      where it would record a purchase the card never made.
+
+    Args:
+        txn: The Transaction being edited.
+        data: The schema-loaded PATCH payload.
+
+    Returns:
+        A designed 400 response tuple, or ``None`` when the edit may proceed.
+    """
+    remakes = (
+        data.get("is_envelope") is False
+        or data.get("settled_amount") is not None
+    )
+    if not remakes or not holds_cash_back(txn):
+        return None
+    return _error_transaction_response(
+        txn.id,
+        f"{txn.name} is the cash back your card has redeemed, so its figure is "
+        f"the redemptions listed under it. Correct or delete one there, or "
+        f"record one with Redeem on the card's page.",
+    )
 
 
 def _stale_form_conflict(txn, data):

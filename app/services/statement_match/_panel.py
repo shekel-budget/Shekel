@@ -114,9 +114,10 @@ class AddAct(enum.Enum):
     category for: cash back is the next one.
 
     **REDEMPTION is the income door's act for cash back on a card**
-    (step#1038, ruling#5568): the same submission, recorded as a row of the
-    card's Cash back item (:meth:`~._bars.CreationBars.redeems_cash_back`), so
-    the pane names the item rather than a category a rule gave.
+    (step#1038, ruling#5568): the same submission, recorded as an entry under
+    the card's Cash back item (:meth:`~._bars.CreationBars.redeems_cash_back`),
+    money back on the item's spending and never income (ruling#5812), so the
+    pane names the item rather than a category a rule gave.
     """
 
     PURCHASE = "purchase"

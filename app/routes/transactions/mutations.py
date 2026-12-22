@@ -50,6 +50,7 @@ from app.routes.transactions._field_updates import (
 from app.routes.transactions._gates import (
     _reject_tracking_on_income,
     _reject_generated_due_date_edit,
+    _reject_remaking_cash_back,
     _reject_typed_payback_figure,
     _resolve_status_change,
     _stale_form_conflict,
@@ -152,6 +153,8 @@ def _apply_regular_update(txn, txn_id, data, *, target_period, posted):
         # Gate 5: a generated row's due date is its definition's, and since
         # plan step X-au-e it is also what prices the row (balance:X-au-e).
         or _reject_generated_due_date_edit(txn, data)
+        # Gate 6: a card's Cash back row is its redemptions (step#1038).
+        or _reject_remaking_cash_back(txn, data)
     )
     if refusal is not None:
         return refusal

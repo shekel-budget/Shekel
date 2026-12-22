@@ -1,9 +1,8 @@
 """
 Shekel Budget App -- ``budget.card_cash_back_items`` (step#1038, task#5575)
 
-The link naming a card's one Cash back item, the income definition every
-redemption on the card is a row of (ruling#5568).  These tests pin the schema
-half:
+The link naming a card's one Cash back item, the definition every redemption on
+the card is an entry under (ruling#5568).  These tests pin the schema half:
 
 * the card is named ONCE: a row naming a definition on another account is
   unstorable, and the definition cannot move off the card under it;
@@ -49,14 +48,15 @@ def _account(seed_user, type_name="Credit Card", name="Visa"):
     return create_account_of_type(seed_user, db.session, type_name, name)
 
 
-def _income_on(account, name="Cash back"):
-    """A flushed rule-less INCOME definition on *account*, no category."""
+def _spending_on(account, name="Cash back"):
+    """A flushed rule-less spending envelope on *account*, no category (ruling#5812)."""
     template = TransactionTemplate(
         user_id=account.user_id,
         account_id=account.id,
         category_id=None,
-        transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.INCOME),
+        transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
         name=name,
+        is_envelope=True,
     )
     db.session.add(template)
     db.session.flush()
@@ -89,7 +89,7 @@ class TestTheCardIsNamedOnce:
         """A link naming the card beside a definition on checking: refused at flush."""
         with app.app_context():
             card = _account(seed_user)
-            on_checking = _income_on(seed_user["account"])
+            on_checking = _spending_on(seed_user["account"])
             db.session.add(_item(card, on_checking))
             with pytest.raises(exc.IntegrityError, match="fk_card_cash_back_items_definition"):
                 db.session.flush()
@@ -99,8 +99,8 @@ class TestTheCardIsNamedOnce:
         """Moving a linked definition to checking is refused; unlinked, it moves."""
         with app.app_context():
             card = _account(seed_user)
-            linked = _income_on(card)
-            free = _income_on(card, name="Statement credit")
+            linked = _spending_on(card)
+            free = _spending_on(card, name="Statement credit")
             db.session.add(_item(card, linked))
             db.session.commit()
             move = text(
@@ -119,16 +119,16 @@ class TestOnePerCard:
     ``uq_card_cash_back_items_transaction_template_id`` is not graded here: a
     definition is on one account, so a second link naming it names the same
     card and the card's key answers first.  It is the index
-    :func:`app.services.card_cash_back.is_a_cash_back_item` reads.
+    :func:`app.services.card_cash_back_item.is_a_cash_back_item` reads.
     """
 
     def test_a_card_holds_one_item(self, app, seed_user):
         """A second link on one card is refused by name."""
         with app.app_context():
             card = _account(seed_user)
-            db.session.add(_item(card, _income_on(card)))
+            db.session.add(_item(card, _spending_on(card)))
             db.session.commit()
-            db.session.add(_item(card, _income_on(card, name="Cash back 2")))
+            db.session.add(_item(card, _spending_on(card, name="Cash back 2")))
             with pytest.raises(
                 exc.IntegrityError, match="uq_card_cash_back_items_card_account_id",
             ):
@@ -140,7 +140,7 @@ class TestOnePerCard:
         with app.app_context():
             card = _account(seed_user)
             db.session.add(_item(
-                card, _income_on(card), user_id=seed_second_user["user"].id,
+                card, _spending_on(card), user_id=seed_second_user["user"].id,
             ))
             with pytest.raises(exc.IntegrityError, match="fk_card_cash_back_items_owner"):
                 db.session.flush()
@@ -150,7 +150,7 @@ class TestOnePerCard:
         """Deleting the definition through the session takes the link with it."""
         with app.app_context():
             card = _account(seed_user)
-            template = _income_on(card)
+            template = _spending_on(card)
             db.session.add(_item(card, template))
             db.session.commit()
             db.session.delete(template)
@@ -165,7 +165,7 @@ class TestOnlyACardHoldsOne:
         """The control: a link on a credit card commits."""
         with app.app_context():
             card = _account(seed_user)
-            db.session.add(_item(card, _income_on(card)))
+            db.session.add(_item(card, _spending_on(card)))
             db.session.commit()
             assert db.session.query(CardCashBackItem).count() == 1
 
@@ -173,7 +173,7 @@ class TestOnlyACardHoldsOne:
         """A link on a savings account: the flush passes, the commit refuses."""
         with app.app_context():
             savings = _account(seed_user, "Savings", "Rainy day")
-            db.session.add(_item(savings, _income_on(savings)))
+            db.session.add(_item(savings, _spending_on(savings)))
             db.session.flush()
             with pytest.raises(exc.ProgrammingError, match=_REFUSED):
                 db.session.commit()
@@ -184,7 +184,7 @@ class TestOnlyACardHoldsOne:
         """A card holding an item re-typed to savings: refused, the type stands."""
         with app.app_context():
             card = _account(seed_user)
-            db.session.add(_item(card, _income_on(card)))
+            db.session.add(_item(card, _spending_on(card)))
             db.session.commit()
             card_type = card.account_type_id
             _retype(card.id, AcctTypeEnum.SAVINGS)
@@ -198,7 +198,7 @@ class TestOnlyACardHoldsOne:
         """The control: what the transaction LEAVES is a card, so nothing refuses."""
         with app.app_context():
             card = _account(seed_user)
-            db.session.add(_item(card, _income_on(card)))
+            db.session.add(_item(card, _spending_on(card)))
             db.session.commit()
             _retype(card.id, AcctTypeEnum.SAVINGS)
             _retype(card.id, AcctTypeEnum.CREDIT_CARD)
@@ -212,7 +212,7 @@ class TestOnlyACardHoldsOne:
         """The type arm: the statement itself refuses while a card of it holds one."""
         with app.app_context():
             card = _account(seed_user)
-            db.session.add(_item(card, _income_on(card)))
+            db.session.add(_item(card, _spending_on(card)))
             db.session.commit()
             with pytest.raises(exc.ProgrammingError, match=_REFUSED):
                 db.session.execute(text(
@@ -264,7 +264,7 @@ class TestAuditAndMigration:
         """It names the card and the definition, and drops nothing."""
         with app.app_context():
             card = _account(seed_user)
-            template = _income_on(card)
+            template = _spending_on(card)
             db.session.add(_item(card, template))
             db.session.commit()
             with pytest.raises(

@@ -8,9 +8,9 @@ is its one producer:
   measured on the owner's statements, where rounding the sum once over the
   history came to the issuer's figure less 3 cents.  A refund under an expense
   row takes back its own rounded figure.  A payment into the card (a transfer
-  leg) and money in under an income row (a redemption, any other credit) earn
-  nothing.  An interest or fee charge earns until it has an identity of its own
-  (finding#5582, step#1247's).
+  leg), money in under an income row and a redemption earn nothing.  An interest
+  or fee charge earns until it has an identity of its own (finding#5582,
+  step#1247's).
 * **The rate is the purchase day's; the cash back is earned on the posting day**
   (ruling#5571): the ``cashback_rate`` of the terms version in force on the day
   the purchase was made (:func:`app.services.card_statement.terms_in_effect`),
@@ -21,15 +21,18 @@ is its one producer:
   so whatever posts by that day is inside it, as it is inside the money fold's
   seed (:func:`app.utils.books_boundary.books_hold`).  Not stated, the walk
   starts from $0.00 and says so (:attr:`CardRewards.opening`).
-* **A redemption is a row of the card's Cash back item** (ruling#5568,
-  :mod:`app.models.card_cash_back_item`), told from any other credit by its
-  definition, never by a name.
+* **A redemption is an entry under the card's Cash back item** (ruling#5568,
+  ruling#5812, :mod:`app.models.card_cash_back_item`): stored as a refund is,
+  below zero under an expense row, and told from one by the item its row is
+  of, never by a type or a name.
 * **Automatic redemptions are worked out, never stored** (ruling#5569):
   :func:`_automatic`.
 
 **Where each figure and its days come from.**  Recorded, a movement on the card's
 walk: earned on the day it posted (``settled_on``) at the rate of the day it was
 made (``purchased_on``); a recorded redemption on the day the card credited it.
+A redemption recorded by hand that no statement has shown yet is in flight, and
+counts on the day it was made, the day the card's own balance counts it from.
 Planned, the items the card's fold holds (:class:`~._cash_plan._CashPlan`), each
 at the plan's one price for it (``deltas``, ruling#4568) and on the day the fold
 holds it, rated by the day it is dated (:func:`~._cash_plan.dated_on_a_card`);
@@ -112,8 +115,8 @@ class _Step(NamedTuple):
         on: The day it moves the cash back.
         amount: By how much: positive earned, negative taken back by a refund
             or redeemed.
-        redeems: Whether it is a row of the card's Cash back item, which
-            :meth:`CardRewards.short_after` asks the cash back to cover.
+        redeems: Whether it is an entry under the card's Cash back item,
+            which :meth:`CardRewards.short_after` asks the cash back to cover.
     """
 
     on: date
@@ -182,8 +185,8 @@ class CardRewards:
             through :attr:`through`, in date order.
         through: The last day the walk worked them out to.
         steps: Every step the books hold, ascending by day: what each
-            purchase earned or a refund took back, and each recorded or
-            planned redemption.  With :attr:`opening` and :attr:`automatic`,
+            purchase earned or a refund took back, and each redemption
+            recorded or in flight.  With :attr:`opening` and :attr:`automatic`,
             the walk's whole path, which :meth:`balance_on` reads.
         versions: The card's terms versions, which
             :meth:`short_after` works the automatic redemptions out again
@@ -246,7 +249,7 @@ class CardRewards:
         task#5577.  The walk again with the redemption counted, the automatic
         redemptions worked out again over it (one the card would make that
         day or later may then not be made), asked about the end of *on* and
-        of each later day a redemption is recorded or planned, the first that
+        of each later day a redemption is recorded or in flight, the first that
         ends below zero answered.  So a redemption the card cannot cover is
         refused, and so is one recorded by hand before a redemption the
         statement already brought in, which would count it twice.
@@ -451,8 +454,8 @@ class RewardsWalk:
     def _steps_through(self, through: date) -> "tuple[_Step, ...]":
         """Return every step the books hold through *through*, ascending by day.
 
-        What each purchase earned or a refund took back, and each recorded or
-        planned redemption (:attr:`_known`), then what the card's spending
+        What each purchase earned or a refund took back, and each redemption
+        recorded or in flight (:attr:`_known`), then what the card's spending
         past the last saved paycheck earns through *through*, each counted
         where the books hold its day (:func:`~app.utils.books_boundary.books_hold`).
 
@@ -543,10 +546,11 @@ def _recorded(
 ) -> Iterator[_Step]:
     """Yield the steps the card's recorded movements take: earned, or redeemed.
 
-    A purchase or a refund (under an expense row) earns on the day it posted, at
-    its purchase day's rate; a row of the Cash back item redeems on the day the
-    card credited it.  A payment into the card, any other income and a movement
-    that moves nothing take no step.
+    An entry under the Cash back item redeems on the day the card credited it,
+    asked first because it is stored as a refund is; any other purchase or
+    refund (under an expense row) earns on the day it posted, at its purchase
+    day's rate.  A payment into the card, income and a movement that moves
+    nothing take no step.
 
     Args:
         walk: The card's walk.
@@ -578,11 +582,13 @@ def _planned(
     """Yield the steps the card's plan takes, each on the day the card's fold holds it.
 
     The items counted from their own dates, then those landing by ruling R-G
-    (:class:`~._cash_plan._CashPlan`), each at the plan's one price.  A row of the
-    Cash back item redeems; an item under an expense row earns at the rate of the
+    (:class:`~._cash_plan._CashPlan`), each at the plan's one price.  An entry in
+    flight under the Cash back item redeems on the day the fold holds it (the
+    item's rows are closed from birth, so a redemption is in the plan only as
+    such an entry); any other item under an expense row earns at the rate of the
     day it is dated, and a purchase in flight no earlier than *as_of*'s tomorrow
-    (the module docstring).  A payment, any other income and an item priced at
-    $0.00 take no step; the card's worked-out payments are in neither list.
+    (the module docstring).  A payment, income and an item priced at $0.00 take
+    no step; the card's worked-out payments are in neither list.
 
     Args:
         plan: The card's plan.
@@ -601,15 +607,13 @@ def _planned(
         net = plan.deltas[item]
         if isinstance(item, TransferLeg) or net == ZERO:
             continue
-        if isinstance(item, Transaction) and item.id in redemptions:
+        in_flight = isinstance(item, InFlightMovement)
+        if in_flight and item.transaction_id in redemptions:
             yield _Step(day, -net, redeems=True)
         elif not item.is_income:
-            posts_on = (
-                landing_day(day, as_of) if isinstance(item, InFlightMovement)
-                else day
-            )
             yield _Step(
-                posts_on, _earned(versions, dated_on_a_card(item, calendar), -net),
+                landing_day(day, as_of) if in_flight else day,
+                _earned(versions, dated_on_a_card(item, calendar), -net),
                 redeems=False,
             )
 
@@ -728,10 +732,10 @@ def _next_change(
 
 
 def _redemption_rows(card_id: int, user_id: int) -> "frozenset[int]":
-    """Return the ids of the rows of the card's Cash back item: its redemptions.
+    """Return the ids of the rows of the card's Cash back item, which its redemptions are under.
 
-    Recorded and planned alike, in every scenario (an id names one row, so the
-    walk's facts and the plan's items each find their own).  Empty for a card
+    In every scenario (an id names one row, so the walk's facts and the plan's
+    entries in flight each find their own).  Empty for a card
     whose item has not been made.  One read, joined on
     ``uq_card_cash_back_items_card_account_id``.
 

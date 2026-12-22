@@ -589,8 +589,10 @@ EVT_STATEMENT_LINE_RECORDED = _register(
 EVT_STATEMENT_INCOME_RECORDED = _register(
     "statement_income_recorded", BUSINESS,
     "A bank line of money COMING IN that no app row explained became an "
-    "uncategorized income row, which MOVES MONEY: the app now records a "
-    "deposit it did not have (ruling bank_import:R-GW).  Its own event beside "
+    "uncategorized income row, or, where a card's statement calls it cash "
+    "back, an entry under that card's Cash back item (step#1038, "
+    "``redeems_cash_back`` says which), which MOVES MONEY: the app now records "
+    "money in it did not have (ruling bank_import:R-GW).  Its own event beside "
     "``statement_line_recorded`` because the two doors record opposite "
     "DIRECTIONS of movement into different shapes -- a purchase against a "
     "container that reserves for it, and a top-level row that reserves "
@@ -599,10 +601,10 @@ EVT_STATEMENT_INCOME_RECORDED = _register(
 
 EVT_CASH_BACK_REDEEMED = _register(
     "cash_back_redeemed", BUSINESS,
-    "A redemption of a card's cash back was planned by hand on the card's "
-    "page (step#1038, task#5577): a row of the card's Cash back item on the "
-    "day the card credits it, which MOVES MONEY in the plan: a credit on the "
-    "card lowers what it owes, so its payment from checking drops by it.  "
+    "A redemption of a card's cash back was recorded by hand on the card's "
+    "page (step#1038, task#5577): an entry under the card's Cash back item on "
+    "the day it was redeemed, which MOVES MONEY: a credit on the card lowers "
+    "what it owes, so its payment from checking drops by it.  "
     "Its own event beside ``statement_income_recorded``, which records the "
     "statement's line of a redemption, because this one is the owner's word "
     "and that one the bank's.",

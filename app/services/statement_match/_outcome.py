@@ -248,7 +248,7 @@ class BatchOutcome:  # pylint: disable=too-many-instance-attributes
             :attr:`refunded_count` at **R-II**, and :attr:`redeemed_count`
             at step#1038: a card's cash back reaches the same door as a
             deposit, and this count's captions (*as income*; *they have no
-            category yet*) are false of a row of the card's Cash back item.
+            category yet*) are false of an entry under the card's Cash back item.
             Three separate docstrings
             carried a running tally of these, all reading *three times* or
             *twice*, and none was incremented when the fourth landed -- which
@@ -381,7 +381,7 @@ class BatchOutcome:  # pylint: disable=too-many-instance-attributes
         """Return the Cash back item this pass's redemptions were recorded under.
 
         **One item for the whole pass**: a pass is over one account (its
-        :class:`~._scope.ReviewScope`), every redemption on it is a row of
+        :class:`~._scope.ReviewScope`), every redemption on it is an entry under
         that card's one Cash back item (``uq_card_cash_back_items_card_account
         _id``), and the item cannot be renamed inside the request that records
         them -- so every redemption here names the same item, and the first

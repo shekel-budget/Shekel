@@ -41,6 +41,7 @@ from app.services.balance_at import (
 )
 from app.services.card_statement import terms_in_effect
 from app.services.card_terms import load_card_term_versions
+from app.utils.dates import display_today
 
 #: The hidden field each figure the warning drew for a choice is posted back
 #: in, by amount (``StatementPaymentSchema``'s ``shown_*`` fields), ``0.00``
@@ -315,7 +316,8 @@ def card_page_context(
         :class:`~app.services.balance_at.CardRewards`, ``None`` for a non-card
         or a dormant card) and ``card_cash_back_check`` (the
         :class:`~app.services.card_cash_back_reading.CashBackCheck`, ``None``
-        likewise and before the card's first reading), and
+        likewise and before the card's first reading), for a card with terms
+        ``card_redeem_today`` (the owner's today, for its Redeem form), and
         :func:`statements_due_context`'s two keys: no warning for a non-card
         or a dormant card, which has no statements.
     """
@@ -342,5 +344,7 @@ def card_page_context(
         "card_payment": payment,
         "card_rewards": rewards,
         "card_cash_back_check": cash_back_check(account, rewards),
+        # The Redeem form's day: the clock its door refuses a later one on.
+        "card_redeem_today": display_today(),
         **statements_due_context(account, ctx),
     }

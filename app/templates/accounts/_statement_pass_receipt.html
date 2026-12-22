@@ -113,9 +113,9 @@
       {% endif %}
       {# THE CASH BACK LINE (step#1038), its own beside the deposit one for
          that one's reason: the same door records both, and "they have no
-         category yet" is false of a row of the card's Cash back item, which
+         category yet" is false of an entry under the card's Cash back item, which
          is filed under whatever the item is.  It names the item, by the name
-         the door wrote the rows under (BatchOutcome.redeemed_under), so the
+         the door wrote the entries under (BatchOutcome.redeemed_under), so the
          owner knows where the money went.  ONE LINE in the source, the rule
          its siblings follow. #}
       {% if outcome.redeemed_count %}

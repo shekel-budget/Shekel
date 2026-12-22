@@ -8,18 +8,19 @@
 
    Every figure is the seam's (app.services.balance_at.card_rewards): each
    purchase earns its own rounded figure at its purchase day's rate, on the
-   day it posts; a redemption is a row of the card's Cash back item; and the
+   day it posts; a redemption is an entry under the card's Cash back item; and the
    automatic redemptions are worked out to the saved plan's end, never
    stored.  A dormant card derives none, which its terms card says, so this
    box is drawn only for a card with terms.
 
    Below the figures, the Redeem form (task#5577, ruling#5568: "a Redeem
-   button adds one by hand"): an amount and the day the card credits it, the
-   day starting at the page's own, posted to card.redeem_cash_back, which
-   plans a row of the card's Cash back item on that day and says in a flash
-   what it did or why it would not.  The browser never refills the amount
-   (autocomplete="off"): a page reached by Back is drawn fresh, its figures
-   moved by the redemption just planned.
+   button adds one by hand"): an amount and the day it was redeemed, the day
+   starting at the owner's today and no later (a redemption is recorded once
+   made, the clock and the bound of a purchase's own date), posted to
+   card.redeem_cash_back, which records an entry under the card's Cash back
+   item on that day and says in a flash what it did or why it would not.  The
+   browser never refills the amount (autocomplete="off"): a page reached by
+   Back is drawn fresh, its figures moved by the redemption just recorded.
 
    Between them, the check against the card company (task#5578, ruling#5570:
    "a rewards balance read off the issuer's site is stored as a check beside
@@ -32,7 +33,7 @@
 
    Context: account, card_rewards (app.services.balance_at.CardRewards),
    card_cash_back_check (its CashBackCheck, or none before the first
-   reading). #}
+   reading), card_redeem_today (the owner's today, a date). #}
 <div class="card" id="card-rewards">
   <div class="card-header">
     <h6 class="mb-0"><i class="bi bi-piggy-bank"></i> Cash back</h6>
@@ -148,14 +149,15 @@
             </div>
           </div>
           <div class="col-6">
-            <label for="card-rewards-redeems-on" class="form-label small mb-1">Credited on</label>
+            <label for="card-rewards-redeems-on" class="form-label small mb-1">Redeemed on</label>
             <input type="date" class="form-control form-control-sm" id="card-rewards-redeems-on"
-                   name="redeems_on" value="{{ card_rewards.as_of.isoformat() }}" required>
+                   name="redeems_on" value="{{ card_redeem_today.isoformat() }}"
+                   max="{{ card_redeem_today.isoformat() }}" required>
           </div>
         </div>
       </fieldset>
       <p class="small text-muted mt-2 mb-2" id="card-rewards-redeem-help">
-        Redeemed some on the card company's site? Record it here, dated the day the card credits it.
+        Redeemed some on the card company's site? Record it here, dated the day you redeemed it.
         It lowers what the card owes from that day, and when you import the statement, its cash back line
         is offered as its match.
       </p>

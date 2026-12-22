@@ -221,8 +221,8 @@ class StatementPaymentSchema(BaseSchema):
 class CashBackRedemptionSchema(BaseSchema):
     """Validates a redemption of a card's cash back by hand: how much, and on which day.
 
-    The Cash back card's Redeem form (step#1038, task#5577): the day the card
-    credits it and the amount, both required, the amount a figure of cents
+    The Cash back card's Redeem form (step#1038, task#5577): the day the owner
+    redeemed it and the amount, both required, the amount a figure of cents
     under the stored ceiling.  **Its sign is the door's to refuse**, in its own
     sentence (``card_cash_back.redeem_by_hand``), as
     :class:`StatementPaymentSchema`'s is: a stock range message is not one

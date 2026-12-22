@@ -579,7 +579,7 @@
          ``entries`` / ``remaining`` / ``out_of_period_ids`` /
          ``posted_ids`` / ``accounts`` / ``tick_cards`` / ``cards_on`` /
          ``on_a_card`` / ``removals`` / ``owner_viewing`` / ``purchases_closed``
-         for every envelope txn; the include uses those plus ``today`` (also from
+         / ``is_cash_back`` for every envelope txn; the include uses those plus ``today`` (also from
          context) and the default ``editing_id=None`` to mirror what
          ``_render_entry_list`` in ``app/routes/entries.py`` produces per
          HTMX request.
@@ -646,6 +646,9 @@
              The same trap: an Undefined is False SILENTLY, which would draw an
              add form the door refuses. #}
           {% set purchases_closed = _entry_data.purchases_closed %}
+          {# Whether the row is its card's Cash back (step#1038), which has no
+             Remaining.  The same trap: an Undefined is False SILENTLY. #}
+          {% set is_cash_back = _entry_data.is_cash_back %}
           {% set editing_id = none %}
           {% set entry_list_host = id_prefix %}
           {% set entry_list_host_id = "entry-list-" ~ (id_prefix ~ "-" if id_prefix else "") ~ txn.id %}

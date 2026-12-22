@@ -614,7 +614,10 @@ def _one_inflow(
             f"there is nothing to record until then."
         )
     elif pay_period_id is None:
-        withheld = no_period_refusal(line.posted_on, "this income row")
+        withheld = no_period_refusal(
+            line.posted_on,
+            "this income row" if filed[1] is None else "this cash back",
+        )
     else:
         withheld = None
     return RecordableInflow(

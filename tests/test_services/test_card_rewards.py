@@ -16,8 +16,9 @@ the last saved one May 8**, so the saved schedule ends May 21.
   rounded figure, on the day it posts.
 * :class:`TestTheRateAndTheDay` -- the purchase day's rate, earned on the
   posting day.
-* :class:`TestRedemptions` -- a row of the Cash back item lowers the cash back,
-  recorded or planned; other money into the card moves nothing.
+* :class:`TestRedemptions` -- an entry under the Cash back item lowers the cash
+  back, whether a statement has shown it or not; other money into the card
+  moves nothing.
 * :class:`TestAutomaticRedemptions` -- exactly the threshold, the day after the
   cash back reaches it, repeating; none by hand; none before the pass's day.
 * :class:`TestTheOpening` and :class:`TestPastTheSavedSchedule`.
@@ -33,7 +34,6 @@ import pytest
 
 from app.enums import SettledDayBasisEnum, StatusEnum
 from app.extensions import db
-from app.services import transaction_service
 from app.services.balance_at import (
     AutomaticRedemption,
     BalanceContext,
@@ -41,11 +41,10 @@ from app.services.balance_at import (
     card_rewards,
 )
 from app.services.balance_at._cash_fold import assembled_fold
-from app.services.card_cash_back import held_cash_back_item, place_redemption
+from app.services.card_cash_back import held_cash_back_item
 from app.services.card_terms import set_terms
 from app.services.cash_ledger import account_opening_fact
 from app.services.opening_service import BooksOpening, apply_opening_restatement
-from app.services.pay_calendar import calendar_for
 from app.services.settle_day import SettleDay
 from tests._test_helpers import (
     add_entry,
@@ -54,6 +53,7 @@ from tests._test_helpers import (
     make_expense_template,
 )
 from tests.test_services.test_card_payment_price import _one_off
+from tests.test_services.test_statement_match._builders import redeemed_by_hand
 
 _ZERO = Decimal("0.00")
 _THRESHOLD = Decimal("25.00")
@@ -133,18 +133,14 @@ def _bill(seed_user, seed_periods, card, amount, on):
     db.session.commit()
 
 
-def _redemption(seed_user, card, amount, on, *, recorded):
-    """A row of *card*'s Cash back item of *amount* dated *on*, recorded as credited or planned."""
-    row = place_redemption(
-        card, calendar_for(card.user_id).period_containing(on),
-        on=on, amount=Decimal(amount), scenario_id=seed_user["scenario"].id,
+def _redemption(seed_user, card, amount, on, *, shown):
+    """$*amount* redeemed on *card* on *on*, *shown* on a statement that day or not yet."""
+    redeemed_by_hand(
+        seed_user, card, amount, on=on,
+        posted=(
+            SettleDay(day=on, basis=SettledDayBasisEnum.OBSERVED) if shown else None
+        ),
     )
-    if recorded:
-        transaction_service.apply_requested_status(
-            row, transaction_service.settled_status_id(row),
-            settle_day=SettleDay(day=on, basis=SettledDayBasisEnum.OBSERVED),
-        )
-    db.session.commit()
 
 
 def _read(seed_user, card, as_of):
@@ -239,9 +235,9 @@ class TestTheRateAndTheDay:
 
 
 class TestRedemptions:
-    """A row of the Cash back item lowers the cash back; other money in moves nothing."""
+    """An entry under the Cash back item lowers the cash back; other money in moves nothing."""
 
-    def test_a_recorded_redemption_lowers_it_the_day_it_was_credited(
+    def test_one_a_statement_shows_lowers_it_the_day_it_was_credited(
         self, seed_user, seed_periods,
     ):
         """$200 posted Jan 6 earns $3.00; $2.00 redeemed Jan 20.
@@ -250,23 +246,26 @@ class TestRedemptions:
         """
         card = _visa(seed_user)
         _bought(seed_user, seed_periods, card, ("200.00", _day(1, 6), _day(1, 6)))
-        _redemption(seed_user, card, "2.00", _day(1, 20), recorded=True)
+        _redemption(seed_user, card, "2.00", _day(1, 20), shown=True)
 
         assert _read(seed_user, card, _day(1, 19)).balance == Decimal("6.00")
         assert _read(seed_user, card, _day(1, 25)).balance == Decimal("4.00")
 
-    def test_a_planned_redemption_lowers_it_on_its_date(self, seed_user, seed_periods):
-        """$1.00 planned Jan 22, not marked, read Jan 25: 6.00 - 1.00 = $5.00."""
+    def test_one_no_statement_has_shown_lowers_it_on_its_date(
+        self, seed_user, seed_periods,
+    ):
+        """$1.00 redeemed Jan 22, on no statement yet: $6.00 on Jan 21, $5.00 on Jan 25."""
         card = _visa(seed_user)
         _bought(seed_user, seed_periods, card, ("200.00", _day(1, 6), _day(1, 6)))
-        _redemption(seed_user, card, "1.00", _day(1, 22), recorded=False)
+        _redemption(seed_user, card, "1.00", _day(1, 22), shown=False)
 
+        assert _read(seed_user, card, _day(1, 21)).balance == Decimal("6.00")
         assert _read(seed_user, card, _day(1, 25)).balance == Decimal("5.00")
 
     def test_other_money_into_the_card_moves_nothing(self, seed_user, seed_periods):
         """A $15.00 statement credit and a $100.00 payment: still $6.00 on Jan 25.
 
-        Neither is a row of the Cash back item, so neither redeems, and neither is
+        Neither is under the Cash back item, so neither redeems, and neither is
         a purchase, so neither earns.
         """
         card = _visa(seed_user)
@@ -281,11 +280,11 @@ class TestRedemptions:
 
         assert _read(seed_user, card, _day(1, 25)).balance == Decimal("6.00")
 
-    def test_the_rows_are_found_by_the_item_not_by_a_name(self, seed_user, seed_periods):
-        """Renamed, the item's row is still a redemption: $5.00 on Jan 25."""
+    def test_they_are_found_by_the_item_not_by_a_name(self, seed_user, seed_periods):
+        """Renamed, the item's entry is still a redemption: $5.00 on Jan 25."""
         card = _visa(seed_user)
         _bought(seed_user, seed_periods, card, ("200.00", _day(1, 6), _day(1, 6)))
-        _redemption(seed_user, card, "1.00", _day(1, 22), recorded=True)
+        _redemption(seed_user, card, "1.00", _day(1, 22), shown=True)
         held_cash_back_item(card.id).name = "Venture rewards"
         db.session.commit()
 
@@ -463,7 +462,7 @@ class TestRedeemingByHand:
         """
         card = _visa(seed_user, threshold_from_feb=False)
         _bought(seed_user, seed_periods, card, ("2000.00", _day(1, 6), _day(1, 6)))
-        _redemption(seed_user, card, "33.00", _day(1, 25), recorded=True)
+        _redemption(seed_user, card, "33.00", _day(1, 25), shown=True)
 
         rewards = _read(seed_user, card, _day(1, 28))
 
@@ -496,7 +495,7 @@ class TestRedeemingByHand:
     def test_the_automatic_redemptions_are_worked_out_again_over_it(
         self, seed_user, seed_periods,
     ):
-        """$1,250 posted Feb 3 at 2.00% earns 25.00: $28.00 read Feb 10; $18.00 planned Feb 15.
+        """$1,250 posted Feb 3 at 2.00% earns 25.00: $28.00 read Feb 10; $18.00 redeemed Feb 15.
 
         As it stands the card redeems $25.00 on Feb 11 (Feb 10 ended at
         $28.00), so Feb 15 ends at 28.00 - 25.00 - 18.00 = -$15.00.  $10.00 by
@@ -509,7 +508,7 @@ class TestRedeemingByHand:
         """
         card = _visa(seed_user)
         _bought(seed_user, seed_periods, card, ("1250.00", _day(2, 3), _day(2, 3)))
-        _redemption(seed_user, card, "18.00", _day(2, 15), recorded=False)
+        _redemption(seed_user, card, "18.00", _day(2, 15), shown=False)
 
         rewards = _read(seed_user, card, _day(2, 10))
 

@@ -26,13 +26,13 @@ from werkzeug.datastructures import MultiDict
 
 from app.extensions import db
 from app.models.card_cash_back_reading import CardCashBackReading
+from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import account_opening_fact
 from app.services.opening_service import BooksOpening, apply_opening_restatement
 from tests._test_helpers import create_account_of_type
 from tests.test_routes._statement_forms import form_fields
 from tests.test_routes.test_card_cash_back_redeem import (
     _cash_back,
-    _today,
     _visa,
     _words,
 )
@@ -44,6 +44,11 @@ _UNCHANGED = "  Nothing was changed."
 
 #: The five causes the card names under a difference, in its order.
 _REMEDIES = 5
+
+
+def _today(seed_user):
+    """The day a read pass built now holds: the page's day and the reading door's."""
+    return BalanceContext.build(seed_user["user"].id).as_of
 
 
 def _door(card_id):

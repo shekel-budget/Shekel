@@ -7,7 +7,7 @@ guards both, written once and installed once per table:
   ``credit_card:CC-6``, design 3.5; step#1033's design-loop comment of
   2026-11-02), :data:`CARD_PAYMENT_RULE`;
 * ``budget.card_cash_back_items``, the card's one Cash back item, the
-  definition every redemption is a row of (step#1038, ruling#5568),
+  definition every redemption is an entry under (step#1038, ruling#5568),
   :data:`CASH_BACK_RULE`.
 
 What makes an account a card is its type's ``has_revolving_credit`` flag

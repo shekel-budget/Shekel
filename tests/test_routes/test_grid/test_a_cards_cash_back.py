@@ -1,17 +1,18 @@
 """Checking's grid totals beside a card's cash back: none of it is checking's.
 
 finding#5148, part 2, owned by plan step **credit_card:CC-6** (step#1033).
-Cash back recorded from the card's statement is a credit row on the card
-(design 3.7 and 3.8; task#5052): it lowers what the card owes, so it reaches
-checking only as a smaller payment into the card.  The grid's Total Income,
+Cash back recorded from the card's statement is an entry below zero under the
+card's Cash back item (step#1038, ruling#5812): it lowers what the card owes,
+so it reaches checking only as a smaller payment into the card.  The grid's Total Income,
 Total Expenses and Net Cash Flow are the balance account's own (ruling#2926),
 so checking's carry none of it, though the row is drawn there.  Measured on
 step#1242 alone, before the totals were the balance account's own: $15.00 of
 cash back took checking's Total Income from $0 to $15.
 
-What the card's OWN grid counts it as is step#5372's (ruling#5373: a rebate,
-never income), so no case here asserts it.  A case about a card's statement
-needs the card BESIDE checking, which the seeded owner's checking is.
+What the card's OWN grid counts it as (ruling#5373: a rebate, never income) is
+``tests/test_routes/test_a_cards_cash_back_is_a_rebate.py``'s, on a redemption
+by hand.  A case about a card's statement needs the card BESIDE checking, which
+the seeded owner's checking is.
 """
 
 from datetime import timedelta

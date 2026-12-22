@@ -100,6 +100,37 @@ def closed_purchases_refusal(txn: Transaction) -> "str | None":
     )
 
 
+def hand_purchase_refusal(txn: Transaction, *, is_cash_back: bool) -> "str | None":
+    """Return why the owner may add no purchase to *txn* by hand, or ``None``.
+
+    What the purchase list prints where its Add form would stand and the add
+    route refuses with.  Every row :func:`closed_purchases_refusal` closes,
+    and a card's Cash back row besides (step#1038): its entries are the cash
+    back the card has redeemed, and the one door that records one by hand is
+    Redeem on the card's page, which asks whether the cash back covers it.  A
+    redemption already there is corrected or deleted like any purchase, so
+    this is asked of an add alone, and of the owner's own: the writer of a
+    redemption (``card_cash_back.place_redemption``) adds through the same
+    door and is not refused.
+
+    Args:
+        txn: The row a purchase would be added to.
+        is_cash_back: Whether it is a row of its card's Cash back item
+            (``card_cash_back_item``), asked by the caller because a screen
+            asks it of every row it draws at once.
+
+    Returns:
+        The refusal, naming the row, or ``None``.
+    """
+    closed = closed_purchases_refusal(txn)
+    if closed is not None or not is_cash_back:
+        return closed
+    return (
+        f"{txn.name} lists the cash back your card has redeemed.  Record a "
+        f"redemption with Redeem on the card's page."
+    )
+
+
 def _reject_closed_purchases(txn: Transaction) -> None:
     """Raise :func:`closed_purchases_refusal`'s answer, for the three doors that write.
 

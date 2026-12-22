@@ -40,6 +40,7 @@ ids stays in the route (``routes/templates/_instances``).
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import recurrence_engine
+from app.services.card_cash_back_item import is_a_cash_back_item
 from app.utils.balance_predicates import is_projected_clause
 
 
@@ -124,6 +125,13 @@ def unruled_live_rows(template) -> list[Transaction]:
     owner's (**R-BAL43**) and is skipped like any overridden row, so a
     later category edit on the definition does not reach it.
 
+    **A card's Cash back item is the one whose SETTLED rows follow it**
+    (step#1038, ruling#5812: "all cash back counts under one category he picks
+    for the item").  Its rows are Paid from birth, so the Projected test would
+    select none of them and a category picked for the item would file nothing.
+    What follows is where the money is filed and never how much moved: a
+    settled row is worth its entries, and its $0.00 price is the item's.
+
     Args:
         template: The rule-less
             :class:`~app.models.transaction_template.TransactionTemplate`.
@@ -135,17 +143,14 @@ def unruled_live_rows(template) -> list[Transaction]:
         definition whose recurrence was CLEARED keeps whatever survived that
         sweep, and this must be correct for all three.
     """
-    return (
-        db.session.query(Transaction)
-        .filter(
-            Transaction.template_id == template.id,
-            is_projected_clause(Transaction),
-            Transaction.is_override.is_(False),
-            Transaction.is_deleted.is_(False),
-        )
-        .order_by(Transaction.id)
-        .all()
+    rows = db.session.query(Transaction).filter(
+        Transaction.template_id == template.id,
+        Transaction.is_override.is_(False),
+        Transaction.is_deleted.is_(False),
     )
+    if not is_a_cash_back_item(template.id):
+        rows = rows.filter(is_projected_clause(Transaction))
+    return rows.order_by(Transaction.id).all()
 
 
 def propagate_to_unruled_rows(template) -> list[int]:

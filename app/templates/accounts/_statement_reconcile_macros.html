@@ -320,8 +320,8 @@ under <strong>{{ add.income_category }}</strong>.
 
   {% elif offer.is_add and card.panel.add.redeems_cash_back %}
   {# CASH BACK ON A CREDIT CARD (step#1038, ruling#5568): the same door,
-     recording a redemption, a row of the card's one Cash back item, so the
-     pane names the item and the category the item files its rows under. #}
+     recording a redemption, an entry under the card's one Cash back item, so
+     the pane names the item and the category the item files it under. #}
   <p class="small mb-2">
     Add records this as cash back redeemed under this card's
     <strong>{{ card.panel.add.cash_back_item }}</strong> item, lowering what you

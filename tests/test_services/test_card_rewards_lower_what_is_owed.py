@@ -245,7 +245,7 @@ class TestARecordedRedemption:
         ]
         assert _price(template, _FEB_13, feb_10) == Decimal("1225.00")
 
-        _redemption(seed_user, card, "25.00", _day(2, 4), recorded=True)
+        _redemption(seed_user, card, "25.00", _day(2, 4), shown=True)
 
         assert _held(card, feb_10, feb_11, as_of=feb_10) == [
             Decimal("-1225.00"), Decimal("-1225.00"),

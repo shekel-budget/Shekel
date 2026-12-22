@@ -458,7 +458,7 @@ class CreationBars:
     def redeems_cash_back(self, merchant_id: "int | None") -> bool:
         """Return whether money coming in from this merchant redeems cash back.
 
-        step#1038, ruling#5568: a redemption is a row of the card's one Cash
+        step#1038, ruling#5568: a redemption is an entry under the card's one Cash
         back item, so a line the card's own statement calls cash back is one
         **before any answer the owner gave is read**, as a payment to the card
         is (:func:`line_pipeline`).  It is the ONE statement of which lines

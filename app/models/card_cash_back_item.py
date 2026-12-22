@@ -1,24 +1,24 @@
 """
 Shekel Budget App -- Card Cash Back Item Model (budget schema)
 
-WHICH DEFINITION a card's cash back redemptions are rows of (step#1038,
+WHICH DEFINITION a card's cash back redemptions are entries under (step#1038,
 ruling#5568: "The card owns one 'Cash back' item, and every redemption is an
 entry under it").
 
 A redemption is a credit on the card that lowers what it owes, by hand or by
-the issuer's automatic redemption, and it is told from a refund or any other
-credit by WHICH DEFINITION its row belongs to: the income definition this row
-names.  So the reader of a redemption asks an id, never a name or a category
-(``.claude/rules/coding.md``, reference tables), and a redemption recorded by
-the statement import and one added by hand are the same kind of row.
+the issuer's automatic redemption.  It is stored as a refund is, a purchase
+below zero under a spending row (ruling#5812), and told from one by WHICH
+DEFINITION that row belongs to: the one this row names.  So the reader of a
+redemption asks an id, never a name or a category (``.claude/rules/coding.md``,
+reference tables), and a redemption recorded by the statement import and one
+added by hand are the same kind of entry.
 
 **The definition is an ordinary rule-less transaction definition**
 (:class:`~app.models.transaction_template.TransactionTemplate`, ruling
-**R-BAL20**): an INCOME definition on the card with no repeat, made by
-:func:`app.services.card_cash_back.cash_back_item_for` the first time a write
-door needs it.  Each of its rows states its own figure (a redemption is not a
-price the item repeats), so the item holds as many rows in a paycheck as
-redemptions fell in it.
+**R-BAL20**): a spending ENVELOPE on the card with no repeat, budgeting $0.00,
+made by :func:`app.services.card_cash_back.cash_back_item_for` the first time a
+write door needs it.  It holds one row a paycheck, and the row holds each
+redemption made in it.
 
 **The card is named ONCE.**  ``card_account_id`` sits beside the definition's
 ``account_id`` because the one-per-card key needs a column on THIS table, and
@@ -56,15 +56,15 @@ from app.models.mixins import TimestampMixin, UserScopedMixin
 
 
 class CardCashBackItem(UserScopedMixin, TimestampMixin, db.Model):
-    """A card's one Cash back item: the definition its redemptions are rows of.
+    """A card's one Cash back item: the definition its redemptions are entries under.
 
     Columns:
 
       ``card_account_id``        -- the card; at most one row per card
           (``uq_card_cash_back_items_card_account_id``), and the row dies
           with it (``fk_card_cash_back_items_owner``, CASCADE).
-      ``transaction_template_id`` -- the income definition every redemption
-          on the card is a row of, held on the card by
+      ``transaction_template_id`` -- the spending definition every redemption
+          on the card is an entry under, held on the card by
           ``fk_card_cash_back_items_definition``, and the row dies with it
           (CASCADE); indexed by
           ``uq_card_cash_back_items_transaction_template_id``.

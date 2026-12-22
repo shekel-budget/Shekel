@@ -4,8 +4,8 @@ step#1038, task#5635, ruling#5568: "The card owns one 'Cash back' item, and
 every redemption is an entry under it: an imported cash-back line lands there
 by itself".  A line the card's own statement calls cash back is a redemption
 before any answer the owner gave is read, as a payment to the card is a
-payment; the income door records it as a row of the item, owning the line's
-figure, settled on the day the card credited it.
+payment; the income door records it as an entry below zero under the item, the
+way a refund is recorded (ruling#5812), dated the day the card credited it.
 
 The figures and the store are made up; the cash back names are the bank's own
 words.
@@ -17,13 +17,19 @@ from decimal import Decimal
 import pytest
 
 from app import ref_cache
-from app.enums import StatementSourceEnum, StatusEnum, TxnTypeEnum
-from app.exceptions import ValidationError
+from app.enums import (
+    MovementFigureSourceEnum,
+    SettledDayBasisEnum,
+    StatementSourceEnum,
+    StatusEnum,
+    TxnTypeEnum,
+)
 from app.extensions import db
 from app.models.card_cash_back_item import CardCashBackItem
 from app.models.merchant_rule import MerchantRule
 from app.models.statement_match import StatementMatch
 from app.models.transaction import Transaction
+from app.models.transaction_entry import TransactionEntry
 from app.models.transaction_template import TransactionTemplate
 from app.services import balance_at, statement_match
 from app.services.balance_at import BalanceContext
@@ -110,13 +116,22 @@ def _balance(seed_user, account):
     )
 
 
-def _income_rows():
-    """Return every live income row the app holds, on any account."""
-    return db.session.query(Transaction).filter(
-        Transaction.transaction_type_id
-        == ref_cache.txn_type_id(TxnTypeEnum.INCOME),
-        Transaction.is_deleted.is_(False),
-    ).all()
+def _entry_of(recorded):
+    """Return the entry the act *recorded* names: the redemption it wrote."""
+    match = db.session.get(StatementMatch, recorded.match_id)
+    (named,) = [
+        member.transaction_entry_id for member in match.members
+        if member.transaction_entry_id is not None
+    ]
+    return db.session.get(TransactionEntry, named)
+
+
+def _undo(seed_user, card, recorded):
+    """Press Undo on the act *recorded*, and commit it."""
+    statement_match.release_match(
+        recorded.match_id, seed_user["user"].id, card.id,
+    )
+    db.session.commit()
 
 
 def _one_card(seed_user, account):
@@ -130,10 +145,10 @@ class TestTheImportRecordsARedemption:
     """$15.00 of cash back on a card owing $800.00."""
 
     @pytest.mark.parametrize("name", _CASH_BACK)
-    def test_it_is_a_row_of_the_cards_Cash_back_item(
+    def test_it_is_an_entry_under_the_cards_Cash_back_item(
         self, app, db, seed_user, card, name,
     ):
-        """The row is the item's, owns $15.00, is dated and settled that day."""
+        """-$15.00 the bank showed that day, in a Paid spending row of the item."""
         checking = seed_user["account"]
         line = _money_in(seed_user, card, name, "15.00")
         held = _balance(seed_user, checking)
@@ -144,14 +159,30 @@ class TestTheImportRecordsARedemption:
         item = held_cash_back_item(card.id)
         assert row.template_id == item.id
         assert item.name == CASH_BACK_ITEM_NAME
-        assert item.account_id == card.id
-        assert row.account_id == card.id
-        # The row owns the line's figure, beside the flag a row of a many-row
-        # definition carries for one (R-BAL43).
-        assert row.estimated_amount == Decimal("15.00")
-        assert row.is_override is True
-        assert row.due_date == line.posted_on
-        assert row.status_id == ref_cache.status_id(StatusEnum.RECEIVED)
+        assert item.account_id == row.account_id == card.id
+        # The item's row for the paycheck: spending, $0.00 planned, Paid.
+        assert row.transaction_type_id == ref_cache.txn_type_id(
+            TxnTypeEnum.EXPENSE,
+        )
+        assert item.is_envelope is True
+        assert row.due_date == seed_user["bootstrap_period"].start_date
+        assert row.status_id == ref_cache.status_id(StatusEnum.DONE)
+        assert row.settled_on == line.posted_on
+        # The redemption: money back, in the bank's figure, on the bank's day.
+        entry = _entry_of(recorded)
+        assert row.entries == [entry]
+        assert entry.amount == Decimal("-15.00")
+        assert entry.account_id == card.id
+        assert entry.covers_settlement is False
+        assert entry.description == name
+        assert entry.figure_source_id == ref_cache.movement_figure_source_id(
+            MovementFigureSourceEnum.OBSERVED,
+        )
+        assert entry.purchased_on == entry.settled_on == line.posted_on
+        assert entry.settled_day_basis_id == ref_cache.settled_day_basis_id(
+            SettledDayBasisEnum.OBSERVED,
+        )
+        # The act reports what came in.
         assert recorded.amount == Decimal("15.00")
         match = db.session.get(StatementMatch, recorded.match_id)
         assert [
@@ -166,10 +197,52 @@ class TestTheImportRecordsARedemption:
         assert _balance(seed_user, checking) == held
         assert review_set(a_scope(seed_user, card)).unmatched == ()
 
-    def test_a_second_one_is_a_second_row_of_the_same_item(
+    @pytest.mark.parametrize("second_day", (5, 7))
+    def test_a_second_one_in_the_paycheck_joins_the_row(
+        self, app, db, seed_user, card, second_day,
+    ):
+        """$15.00 and $25.00, on one day or two: one item, one row, two entries.
+
+        The row keeps the day its first redemption closed it on, and the card
+        owes both less: -800.00 + 15.00 + 25.00 = -760.00.
+        """
+        first = _recorded(
+            seed_user, card, _money_in(seed_user, card, _CASH_BACK[0], "15.00"),
+        )
+        second = _recorded(
+            seed_user, card,
+            _money_in(
+                seed_user, card, _CASH_BACK[1], "25.00", offset=second_day,
+            ),
+        )
+
+        assert first.transaction_id == second.transaction_id
+        row = db.session.get(Transaction, first.transaction_id)
+        assert [entry.amount for entry in row.entries] == [
+            Decimal("-15.00"), Decimal("-25.00"),
+        ]
+        assert row.settled_on == _day(seed_user)
+        assert db.session.query(CardCashBackItem).count() == 1
+        assert _balance(seed_user, card) == Decimal("-760.00")
+
+    def test_its_undo_takes_the_row_and_the_item_with_its_last_row(
         self, app, db, seed_user, card,
     ):
-        """Two redemptions in one paycheck, two days apart: one item, two rows."""
+        """R-BAL27: the item goes with its last row, and the line is open again."""
+        line = _money_in(seed_user, card, _CASH_BACK[0], "15.00")
+
+        _undo(seed_user, card, _recorded(seed_user, card, line))
+
+        assert db.session.query(Transaction).count() == 0
+        assert held_cash_back_item(card.id) is None
+        assert db.session.query(CardCashBackItem).count() == 0
+        assert _balance(seed_user, card) == _OWED
+        assert [one.line_id for one in review_set(
+            a_scope(seed_user, card),
+        ).unmatched] == [line.id]
+
+    def test_undoing_one_of_two_leaves_the_other(self, app, db, seed_user, card):
+        """The first, whose act made the row, undone: the row stays with the second."""
         first = _recorded(
             seed_user, card, _money_in(seed_user, card, _CASH_BACK[0], "15.00"),
         )
@@ -177,56 +250,16 @@ class TestTheImportRecordsARedemption:
             seed_user, card,
             _money_in(seed_user, card, _CASH_BACK[1], "25.00", offset=7),
         )
+        kept = _entry_of(second)
 
-        rows = [
-            db.session.get(Transaction, recorded.transaction_id)
-            for recorded in (first, second)
-        ]
-        assert rows[0].template_id == rows[1].template_id
-        assert rows[0].pay_period_id == rows[1].pay_period_id
-        assert [row.estimated_amount for row in rows] == [
-            Decimal("15.00"), Decimal("25.00"),
-        ]
-        assert db.session.query(CardCashBackItem).count() == 1
+        _undo(seed_user, card, first)
 
-    def test_a_second_one_the_SAME_day_is_refused_and_writes_nothing(
-        self, app, db, seed_user, card,
-    ):
-        """The item answers one row a day, refused with a sentence, not a 500."""
-        _recorded(
-            seed_user, card, _money_in(seed_user, card, _CASH_BACK[0], "15.00"),
-        )
-        again = _money_in(seed_user, card, _CASH_BACK[1], "25.00")
-
-        with pytest.raises(ValidationError, match="already holds a cash back"):
-            add_income(
-                seed_user, IncomeCreation(line_id=again.id), account=card,
-            )
-        db.session.rollback()
-
-        assert [row.estimated_amount for row in _income_rows()] == [
-            Decimal("15.00"),
-        ]
-
-    def test_its_undo_takes_the_row_and_the_item_with_its_last_row(
-        self, app, db, seed_user, card,
-    ):
-        """R-BAL27: the item goes with its last row, and the line is open again."""
-        line = _money_in(seed_user, card, _CASH_BACK[0], "15.00")
-        recorded = _recorded(seed_user, card, line)
-
-        statement_match.release_match(
-            recorded.match_id, seed_user["user"].id, card.id,
-        )
-        db.session.commit()
-
-        assert _income_rows() == []
-        assert held_cash_back_item(card.id) is None
-        assert db.session.query(CardCashBackItem).count() == 0
-        assert _balance(seed_user, card) == _OWED
-        assert [one.line_id for one in review_set(
-            a_scope(seed_user, card),
-        ).unmatched] == [line.id]
+        db.session.expire_all()
+        row = db.session.get(Transaction, second.transaction_id)
+        assert row.entries == [kept]
+        assert row.template_id == held_cash_back_item(card.id).id
+        # -800.00 + 25.00.
+        assert _balance(seed_user, card) == Decimal("-775.00")
 
 
 class TestNoAnswerDivertsIt:

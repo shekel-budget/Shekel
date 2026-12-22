@@ -22,7 +22,6 @@ from app.models.category import Category
 from app.models.account import Account
 from app.models.transaction import Transaction
 from app.services import (
-    card_cash_back,
     category_service,
     credit_workflow,
     definition_delete,
@@ -32,6 +31,7 @@ from app.services import (
     transaction_service,
 )
 from app.services.account_resolver import resolve_cash_flow_set
+from app.services.card_cash_back_item import is_a_cash_back_item
 from app.services.card_today import date_left_by_a_move
 from app.services.cash_flow_set import CashFlowSet
 from app.services.balance_at import BalanceContext
@@ -226,7 +226,7 @@ def render_full_edit(txn, *, page_refusal):
     return render_template(
         "grid/_transaction_full_edit.html",
         card_id=full_edit_dom_id(txn.id),
-        can_repeat=item_controls.can_repeat,
+        is_cash_back=item_controls.is_cash_back,
         # A date a move left on a card opens its box (ruling#2991).
         date_left_by_a_move=date_left_by_a_move(txn, calendar),
         page_refusal=page_refusal,
@@ -356,7 +356,12 @@ def render_full_edit(txn, *, page_refusal):
         # amount is correctable exactly when the settle verb takes its MANUAL
         # branch.  An envelope carrying purchases settles at ``sum(entries)``,
         # so an Actual box beside it would take a figure the settle discards.
-        amount_correctable=not transaction_service.settles_from_entries(txn),
+        # A card's Cash back row is its redemptions even once it holds none
+        # (step#1038), so it offers no box either.
+        amount_correctable=not (
+            item_controls.is_cash_back
+            or transaction_service.settles_from_entries(txn)
+        ),
         # **A CC payback's ESTIMATE is not its own to state either**, which is
         # the same sentence one box over: a payback is worth the card spend of
         # the row it repays, so you change it by changing what went on the
@@ -434,11 +439,15 @@ class _ItemControls(NamedTuple):
     Attributes:
         categories: The category select's options, empty for a row that is
             not placed.
-        can_repeat: Whether the card offers *Make this repeat*.
+        is_cash_back: Whether the item is its card's Cash back item
+            (step#1038), whose every control reads what that item is: its
+            category stays open though its row is Paid and reaches every row
+            of it, and it never stops tracking its entries, never repeats and
+            takes no typed Actual.
     """
 
     categories: list[Category]
-    can_repeat: bool
+    is_cash_back: bool
 
 
 def _item_controls(txn: Transaction) -> _ItemControls:
@@ -456,9 +465,10 @@ def _item_controls(txn: Transaction) -> _ItemControls:
     definition's (edited on the template form) or, until the family's
     cutover, a legacy row's own, which the popover has never offered.
 
-    *Make this repeat* is offered for a placed row, but not for a row of a
-    card's Cash back item, which never repeats (step#1038) and whose edit
-    form refuses it.
+    *Track individual purchases* and *Make this repeat* are offered for a
+    placed row, but not for a row of a card's Cash back item, which is its
+    entries and never repeats (step#1038): the PATCH door and the item's edit
+    form refuse each.
 
     Args:
         txn: The row, owner-established by the caller.
@@ -468,12 +478,12 @@ def _item_controls(txn: Transaction) -> _ItemControls:
         query.
     """
     if not txn.is_placed:
-        return _ItemControls(categories=[], can_repeat=False)
+        return _ItemControls(categories=[], is_cash_back=False)
     return _ItemControls(
         categories=category_service.list_categories_for_edit(
             current_user.id, txn.category,
         ),
-        can_repeat=not card_cash_back.is_a_cash_back_item(txn.template_id),
+        is_cash_back=is_a_cash_back_item(txn.template_id),
     )
 
 

@@ -2,11 +2,12 @@
 Shekel Budget App -- a card's one Cash back item, made where a write needs it (step#1038)
 
 :func:`app.services.card_cash_back.cash_back_item_for` is the one producer of
-the item every redemption on a card is a row of (ruling#5568):
+the item every redemption on a card is an entry under (ruling#5568):
 
-* the first call makes the item, an income definition on the card with no
-  repeat, no category, named "Cash back", priced $0.00 from the day given,
-  and the link naming it;
+* the first call makes the item, a spending envelope on the card with no
+  repeat, no category, named "Cash back", priced $0.00 from the day given
+  (ruling#5812: its entries are money back, never income), and the link
+  naming it;
 * every later call answers the same definition and writes nothing;
 * an account that is not a card is refused before anything is written;
 * the two questions the doors ask answer for the item and only for it.
@@ -28,8 +29,8 @@ from app.services.card_cash_back import (
     CASH_BACK_ITEM_NAME,
     cash_back_item_for,
     holds_a_cash_back_item,
-    is_a_cash_back_item,
 )
+from app.services.card_cash_back_item import is_a_cash_back_item
 from tests._test_helpers import create_account_of_type
 
 #: The day the item's price is dated from in these tests; the series is flat,
@@ -53,7 +54,7 @@ class TestTheFirstCallMakesTheItem:
     """What the item is when it is made."""
 
     def test_the_item_and_its_link(self, app, seed_user):
-        """An income definition on the card, uncategorized, $0.00, and its link."""
+        """A spending envelope on the card, uncategorized, $0.00, and its link."""
         with app.app_context():
             card = _card(seed_user)
             db.session.commit()
@@ -65,9 +66,9 @@ class TestTheFirstCallMakesTheItem:
             assert item.user_id == card.user_id
             assert item.name == CASH_BACK_ITEM_NAME == "Cash back"
             assert item.category_id is None
-            assert item.transaction_type_id == ref_cache.txn_type_id(TxnTypeEnum.INCOME)
+            assert item.transaction_type_id == ref_cache.txn_type_id(TxnTypeEnum.EXPENSE)
             assert item.recurs is False
-            assert item.is_envelope is False
+            assert item.is_envelope is True
             assert item.companion_visible is False
             versions = template_amount_service.amount_versions(item)
             assert [(v.effective_date, v.amount) for v in versions] == [

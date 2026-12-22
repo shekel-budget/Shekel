@@ -2,20 +2,19 @@
 Shekel Budget App -- the card page's Redeem door (step#1038, task#5577)
 
 ruling#5568: "a Redeem button adds one by hand".  The Cash back card on a
-card's cash detail page posts an amount and the day the card credits it to
-``card.redeem_cash_back``, which plans a row of the card's Cash back item on
-that day (``card_cash_back.redeem_by_hand``): a credit on the card, PROJECTED
-until the owner marks it or the statement's cash-back line is matched to it.
-Every refusal is a sentence, flashed before anything is written.
+card's cash detail page posts an amount and the day the owner redeemed it to
+``card.redeem_cash_back``, which records an entry below zero under the card's
+Cash back item (``card_cash_back.redeem_by_hand``, ruling#5812): a credit on
+the card, on no bank day until the statement's cash-back line is matched to
+it.  Every refusal is a sentence, flashed before anything is written.
 
 **The one card**: a Visa with terms from 60 days back at 1.50%, its books
 opened holding $3.00 of cash back, and $1,000 made and posted 3 days ago,
-which earns 15.00: $18.00 from then on.  **Today is the read pass's day**
-(:func:`_today`), the one the page draws and the door judges by, read off a
-pass rather than spelled again, so each case holds on any day and in any
-process timezone it runs (CI's Kiritimati is a day ahead of the display
-clock).  The figures are invented, none the owner's.  Each case posts the
-form as the page draws it.
+which earns 15.00: $18.00 from then on.  **Today is the display clock's**
+(``display_today``), the one the page draws and the door judges by, so each
+case holds on any day and in any process timezone it runs (CI's Kiritimati is
+a day ahead of it).  The figures are invented, none the owner's.  Each case
+posts the form as the page draws it.
 """
 
 from datetime import timedelta
@@ -25,15 +24,22 @@ import pytest
 from werkzeug.datastructures import MultiDict
 
 from app import ref_cache
-from app.enums import StatementSourceEnum, StatusEnum, TxnTypeEnum
+from app.enums import (
+    MovementFigureSourceEnum,
+    StatementSourceEnum,
+    StatusEnum,
+    TxnTypeEnum,
+)
 from app.extensions import db
 from app.models.transaction import Transaction
+from app.models.transaction_entry import TransactionEntry
 from app.services import balance_at
 from app.services.balance_at import BalanceContext, card_rewards
 from app.services.card_cash_back import held_cash_back_item
 from app.services.cash_ledger import account_opening_fact
 from app.services.opening_service import BooksOpening, apply_opening_restatement
-from app.services.statement_match import file_new_swipes, review_set
+from app.services.statement_match import RowKind, file_new_swipes, review_set
+from app.utils.dates import display_today
 from tests._request_race import race_two_requests, signed_in_clients
 from tests._test_helpers import create_account_of_type
 from tests.test_routes._statement_forms import form_fields
@@ -47,11 +53,6 @@ from tests.test_services.test_statement_match._builders import (
 
 #: How every refusal ends.
 _UNCHANGED = "  Nothing was changed."
-
-
-def _today(seed_user):
-    """The day a read pass built now holds: the page's day and the door's."""
-    return BalanceContext.build(seed_user["user"].id).as_of
 
 
 def _words(day):
@@ -72,7 +73,7 @@ def _visa(seed_user, periods, *, threshold=None, opening="3.00"):
     counts from $0.00 and $1,000 earns it $15.00).
     """
     card = _card(seed_user, threshold=threshold, opening=opening)
-    _posted(seed_user, periods, card, "1000.00", _today(seed_user) - timedelta(days=3))
+    _posted(seed_user, periods, card, "1000.00", display_today() - timedelta(days=3))
     return card
 
 
@@ -90,17 +91,15 @@ def _redeem(client, card, amount, on=None):
 
 
 def _redemptions(card):
-    """The live rows of *card*'s Cash back item, oldest first; none before one is made."""
+    """The entries under *card*'s Cash back item, oldest first; none before one is made."""
     item = held_cash_back_item(card.id)
     if item is None:
         return []
     return (
-        db.session.query(Transaction)
-        .filter(
-            Transaction.template_id == item.id,
-            Transaction.is_deleted.is_(False),
-        )
-        .order_by(Transaction.id)
+        db.session.query(TransactionEntry)
+        .join(Transaction, Transaction.id == TransactionEntry.transaction_id)
+        .filter(Transaction.template_id == item.id)
+        .order_by(TransactionEntry.id)
         .all()
     )
 
@@ -118,19 +117,19 @@ def _refused(client, card, response, sentence):
     assert _redemptions(card) == []
 
 
-class TestARedemptionIsPlanned:
-    """A row of the card's Cash back item, planned on the day the card credits it."""
+class TestARedemptionIsRecorded:
+    """An entry under the card's Cash back item, on the day the owner redeemed it."""
 
     @pytest.mark.parametrize("threshold", [None, Decimal("25.00")])
     def test_ten_of_its_eighteen_dollars_today(
         self, auth_client, seed_user, seed_periods_today, threshold,
     ):
-        """$10.00 today: one projected row owning $10.00, $8.00 left, the card owing $10.00 less.
+        """$10.00 today: one entry of -$10.00, $8.00 left, the card owing $10.00 less.
 
         18.00 - 10.00 = $8.00.  With $25.00 in force the card has not reached
         it, so redeeming by hand reads the same with or without a threshold.
         """
-        today = _today(seed_user)
+        today = display_today()
         card = _visa(seed_user, seed_periods_today, threshold=threshold)
         later = today + timedelta(days=2)
         ctx = BalanceContext.build(seed_user["user"].id)
@@ -141,17 +140,23 @@ class TestARedemptionIsPlanned:
         assert resp.status_code == 302
         assert resp.headers["Location"].endswith(f"/accounts/{card.id}/details")
         assert _flashes(auth_client) == [
-            f"Planned a $10.00 cash back redemption on Visa for {_words(today)}.  "
-            f"It lowers what the card owes from that day.  Mark it received "
-            f"once the card credits it, or import the statement that shows it.",
+            f"Recorded a $10.00 cash back redemption on Visa for {_words(today)}.  "
+            f"It lowers what the card owes from that day.  When you import the "
+            f"statement that shows it, its line is offered as the match.",
         ]
-        (row,) = _redemptions(card)
-        assert row.account_id == card.id
-        assert row.transaction_type_id == ref_cache.txn_type_id(TxnTypeEnum.INCOME)
-        assert row.due_date == today
-        assert row.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
-        assert row.estimated_amount == Decimal("10.00")
-        assert row.is_override is True
+        (entry,) = _redemptions(card)
+        assert entry.account_id == card.id
+        assert entry.amount == Decimal("-10.00")
+        assert entry.purchased_on == today
+        # On no statement yet, and the owner's own figure.
+        assert entry.settled_on is None
+        assert entry.figure_source_id == ref_cache.movement_figure_source_id(
+            MovementFigureSourceEnum.TYPED,
+        )
+        row = entry.transaction
+        assert row.transaction_type_id == ref_cache.txn_type_id(TxnTypeEnum.EXPENSE)
+        assert row.status_id == ref_cache.status_id(StatusEnum.DONE)
+        assert row.settled_on == today
         assert _cash_back(card) == Decimal("8.00")
         owed_after = balance_at.balance_at(
             card, BalanceContext.build(seed_user["user"].id), later,
@@ -171,22 +176,23 @@ class TestARedemptionIsPlanned:
         assert [name for name, _value in drawn] == [
             "csrf_token", "amount", "redeems_on",
         ]
-        assert dict(drawn)["redeems_on"] == _today(seed_user).isoformat()
+        assert dict(drawn)["redeems_on"] == display_today().isoformat()
         assert dict(drawn)["amount"] == ""
         assert 'id="card-rewards-balance">$8.00</dd>' in _page(auth_client, card)
 
-    def test_a_day_ahead_is_planned_on_it(
+    def test_two_on_one_day_are_two_redemptions(
         self, auth_client, seed_user, seed_periods_today,
     ):
-        """$18.00 credited 5 days on: the row is due then, and today still reads $18.00."""
+        """$5.00 and $5.00 again today: two entries in one row, 18.00 - 10.00 = $8.00."""
         card = _visa(seed_user, seed_periods_today)
-        ahead = _today(seed_user) + timedelta(days=5)
 
-        _redeem(auth_client, card, "18.00", ahead)
+        _redeem(auth_client, card, "5.00")
+        _redeem(auth_client, card, "5.00")
 
-        (row,) = _redemptions(card)
-        assert row.due_date == ahead
-        assert _cash_back(card) == Decimal("18.00")
+        first, second = _redemptions(card)
+        assert (first.amount, second.amount) == (Decimal("-5.00"), Decimal("-5.00"))
+        assert first.transaction_id == second.transaction_id
+        assert _cash_back(card) == Decimal("8.00")
 
 
 class TestTheDoorRefuses:
@@ -202,7 +208,7 @@ class TestTheDoorRefuses:
 
         _refused(
             auth_client, card, resp,
-            f"Redeeming $18.01 on {_words(_today(seed_user))} is $0.01 more cash "
+            f"Redeeming $18.01 on {_words(display_today())} is $0.01 more cash "
             f"back than Visa holds at the end of that day, as this app works it "
             f"out from the card's purchases and redemptions.{_UNCHANGED}",
         )
@@ -218,7 +224,7 @@ class TestTheDoorRefuses:
 
         _refused(
             auth_client, card, resp,
-            f"Redeeming $15.01 on {_words(_today(seed_user))} is $0.01 more cash "
+            f"Redeeming $15.01 on {_words(display_today())} is $0.01 more cash "
             f"back than Visa holds at the end of that day, as this app works it "
             f"out from the card's purchases and redemptions.  The cash back it "
             f"held when its books opened on {opened} is not stated, so this "
@@ -250,7 +256,7 @@ class TestTheDoorRefuses:
         today: the refusal is the day's, not the figure's.
         """
         card = _visa(seed_user, seed_periods_today, opening=None)
-        opened_on = _today(seed_user) - timedelta(days=10)
+        opened_on = display_today() - timedelta(days=10)
         apply_opening_restatement(account=card, opening=BooksOpening(
             opened_on, account_opening_fact(card.id).opening_equity,
             rewards=Decimal("3.00"),
@@ -271,9 +277,9 @@ class TestTheDoorRefuses:
     def test_a_day_no_pay_period_covers(
         self, auth_client, seed_user, seed_periods_today,
     ):
-        """400 days on is past the saved schedule's end: no budget holds it."""
+        """400 days back is before the saved schedule's start: no budget holds it."""
         card = _visa(seed_user, seed_periods_today)
-        far = _today(seed_user) + timedelta(days=400)
+        far = display_today() - timedelta(days=400)
 
         resp = _redeem(auth_client, card, "1.00", far)
 
@@ -287,17 +293,17 @@ class TestTheDoorRefuses:
     def test_one_dated_before_a_redemption_it_leaves_too_little_for(
         self, auth_client, seed_user, seed_periods_today,
     ):
-        """$18.00 planned 2 days on; then $5.00 yesterday would leave it $5.00 short.
+        """$18.00 redeemed today; then $5.00 yesterday would leave it $5.00 short.
 
-        Yesterday holds $18.00, so $5.00 is covered that day, but 2 days on
-        then ends at 18.00 - 5.00 - 18.00 = -$5.00: the same money redeemed
-        twice, as when a redemption the statement brought in is recorded
-        again by hand, dated before it.
+        Yesterday holds $18.00, so $5.00 is covered that day, but today then
+        ends at 18.00 - 5.00 - 18.00 = -$5.00: the same money redeemed twice,
+        as when a redemption the statement brought in is recorded again by
+        hand, dated before it.
         """
-        today = _today(seed_user)
+        today = display_today()
         card = _visa(seed_user, seed_periods_today)
-        _redeem(auth_client, card, "18.00", today + timedelta(days=2))
-        (planned,) = _redemptions(card)
+        _redeem(auth_client, card, "18.00")
+        (held,) = _redemptions(card)
         _flashes(auth_client)
 
         resp = _redeem(auth_client, card, "5.00", today - timedelta(days=1))
@@ -306,31 +312,25 @@ class TestTheDoorRefuses:
         assert _flashes(auth_client)[-1] == (
             f"Redeeming $5.00 on {_words(today - timedelta(days=1))} would leave "
             f"Visa's cash back $5.00 short of the redemption already there on "
-            f"{_words(today + timedelta(days=2))}.  If that is this redemption, "
+            f"{_words(today)}.  If that is this redemption, "
             f"it is recorded already.{_UNCHANGED}"
         )
-        assert _redemptions(card) == [planned]
+        assert _redemptions(card) == [held]
 
-    def test_a_second_on_the_same_day(
-        self, auth_client, seed_user, seed_periods_today,
-    ):
-        """$5.00 today, then $5.00 today again: covered ($8.00 left), but one a day."""
-        today = _today(seed_user)
+    def test_a_day_to_come(self, auth_client, seed_user, seed_periods_today):
+        """Tomorrow: a redemption is recorded once made, as every entry is (R-M)."""
         card = _visa(seed_user, seed_periods_today)
-        _redeem(auth_client, card, "5.00")
-        (first,) = _redemptions(card)
+        today = display_today()
+        tomorrow = today + timedelta(days=1)
 
-        resp = _redeem(auth_client, card, "5.00")
+        resp = _redeem(auth_client, card, "1.00", tomorrow)
 
-        assert resp.status_code == 302
-        assert _flashes(auth_client)[-1] == (
-            f"Visa already holds a cash back redemption on {today.isoformat()} "
-            f"under its Cash back item, which holds one a day.  If this is that "
-            f"redemption, it is there already: match its statement line to that "
-            f"row.  If the card redeemed twice that day, change that row's "
-            f"amount to the two together.{_UNCHANGED}"
+        _refused(
+            auth_client, card, resp,
+            f"{_words(tomorrow)} has not come yet, and a redemption is recorded "
+            f"once you have made it.  Record it here that day, or date it "
+            f"{_words(today)} or before.{_UNCHANGED}",
         )
-        assert _redemptions(card) == [first]
 
     def test_a_blank_amount_is_refused_by_the_form(
         self, auth_client, seed_user, seed_periods_today,
@@ -356,7 +356,7 @@ class TestTheGate:
 
         resp = auth_client.post(
             _door(checking.id),
-            data={"amount": "1.00", "redeems_on": _today(seed_user).isoformat()},
+            data={"amount": "1.00", "redeems_on": display_today().isoformat()},
         )
 
         assert resp.status_code == 404
@@ -384,7 +384,7 @@ class TestTheGate:
 
         resp = auth_client.post(
             _door(card.id),
-            data={"amount": "1.00", "redeems_on": _today(seed_user).isoformat()},
+            data={"amount": "1.00", "redeems_on": display_today().isoformat()},
         )
 
         assert resp.status_code == 404
@@ -401,7 +401,7 @@ class TestTwoPressesAtOnce:
         """Two clients press $10.00 today at once: one redemption, $8.00 left.
 
         The second waits for the first's commit, then walks the cash back with
-        its row counted: 18.00 - 10.00 - 10.00 = -$2.00, refused.  The harness's
+        its entry counted: 18.00 - 10.00 - 10.00 = -$2.00, refused.  The harness's
         control is that the second is seen waiting on the owner's key.
         """
         with app.app_context():
@@ -425,33 +425,33 @@ class TestTwoPressesAtOnce:
             assert first.response.status_code == 302
             assert second.response.status_code == 302
             assert _flashes(two) == [
-                f"Redeeming $10.00 on {_words(_today(seed_user))} is $2.00 more "
+                f"Redeeming $10.00 on {_words(display_today())} is $2.00 more "
                 f"cash back than Visa holds at the end of that day, as this app "
                 f"works it out from the card's purchases and redemptions."
                 f"{_UNCHANGED}",
             ]
-            assert [row.estimated_amount for row in _redemptions(card)] == [
-                Decimal("10.00"),
+            assert [entry.amount for entry in _redemptions(card)] == [
+                Decimal("-10.00"),
             ]
 
 
 class TestTheImportOffersItAsTheLinesMatch:
-    """The statement's cash-back line is offered the planned row, never recorded beside it."""
+    """The statement's cash-back line is offered the redemption, never recorded beside it."""
 
     @pytest.mark.parametrize("posted_after", [0, 2])
-    def test_the_line_is_paired_with_the_planned_row(
+    def test_the_line_is_paired_with_the_redemption(
         self, auth_client, seed_user, seed_periods_today, posted_after,
     ):
         """$10.00 redeemed by hand 3 days ago; the statement shows it that day or 2 days after.
 
-        The import files nothing: it suggests the planned row as the line's
+        The import files nothing: it suggests the redemption as the line's
         match, so the cash back still reads 18.00 - 10.00 = $8.00.
         """
-        today = _today(seed_user)
+        today = display_today()
         card = _visa(seed_user, seed_periods_today)
         credited = today - timedelta(days=3)
         _redeem(auth_client, card, "10.00", credited)
-        (planned,) = _redemptions(card)
+        (redeemed,) = _redemptions(card)
         statement = an_import(
             seed_user, card, source=StatementSourceEnum.CAPITAL_ONE_CARD_OFX,
             declared=(today - timedelta(days=30), today),
@@ -467,8 +467,10 @@ class TestTheImportOffersItAsTheLinesMatch:
         db.session.commit()
 
         assert filing.says_nothing is True
-        assert _redemptions(card) == [planned]
+        assert _redemptions(card) == [redeemed]
         (proposal,) = review_set(a_scope(seed_user, card)).proposals
         assert [one.line_id for one in proposal.lines] == [line.id]
-        assert [row.row_id for row in proposal.rows] == [planned.id]
+        assert [(row.kind, row.row_id) for row in proposal.rows] == [
+            (RowKind.PURCHASE, redeemed.id),
+        ]
         assert _cash_back(card) == Decimal("8.00")

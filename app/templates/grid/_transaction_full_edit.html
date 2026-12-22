@@ -845,7 +845,7 @@
         <label class="form-label mb-0 small" for="txn-category-{{ txn.id }}">Category</label>
         <select name="category_id" id="txn-category-{{ txn.id }}"
                 class="form-select form-select-sm"
-                {{ 'disabled' if locked else '' }}>
+                {{ 'disabled' if locked and not is_cash_back else '' }}>
           {% if txn.category_id is none %}
           <option value="" selected>(no category yet)</option>
           {% endif %}
@@ -855,8 +855,13 @@
           </option>
           {% endfor %}
         </select>
+        {# A card's Cash back row (step#1038, ruling#5812): the category is
+           the item's, so picking one here files all of the card's cash back. #}
+        {% if is_cash_back %}
+        <div class="form-text">Files all of this card's cash back, past and to come.</div>
+        {% endif %}
       </div>
-      {% if txn.is_expense %}
+      {% if txn.is_expense and not is_cash_back %}
       <div class="form-check mb-2">
         <input type="checkbox" class="form-check-input" id="is_envelope"
                name="is_envelope" value="true"
@@ -883,7 +888,7 @@
          adopted by a rule that names its date, else replaced by the rule's
          own (R-BAL25).  Not for a row of a card's Cash back item
          (step#1038): it never repeats, and its edit form refuses it. #}
-      {% if can_repeat %}
+      {% if not is_cash_back %}
       <div class="mb-2">
         <a class="small" href="{{ url_for('templates.edit_template', template_id=txn.template_id) }}">
           <i class="bi bi-arrow-repeat"></i> Make this repeat
@@ -922,7 +927,7 @@
      bind ambiguously in the interim. #}
   {% if txn.tracks_purchases %}
   <hr class="my-2">
-  <div class="small fw-semibold mb-1">Purchases</div>
+  <div class="small fw-semibold mb-1">{{ "Redemptions" if is_cash_back else "Purchases" }}</div>
   <div hx-get="{{ url_for('entries.list_entries', txn_id=txn.id) }}"
        hx-trigger="load"
        hx-target="this"

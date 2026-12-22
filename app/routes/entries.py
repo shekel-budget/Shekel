@@ -34,6 +34,7 @@ from app.schemas.validation import (
     ShownLinesSchema,
 )
 from app.services import entry_credit_workflow, entry_service
+from app.services.card_cash_back_item import holds_cash_back
 from app.services.movement_account import purchase_choices
 from app.services.match_press import NOTHING_SHOWN, OwnerOnly, Press, Shown, Silent
 from app.services.pay_calendar import FiledRow, calendar_for
@@ -662,6 +663,13 @@ def create_entry(txn_id):
     # total to zero), and a purchase the door writes carries no CC flag, so
     # its tick files it on the card and touches no payback.
     try:
+        # The list draws this sentence where its Add form would stand, so only
+        # a stale page or a crafted post reaches it (step#1038).
+        refused = entry_service.hand_purchase_refusal(
+            txn, is_cash_back=holds_cash_back(txn),
+        )
+        if refused is not None:
+            raise ValidationError(refused)
         entry_service.create_entry(
             transaction_id=txn.id,
             user_id=current_user.id,

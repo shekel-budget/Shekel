@@ -60,9 +60,12 @@
      owner_viewing     -- bool: whether the session's user owns the row, so
                           the controls may name the owner's bank lines
                           (rulings R-CC130 / R-CC132); the same producer.
-     purchases_closed  -- str or None: why the row takes no purchase
-                          change, in the purchase doors' own sentence
+     purchases_closed  -- str or None: why the row takes no purchase added
+                          by hand, in the add door's own sentence
                           (ruling#4901); the same producer.
+     is_cash_back      -- bool: whether the row is one of its card's Cash
+                          back item (step#1038), which budgets nothing, so no
+                          Remaining is drawn; the same producer.
      page_refusal      -- str, optional -- ``PageOutOfDate.facts`` when the
                           last X or edit was refused because this list named
                           other bank lines than the press would free (ruling
@@ -410,16 +413,18 @@
   {% endif %}
   {% endfor %}
   {% else %}
-  <div class="text-muted small py-2 text-center">No purchases recorded yet</div>
+  <div class="text-muted small py-2 text-center">{{ "No redemptions recorded" if is_cash_back else "No purchases recorded yet" }}</div>
   {% endif %}
 
   {# Remaining balance #}
+  {% if not is_cash_back %}
   <div class="d-flex justify-content-between py-1 small fw-semibold">
     <span>Remaining</span>
     <span class="font-mono{% if remaining < 0 %} text-danger{% endif %}">
       {{ money(remaining) }}
     </span>
   </div>
+  {% endif %}
 
   {# The add form, or why there is none (ruling#4901): the doors' own
      sentence, which says what to do instead.  Nothing above asks it: a row

@@ -37,7 +37,8 @@ from dataclasses import dataclass
 
 from app.models.transaction import Transaction
 from app.services import credit_workflow, entry_credit_workflow, match_withdrawal
-from app.services.entry_service._refusals import closed_purchases_refusal
+from app.services.card_cash_back_item import rows_of_cash_back
+from app.services.entry_service._refusals import hand_purchase_refusal
 from app.services.match_withdrawal import MatchWithdrawal
 
 
@@ -83,17 +84,21 @@ class PurchaseControls:
             route, never from a posted field: the phone card's ``can_edit``
             comes back from the browser, and a crafted one must not draw the
             owner's statement for a companion.
-        closed: Why the row takes no purchase change, or ``None`` where it
-            takes one
-            (:func:`~app.services.entry_service._refusals.closed_purchases_refusal`,
-            the doors' own answer): the list prints it where the add form
+        closed: Why the row takes no purchase added by hand, or ``None`` where
+            it takes one
+            (:func:`~app.services.entry_service._refusals.hand_purchase_refusal`,
+            the add door's own answer): the list prints it where the add form
             would stand, so the screen offers exactly what the doors admit
             (**ruling#4901**).
+        is_cash_back: Whether the row is one of its card's Cash back item
+            (step#1038), which budgets nothing: the list draws no Remaining
+            for it, where money back would read as money left to spend.
     """
 
     removals: "dict[int, PurchaseRemoval]"
     owner_viewing: bool
     closed: "str | None"
+    is_cash_back: bool
 
 
 def purchase_controls(
@@ -117,10 +122,12 @@ def purchase_controls(
     """
     rows = list(rows)
     removals = purchase_removals(rows)
+    cash_back = rows_of_cash_back(rows)
     return {
         row.id: PurchaseControls(
             removals=removals, owner_viewing=row.user_id == viewer_id,
-            closed=closed_purchases_refusal(row),
+            closed=hand_purchase_refusal(row, is_cash_back=row.id in cash_back),
+            is_cash_back=row.id in cash_back,
         )
         for row in rows
     }

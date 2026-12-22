@@ -29,7 +29,7 @@ from ._statement_rows import (
     a_rule,
     an_account_whose_books_hide_a_line,
 )
-from ._adding import add_income, add_purchase, answered
+from ._adding import add_income, add_purchase, answered, redeemed_by_hand
 from ._filing_and_the_pass import (
     a_one_off_envelope,
     an_envelope,

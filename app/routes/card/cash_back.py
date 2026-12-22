@@ -7,9 +7,9 @@ Two doors, each a POST from the Cash back card on the cash detail page
 * **Redeem** (step#1038, task#5577; ruling#5568: "The card owns one 'Cash
   back' item, and every redemption is an entry under it: an imported cash-back
   line lands there by itself, and a Redeem button adds one by hand"): an
-  amount and the day the card credits it.  The write and every refusal are
-  :func:`app.services.card_cash_back.redeem_by_hand`'s: a row of the card's
-  Cash back item, planned on that day, refused where the walk of the card's
+  amount and the day it was redeemed.  The write and every refusal are
+  :func:`app.services.card_cash_back.redeem_by_hand`'s: an entry under the
+  card's Cash back item, dated that day, refused where the walk of the card's
   cash back says it does not cover it.
 * **A reading** (task#5578, ruling#5570: "a rewards balance read off the
   issuer's site is stored as a check beside the walk's figure, never a
@@ -51,7 +51,7 @@ _reading_schema = CashBackReadingSchema()
 )
 @require_owner
 def redeem_cash_back(account_id):
-    """Plan a redemption of the card's cash back that the owner asks for.
+    """Record a redemption of the card's cash back that the owner made.
 
     404 for not-found, not-yours, not-a-card and a card with no terms alike
     (the gate).  The payload is loaded ONCE through
@@ -62,7 +62,7 @@ def redeem_cash_back(account_id):
     **Two presses at once are one after the other** on the owner's write
     lock, which this request's writing transaction takes before it reads any
     of the owner's data (``app.db_transaction``, plan step ``balance:X-bn``),
-    so the second walks the cash back with the first's row counted, and is
+    so the second walks the cash back with the first's entry counted, and is
     refused where the two together are more than the card holds.
     """
     account = load_configured_card_or_404(account_id)
@@ -78,13 +78,13 @@ def redeem_cash_back(account_id):
         )
     except ValidationError as exc:
         return refused(back, exc)
-    # The service logged the act (``cash_back_redeemed``), naming the row.
+    # The service logged the act (``cash_back_redeemed``), naming the entry.
     db.session.commit()
     flash(
-        f"Planned a ${data['amount']:,.2f} cash back redemption on "
+        f"Recorded a ${data['amount']:,.2f} cash back redemption on "
         f"{account.name} for {data['redeems_on'].strftime(DAY_IN_WORDS)}.  "
-        f"It lowers what the card owes from that day.  Mark it received once "
-        f"the card credits it, or import the statement that shows it.",
+        f"It lowers what the card owes from that day.  When you import the "
+        f"statement that shows it, its line is offered as the match.",
         "success",
     )
     return back.to_response()

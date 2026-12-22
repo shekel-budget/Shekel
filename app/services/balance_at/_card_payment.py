@@ -205,6 +205,7 @@ from itertools import takewhile
 
 from app.enums import CardPaymentModeEnum
 from app.models.transfer import Transfer
+from app.services.card_statement import due_date_for
 from app.services.card_terms import due_dates_of
 from app.services.cash_ledger import CashLedgerWalk
 from app.services.liability_sign import owed
@@ -604,6 +605,53 @@ class CardPayments:
             )
         ]
 
+    def statement_closed_on(
+        self,
+        closes: date,
+        on: date,
+        estimated_after: "Callable[[date], list[_Credit]]",
+    ) -> StatementToFallDue:
+        """Return the statement that closed on *closes*, asked of its own due date.
+
+        The card's page states its latest statement, closed on or before the
+        pass's day, until the next one closes (ruling#5543, step#1035), and
+        :meth:`statements_to_fall_due` lists it only until its due date.  So
+        this prices that one statement by the same body
+        (:meth:`_statement_closing`), asked of its own due date
+        (:func:`app.services.card_statement.due_date_for`), whether that date
+        has passed or not: past, a payment asked of it lands tomorrow (ruling
+        R-G), so what is still to pay of it is what the money in since its
+        close has not paid, late payments included; and the payments by its
+        due date say whether grace was kept.
+
+        **A statement is named by its close here, never by a due date**,
+        because the two part under a change of terms that cuts a cycle: close
+        20 due 15, then close 5 from Mar 1, and the Feb 20 and Mar 5
+        statements both fall due Mar 15, where the listing names Mar 5 alone
+        (:meth:`~app.services.card_statement.DueDateSchedule.on_or_after`).
+        Its balance, minimum, payments and true-ups are then its own, and what
+        is still to pay by Mar 15 is the rule's for a payment dated that day,
+        which pays the Mar 5 statement holding it
+        (:func:`app.services.card_statement.close_of_statement_paid_on`).
+
+        Args:
+            closes: A close date of the card's, on or before *on*.
+            on: The pass's day.
+            estimated_after: As for :meth:`statements_to_fall_due`.
+
+        Returns:
+            The :class:`StatementToFallDue`, its :attr:`~StatementToFallDue.due_on`
+            the statement's own due date.
+
+        Raises:
+            AmountUnresolvable: The card has no terms, so no statement.
+        """
+        due_on = due_date_for(self._terms.versions, closes)
+        return self._statement_closing(
+            closes - _ONE_DAY, due_on, on,
+            list(self._priced.values()), estimated_after(due_on),
+        )
+
     def _statement_due_on(
         self,
         due_on: date,
@@ -625,7 +673,40 @@ class CardPayments:
         Returns:
             The :class:`StatementToFallDue`.
         """
-        valued_on = _end_of_the_statement(False, due_on, self._terms)
+        return self._statement_closing(
+            _end_of_the_statement(False, due_on, self._terms),
+            due_on, on, priced, estimated,
+        )
+
+    def _statement_closing(
+        self,
+        valued_on: date,
+        due_on: date,
+        on: date,
+        priced: "list[_Credit]",
+        estimated: "list[_Credit]",
+    ) -> StatementToFallDue:
+        """Return the statement whose balance is taken at the end of *valued_on*, by *due_on*.
+
+        The one body both readers price a statement by: a due date's listing
+        (:meth:`_statement_due_on`), whose statement is the one a payment dated
+        it pays, and a statement named by its close
+        (:meth:`statement_closed_on`).
+
+        Args:
+            valued_on: The day before the statement's close, whose end-of-day
+                balance is its balance.
+            due_on: The due date it is asked of.
+            on: The pass's day, which the asked payment lands after (ruling
+                R-G).
+            priced: Every worked-out row, priced.
+            estimated: The card's payments past the last saved paycheck dated
+                after *due_on*, as far as its warning reads them, which its
+                next payment reads after the plan's.
+
+        Returns:
+            The :class:`StatementToFallDue`.
+        """
         lands_on = landing_day(due_on, on)
         others = self._others_than(None, priced)
         balance = self._owed_by_date(None, valued_on, others, priced, ())

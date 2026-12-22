@@ -1,0 +1,227 @@
+"""
+Shekel Budget App -- the figures of a credit card's own page, as one value.
+
+Step#1035, rulings #5541, #5542 and #5543: a card's page leads with what it
+owes and the payday that pays it, and swaps checking's horizon figures and
+paycheck chart for its statement's figures and a day-by-day path.  Every
+figure here is read off the request's one read pass
+(:class:`~app.services.balance_at.BalanceContext`) from the producer that
+already answers it, so the page, the tile, the grid and the Recurring page
+cannot disagree:
+
+* **What it owes** is the tile's figure (ruling R-CC88,
+  :func:`app.services.savings_dashboard_service.tile_reading_on`): the balance
+  at the end of the paycheck holding the pass's day, which the grid's column
+  shows too, and the day it is as of.  Under a payment every payday it is also
+  what the next payday's row prices from.
+* **The next payment** is the Recurring page's
+  (:func:`app.services.card_figures.next_payment`).
+* **The latest statement** is the one that closed last on or before the
+  pass's day, until the next one closes, priced by its close
+  (:func:`app.services.balance_at.statement_closed_on`) through the body the
+  warnings' listing prices each due date by
+  (:func:`app.services.balance_at.statements_to_fall_due`), so where the
+  listing names it under its own due date the two are one figure; after that
+  date the money in since its close says what is left and whether grace was
+  kept.
+* **The next close** is the end of the cycle holding the pass's day
+  (:func:`app.services.card_statement.cycle_containing`).
+* **Credit used** is :func:`app.services.card_figures.credit_used` of what it
+  owes, on the day that is as of.
+* **The day path** is what the card owes at the end of each day
+  (:func:`app.services.balance_at.cash_daily_balance_series`), from the latest
+  statement's balance to the next due date, with every close and due date in
+  that span marked.
+
+Every figure is OWED (ruling#5542): positive when the owner owes, negative for
+a card holding a credit, through the one flip
+(:func:`app.services.liability_sign.owed`).
+
+**What a card cannot answer is ``None``**: a dormant card (no terms) has no
+statement, close, limit or path (:attr:`CardPageFigures.statement`); terms
+with no credit limit have no credit used; and a card with no payment, or with
+none dated from the pass's day on (an owner with no saved paycheck has no row),
+has no next payment.
+
+Boundary discipline (``CLAUDE.md``): no Flask import.  All money is
+:class:`~decimal.Decimal`.
+"""
+
+from dataclasses import dataclass
+from datetime import date, timedelta
+from decimal import Decimal
+from itertools import takewhile
+from typing import TYPE_CHECKING
+
+from app.models.account import Account
+from app.services.balance_at import (
+    BalanceContext,
+    StatementToFallDue,
+    cash_daily_balance_series,
+    statement_closed_on,
+)
+from app.services.card_figures import (
+    CardNextPayment,
+    CreditUsed,
+    credit_used,
+    next_payment,
+)
+from app.services.card_statement import cycle_containing, statement_sequence
+from app.services.card_terms import due_dates_of, load_card_term_versions
+from app.services.liability_sign import owed
+from app.services.savings_dashboard_service import tile_reading_on
+
+if TYPE_CHECKING:
+    from app.models.credit_card_params import CreditCardParams
+
+_ONE_DAY = timedelta(days=1)
+
+
+@dataclass(frozen=True)
+class DayPath:
+    """What the card owes at the end of each day, from its latest statement to a due date.
+
+    Attributes:
+        owed_by_day: ``(day, owed at its end)`` for every day from the end of
+            the day before the latest statement's close, whose figure is that
+            statement's balance (the cycle is closed-open,
+            :attr:`~app.services.card_statement.CycleWindow.valuation_date`),
+            through the latest statement's due date, or the next due date once
+            that has passed, ascending (:func:`_day_path`).
+        closes: Every close date inside that span, ascending: each ends the
+            cycle before it, so its statement's balance is the point of the
+            day before it.  The latest statement's close is the first.
+        due_dates: Every due date inside that span, ascending; the span's last
+            day is the last.
+    """
+
+    owed_by_day: "tuple[tuple[date, Decimal], ...]"
+    closes: "tuple[date, ...]"
+    due_dates: "tuple[date, ...]"
+
+
+@dataclass(frozen=True)
+class CardStatementFigures:
+    """Every figure of the card's page that its terms decide.
+
+    Attributes:
+        latest: The statement that closed last on or before the pass's day,
+            asked of its own due date
+            (:func:`app.services.balance_at.statement_closed_on`): its close,
+            balance, due date and minimum; what is still to pay of it by each
+            amount (:attr:`~StatementToFallDue.still_to_pay`); whether grace is
+            kept (:attr:`~StatementToFallDue.grace_kept`); and what true-ups
+            since its balance was taken lowered the card by
+            (:attr:`~StatementToFallDue.lowered_by_true_ups`).
+        next_close: The close date of the cycle holding the pass's day.
+        credit_used: What is owed against the credit limit, ``None`` for terms
+            that state no limit.
+        day_path: The :class:`DayPath`.
+    """
+
+    latest: StatementToFallDue
+    next_close: date
+    credit_used: CreditUsed | None
+    day_path: DayPath
+
+
+@dataclass(frozen=True)
+class CardPageFigures:
+    """The figures of a card's own page, read off one read pass.
+
+    Attributes:
+        owed: What the card owes as its tile values it (ruling R-CC88),
+            positive when owed.
+        owed_on: The day :attr:`owed` is as of: the last day of the paycheck
+            holding the pass's day, or the pass's day itself when no saved
+            paycheck holds it.
+        next_payment: The card's next payment, ``None`` with none
+            (:func:`app.services.card_figures.next_payment`).
+        statement: The figures its terms decide; ``None`` for a dormant card,
+            which has no statement, close, limit or path.
+    """
+
+    owed: Decimal
+    owed_on: date
+    next_payment: CardNextPayment | None
+    statement: CardStatementFigures | None
+
+
+def _day_path(
+    card: Account,
+    ctx: BalanceContext,
+    versions: "list[CreditCardParams]",
+    latest: StatementToFallDue,
+) -> DayPath:
+    """Return what *card* owes each day from *latest*'s balance to a due date.
+
+    The path ends on *latest*'s own due date, the one its figures are asked
+    of, until that has passed, and then on the next due date, the first on or
+    after the pass's day
+    (:meth:`~app.services.card_statement.DueDateSchedule.on_or_after`): the
+    later of the two.  They differ before *latest*'s due date only under a
+    change of terms that cuts a cycle, where an earlier statement can fall due
+    after *latest* closes (close 5 due 27, then close 20 due 15 from Jan 10:
+    read Jan 22, the Jan 20 statement falls due Feb 15 and the Jan 5 one Jan
+    27), and the path runs to *latest*'s with the earlier one marked.
+
+    Args:
+        card: The card.
+        ctx: The read pass.
+        versions: The card's terms versions, at least one.
+        latest: The card's latest statement.
+
+    Returns:
+        The :class:`DayPath`.
+    """
+    schedule = due_dates_of(versions)
+    first = latest.closes - _ONE_DAY
+    last = max(latest.due_on, next(schedule.on_or_after(ctx.as_of)))
+    series = cash_daily_balance_series(card, ctx, first, last)
+    return DayPath(
+        owed_by_day=tuple((day, owed(held)) for day, held in series.items()),
+        closes=tuple(
+            window.closes for window in statement_sequence(versions, first, last)
+        ),
+        due_dates=tuple(
+            takewhile(lambda due_on: due_on <= last, schedule.on_or_after(first))
+        ),
+    )
+
+
+def card_page_figures(card: Account, ctx: BalanceContext) -> CardPageFigures:
+    """Return the figures of *card*'s own page, off *ctx*.
+
+    Args:
+        card: A revolving account, owner-checked by the caller.
+        ctx: The request's read pass.
+
+    Returns:
+        The :class:`CardPageFigures`.
+
+    Raises:
+        ForeignAccountError: The card belongs to another owner.
+        BaselineMissingError: The pass has no baseline scenario.
+        AmountUnresolvable: Past the last saved paycheck, a definition on the
+            card states no price for an occurrence a statement reads (see
+            :func:`app.services.balance_at.statements_to_fall_due`).
+    """
+    reading = tile_reading_on(card, ctx, ctx.as_of)
+    owed_now = owed(reading.held)
+    versions = load_card_term_versions(card.id)
+    statement = None
+    if versions:
+        cycle = cycle_containing(versions, ctx.as_of)
+        latest = statement_closed_on(card, ctx, cycle.opens)
+        statement = CardStatementFigures(
+            latest=latest,
+            next_close=cycle.closes,
+            credit_used=credit_used(versions, owed_now, reading.on),
+            day_path=_day_path(card, ctx, versions, latest),
+        )
+    return CardPageFigures(
+        owed=owed_now,
+        owed_on=reading.on,
+        next_payment=next_payment(card, ctx),
+        statement=statement,
+    )

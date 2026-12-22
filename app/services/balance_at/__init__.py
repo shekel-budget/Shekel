@@ -397,6 +397,7 @@ from ._statements_due import (
 from ._card_payment_doors import (
     next_card_payment,
     statement_choices,
+    statement_closed_on,
     statements_to_fall_due,
 )
 from ._resolution import is_standing_loan_payment
@@ -579,6 +580,7 @@ __all__ = [
     "require_scenario",
     "secured_loan_series",
     "statement_choices",
+    "statement_closed_on",
     "statements_to_fall_due",
     "tick_day_on_a_card",
 ]

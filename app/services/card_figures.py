@@ -1,0 +1,146 @@
+"""
+Shekel Budget App -- a card's figures its own page and its Accounts tile both show.
+
+Design 3.9 lists the credit used against the limit and the next payment on the
+card's page (ruling#5543, step#1035) and on its /savings tile alike, so each is
+worked out here once and both read it:
+
+* **Credit used** (:func:`credit_used`): what the card owes over the credit
+  limit of the terms in force (:func:`app.services.card_statement.terms_in_effect`,
+  the one walk every reader of the terms takes), and what is left of it.  A
+  card with no limit stated has none; the limit is read for this alone
+  (:class:`~app.models.credit_card_params.CreditCardParams`).
+* **The next payment** (:func:`next_payment`): the card's worked-out payment's
+  next, its day and its figure the Recurring page's own
+  (:func:`app.services.balance_at.next_card_payment`), and the account it
+  comes out of.
+
+**A module of its own** because the card's page reads the tile's valuation
+rule (:func:`app.services.savings_dashboard_service.tile_reading_on`) while
+the tile reads these, so a module holding both would import itself through
+that package.
+
+Boundary discipline (``CLAUDE.md``): no Flask import.  All money is
+:class:`~decimal.Decimal`.
+"""
+
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
+from typing import TYPE_CHECKING
+
+from app.models.account import Account
+from app.services import card_payoff
+from app.services.balance_at import BalanceContext, next_card_payment
+from app.services.card_statement import terms_in_effect
+from app.utils.money import percent_complete
+
+if TYPE_CHECKING:
+    from app.models.credit_card_params import CreditCardParams
+
+
+@dataclass(frozen=True)
+class CreditUsed:
+    """How much of a card's credit limit what it owes uses, and what is left.
+
+    Attributes:
+        limit: The credit limit of the terms in force on the day the figure is
+            as of.
+        owed: What the card owes then, positive; negative for a card holding a
+            credit, which uses none of the limit.
+        left: The limit less :attr:`owed`: what can still be charged, as an
+            issuer states available credit.  Above the limit for a card in
+            credit, and negative for one owing more than its limit.
+        percent: :attr:`owed` as a percent of :attr:`limit`, through the app's
+            one percent contract (:func:`app.utils.money.percent_complete`):
+            ``0`` to ``100``, so a card over its limit reads ``100.00`` and a
+            card in credit ``0``; :attr:`left` says by how much it is over.
+    """
+
+    limit: Decimal
+    owed: Decimal
+    left: Decimal
+    percent: Decimal
+
+
+def credit_used(
+    versions: "list[CreditCardParams]", owed: Decimal, day: date,
+) -> CreditUsed | None:
+    """Return how much of the card's limit *owed* uses on *day*, or ``None``.
+
+    Args:
+        versions: The card's terms versions
+            (:func:`app.services.card_terms.load_card_term_versions`); none for
+            a dormant card.
+        owed: What the card owes on *day*, positive when owed
+            (:func:`app.services.liability_sign.owed`).
+        day: The day *owed* is as of, whose terms state the limit.
+
+    Returns:
+        The :class:`CreditUsed`; ``None`` for a dormant card and for terms
+        that state no credit limit.
+    """
+    terms = terms_in_effect(versions, day)
+    if terms is None or terms.credit_limit is None:
+        return None
+    limit = terms.credit_limit
+    return CreditUsed(
+        limit=limit,
+        owed=owed,
+        left=limit - owed,
+        percent=percent_complete(owed, limit),
+    )
+
+
+@dataclass(frozen=True)
+class CardNextPayment:
+    """A card's next payment: its day, its figure and the account it leaves.
+
+    Attributes:
+        dated_on: The first day one of the payment's rows still planned is
+            dated on or after the pass's day.
+        amount: What its rows dated that day ask together, each at the figure
+            every reader of it reads.
+        leaves: The name of the account the payment comes out of.
+    """
+
+    dated_on: date
+    amount: Decimal
+    leaves: str
+
+
+def next_payment(card: Account, ctx: BalanceContext) -> CardNextPayment | None:
+    """Return *card*'s next payment, or ``None``.
+
+    The Recurring page's one answer for its Next and Amount columns
+    (:func:`app.services.balance_at.next_card_payment`, task#3700 and
+    task#3894), so the card's page, its tile and the Recurring page name one
+    row at one figure.
+
+    Args:
+        card: The card, owner-checked by the caller.
+        ctx: The read pass, whose day the next row is dated on or after.
+
+    Returns:
+        The :class:`CardNextPayment`; ``None`` for a card no payment names
+        (:func:`app.services.card_payoff.card_payment_on`), and for one whose
+        payment has no row dated on or after the pass's day, which an owner
+        with no saved paycheck has none of.
+
+    Raises:
+        BaselineMissingError: The pass has no baseline scenario.
+        AmountUnresolvable: See
+            :func:`app.services.balance_at.next_card_payment`.
+    """
+    settings = card_payoff.card_payment_on(card.id)
+    if settings is None:
+        return None
+    template = settings.template
+    payment = next_card_payment(template, ctx)
+    if payment is None:
+        return None
+    return CardNextPayment(
+        dated_on=payment.dated_on,
+        amount=payment.amount,
+        leaves=template.from_account.name,
+    )

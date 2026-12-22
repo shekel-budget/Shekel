@@ -8,6 +8,7 @@ Their own module for that one arrow.
 Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes.
 """
 
+from datetime import date
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
@@ -142,6 +143,47 @@ def statements_to_fall_due(
     fold = assembled_fold(card, ctx)
     return fold.card_payments.statements_to_fall_due(
         ctx.as_of, fold.card_estimate.payments_after,
+    )
+
+
+def statement_closed_on(
+    card: Account, ctx: "BalanceContext", closes: date,
+) -> "StatementToFallDue":
+    """Return the card's statement that closed on *closes*, asked of its own due date.
+
+    What the card's page states of its latest statement, closed on or before
+    the pass's day, until the next one closes (ruling#5543, step#1035):
+    :func:`statements_to_fall_due` lists a statement only until its due date,
+    and only under the due date a payment that day pays, so this prices the
+    one statement by its close, through the same body
+    (:meth:`~._card_payment.CardPayments.statement_closed_on`), whether its
+    due date has passed or not.
+
+    Args:
+        card: The card.
+        ctx: The read pass.
+        closes: One of the card's close dates.
+
+    Returns:
+        The :class:`~._statements_due.StatementToFallDue`.
+
+    Raises:
+        ValueError: *card* is not a revolving account: the terms rows outlive
+            a re-type (:func:`statements_to_fall_due` asks it first too).
+        ForeignAccountError: The card belongs to another owner.
+        BaselineMissingError: This pass has no baseline scenario: a card's
+            balance is folded over one scenario's rows.
+        AmountUnresolvable: The card has no terms, so no statement; or see
+            :func:`statements_to_fall_due`.
+    """
+    if not is_revolving(card):
+        raise ValueError(
+            f"Account {card.id} is not a credit card, so it has no statement "
+            f"closing on {closes}."
+        )
+    fold = assembled_fold(card, ctx)
+    return fold.card_payments.statement_closed_on(
+        closes, ctx.as_of, fold.card_estimate.payments_after,
     )
 
 

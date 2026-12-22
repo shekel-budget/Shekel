@@ -18,6 +18,7 @@ from datetime import date
 from decimal import Decimal
 
 from app.enums import CardPaymentModeEnum
+from app.services import card_statement
 from app.utils.money import ZERO
 
 
@@ -186,6 +187,23 @@ class StatementToFallDue:
         if self.still_to_pay[CardPaymentModeEnum.STATEMENT_BALANCE] > ZERO:
             return StatementShortfall.PAID_IN_PART
         return None
+
+    @property
+    def grace_kept(self) -> bool:
+        """Whether it is paid in full by :attr:`due_on`, so the next cycle keeps grace.
+
+        Ruling **R-CC2**'s test (:func:`app.services.card_statement.grace_kept`)
+        over what the plan pays it with (:attr:`paid_with`): its balance against
+        the payments and the other credits dated after its balance was taken and
+        by its due date, a refund lowering what is owed as a payment does.  As
+        the plan stands, so before the due date a payment planned by then
+        counts, and after it only what was paid by then: a payment made late
+        does not keep grace.  The card's page states it of its latest statement
+        (ruling#5543, step#1035).
+        """
+        return card_statement.grace_kept(
+            self.balance, self.paid_with.payments + self.paid_with.credits,
+        )
 
 
 @dataclass(frozen=True)

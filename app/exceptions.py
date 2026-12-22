@@ -396,7 +396,7 @@ class PayPeriodDiscardRequired(ShekelError):
     """A destructive pay-period op would discard unrecoverable rows.
 
     Raised by truncate / regenerate when the affected window holds rows
-    regeneration cannot reproduce -- hand-entered (no template), manual
+    regeneration cannot reproduce -- hand-entered (no rule makes them), manual
     overrides, rows holding money carried from another paycheck, or
     deliberately Cancelled rows -- and the caller has not passed
     ``confirm_discard=True``.  Unlike :class:`PayPeriodLocked`, this gate is

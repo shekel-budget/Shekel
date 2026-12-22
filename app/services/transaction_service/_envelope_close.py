@@ -140,8 +140,8 @@ def settle_from_entries(
          a programming error and surfaces as a ``ValidationError``.
       3. ``txn.status`` is mutable (``status.is_immutable`` is False).
          The only mutable status in the current schema is ``Projected``;
-         settling a row that is already Paid, Received, Cancelled or
-         Credit is meaningless and indicates a caller bug.
+         settling a row that is already Paid, Received or Cancelled is
+         meaningless and indicates a caller bug.
 
     Args:
         txn: The Transaction to settle.  Must be attached to the

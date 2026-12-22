@@ -199,7 +199,7 @@ def _reject_future_purchase_date(purchased_on: date) -> None:
     projection holds back
     ``max(estimated - settled_debit - credit, outstanding_debit)`` for a
     still-projected envelope, so an entry dated ahead changes today's balance in
-    EITHER direction depending only on its credit flag -- measured on the live
+    EITHER direction depending only on whether it is on a card -- measured on the live
     Groceries envelope (``$780.00`` budgeted, ``$60.55`` held back): a
     ``$150.00`` future debit takes the reservation to ``$150.00`` through the
     ``max()`` floor (``-$89.45`` on the balance), while the same amount ticked

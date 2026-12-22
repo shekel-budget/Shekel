@@ -451,7 +451,7 @@ def status_contributes_to_balance(txn: Transaction | Transfer) -> bool:
 
     The status-only half of :func:`is_balance_contributing`: returns
     ``False`` for an ``excludes_from_balance=True`` status
-    (``Credit``, ``Cancelled``) and ``True`` for every other status,
+    (``Cancelled``) and ``True`` for every other status,
     *without* consulting ``txn.is_deleted``.  Sized for callers that
     have already pre-filtered deleted rows upstream (the
     investment-projection Python iteration sites consume already-
@@ -486,7 +486,7 @@ def is_balance_contributing(txn: Transaction | Transfer) -> bool:
 
     Mirrors the gate in ``row_valuation.fixed_contribution`` exactly: a
     soft-deleted transaction contributes zero, a transaction whose
-    status has ``excludes_from_balance=True`` (``Credit``, ``Cancelled``)
+    status has ``excludes_from_balance=True`` (``Cancelled``)
     contributes zero, everything else contributes its effective amount.
     The two predicates share one definition so the in-Python balance
     loop and any consumer that wants to ask "should this row's amount
@@ -551,7 +551,7 @@ def is_projected(row: Transaction | Transfer) -> bool:
     Returns:
         ``True`` if ``row.status_id`` equals the cached integer ID for
         ``StatusEnum.PROJECTED``; ``False`` for every other status,
-        including ``Paid``, ``Received``, ``Credit`` and ``Cancelled``.
+        including ``Paid``, ``Received`` and ``Cancelled``.
 
     Raises:
         RuntimeError: propagated from ``ref_cache.status_id`` if the

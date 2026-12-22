@@ -98,16 +98,17 @@ def _reject_generated_due_date_edit(txn, data):
     is routed away from that write, ``classify_maintain_work``, and keeps its date
     until "use" hands it back.)  What X-au-e added is that the same date now resolves the
     row's PRICE through amount rule 3, so the field has gone from an edit that
-    did not last to one that can leave a row no rule is able to price.
+    did not last to one that re-prices the row.
 
-    **Clearing it 500ed the whole grid**, and that is measured rather than
-    argued: ``routes/grid/page`` prices every row it loads with no status
-    predicate and no handler -- ``AmountUnresolvable`` has five handlers in
-    ``app/`` and none of them is on that path -- so ONE dateless derived row
-    takes out the grid, the dashboard and the companion until the row is
-    repaired in the database.  Reproduced on a clone of production: the
-    identical act leaves 926 rows pricing cleanly before the cutover and
-    raising after it.
+    **Clearing it 500ed the whole grid while the column was nullable**, and
+    that was measured rather than argued: ``routes/grid/page`` prices every row
+    it loads with no status predicate and no handler -- ``AmountUnresolvable``
+    had five handlers in ``app/`` and none of them on that path -- so ONE
+    dateless derived row took out the grid, the dashboard and the companion
+    until the row was repaired in the database.  Reproduced on a clone of
+    production: the identical act left 926 rows pricing cleanly before the
+    cutover and raising after it.  ``Transaction.due_date`` is NOT NULL since
+    step#1034, so no such row can be stored; this gate is what says why.
 
     The popover no longer renders the control for such a row (it shows the
     date as text and names where the edit belongs), so this is the

@@ -123,8 +123,9 @@ stated twice and kept in step by hand.  Every call site spelled it
 correctly and every one of them could have got it wrong; the transaction
 default made the wrong answer the silent one, since a transfer's
 ``status_id`` passed without the kwarg would have been graded against the
-map that admitted Credit and Received -- the two states this module's
-transfer map exists to exclude (it admits Received alone since step#1034).
+TRANSACTION map, which admitted Credit and Received -- the two states this
+module's transfer map exists to exclude.  (The transaction map admits Received
+alone of the two since step#1034; the transfer map admits neither.)
 
 Plan step X-aj1 (``docs/audits/balance_architecture/README.md``, ruling
 **R-DN**).  The balance arc's Section 8 states the rule this applies: an

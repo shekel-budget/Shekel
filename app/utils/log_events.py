@@ -345,7 +345,7 @@ EVT_TRANSFER_RESTORE_REFUSED_ARCHIVED_ACCOUNT = _register(
 )
 
 
-# ── Business events: credit (legacy per-transaction) workflow ──────
+# ── Business events: credit (a whole row put on a card) ────────────
 
 EVT_CREDIT_MARKED = _register(
     "credit_marked", BUSINESS,

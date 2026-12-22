@@ -474,7 +474,7 @@ def outstanding_scope(statement: Statement, scope_clauses: tuple) -> list:
 
     Three clauses, each load-bearing, plus the scope's own:
 
-    * PROJECTED -- a settled row has already been recorded, and a Credit or
+    * PROJECTED -- a settled row has already been recorded, and a
       Cancelled row is not money this account owes.
     * contributing and not soft-deleted -- the shared gate above.
     * the parent period is one of :attr:`Statement.offerable_period_ids` --

@@ -667,9 +667,11 @@ which stays (ruling#2888). This is what step#1034 built:*
   2026-03-27 at the balance worked back from its 2026 file (ruling#5572), and imports that file. No
   payment in full is asked for, and no payback has to be marked paid.
 - **The release refuses to install** on a database holding old rows whose owner does not have
-  exactly one active card, and while a checking line that paid the card has no partner on the card's
-  own statement, so a card added without its file refuses too and nothing is ever half converted. A
-  database with no old rows and no active card passes untouched.
+  exactly one active card, and while a card payment that one statement shows inside the books has no
+  partner on the other, so a card added without its file refuses too, wherever checking's statement
+  shows a payment to it. What that does not cover: an owner with the card, and no card payment on
+  either statement, passes. Their old rows go on the card and their paybacks go, with no payment in
+  the paybacks' place. A database with no old rows and no active card passes untouched.
 - **Each old row goes on the card, by a total rule** (migration `3dc073ccf390`). A row in Credit
   becomes Paid with one payment on the card, at its payback's figure, on the day a Credit press
   would give it. An envelope's purchase ticked CC moves onto the card, and no correction line is

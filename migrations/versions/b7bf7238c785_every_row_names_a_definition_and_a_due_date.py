@@ -8,8 +8,8 @@ links go with their checks, keys and indexes, "a row has a definition or a
 payback link, exactly one" becomes "every row has a definition", the due date
 becomes required and the two checks it leaves binding nothing go, and the
 "Credit Card: Payback" category goes where nothing uses it; destructive: three
-columns, three keys, four indexes and four CHECKs dropped, and category rows
-deleted)
+columns, two foreign keys, three indexes and four CHECKs dropped, and category
+rows deleted)
 
 **step#1034's third migration** (its task#5587).  The two before it wrote the
 old Credit shape's rows in the new one: ``3dc073ccf390`` put each row stored in
@@ -58,18 +58,19 @@ gave every new owner one.  A category any row, definition or merchant rule
 names stays (their keys would null a row's category, cascade a rule away, or
 refuse); the upgrade prints how many it deleted and how many it kept.
 
-**Refused, writing nothing, while anything would be lost.**  Two states
-hold what the drops would lose, and each is named with the query that finds
-it: a row naming a payback, and a purchase carrying the CC flag.  Nothing else
-can.  A purchase's ``credit_payback_id`` names a payback row through its key,
-so it is never set without the first.  And ``ck_transactions_one_pricing_link``
-stores a row naming no definition only as a payback, while
+**Refused, writing nothing, while a row still holds the old shape.**  Two
+states are read, and each is named with the query that finds it: a row naming a
+payback, and a purchase carrying the CC flag.  The two NOT NULLs need no read of
+their own: ``ck_transactions_one_pricing_link`` stores a row naming no
+definition only as a payback, while
 ``ck_transactions_template_row_needs_due_date`` stores an undated row only where
-it names no definition: the two NOT NULLs can meet a NULL only on a payback,
-which the first state names.  Every database reaching here passed
-``3dc073ccf390``'s proof that neither is left, so on every database this ships
-against the refusal reads nothing; it is there so a hand-written row is named
-in words rather than lost to a ``DROP``.
+it names no definition, so they can meet a NULL only on a payback, which the
+first state names.  **A purchase's ``credit_payback_id`` is not read**: its key
+admits any ``budget.transactions`` row, not only a payback, so a link written by
+hand to another row would go with the column, unnamed.  Every database reaching
+here passed ``3dc073ccf390``'s proof that none of the three is left, so on every
+database this ships against the refusal reads nothing; it is there so a
+hand-written row is named in words rather than lost to a ``DROP``.
 
 **No money moves.**  Every column dropped is empty, every row keeps its
 figures and its date, and nothing reads a deleted category.  The models, the
@@ -109,7 +110,7 @@ depends_on = None
 
 
 #: The rows holding what this upgrade drops, each with what it is: the two
-#: states the module docstring says are the only ones.  Read before any write.
+#: states the module docstring names.  Read before any write.
 _UNKEPT_SQL = (
     "SELECT 'a row naming a payback (budget.transactions)', id "
     "  FROM budget.transactions WHERE credit_payback_for_id IS NOT NULL "

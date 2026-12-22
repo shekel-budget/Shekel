@@ -340,7 +340,7 @@ def query_transactions_for_range(
     ``is_deleted=False``-only gate.  This is the locked Choice-2 semantic
     from ``remediation_follow_up_plan.md`` Section 2: calendar day cells
     display realized payments at their settled date, so the predicate
-    is "balance-contributing" (Projected + Settled, excludes Credit and
+    is "balance-contributing" (Projected + Settled, excludes
     Cancelled) -- intentionally wider than the grid period subtotal's
     Projected-only predicate.  The two surfaces diverge by design.
 

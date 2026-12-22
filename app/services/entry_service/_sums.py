@@ -474,8 +474,8 @@ def entry_list_view(
             card (:func:`~app.services.movement_account.on_a_card`, the
             predicate the cell's "on CC" sum reads, task#3143):
             the list's CC badge and the edit form's tick drawn ticked.  Not
-            the posted indicator, which is every purchase's but an old
-            flagged line's (the predicate's docstring says why).  A map rather than a set, so a
+            the posted indicator, which is every purchase's (the predicate's
+            docstring says why).  A map rather than a set, so a
             caller that forgets the key raises at ``on_a_card[entry.id]``
             rather than answering ``False``: the trap the posted indicator
             fell in on every initial render (this docstring's opening).

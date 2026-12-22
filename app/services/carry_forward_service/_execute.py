@@ -832,8 +832,8 @@ def _leftover_due_date(template, target_period, occurrences) -> date:
     a row that names a recurring definition can be handed BACK to it -- that is
     what ``recurrence_engine.resolve_conflicts``'s "use the template's amount"
     does -- and a row priced by its definition resolves the series on its OWN
-    due date (amount rule 3).  An undated one is therefore unpriceable the
-    moment the owner presses that button, and ``AmountUnresolvable`` has no
+    due date (amount rule 3).  An undated one was therefore unpriceable the
+    moment the owner pressed that button, and ``AmountUnresolvable`` has no
     handler on the grid, dashboard or companion path.  Reproduced against the
     pre-fix producer, which is what
     ``TestACarriedForwardLeftoverRowIsDated`` grades.
@@ -852,7 +852,7 @@ def _leftover_due_date(template, target_period, occurrences) -> date:
     **WHAT MOVED, traced rather than assumed.**  No figure changes and no
     period total moves, because every consumer that places a row on a DAY goes
     through ``DerivedPeriod.attribution_day``, which falls back to the period's
-    start for a dateless row and clamps a dated one into the period -- so the
+    start for an undated item and clamps a dated one into the period -- so the
     two cases meet at the same day whenever the computed date lands outside.
     Four surfaces do read the date and now behave differently for these rows,
     and each is the leftover behaving like the canonical it stands in for:

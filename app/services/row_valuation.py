@@ -471,7 +471,7 @@ def settled_contribution(parent: PlanParent) -> Decimal:
             ``lazy="joined"``), then the settlement record.
 
     Returns:
-        ``0`` for a parent that contributes nothing -- soft-deleted, Credit or
+        ``0`` for a parent that contributes nothing -- soft-deleted or
         Cancelled -- else the figure it RECORDED as having moved (a
         transfer's ``0.00`` for a close of nothing, ruling **R-BAL365**).
 

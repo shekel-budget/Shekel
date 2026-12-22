@@ -240,8 +240,8 @@ def _dated_arms(
 
     * ``settled_on IS NOT NULL`` -- the day the bank was seen to take the
       money (:func:`_dated`).
-    * the parent is BALANCE-CONTRIBUTING -- a soft-deleted or Credit /
-      Cancelled parent's movements are worth nothing, as they post nothing.
+    * the parent is BALANCE-CONTRIBUTING -- a soft-deleted or Cancelled
+      parent's movements are worth nothing, as they post nothing.
 
     These were :func:`~._events.settled_cash_facts`' own two queries until
     task#2526 gave the worked-out ledger the same two.

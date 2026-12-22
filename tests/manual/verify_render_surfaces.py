@@ -107,11 +107,16 @@ _HTMX = {"HX-Request": "true"}
 _HTMX_KEY = "HX "
 
 #: The per-account surfaces, formatted with each account id in turn.  A route
-#: that does not apply to an account's kind answers 404 by design.
+#: that does not apply to an account's kind answers 404 by design; a credit
+#: card's ``/details`` redirects to its own page (step#1035).
 ACCOUNT_ROUTES = [
     "/accounts/{}/details",
     "/accounts/{}/details/band",
     "/accounts/{}/details/balance-hero",
+    "/accounts/{}/card",
+    "/accounts/{}/card/band",
+    "/accounts/{}/card/purchases",
+    "/accounts/{}/card/balance-hero",
     "/accounts/{}/checking",
     "/accounts/{}/interest",
     "/accounts/{}/investment",

@@ -1,11 +1,12 @@
 """The two bank-comparison screens, read beside a balance that is OWED.
 
 task#5053.  A card's balance is what it holds, negative while money is
-owed (ruling **R-CC57**), so the figures on the Outstanding difference card and
-the Books vs bank page keep that sign.  The sentences around them were written
-for a checking account: "more than you say the account holds" and "your bank's
-total ran ahead" each read BACKWARDS over a debt, because the higher balance is
-the one owing less.
+owed (ruling **R-CC57**), so the figures on the Books vs bank page keep that
+sign; the Outstanding difference card states its figures as what the card owes
+since step#1035 (ruling#5542), its difference keeping its sign in owed terms.
+The sentences around them were written for a checking account: "more than you
+say the account holds" and "your bank's total ran ahead" each read BACKWARDS
+over a debt, because the higher balance is the one owing less.
 
 Each case asserts the sentence for its own direction and that the other
 account's words are absent, so a branch the wrong way round fails here.
@@ -54,13 +55,13 @@ class TestTheOutstandingDifferenceSaysWhichWayItRuns:
     """The books open at -$200.00 and a $50.00 charge takes them to -$250.00."""
 
     @pytest.mark.parametrize(("declared", "outstanding", "sentence"), [
-        # -300.00 - (-250.00) = -50.00: more owed than recorded.
-        ("-300.00", "-$50.00",
+        # -300.00 - (-250.00) = -50.00 held: $50.00 more owed than recorded.
+        ("-300.00", '<dd class="font-mono mb-0">$50.00</dd>',
          "You say you owe more than your records account for: a charge Shekel"
          " has not recorded, or a payment or refund it recorded that never"
          " arrived."),
-        # -230.00 - (-250.00) = 20.00: less owed than recorded.
-        ("-230.00", "$20.00",
+        # -230.00 - (-250.00) = 20.00 held: $20.00 less owed than recorded.
+        ("-230.00", '<dd class="font-mono mb-0">-$20.00</dd>',
          "You say you owe less than your records account for: a payment or"
          " refund Shekel has not recorded, or a charge it recorded that has"
          " not posted."),

@@ -1,0 +1,31 @@
+{% from "_money_macros.html" import money %}
+{# A card page's balance hero: what the card owes, the click-to-edit anchor
+   control (the D14 idiom, as the cash page's hero).
+
+   Clicking (or Enter / Space through app.js's data-keyboard-activate) swaps in
+   the anchor editor (accounts.anchor_form?revert=card), which REPLACES this
+   cell.  Cancel / Escape redraw it through card.balance_hero, and a save
+   answers with the same draw (accounts/_anchor_surfaces.py, the "card"
+   surface), then fires balanceChanged, and #card-band-region redraws the whole
+   band.
+
+   The figure and its word are split HERE, never in the shared ``worded`` macro
+   (ruling#5673, the hero's alone): "owed" (or "credit") at half size in body
+   type beside the figure.  Balance history and Outstanding difference print
+   through ``worded`` at full size.  The word is decided in Python
+   (``liability_sign.worded_owed``), so no template states the sign rule.
+
+   Context: account, hero (WordedBalance). #}
+<div id="card-balance-hero"
+     class="nw-hero__num font-mono hero-edit"
+     hx-get="{{ url_for('accounts.anchor_form', account_id=account.id, revert='card') }}"
+     hx-target="this"
+     hx-swap="outerHTML"
+     role="button"
+     tabindex="0"
+     data-keyboard-activate
+     aria-label="{{ account.name }}: {{ money(hero.figure) }} {{ hero.word }}. Click to update balance."
+     title="Click to update balance">
+  {{ money(hero.figure) }}<span class="cardp-hero__word">{{ hero.word }}</span>
+  <i class="bi bi-pencil-square hero-edit__pencil" aria-hidden="true"></i>
+</div>

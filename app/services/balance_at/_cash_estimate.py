@@ -193,6 +193,25 @@ class EstimatedFlow(NamedTuple):
         unwritten = self.priced.unwritten
         return unwritten.period.attribution_day(unwritten.due_date)
 
+    def lands_on(self, as_of: date) -> date:
+        """Return the day its cash lands on a pass held at *as_of*.
+
+        Its :attr:`attributed_on` clamped up to ``as_of + 1`` (ruling R-G,
+        :func:`app.utils.plan_landing.landing_day`), the rule
+        :func:`~._cash_plan._cash_plan` applies to a row: the one day every
+        reader of an estimated occurrence's cash places it on, the fold's day
+        nets (:meth:`EstimatedCashTier.day_nets_through`), a card's payment rule
+        (``_card_estimate._the_rest``) and a card's charges
+        (``_card_charges``).
+
+        Args:
+            as_of: The read pass's day.
+
+        Returns:
+            The day.
+        """
+        return landing_day(self.attributed_on, as_of)
+
 
 @dataclass(frozen=True)
 class PricedWalk:
@@ -525,9 +544,8 @@ class EstimatedCashTier:
         """Return ``{day: net}`` for every estimated occurrence landing by *last_day*.
 
         A fold of :meth:`flows_through`, each flow landing on its attribution
-        day clamped up to ``as_of + 1`` (ruling R-G,
-        :func:`app.utils.plan_landing.landing_day`), the rule
-        :func:`~._cash_fold._cash_plan` applies to a row.  A flow landing by
+        day clamped up to ``as_of + 1`` (:meth:`EstimatedFlow.lands_on`).  A
+        flow landing by
         *last_day* is attributed by it, since its landing is never earlier.
         Empty, with nothing walked, when *last_day* is at or before the pass's
         ``as_of`` as well.
@@ -548,7 +566,7 @@ class EstimatedCashTier:
             return {}
         nets: "dict[date, Decimal]" = {}
         for flow in self.flows_through(last_day):
-            lands_on = landing_day(flow.attributed_on, self.ctx.as_of)
+            lands_on = flow.lands_on(self.ctx.as_of)
             if lands_on <= last_day:
                 nets[lands_on] = nets.get(lands_on, _ZERO_MONEY) + flow.signed
         return nets

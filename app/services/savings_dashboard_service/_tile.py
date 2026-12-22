@@ -23,10 +23,17 @@ debt goal to read "the same figure as its tile" for its start, its current
 figure and its save check -- a THIRD reader of the rule -- so the rule moved
 here and every reader calls it.
 
+**The day a tile's figure is as of is the rule's too** (ruling#5541, step#1035):
+a card's own page leads with what the card owes, the tile's figure, and names
+the day it is as of, so :func:`tile_reading_on` answers the two together and
+:func:`tile_balance_on` reads its figure, and no reader spells which day the
+rule values on a second time.
+
 No Flask imports.
 """
 
 from collections import OrderedDict
+from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
@@ -66,15 +73,31 @@ def is_configured_loan(account: Account, ctx: BalanceContext) -> bool:
     return balance_at.loan_figures(account, ctx) is not None
 
 
-def tile_balance_on(
+@dataclass(frozen=True)
+class TileReading:
+    """What an account's /savings tile shows when "today" is a day, and as of when.
+
+    Attributes:
+        held: The balance the account HOLDS, as its tile values it: negative
+            when it owes.
+        on: The day whose end that balance is: the day itself for a configured
+            loan and for a day no saved period contains, else the last day of
+            the pay period containing it.
+    """
+
+    held: Decimal
+    on: date
+
+
+def tile_reading_on(
     account: Account,
     ctx: BalanceContext,
     day: date,
     *,
     is_loan: bool | None = None,
     balances: OrderedDict[int, Decimal] | None = None,
-) -> Decimal:
-    """Return the HELD balance *account*'s /savings tile shows when "today" is *day*.
+) -> TileReading:
+    """Return what *account*'s /savings tile shows when "today" is *day*, and as of when.
 
     The tile's rule, stated once: a configured loan is valued AT *day*; every
     other account reads its dense period map at the pay period containing
@@ -82,7 +105,8 @@ def tile_balance_on(
     itself when no saved period contains it -- before the owner's first
     payday, or past their horizon.  The live tile reads it at the pass's day;
     a debt goal at the day it was set and at the pass's day (ruling R-CC88);
-    the archived list at the pass's day (ledger row CC-371).
+    the archived list at the pass's day (ledger row CC-371); a card's own
+    page at the pass's day, naming the day its figure is as of (ruling#5541).
 
     Args:
         account: The account to value.
@@ -99,8 +123,8 @@ def tile_balance_on(
             for a non-loan, the one time it is needed.  A loan never reads it.
 
     Returns:
-        The balance the account HOLDS, as its tile values it: negative when it
-        owes.
+        The :class:`TileReading`: the balance the account HOLDS, as its tile
+        values it (negative when it owes), and the day whose end it is.
 
     Raises:
         KeyError: When a saved period contains *day* and the map has no column
@@ -118,13 +142,48 @@ def tile_balance_on(
     if is_loan is None:
         is_loan = is_configured_loan(account, ctx)
     if is_loan:
-        return balance_at.balance_at(account, ctx, day)
+        return TileReading(held=balance_at.balance_at(account, ctx, day), on=day)
     period = ctx.calendar().period_containing(day)
     if period is None:
-        return balance_at.balance_at(account, ctx, day)
+        return TileReading(held=balance_at.balance_at(account, ctx, day), on=day)
     if balances is None:
         balances = balance_at.balance_map(account, ctx)
-    return balances[period.period_id]
+    return TileReading(held=balances[period.period_id], on=period.end_date)
+
+
+def tile_balance_on(
+    account: Account,
+    ctx: BalanceContext,
+    day: date,
+    *,
+    is_loan: bool | None = None,
+    balances: OrderedDict[int, Decimal] | None = None,
+) -> Decimal:
+    """Return the HELD balance *account*'s /savings tile shows when "today" is *day*.
+
+    :func:`tile_reading_on`'s figure, for the readers that do not name the day
+    it is as of: the live tile, a debt goal, the archived list and the goal
+    door.
+
+    Args:
+        account: The account to value.
+        ctx: The read pass.
+        day: The day the tile is being read on.
+        is_loan: As for :func:`tile_reading_on`.
+        balances: As for :func:`tile_reading_on`.
+
+    Returns:
+        The balance the account HOLDS, as its tile values it: negative when it
+        owes.
+
+    Raises:
+        KeyError: See :func:`tile_reading_on`.
+        BaselineMissingError: See :func:`tile_reading_on`.
+        PayCalendarError: See :func:`tile_reading_on`.
+    """
+    return tile_reading_on(
+        account, ctx, day, is_loan=is_loan, balances=balances,
+    ).held
 
 
 def first_tile_day_owing_at_most(

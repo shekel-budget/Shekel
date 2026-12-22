@@ -4,7 +4,7 @@
 # Generates a self-signed X.509 certificate and RSA private key for
 # the shared-mode Postgres service in deploy/docker-compose.prod.yml
 # (audit finding F-154 / Commit C-37).  The output files are mounted
-# read-only into the postgres:16-alpine container at
+# read-only into the postgres:18-alpine container at
 # /etc/postgresql/certs/server.{crt,key} and read by the postgres
 # process at startup via the ``ssl_cert_file`` / ``ssl_key_file``
 # directives in the override's ``services.db.command`` block.
@@ -25,16 +25,15 @@
 # Usage:
 #     sudo ./scripts/generate_pg_cert.sh [OPTIONS]
 #
-# Sudo is required because the generated key file MUST be chowned to
-# the postgres user inside the postgres:16-alpine image (uid 70) for
-# Postgres to accept it under the mandatory 0600 mode.
+# Sudo is required because the key is root's and the postgres group's
+# (gid 70 in postgres:18-alpine), mode 0640, and only root can give a
+# file that group.  The key-file section below says why that owner.
 #
 # Options:
 #     --output-dir DIR    Output directory (default: deploy/postgres)
 #     --days N            Certificate validity in days (default: 825)
 #     --cn HOSTNAME       Certificate Common Name (default: shekel-prod-db)
-#     --postgres-uid UID  uid to own the key file (default: 70)
-#     --postgres-gid GID  gid to own the key file (default: 70)
+#     --postgres-gid GID  the group that reads the key (default: 70)
 #     --force             Overwrite existing cert/key without prompting
 #     --help              Show this help message
 #
@@ -65,14 +64,20 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 OUTPUT_DIR="${REPO_ROOT}/deploy/postgres"
 DAYS="825"
 CN="shekel-prod-db"
-# postgres:16-alpine ships the postgres user at uid 70 (musl
-# convention).  The base docker-compose.yml pins ``user: postgres``
-# on the db service so the postgres process runs as uid 70 even
-# under cap_drop ALL.  The bind-mounted private key must be owned
-# by that uid for Postgres to accept it under the mandatory 0600
-# mode -- the postgres source explicitly checks this in
-# ``be-secure-openssl.c::be_tls_init``.
-POSTGRES_UID="70"
+# The key file is root's, in the postgres user's group, mode 0640.
+# postgres:18-alpine runs postgres as uid 70, gid 70 (the base
+# docker-compose.yml pins ``user: postgres`` on the db service), and
+# postgres refuses a key owned by any account but its own or root's
+# (check_ssl_key_file_permissions, src/backend/libpq/
+# be-secure-common.c): its own at 0600 or less, root's at 0640 or
+# less, read through the group.  Root's, so production's deploy, which
+# refuses any file in its stack's folder owned by an account other
+# than root (``trusted_tree``, deploy/shekel-deploy.sh), takes it.
+# Measured 2026-12-21 on the db service's pinned image, the key in a
+# volume as a bind mount shows it: root:70 0640 started and served
+# TLSv1.3; 0644 was refused for group or world access, root:70 0600
+# and root:root 0640 for permission denied, 70:70 0640 for group
+# access and 1000:70 0640 as owned by neither.
 POSTGRES_GID="70"
 FORCE="false"
 
@@ -97,14 +102,13 @@ Options:
     --output-dir DIR    Output directory (default: deploy/postgres)
     --days N            Certificate validity in days (default: 825)
     --cn HOSTNAME       Certificate Common Name (default: shekel-prod-db)
-    --postgres-uid UID  uid to own the key file (default: 70)
-    --postgres-gid GID  gid to own the key file (default: 70)
+    --postgres-gid GID  the group that reads the key (default: 70)
     --force             Overwrite existing cert/key without prompting
     --help              Show this help message
 
 Output files (under --output-dir):
     server.crt          Self-signed cert, mode 0644 owned by root
-    server.key          RSA-2048 private key, mode 0600 owned by uid 70
+    server.key          RSA-2048 private key, mode 0640, root's, group 70
 
 The output files are bind-mounted read-only into shekel-prod-db at
 /etc/postgresql/certs/.  See deploy/docker-compose.prod.yml for the
@@ -159,18 +163,6 @@ parse_args() {
                 CN="$2"
                 shift 2
                 ;;
-            --postgres-uid)
-                if [ -z "${2:-}" ]; then
-                    log "ERROR" "--postgres-uid requires a numeric argument"
-                    exit 1
-                fi
-                if ! [[ "$2" =~ ^[0-9]+$ ]]; then
-                    log "ERROR" "--postgres-uid must be a non-negative integer (got: $2)"
-                    exit 1
-                fi
-                POSTGRES_UID="$2"
-                shift 2
-                ;;
             --postgres-gid)
                 if [ -z "${2:-}" ]; then
                     log "ERROR" "--postgres-gid requires a numeric argument"
@@ -211,13 +203,13 @@ check_prerequisites() {
         exit 1
     fi
 
-    # chown to a non-root uid requires root privileges.  Refuse
-    # outright rather than emit a confusing chown EPERM later.
-    # The script's only side effects before this point are
-    # in-memory parsing; aborting here is safe.
+    # Giving the key root's ownership and a group the caller is not in
+    # requires root.  Refuse outright rather than emit a confusing
+    # chown EPERM later.  The script's only side effects before this
+    # point are in-memory parsing; aborting here is safe.
     # shellcheck disable=SC2312  # id -u is a trivially-succeeding command; if it ever returned empty the [ -ne 0 ] test errors and aborts under set -e (the safe direction), never silently proceeding as non-root.
     if [ "$(id -u)" -ne 0 ]; then
-        log "ERROR" "must be run as root (or via sudo) so the generated key can be chowned to uid ${POSTGRES_UID}"
+        log "ERROR" "must be run as root (or via sudo) so the generated key can be root's, in group ${POSTGRES_GID}"
         log "ERROR" "Re-run with: sudo $(basename "$0") $*"
         exit 1
     fi
@@ -250,7 +242,7 @@ generate_cert_and_key() {
     log "INFO" "Generating Postgres TLS cert + key in ${OUTPUT_DIR}"
     log "INFO" "  CN:        ${CN}"
     log "INFO" "  Days:      ${DAYS}"
-    log "INFO" "  Key owner: uid=${POSTGRES_UID} gid=${POSTGRES_GID}"
+    log "INFO" "  Key owner: root, group ${POSTGRES_GID}, mode 0640"
 
     # Create the output directory if it does not exist.  install -d
     # is preferred over ``mkdir -p`` because it normalizes the mode
@@ -305,20 +297,16 @@ generate_cert_and_key() {
         -addext "keyUsage=digitalSignature,keyEncipherment" \
         -addext "extendedKeyUsage=serverAuth"
 
-    # File modes:
-    #   server.crt: 0644 (world readable -- the cert is public).
-    #   server.key: 0600 (Postgres rejects a wider mode in
-    #               be_tls_init's stat() check).
+    # Owners and modes (the bind mount shows the container the host
+    # file's own):
+    #   server.crt: root's, 0644 (world readable -- the cert is public).
+    #   server.key: root's, in the postgres group, 0640 (POSTGRES_GID's
+    #               comment).  The group is given before the mode opens
+    #               the key to it, so no other group can read it on the
+    #               way: openssl writes the key 0600.
     chmod 0644 "${cert_path}"
-    chmod 0600 "${key_path}"
-
-    # Ownership:
-    #   server.crt stays root-owned (read by all, written by no one).
-    #   server.key must be owned by the user the postgres process
-    #               runs as (uid 70 in postgres:18-alpine) so the
-    #               in-container postgres can read it.  The bind
-    #               mount preserves host ownership exactly.
-    chown "${POSTGRES_UID}:${POSTGRES_GID}" "${key_path}"
+    chown "0:${POSTGRES_GID}" "${key_path}"
+    chmod 0640 "${key_path}"
 
     log "INFO" "Generated:"
     # shellcheck disable=SC2312  # stat reports the mode/owner of files just created and chmod'd above (set -e aborts on any prior failure); the output is display-only confirmation for the operator.

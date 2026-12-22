@@ -6,7 +6,9 @@
 # override that runs on the maintainer's homelab host.  It composes
 # WITH the repo's docker-compose.yml -- it does not replace it.
 #
-# Runtime path:    /opt/docker/shekel/docker-compose.override.yml
+# Runtime path:    /etc/shekel/docker-compose.override.yml, root's,
+#                  installed by production's package
+#                  (packages/shekel-prod/PKGBUILD).
 # Compose project: shekel-prod (set by the base docker-compose.yml).
 #
 # Renamed from "docker-compose.override.yml" to "docker-compose.prod.yml"
@@ -98,14 +100,15 @@
 #     -f deploy/docker-compose.prod.yml \
 #     up -d
 #
-# Or with the runtime override copy in /opt/docker/shekel/, where compose
+# Or with the runtime override copy in /etc/shekel/, where compose
 # auto-loads docker-compose.override.yml:
-#   cd /opt/docker/shekel
+#   cd /etc/shekel
 #   docker compose up -d
 #
-# Either invocation must produce the same merged config.  See
-# docs/runbook/2_deployment.md "Shared-mode deployment" for the sync procedure that
-# keeps the on-host override in step with this file.
+# Either invocation must produce the same merged config.  Production's
+# package installs this file there from the commit production's image
+# was built from, and production's deploy refuses while the installed
+# files are another commit's or have changed (deploy/shekel-deploy.sh).
 #
 # CONTAINER HARDENING INHERITANCE (Commit C-35)
 # ---------------------------------------------
@@ -184,14 +187,17 @@
 # Operator pre-flight (one-time, before the first
 # ``docker compose up`` in shared mode):
 #
-#     # Generate the self-signed cert.  Requires sudo because
-#     # the key file must be chowned to the postgres user (uid 70
-#     # in postgres:18-alpine) for postgres to accept it.
+#     # Generate the self-signed cert.  Requires sudo: the key is
+#     # root's, in the postgres group (gid 70 in postgres:18-alpine),
+#     # mode 0640, as postgres reads a root-owned key through its
+#     # group and production's deploy refuses a file in its stack's
+#     # folder owned by any account but root.
 #     sudo ./scripts/generate_pg_cert.sh
 #
-#     # The script writes deploy/postgres/server.crt (mode 0644)
-#     # and deploy/postgres/server.key (mode 0600 owned by uid 70)
-#     # so the bind mount preserves the ownership Postgres requires.
+#     # The script writes deploy/postgres/server.crt (root's, 0644)
+#     # and deploy/postgres/server.key (root's, group 70, 0640), and
+#     # the bind mount shows the container each file's own owner and
+#     # mode.
 #
 # Cert rotation: re-run the script with ``--force`` after the
 # certificate's ``--days`` window expires.  See
@@ -208,8 +214,8 @@
 #
 # DOCKER SECRETS (Commit C-38 / audit findings F-148, F-109)
 # ----------------------------------------------------------
-# Shared-mode production reads its secrets from operator-managed
-# files under ``/opt/docker/shekel/secrets/`` instead of the host
+# Shared-mode production reads its secrets from root's files under
+# ``/etc/shekel/secrets/`` instead of the host
 # ``.env`` file, and mounts each into the services that use it and no
 # other (rulings plan#3412, plan#3413):
 #
@@ -251,53 +257,36 @@
 #     (scripts/_entrypoint_lib.sh) and export the value into env
 #     before their checks and the URL each builds.
 #
-# Operator pre-flight (one-time, when first migrating to docker
-# secrets -- see ``docs/runbook_secrets.md`` "Migrating to Docker
-# secrets" for the end-to-end procedure):
+# The files (docs/runbook_secrets.md "Migrating to Docker secrets" is
+# the procedure that makes them, one-time).  Each is root's, as
+# everything under /etc/shekel is (ruling#5292: production's deploy
+# refuses an entry of its stack's folder owned by any account but
+# root), in secrets/, root's and 0700, and holds the secret's exact
+# bytes with no trailing newline (the loaders strip one).  Compose v2
+# (non-Swarm) IGNORES the uid:/gid:/mode: fields on a secret
+# reference -- the container sees the HOST file's owner, group and
+# mode (see .claude/rules/deploy.md) -- so each file's group and mode
+# follow the container users that read it (ruling#5384):
 #
-#     # Create the secrets directory with restrictive permissions,
-#     # OWNED BY THE OPERATING USER (the uid that runs ``docker
-#     # compose``), not root -- the deployed reality on the homelab
-#     # host is josh:josh 0700.
-#     install -d -m 0700 /opt/docker/shekel/secrets
+#   secret_key, totp_encryption_key        group 65520, 0640
+#       The app alone reads them, through group 65520, which the base
+#       file gives the app's container whatever image it runs (its
+#       group_add, ruling#5385): the image's own user is 65520 (its
+#       Dockerfile's USER), and an image from before ruling#5382 runs
+#       as uid 1000, so a rollback to one reads them too.
+#   app_role_password, owner_role_password,  group root, 0644
+#   postgres_password, valkey_password
+#       Read through the "other" bits: the db's user, uid 70, reads
+#       all three passwords; the app reads app_role_password, the
+#       migrate service owner_role_password, and the app and Valkey's
+#       user (uid 999, gid 1000) valkey_password.  The 0700 secrets/
+#       folder contains them.
 #
-#     # Write each secret value.  ``printf`` (no trailing newline) is
-#     # preferred so the file content matches the exact secret bytes;
-#     # the loaders strip a trailing newline if ``echo`` was used by
-#     # mistake but printf-style is the documented form.
-#     printf '%s' '<SECRET_KEY-value>'        > /opt/docker/shekel/secrets/secret_key
-#     printf '%s' '<POSTGRES_PASSWORD-value>' > /opt/docker/shekel/secrets/postgres_password
-#     printf '%s' '<APP_ROLE_PASSWORD-value>' > /opt/docker/shekel/secrets/app_role_password
-#     printf '%s' '<OWNER_ROLE_PASSWORD-value>' > /opt/docker/shekel/secrets/owner_role_password
-#     printf '%s' '<TOTP_ENCRYPTION_KEY-value>' > /opt/docker/shekel/secrets/totp_encryption_key
+# .env keeps a placeholder for each of the base file's ${VAR:?...}
+# interpolations a file replaces; any non-empty string works, and
+# ``replaced_by_docker_secret`` is the documented choice so a forensic
+# reader sees the intent immediately:
 #
-#     # File modes: compose v2 (non-Swarm) IGNORES the uid:/gid:/mode:
-#     # fields on a secret reference -- the container sees the HOST
-#     # file's ownership and mode (see .claude/rules/deploy.md).  The
-#     # two the app image alone reads go to its group, 65520 (the
-#     # Dockerfile's USER), mode 0640 (ruling#5384): the app reads them
-#     # through that group, and an image from before ruling#5382, which
-#     # runs as uid 1000, the operating user's uid on this host, reads
-#     # them as their owner, so a rollback to one reads them too:
-#     sudo chgrp 65520 /opt/docker/shekel/secrets/secret_key \
-#                      /opt/docker/shekel/secrets/totp_encryption_key
-#     chmod 0640 /opt/docker/shekel/secrets/secret_key \
-#                /opt/docker/shekel/secrets/totp_encryption_key
-#     # The three the DB container reads, as uid 70 (postgres), which
-#     # cannot read a josh-owned 0600 file.  Either chown each to 70
-#     # with mode 0600, which would shut out the app image's user from
-#     # the two it also reads, or leave them 0644 and rely on the 0700
-#     # directory for containment -- the deployed posture is the
-#     # latter:
-#     chmod 0644 /opt/docker/shekel/secrets/postgres_password \
-#                /opt/docker/shekel/secrets/app_role_password \
-#                /opt/docker/shekel/secrets/owner_role_password
-#
-#     # Replace the real values in /opt/docker/shekel/.env with
-#     # placeholder strings so the base file's ${VAR:?...}
-#     # interpolation still passes.  Any non-empty string works;
-#     # ``replaced_by_docker_secret`` is the documented choice so a
-#     # forensic reader sees the intent immediately.
 #     SECRET_KEY=replaced_by_docker_secret
 #     POSTGRES_PASSWORD=replaced_by_docker_secret
 #     APP_ROLE_PASSWORD=replaced_by_docker_secret
@@ -312,7 +301,7 @@
 # touch an empty file even when they are not rotating.  During an
 # active rotation, the operator may inline-add it to the secrets
 # block below, write the retired key to
-# ``/opt/docker/shekel/secrets/totp_encryption_key_old``, and revert
+# ``/etc/shekel/secrets/totp_encryption_key_old``, and revert
 # the inline edit after ``scripts/rotate_totp_key.py`` reports zero
 # skipped rows.  The entrypoint's ``_load_secret`` helper reads
 # ``/run/secrets/totp_encryption_key_old`` on every start, so the
@@ -386,8 +375,8 @@ services:
     # secret's uid, gid and mode outside Swarm (it says so on every
     # ``config``), so the container sees each host file's own owner and
     # mode, and the postgres user (uid 70) reads these three only because
-    # the host files are 0644 inside the 0700 secrets/ directory (the
-    # file-level DOCKER SECRETS block).
+    # the host files, root's, are 0644 inside the 0700 secrets/ directory
+    # (the file-level DOCKER SECRETS block).
     secrets:
       - source: postgres_password
         target: postgres_password
@@ -399,10 +388,9 @@ services:
       # Shared-mode TLS material.  Mounts the operator-generated
       # cert and key read-only into the canonical Postgres cert
       # path.  ``deploy/postgres/server.{crt,key}`` is gitignored
-      # (private key) and produced by ``scripts/generate_pg_cert.sh``;
-      # the script chowns the key to uid 70 so the postgres process
-      # in the container can read it under the file's mandatory
-      # 0600 mode.
+      # (private key) and produced by ``scripts/generate_pg_cert.sh``,
+      # which makes the key root's, in the postgres group (gid 70),
+      # mode 0640: postgres reads a root-owned key through its group.
       - ./deploy/postgres/server.crt:/etc/postgresql/certs/server.crt:ro
       - ./deploy/postgres/server.key:/etc/postgresql/certs/server.key:ro
 
@@ -418,19 +406,19 @@ services:
   # ``${SHEKEL_VALKEY_PASSWORD:?...}`` needs and neither container sees.
   # Everything else is the base file's: the rules (deploy/valkey/
   # users.acl, their one home, ruling plan#2350, read here from the
-  # host copy /opt/docker/shekel/deploy/valkey/), start.sh, which
+  # host copy /etc/shekel/deploy/valkey/, which production's package
+  # installs), start.sh, which
   # hashes this file's password into them, and the server flags.
   #
-  # The password file, 0644, and the host copy of deploy/valkey/ are
-  # made by scripts/reconcile_prod_to_canonical.sh (steps 3 and 7) on a
-  # fresh host, and on the host that ran Redis by the Valkey cutover,
-  # plan#1183's host steps.
+  # The password file is made with the other secret files (the
+  # file-level DOCKER SECRETS block), and the host copy of
+  # deploy/valkey/ is installed by production's package.
   # Mode rationale: compose v2 ignores the uid/gid/mode fields on a file
   # secret's reference; the container sees the HOST file.  Three users
   # read it: the valkey image's (uid 999, gid 1000), the app's (65520,
   # the Dockerfile's USER) and, after a rollback, an image from before
-  # ruling#5382 (uid 1000, the file's owner).  No one group holds the
-  # first two, so it is 0644, as the three the database reads are
+  # ruling#5382 (uid 1000).  The file is root's, and no one group holds
+  # the readers, so it is 0644, as the three the database reads are
   # (ruling#5384), and the 0700 secrets/ directory contains it.
   valkey:
     environment:
@@ -449,7 +437,7 @@ services:
     # The anchor is the pin's one home in this file: the migrate service
     # below runs the same image, so the deploy and the web server are one
     # build.
-    image: &shekel-image ${SHEKEL_IMAGE:?Set SHEKEL_IMAGE=<address>@sha256:<digest> in /opt/docker/shekel/.env to pin the production image (audit finding F-060). See deploy/README.md "Image Digest Pinning".}
+    image: &shekel-image ${SHEKEL_IMAGE:?Set SHEKEL_IMAGE=<address>@sha256:<digest> in /etc/shekel/.env to pin the production image (audit finding F-060). See deploy/README.md "Image Digest Pinning".}
     # The copy this machine holds, which the image's address may serve
     # no longer; a target the deploy pulled is held by then too.
     pull_policy: missing
@@ -496,11 +484,10 @@ services:
       #
       # Compose ignores a file secret's uid, gid and mode outside Swarm,
       # so the container sees each host file's own owner and mode: the
-      # app's user, 65520 (the Dockerfile's ``USER``), reads secret_key
-      # and totp_encryption_key through their group, 65520, and the other
-      # two through their 0644 mode; an image from before ruling#5382,
-      # uid 1000, reads all four as their owner, the operating user (the
-      # file-level DOCKER SECRETS block).
+      # app reads secret_key and totp_encryption_key through their group,
+      # 65520, which the base file gives its container whatever image it
+      # runs, and the other two, root's like all four, through their 0644
+      # mode (the file-level DOCKER SECRETS block).
       - source: secret_key
         target: secret_key
       - source: app_role_password
@@ -550,9 +537,9 @@ services:
       # as unset rather than tried as a password.
       OWNER_ROLE_PASSWORD: ""
     secrets:
-      # Read through the file's 0644 mode by the app image's user, 65520,
-      # and by the db's, uid 70, and by an image from before ruling#5382,
-      # uid 1000, as its owner (the file-level DOCKER SECRETS block).
+      # Root's, and read through its 0644 mode by the app image's user,
+      # 65520, by an image from before ruling#5382, uid 1000, and by the
+      # db's, uid 70 (the file-level DOCKER SECRETS block).
       - source: owner_role_password
         target: owner_role_password
 
@@ -560,10 +547,13 @@ services:
     profiles: ["disabled"]
 
 # ── Top-level secrets block (Commit C-38 / F-148) ─────────────────
-# Each secret is backed by a host file under /opt/docker/shekel/
-# secrets/.  The path matches the docs/runbook_secrets.md "Migrating
-# to Docker secrets" pre-flight commands; operators who relocate
-# their compose files must update the paths here in lockstep.
+# Each secret is backed by a host file in secrets/ beside the compose
+# files, named relative to them as the TLS cert and key are: compose
+# resolves a relative path from the project directory, the folder the
+# compose files are in, where production's deploy runs compose
+# (``cd "$SHEKEL_DIR"``, deploy/_shekel_deploy_lib.sh).  So the
+# stack's folder has one home, wherever its files are installed:
+# production's is /etc/shekel, and its secrets /etc/shekel/secrets/.
 #
 # ``file:`` semantics: compose REQUIRES each referenced file to
 # exist at ``docker compose up`` time -- a missing file fails the
@@ -576,21 +566,21 @@ services:
 # readable" case (load and export).
 secrets:
   secret_key:
-    file: /opt/docker/shekel/secrets/secret_key
+    file: ./secrets/secret_key
   postgres_password:
-    file: /opt/docker/shekel/secrets/postgres_password
+    file: ./secrets/postgres_password
   app_role_password:
-    file: /opt/docker/shekel/secrets/app_role_password
+    file: ./secrets/app_role_password
   # The database owner's password: provision_roles.sh sets it in the db
   # service, and the migrate service logs in with it.
   owner_role_password:
-    file: /opt/docker/shekel/secrets/owner_role_password
+    file: ./secrets/owner_role_password
   totp_encryption_key:
-    file: /opt/docker/shekel/secrets/totp_encryption_key
+    file: ./secrets/totp_encryption_key
   # Valkey's password, which start.sh hashes into the ACL and the app
   # logs in with (see the valkey service above).
   valkey_password:
-    file: /opt/docker/shekel/secrets/valkey_password
+    file: ./secrets/valkey_password
 
 networks:
   # External pre-existing bridge that hosts the shared /opt/docker/nginx

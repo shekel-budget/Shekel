@@ -304,14 +304,16 @@ cd /opt/shekel
 sudo ./scripts/generate_pg_cert.sh
 ```
 
-Sudo is required because `server.key` must be chowned to uid 70 (the `postgres` user inside
-`postgres:18-alpine`) for Postgres to accept it under the mandatory 0600 mode. The script:
+Sudo is required because `server.key` is root's, in group 70 (the `postgres` user's inside
+`postgres:18-alpine`), mode 0640: Postgres reads a root-owned key at 0640 or less through its group,
+and production's deploy refuses any file in its stack's folder owned by an account other than root.
+The script's comment on `POSTGRES_GID` holds the measurement. The script:
 
 1. Generates an RSA-2048 keypair via `openssl req -x509 -nodes`.
 2. Embeds a Subject Alternative Name list covering `shekel-prod-db`, `db`, and `localhost` so a
    future upgrade to `sslmode=verify-full` works without regeneration.
-3. Sets `server.crt` to mode 0644 (root-owned, world-readable) and `server.key` to mode 0600 (uid
-   70, group 70).
+3. Sets `server.crt` to mode 0644 (root-owned, world-readable), and gives `server.key` group 70
+   while it is still 0600, then mode 0640.
 4. Re-reads both files and verifies the cert parses cleanly, the key passes `openssl rsa -check`,
    and the public keys match.
 5. Prints the not-after date so the operator can diary the rotation.

@@ -12,6 +12,7 @@ from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
 from tests._test_helpers import resolved_amount, cover_bare_settled_row, state_template_price
+from tests._test_helpers import clear_the_schedule
 from app.services.settle_day import record_settle_day
 from app.services.amount_ownership import state_own_amount
 
@@ -163,9 +164,7 @@ class TestRegenerateForTemplate(_TestRegenerateForTemplateMembers):
             )
             db.session.flush()
 
-            template.recurrence_rule = None
-            template.recurrence_rule = None
-            db.session.flush()
+            clear_the_schedule(template)
 
             with pytest.raises(RecurrenceConflict) as raised:
                 recurrence_engine.regenerate_for_template(
@@ -205,9 +204,7 @@ class TestRegenerateForTemplate(_TestRegenerateForTemplateMembers):
             softdeleted.is_deleted = True
             db.session.flush()
 
-            template.recurrence_rule = None
-            template.recurrence_rule = None
-            db.session.flush()
+            clear_the_schedule(template)
 
             with pytest.raises(RecurrenceConflict) as raised:
                 recurrence_engine.regenerate_for_template(

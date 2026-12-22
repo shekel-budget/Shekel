@@ -85,6 +85,7 @@ from tests._test_helpers import (
     repriced_by_the_owner,
     state_template_price,
 )
+from tests._test_helpers import clear_the_schedule
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
 from tests._definition_price import newest_price
 from tests.test_routes._notices import LEFT_IN_PLACE
@@ -320,7 +321,7 @@ class TestATemplateThatNeverRecurredIsNotSwept:
         # the way the edit door clears one (plan step balance:X-cf-4).
         _every_period_rule(template)
         manual = generate_row_of(template, seed_periods[6])
-        template.recurrence_rule = None
+        clear_the_schedule(template)
         db.session.commit()
         assert template.recurrence_rule is None
         manual_id = manual.id
@@ -356,7 +357,7 @@ class TestARuleLessDefinitionsEditReachesItsRows:
         template = _recurring_txn_template(seed_user, recurs=False)
         _every_period_rule(template)
         row = generate_row_of(template, seed_periods[6])
-        template.recurrence_rule = None
+        clear_the_schedule(template)
         db.session.commit()
         assert template.recurs is False
         return template, row
@@ -743,7 +744,7 @@ class TestClearingATransferTemplatesRecurrence:
         # since plan step X-au-f: that transfer is derived, like this one.
         _every_period_rule(template)
         xfer = generate_transfer_of(template, seed_periods[6])
-        template.recurrence_rule = None
+        clear_the_schedule(template)
         db.session.commit()
         assert template.recurrence_rule is None
         xfer_id = xfer.id

@@ -90,6 +90,7 @@ from tests._test_helpers import (
     transfer_amount,
     transfer_side_figure,
 )
+from tests._test_helpers import clear_the_schedule
 from tests.oracles.recurrence_baseline import MONTHLY_FIRST
 from tests.test_routes._statement_forms import form_fields
 from tests._definition_price import newest_price
@@ -139,7 +140,7 @@ def _survivors(seed_user, savings, periods):
     """The engine's transfers of a definition whose cadence was then cleared."""
     template = make_transfer_template(db.session, seed_user, savings)
     rows = [generate_transfer_of(template, period) for period in periods]
-    template.recurrence_rule = None
+    clear_the_schedule(template)
     db.session.commit()
     for row in rows:
         assert row.is_placed is True
@@ -753,7 +754,7 @@ class TestTheOccurrenceFollowsOnlyAMovedDate:
         state_template_price(template, Decimal("200.00"))
         make_cadence_rule(template, MONTHLY_FIRST, starts_on=date(2026, 2, 1))
         xfer = generate_transfer_of(template, seed_periods[3])
-        template.recurrence_rule = None
+        clear_the_schedule(template)
         db.session.commit()
         assert xfer.is_placed is True
         assert (xfer.occurs_on, xfer.due_date) == (date(2026, 2, 1), date(2026, 2, 13))

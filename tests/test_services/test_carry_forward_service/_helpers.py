@@ -21,6 +21,7 @@ from tests._test_helpers import (
     settle_day_columns,
     cover_bare_settled_row,
 )
+from tests._test_helpers import clear_the_schedule
 from tests.oracles.recurrence_baseline import ANNUAL
 
 
@@ -165,12 +166,12 @@ def _fires_in_no_seed_paycheck(template):
     The Father's Day shape: the definition RECURS, so its rows take the
     envelope rollover, and against a schedule that runs January to May the
     engine places nothing in any seed paycheck -- so the CREATE branch of
-    ``_classify_leftover_target`` is the only one reachable.  Cleared the
-    way the edit door clears a rule (dis-associate; delete-orphan), then
-    re-authored, the idiom ``TestACarriedForwardLeftoverRowIsDated`` uses.
+    ``_classify_leftover_target`` is the only one reachable.  Cleared as
+    the app leaves a definition with no schedule (``clear_the_schedule``:
+    the rule deleted, no row holding a place), then re-authored, the idiom
+    ``TestACarriedForwardLeftoverRowIsDated`` uses.
     """
-    template.recurrence_rule = None
-    db.session.flush()
+    clear_the_schedule(template)
     make_cadence_rule(template, ANNUAL, fires_on_day=15, fires_in_month=6)
     db.session.refresh(template)
 

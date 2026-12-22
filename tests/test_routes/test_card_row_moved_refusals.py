@@ -16,6 +16,7 @@ import pytest
 
 from app.extensions import db
 from tests._test_helpers import generate_transfer_of, make_transfer_template
+from tests._test_helpers import clear_the_schedule
 from tests.test_routes.test_card_row_moved import (
     _a_second_row_of,
     _carry,
@@ -328,7 +329,7 @@ def _two_survivors_in_one_paycheck(seed_user, seed_periods):
     template = make_transfer_template(db.session, seed_user, card)
     first = generate_transfer_of(template, seed_periods[1])
     second = generate_transfer_of(template, seed_periods[0])
-    template.recurrence_rule = None
+    clear_the_schedule(template)
     second.pay_period_id = seed_periods[1].id
     second.due_date = _JAN_20
     second.occurs_on = _JAN_20

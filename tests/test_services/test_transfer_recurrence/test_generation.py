@@ -26,6 +26,7 @@ from tests._test_helpers import (
     rows_by_paycheck,
     WEEKLY_FIRST_ON_SEED_PERIODS,
 )
+from tests._test_helpers import clear_the_schedule
 from tests.oracles.recurrence_baseline import (
     EVERY_PERIOD,
     MONTHLY,
@@ -146,17 +147,11 @@ class TestTransferGeneration:
             template = self._make_template_with_rule(
                 seed_user, EVERY_PERIOD
             )
-            # ONE statement, exactly as
-            # ``_recurrence_form_helpers._clear_recurrence_rule`` does since
-            # plan step R-F6: dis-associating the rule is what deletes it,
-            # because the relationship carries ``delete-orphan`` and the rule
-            # holds the owning FK.  It was three statements -- null both sides,
-            # then delete the row -- while the FK sat on the template, and an
-            # explicit delete after this one now reports
-            # ``expected to delete 1 row(s); 0 were matched``, because the
-            # dis-association already removed it.
-            template.recurrence_rule = None
-            db.session.flush()
+            # Cleared by the edit door's own act (``clear_the_schedule`` calls
+            # ``_recurrence_form_helpers._clear_recurrence_rule``):
+            # dis-associating the rule is what deletes it, since plan step
+            # R-F6, and the template's transfers leave its line (step#5216).
+            clear_the_schedule(template)
             assert template.recurrence_rule is None
 
             created = transfer_recurrence.generate_for_template(
@@ -548,7 +543,7 @@ class TestAGeneratedTransfersCategoryAndKeptRows:
         db.session.flush()
         state_template_price(template, Decimal("150.00"))
         # The definition first, then the cadence onto it (plan step R-F6).
-        rule = make_cadence_rule(
+        make_cadence_rule(
             template, cadence,
             interval_n=rule_kwargs.get("interval_n", 1),
             fires_on_day=rule_kwargs.get("day_of_month"),

@@ -19,6 +19,7 @@ from app.utils.log_events import EVT_TRANSFER_HARD_DELETED
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
 from tests._test_helpers import APP_PACKAGE_DIR, create_account_of_type, make_cadence_rule
+from tests._test_helpers import clear_the_schedule
 from tests.oracles.recurrence_baseline import EVERY_PERIOD, MONTHLY
 from app.services.amount_ownership import state_own_amount
 from tests._test_helpers import state_template_price
@@ -285,7 +286,7 @@ class TestRegenerateDeletionRoutedThroughService:
         db.session.flush()
         state_template_price(template, Decimal("100.00"))
         # The definition first, then the cadence onto it (plan step R-F6).
-        rule = make_cadence_rule(
+        make_cadence_rule(
             template, cadence,
             interval_n=rule_kwargs.get("interval_n", 1),
             fires_on_day=rule_kwargs.get("day_of_month"),
@@ -324,8 +325,7 @@ class TestRegenerateDeletionRoutedThroughService:
                 transfer_template_id=template.id,
             )
         }
-        template.recurrence_rule = None
-        db.session.flush()
+        clear_the_schedule(template)
         with _LogCapture("app.services.transfer_service") as cap:
             created = transfer_recurrence.regenerate_for_template(
                 template, GenerationSchedule.for_period_ids(

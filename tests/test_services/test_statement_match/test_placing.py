@@ -48,6 +48,7 @@ from app.services.statement_match._placement import placements_for
 # pylint: disable-next=shekel-private-module-import
 from app.services.statement_match._sentence import for_placement
 from tests._test_helpers import resolved_amount
+from tests._test_helpers import clear_the_schedule
 
 from ._builders import (
     add_purchase,
@@ -433,7 +434,7 @@ class TestThePlaceArmAtTheCreateDoor:
                     db.session, seed_user, amount="50.00", name="Rent",
                     category_key="Groceries",
                 )
-                template.recurrence_rule = None
+                clear_the_schedule(template)
                 template_id = template.id
             elif shape == "foreign":
                 template_id = a_one_off_envelope(

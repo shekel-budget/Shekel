@@ -65,6 +65,7 @@ from tests._test_helpers import (
     make_loan_payment_template,
     make_transfer_template,
 )
+from tests._test_helpers import clear_the_schedule
 
 #: The day every pass in this module is measured at.  Frozen so the loan fold
 #: and the derived payoff are deterministic.
@@ -178,7 +179,7 @@ class TestWhatTheDoorComposes:
         with app.app_context():
             loan = _loan(seed_user, db.session)
             tpl = make_loan_payment_template(db.session, seed_user, loan)
-            tpl.recurrence_rule = None
+            clear_the_schedule(tpl)
             db.session.commit()
 
             ctx = _ctx(seed_user)

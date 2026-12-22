@@ -47,6 +47,7 @@ from tests._test_helpers import (
     resolved_amount,
     rhythm_of,
 )
+from tests._test_helpers import clear_the_schedule
 
 
 def _carry(seed_user, source_period, target_period):
@@ -171,7 +172,7 @@ class TestTheNextRowLeaves:
         """
         with app.app_context():
             source, target = _carried(seed_user, seed_periods)
-            target.template.recurrence_rule = None
+            clear_the_schedule(target.template)
             db.session.commit()
             source_id, target_id = source.id, target.id
 

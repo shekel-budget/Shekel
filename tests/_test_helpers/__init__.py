@@ -141,6 +141,7 @@ from ._owner_edits import (
     transfer_repriced_by_the_owner,
     moved_by_the_owner,
     a_deleted_occurrence,
+    clear_the_schedule,
     definition_firing_twice_in_a_paycheck,
 )
 from ._anchors import (

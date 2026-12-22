@@ -19,6 +19,7 @@ from tests._test_helpers import (
     resolved_amount,
     state_template_price,
 )
+from tests._test_helpers import clear_the_schedule
 
 from ._helpers import _TestRegenerateForTemplateMembers
 
@@ -202,8 +203,7 @@ class TestRegenerateForTemplate(_TestRegenerateForTemplateMembers):
             entry_id = self._record_purchase(spent_on, seed_user).id
 
             # "Does not repeat" -- the rule is gone, so the rule names nothing.
-            template.recurrence_rule = None
-            db.session.flush()
+            clear_the_schedule(template)
 
             with pytest.raises(RecurrenceConflict) as raised:
                 recurrence_engine.regenerate_for_template(
@@ -321,8 +321,7 @@ class TestRegenerateForTemplate(_TestRegenerateForTemplateMembers):
             blank.notes = "   "
             db.session.flush()
 
-            template.recurrence_rule = None
-            db.session.flush()
+            clear_the_schedule(template)
 
             with pytest.raises(RecurrenceConflict) as raised:
                 recurrence_engine.regenerate_for_template(
@@ -437,8 +436,7 @@ class TestRegenerateForTemplate(_TestRegenerateForTemplateMembers):
             db.session.flush()
             holding, empty = sorted(created, key=lambda row: row.pay_period_id)
             self._record_purchase(holding, seed_user, amount="12.79")
-            template.recurrence_rule = None
-            db.session.flush()
+            clear_the_schedule(template)
             old_account = template.account_id
             checking = db.session.query(AccountType).filter_by(name="Checking").one()
             other = account_service.create_account(

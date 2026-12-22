@@ -28,6 +28,7 @@ from tests._test_helpers import (
     start_test_pay_list,
     state_template_price,
 )
+from tests._test_helpers import clear_the_schedule
 from app.services.amount_ownership import state_own_amount
 
 from ._helpers import _MONTHLY_DAY, build_rule, _calendar, _matched_periods
@@ -67,7 +68,7 @@ class TestRecurrenceGeneration:
         # ``_stated_amount`` refuses.
         state_template_price(template, Decimal("100.00"))
         # The definition first, then the cadence onto it (plan step R-F6).
-        rule = make_cadence_rule(
+        make_cadence_rule(
             template, cadence, **rule_kwargs,
         )
 
@@ -148,17 +149,12 @@ class TestRecurrenceGeneration:
             template = self._make_template_with_rule(
                 seed_user, EVERY_PERIOD,
             )
-            # ONE statement, exactly as
-            # ``_recurrence_form_helpers._clear_recurrence_rule`` does since
-            # plan step R-F6: dis-associating the rule is what deletes it,
-            # because the relationship carries ``delete-orphan`` and the rule
-            # holds the owning FK.  It was three statements -- null both sides,
-            # then delete the row -- while the FK sat on the template, and an
-            # explicit delete after this one now reports
-            # ``expected to delete 1 row(s); 0 were matched``, because the
-            # dis-association already removed it.
-            template.recurrence_rule = None
-            db.session.flush()
+            # Cleared as the app leaves a definition with no schedule
+            # (``clear_the_schedule``): dis-associating the rule is what deletes
+            # it, since plan step R-F6 (the relationship carries
+            # ``delete-orphan`` and the rule holds the owning FK), and no row
+            # holds a place (step#5216).
+            clear_the_schedule(template)
             assert template.recurrence_rule is None
 
             created = recurrence_engine.generate_for_template(
@@ -302,7 +298,7 @@ class TestGenerateForTemplate:
         db.session.flush()
         state_template_price(template, Decimal("100.00"))
         # The definition first, then the cadence onto it (plan step R-F6).
-        rule = make_cadence_rule(
+        make_cadence_rule(
             template, cadence, **rule_kwargs,
         )
 
@@ -760,7 +756,7 @@ class TestThePlacedPeriodsBound:
         db.session.flush()
         state_template_price(template, Decimal("100.00"))
         # The definition first, then the cadence onto it (plan step R-F6).
-        rule = make_cadence_rule(
+        make_cadence_rule(
             template, MONTHLY, starts_on=first_fifteenth,
         )
         db.session.refresh(template)

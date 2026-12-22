@@ -37,6 +37,7 @@ from tests._test_helpers import (
     repriced_by_the_owner,
     typed,
 )
+from tests._test_helpers import clear_the_schedule
 from tests.oracles.recurrence_baseline import MONTHLY
 
 from ._helpers import (
@@ -284,8 +285,7 @@ class TestItMovesOnlyWhereARowWouldBeCreated:
         with app.app_context():
             spent, empty = _spent_then_carried(seed_user, seed_periods)
             template = spent.template
-            template.recurrence_rule = None
-            db.session.flush()
+            clear_the_schedule(template)
             make_cadence_rule(template, MONTHLY, fires_on_day=15)
             db.session.refresh(template)
             filled = next(
@@ -425,8 +425,7 @@ class TestTheMovedRowsDates:
         with app.app_context():
             spent, empty = _spent_then_carried(seed_user, seed_periods)
             template = spent.template
-            template.recurrence_rule = None
-            db.session.flush()
+            clear_the_schedule(template)
             make_cadence_rule(template, MONTHLY, fires_on_day=15)
             db.session.refresh(template)
             target = next(
@@ -484,7 +483,7 @@ class TestAnEnvelopeWithNoCadence:
         """Return ``(spent, empty)`` for a definition whose cadence was cleared."""
         template = _create_envelope_template(seed_user, name="Kindle")
         spent = generate_row_of(template, seed_periods[0])
-        template.recurrence_rule = None
+        clear_the_schedule(template)
         _add_entry(spent, seed_user, "100.00")
         db.session.commit()
         _carry(seed_user, seed_periods[0], seed_periods[1])
@@ -584,7 +583,7 @@ class TestAnEnvelopeWithNoCadence:
             template = _create_envelope_template(seed_user, name="Kindle")
             spent = generate_row_of(template, seed_periods[0])
             closed = generate_row_of(template, seed_periods[2])
-            template.recurrence_rule = None
+            clear_the_schedule(template)
             _add_entry(spent, seed_user, "100.00")
             transaction_service.settle_transaction(closed)
             db.session.commit()

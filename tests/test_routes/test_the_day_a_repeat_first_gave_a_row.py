@@ -35,6 +35,7 @@ from tests.test_routes.test_card_repeating_row_moved import (
     _standing,
 )
 from tests.test_routes.test_card_row_with_no_date import _held_at
+from tests._test_helpers import clear_the_schedule
 
 _FEB_5 = date(2026, 2, 5)
 _FEB_13 = date(2026, 2, 13)
@@ -152,11 +153,10 @@ class TestARepeatThatStopped:
 
     @pytest.mark.usefixtures("seed_periods")
     def test_a_bills_rows_written_from_its_definition(self, seed_user):
-        """No form clears a bill's repeat, so it is deleted here and the engine asked."""
+        """No form clears a bill's repeat, so it is cleared here and the engine asked."""
         bill = _paying(seed_user, "bill")
-        db.session.delete(bill.recurrence_rule)
+        clear_the_schedule(bill)
         db.session.commit()
-        db.session.refresh(bill)
 
         definition_edit.propagate_to_unruled_rows(bill)
 

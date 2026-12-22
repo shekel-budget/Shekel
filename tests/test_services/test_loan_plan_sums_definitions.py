@@ -77,6 +77,7 @@ from tests._test_helpers import (
     rebuild_calendar,
     rhythm_of,
 )
+from tests._test_helpers import clear_the_schedule
 from tests.oracles.recurrence_baseline import MONTHLY, MONTHLY_FIRST
 
 # A short amortizing loan whose whole schedule is enumerable: $12,000 at 6%
@@ -265,8 +266,7 @@ class TestEveryDefinitionIsSummed:
         # Re-author as every-paycheck through the shared builder: a PERIOD
         # rule's first occurrence is a payday, which the loan door never
         # writes, so it is stated here.
-        db.session.delete(template.recurrence_rule)
-        db.session.flush()
+        clear_the_schedule(template)
         make_every_period_rule(db.session, template)
         db.session.flush()
 

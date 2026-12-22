@@ -45,6 +45,7 @@ from tests._test_helpers import (
     resolved_amount,
     run_migration_callable,
 )
+from tests._test_helpers import clear_the_schedule
 
 _MIGRATION = load_migration_module(
     "5d7c1e9a3b84_the_existing_carries_are_rebuilt.py",
@@ -299,7 +300,7 @@ class TestEachKindOfTarget:
         """
         template = _envelope(db.session, seed_user)
         source = generate_row_of(template, seed_periods[0])
-        template.recurrence_rule = None
+        clear_the_schedule(template)
         _spend(db.session, seed_user, source, "40.00")
         db.session.commit()
         transaction_service.settle_from_entries(source)

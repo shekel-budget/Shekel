@@ -57,6 +57,7 @@ from tests._test_helpers import (
     make_transfer_template,
     state_template_price,
 )
+from tests._test_helpers import clear_the_schedule
 from tests.oracles.recurrence_baseline import MONTHLY
 
 _CONSTRAINT = "ck_recurrence_rules_valid_window"
@@ -135,8 +136,7 @@ class TestTheCheckRefusesAnInvertedPair:
             )
             template = make_transfer_template(db.session, seed_user, savings)
             db.session.commit()
-            template.recurrence_rule = None
-            db.session.flush()
+            clear_the_schedule(template)
 
             _monthly_rule(
                 template, date(2026, 5, 15), end_date=date(2026, 5, 14),
@@ -153,8 +153,7 @@ class TestTheCheckRefusesAnInvertedPair:
             )
             template = make_transfer_template(db.session, seed_user, savings)
             db.session.commit()
-            template.recurrence_rule = None
-            db.session.flush()
+            clear_the_schedule(template)
             rule = _monthly_rule(
                 template, date(2026, 5, 15), end_date=date(2026, 12, 15),
             )
@@ -178,8 +177,7 @@ class TestTheCheckRefusesAnInvertedPair:
             )
             template = make_transfer_template(db.session, seed_user, savings)
             db.session.commit()
-            template.recurrence_rule = None
-            db.session.flush()
+            clear_the_schedule(template)
             rule = _monthly_rule(
                 template, date(2026, 5, 15), end_date=date(2026, 6, 15),
             )
@@ -196,8 +194,7 @@ class TestTheCheckRefusesAnInvertedPair:
             )
             template = make_transfer_template(db.session, seed_user, savings)
             db.session.commit()
-            template.recurrence_rule = None
-            db.session.flush()
+            clear_the_schedule(template)
             rule = _monthly_rule(
                 template, date(2026, 5, 15), end_date=date(2026, 5, 15),
             )
@@ -212,8 +209,7 @@ class TestTheCheckRefusesAnInvertedPair:
             )
             template = make_transfer_template(db.session, seed_user, savings)
             db.session.commit()
-            template.recurrence_rule = None
-            db.session.flush()
+            clear_the_schedule(template)
             rule = _monthly_rule(template, date(2026, 5, 15), max_occurrences=1)
             db.session.commit()
             assert rule.id is not None

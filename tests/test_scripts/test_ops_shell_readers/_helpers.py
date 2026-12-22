@@ -14,7 +14,6 @@ from tests._repo_root import REPO_ROOT
 from tests.test_scripts._shell import (
     docker_stub,
     every_function_text,
-    function_text,
     run_bash,
     section_text,
     trap_line,
@@ -27,17 +26,7 @@ _CONTAINER_LIB = REPO_ROOT / "scripts" / "_container_lib.sh"
 _BACKUP_LIB = REPO_ROOT / "scripts" / "_backup_lib.sh"
 
 
-_RECONCILE = REPO_ROOT / "scripts" / "reconcile_prod_to_canonical.sh"
-
-
 _RESTORE = REPO_ROOT / "scripts" / "restore.sh"
-
-
-#: The compose files the reconcile copies into production (its step 7).
-_RECONCILED_COMPOSE = (
-    REPO_ROOT / "docker-compose.yml",
-    REPO_ROOT / "deploy" / "docker-compose.prod.yml",
-)
 
 
 def _fake_docker(bin_dir: Path, *, stdout: str, status: int) -> Path:
@@ -265,43 +254,3 @@ def _restore_main(tmp_path: Path, *, safety_dump: bool = False,
         str(dump_dir or tmp_path / "dumps"), trap_line(_RESTORE), *flags, str(backup),
         **stub,
     )
-
-
-def _extract_env_value(env_file_text: str | None, key: str, tmp_path: Path,
-                       ) -> subprocess.CompletedProcess:
-    """Run reconcile's ``extract_env_value`` against a temporary ``.env``.
-
-    Args:
-        env_file_text: The ``.env`` to write, or ``None`` for no file.
-        key: The key asked for.
-        tmp_path: The temporary ``PROD_ROOT``.
-
-    Returns:
-        The completed process.
-    """
-    if env_file_text is not None:
-        (tmp_path / ".env").write_text(env_file_text, encoding="utf-8")
-    return run_bash(
-        'PROD_ROOT="$1"; eval "$2"; value=$(extract_env_value "$3"); '
-        'printf "%s" "$value"',
-        str(tmp_path), function_text(_RECONCILE, "extract_env_value"), key,
-    )
-
-
-def _strings(node: object) -> list[str]:
-    """Every string a parsed YAML document holds, its keys' and its values',
-    at any depth.
-
-    Args:
-        node: A parsed document, or any node within one.
-
-    Returns:
-        The strings, in no promised order.
-    """
-    if isinstance(node, str):
-        return [node]
-    if isinstance(node, dict):
-        return [s for key, value in node.items() for s in (*_strings(key), *_strings(value))]
-    if isinstance(node, list):
-        return [s for item in node for s in _strings(item)]
-    return []

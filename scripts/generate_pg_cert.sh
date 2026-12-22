@@ -25,6 +25,12 @@
 # Usage:
 #     sudo ./scripts/generate_pg_cert.sh [OPTIONS]
 #
+# Production's package installs this script as
+# /etc/shekel/scripts/generate_pg_cert.sh (packages/shekel-prod), so root
+# runs its own copy, never one a checkout's owner can edit, and its
+# default output folder is production's, /etc/shekel/deploy/postgres:
+#     sudo /etc/shekel/scripts/generate_pg_cert.sh [OPTIONS]
+#
 # Sudo is required because the key is root's and the postgres group's
 # (gid 70 in postgres:18-alpine), mode 0640, and only root can give a
 # file that group.  The key-file section below says why that owner.

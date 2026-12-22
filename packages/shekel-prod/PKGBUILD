@@ -38,6 +38,10 @@
 #                                            ../scripts/ from it
 #   /etc/shekel/scripts/restore.sh           the restore the restore command
 #   /etc/shekel/scripts/_backup_lib.sh       runs, and the library it loads
+#   /etc/shekel/scripts/generate_pg_cert.sh  postgres's certificate and key's
+#                                            maker, so root runs its own copy;
+#                                            it writes beside
+#                                            provision_roles.sh by default
 #   /usr/local/bin/shekel-deploy             links to the launcher, which
 #   /usr/local/bin/shekel-deploy-unchecked   starts the deploy, or, started by
 #   /usr/local/bin/shekel-restore            the second name, the emergency
@@ -50,7 +54,8 @@
 #                                            from the two files beside this one
 #
 # Made on the host and in no package: .env and secrets/ in /etc/shekel, and
-# postgres's certificate and key beside provision_roles.sh.  /var/lib/shekel
+# postgres's certificate and key beside provision_roles.sh, which the
+# installed generate_pg_cert.sh makes.  /var/lib/shekel
 # and its dumps folder are made by the tmpfiles entry above, not installed:
 # the dumps folder's group is one pacman cannot give a package's entry, and
 # what a deploy writes there is no package's.
@@ -88,6 +93,7 @@ package() {
         "${tree}/scripts/_container_lib.sh" \
         "${tree}/scripts/restore.sh" \
         "${tree}/scripts/_backup_lib.sh" \
+        "${tree}/scripts/generate_pg_cert.sh" \
         "${stack}/scripts/"
     chmod --recursive u=rwX,go=rX "${stack}"
 

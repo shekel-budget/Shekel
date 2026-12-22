@@ -411,143 +411,6 @@ diff -u /opt/shekel/deploy/postgres/provision_roles.sh        /opt/docker/shekel
 Any non-empty diff is an incident: investigate before re-syncing, because the host change may carry
 an undocumented production fix that must be brought into the repo first.
 
-#### One-shot reconciliation script
-
-`scripts/reconcile_prod_to_canonical.sh` bundles the seven host-side steps that bring a drifted
-`/opt/docker/shekel/` runtime back to the repo's canonical state. Use this when the host has
-diverged substantially (multiple files, secrets directory missing, network attachment wrong) or to
-bootstrap a fresh shared-mode deployment from a host that previously ran bundled-mode. It reads
-`SHEKEL_VALKEY_PASSWORD` from `.env` and stops at step 3 without it, so on a host from before the
-Valkey switch, whose `.env` names `SHEKEL_REDIS_PASSWORD`, rename that variable first.
-
-```bash
-# On the host, from the repo root:
-cd /opt/shekel
-git pull --ff-only
-bash scripts/reconcile_prod_to_canonical.sh
-# sudo may prompt -- the script needs root only for the cert chown to
-# uid 70 (postgres) on deploy/postgres/server.key, and to give the two
-# secret files the app alone reads the app's group (step 3), which a
-# file already in that group does not need.
-```
-
-The script:
-
-1. Generates the Postgres TLS cert if not present (`deploy/postgres/server.{crt,key}`)
-2. Creates `/opt/docker/shekel/{secrets,deploy/postgres}` directories
-3. Writes each secret from the current `.env` to its file under `secrets/` when the file is missing
-   or empty: `secret_key`, `totp_encryption_key`, `postgres_password`, `app_role_password` and
-   `valkey_password` (from `SHEKEL_VALKEY_PASSWORD`). It refuses one whose `.env` value is absent,
-   empty or the placeholder a previous run left, since it must be the value in use. It also makes
-   `owner_role_password`, the database owner's: `.env`'s `OWNER_ROLE_PASSWORD` when that holds a
-   real value, else a new URL-safe password, never printed. On every run, a file already there
-   included, it sets each file's group and mode for the container users that read it (the gotcha
-   below), the group of the app's two by `sudo`. It reads that group from the repository's two
-   compose files, before it writes any file: the one the base file gives the app (its `group_add`)
-4. Rewrites `/opt/docker/shekel/.env` with `replaced_by_docker_secret` placeholders for the five
-   secrets, `OWNER_ROLE_PASSWORD` among them, and `SHEKEL_VALKEY_PASSWORD`, plus `SHEKEL_IMAGE`
-   carried forward and `REGISTRATION_ENABLED=false`. It refuses a `.env` without `SHEKEL_IMAGE`,
-   before the rewrite. Backs up the old `.env` to `.env.bak.<timestamp>`.
-5. Creates the `shekel-frontend` bridge with the pinned subnet (172.32.0.0/24) if missing
-6. Snapshots `/opt/docker/nginx/nginx.conf` and prints critical- directive presence (limit_req_zone,
-   set_real_ip_from, timeouts) before overwriting from `deploy/nginx-shared/`. The pre-overwrite
-   diff is saved to `/opt/docker/nginx/.reconcile-snapshot-<ts>/`.
-7. Copies the repo's `docker-compose.yml` and `deploy/docker-compose.prod.yml` to
-   `/opt/docker/shekel/`, `deploy/valkey/` to `/opt/docker/shekel/deploy/valkey/`, and the database
-   container's provisioning script `deploy/postgres/provision_roles.sh` to
-   `/opt/docker/shekel/deploy/postgres/` at 0755 (the postgres image sources a non-executable hook
-   instead of running it). Snapshots the old files for rollback, of `deploy/postgres/` the script
-   alone: the TLS key beside it is uid 70's and unreadable to the operating user.
-
-The script STOPS short of recreating the stack so you can review the merged config before pulling
-the trigger. What it prints last is what to run next, and it asks the pinned image which that is:
-
-- **The image holds the migrate service's entrypoint:** the exact post-script commands. The database
-  comes up first and runs its provisioning script, which makes the owner's login on a database made
-  before the script existed and changes nothing on one it already ran on, and only then the rest of
-  the stack, whose migrate service logs in as the owner.
-- **It does not**, as an image built before card step#2166 does not: `DO NOT RECREATE THE STACK`,
-  since under the new files that image's app would not start, with `shekel-deploy` (2.1) to pin an
-  image that holds it, and the two paths that hold what the run replaced. The block under
-  "Post-script verification" is not for that run.
-- **Docker gives no answer:** neither text, and exit 1. The files are in place and no container has
-  changed: put docker right and run it again.
-
-##### Gotchas that triggered hotfixes in this session
-
-- **Docker secrets `uid`/`gid`/`mode` are ignored in non-Swarm Compose v2.** The default secret
-  mount inherits the host file's ownership and mode. The db container reads three files as uid 70
-  (postgres): `postgres_password`, and the two logins' passwords its provisioning script sets,
-  `app_role_password` and `owner_role_password`. Since the host files are josh:josh, the script
-  makes those three 0644, so the postgres user reads them through the "other" bits. Directory
-  containment (`/opt/docker/shekel/secrets/` is mode 0700 josh-only) keeps the values protected from
-  host-side enumeration. `secret_key` and `totp_encryption_key` are read by the app container alone,
-  whose user is 65520 and which the base file gives group 65520, so the script gives them that group
-  and makes them 0640; an image from before ruling#5382 runs as uid 1000, the host files' owner, and
-  reads them as such (ruling#5384). `valkey_password` is 0644: the valkey container (uid 999 gid
-  1000) and the app both read it, and no one group holds both. The script sets each group and mode
-  on every run, so a file left at another is put right: an `app_role_password` an earlier run wrote
-  0600, when the app alone read it, becomes 0644.
-
-- **Repo `deploy/nginx-shared/nginx.conf` drift.** The audit B7 hardening (`limit_req_zone`,
-  `client_*_timeout`, `client_max_body_size`, narrowed `set_real_ip_from`) was applied to the
-  on-host file but never back-ported. A blind repo->host sync clobbers them and crashes nginx with
-  `zero size shared memory zone "public"`. The script's Step 6 snapshots the host file first and
-  prints critical- directive presence before overwriting. After running the script the operator
-  should diff the snapshot against the new file and confirm no audit-fix directive was lost.
-
-- **Backend network subnet pin.** The repo file pins `backend` to 172.31.0.0/24. The on-host file
-  under prior versions used the auto-assigned 172.25.0.0/16. `docker compose up -d` after the
-  override copy tries to recreate the backend network and fails with `Resource still in use` because
-  `shekel-postgres-exporter` in the monitoring stack is attached. Stop the exporter first:
-  `cd /opt/docker/monitoring && docker compose stop shekel-postgres-exporter`, let the Shekel stack
-  come up under the new subnet, then
-  `docker compose up -d --force-recreate shekel-postgres-exporter` to rejoin.
-
-- **Image entrypoint must support `_load_secret`.** The C-38 docker secrets pre-date the entrypoint
-  code that reads them. Before flipping `.env` to placeholders, confirm the deployed image's two
-  entrypoints load every secret the script turns into a placeholder that they read:
-
-  ```bash
-  docker run --rm --entrypoint sh <the SHEKEL_IMAGE pin> -c "
-      grep -cE '^_load_secret (SECRET_KEY|APP_ROLE_PASSWORD|TOTP_ENCRYPTION_KEY|VALKEY_PASSWORD) ' /home/shekel/app/entrypoint.sh
-      grep -cE '^_load_secret OWNER_ROLE_PASSWORD ' /home/shekel/app/scripts/owner_entrypoint.sh"
-  # Output must be 4, the web server's, then 1, the deploy's.
-  ```
-
-  The other two placeholders are read by other containers: `POSTGRES_PASSWORD` by the database image
-  itself, from `POSTGRES_PASSWORD_FILE`, and `SHEKEL_VALKEY_PASSWORD` by Valkey's `start.sh` as well
-  as by the app. An image without `_load_secret` reads the placeholders as the literal SECRET_KEY
-  value and fails the 32-char minimum check at every boot; one built before card step#2166 has no
-  `owner_entrypoint.sh`, and the second grep says so by name. Rebuild via CI (push to `main`) and
-  deploy it with `shekel-deploy` (2.1) before the flip. (Measured 2026-11-13 on an image built from
-  card step#2166's branch: 4, then 1.)
-
-##### Post-script verification
-
-```bash
-# Re-read the merged config (the script also writes it to
-# /opt/docker/shekel/.reconcile-snapshot-<ts>/merged-config.yml).
-cd /opt/docker/shekel
-docker compose config | less
-
-# When ready to recreate:
-cd /opt/docker && docker compose up -d nginx  # attach to shekel-frontend
-docker exec nginx nginx -t && docker exec nginx nginx -s reload
-cd /opt/docker/shekel && docker compose down && docker compose up -d --wait db
-docker exec shekel-prod-db /docker-entrypoint-initdb.d/10-provision-roles.sh
-docker compose up -d
-
-# Health checks:
-docker compose ps                                            # db, valkey and app healthy
-docker compose ps -a migrate                                 # → Exited (0): the deploy passed
-docker inspect shekel-prod-app --format '{{.HostConfig.ReadonlyRootfs}}'    # → true
-docker logs shekel-prod-app 2>&1 | grep '^Loaded '            # → 4 lines, one per secret the app reads
-docker logs shekel-prod-migrate 2>&1 | grep '^Loaded '        # → 1 line, the owner's password
-curl -sI https://shekel.saltyreformed.com/login | head -5     # → 200 + sec headers
-docker exec jellyfin bash -c 'getent hosts shekel-prod-app'   # → fails (isolation confirmed)
-```
-
 ### 2.6 Host Steps a Release Carries
 
 `shekel-deploy` changes one thing in production, the image pin, and its automatic rollback re-pins
@@ -604,10 +467,9 @@ stat -c '%a %u:%g %n' /opt/docker/shekel/secrets/*; echo "exit=$?"
 It must print six lines and `exit=0`: `640 1000:65520` for `secret_key` and `totp_encryption_key`,
 and `644 1000:1000` for the other four. Anything else is a STOP, and nothing deploys. Nothing
 running changes, as each container read its files when it started, and a release that stops after
-this step leaves today's image reading each file as before. This is the state
-`scripts/reconcile_prod_to_canonical.sh` step 3 keeps from this release on. The way back needs
-nothing: today's image reads each file as its owner, and Valkey reads `valkey_password` through its
-group, 1000, the operating user's.
+this step leaves today's image reading each file as before. The way back needs nothing: today's
+image reads each file as its owner, and Valkey reads `valkey_password` through its group, 1000, the
+operating user's.
 
 **2. The compose files**, from `~/projects/Shekel` at `main`, today's two kept for the way back:
 

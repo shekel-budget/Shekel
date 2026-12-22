@@ -41,11 +41,13 @@ without each one it requires (`${VAR:?...}`).
 - **`name:` field at top of file:** explicit project name. Defaults to the
   directory basename otherwise, which is brittle.
 
-## Prod-override sync
+## Prod-override runtime copy
 
-When editing the shared-mode override `deploy/docker-compose.prod.yml` and the
-runtime copy at `/opt/docker/shekel/docker-compose.override.yml`, they MUST match.
-`scripts/reconcile_prod_to_canonical.sh` is the one-shot sync. The
+Production's copy of the shared-mode override `deploy/docker-compose.prod.yml` is
+`/etc/shekel/docker-compose.override.yml`, root's, installed with the base file by
+production's package (`packages/shekel-prod`) from the commit its image was built
+from. The deploy refuses while the installed files are another commit's or have
+changed, so the copy is never edited or synced by hand. The
 `deploy/nginx-shared/nginx.conf` has historically drifted behind the on-host file;
 before any repo->host sync, diff the host file and back-port any host-only
 hardening the repo is missing.

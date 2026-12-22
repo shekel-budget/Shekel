@@ -27,8 +27,7 @@
 #
 # "Does the image hold this program?" is asked of the migrate service's
 # entrypoint, which an image from before card step#2166 lacks, by
-# deploy/shekel-deploy.sh before it moves the pin and by
-# scripts/reconcile_prod_to_canonical.sh before it prints what to run next.
+# deploy/shekel-deploy.sh before it moves the pin.
 
 # 0 when docker reports the named container running; 1 when it reports it
 # stopped, cannot find it, or cannot be asked.

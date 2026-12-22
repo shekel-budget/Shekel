@@ -61,6 +61,7 @@ FROM_THE_TREE = {
     f"{STACK}/scripts/_container_lib.sh": "scripts/_container_lib.sh",
     f"{STACK}/scripts/restore.sh": "scripts/restore.sh",
     f"{STACK}/scripts/_backup_lib.sh": "scripts/_backup_lib.sh",
+    f"{STACK}/scripts/generate_pg_cert.sh": "scripts/generate_pg_cert.sh",
     f"usr/lib/sysusers.d/{NAME}.conf": f"packages/{NAME}/{NAME}.sysusers",
     f"usr/lib/tmpfiles.d/{NAME}.conf": f"packages/{NAME}/{NAME}.tmpfiles",
 }

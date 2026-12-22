@@ -86,15 +86,10 @@ operator-controlled secrets directory.
 
 ### Migrating to Docker secrets
 
-`scripts/reconcile_prod_to_canonical.sh` (`docs/runbook/2_deployment.md` 2.5) moves a shared-mode
-host to Posture 2 and keeps it there. It writes each file from `.env`'s value when the file is
-missing or empty, refusing a value that is absent or a placeholder, since it must be the one in use;
-makes `owner_role_password`, a new one when `.env` holds no real value; sets every file's group and
-mode from the table above on every run, a file already there included, by `sudo` for a group a file
-is not in yet; and rewrites `.env` with the placeholders, keeping the old one as
-`.env.bak.<timestamp>`. Its closing text prints the recreate, the database first, its provisioning
-script, then the rest of the stack; or, when the pinned image cannot run under the files it copied,
-no recreate, and `shekel-deploy` to pin an image that can.
+Shared-mode production has read its secrets from files since Commit C-38, so nothing is left to
+migrate: a new machine restores the secrets folder from its backup (Disaster Recovery, below), and a
+value lost with it is made new (Secret Rotation Procedures). Each file's group and mode are the
+table's above.
 
 Then confirm the files are what each container reads:
 
@@ -572,9 +567,9 @@ If the Proxmox host is lost and must be rebuilt from scratch (the whole sequence
 
    - **Posture 2 (file-backed):** restore `/opt/docker/shekel/secrets/` from your encrypted backup
      tarball, extracting it as root (`sudo tar -xzf -`) so each file keeps its owner and group (the
-     app's two are group 65520); the reconcile script ("Migrating to Docker secrets") sets any group
-     or mode it did not keep. If the backup is lost too, put new values in `.env` as for Posture 1,
-     and the reconcile script writes each to its file.
+     app's two are group 65520), and give any file the group and mode Posture 2's table names where
+     it did not keep them. If the backup is lost too, make each value new as Posture 1's list above
+     says, and write it to its file with that group and mode.
 
 2. **Start the application** on its empty database volume, whose first boot makes the three logins:
 

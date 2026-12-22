@@ -191,8 +191,9 @@
 #     # root's, in the postgres group (gid 70 in postgres:18-alpine),
 #     # mode 0640, as postgres reads a root-owned key through its
 #     # group and production's deploy refuses a file in its stack's
-#     # folder owned by any account but root.
-#     sudo ./scripts/generate_pg_cert.sh
+#     # folder owned by any account but root.  Production runs the
+#     # copy its package installs, which root alone can change:
+#     sudo /etc/shekel/scripts/generate_pg_cert.sh
 #
 #     # The script writes deploy/postgres/server.crt (root's, 0644)
 #     # and deploy/postgres/server.key (root's, group 70, 0640), and
@@ -257,8 +258,8 @@
 #     (scripts/_entrypoint_lib.sh) and export the value into env
 #     before their checks and the URL each builds.
 #
-# The files (docs/runbook_secrets.md "Migrating to Docker secrets" is
-# the procedure that makes them, one-time).  Each is root's, as
+# The files (a new machine restores them from the secrets backup,
+# docs/runbook_secrets.md "Disaster Recovery").  Each is root's, as
 # everything under /etc/shekel is (ruling#5292: production's deploy
 # refuses an entry of its stack's folder owned by any account but
 # root), in secrets/, root's and 0700, and holds the secret's exact

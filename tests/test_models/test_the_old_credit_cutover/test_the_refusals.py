@@ -56,8 +56,13 @@ from ._helpers import (
     refused,
     row_exists,
     row_record,
+    scalar,
     upgrade,
 )
+
+#: The old shapes are planted below step#1034's column drop, which head
+#: no longer holds the columns of (``below_the_old_credit_drop``).
+pytestmark = pytest.mark.usefixtures("below_the_old_credit_drop")
 
 _ZERO = Decimal("0.00")
 
@@ -319,6 +324,30 @@ def _accept(seed_user, line, *, entries=(), transactions=()):
     db.session.commit()
 
 
+def _plant_match(seed_user, *, line_id, entry_id):
+    """Store one match on checking of bank line *line_id* and movement *entry_id*, committed.
+
+    The rows accepting the pair writes: the match, and a member per subject.
+    """
+    account_id = seed_user["account"].id
+    match_id = db.session.execute(
+        text(
+            "INSERT INTO budget.statement_matches (account_id, user_id, applied_by_rule) "
+            "VALUES (:account, :owner, false) RETURNING id"
+        ),
+        {"account": account_id, "owner": seed_user["user"].id},
+    ).scalar_one()
+    db.session.execute(
+        text(
+            "INSERT INTO budget.statement_match_members "
+            "(match_id, account_id, bank_statement_line_id, transaction_entry_id) "
+            "VALUES (:match, :account, :line, NULL), (:match, :account, NULL, :entry)"
+        ),
+        {"match": match_id, "account": account_id, "line": line_id, "entry": entry_id},
+    )
+    db.session.commit()
+
+
 def _match_ids():
     """Every statement match's id, by SQL."""
     return [
@@ -332,7 +361,14 @@ class TestTheStatementMatches:
     """A match naming what the conversion deletes or moves is undone first, by the owner."""
 
     def test_a_paybacks_payment_matched_to_its_bank_line_is_refused(self, seed_user):
-        """The $800.00 payback settled by its match to the bank's CARD PAYMENT line."""
+        """The $800.00 payback Paid, its payment matched to the bank's CARD PAYMENT line.
+
+        **The match is planted by SQL**, the payment beside the line, which is
+        what accepting the line against the payback stored.  The matcher can no
+        longer be driven over a payback: it reads the row's definition, and
+        task#5771 deleted the model's arms for a row naming none.  The payment
+        is the app's own settle's, as :mod:`.test_the_conversion` settles one.
+        """
         add_card(seed_user)
         row = groceries(seed_user, seed_user["bootstrap_period"], due_date=None)
         a_later_period(seed_user)
@@ -342,7 +378,15 @@ class TestTheStatementMatches:
             posted_on=_bank_day(seed_user), description="CARD PAYMENT",
         )
         db.session.commit()
-        _accept(seed_user, line, transactions=[payback])
+        transaction_service.settle_transaction(
+            payback, submitted=typed(Decimal("800.00")),
+            settle_day=an_entered_day(_bank_day(seed_user)),
+        )
+        db.session.commit()
+        _plant_match(seed_user, line_id=line.id, entry_id=scalar(
+            "SELECT id FROM budget.transaction_entries WHERE transaction_id = :id",
+            id=payback.id,
+        ))
         assert len(_match_ids()) == 1
 
         refused(

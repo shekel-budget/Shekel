@@ -16,6 +16,7 @@ from tests._test_helpers import (
 )
 
 from app.extensions import db
+from app.utils.db_errors import sqlstate_of
 from app.models.account import Account
 from app.models.category import Category
 from app.models.ref import TransactionType
@@ -30,6 +31,9 @@ from app.services import (
 from tests._cards import add_card
 
 from ._helpers import _make_transaction, _make_savings_account
+
+#: PostgreSQL's SQLSTATE for a NOT NULL refusal (``not_null_violation``).
+_NOT_NULL_SQLSTATE = "23502"
 
 
 # ══════════════════════════════════════════════════════════════════════
@@ -134,12 +138,15 @@ class TestReferentialIntegrity:
         ``Transaction.template_id`` was ``ON DELETE SET NULL`` until the
         one-definition cutover (plan step ``balance:X-bi-7d-2``, ruling
         **R-BAL20**): a row survived its definition's deletion as a
-        zero-link row.  ``ck_transactions_one_pricing_link`` reads ``= 1``
+        zero-link row.  ``template_id`` is NOT NULL (step#1034's
+        ``b7bf7238c785``, in place of ``ck_transactions_one_pricing_link``)
         and the key is ``RESTRICT`` now, so the same act is refused -- the
-        ORM's flush nulls the child's link first and the CHECK refuses
+        ORM's flush nulls the child's link first and the NOT NULL refuses
         that, and a raw ``DELETE`` meets the key -- and the row keeps its
         definition.  ``definition_delete`` removes a definition's rows
-        BEFORE the definition for exactly this reason.
+        BEFORE the definition for exactly this reason.  A NOT NULL names no
+        constraint in its error, so its refusal is read by SQLSTATE and
+        column.
         """
         with app.app_context():
             # A definition and its own row (the engine's, plan step
@@ -154,9 +161,13 @@ class TestReferentialIntegrity:
             db.session.delete(template)
             with pytest.raises(IntegrityError) as exc:
                 db.session.commit()
-            assert constraint_name_from(exc.value) in {
-                "ck_transactions_one_pricing_link", "fk_transactions_template_id",
-            }
+            refused_as_null = (
+                sqlstate_of(exc.value) == _NOT_NULL_SQLSTATE
+                and 'null value in column "template_id"' in str(exc.value)
+            )
+            assert refused_as_null or (
+                constraint_name_from(exc.value) == "fk_transactions_template_id"
+            ), str(exc.value)
             db.session.rollback()
 
             txn = db.session.get(Transaction, txn_id)

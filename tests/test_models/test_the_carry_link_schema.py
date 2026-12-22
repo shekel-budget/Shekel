@@ -27,8 +27,11 @@ What each refusal would cost if it were writable:
 * **on a row with no definition**: ``MATCH SIMPLE`` skips the composite key
   whenever ``template_id`` is NULL, so the link would be checked by nothing.
   Not graded here since step#1034 deleted the CC payback, the last row naming
-  none: no row exists to carry the link, and task#5587 makes ``template_id``
-  NOT NULL in place of the CHECK;
+  none: no row exists to carry the link, and its migration ``b7bf7238c785``
+  made ``template_id`` NOT NULL and dropped the CHECK, which then bound
+  nothing.  The round trips step down below that drop
+  (``below_the_old_credit_drop``), where this revision's six constraints are
+  all still standing;
 * **with no settle day**: a carry is the settle's own act, and a link left on a
   reverted row would keep carrying money its row no longer settled;
 * **into itself**: a row would count its own unspent budget twice;
@@ -384,8 +387,9 @@ class TestTheChecks:
         _refused_by(db.session, "ck_transactions_carry_not_from_a_deleted_row")
 
 
+@pytest.mark.usefixtures("below_the_old_credit_drop")
 class TestTheRevisionRoundTrips:
-    """``downgrade`` then ``upgrade``, and the downgrade's one refusal."""
+    """``downgrade`` then ``upgrade``, and the downgrade's one refusal, below step#1034's drop."""
 
     def test_downgrade_removes_exactly_what_upgrade_added(
         self, db, seed_user, seed_periods,

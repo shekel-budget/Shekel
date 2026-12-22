@@ -63,6 +63,10 @@ from ._helpers import (
     upgrade,
 )
 
+#: ``078c307c3932`` runs below step#1034's column drop, whose columns its
+#: statements name (``below_the_old_credit_drop``).
+pytestmark = pytest.mark.usefixtures("below_the_old_credit_drop")
+
 _JAN_10 = date(2026, 1, 10)
 _JAN_11 = date(2026, 1, 11)
 _TWO_FIFTY = Decimal("250.00")

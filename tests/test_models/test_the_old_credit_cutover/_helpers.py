@@ -5,11 +5,13 @@ deleted writers' acts in their order: a row pressed Credit with its CC Payback
 in the next paycheck (:func:`old_credit`), and an envelope purchase carrying
 the CC flag with the envelope's payback summing it (:func:`old_flagged_purchase`).
 
-**The migration runs at head.**  The suite's database is built by the whole
-chain, this revision included, over no rows; nothing it reads changes shape
-until a later step#1034 migration drops the old columns.  So a test plants the
-old rows at head and runs this revision's ``upgrade`` again
-(:func:`upgrade`), or drives one of its module-level acts directly.
+**The migration runs below step#1034's column drop.**  The suite's database
+is built by the whole chain over no rows, and ``b7bf7238c785`` then drops the
+old shape's columns.  So each case steps down through it first
+(``below_the_old_credit_drop``, every module's ``pytestmark``), which puts the
+columns back empty, plants the old rows there and runs this revision's
+``upgrade`` again (:func:`upgrade`), or drives one of its module-level acts
+directly.
 
 **The calendar** is ``seed_periods``': paydays Jan 2, Jan 16, Jan 30 2026 and
 on, every one in the past.  The owner's card (:func:`tests._cards.add_card`)

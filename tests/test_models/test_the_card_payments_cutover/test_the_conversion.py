@@ -47,6 +47,10 @@ from ._helpers import (
     upgrade,
 )
 
+#: ``078c307c3932`` runs below step#1034's column drop, whose columns its
+#: statements name (``below_the_old_credit_drop``).
+pytestmark = pytest.mark.usefixtures("below_the_old_credit_drop")
+
 #: What a row's comparison with its twin's leaves out: its own id, the links
 #: to the rows the twin and the conversion each wrote for themselves, the name
 #: the free name numbers, the instants each was written at, and the revision

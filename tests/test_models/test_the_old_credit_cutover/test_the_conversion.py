@@ -57,6 +57,10 @@ from ._helpers import (
     upgrade,
 )
 
+#: The old shapes are planted below step#1034's column drop, which head
+#: no longer holds the columns of (``below_the_old_credit_drop``).
+pytestmark = pytest.mark.usefixtures("below_the_old_credit_drop")
+
 _JAN_20 = date(2026, 1, 20)
 
 

@@ -9,10 +9,13 @@ built through the ORM by the statement builders
 (``tests.test_services.test_statement_match._builders``), as an import records
 them, so no door under test builds its own fixture.
 
-**The migration runs at head.**  The suite's database is built by the whole
-chain, this revision included, over no rows, so a test plants the lines at head
-and runs this revision's ``upgrade`` again (:func:`upgrade`), or drives one of
-its module-level acts directly.
+**The migration runs below step#1034's column drop.**  The suite's database
+is built by the whole chain over no rows, and ``b7bf7238c785`` then drops the
+old Credit shape's columns, which this revision's statements still name.  So
+each case steps down through it first (``below_the_old_credit_drop``, every
+module's ``pytestmark``), plants the lines there and runs this revision's
+``upgrade`` again (:func:`upgrade`), or drives one of its module-level acts
+directly.
 
 **The calendar** is ``seed_periods``': paydays Jan 2, Jan 16, Jan 30 2026 and on
 to May 8, every one in the past.  The owner's card (:func:`tests._cards.add_card`)

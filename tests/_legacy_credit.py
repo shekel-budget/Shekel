@@ -35,16 +35,25 @@ PROJECTED EXPENSE in the paycheck after its source's, in the owner's "Credit
 Card: Payback" category, named ``CC Payback: <source>``, owning its figure,
 linked by ``credit_payback_for_id``; each flagged purchase linked to it by
 ``credit_payback_id`` (:func:`sync_old_payback`).
+
+**Below step#1034's column drop, and by SQL where a dropped column is
+written or read.**  Migration ``b7bf7238c785`` dropped ``is_credit``,
+``credit_payback_id`` and ``credit_payback_for_id`` and made ``template_id``
+and ``due_date`` NOT NULL, and the models lost the columns with it.  So a case
+planting here steps down first (``below_the_old_credit_drop``), and this module
+writes and reads those three columns in SQL: the payback is INSERTed whole,
+since ``ck_transactions_one_pricing_link`` refuses a row naming no definition
+unless the same statement names its source.
 """
 
 from decimal import Decimal
 
+from sqlalchemy import text
 from sqlalchemy.orm import selectinload
 
 from app import ref_cache
 from app.enums import StatusEnum, TxnTypeEnum
 from app.extensions import db
-from app.models.amount_ownership import AmountOwnership
 from app.models.category import Category
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
@@ -74,14 +83,20 @@ def live_payback(source: Transaction) -> Transaction | None:
     Returns:
         The payback, its ``entries`` loaded, or ``None``.
     """
+    payback_id = db.session.execute(
+        text(
+            "SELECT id FROM budget.transactions "
+            "WHERE credit_payback_for_id = :source AND NOT is_deleted"
+        ),
+        {"source": source.id},
+    ).scalar_one_or_none()
+    if payback_id is None:
+        return None
     return (
         db.session.query(Transaction)
-        .filter(
-            Transaction.credit_payback_for_id == source.id,
-            Transaction.is_deleted.is_(False),
-        )
+        .filter(Transaction.id == payback_id)
         .options(selectinload(Transaction.entries))
-        .one_or_none()
+        .one()
     )
 
 
@@ -114,7 +129,8 @@ def _new_payback(source: Transaction, amount: Decimal) -> Transaction:
     The deleted constructor's columns, in its order: the source's owner,
     account and scenario, no template, the next paycheck off the owner's
     calendar, Projected, ``CC Payback: <name>``, the payback category, an
-    expense owning *amount*, linked to *source*.
+    expense owning *amount*, linked to *source*.  One INSERT, the link in it
+    (the module docstring says why).
 
     Args:
         source: The row the payback repays.
@@ -132,22 +148,32 @@ def _new_payback(source: Transaction, amount: Decimal) -> Transaction:
         calendar.require_period(FiledRow.for_row(source)).start_date,
     )
     assert next_period is not None, "the old payback needed a next paycheck"
-    payback = Transaction(
-        user_id=source.user_id,
-        account_id=source.account_id,
-        template_id=None,
-        pay_period_id=next_period.period_id,
-        scenario_id=source.scenario_id,
-        status_id=ref_cache.status_id(StatusEnum.PROJECTED),
-        name=f"CC Payback: {source.name}",
-        category_id=payback_category(source.user_id).id,
-        transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
-        amount_ownership=AmountOwnership.own(amount),
-        credit_payback_for_id=source.id,
-    )
-    db.session.add(payback)
-    db.session.flush()
-    return payback
+    payback_id = db.session.execute(
+        text(
+            "INSERT INTO budget.transactions ("
+            "  user_id, account_id, template_id, pay_period_id, scenario_id,"
+            "  status_id, name, category_id, transaction_type_id,"
+            "  estimated_amount, amount_source_id, credit_payback_for_id"
+            ") VALUES ("
+            "  :user_id, :account_id, NULL, :pay_period_id, :scenario_id,"
+            "  :status_id, :name, :category_id, :transaction_type_id,"
+            "  :amount, NULL, :source"
+            ") RETURNING id"
+        ),
+        {
+            "user_id": source.user_id,
+            "account_id": source.account_id,
+            "pay_period_id": next_period.period_id,
+            "scenario_id": source.scenario_id,
+            "status_id": ref_cache.status_id(StatusEnum.PROJECTED),
+            "name": f"CC Payback: {source.name}",
+            "category_id": payback_category(source.user_id).id,
+            "transaction_type_id": ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
+            "amount": amount,
+            "source": source.id,
+        },
+    ).scalar_one()
+    return db.session.get(Transaction, payback_id)
 
 
 def plant_old_credit(txn: Transaction) -> Transaction:
@@ -210,7 +236,14 @@ def sync_old_payback(txn: Transaction) -> Transaction:
         The live payback, flushed.
     """
     db.session.expire(txn, ["entries"])
-    flagged = [entry for entry in txn.purchases if entry.is_credit]
+    flagged_ids = set(db.session.execute(
+        text(
+            "SELECT id FROM budget.transaction_entries "
+            "WHERE transaction_id = :row AND is_credit"
+        ),
+        {"row": txn.id},
+    ).scalars())
+    flagged = [entry for entry in txn.purchases if entry.id in flagged_ids]
     total = sum((entry.amount for entry in flagged), Decimal("0"))
     assert total > 0, "an old payback repaid flagged purchases summing above $0.00"
     payback = live_payback(txn)
@@ -218,9 +251,14 @@ def sync_old_payback(txn: Transaction) -> Transaction:
         payback = _new_payback(txn, total)
     else:
         state_own_amount(payback, total)
-    for entry in flagged:
-        entry.credit_payback_id = payback.id
     db.session.flush()
+    db.session.execute(
+        text(
+            "UPDATE budget.transaction_entries SET credit_payback_id = :payback "
+            "WHERE id = ANY(:ids)"
+        ),
+        {"payback": payback.id, "ids": sorted(flagged_ids)},
+    )
     return payback
 
 
@@ -258,12 +296,12 @@ def plant_old_flagged_purchase(
         amount=details.figure.amount,
         description=details.description,
         purchased_on=details.purchased_on,
-        is_credit=True,
         figure_source_id=ref_cache.movement_figure_source_id(details.figure.source),
     )
     record_settle_day(entry, details.settle_day)
     db.session.add(entry)
     db.session.flush()
+    _flag(entry)
     sync_old_payback(txn)
     return entry
 
@@ -285,11 +323,27 @@ def flag_old_purchase(entry: TransactionEntry) -> TransactionEntry:
     Returns:
         *entry*, flushed.
     """
-    assert not entry.is_credit and entry.account_id == entry.transaction.account_id, (
+    assert not _is_flagged(entry) and entry.account_id == entry.transaction.account_id, (
         "the old tick flagged a purchase on its row's account"
     )
-    entry.is_credit = True
     entry.reconciled_by_id = None
     db.session.flush()
+    _flag(entry)
     sync_old_payback(entry.transaction)
     return entry
+
+
+def _is_flagged(entry: TransactionEntry) -> bool:
+    """Return whether *entry* carries the old CC flag, by SQL (the module docstring says why)."""
+    return db.session.execute(
+        text("SELECT is_credit FROM budget.transaction_entries WHERE id = :id"),
+        {"id": entry.id},
+    ).scalar_one()
+
+
+def _flag(entry: TransactionEntry) -> None:
+    """Set the old CC flag on the flushed *entry*, by SQL (the module docstring says why)."""
+    db.session.execute(
+        text("UPDATE budget.transaction_entries SET is_credit = true WHERE id = :id"),
+        {"id": entry.id},
+    )

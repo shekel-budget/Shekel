@@ -42,18 +42,22 @@ ledger row BAL-480's closing census greps for: it is that census's one
 deliberate exception, because the UPDATE direction of a CHECK over the link
 cannot be graded any other way.  The transaction table has no such case
 since the family's cutover (plan step ``balance:X-bi-7d-2``): a bare row --
-no definition, no transfer, no credit source -- is unstorable under
-``ck_transactions_one_pricing_link`` at ``= 1``, so nothing exists for a link
-to arrive on.  Nor has it a control against over-refusal of the due-date
-CHECK since step#1034 deleted the CC payback, the last row it let carry no
-date (a transfer's undated shadow was the other until plan step
-``balance:X-bi-6-4d-2`` refused the shadow), and the bare row's refusal is
-asserted by the one-link CHECK's own name.
+no definition, no transfer, no credit source -- is unstorable, so nothing
+exists for a link to arrive on.
+
+**On the transaction table both facts are NOT NULLs since step#1034**
+(migration ``b7bf7238c785``, ruling#5811): it deleted the CC payback, the last
+row naming no definition, so ``template_id`` became NOT NULL in place of
+``ck_transactions_one_pricing_link``, and ``due_date`` NOT NULL in place of
+``ck_transactions_template_row_needs_due_date``, which then bound nothing.
+The transaction cases grade the NOT NULLs at head, each by the column its
+refusal names; the CHECK itself is graded where it lives, below that drop, by
+the migration round trip.
 
 The last class drives the migration's own ``downgrade()`` and ``upgrade()``
-over this test's private database clone, so the refusal the upgrade makes on
-a violating row is FIRED here, once per table, rather than left as the one
-path a green suite never runs.
+over this test's private database clone, stepped down below step#1034's drop
+first, so the refusal the upgrade makes on a violating row is FIRED here, once
+per table, rather than left as the one path a green suite never runs.
 """
 # pylint: disable=redefined-outer-name  -- pytest fixture pattern
 
@@ -74,16 +78,20 @@ from app.models.amount_ownership import AmountOwnership
 from app.models.ref import TransactionType
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
+from app.utils.db_errors import sqlstate_of
 from tests._test_helpers import (
     create_savings_account,
     load_migration_module,
     make_expense_template,
     make_transfer_template,
+    step_down_through_the_old_credit_drop,
 )
 
 _TXN_CONSTRAINT = "ck_transactions_template_row_needs_due_date"
 _XFER_CONSTRAINT = "ck_transfers_template_row_needs_due_date"
-_ONE_LINK_CONSTRAINT = "ck_transactions_one_pricing_link"
+
+#: PostgreSQL's SQLSTATE for a NOT NULL refusal (``not_null_violation``).
+_NOT_NULL_SQLSTATE = "23502"
 
 _MIGRATION = load_migration_module("4d7123cd9803_a_template_row_is_dated.py")
 
@@ -103,9 +111,9 @@ def _make_transaction(seed_user, seed_periods, **overrides):
 
     **BARE on purpose.**  The subject is a CHECK on ``budget.transactions``,
     and a control that reached the row through a door would grade the door.
-    Every case that stores a row passes ``template_id=`` (the row's one
-    pricing link); the one case that does not is the one-link CHECK's own
-    refusal control (plan step ``balance:X-bi-7d-2``, ruling **R-BAL20**).
+    Every case that stores a row passes ``template_id=`` (the row's
+    definition); the one case that does not is the bare row's refusal
+    control (plan step ``balance:X-bi-7d-2``, ruling **R-BAL20**).
     """
     expense_type = (
         db.session.query(TransactionType).filter_by(name="Expense").one()
@@ -208,8 +216,21 @@ def _flush_refused_by(constraint):
     assert constraint in str(exc.value)
 
 
+def _flush_refused_as_null(column):
+    """Flush, asserting ``budget.transactions``' NOT NULL on *column* refuses it.
+
+    The SQLSTATE and the message's column both: a NOT NULL names no constraint
+    in its error (``constraint_name_from`` reads ``None``), so the column is
+    what says WHICH refused (``test_c13a_transaction_owner_key``'s form).
+    """
+    with pytest.raises(sqlalchemy.exc.IntegrityError) as exc:
+        db.session.flush()
+    assert sqlstate_of(exc.value) == _NOT_NULL_SQLSTATE, sqlstate_of(exc.value)
+    assert f'null value in column "{column}" of relation "transactions"' in str(exc.value)
+
+
 class TestATransactionOfADefinitionIsDated:
-    """``ck_transactions_template_row_needs_due_date``, from every side."""
+    """Every transaction is dated: ``due_date`` NOT NULL since step#1034, from every side."""
 
     def test_an_undated_row_that_names_a_definition_is_refused_on_insert(
         self, app, db, seed_user, seed_periods,
@@ -226,7 +247,7 @@ class TestATransactionOfADefinitionIsDated:
                 seed_user, seed_periods,
                 template_id=template.id, due_date=None,
             ))
-            _flush_refused_by(_TXN_CONSTRAINT)
+            _flush_refused_as_null("due_date")
 
     def test_clearing_the_date_on_a_row_of_a_definition_is_refused(
         self, app, db, seed_user, seed_periods,
@@ -247,24 +268,25 @@ class TestATransactionOfADefinitionIsDated:
             db.session.commit()
 
             txn.due_date = None
-            _flush_refused_by(_TXN_CONSTRAINT)
+            _flush_refused_as_null("due_date")
 
     def test_an_undated_row_that_names_no_link_at_all_is_refused(
         self, app, db, seed_user, seed_periods,
     ):
-        """A BARE row is unstorable: ``ck_transactions_one_pricing_link`` reads ``= 1``.
+        """A BARE row is unstorable: ``template_id`` is NOT NULL.
 
         Until the family's cutover (plan step ``balance:X-bi-7d-2``) this
         was the control against over-refusal -- a link-less one-off could
-        carry no date -- and the CHECK read ``<= 1``.  The cutover minted
-        every such row a definition and re-cut the CHECK, so the same row
-        is refused, and by THAT constraint's name: the due-date CHECK admits
-        it (``template_id IS NULL``), which is why the name is asserted.
+        carry no date -- and the one-link CHECK read ``<= 1``.  The cutover
+        minted every such row a definition and re-cut the CHECK to ``= 1``,
+        and step#1034 made that the column's own NOT NULL.  So the same row
+        is refused, and by the DEFINITION's column: PostgreSQL checks NOT
+        NULLs in column order, and ``template_id`` precedes ``due_date``.
         """
         with app.app_context():
             txn = _make_transaction(seed_user, seed_periods, due_date=None)
             db.session.add(txn)
-            _flush_refused_by(_ONE_LINK_CONSTRAINT)
+            _flush_refused_as_null("template_id")
 
     def test_a_dated_row_that_names_a_definition_is_accepted(
         self, app, db, seed_user, seed_periods,
@@ -396,6 +418,7 @@ class TestTheMigrationRoundTrips:
         take the first back with it.
         """
         with app.app_context():
+            step_down_through_the_old_credit_drop(db.session)
             assert _both_bound() == (True, True)
 
             _run(_MIGRATION.downgrade)

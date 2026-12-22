@@ -249,18 +249,21 @@ class Transaction(
         db.Integer, db.ForeignKey("budget.accounts.id", ondelete="RESTRICT"),
         nullable=False,
     )
-    # THE ROW'S DEFINITION, and ``ON DELETE RESTRICT`` since plan step
-    # ``balance:X-bi-7d-2`` (ruling **R-BAL20**): every plan row names
-    # exactly one of its links, this one or ``credit_payback_for_id``
-    # (``ck_transactions_one_pricing_link`` reads ``= 1``; a third, the
-    # transfer a shadow named, went at plan step ``balance:X-bi-6-5``), so a
-    # key that nulled this one would manufacture the zero-link row the
-    # cutover deleted.  A definition with rows is not deletable under it --
-    # through the ORM the flush nulls the rows' links ahead of the parent
-    # delete and the CHECK refuses that statement; a raw ``DELETE`` meets
-    # this key -- so ``definition_delete`` removes the rows first.
-    # Named ``fk_transactions_template_id`` at the re-create (the key carried
-    # Postgres' default ``transactions_template_id_fkey`` until then).
+    # THE ROW'S DEFINITION, and NOT NULL since step#1034 (ruling **R-BAL20**,
+    # ruling#489: every plan item has exactly one definition).  From plan step
+    # ``balance:X-bi-7d-2`` every row named exactly one of two links, this one
+    # or a CC Payback's ``credit_payback_for_id``, under
+    # ``ck_transactions_one_pricing_link`` (``= 1``; a third, the transfer a
+    # shadow named, went at plan step ``balance:X-bi-6-5``).  The paybacks went
+    # at step#1034 (``3dc073ccf390``), so its migration ``b7bf7238c785`` made
+    # the rule this column's own NOT NULL and dropped the CHECK and the other
+    # link.  ``ON DELETE RESTRICT`` since X-bi-7d-2: a key that nulled the link
+    # would ask for a row the NOT NULL refuses.  A definition with rows is not
+    # deletable under it -- through the ORM the flush nulls the rows' links
+    # ahead of the parent delete and the NOT NULL refuses that statement; a raw
+    # ``DELETE`` meets this key -- so ``definition_delete`` removes the rows
+    # first.  Named ``fk_transactions_template_id`` at the re-create (the key
+    # carried Postgres' default ``transactions_template_id_fkey`` until then).
     template_id = db.Column(
         db.Integer,
         db.ForeignKey(
@@ -268,6 +271,7 @@ class Transaction(
             name="fk_transactions_template_id",
             ondelete="RESTRICT",
         ),
+        nullable=False,
     )
     pay_period_id = db.Column(
         db.Integer,
@@ -369,42 +373,20 @@ class Transaction(
     # and ``companion_visible``); :attr:`tracks_purchases` and
     # :attr:`visible_to_companion` read them there.
     # is_override and is_deleted are provided by SoftDeleteOverridableMixin.
-    credit_payback_for_id = db.Column(
-        db.Integer,
-        # F-137 / C-42: explicit FK name follows the project's ``fk_*``
-        # convention documented in ``docs/coding-standards.md``.
-        # Earlier the self-referential FK carried the Alembic-default
-        # ``transactions_credit_payback_for_id_fkey`` name; this
-        # declaration keeps ``db.create_all()`` aligned with the
-        # post-C-42 migrated state.  ``ON DELETE RESTRICT`` since plan step
-        # ``balance:X-bi-7d-2``, for ``template_id``'s reason: under the
-        # ``= 1`` CHECK a nulled link is a zero-link row.  Deleting a Credit
-        # source without its payback is therefore REFUSED where ``SET NULL``
-        # left the payback a link-less orphan (finding **CC-352**; the card
-        # cutover, **R-CC17**, deletes every payback row).
-        db.ForeignKey(
-            "budget.transactions.id",
-            name="fk_transactions_credit_payback_for",
-            ondelete="RESTRICT",
-        ),
-    )
     notes = db.Column(db.Text)
-    # NULLABLE ONLY ON A ROW THAT NAMES NO DEFINITION.  A row that names a
-    # definition -- recurring or rule-less -- always carries this date:
-    # ``ck_transactions_template_row_needs_due_date`` in
-    # :mod:`app.models._transaction_table_args` says so (plan step
-    # **X-bv-2**), because amount rule 3 prices such a row from its
-    # definition's series as of THIS day and an undated one cannot be priced
-    # at all; a one-off's row is due on its paycheck's start unless the owner
-    # states a day (ruling **R-BAL22**; the cutover at ``X-bi-7d-2`` dated
-    # every bare row so), or on a card today once that paycheck has started
-    # (**ruling#2965**, ``one_off.due_date_for``).  Off a card no other rule
-    # reads a transaction's own date: a credit payback is priced through its
-    # parent (as a transfer shadow was until plan step ``balance:X-bi-6-4d-2``
-    # deleted the shadows), so on one
-    # the field is the owner's optional note of when the bill falls and NULL
-    # means they gave none.
-    due_date = db.Column(db.Date, nullable=True)
+    # EVERY ROW IS DATED, NOT NULL since step#1034.  A row of a definition
+    # always carried this date (plan step **X-bv-2**, rulings **R-BAL6** and
+    # **R-BAL17**, finding **BAL-463**), because amount rule 3 prices it from
+    # its definition's series as of THIS day, ruling **D5** forbids the pay
+    # period's bounds in its place, and an undated one cannot be priced at all.
+    # ``ck_transactions_template_row_needs_due_date`` held that while a row
+    # could name no definition; every row names one now (:attr:`template_id`),
+    # so migration ``b7bf7238c785`` made it this NOT NULL and dropped the CHECK.
+    # A one-off's row is due on its paycheck's start unless the owner states a
+    # day (ruling **R-BAL22**; the cutover at ``X-bi-7d-2`` dated every bare
+    # row so), or on a card today once that paycheck has started
+    # (**ruling#2965**, ``one_off.due_date_for``).
+    due_date = db.Column(db.Date, nullable=False)
     # WHICH OCCURRENCE this row is: a GENERATED row's is the date the
     # template's cadence named when the recurrence engine wrote it (plan step
     # **R17**, the first leaf of **R5**); a one-off's is its due date (ruling
@@ -531,10 +513,11 @@ class Transaction(
     #
     # **No single-column key beside it**, unlike ``account_id`` and
     # ``pay_period_id``.  The composite always binds whenever the link is set:
-    # ``user_id`` and ``scenario_id`` are NOT NULL, and
-    # ``ck_transactions_carry_names_a_definition`` refuses a link on a row with
-    # no ``template_id``.  So it alone proves the target exists, and a second
-    # key over the same column would be a second home for that fact.
+    # ``user_id``, ``template_id`` and ``scenario_id`` are NOT NULL, so ``MATCH
+    # SIMPLE`` never skips it (``ck_transactions_carry_names_a_definition``
+    # refused a link on a row with no ``template_id`` until step#1034 made the
+    # column NOT NULL).  So it alone proves the target exists, and a second key
+    # over the same column would be a second home for that fact.
     rolled_into_id = db.Column(db.Integer)
 
     # Relationships
@@ -567,9 +550,6 @@ class Transaction(
     status = db.relationship("Status", lazy="joined")
     category = db.relationship("Category", lazy="joined")
     transaction_type = db.relationship("TransactionType", lazy="joined")
-    credit_payback_for = db.relationship(
-        "Transaction", remote_side="Transaction.id", foreign_keys=[credit_payback_for_id]
-    )
     # The row this one's carry rolled into (:attr:`rolled_into_id`).  The join
     # is the composite key's ``rolled_into_id = id`` element alone: ``user_id``,
     # ``template_id`` and ``scenario_id`` are columns the row owns, so naming
@@ -852,9 +832,8 @@ class Transaction(
 
         Returns a positive integer for future due dates and a negative
         integer for overdue transactions.  Returns None when the transaction
-        is already settled (no action needed).  Every row carries a due date:
-        it names a definition (:attr:`recurs` says why), and
-        ``ck_transactions_template_row_needs_due_date`` dates every such row.
+        is already settled (no action needed).  Every row carries a due date
+        (the column is NOT NULL: :attr:`due_date` says why).
         """
         if self.status is not None and self.status.is_settled:
             return None

@@ -373,7 +373,10 @@ class TestTheCutoverMintsADefinitionPerBareRow:
         15 of production's 34 bare rows are payback parents.  The payback
         carries ``credit_payback_for_id`` as its one link and is left alone
         (it is not bare); its parent becomes a placed row, and the pair
-        stays paired.
+        stays paired.  The payback is read by SQL: step#1034 deleted the
+        column from the model (migration ``b7bf7238c785``) and the model's
+        arms for a row naming no definition (task#5771), so the model has no
+        reading of it.
         """
         with app.app_context():
             step_down_through_the_default_amount_drop(db.session)
@@ -406,15 +409,14 @@ class TestTheCutoverMintsADefinitionPerBareRow:
 
             db.session.expire_all()
             parent_row = db.session.get(Transaction, parent)
-            payback_row = db.session.get(Transaction, payback)
             assert parent_row.is_placed and parent_row.template.companion_visible
-            assert payback_row.credit_payback_for_id == parent
-            assert payback_row.template_id is None
-            assert resolved_amount(payback_row) == Decimal("45.00")
-            # A row with no definition answers False (ruling R-BAL73).
-            assert (payback_row.tracks_purchases, payback_row.visible_to_companion) == (
-                False, False,
-            )
+            assert tuple(db.session.execute(
+                sa.text(
+                    "SELECT credit_payback_for_id, template_id, estimated_amount "
+                    "FROM budget.transactions WHERE id = :id"
+                ),
+                {"id": payback},
+            ).one()) == (parent, None, Decimal("45.00"))
 
 
 class TestTheRefusals:

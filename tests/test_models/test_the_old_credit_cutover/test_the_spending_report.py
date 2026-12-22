@@ -18,6 +18,8 @@ their $100.00, its payback Paid Jan 20.
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import transaction_service
@@ -27,6 +29,10 @@ from tests._cards import add_card
 from tests._test_helpers import an_entered_day
 
 from ._helpers import envelope, old_credit, old_flagged_purchase, scalar, upgrade
+
+#: The old shapes are planted below step#1034's column drop, which head
+#: no longer holds the columns of (``below_the_old_credit_drop``).
+pytestmark = pytest.mark.usefixtures("below_the_old_credit_drop")
 
 _JANUARY = SpendingWindow(window_type="month", month=1, year=2026)
 

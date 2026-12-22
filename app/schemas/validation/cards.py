@@ -35,6 +35,10 @@ fourth, for the door that plans the one the card page's warning offers
 
 **A redemption by hand.**  :class:`CashBackRedemptionSchema` is the fifth, for
 the card page's Redeem door (step#1038, task#5577).
+
+**A reading of the cash back.**  :class:`CashBackReadingSchema` is the sixth,
+for the door that records what the card company's site showed (step#1038,
+task#5578).
 """
 
 from decimal import Decimal
@@ -59,6 +63,14 @@ from app.services.card_statement_payment import CHOICES as STATEMENT_PAYMENT_CHO
 #: stored value is never zero (the model's ``IS NULL OR > 0`` CHECKs).
 _POSITIVE_MONETARY = validate.Range(
     min=Decimal("0"), min_inclusive=False, max=_NON_NEGATIVE_MONETARY.max,
+)
+
+#: A stored dollar figure of either sign, under the same ceiling either way
+#: (read from ``_NON_NEGATIVE_MONETARY``, so the two cannot part): a cash back
+#: reading, which may be below zero where the walk it checks is
+#: (:mod:`app.models.card_cash_back_reading`).
+_SIGNED_MONETARY = validate.Range(
+    min=-_NON_NEGATIVE_MONETARY.max, max=_NON_NEGATIVE_MONETARY.max,
 )
 
 
@@ -227,4 +239,26 @@ class CashBackRedemptionSchema(BaseSchema):
     amount = fields.Decimal(
         required=True, places=2, as_string=True,
         validate=validate.Range(max=_NON_NEGATIVE_MONETARY.max),
+    )
+
+
+class CashBackReadingSchema(BaseSchema):
+    """Validates a reading of a card's cash back: the figure the site showed, and its day.
+
+    The Cash back card's reading form (step#1038, task#5578, ruling#5570):
+    the day and the figure, both required, the figure in cents of either
+    sign (:data:`_SIGNED_MONETARY`).  Which days a reading may name, after
+    the books' opening and not after today, is the service's to refuse in
+    its own sentences (``card_cash_back_reading.record_reading``), since both
+    bounds are the card's and the pass's, which a schema does not read.
+    """
+
+    @pre_load
+    def strip_empty_strings(self, data, **kwargs):
+        """Drop empty inputs, so a blank box is a missing one."""
+        return _normalize_empty_inputs(self, data)
+
+    read_on = fields.Date(required=True)
+    cash_back = fields.Decimal(
+        required=True, places=2, as_string=True, validate=_SIGNED_MONETARY,
     )

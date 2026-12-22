@@ -30,7 +30,8 @@ Module map:
   the card page's warning offers, and the warning's refresh (task#4119).
 * :mod:`app.routes.card.cash_back` -- the Redeem door: a redemption of the
   card's cash back by hand, a row of its Cash back item (step#1038,
-  task#5577).
+  task#5577); and the door that records the cash back as the card company's
+  site showed it, a check beside the walk's figure (task#5578).
 * :mod:`app.routes.card._payments_follow` -- the unpaid payments follow a
   change of their dates, the terms doors' and the payment door's.
 * :mod:`app.routes.card._page` -- what the card's page shows of it.

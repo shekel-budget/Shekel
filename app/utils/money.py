@@ -235,6 +235,24 @@ def round_money_to_dollar(value: Decimal) -> Decimal:
     )
 
 
+def money_text(amount: Decimal) -> str:
+    """Return *amount* as a page shows money: ``$87.43``, a negative ``-$12.00``.
+
+    The ``money`` macro's spelling (``templates/_money_macros.html``), its one
+    home in Python, so a sentence a door says (a refusal, a flash) names a
+    figure exactly as the page beside it draws it, sign first.
+
+    Args:
+        amount: A Decimal of cents.
+
+    Returns:
+        The figure, with thousands separators and two places.
+    """
+    if amount < 0:
+        return f"-${-amount:,.2f}"
+    return f"${amount:,.2f}"
+
+
 def percent_complete(total: Decimal, target: Decimal) -> Decimal:
     """Compute ``total`` as a percentage of ``target``, clamped to [0, 100].
 

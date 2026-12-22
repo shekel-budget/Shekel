@@ -608,6 +608,15 @@ EVT_CASH_BACK_REDEEMED = _register(
     "and that one the bank's.",
 )
 
+EVT_CASH_BACK_READ = _register(
+    "cash_back_read", BUSINESS,
+    "An owner recorded a card's cash back as the card company's site showed "
+    "it on a day (step#1038, task#5578, ruling#5570): a stored reading the "
+    "card's page sets beside the figure this app works out for that day.  It "
+    "MOVES NO MONEY and changes no figure: the cash back is derived, and a "
+    "reading is only ever a check of it.",
+)
+
 EVT_STATEMENT_RESIDUAL_RECORDED = _register(
     "statement_residual_recorded", BUSINESS,
     "A matched GROUP's difference was recorded as an ordinary uncategorized "

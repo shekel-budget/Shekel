@@ -29,6 +29,7 @@ from decimal import Decimal
 from app.enums import CardPaymentModeEnum
 from app.models.account import Account
 from app.services import card_apr, card_payoff, card_statement_payment
+from app.services.card_cash_back_reading import cash_back_check
 from app.services.balance_at import (
     BalanceContext,
     StatementChoices,
@@ -290,8 +291,10 @@ def card_page_context(
     It derives no cash back either, which the terms partial says, so the
     Cash back card is not drawn.  A configured card carries the terms and APR
     in force on the pass's own day (``ctx.as_of``), both dated series newest
-    first (step#2331, **ruling#2333**), its payment, and its cash back
-    through the seam (:func:`~app.services.balance_at.card_rewards`).
+    first (step#2331, **ruling#2333**), its payment, its cash back through
+    the seam (:func:`~app.services.balance_at.card_rewards`), and its newest
+    reading of the cash back set beside the walk's figure for its day
+    (:func:`~app.services.card_cash_back_reading.cash_back_check`, task#5578).
 
     A card with no terms is the opposite disposition to the interest-bearing
     account's params, and deliberately so (plan step credit_card:CC-2, design
@@ -308,15 +311,18 @@ def card_page_context(
 
     Returns:
         ``card_terms``, ``card_term_versions``, ``card_aprs``,
-        ``card_apr_today``, ``card_payment`` and ``card_rewards`` (the seam's
+        ``card_apr_today``, ``card_payment``, ``card_rewards`` (the seam's
         :class:`~app.services.balance_at.CardRewards`, ``None`` for a non-card
-        or a dormant card), and :func:`statements_due_context`'s two keys: no
-        warning for a non-card or a dormant card, which has no statements.
+        or a dormant card) and ``card_cash_back_check`` (the
+        :class:`~app.services.card_cash_back_reading.CashBackCheck`, ``None``
+        likewise and before the card's first reading), and
+        :func:`statements_due_context`'s two keys: no warning for a non-card
+        or a dormant card, which has no statements.
     """
     if not is_card:
         return {"card_terms": None, "card_term_versions": [],
                 "card_aprs": [], "card_apr_today": None, "card_payment": None,
-                "card_rewards": None,
+                "card_rewards": None, "card_cash_back_check": None,
                 "card_statements_due": [], "card_plan_from": None}
     payment = _payment_on_page(account)
     versions = load_card_term_versions(account.id)
@@ -324,14 +330,17 @@ def card_page_context(
         return {"card_terms": None, "card_term_versions": [],
                 "card_aprs": [], "card_apr_today": None,
                 "card_payment": payment, "card_rewards": None,
+                "card_cash_back_check": None,
                 "card_statements_due": [], "card_plan_from": None}
     aprs = card_apr.load_card_aprs(account.id)
+    rewards = card_rewards(account, ctx)
     return {
         "card_terms": terms_in_effect(versions, ctx.as_of),
         "card_term_versions": versions[::-1],
         "card_aprs": aprs,
         "card_apr_today": card_apr.apr_in_effect(aprs, ctx.as_of),
         "card_payment": payment,
-        "card_rewards": card_rewards(account, ctx),
+        "card_rewards": rewards,
+        "card_cash_back_check": cash_back_check(account, rewards),
         **statements_due_context(account, ctx),
     }

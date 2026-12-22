@@ -1,0 +1,49 @@
+# Shekel's daily workflow audit (step#4378; ruling#5134, ruling#5504): zizmor's checks that ask
+# GitHub, run over .github/ at dev's tip, and what they find told to the plan tracker
+# (tools/update/workflow_audit.py says what is run and told). CI's required check runs zizmor
+# offline on both hosts, so these checks run here instead. josh runs it, as the plan's local door
+# admits josh alone, from the runner install.sh installs, which moves a clone of its own to dev's
+# tip and runs that commit's audit with that commit's lock (workflow-audit.sh).
+[Unit]
+Description=Shekel's workflow audit: zizmor's online checks of dev's workflows, told to the plan
+# Its failure, or its runner's, told to the plan as the teller workflow-audit
+# (tools/update/host_alert.py), by an instance for this unit alone.
+OnFailure=shekel-workflow-audit-alert@%n.service
+After=network-online.target user@1000.service
+Wants=network-online.target user@1000.service
+
+[Service]
+# oneshot: its start job ends when the command exits, so its result is the run's.
+Type=oneshot
+User=josh
+Group=josh
+# The installed quill (~/.local/bin/quill), which the audit runs for each check it tells, then git
+# and docker. install.sh apply refuses a host where this path finds none of them.
+Environment=PATH=/home/josh/.local/bin:/usr/local/bin:/usr/bin
+# The uv export (scripts/dockerfile_uv.sh) builds on josh's rootless daemon, whose socket linger
+# keeps (on for josh, 2026-11-13): Docker's system socket is root's.
+Environment=DOCKER_HOST=unix:///run/user/1000/docker.sock
+# The repository whose dev is audited, public, so its fetch needs no credential. GitHub's until
+# the switch-over, which moves it to the copy in this computer's Gitea (step#4383).
+Environment=REPOSITORY=https://github.com/shekel-budget/Shekel.git
+# The GitHub token zizmor reads GitHub with: Josh's fine-grained token, which reads public
+# repositories alone (ruling#5504; README.md, "Before apply").
+LoadCredential=github:/etc/shekel-scheduled-checks/github
+# /var/lib/shekel-workflow-audit, josh's, made by systemd: the clone and uv's cache and Python.
+StateDirectory=shekel-workflow-audit
+# /var/cache/shekel-workflow-audit, josh's, made by systemd: zizmor's cache of GitHub's answers.
+CacheDirectory=shekel-workflow-audit
+PrivateTmp=yes
+ExecStart=/usr/local/lib/shekel-scheduled-checks/workflow-audit.sh
+# From its steps, with every one hung. The fetch, the uv export and the sync have no limit of
+# their own: 8.3 s together on a first run, its clone, uv cache and Python made from nothing
+# (2026-12-21), so 5 minutes, twice that up to a whole 5 (ruling#2330). Then zizmor, at most 600 s
+# (tools/update/workflow_audit.py, ZIZMOR_SECONDS), and one `quill alert` for each check that
+# found anything, at most 300 s each (tools/update/host_teller.py, ALERT_SECONDS): five checks ask
+# GitHub, and the others find nothing at dev's tip, which CI's required check passed with them.
+# 5 + 10 + 5 x 5 = 40 minutes, which test_scheduled_checks.py holds to that sum. A run cut off
+# there has failed, and its failure is told.
+TimeoutStartSec=40min
+Nice=10
+StandardOutput=journal
+StandardError=journal

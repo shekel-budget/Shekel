@@ -1,5 +1,7 @@
-"""What install.sh puts on the host, and the units it installs, against the program they run
-(``tools/update/scheduled_alert.py``) and the two workflows it reads.
+"""What install.sh puts on the host, and the units it installs, against the programs they run:
+the scheduled checks' alert (``tools/update/scheduled_alert.py``) and the two workflows it reads,
+and the workflow audit (``tools/update/workflow_audit.py``, by ``workflow-audit.sh``, which
+``test_workflow_audit_runner.py`` runs) and its alert (``tools/update/host_alert.py``).
 
 The install itself needs root and systemd, so it is checked on the host (README.md, "Check it").
 """
@@ -16,8 +18,9 @@ import threading
 from pathlib import Path
 
 from tools.ci.test_ci_workflow import _workflows
-from tools.update import alert, gitea_access, host_teller, scheduled_alert
-from tools.update.teller import CALENDAR_SWEEP
+from tools.update import (alert, gitea_access, host_alert, host_teller, scheduled_alert,
+                          workflow_audit)
+from tools.update.teller import CALENDAR_SWEEP, WORKFLOW_AUDIT
 
 HERE = Path(__file__).resolve().parent
 CHECKOUT = HERE.parents[1]
@@ -36,11 +39,11 @@ def assigned(name: str) -> list[str]:
     return (found[2] or found[3]).split()
 
 
-def unit(name: str) -> dict[str, dict[str, str]]:
-    """The unit file ``name`` in this folder: each section's keys and the value each is given.
-    A key given twice in one section is refused, as none of these units gives one twice."""
-    sections: dict[str, dict[str, str]] = {}
-    section: dict[str, str] = {}
+def unit(name: str) -> dict[str, dict[str, str | list[str]]]:
+    """The unit file ``name`` in this folder: each section's keys and the value each is given,
+    or for ``Environment``, which a unit gives once for each variable, every value in order."""
+    sections: dict[str, dict[str, str | list[str]]] = {}
+    section: dict[str, str | list[str]] = {}
     for line in (HERE / name).read_text(encoding="utf-8").splitlines():
         if not line.strip() or line.startswith("#"):
             continue
@@ -48,19 +51,51 @@ def unit(name: str) -> dict[str, dict[str, str]]:
             section = sections.setdefault(line.strip("[]"), {})
             continue
         key, _, value = line.partition("=")
+        if key == "Environment":
+            section.setdefault(key, []).append(value)
+            continue
         assert key not in section, f"{name}: {key}= given twice"
         section[key] = value
     return sections
 
 
-SERVICE, TIMER = (unit(assigned(name)[0]) for name in ("SERVICE", "TIMER"))
+def environment(service: dict[str, str | list[str]]) -> dict[str, str]:
+    """The variables the ``[Service]`` section ``service`` sets by ``Environment=``."""
+    return dict(value.split("=", 1) for value in service["Environment"])
+
+
+def minutes(service: dict[str, str | list[str]]) -> int:
+    """The time limit of the ``[Service]`` section ``service``, given in whole minutes."""
+    return int(re.fullmatch(r"(\d+)min", service["TimeoutStartSec"])[1])
+
+
+SERVICE, AUDIT, AUDIT_ALERT = (unit(name) for name in assigned("SERVICES"))
+TIMER, AUDIT_TIMER = (unit(name) for name in assigned("TIMERS"))
+#: The folders install.sh's ``remove`` deletes that systemd makes, by the variable each sets.
+_MADE_BY = {"StateDirectory": "/var/lib/", "CacheDirectory": "/var/cache/"}
+#: The fetch, the uv export and the sync, the audit's steps with no limit of their own: 8.3 s
+#: together on a first run on this host (2026-12-21), so twice that up to a whole 5 minutes
+#: (ruling#2330).  A step's own limit moves the unit's.
+_AUDIT_SETUP_SECONDS = 5 * 60
+#: zizmor's checks that ask GitHub, in zizmor 1.32.0, each told at most once a run: the others
+#: find nothing at a dev that CI's required check passed (shekel-workflow-audit.service).
+_ONLINE_CHECKS = 5
 
 
 def test_every_unit_here_is_installed() -> None:
-    """A unit added to this folder and not to install.sh would never reach the host."""
-    assert {assigned("SERVICE")[0], assigned("TIMER")[0]} == {
+    """A unit added to this folder and not to install.sh would never reach the host, and each
+    timer starts its own service."""
+    assert set(assigned("SERVICES")) | set(assigned("TIMERS")) == {
         path.name for pattern in ("*.service", "*.timer") for path in HERE.glob(pattern)}
-    assert TIMER["Timer"]["Unit"] == assigned("SERVICE")[0]
+    assert [timer["Timer"]["Unit"] for timer in (TIMER, AUDIT_TIMER)] == assigned("SERVICES")[:2]
+
+
+def test_remove_deletes_each_folder_systemd_makes() -> None:
+    """install.sh's ``MADE`` is each service's state and cache folder, so ``remove`` leaves none
+    behind and deletes nothing else."""
+    made = [prefix + service["Service"][key] for service in (SERVICE, AUDIT, AUDIT_ALERT)
+            for key, prefix in _MADE_BY.items() if key in service["Service"]]
+    assert made == assigned("MADE")
 
 
 class _Gitea(http.server.BaseHTTPRequestHandler):
@@ -149,18 +184,94 @@ def test_the_service_hands_the_program_what_it_reads() -> None:
     assert service["LoadCredential"].split(":")[0] == gitea_access.CREDENTIAL
     assert service["StateDirectory"]
     assert scheduled_alert.STATE_VARIABLE == "STATE_DIRECTORY"
-    conf = assigned("CONF")[0]
-    checked = [word.strip('"').replace("${CONF}", conf) for word in assigned("BY_HAND")]
-    assert [service["EnvironmentFile"], service["LoadCredential"].split(":", 1)[1]] == checked
+    assert [service["EnvironmentFile"],
+            service["LoadCredential"].split(":", 1)[1]] == _by_hand()[:2]
     assert f'grep -qE "^{scheduled_alert.REPOSITORY_VARIABLE}=' in SCRIPT
+
+
+def _by_hand() -> list[str]:
+    """The files install.sh checks were made by hand, their paths whole."""
+    conf = assigned("CONF")[0]
+    return [word.strip('"').replace("${CONF}", conf) for word in assigned("BY_HAND")]
+
+
+def test_the_audit_is_handed_what_it_reads() -> None:
+    """It runs the runner install.sh installs, as josh, whom the plan's local door admits alone.
+    systemd hands it the token by the name the audit reads, from the file install.sh checks;
+    a state folder, the variable the runner keeps its clone under; and a cache folder, the
+    variable the audit hands zizmor.  The runner is handed the repository it fetches."""
+    service = AUDIT["Service"]
+    assert service["ExecStart"] == f"{assigned('LIB')[0]}/{assigned('RUNNER')[0]}"
+    assert (service["User"], service["Group"]) == ("josh", "josh")
+    name, path = service["LoadCredential"].split(":", 1)
+    assert (name, path) == (workflow_audit.CREDENTIAL, _by_hand()[2])
+    assert workflow_audit.CREDENTIALS_VARIABLE == "CREDENTIALS_DIRECTORY"
+    assert service["StateDirectory"] and service["CacheDirectory"]
+    assert workflow_audit.CACHE_VARIABLE == "CACHE_DIRECTORY"
+    runner = (HERE / assigned("RUNNER")[0]).read_text(encoding="utf-8")
+    assert "${STATE_DIRECTORY}/clone" in runner
+    assert environment(service)["REPOSITORY"].startswith("https://")
+    assert "${REPOSITORY}" in runner
 
 
 def test_its_result_is_the_program_s_and_its_failure_reaches_josh() -> None:
     """A oneshot that does not stay active ends when the program exits, so a run that exited 1
-    has failed, and its failure starts the push (``notify-failure@``), an instance for it."""
-    assert SERVICE["Service"]["Type"] == "oneshot"
-    assert "RemainAfterExit" not in SERVICE["Service"]
-    assert SERVICE["Unit"]["OnFailure"] == "notify-failure@%n.service"
+    has failed, and its failure starts the push (``notify-failure@``), an instance for it.  The
+    audit's failure starts its alert, an instance for the audit's unit, whose own failure starts
+    the push."""
+    for service in (SERVICE, AUDIT, AUDIT_ALERT):
+        assert service["Service"]["Type"] == "oneshot"
+        assert "RemainAfterExit" not in service["Service"]
+    assert [service["Unit"]["OnFailure"] for service in (SERVICE, AUDIT, AUDIT_ALERT)] == [
+        "notify-failure@%n.service",
+        assigned("SERVICES")[2].replace("@.service", "@%n.service"),
+        "notify-failure@%n.service"]
+
+
+def test_the_audit_s_alert_tells_as_the_audit_s_teller() -> None:
+    """It runs host_alert from where install.sh puts it, as josh, naming the teller the audit
+    tells as, which host_alert knows."""
+    service = AUDIT_ALERT["Service"]
+    assert service["ExecStart"].split() == [
+        "/usr/bin/python3", "-S", "-m", host_alert.__name__, WORKFLOW_AUDIT]
+    assert WORKFLOW_AUDIT in host_alert.FAILURES
+    assert service["WorkingDirectory"] == assigned("LIB")[0]
+    assert (service["User"], service["Group"]) == ("josh", "josh")
+    assert minutes(service) * 60 > host_teller.ALERT_SECONDS
+
+
+def test_the_audit_s_alert_runs_from_its_installed_files_alone(tmp_path: Path) -> None:
+    """In a folder holding what install.sh lists and nothing else, as on a host where no audit
+    has ever run, the alert tells the plan of the audit's failure: a file it loads and the list
+    lacks would stop it (ruling#5159).  ``quill`` here keeps what it was handed."""
+    for name in assigned("PROGRAM"):
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(CHECKOUT / name, tmp_path / name)
+    client = tmp_path / "bin" / "quill"
+    client.parent.mkdir()
+    client.write_text(f"#!/bin/sh\nprintf '%s\\n' \"$@\" >'{tmp_path}/argv'\n"
+                      f"cat >'{tmp_path}/told'\necho filed\n", encoding="utf-8")
+    client.chmod(0o755)
+    done = subprocess.run(
+        [sys.executable, *AUDIT_ALERT["Service"]["ExecStart"].split()[1:]], cwd=tmp_path,
+        env={"PATH": f"{client.parent}:/usr/bin:/bin",
+             "MONITOR_UNIT": assigned("SERVICES")[1], "MONITOR_INVOCATION_ID": "a1",
+             "MONITOR_SERVICE_RESULT": "timeout"},
+        capture_output=True, text=True, check=False, timeout=60)
+    assert (done.returncode, done.stderr) == (0, "")
+    assert json.loads((tmp_path / "told").read_text(encoding="utf-8")) == host_alert.inputs(
+        WORKFLOW_AUDIT, {"MONITOR_UNIT": assigned("SERVICES")[1], "MONITOR_INVOCATION_ID": "a1",
+                         "MONITOR_SERVICE_RESULT": "timeout"})
+    assert (tmp_path / "argv").read_text(encoding="utf-8").split() == list(
+        host_teller.command(WORKFLOW_AUDIT)[1:])
+
+
+def test_the_audit_s_time_limit_is_its_steps_limits() -> None:
+    """With every step hung: the steps with no limit of their own, zizmor, and one
+    ``quill alert`` for each check that asks GitHub, as the unit's comment derives it."""
+    assert minutes(AUDIT["Service"]) * 60 == (
+        _AUDIT_SETUP_SECONDS + workflow_audit.ZIZMOR_SECONDS
+        + _ONLINE_CHECKS * host_teller.ALERT_SECONDS)
 
 
 def _jobs(workflow: dict) -> int:
@@ -180,8 +291,7 @@ def test_its_time_limit_holds_every_step_hung() -> None:
     reads = 3
     hung = len(scheduled_alert.CHECKS) * (
         reads * gitea_access.TIMEOUT_SECONDS + host_teller.ALERT_SECONDS)
-    limit = re.fullmatch(r"(\d+)min", SERVICE["Service"]["TimeoutStartSec"])
-    assert hung < int(limit[1]) * 60
+    assert hung < minutes(SERVICE["Service"]) * 60
 
 
 def test_the_timer_reads_daily_after_both_checks_start() -> None:
@@ -196,4 +306,11 @@ def test_the_timer_reads_daily_after_both_checks_start() -> None:
         (schedule,) = workflows[workflow][True]["schedule"]
         minute, hour, *_ = schedule["cron"].split()
         assert (int(hour), int(minute)) < reads_at, workflow
+    assert timer["Persistent"] == "true"
+
+
+def test_the_audit_runs_daily() -> None:
+    """Every day, and a missed day at the next boot."""
+    timer = AUDIT_TIMER["Timer"]
+    assert re.fullmatch(r"\*-\*-\* \d\d:\d\d:00", timer["OnCalendar"])
     assert timer["Persistent"] == "true"

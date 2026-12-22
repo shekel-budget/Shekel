@@ -232,7 +232,8 @@ jobs:
       # sealed machines, and the filler that fetches what they need beforehand;
       # step#4458), ``forge/updates`` (that Renovate watches every version
       # pinned here; step#4379) and ``forge/scheduled-checks`` (the daily read
-      # of the two scheduled checks' runs on Gitea; step#4378).  A job of its
+      # of the two scheduled checks' runs on Gitea, and the daily workflow
+      # audit's runner and units; step#4378).  A job of its
       # own, beside lint and the shards rather than ahead of them.  ``yaml``
       # (PyYAML, in the lock's dev group) is what
       # ``tools/ci/test_ci_workflow.py`` reads THIS file with, which is why the

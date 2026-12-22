@@ -73,7 +73,9 @@ kill.
      + accrual[p]`` -- whose
   FOURTH term is ruling R-AH's correction: a modelled asset has TWO modelled
   tiers, and on the real Empower 401(k) the CONTRIBUTION is the larger of them,
-  so the three-term form breaks on 53 of 59 real period pairs.  The GRID has
+  so the three-term form breaks on 53 of 59 real period pairs.  The one move
+  no row explains is a card's automatic redemption of its cash back, by
+  ruling#5802 (:class:`._cash_periods.CashPeriodFigures`).  The GRID has
   those rows and left this family at plan step X-g3b; see :mod:`._grid` for
   :func:`grid_balance_view`, which answers every kind its modelled balance.
   See :mod:`._cash_flow` for the entries the pulse, the calendar and the cash

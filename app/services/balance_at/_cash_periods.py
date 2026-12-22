@@ -23,7 +23,9 @@ The identity every column satisfies, in terms of
 
 (the boundary form, so the FIRST period is covered too -- it has no predecessor
 column to subtract).  A modelled account adds two more terms above this layer;
-see :mod:`._grid`.
+see :mod:`._grid`.  **The one account it does not hold for is a card that
+redeems its cash back by itself**: its balance moves by each redemption too,
+which no figure here names (ruling#5802, :class:`CashPeriodFigures`).
 
 Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
 :class:`~decimal.Decimal`.
@@ -64,6 +66,16 @@ class CashPeriodFigures:
     balances are the fold of those very steps.  Verified on the prod-shape
     clone 2026-07-25 over 360 (account, period) pairs -- 6 non-loan accounts x
     60 periods -- with zero breaks.
+
+    **A card's automatic redemptions are outside it** (ruling#5802,
+    task#5579).  Such a redemption is worked out and never stored, so it is no
+    row, and the owner ruled that the grid shows it in the card's balance and on
+    no line of its own.  So on a card's column the left side is the right side
+    plus every automatic redemption dated in the period
+    (:meth:`~._card_rewards.RewardsWalk.in_the_plan`): $1,100.00 bought and
+    $25.00 redeemed read a :attr:`net` of -$1,100.00, a :attr:`period_timing` of
+    $0.00 and a balance $1,075.00 lower.  Every other account, and a card
+    redeemed by hand, has none, and the identity is exact.
 
     An INTEREST account's modelled accrual is NOT in :attr:`balance` (this is
     the kind-blind CASH-FLOW view), so a grid layering it back on adds R-K's
@@ -414,7 +426,10 @@ def _cash_sums(
     ``paid_at``'s display-timezone day under ruling R-DH), a card's row on its own
     date (ruling#2926), and a planned row on the day ruling R-G lands it.
     Assertions are NOT here -- they are :func:`_assertion_sums`, because an
-    assertion is not a row.
+    assertion is not a row.  Nor are a card's automatic redemptions, which are
+    no row either (ruling#5802): the fold steps them onto the running total and
+    never among its day nets (:func:`~._cash_fold._fold_walk`), so none reads
+    as money budgeted to another paycheck.
 
     Args:
         folded: The account's assembled fold.

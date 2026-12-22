@@ -179,7 +179,9 @@ def day_facts(
 
     **The five components sum to the day's change in the running total**:
     ``_running_steps`` assembles exactly :func:`~._cash_fold._recorded_steps`
-    plus this fold's assertion corrections plus the planned nets, and
+    plus this fold's assertion corrections plus the planned nets, the fold steps
+    a card's automatic redemptions in the plan beside them
+    (:func:`~._cash_fold._fold_walk`), and
     :meth:`~._cash_fold.AssembledCashFold.through` adds the estimated nets it
     returns beside the steps.  ``recorded`` and ``waiting`` split the lines
     :func:`~._assertions.dated_lines` lists, which are the two lists

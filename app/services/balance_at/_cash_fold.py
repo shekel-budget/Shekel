@@ -29,7 +29,8 @@ from:
   already happened"), but for a bill on a card, which counts from its own date
   (ruling#2926).  The cash twin of the loan timeline's projections
   (:mod:`app.services.balance_at._loan_stream`).  See
-  :mod:`._cash_plan`.
+  :mod:`._cash_plan`.  A card's automatic redemptions join them, worked out
+  and no row (:mod:`._card_rewards`, task#5579), here and in the next tier.
 * the **ESTIMATED** steps -- past the owner's last saved paycheck, where no
   row exists, what each recurring definition on the account would generate
   there, priced as its row would be and landing where its row would (plan
@@ -259,7 +260,8 @@ class AssembledCashFold:  # pylint: disable=too-many-instance-attributes
         seed: The balance before every step -- the account's stored OPENING
             EQUITY (plan step X-f3c-2a, ruling R-GX).
         _unestimated_steps: The dated deltas, ASCENDING by date -- the
-            ACTUAL tier and the PLANNED tier merged into one list.  Read only
+            ACTUAL tier and the PLANNED tier merged into one list, a card's
+            automatic redemptions in the plan among them.  Read only
             by :meth:`through`, which adds the ESTIMATED tier to them.
         walk: The account's :class:`~app.services.cash_ledger.CashLedgerWalk`
             (its settled source facts and its balance assertions).
@@ -278,7 +280,8 @@ class AssembledCashFold:  # pylint: disable=too-many-instance-attributes
             second place the policy could differ.
         plan: The account's :class:`~._cash_plan._CashPlan` (its still-Projected rows, the
             day each lands on, and the live override map).
-        day_nets: The PLANNED tier's per-day nets.
+        day_nets: The PLANNED tier's per-day nets, row by row: a card's
+            automatic redemptions are none of them (:attr:`rewards`).
         calendar: The owner's :class:`~app.services.pay_calendar.PayCalendar`
             these steps were CLAMPED by, added by pay-calendar plan step
             **C4-a-1** for the reason :attr:`account_id` and
@@ -412,6 +415,9 @@ class AssembledCashFold:  # pylint: disable=too-many-instance-attributes
         card, its own worked-out payments (:attr:`card_estimate`), which that
         tier leaves out.  So a reader listing the occurrences and the balance
         beside them read one list (:func:`~._cash_flow.cash_estimated_flows`).
+        **A card's automatic redemptions are the one thing it folds that is
+        listed nowhere**: none is an occurrence of a definition or a row
+        (ruling#5802), so the card's balance moves by one with no line.
 
         Args:
             last_day: The last day the reader asks about.

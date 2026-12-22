@@ -23,10 +23,12 @@ total extended by the card's own ESTIMATED tier (:mod:`._cash_estimate`): a
 bill on the card past the last saved paycheck is owed from the day it lands,
 and money into the card there (a fixed payment, a recurring credit) is held
 from the day it lands and counted by its date, as the plan's is
-(:func:`~._card_credits._planned_credits`).  That tier leaves the card's own
-payments out (:meth:`~._cash_estimate.EstimatedCashTier
-.card_payment_definitions`), so the card's fold adds them, as it adds its
-priced rows (:meth:`~._cash_fold.AssembledCashFold.through`).
+(:func:`~._card_credits._planned_credits`).  Each redemption the card makes
+by itself there is a credit too, one no definition brings
+(:meth:`~._card_rewards.RewardsWalk.past_the_plan`, task#5579).  The tier
+holds neither those nor the card's own payments
+(:meth:`~._cash_estimate.EstimatedCashTier.card_payment_definitions`), so the
+card's fold adds both (:meth:`~._cash_fold.AssembledCashFold.through`).
 
 **Nothing a saved row reads moves.**  The plan's rows are priced before any
 of this and from the running total without the estimate, and none of them
@@ -120,8 +122,10 @@ class _Walked:
         through: The last occurrence day the walk covered.
         payments: Every occurrence through it, in the order priced.
         beside: The estimate's other money into the card through it, which
-            the payments read (:func:`_the_rest`): a payment where a transfer
-            brings it, a refund or a credit where a transaction does.
+            the payments read: a payment where a transfer brings it, a refund
+            or a credit where a transaction does (:func:`_the_rest`), and each
+            automatic redemption, which is no payment
+            (:meth:`~._card_rewards.AutomaticRedemption.as_credit`).
     """
 
     through: date
@@ -215,7 +219,7 @@ class CardEstimate:
         first = self._first_day_past_the_plan()
         if first is None:
             return []
-        walked = self._walked(self._through(first))
+        walked = self._walked(first)
         if not walked.payments:
             return []
         read_to = walked.payments[0].counts_to
@@ -282,7 +286,7 @@ class CardEstimate:
         if last_day <= ctx.as_of or not past_the_last_saved_paycheck(ctx, last_day):
             return {}
         nets: "dict[date, Decimal]" = {}
-        for payment in self._walked(self._through(last_day)).payments:
+        for payment in self._walked(last_day).payments:
             credit = payment.credit
             if credit.held_from <= last_day:
                 nets[credit.held_from] = nets.get(credit.held_from, ZERO) + credit.amount
@@ -311,17 +315,9 @@ class CardEstimate:
                 PricedOccurrence(payment.unwritten, payment.credit.amount),
                 is_income=True,
             )
-            for payment in self._walked(self._through(last_day)).payments
+            for payment in self._walked(last_day).payments
         ]
         return [flow for flow in flows if flow.attributed_on <= last_day]
-
-    def _through(self, last_day: date) -> date:
-        """Return the end of the paycheck holding *last_day*: how far a reader's walk runs.
-
-        The tier's own reach (:meth:`~._cash_estimate.EstimatedCashTier
-        .flows_through`), so the card's walk and the payer's cover one span.
-        """
-        return self.tier.ctx.calendar().span_containing(last_day).end_date
 
     def _walked(self, through: date) -> _Walked:
         """Return the card's payments through *through*, walking and pricing at most once a reach.
@@ -331,11 +327,12 @@ class CardEstimate:
         one**, which is what lets one walk answer every shorter ask: a
         payment's price reads balances no later than the day before it lands
         and money dated no later than the later of its paycheck's end and the
-        pass's day, so it reads nothing a longer walk adds, provided the walk
-        reaches the paycheck holding the day after the pass (:meth:`_reach`).
+        pass's day, and a walk always runs to a paycheck's end no earlier than
+        either (:meth:`_reach`), so it reads nothing a longer walk adds.
 
         Args:
-            through: The last occurrence day the reader needs.
+            through: The last day the reader needs an occurrence on, past
+                the last saved paycheck.
 
         Returns:
             The :class:`_Walked`.
@@ -358,23 +355,26 @@ class CardEstimate:
     def _reach(self, through: date) -> date:
         """Return how far a walk asked for *through* must run to price what it holds.
 
-        *through*, unless the pass is dated past the last saved paycheck: an
-        occurrence dated by the pass's day lands the day after (ruling R-G)
-        and reads money dated by the pass's day, so the walk runs at least to
-        the end of the paycheck holding that next day.  Inside the saved
-        schedule that paycheck is saved, and *through*, past it, is later.
+        The end of the paycheck holding *through*, the tier's own reach
+        (:meth:`~._cash_estimate.EstimatedCashTier.flows_through`), because a
+        payment each payday counts money dated anywhere in its paycheck: a
+        redemption the day after a payday shrinks that payday's payment.  On a
+        pass dated past the last saved paycheck, at least the end of the
+        paycheck holding the day after it: an occurrence dated by the pass's
+        day lands that next day (ruling R-G) and reads money dated by the
+        pass's day.  Inside the saved schedule that paycheck is saved, and
+        *through*, past it, is later.
 
         Args:
-            through: The last occurrence day the reader needs.
+            through: The last day the reader needs an occurrence on.
 
         Returns:
             The last occurrence day to walk.
         """
         ctx = self.tier.ctx
-        next_paycheck = ctx.calendar().span_containing(ctx.as_of + _ONE_DAY)
-        if next_paycheck is None:
-            return through
-        return max(through, next_paycheck.end_date)
+        return ctx.calendar().span_containing(
+            max(through, ctx.as_of + _ONE_DAY),
+        ).end_date
 
     def _priced(
         self, definitions: "list[TransferTemplate]", reach: date,

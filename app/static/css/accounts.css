@@ -340,6 +340,26 @@ a.acct-cell__link:focus-visible {
   color: var(--shekel-danger);
 }
 
+/* A credit card's credit-used meter (ruling#5672, step#1035): the shared
+   .progress shell at .progress-h-8, between what the card owes and the
+   caption that says it in words.  Its width comes from data-progress-pct
+   (progress_bar.js; the CSP refuses a style attribute).  The fill is the
+   accent token: Bootstrap's .progress states its bar color as a literal
+   (#0d6efd), which the theme's --bs-primary never reaches, so a bare
+   .progress-bar drew Bootstrap's blue in both themes (measured in Chromium
+   on the dev clone, 2026-12-22). */
+.acct-cell__credit {
+  --bs-progress-bar-bg: var(--shekel-accent);
+  margin: 0.3125rem 0 0.25rem;
+}
+
+/* Over the limit: the warning ink, as the card page's Credit used chip
+   (.pulse-chip--warning).  The caption says by how much, so the color is
+   not the only signal. */
+.acct-cell__credit--over {
+  --bs-progress-bar-bg: var(--shekel-warning);
+}
+
 /* Corner kebab: Transfer / Edit / Archive.  Quiet by default, ink on
    hover; raised above the cell's stretched link. */
 .acct-cell__menu {

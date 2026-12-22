@@ -1,0 +1,115 @@
+"""
+Shekel Budget App -- a credit card's tile figures, the card page's own
+
+Step#1035's task#5551, ruling#5672: a card's /savings tile states its credit
+used and its next payment under what it owes, from the producers the card's
+own page reads, off the same read pass, so the two screens state one percent,
+one figure left and one next payment.
+
+**The example** is the card page's (``tests/test_services/test_card_page_figures.py``):
+``seed_periods``' paychecks from Fri Jan 2 2026, the card closing on the 5th
+and due on the 27th with a $5,000.00 limit, $800 bought Jan 3 and $100 Jan 12,
+both in the Jan 2 paycheck, which ends Jan 15, and a payoff row each payday.
+Read Jan 8.
+"""
+
+from datetime import date
+from decimal import Decimal
+
+import pytest
+
+from app.extensions import db
+from app.services import savings_dashboard_service
+from app.services.balance_at import BalanceContext
+from app.services.card_figures import CardNextPayment, CreditUsed
+from app.services.card_page import card_page_figures
+from app.services.card_terms import set_terms
+from tests.test_services.test_card_page_figures import _bought
+from tests.test_services.test_card_payment_follows_what_is_owed import _payoff
+from tests.test_services.test_card_payment_price import _dormant_card
+from tests.test_services.test_due_date_repeat_read_pass import _TERMS_FROM, _terms
+
+_JAN_8 = date(2026, 1, 8)
+
+
+def _projections(seed_user, as_of):
+    """Every active account's projection, by id, off a fresh pass held at *as_of*."""
+    data = savings_dashboard_service.compute_dashboard_data(
+        BalanceContext.build(seed_user["user"].id, as_of=as_of),
+    )
+    return {ad.account.id: ad for ad in data["account_data"]}
+
+
+def _limited_card(seed_user, seed_periods):
+    """The example's card: its terms with a $5,000.00 limit, its purchases, its payoff."""
+    card = _dormant_card(seed_user)
+    set_terms(card.id, card.user_id, _TERMS_FROM, {
+        **_terms(5, 27), "credit_limit": Decimal("5000.00"),
+    })
+    db.session.flush()
+    _bought(seed_user, card, seed_periods)
+    _payoff(seed_user, card)
+    return card
+
+
+class TestTheCardArm:
+    """A card's projection carries its tile figures; no other account's does."""
+
+    def test_credit_used_and_the_next_payment(self, seed_user, seed_periods):
+        """Owed $900.00 as of Jan 15: 18.00% of $5,000.00, $4,100.00 left, Jan 16 pays $900.00.
+
+        800 + 100 = $900.00 owed at the end of the Jan 2 paycheck (Jan 15);
+        900 / 5,000 = 18.00%; 5,000 - 900 = $4,100.00.  The Jan 16 payoff row
+        pays what the card owes at the end of Jan 15, $900.00, from checking,
+        on a payday.  The tile's figure is the held -900.00.
+        """
+        card = _limited_card(seed_user, seed_periods)
+
+        tile = _projections(seed_user, _JAN_8)[card.id]
+
+        assert tile.current_balance == Decimal("-900.00")
+        assert tile.card.credit_used == CreditUsed(
+            limit=Decimal("5000.00"), owed=Decimal("900.00"),
+            left=Decimal("4100.00"), percent=Decimal("18.00"),
+        )
+        assert tile.card.next_payment == CardNextPayment(
+            dated_on=date(2026, 1, 16), amount=Decimal("900.00"),
+            leaves=seed_user["account"].name, on_paydays=True,
+        )
+
+    def test_the_card_page_states_the_same_figures(self, seed_user, seed_periods):
+        """The page's owed, credit used and next payment, off a pass held the same day."""
+        card = _limited_card(seed_user, seed_periods)
+
+        tile = _projections(seed_user, _JAN_8)[card.id]
+        page = card_page_figures(
+            card, BalanceContext.build(card.user_id, as_of=_JAN_8),
+        )
+
+        assert tile.owed == page.owed
+        assert tile.card.credit_used == page.statement.credit_used
+        assert tile.card.next_payment == page.next_payment
+
+    def test_a_card_projects_no_horizon(self, seed_user, seed_periods):
+        """Its caption is its card figures, so it carries no horizon; checking still does."""
+        card = _limited_card(seed_user, seed_periods)
+
+        tiles = _projections(seed_user, _JAN_8)
+
+        assert tiles[card.id].projected == {}
+        assert tiles[card.id].loan is None
+        checking = tiles[seed_user["account"].id]
+        assert checking.card is None
+        assert checking.projected != {}
+
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_dormant_card_with_no_payment(self, seed_user):
+        """No terms and no payment: the card arm is there, and holds neither figure."""
+        card = _dormant_card(seed_user)
+        db.session.commit()
+
+        tile = _projections(seed_user, _JAN_8)[card.id]
+
+        assert tile.card is not None
+        assert tile.card.credit_used is None
+        assert tile.card.next_payment is None

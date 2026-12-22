@@ -864,11 +864,13 @@ jobs:
       - name: jactionlint (GitHub workflows)
         run: jactionlint --shellcheck=shellcheck
 
+      # pre-commit's own hook, offline, as a commit's hooks run it: its
+      # checks that ask GitHub run daily on the host Gitea runs on instead
+      # (tools/update/workflow_audit.py; ruling#5134), so CI's sealed machines
+      # need no internet and a GitHub outage blocks no merge.  The hook reads
+      # the whole .github/ tree, so dependabot.yml is audited too.
       - name: zizmor (workflow security)
-        env:
-          GH_TOKEN: ${{ github.token }}
-        # The whole .github/ tree: dependabot.yml is audited too.
-        run: zizmor .github/
+        run: pre-commit run zizmor --all-files
 
       - name: biome (JS + CSS)
         run: biome lint app/static/js app/static/css

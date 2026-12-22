@@ -26,6 +26,7 @@ import yaml
 
 from tools.ci import arcs, ci_verdict
 from tools.quill import landing
+from tools.update import workflow_audit
 
 
 # ---------------------------------------------------------------- the wiring
@@ -703,6 +704,31 @@ class TestTheShellLintersReadWhatTheHooksRead:
         for name in ("shellcheck", "shfmt"):
             assert hooks[name]["types"] == ["shell"], name
             assert not {"files", "exclude", "types_or", "exclude_types"} & set(hooks[name]), name
+
+
+class TestTheRequiredWorkflowAuditIsOffline:
+    """ruling#5134: the required check runs zizmor offline on both hosts, as the commit hook
+    does, so CI's sealed machines need no internet and a GitHub outage blocks no merge; its
+    checks that ask GitHub run daily on the host Gitea runs on (``tools/update/workflow_audit.py``,
+    finding#4795).  CI runs the hook itself, so the offline command is spelled in
+    ``.pre-commit-config.yaml`` alone."""
+
+    def test_ci_runs_the_offline_hook_and_hands_it_no_token(self):
+        """The step is ``pre-commit run zizmor --all-files`` and nothing more, its job sets no
+        variable and the workflow none of the three zizmor reads a token from, so no token
+        reaches it; the hook runs the lock's zizmor, the one the daily audit runs, offline over
+        the whole ``.github/`` tree."""
+        workflow = yaml.safe_load(
+            (arcs.REPO / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
+        assert "env" not in workflow["jobs"]["polyglot-lint"]
+        assert not {"GH_TOKEN", "GITHUB_TOKEN", "ZIZMOR_GITHUB_TOKEN"} & set(workflow["env"])
+        assert _steps("polyglot-lint")["zizmor (workflow security)"] == {
+            "name": "zizmor (workflow security)", "run": "pre-commit run zizmor --all-files"}
+        config = yaml.safe_load(
+            (arcs.REPO / ".pre-commit-config.yaml").read_text(encoding="utf-8"))
+        hooks = {hook["id"]: hook for repo in config["repos"] for hook in repo["hooks"]}
+        assert hooks["zizmor"]["entry"] == f"{workflow_audit.ZIZMOR} --offline .github/"
+        assert hooks["zizmor"]["pass_filenames"] is False
 
 
 class TestEveryJobInstallsTheLock:

@@ -11,6 +11,7 @@ import json
 import subprocess
 import sys
 import threading
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -21,6 +22,7 @@ from tools.update import alert, gitea_access, scheduled_alert
 from tools.update.gitea_access import CREDENTIAL, CREDENTIALS_VARIABLE
 from tools.update.scheduled_alert import (CHECKS, REPOSITORY_VARIABLE, STATE, STATE_VARIABLE,
                                           Unread, main, reader)
+from tools.update.stand_in_plan import Plan
 from tools.update.teller import CALENDAR_SWEEP, TAX_LAW, Untaken
 
 #: The two checks' workflow files.
@@ -64,21 +66,9 @@ class _Gitea:
                 "jobs": [{"name": name, "conclusion": ended} for name, ended in listed]}
 
 
-class _Quill:
-    """``quill alert`` as :func:`tools.update.host_teller.told` returns its answer: each alert
-    kept in ``sent``, answered :data:`_FILED`, or ``refusal`` raised."""
-
-    def __init__(self, refusal: Untaken | None = None) -> None:
-        """Hold the refusal to raise, if any."""
-        self.refusal = refusal
-        self.sent: list[tuple[str, object]] = []
-
-    def __call__(self, teller: str, inputs: object) -> str:
-        """Keep the alert; answer it."""
-        self.sent.append((teller, inputs))
-        if self.refusal is not None:
-            raise self.refusal
-        return _FILED
+#: ``quill alert`` as :func:`tools.update.host_teller.told` returns its answer: each teller and
+#: alert kept, answered :data:`_FILED`, or the refusal it is given raised.
+_Quill = partial(Plan, _FILED)
 
 
 @pytest.fixture(name="state")

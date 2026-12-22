@@ -122,16 +122,16 @@ class RowKind(enum.Enum):
 class CandidateRow:  # pylint: disable=too-many-instance-attributes
     """One app row a bank line could be, priced and dated as the app holds it.
 
-    Pylint: too-many-instance-attributes -- **fifteen fields because the
-    subject genuinely has fifteen**, not because the value wants splitting.
+    Pylint: too-many-instance-attributes -- **the subject genuinely has this
+    many facts**, and the value does not want splitting.
     It describes ONE row drawn from either of two tables, for seven consumers
     that each read a different subset: the proposer reads the amount, the days
     and whether the bank's own figure could be written here, the assignment
     reads the days, the screen reads the label and the kind, the accept door
     reads the kind, the id and the routing links, the unmatched-rows panel
     reads the projection day, the double-count safeguard
-    (:func:`~._already_held.spending_already_held`) reads the envelope's
-    definition and whether the row is itself an envelope, and
+    (:mod:`~._already_held`) reads the envelope's definition, the category
+    and whether the row is itself an envelope, and
     :func:`~._submission.as_reviewed` reads
     the figure and the revision together.  ``TransferSpec`` carries the same
     disable for the same reason.  Two fields were MERGED rather than disabled around:
@@ -203,6 +203,12 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
             envelope a merchant's rule files into (ruling
             **bank_import:R-BI19**) of the row as it was read, rather than
             asking the database for the parent again.
+        category_id: The category the books file this money under, or ``None``
+            where they file it under none: the row's own, its envelope's for a
+            PURCHASE, the row's it pays for a SETTLEMENT, and the transfer's
+            for a transfer's side.  Carried so a deposit an income rule
+            answers can be told from money the owner filed as something else
+            (:class:`~._already_held.IncomeHome`, ruling#5150).
         is_envelope: Whether the row this candidate is, or is the payment of,
             is an ENVELOPE: money set aside for purchases, which its
             definition says (``Transaction.tracks_purchases``).  ``False`` for
@@ -286,6 +292,7 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
     transfer_id: "int | None" = None
     parent_id: "int | None" = None
     envelope_definition_id: "int | None" = None
+    category_id: "int | None" = None
     is_envelope: bool = False
     period: "DerivedPeriod | None" = None
     purchased_on: "date | None" = None
@@ -320,7 +327,7 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
         A purchase the owner logged, whatever its cash clock says, and any row
         marked paid.  What is left is a PLAN: a bill, an envelope or a
         transfer still projected, which asserts only the paycheck it is
-        budgeted in.  :func:`~._reads._rows_the_bank_never_showed` is the
+        budgeted in.  :func:`~._reads._held_rows` is the
         reader, and why the two are asked about differently is its subject
         (**ruling#4889**).
 
@@ -349,6 +356,22 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
             the undated payment it kept.
         """
         return self.is_envelope and not self.records_money_moved
+
+    def is_outside_its_paycheck(self, day: date) -> bool:
+        """Return whether *day* falls outside the paycheck this row is budgeted in.
+
+        Args:
+            day: The day to place, such as the purchase date a match would
+                write (:func:`~._offers.corrected_purchase_day`).  Moving a
+                purchase's date never moves the purchase: it stays in its
+                envelope, whose paycheck the new date may not be in.
+
+        Returns:
+            ``True`` where :attr:`period` is known and does not hold *day*.
+            ``False`` for a row whose paycheck the calendar could not name,
+            because nothing can be said about it.
+        """
+        return self.period is not None and not self.period.covers(day)
 
     @property
     def expected_on(self) -> "date | None":
@@ -404,7 +427,9 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
           a belief, so the projection is not consulted;
         * a PURCHASE settled by the RECONCILE PANEL spans ``purchased_on`` to
           ``settled_on``, because that day is a BOUND and not an observation --
-          see the measurement below.  A BILL ticked the same way keeps its
+          see the measurement below.  On a card the panel records the purchase
+          day itself, ``entered`` (task#2958), so it is a point there, as an
+          unticked purchase is.  A BILL ticked the same way keeps its
           point for now, which the same passage explains;
         * a PURCHASE is a point at ``purchased_on``.  Every purchase has one
           -- ``transaction_entries.purchased_on`` is NOT NULL -- so "undated"

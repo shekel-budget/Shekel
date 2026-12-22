@@ -15,6 +15,12 @@
      view                -- RecurringView (band + income/expenses/transfers).
      show_per_paycheck   -- which unit is active (bool).
 
+   A transfer row with pays_a_card set (a payment into a card) keeps its
+   Amount and monthly figure, has no share (share_pct is None) and says it is
+   not in the totals: the card's bills it pays are, in Expenses
+   (ruling#3527). A payment the card works out shows its next row's Amount and no
+   monthly figure, as no one figure of it repeats (task#3700).
+
    Self-contained imports so the standalone render has them too. #}
 {% from "_money_macros.html" import money %}
 {% from "_recurrence_macros.html" import recurrence_cell %}
@@ -42,10 +48,14 @@
 {# Active-row actions: Edit + Archive (Loop A locked; permanent delete lives
    on the archived drawer). ``noun`` is transaction / transfer so the confirm
    copy reads correctly for both kinds. #}
+{# ``archive_url`` is none for a card's worked-out payment, which is
+   archived only with its card (task#3757, ``RecurringRow.goes_with_its_card``):
+   the row offers Edit alone. #}
 {% macro edit_archive_actions(edit_url, archive_url, name, noun) %}
 <a href="{{ edit_url }}" class="btn btn-sm btn-outline-secondary me-1" aria-label="Edit {{ name }}">
   <i class="bi bi-pencil"></i>
 </a>
+{%- if archive_url %}
 <form method="POST" action="{{ archive_url }}" class="d-inline"
       data-confirm="Archive this recurring {{ noun }}? All projected {{ noun }}s will be removed.">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -53,6 +63,7 @@
     <i class="bi bi-archive"></i>
   </button>
 </form>
+{%- endif %}
 {% endmacro %}
 
 {# Shared column contract (polish audit P-RC3, ruled with S12's table
@@ -189,12 +200,16 @@ data-sort-next="{{ row.next_date.isoformat() if row.next_date else '' }}"
           <td class="text-end">
             <span class="font-mono">{{ equiv(row.equivalent, show_pp) }}</span>
             {{ share_bar(row.share_pct) }}
+            {%- if row.pays_a_card %}
+            <small class="text-muted d-block">Not in the totals: it pays the card's bills, which the totals count</small>
+            {%- endif %}
           </td>
           <td class="text-nowrap">{{ next_date_cell(row.next_date) }}</td>
           <td class="text-nowrap text-end">
             {{ edit_archive_actions(
                  url_for('transfers.edit_transfer_template', template_id=t.id),
-                 url_for('transfers.archive_transfer_template', template_id=t.id),
+                 none if row.goes_with_its_card
+                 else url_for('transfers.archive_transfer_template', template_id=t.id),
                  t.name, "transfer") }}
           </td>
         </tr>

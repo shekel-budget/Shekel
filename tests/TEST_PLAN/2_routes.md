@@ -335,7 +335,7 @@ The state-tax and FICA POST doors were deleted at plan step salary:X-at-1: the t
 | SM       | `mark_done` with `actual_amount` provided → sets actual, status=done | ✅ `test_mark_expense_done` (existing)                |
 | SM       | `mark_done` without `actual_amount` → status only                    | ✅ `test_mark_done_without_actual_amount`             |
 | SM       | `cancel_transaction` → status=cancelled, `effective_amount`=0        | ✅ `test_cancel_transaction`                          |
-| SM       | `mark_credit` → creates payback in next period                       | ✅ `test_mark_credit_creates_payback`                 |
+| SM       | `mark_credit` → puts the row on the card, no payback                 | ✅ `test_mark_credit_puts_the_row_on_the_card`        |
 | SM       | `unmark_credit` → reverts to projected, deletes payback              | ✅ `test_unmark_credit_reverts_and_deletes_payback`   |
 | HP       | `create_transaction` (full form) → creates with all fields           | ✅ `test_create_transaction_full_form`                |
 | BE       | `create_inline` when no baseline scenario → 400                      | ✅ `test_create_inline_no_scenario`                   |

@@ -143,8 +143,8 @@ services:
   # other public dev credentials in this file (see the db service
   # comment).  It runs as production's does (ruling#2619): no
   # network and no port, reached only over its socket file in the
-  # valkey-socket volume, which the app mounts read-only as production's
-  # does.  No hardening keys beyond ``user`` and the network, matching
+  # valkey-socket-65520 volume, which the app mounts read-only as
+  # production's does.  No hardening keys beyond ``user`` and the network, matching
   # the dev db posture (D08 hardens only the app service, whose writes
   # are the code under test).
   valkey:
@@ -169,7 +169,7 @@ services:
         bind:
           create_host_path: false
       - type: volume
-        source: valkey-socket
+        source: valkey-socket-65520
         target: /run/valkey
         volume:
           nocopy: true
@@ -250,11 +250,11 @@ services:
       PYTHON_DOTENV_DISABLED: &no-dotenv "1"
       FLASK_SKIP_DOTENV: *no-dotenv
       # Rate-limit storage on the dev valkey above (parity audit
-      # 2026-06-12, finding D04), over its socket in the valkey-socket
-      # volume mounted below, at the address the app's code names, as
-      # production's app reaches it; this is its password, the valkey
-      # service's own value.  NOTE the behavior change vs the old
-      # ``memory://`` default: counters
+      # 2026-06-12, finding D04), over its socket in the
+      # valkey-socket-65520 volume mounted below, at the address the
+      # app's code names, as production's app reaches it; this is its
+      # password, the valkey service's own value.  NOTE the behavior
+      # change vs the old ``memory://`` default: counters
       # now persist across the reloader's restarts, so the global
       # default limit (``200 per hour; 30 per minute``, app/config.py)
       # is enforced for real, per signed-in account or else per address.
@@ -284,11 +284,15 @@ services:
       - .:/home/shekel/app
       # Valkey's socket, read-only, as production's app mounts it.
       - type: volume
-        source: valkey-socket
+        source: valkey-socket-65520
         target: /run/valkey
         read_only: true
         volume:
           nocopy: true
+    # The socket's group, given as docker-compose.yml's app is given it
+    # (that file says why, ruling#5385).
+    group_add:
+      - "65520"
     # Override: use Flask dev server instead of Gunicorn.
     # The entrypoint.sh still runs (its secret checks and the wait for
     # PostgreSQL), then exec's this command instead of the Dockerfile
@@ -312,13 +316,15 @@ services:
     # app code under test).  ``read_only`` is the bug-catching one:
     # app code that writes outside /tmp or its mounts works on a rw
     # rootfs and crashes prod.  The source bind mount above stays rw,
-    # so the reloader and ``__pycache__`` writes are unaffected (prod
-    # needs PYTHONDONTWRITEBYTECODE=1 because its app dir is immutable
-    # image content; dev deliberately omits it).  No static volume is
-    # mounted here, so the entrypoint skips its static copy, and the
-    # read-only rootfs does not break startup.  no-new-privileges also comes
-    # from the daemon default on this host; declared here so the
-    # committed file carries the posture on any host.
+    # but the app runs as the image's user, 65520, which owns nothing in
+    # the checkout, so it writes no ``__pycache__`` there (Python goes on
+    # without one) and the reloader reads the checkout as any account
+    # may; production's PYTHONDONTWRITEBYTECODE=1 would only skip those
+    # attempts.  No static volume is mounted here, so the entrypoint
+    # skips its static copy, and the read-only rootfs does not break
+    # startup.  no-new-privileges also comes from the daemon default on
+    # this host; declared here so the committed file carries the posture
+    # on any host.
     security_opt:
       - no-new-privileges:true
     cap_drop:
@@ -388,9 +394,9 @@ volumes:
     external: true
     name: shekel-dev_pgdata
   # Valkey's socket, as docker-compose.yml declares it (that file says
-  # why each option).
-  valkey-socket:
+  # why each option, and why the name carries the app's number).
+  valkey-socket-65520:
     driver_opts:
       type: tmpfs
       device: tmpfs
-      o: uid=999,gid=1000,mode=2710
+      o: uid=999,gid=65520,mode=2710

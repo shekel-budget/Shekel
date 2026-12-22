@@ -93,7 +93,7 @@ class TestRegenerateForTemplate(_TestRegenerateForTemplateMembers):
         periods the rule names.  Narrowing the row select to the plan's own
         periods would make the branch unreachable while every other assertion
         in this class still passed, which is why the domain is the pass's WRITE
-        WINDOW (``_recurrence_common.rows_this_pass_may_maintain``) and not the
+        WINDOW (``_recurrence_maintain.rows_this_pass_may_maintain``) and not the
         plan.
 
         The neighbouring case covers the CLEARED rule, where the plan is
@@ -163,7 +163,7 @@ class TestRegenerateForTemplate(_TestRegenerateForTemplateMembers):
             # **The firing control this case exists for, unchanged**: a row in
             # a paycheck the rule NO LONGER names is gone.  That is only
             # reachable because the sweep's domain is the pass's WRITE WINDOW
-            # (``_recurrence_common.rows_this_pass_may_maintain``) -- a
+            # (``_recurrence_maintain.rows_this_pass_may_maintain``) -- a
             # plan-shaped domain would never have seen those rows, and every
             # other assertion in this class would still have passed.
             surviving = (

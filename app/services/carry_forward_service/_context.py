@@ -7,12 +7,14 @@ rows, discrete rows and TRANSFERS -- produced once here so the two paths can
 never diverge.  The envelope target-row
 lookup and the "finalised target" reasoning also live here so the
 preview (which predicts) and the execution (which acts) reason about the
-target canonical row from a single source of truth.
+target canonical row from a single source of truth, and so does the date a
+carried row is left with (:func:`_discrete_dates`, :func:`_transfer_dates`).
 """
 
 import enum
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from datetime import date
 from decimal import Decimal
 from typing import TYPE_CHECKING, List, Optional
 
@@ -22,15 +24,20 @@ from app.exceptions import NotFoundError
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
+from app.services import transfer_service
+from app.services.card_today import today_on_a_card
 from app.services.cash_ledger import AmountBasis, amount_basis
 from app.services.generation_schedule import GenerationSchedule
 from app.services.loan_ledger import LoanCalendars
 from app.services.one_off import (
+    RowToMove,
     another_row_answers,
     due_date_after_move,
     due_date_for,
+    holds_a_row_in,
 )
 from app.services.pay_calendar import DerivedPeriod
+from app.services.repeating_row_move import repeating_date_after_move
 from app.utils.balance_predicates import is_projected_clause
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -178,7 +185,19 @@ def _build_carry_forward_context(source_period_id, target_period_id,
     # Its loan calendars are its own, as its pricer's memo was before plan step
     # recurrence:R25: the pass's are private to it, with no accessor that
     # would hand out a memo keyed by a bare loan id (BalanceContext).
-    basis = amount_basis(balance_ctx.paychecks(), scenario_id, LoanCalendars())
+    #
+    # **It holds the pass's price of a card's worked-out payment** (task#2859),
+    # so the preview names the row's figure as it stands before the press: a
+    # payoff row is cancelled at that figure (ruling#4909), and a scheduled
+    # one is priced by its new date once moved.  That answer is the
+    # pass's scenario's, so the deriver itself refuses a row of any other
+    # (``balance_at._card_payment_doors.card_payment_price``): what a card's
+    # payment means in a carried non-baseline scenario is the same undecided
+    # question the docstring names.
+    basis = amount_basis(
+        balance_ctx.paychecks(), scenario_id, LoanCalendars(),
+        card_payments=balance_ctx.amounts().card_payments,
+    )
 
     if source_period_id == target_period_id:
         return _CarryForwardContext(
@@ -292,6 +311,164 @@ def _build_carry_forward_context(source_period_id, target_period_id,
         discrete_txns=discrete_txns,
         schedule=schedule,
         basis=basis,
+    )
+
+
+@dataclass(frozen=True)
+class _CarriedDate:
+    """The date a carried row is left with, and what refuses the batch.
+
+    Attributes:
+        due: Its due date after the batch.
+        refusal: The clause naming why the batch cannot carry it, for the modal
+            and for the Confirm's refusal alike; ``None`` when it can.
+    """
+
+    due: date
+    refusal: Optional[str] = None
+
+
+def _discrete_dates(ctx: _CarryForwardContext) -> "dict[int, _CarriedDate]":
+    """Return each placed row the batch moves whole: its date, and what refuses it.
+
+    **The one decision the batch and its preview read**, as
+    :func:`_classify_leftover_target` is for an envelope.  The date is
+    ``one_off.due_date_after_move``'s: off a card rulings **R-BAL22** and **R-BAL33**,
+    and on one **ruling#2976**, so one batch can hold first-day rows, rows keeping
+    their dates and rows taking today.  No row here is an envelope: the context sends
+    a definition's envelope to the rollover, so a card counts every one of them from
+    its date.
+
+    **Two refusals**, each a whole batch's.  The target already holds a row of the
+    definition (``one_off.holds_a_row_in``, R-BAL24), found by 7b-3's adversarial
+    review.  Or another row answers the day (``one_off.another_row_answers``), which
+    the occurrence index refuses as an ``IntegrityError`` this door has no answer for.
+    A row keeping its date answers what it answered, so only a row the batch re-dates
+    is asked, and only a re-dated row's new day counts against the rows after it: a
+    cleared cadence's survivors can share a paycheck, and on a card two dated ahead
+    would follow it onto one day.
+
+    Args:
+        ctx: The batch's context (:func:`_build_carry_forward_context`).
+
+    Returns:
+        ``{row id: its carried date}``, for the placed rows of
+        ``ctx.discrete_txns`` and its repeating rows on a card (**ruling#2991**:
+        ``repeating_row_move``, refused by nothing, since it answers the occurrence
+        it answered).  No other row's date is the move's to write: a recurring
+        definition's off a card is its rule's, and a payback's its own.
+    """
+    taken: "set[tuple[int, date]]" = set()
+    carried = {}
+    for row in ctx.discrete_txns:
+        if row.recurs:
+            re_dated = repeating_date_after_move(row, row.due_date, ctx.target_period)
+            if re_dated is not None:
+                carried[row.id] = _CarriedDate(re_dated)
+            continue
+        if not row.is_placed:
+            continue
+        due = due_date_after_move(
+            RowToMove(
+                stated=row.due_date,
+                held=row.due_date,
+                source_start=ctx.source_period.start_date,
+                card_today=today_on_a_card(row.account),
+            ),
+            ctx.target_period,
+        )
+        refusal = None
+        if holds_a_row_in(
+            row.template_id, row.scenario_id, ctx.target_period.period_id,
+            except_row_id=row.id,
+        ):
+            refusal = (
+                "the next paycheck already holds a row of that item, and an item "
+                "holds one row per paycheck."
+            )
+        elif due != row.due_date:
+            if (row.template_id, due) in taken or another_row_answers(
+                row.template_id, row.scenario_id, due, except_row_id=row.id,
+            ):
+                refusal = _day_is_answered(due, _DATE_ONE_OF_THE_TWO)
+            taken.add((row.template_id, due))
+        carried[row.id] = _CarriedDate(due, refusal)
+    return carried
+
+
+def _transfer_dates(ctx: _CarryForwardContext) -> "dict[int, _CarriedDate]":
+    """Return each placed transfer the batch moves: its date, and what refuses it.
+
+    What ``transfer_service.update_transfer`` will do to each, for the preview to say
+    before the press: the door re-places the date itself (ruling **R-BAL96**), so the
+    batch's own loop asks nothing here.  It asks the same two producers
+    (``transfer_service.date_after_move``, ``transfer_service.another_transfer_answers``)
+    and counts a re-dated transfer's new day against the ones after it, as the door's
+    flush makes it do.  This says nothing of what else a transfer's move can meet at
+    the Confirm, which :attr:`~._preview.CarryForwardPlan.blocked` names.
+
+    Args:
+        ctx: The batch's context (:func:`_build_carry_forward_context`).
+
+    Returns:
+        ``{transfer id: its carried date}``, for the placed transfers of
+        ``ctx.transfers`` and its standing transfers into a card
+        (**ruling#2991**), refused by nothing here.  A card's payoff row is in
+        neither: the door cancels it where it is, at its own date
+        (``_preview._build_payoff_plan``).
+    """
+    taken: "set[tuple[int, date]]" = set()
+    carried = {}
+    for transfer in ctx.transfers:
+        if transfer.recurs:
+            re_dated = repeating_date_after_move(
+                transfer, transfer.due_date, ctx.target_period,
+            )
+            if re_dated is not None:
+                carried[transfer.id] = _CarriedDate(re_dated)
+            continue
+        if not transfer.is_placed:
+            continue
+        due = transfer_service.date_after_move(
+            transfer, transfer.due_date, ctx.target_period, transfer.to_account,
+        )
+        refusal = None
+        if due != transfer.due_date:
+            if (
+                (transfer.transfer_template_id, due) in taken
+                or transfer_service.another_transfer_answers(transfer, due)
+            ):
+                refusal = _day_is_answered(due, _MOVE_ONE_OF_THE_TWO)
+            taken.add((transfer.transfer_template_id, due))
+        carried[transfer.id] = _CarriedDate(due, refusal)
+    return carried
+
+
+#: What clears a refused day for a row.  A date that has passed stays through the
+#: batch, and leaves the day free if it was the other row's.
+_DATE_ONE_OF_THE_TWO = "Date one of the two on a day that has passed, then try again."
+#: What clears it for a transfer, whose date into a card always follows
+#: (ruling#2976), so no date typed ahead of the batch would stand.  A date typed beside
+#: its own move does.
+_MOVE_ONE_OF_THE_TWO = (
+    "Move one of the two by its own edit, typing a date beside the move, then "
+    "try again."
+)
+
+
+def _day_is_answered(day: date, remedy: str) -> str:
+    """Return the clause refusing a move onto *day*, which another row answers.
+
+    Args:
+        day: The day the move would date the row.
+        remedy: What clears it for this kind of row.
+
+    Returns:
+        The clause, naming the day and what the owner can do about it.
+    """
+    return (
+        f"another row of that item is already due on {day.isoformat()}, the day "
+        f"the move would date it.  {remedy}"
     )
 
 
@@ -529,8 +706,11 @@ def _targets_start_is_answered(
     """
     start = due_date_for(None, ctx.target_period)
     if empty is not None and start != due_date_after_move(
-        empty.due_date, source_start=ctx.source_period.start_date,
-        target=ctx.target_period,
+        RowToMove(
+            stated=empty.due_date, held=empty.due_date,
+            source_start=ctx.source_period.start_date,
+        ),
+        ctx.target_period,
     ):
         return False
     return another_row_answers(
@@ -589,7 +769,10 @@ def _classify_leftover_target(
         row there would answer an occurrence a row already does; the
         leftover has nowhere to go and the caller refuses rather than guess.
         A recurring definition in the same state takes ``CREATE`` because
-        its fresh row is an override answering no occurrence.
+        its fresh row is an override answering no occurrence.  **An envelope's
+        leftover takes the first day on a card too**: no card counts from an
+        envelope's date (``one_off.due_date_for``), so **ruling#2976**
+        changes neither this day nor the refusals that name it.
 
     Uses ``recurrence_engine.rows_to_generate_in_period`` (a read-only
     predictor) rather than ``generate_for_template`` (which would create

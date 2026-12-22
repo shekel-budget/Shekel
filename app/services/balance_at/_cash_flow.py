@@ -25,23 +25,26 @@ from collections import OrderedDict
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import Decimal
+from typing import TYPE_CHECKING
 
 from app import ref_cache
 from app.enums import AccountOpeningSourceEnum
 from app.models.account import Account
-from app.services.account_projection import (
-    AccountProjectionKind,
-    classify_account,
-)
+from app.services.account_projection import AccountProjectionKind, classify_account
 from app.services.cash_ledger import CashOpeningFact
 from app.utils.dates import days_in_range, to_display_date
 from app.utils.money import round_money
 
-from ._context import BalanceContext
 
 from . import _cash_day_facts, _cash_fold
 from ._cash_estimate import EstimatedFlow, past_the_last_saved_paycheck
+from ._assertions import BooksLine, lines_on
 from ._inputs import _require_scenario
+
+if TYPE_CHECKING:
+    # Type-only: the read pass imports the seam, never the reverse
+    # (``_context``'s docstring, task#4520).
+    from ._context import BalanceContext
 
 _ONE_DAY = timedelta(days=1)
 
@@ -221,6 +224,44 @@ def cash_balance_at(
     return _cash_fold.balances_at(_cash_fold.assembled_fold(account, ctx), [as_of])[as_of]
 
 
+def cash_balance_without_movement(
+    account: Account, ctx: BalanceContext, as_of: date, movement_id: int,
+) -> Decimal:
+    """Return *account*'s cash-flow balance at *as_of* as if one movement were not on it.
+
+    :func:`cash_balance_at` with one input more (task#3095,
+    ruling#3955): the same fold, over the account's walk less the movement
+    (:func:`~._cash_fold.fold_without_movement`).  Undo CC's credit line
+    asks it of the card a row's payment is on: what the card holds once the
+    press has moved the payment off it.  It writes nothing, and stores no
+    what-if on *ctx*: the pass keeps *account*'s real fold, which this
+    reads the walk of, so every other reading of *account* on the pass is
+    the account as it is.
+
+    Args:
+        account: The account the movement is on.  Its kind is NOT consulted.
+        ctx: The read pass (its scenario scopes the fold; its ``as_of`` is the
+            reader's NOW).
+        as_of: The calendar date to value the account at.
+        movement_id: The ``budget.transaction_entries`` row to leave out, a
+            dated movement on *account*.
+
+    Returns:
+        The cent-quantized ``Decimal`` balance at *as_of* without it.
+
+    Raises:
+        BaselineMissingError: When ``scenario`` is None.
+        TypeError: When ``as_of`` is not a civil :class:`datetime.date`.
+        ValueError: When *account*'s walk holds no dated movement
+            *movement_id* (:func:`~._cash_fold.fold_without_movement`).
+    """
+    _require_scenario(ctx)
+    _require_civil_date("cash_balance_without_movement", as_of=as_of)
+    return _cash_fold.balances_at(
+        _cash_fold.fold_without_movement(account, ctx, movement_id), [as_of],
+    )[as_of]
+
+
 def cash_daily_balance_series(
     account: Account,
     ctx: BalanceContext,
@@ -295,7 +336,8 @@ def cash_estimated_flows(
     paycheck (plan step ``pay_calendar:C9``, task#3945): the analytics
     month card lists them where it lists a row, so its day entries and the
     balance line under them read the one list this pass's cash fold folds
-    (:meth:`~._cash_estimate.EstimatedCashTier.flows_through`).  Each is placed
+    (:meth:`~._cash_fold.AssembledCashFold.estimated_flows_through`, a card's
+    own worked-out payments among them since task#4526).  Each is placed
     on the day a written row would be, its attribution day; its cash lands
     there too unless ruling R-G's ``as_of + 1`` floor lifts it, which past the
     last saved paycheck happens only on a pass dated past a projected payday.
@@ -309,7 +351,7 @@ def cash_estimated_flows(
 
     Returns:
         The :class:`~._cash_estimate.EstimatedFlow` records attributed within
-        the range, in the tier's order; empty for a range inside the saved
+        the range, in the fold's order; empty for a range inside the saved
         schedule, which assembles no fold and walks nothing.
 
     Raises:
@@ -325,9 +367,9 @@ def cash_estimated_flows(
     )
     if not past_the_last_saved_paycheck(ctx, last_day):
         return []
-    estimate = _cash_fold.assembled_fold(account, ctx).estimate
+    folded = _cash_fold.assembled_fold(account, ctx)
     return [
-        flow for flow in estimate.flows_through(last_day)
+        flow for flow in folded.estimated_flows_through(last_day)
         if flow.attributed_on >= first_day
     ]
 
@@ -396,6 +438,38 @@ def cash_daily_facts_series(
     )
 
 
+def books_lines_on(
+    account: Account, ctx: BalanceContext, day: date,
+) -> "list[BooksLine]":
+    """Return the books' lines dated *day*, each saying whether it waits to post.
+
+    What makes up a day's :attr:`~._cash_day_facts.CashDayFacts.recorded` and
+    :attr:`~._cash_day_facts.CashDayFacts.waiting`, read off the one
+    classification those two are split by (:func:`~._assertions.lines_on`), so a
+    reader listing a day lists all of it and marks what waits: the lines not
+    waiting sum to the day's ``recorded``, the rest to its ``waiting``
+    (ruling#5371).  The account's settled movements, and on a card its rows
+    counted from their dates (ruling#2926) and its purchases in flight, each
+    under its movement.
+
+    Args:
+        account: The account to read.  Must be session-attached.
+        ctx: The read pass's :class:`~app.services.balance_at.BalanceContext`.
+        day: The civil day.
+
+    Returns:
+        The :class:`~._assertions.BooksLine` values, without lines worth nothing.
+
+    Raises:
+        BaselineMissingError: When ``ctx`` carries no scenario.
+        TypeError: When *day* is not a civil :class:`datetime.date`.
+    """
+    _require_scenario(ctx)
+    _require_civil_date("books_lines_on", day=day)
+    folded = _cash_fold.assembled_fold(account, ctx)
+    return lines_on(folded.walk, folded.plan.card_items, day)
+
+
 def cash_last_record_on(
     account: Account, ctx: BalanceContext,
 ) -> "date | None":
@@ -416,7 +490,7 @@ def cash_last_record_on(
     rather than never drawn (ruling#2399).
 
     **A reading of the pass's one assembled fold**, as
-    :func:`records_balance_at` is: the walk already holds both kinds of fact,
+    :func:`~._records.records_balance_at` is: the walk already holds both kinds of fact,
     so this issues no query of its own.
 
     Args:
@@ -439,91 +513,6 @@ def cash_last_record_on(
     return max((day for day in days if day <= ctx.as_of), default=None)
 
 
-def records_balance_at(
-    account: Account, ctx: BalanceContext, as_of: date,
-) -> "Decimal | None":
-    """Return what an account's RECORDS produce at *as_of*, before its own
-    assertion for that day overrides them.
-
-    The figure ruling **R-EU** asks the true-up form for (plan step X-f2-a):
-    *"Shekel has $X"*, where X is what the recorded transactions add up to --
-    NOT what the app currently reports, which after a balance is recorded for a
-    day IS that recorded balance.
-
-    **The distinction exists because the fold applies an assertion as a RESET**
-    (``balance_at._assertions``: ``running = anchor.anchor_balance``, merged
-    into the step list by ``_cash_fold._actual_steps`` for EVERY account kind
-    today -- plan step X-f3c-5 is what stops merging it for the PLAIN ones).
-    So
-    :func:`cash_balance_at` on a day that already carries an assertion answers
-    with that assertion, and a difference measured against it is zero by
-    construction -- or worse, on a CORRECTION it is the gap between the user's
-    two successive guesses, which can carry the opposite sign to the real one.
-    Measured on production Checking, 2026-04-15, where three balances were
-    recorded in one day with no transaction between them: against the previous
-    entry the third reads ``-$45.86``; against the records it reads
-    ``-$92.29``.
-
-    **It is the replay's OWN field, not arithmetic over the fold.**
-    :attr:`~._assertions.CashAnchorCorrection.balance_before` is
-    documented as the running balance *just before this assertion resets it*,
-    which is exactly this question, already public and already the figure the
-    LOAN side's drift card renders (``loan_walk_reads``:
-    ``computed``).  Subtracting correction deltas out of
-    :func:`cash_balance_at` instead would be a second statement of the fold's
-    step rule, and this field is the rule's own output.  *It was also WRONG
-    until plan step X-f3c-2a, for a reason that has since been deleted: the
-    fold moved the OPENING correction into its seed and booked a compensator
-    for it, so the opening's delta was not a step anyone could subtract.*
-
-    Two branches, and they are one rule rather than a special case:
-
-    * an assertion is dated *as_of* -- take the FIRST one's ``balance_before``.
-      First, not last: a later assertion on the same day carries the earlier
-      one's reset inside it, so only the first sees the records alone.
-    * no assertion is dated *as_of* -- there is nothing to see past, and
-      :func:`cash_balance_at` already IS the records' balance.
-
-    **``None`` is a SCOPE statement, not a failure.**  An account whose balance
-    carries a MODELLED tier -- an HYSA accruing interest, a brokerage
-    compounding, a Property appreciating -- is not answering "does my bank agree
-    with my book".  Its recorded cash is a fraction of what its screens show, so
-    a reconciliation against it would caption a model-vs-market difference as
-    untracked spend.  Production bears the split out: 57 of the 78 non-loan
-    assertions are on Checking, the one account carrying no modelled tier.
-    Widening this to the modelled kinds is a different question with different
-    copy and wants its own ruling (finding **N-213**).
-
-    Args:
-        account: The account to value.  Caller owns the ownership check.
-        ctx: The read pass's :class:`~app.services.balance_at.BalanceContext`.
-        as_of: The civil day to answer for.
-
-    Returns:
-        The cent-quantized records-only ``Decimal``, or ``None`` when the
-        account models a return and the question does not apply.
-
-    Raises:
-        BaselineMissingError: When ``ctx`` carries no scenario.
-        TypeError: When *as_of* is not a civil :class:`datetime.date`.
-    """
-    _require_scenario(ctx)
-    _require_civil_date("records_balance_at", as_of=as_of)
-    if classify_account(account) is not AccountProjectionKind.PLAIN:
-        # The app's OWN name for "no modelled tier rides on this balance"
-        # (``account_projection``, whose ladder every seam producer already
-        # dispatches on).  Asked through the classifier rather than by
-        # re-testing ``has_interest`` / ``has_appreciation`` / an
-        # ``InvestmentParams`` row, which would be a fourth statement of a
-        # precedence this codebase has already been bitten by stating twice
-        # (S6-03).
-        return None
-    for correction in _cash_fold.assembled_fold(account, ctx).corrections:
-        if correction.observed_on == as_of:
-            return correction.balance_before
-    return cash_balance_at(account, ctx, as_of)
-
-
 @dataclass(frozen=True)
 class CashAnchorRow:
     """One recorded balance, beside what the ledger held just before it.
@@ -541,7 +530,8 @@ class CashAnchorRow:
       as untracked spend.  Measured on production: the HYSA's one row would
       read ``$4,863.56`` against a ``$5,363.56`` balance (91 percent of it),
       and the Money Market's two true-ups ``$15.01`` / ``$15.24``, which are
-      interest.  This is the scope :func:`records_balance_at` already states
+      interest.  This is the scope
+      :func:`~._records.records_balance_at` already states
       for the X-f2-a preview, and widening it is finding **N-213**.
 
     Attributes:
@@ -597,7 +587,7 @@ class CashAnchorRow:
             **It is deliberately NOT the difference the true-up form previews,
             and the name is what keeps them apart.**  On a day carrying more
             than one assertion the two are different numbers for one row:
-            :func:`records_balance_at` answers what the RECORDS produced for
+            :func:`~._records.records_balance_at` answers what the RECORDS produced for
             the day, taking the FIRST assertion's ``balance_before``, while
             this is measured against whatever the running balance held just
             before -- which for a second or third entry is the previous ENTRY.
@@ -829,7 +819,7 @@ def cash_anchor_history(
     _require_scenario(ctx)
     reconcilable = classify_account(account) is AccountProjectionKind.PLAIN
     # Through the pass rather than ``walk_cash_ledger`` directly, which is the
-    # spelling :func:`records_balance_at` one function up already uses.  Two
+    # spelling every other reading in this module uses.  Two
     # spellings of one dependency inside one module is how a memo on the fold
     # would collapse ONE of this module's walks and quietly leave the other --
     # and plan step **X-i4** put that memo on the pass, so every reading here

@@ -315,7 +315,7 @@ def _installment_cash(
 # from then: it declared ``PARENT_TRANSFER`` and read its parent through the
 # amount model (plan step ``balance:X-bi-6-4d-2`` deleted the shadows, and
 # ``balance:X-bi-6-5`` the relation), so the manual arm is the parent's own
-# series price plus the extra (:func:`._amount_source._loan_payment_cash`) --
+# series price plus the extra (:func:`._rule_answers._loan_payment_cash`) --
 # the DEFINITION's price rather than a copy of it, which is the same arm ruling
 # **R-FI** gives every other manually-priced row.  Plan step X-au-f-2 moved
 # that arm off the SHADOW dispatch onto the TRANSFER's (**R-BAL10**), which is

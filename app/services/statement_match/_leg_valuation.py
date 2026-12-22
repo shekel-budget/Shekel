@@ -165,6 +165,7 @@ def leg_candidate(
         is_settled=leg.status.is_settled,
         states_own_figure=True,
         transfer_id=leg.transfer.id,
+        category_id=leg.transfer.category_id,
         period=period,
         version_id=leg.transfer.version_id,
         settle_day_basis=None,

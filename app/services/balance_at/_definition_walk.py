@@ -57,7 +57,7 @@ Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes.  Seam-PRIVATE.
 from collections.abc import Sequence
 from datetime import date
 from enum import Enum
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 
 from app.services._occurrence_claims import ClaimAsk, occurrences_to_write_each
 from app.services._template_rows import row_selector_for
@@ -67,7 +67,11 @@ from app.services.recurrence import (
     projected_occurrence_placements,
 )
 
-from ._context import BalanceContext
+
+if TYPE_CHECKING:
+    # Type-only: the read pass imports the seam, never the reverse
+    # (``_context``'s docstring, task#4520).
+    from ._context import BalanceContext
 
 
 class WalkedPaychecks(Enum):

@@ -3,9 +3,9 @@
 A single-responsibility leaf helper for the one query three surfaces share --
 "does an active recurring transfer template pay INTO this account, and if so
 which one?" -- and for the facts read off the template it returns.  It
-imports ``db``, two models and one service, the recurrence package for
-:func:`~app.services.recurrence.definition_recurs` -- which reaches none of
-this module's consumers -- so the graph stays acyclic: every
+imports ``db``, the ref cache, three models and one service, the recurrence
+package for :func:`~app.services.recurrence.definition_recurs` -- which
+reaches none of this module's consumers -- so the graph stays acyclic: every
 consumer of THIS module imports it, and none of them is reachable from
 there.  The loan and investment
 dashboards use the query to decide whether to show the
@@ -59,8 +59,11 @@ from typing import TYPE_CHECKING
 from sqlalchemy import ColumnElement
 from sqlalchemy.orm import joinedload
 
+from app import ref_cache
+from app.enums import RecurrenceUnitEnum
 from app.extensions import db
 from app.models.account import Account
+from app.models.recurrence_rule import RecurrenceRule
 from app.models.transfer_template import TransferTemplate
 from app.services.recurrence import definition_recurs
 
@@ -237,6 +240,37 @@ def owners_active_recurring_transfer_templates(
         ``[]`` when there are none.
     """
     return _recurring_transfers(user_id)
+
+
+def due_date_repeats_into(account_id: int) -> list[TransferTemplate]:
+    """Return every transfer repeating on *account_id*'s statement due dates.
+
+    **An ARCHIVED definition counts**, because its rule outlives the archive
+    and the read pass walks it for the rows its unarchive would restore: the
+    account-type door refuses to leave one paying no card
+    (``utils/account_validation``).  A door that regenerates asks each one
+    whether it recurs, as the pass itself does.
+
+    Args:
+        account_id: The destination account, owner-checked by the caller.
+
+    Returns:
+        The definitions, oldest first; ``[]`` when none repeats on its dates.
+    """
+    return (
+        db.session.query(TransferTemplate)
+        .join(
+            RecurrenceRule,
+            RecurrenceRule.transfer_template_id == TransferTemplate.id,
+        )
+        .filter(
+            TransferTemplate.to_account_id == account_id,
+            RecurrenceRule.unit_id
+            == ref_cache.recurrence_unit_id(RecurrenceUnitEnum.DUE_DATE),
+        )
+        .order_by(TransferTemplate.id)
+        .all()
+    )
 
 
 def active_recurring_transfer_template(

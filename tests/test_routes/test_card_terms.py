@@ -474,7 +474,9 @@ class TestThePageShowsTheCard:
             auth_client.get(f"/accounts/{account.id}/details").data.decode(),
         )
 
-        marker = '<div class="card acctd-params">'
+        # The Card terms card's opening tag, its id since ruling#4641 set
+        # it in a column of its own and took off the single card's width class.
+        marker = '<div class="card" id="card-terms">'
         assert dormant.count(marker) == 1
         assert saved.count(marker) == 1
         assert dormant.split(marker)[0] == saved.split(marker)[0]

@@ -21,6 +21,7 @@ from app.utils.dates import (
     add_months,
     clamped_day,
     day_label,
+    day_pair_labels,
     display_today,
     grid_month_after,
     grid_month_on_or_after,
@@ -483,3 +484,25 @@ class TestDayLabel:
         assert pay_period_label(first, last) == (
             f"{day_label(first)} - {day_label(last)}"
         )
+
+
+class TestDayPairLabels:
+    """Two days in the narrow register, whose year rule has one home."""
+
+    def test_two_days_of_one_year_carry_no_year(self):
+        """The later first, because a pair is not always a span."""
+        assert day_pair_labels(
+            date(2026, 7, 23), date(2026, 7, 20),
+        ) == ("07/23", "07/20")
+
+    def test_two_days_of_different_years_carry_both(self):
+        """A purchase dated 01/02 that a match moves to 12/30."""
+        assert day_pair_labels(
+            date(2027, 1, 2), date(2026, 12, 30),
+        ) == ("01/02/27", "12/30/26")
+
+    def test_the_same_day_in_two_years_is_two_labels(self):
+        """Without the years the pair would read as no change at all."""
+        assert day_pair_labels(
+            date(2027, 7, 20), date(2026, 7, 20),
+        ) == ("07/20/27", "07/20/26")

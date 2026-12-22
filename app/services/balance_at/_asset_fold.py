@@ -130,6 +130,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
 from itertools import chain
+from typing import TYPE_CHECKING
 
 from app.models.account import Account
 from app.services.cash_ledger import ReconciledThrough
@@ -142,9 +143,13 @@ from ._asset_contributions import (
     ContributionTier,
 )
 from ._asset_return import AccrualWindow, modelled_return
-from ._context import BalanceContext
 from ._fold import sample_cumulative
 from ._levers import LeversInForce
+
+if TYPE_CHECKING:
+    # Type-only: the read pass imports the seam, never the reverse
+    # (``_context``'s docstring, task#4520).
+    from ._context import BalanceContext
 
 _ZERO = Decimal("0")
 _ZERO_MONEY = Decimal("0.00")

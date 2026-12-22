@@ -81,7 +81,7 @@ def _build_surprises(
         # the remedy DELETE THE ACCESSOR: a public spelling of "what is this
         # row's plan" that answers from the column is a second producer whoever
         # reaches for it next.  The refusal survives inside rule 1's own arm as
-        # ``cash_ledger._amount_source._own_figure``, which takes the column as
+        # ``cash_ledger._rule_answers._own_figure``, which takes the column as
         # an ARGUMENT; plan step X-bx moved it there from ``row_valuation`` and
         # made it PRIVATE, once that step's deletion left both of its callers
         # inside the amount model.

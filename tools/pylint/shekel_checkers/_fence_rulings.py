@@ -93,9 +93,12 @@ from ._fence_rulings_cash_ledger import CASH_LEDGER_NON_PRODUCERS
 # seam MODULE, never on the context.  Since ruling **R-BAL146** the context's
 # recurrence methods live in ``_recurrence_memos``, a mixin ``BalanceContext``
 # inherits: the same reach, from a SIBLING module that matches neither
-# ``_context``'s name nor its prefix, so it is scoped here beside it.
+# ``_context``'s name nor its prefix, so it is scoped here beside it.  Its loan
+# methods joined them in ``_loan_memos`` on the same ruling's shape, when the
+# merge of ``dev`` at task#5011 took ``_context`` past the line ceiling.
 _SEAM_PRIVATE_CONTEXT_MODULES = frozenset({
     "app.services.balance_at._context",
+    "app.services.balance_at._loan_memos",
     "app.services.balance_at._recurrence_memos",
 })
 _LOAN_LEDGER_DEFINING_MODULES = frozenset({
@@ -348,6 +351,9 @@ _FENCED_MODULE_RULINGS = {
         # record, not a balance.
         "is_transfer_leg",
         "purchase_target",
+        # Its two targets, for money recorded and money a card counts from its
+        # date alike (task#4583): one figure's two legs, not a balance.
+        "booked_legs",
         # One booking's legs as lines, in one paycheck on one day
         # (task#4780): what each rule below hands back, and no sum.
         "booking_lines",
@@ -360,12 +366,14 @@ _FENCED_MODULE_RULINGS = {
         "payment_split_lines",
         # The account walk's framing, over a walk the caller holds
         # (task#2648, ruling#2623), so the worked-out read frames each
-        # account's walk from the owner's one load.  It FRAMES the seam's own
-        # published assertion replay (``balance_at.assertion_corrections``,
-        # ruled at the seam's door): each correction's ``ledger_before`` is
-        # that replay's figure carried through unchanged, at an assertion's
-        # moment only.  It adds no reach the seam's door does not already
-        # give, and answers no balance at an arbitrary T.  It is kind-blind,
+        # account's walk from the owner's one load.  It FRAMES the corrections
+        # the seam publishes, handed in since task#4583 (a card's off its
+        # fold, ``balance_at.card_books``, every other account's off the
+        # replay, ``balance_at.assertion_corrections``, each ruled at the
+        # seam's door): each correction's ``ledger_before`` is that figure
+        # carried through unchanged, at an assertion's moment only.  It adds no
+        # reach the seam's door does not already give, and answers no balance
+        # at an arbitrary T.  It is kind-blind,
         # and the read's own dispatch walks a loan elsewhere.  Its account
         # door ``walk_account_ledger`` (the same framing with its own load and
         # a loan refusal) was ruled here on these grounds until
@@ -406,6 +414,14 @@ _FENCED_MODULE_RULINGS = {
         # nothing -- the same metadata question as the two above, on a flag
         # the seed alone sets.
         "is_revolving",
+        # The same flag asked of a type, for a door holding the type before
+        # the account exists (task#2933); ``is_revolving``
+        # delegates to it.
+        "is_revolving_type",
+        # Whether a transfer or its definition pays into a card
+        # (task#3530): ``is_revolving`` of the account its money goes to, a
+        # yes or no that dates and sums nothing.
+        "pays_a_card",
     })),
     # The loan WALK leaf (plan step B1, renamed ``_fold`` -> ``_walk`` at D-fold):
     # the event stream, the split, and the one running-balance replay over them,
@@ -748,23 +764,6 @@ _FENCED_MODULE_RULINGS = {
         # the confirmed view).  Its docstring names both.  Same classification
         # and the same reason as ``scenario_id``: an id, not a balance.
         "scenario_id_or_none",
-        # The read pass's ONE remaining memo handle, un-FENCED at D3 and ruled
-        # a NON-producer: ``loan_walk`` hands the leaf's public FACTS
-        # (``walk_loan_ledger``'s own ruling), and the fold that would turn
-        # them into money is seam-private (plan step D-fold).  The RESOLUTION,
-        # PLAN, and PAYOFF are pass-through data caches, not methods: their
-        # derivations live in the seam modules above this one (plan steps
-        # D-ctx-b / E1d-a), which is where a public balance producer would have
-        # to be born to be reachable, and W9910 owns that.
-        "loan_walk",
-        # One loan's stored contract off the pass's memo, the account bound to
-        # the pass's owner first (plan step recurrence:R16-f, finding REC-559):
-        # ``contract_of``'s ruling above.  Rows and terms, no balance.
-        "loan_contract",
-        # The record that walk replays, parted by the pass's day (plan step
-        # recurrence:R16-f): the leaf's public ``load_loan_record_as_of``,
-        # memoized, on ``loan_walk``'s ground.  Events before any replay.
-        "loan_record",
         # The read pass's PAY CALENDAR memo, and the reporting window read off
         # it (plan step C2-c).  Both NON-producers, on the same ground
         # ``loan_walk`` stands on: a calendar is the owner's paydays with the
@@ -806,6 +805,30 @@ _FENCED_MODULE_RULINGS = {
         # render's paychecks twice.
         "paychecks",
     })),
+    # The context's LOAN memos (:data:`_SEAM_PRIVATE_CONTEXT_MODULES`), split
+    # out of ``_context`` as a mixin ``BalanceContext`` inherits, in ruling
+    # R-BAL146's shape (task#5011).  A public method here is a public
+    # method OF THE CONTEXT, so it is classified by the entry above's rule;
+    # each ruling moved here verbatim with its method.
+    "app.services.balance_at._loan_memos": (frozenset(), frozenset({
+        # The read pass's ONE remaining memo handle, un-FENCED at D3 and ruled
+        # a NON-producer: ``loan_walk`` hands the leaf's public FACTS
+        # (``walk_loan_ledger``'s own ruling), and the fold that would turn
+        # them into money is seam-private (plan step D-fold).  The RESOLUTION,
+        # PLAN, and PAYOFF are pass-through data caches, not methods: their
+        # derivations live in the seam modules above this one (plan steps
+        # D-ctx-b / E1d-a), which is where a public balance producer would have
+        # to be born to be reachable, and W9910 owns that.
+        "loan_walk",
+        # One loan's stored contract off the pass's memo, the account bound to
+        # the pass's owner first (plan step recurrence:R16-f, finding REC-559):
+        # ``contract_of``'s ruling above.  Rows and terms, no balance.
+        "loan_contract",
+        # The record that walk replays, parted by the pass's day (plan step
+        # recurrence:R16-f): the leaf's public ``load_loan_record_as_of``,
+        # memoized, on ``loan_walk``'s ground.  Events before any replay.
+        "loan_record",
+    })),
     # The context's RECURRENCE memos (:data:`_SEAM_PRIVATE_CONTEXT_MODULES`),
     # split out of ``_context`` as a mixin ``BalanceContext`` inherits (ruling
     # R-BAL146).  A public method here is a public method OF THE CONTEXT, so it
@@ -825,9 +848,11 @@ _FENCED_MODULE_RULINGS = {
         # R-PC85, R-PC89): the same resolution with the definition's BOOKS
         # FLOOR -- the latest ``opened_on`` among the accounts it moves money
         # in -- and its envelope flag attached, which ``resolved_recurrence_of``
-        # calls and the form preview's unsaved definition calls directly.  A
-        # NON-producer on the same ground: a cadence, a first occurrence, a
-        # bound, one more DATE and a flag, no money anywhere in the value.
+        # calls and the form preview's unsaved definition calls directly --
+        # and, for a repeat on each statement's due date, its card's due
+        # dates (plan step credit_card:CC-6, task#2787).  A NON-producer on
+        # the same ground: a cadence, a first occurrence, a bound, one more
+        # DATE, a flag and a card's due DATES, no money anywhere in the value.
         "resolved_for",
         # ``resolved_for``'s books read, over many definitions before any is
         # resolved (card step#4524, ruling#4626).  It returns NOTHING:
@@ -854,6 +879,10 @@ _FENCED_MODULE_RULINGS = {
         # oldest of them.  Rows, not figures.
         "active_recurring_transfer_templates",
         "active_recurring_transfer_template",
+        # The definitions repeating on a card's statement due dates (plan step
+        # credit_card:CC-6): the account-type door's refusal and the terms
+        # doors' re-placing of their rows.  Rows, not figures.
+        "due_date_repeats_into",
         # The same rows for the OWNER, every account's at once (plan step
         # pay_calendar:C9, card step#4524): the definitions the cash fold's
         # estimated tier walks past the last saved paycheck.  Rows, not

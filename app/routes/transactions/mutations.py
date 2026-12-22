@@ -3,7 +3,8 @@ Shekel Budget App -- Transaction route package: mutation handlers.
 
 Every state-changing transaction route on a single row: the PATCH inline
 edit save, the DELETE soft/hard delete, and the status workflow
-(mark-done, mark/unmark credit, cancel).  A transfer's LEG is not a row
+(mark-done, cancel).  The two Credit doors are :mod:`.credit` since
+task#3056.  A transfer's LEG is not a row
 these doors admit (leaf ``balance:X-bi-6-1``, ruling **R-BAL87**): the grid
 draws it off the parent and its cell calls the transfer's own routes, so the
 three shadow branches this package carried (``_shadow_mutations``, which
@@ -63,7 +64,6 @@ from app.routes._render_helpers import (
 )
 from app.routes._shown_lines import read_posted
 from app.routes.transactions._helpers import (
-    _credit_payback_idempotent_response,
     _deleted_row_change_refusal,
     _door_naming_a_gone_row,
     _error_transaction_response,
@@ -74,7 +74,6 @@ from app.routes.transactions._helpers import (
     _mark_done_success_response,
     _delete_dialog_schema,
     _stale_transaction_response,
-    _unmark_credit_schema,
     _update_schema_for,
     _verify_owned_fks_in_update,
 )
@@ -137,8 +136,8 @@ def _apply_regular_update(txn, txn_id, data, *, target_period, posted):
     # change reports its own message BEFORE the finalised-field lock speaks, and
     # each returns ``None`` when it passes.
     #
-    # Gate 1, ``_resolve_status_change``: the state-machine transition check,
-    # run before any column is mutated so a rejection leaves the row untouched.
+    # Gate 1, ``_resolve_status_change``: the posted status read as the stored
+    # one (task#3054), then the state-machine check, before any column moves.
     # Gate 2, the finalised-row edit lock (#26): a Paid/Received/
     # Credit/Cancelled row's money/period/category/due-date fields cannot be
     # rewritten unless this same request reverts it to Projected.
@@ -282,8 +281,8 @@ def _apply_regular_update(txn, txn_id, data, *, target_period, posted):
     # measured over the whole suite at that task, a PATCH whose reconcile had
     # been its first flush flushes next at the commit below, inside the net.
     # ``credit_workflow.delete_payback_on_credit_revert`` raises no
-    # ``ValidationError`` (its three are in ``mark_as_credit`` /
-    # ``unmark_credit``, which this path does not call).
+    # ``ValidationError`` (its sibling is ``unmark_credit``'s guard, which this
+    # path does not call).
     try:
         # ONE press for the save (R-CC135); a field refusal abandons it.
         with Press(posted.shown) as one_save:
@@ -786,96 +785,13 @@ def mark_done(txn, target):
     )
 
 
-@transactions_bp.route("/transactions/<int:txn_id>/mark-credit", methods=["POST"])
-@require_owner
-def mark_credit(txn_id):
-    """Mark a transaction as 'credit' and auto-generate a payback expense.
-
-    Optimistic locking (commit C-18 / F-010):
-    ``StaleDataError`` -> 409 conflict cell.
-
-    TOCTOU duplicate-payback prevention (commit C-19 / F-008): the
-    request's owner write lock (:mod:`app.db_transaction`, plan step
-    ``balance:X-bn``) serialises two Mark Credits; the partial unique
-    index ``uq_transactions_credit_payback_unique`` backstops a writer
-    that holds no request, and the IntegrityError catch below converts
-    the violation into idempotent success.  (C-19's row lock, a
-    ``FOR NO KEY UPDATE`` on the source row, was deleted at that step.)
-    """
-    txn = _get_owned_transaction(txn_id)
-    if txn is None:
-        return "Not found", 404
-
-    try:
-        credit_workflow.mark_as_credit(txn_id, current_user.id)
-        db.session.commit()
-    except StaleDataError:
-        logger.info(
-            "Stale-data conflict on mark_credit id=%d", txn_id,
-        )
-        return _stale_transaction_response(txn_id)
-    except IntegrityError as exc:
-        # Defensive backstop for commit C-19 -- see
-        # ``_credit_payback_idempotent_response`` docstring.
-        return _credit_payback_idempotent_response(exc, txn_id)
-    except (NotFoundError, ValidationError) as exc:
-        return _error_transaction_response(txn_id, str(exc))
-    response = render_transaction_cell(txn)
-    return response, 200, {"HX-Trigger": "gridRefresh"}
-
-
-@transactions_bp.route("/transactions/<int:txn_id>/unmark-credit", methods=["DELETE"])
-@require_owner
-def unmark_credit(txn_id):
-    """Revert credit status and delete the auto-generated payback.
-
-    Optimistic locking: see :func:`mark_credit`.  The button posts the bank
-    lines its caption named (plan step ``credit_card:CC-5-4a-5``, rulings
-    **R-CC80** / **R-CC127**), and a card out of date is redrawn (**R-CC128**).
-    """
-    txn = _get_owned_transaction(txn_id)
-    if txn is None:
-        return "Not found", 404
-    errors = _unmark_credit_schema.validate(request.args)
-    if errors:
-        return _error_transaction_response(
-            txn_id, flatten_schema_errors(errors), status=422,
-        )
-    posted = read_posted(
-        _unmark_credit_schema.load(request.args), absent=NOTHING_SHOWN,
-    )
-
-    try:
-        with Press(posted.shown) as one_save:
-            credit_workflow.unmark_credit(
-                txn_id, current_user.id, press=one_save,
-            )
-        db.session.commit()
-    except StaleDataError:
-        logger.info(
-            "Stale-data conflict on unmark_credit id=%d", txn_id,
-        )
-        return _stale_transaction_response(txn_id)
-    except NotFoundError as exc:
-        return str(exc), 404
-    except ValidationError as exc:
-        # Raised when the bespoke source-state guard or the
-        # state-machine verification in
-        # ``credit_workflow.unmark_credit`` rejects the request --
-        # e.g. attempting to unmark a Paid row.  The fragment names
-        # the offending status so the user understands why; a card out of
-        # date is redrawn instead (ruling **R-CC128**).
-        return _refused(txn_id, exc, posted)
-    response = render_transaction_cell(txn)
-    return response, 200, {"HX-Trigger": "gridRefresh"}
-
-
 @transactions_bp.route("/transactions/<int:txn_id>/cancel", methods=["POST"])
 @require_owner
 def cancel_transaction(txn_id):
     """Set a transaction's status to 'cancelled'.
 
-    Optimistic locking: see :func:`mark_credit`.
+    Optimistic locking: see
+    :func:`~app.routes.transactions.credit.mark_credit`.
     """
     txn = _get_owned_transaction(txn_id)
     if txn is None:

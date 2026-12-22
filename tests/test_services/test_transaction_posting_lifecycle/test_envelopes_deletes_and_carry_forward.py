@@ -20,7 +20,10 @@ from tests._ledger_reads import (
     account_net,
     budgeted_nets_by_day,
     budgeted_nets_by_period,
+    scenario_lines,
 )
+from tests._cards import add_card
+from tests._legacy_credit import plant_old_credit
 from tests._test_helpers import (
     add_txn,
     an_entered_day,
@@ -147,7 +150,7 @@ class TestEnvelopePostingLifecycle:
                 txn_id, user_id,
                 EntryDetails(
                     figure=typed(Decimal("30.00")), description="late",
-                    purchased_on=seed_periods[0].start_date, is_credit=False,
+                    purchased_on=seed_periods[0].start_date,
                 ),
             )
             entry_service.update_entry(
@@ -162,17 +165,26 @@ class TestEnvelopePostingLifecycle:
             ) == Decimal("930.00")
             _assert_reconciles(seed_user["scenario"].id, checking)
 
-    def test_entry_credit_flip_on_a_posted_envelope_takes_its_cash_line_off(
+    def test_entry_credit_flip_on_a_posted_envelope_moves_its_cash_line_to_the_card(
         self, app, seed_user, seed_periods,
     ):
-        """Flipping a posted purchase to credit reverses its checking outflow.
+        """Ticking CC on a posted purchase moves it onto the card and reverses its checking outflow.
 
-        Arithmetic: one $40 posted debit books -40 / +40.  Flipping it to credit
-        says the card paid, not the account, so its checking leg goes and the
-        ledger returns to the $1,000.00 opening (the $40 now rides its CC
-        Payback).
+        Arithmetic: one $40 posted debit books -40 / +40.  Ticking CC says the
+        card paid, not the account (task#3142: the tick MOVES the
+        purchase; it flipped the old flag until then, which ruling#2888
+        changed).  Its posting day was checking's and goes with it
+        (``entry_service._details.settle_day_after_move``), so it is in flight
+        on the card.  The checking leg goes and checking returns to the
+        $1,000.00 opening; the card's -40 and Groceries' +40 count from the day
+        it was bought, before the bank posts it (ruling#5044,
+        task#4583: an in-flight card purchase was in no line until then).  The
+        fixture's card states $0.00 owed after that day, and a purchase nobody
+        has seen post is owed on top of it (ruling#5060), so the card's net
+        is -$40.00.
         """
         with app.app_context():
+            visa = add_card(seed_user, "Visa")
             user_id = seed_user["user"].id
             checking = seed_user["account"]
             txn = create_envelope_txn(
@@ -186,10 +198,20 @@ class TestEnvelopePostingLifecycle:
             )
             assert _ledger_total(seed_user, groceries_ledger) == Decimal("40.00")
 
-            entry_service.update_entry(entry_id, user_id, is_credit=True)
+            entry_service.update_entry(entry_id, user_id, on_card=True)
             db.session.commit()
 
-            assert _ledger_total(seed_user, groceries_ledger) == Decimal("0.00")
+            moved = db.session.get(TransactionEntry, entry_id)
+            assert (moved.account_id, moved.settled_on) == (visa.id, None)
+            assert _ledger_total(seed_user, groceries_ledger) == Decimal("40.00")
+            assert [
+                line.amount
+                for line in scenario_lines(db.session, seed_user["scenario"].id)
+                if line.key == linked_key(visa) and line.entry_date == moved.purchased_on
+            ] == [Decimal("-40.00")]
+            assert account_net(
+                db.session, visa.id, seed_user["scenario"].id,
+            ) == Decimal("-40.00")
             assert account_net(
                 db.session, checking.id, seed_user["scenario"].id,
             ) == Decimal("1000.00")
@@ -433,7 +455,7 @@ class TestDeleteReversesPostings:
             db.session.commit()
             source_id = source.id
 
-            payback = credit_workflow.mark_as_credit(source_id, user_id)
+            payback = plant_old_credit(db.session.get(Transaction, source_id))
             db.session.commit()
             payback_id = payback.id
             auth_client.post(f"/transactions/{payback_id}/mark-done")
@@ -461,7 +483,6 @@ class TestDeleteReversesPostings:
         the CC Payback ledger nets to zero.
         """
         with app.app_context():
-            user_id = seed_user["user"].id
             checking = seed_user["account"]
             scenario_id = seed_user["scenario"].id
             source = add_txn(
@@ -471,9 +492,9 @@ class TestDeleteReversesPostings:
             db.session.commit()
             source_id = source.id
 
-            payback1 = credit_workflow.mark_as_credit(source_id, user_id)
+            payback1 = plant_old_credit(db.session.get(Transaction, source_id))
             db.session.commit()
-            payback2 = credit_workflow.mark_as_credit(payback1.id, user_id)
+            payback2 = plant_old_credit(payback1)
             db.session.commit()
             payback2_id = payback2.id
             auth_client.post(f"/transactions/{payback2_id}/mark-done")

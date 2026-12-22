@@ -501,7 +501,7 @@ def _expect_transfer_series(_rec, before):
     """The answer every row must give once transfer series move: its own.
 
     No transaction row reads a transfer since plan step balance:X-bi-6-5
-    deleted amount rule 5 (its shadows went at X-bi-6-4d-2), so every row
+    deleted the TRANSFER amount rule (its shadows went at X-bi-6-4d-2), so every row
     holds and the arm is a negative control in the holding direction alone.
     """
     return before

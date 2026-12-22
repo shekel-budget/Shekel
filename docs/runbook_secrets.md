@@ -558,16 +558,30 @@ password connected, and one with another password was refused (`password authent
 
 `ntfy_token` is the token of the ntfy account `shekel-deploy`, which may only post to the topic
 `alerts` (ruling#5544). Nothing else reads it. Rotate it by deleting the account, which ends its
-token at once, and making it again:
+token at once, and making it again. First:
 
 ```bash
 docker exec ntfy ntfy user del shekel-deploy
 ```
 
-Then the block of `docs/runbook/2_deployment.md` 2.6 step 5 that makes the account and its token,
-writes the file and sends a test, with what it must print. A deploy that finds no file skips each
-alert with a `WARN` line. (Measured 2026-12-22 on a throwaway ntfy of production's version: once the
-account was deleted its token was refused everything.)
+Then the account and its token, written straight into root's file and never shown, and a test sent
+with it. The account's password is random and kept nowhere, since only the token is used:
+
+```bash
+NTFY_PASSWORD=$(openssl rand -hex 32) \
+    docker exec -e NTFY_PASSWORD ntfy ntfy user add shekel-deploy \
+    && docker exec ntfy ntfy access shekel-deploy alerts write-only \
+    && docker exec ntfy ntfy token add --label=shekel-deploy shekel-deploy 2>&1 \
+    | grep -oE 'tk_[a-z0-9]+' | sudo install -m 0600 /dev/stdin /etc/shekel/secrets/ntfy_token
+sudo grep -cE '^tk_[a-z0-9]{29}$' /etc/shekel/secrets/ntfy_token
+sudo sed 's/^/Authorization: Bearer /' /etc/shekel/secrets/ntfy_token \
+    | curl -fsS -o /dev/null -H @- -H 'Title: Shekel deploy token' -d 'A test of the new token.' \
+    https://ntfy.saltyreformed.com/alerts; echo "exit=$?"
+```
+
+It must print `1`, then `exit=0`, and the phone shows the test. A deploy that finds no file skips
+each alert with a `WARN` line. (Measured 2026-12-22 on a throwaway ntfy of production's version:
+once the account was deleted its token was refused everything.)
 
 ## Disaster Recovery: Reconstructing Secrets
 

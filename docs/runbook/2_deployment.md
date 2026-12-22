@@ -564,6 +564,9 @@ sudo pacman -R shekel-prod \
     && sudo ln -s /opt/docker/scripts/shekel-deploy.sh /usr/local/bin/shekel-deploy
 ```
 
+Where the install itself stopped, there is no package to remove (`target not found: shekel-prod`)
+and the old command's link is already gone, so the way back is the `sudo ln -s` alone.
+
 **3. The host's own files** (the developer's): the pin, the secrets, postgres's certificate and key,
 and the nightly dumps, each root's. The two secrets the app reads through its group keep group 65520
 (step#5296), and postgres reads its key through group 70, its own in the image.
@@ -630,20 +633,9 @@ cd /opt/docker/shekel && docker compose up -d --force-recreate --wait; echo "exi
 to `alerts`, and its token, written straight into root's file and never shown. The account's
 password is random and kept nowhere, since only the token is used.
 
-```bash
-NTFY_PASSWORD=$(openssl rand -hex 32) \
-    docker exec -e NTFY_PASSWORD ntfy ntfy user add shekel-deploy \
-    && docker exec ntfy ntfy access shekel-deploy alerts write-only \
-    && docker exec ntfy ntfy token add --label=shekel-deploy shekel-deploy 2>&1 \
-    | grep -oE 'tk_[a-z0-9]+' | sudo install -m 0600 /dev/stdin /etc/shekel/secrets/ntfy_token
-sudo grep -cE '^tk_[a-z0-9]{29}$' /etc/shekel/secrets/ntfy_token
-sudo sed 's/^/Authorization: Bearer /' /etc/shekel/secrets/ntfy_token \
-    | curl -fsS -o /dev/null -H @- -H 'Title: Shekel deploy token' -d 'A test of the new token.' \
-    https://ntfy.saltyreformed.com/alerts; echo "exit=$?"
-```
-
-It must print `1`, then `exit=0`, and his phone shows the test. The way back, after which a deploy
-skips each alert with a `WARN` line:
+The block is `docs/runbook_secrets.md`'s, "Rotating the deploy's alert token", its second, with what
+it must print; there is no account to delete first. The way back, after which a deploy skips each
+alert with a `WARN` line:
 
 ```bash
 docker exec ntfy ntfy user del shekel-deploy; sudo rm /etc/shekel/secrets/ntfy_token
@@ -717,11 +709,8 @@ git -C /opt/docker status --short; git -C /opt/docker merge-tree --write-tree ma
 It must print one tree id and `exit=0`. A file listed above them is an unsaved change: he runs
 `/opt/docker/scripts/git-snapshot.sh` first, which commits it.
 
-**One thing in it cannot be undone, and he is told it before he merges:** the first backup after the
-merge deletes each snapshot past the newest 7 daily, 4 weekly and 6 monthly. An earlier change of
-the backed-up paths had kept some for good. In the local backup, as of 2026-12-22, those are ten,
-every one from 2026-05-09 to 2026-06-01; the offsite backup's run applies the same rule. Then he
-reads the change and merges it:
+It changes no retention, so it deletes no backup that tonight's run would not: the snapshots taken
+before it keep a history of their own beside the new ones. He reads the change and merges it:
 
 ```bash
 git -C /opt/docker diff main...H
@@ -745,9 +734,11 @@ On 2026-12-22 the four services took about 3 seconds, 5 minutes, 6 minutes and 2
 stops Jellyfin, UniFi and Calibre-Web for most of its run. Then what the local backup now holds:
 
 ```bash
-sudo RESTIC_PASSWORD_FILE=/home/josh/.restic/password restic -r /mnt/media/.restic \
+sudo RESTIC_PASSWORD_FILE=<the local backup's password file> restic -r /mnt/media/.restic \
     ls latest /var/lib/shekel /var/lib/shekel/dumps /etc/shekel
 ```
+
+The homelab's `RESTORE.md` names that file.
 
 It must list `checked-versions`, a `shekel-<stamp>.dump` stamped minutes ago, and `/etc/shekel`'s
 `.env` and `secrets`. A job that fails alerts, and its log is `journalctl -u <its name>.service`:
@@ -812,9 +803,15 @@ pushes that with step 9's merge. It prints `exit=0`. There is no way back but th
 settled before it. Root's record holds no earlier version, so from here a rollback to one is
 refused, and the emergency command, `sudo shekel-deploy-unchecked --rollback <its full reference>`,
 is the way to it while that version resolves the database's stamp. Where it does not, because this
-release added a migration, the way back is a restore, which takes only a version in the record; with
-today's folder in place it is step 4's way back and then the restore of 2.3 as it stood at the
-commit this release replaced ("How this release runs" says how to read it).
+release added a migration, it is the unchecked restore (2.3) of the dump this release's deploy took,
+copied first out of `~/shekel-backups/`, where today's command wrote it, since a restore takes only
+a dump in root's folder:
+
+```bash
+sudo install -m 0644 ~/shekel-backups/<the release's pre-deploy dump> /var/lib/shekel/dumps/
+sudo shekel-restore-unchecked <the previous version's full reference> \
+    /var/lib/shekel/dumps/<that dump>; echo "exit=$?"
+```
 
 Last, the developer logs out of the desktop and in again, which gives every session step 7's groups.
 
@@ -828,7 +825,9 @@ Last, the developer logs out of the desktop and in again, which gives every sess
   it says here, no row of the database changed, and steps 2, 3, 4, 5, 7 and 8 were each undone by
   their way back and done again. The release was a throwaway image of this card's code, which a
   stand-in for `cosign` passed as signed; the real one checked production's image and refused a
-  build CI had not signed.
+  build CI had not signed. Three things here are later than it, and nobody has typed them there:
+  step 11's `shekel-restore-unchecked` line, step 13's two commands, and the homelab's commit as it
+  now is, whose first form also changed the backups' retention.
 - **After it**, on the same machine: a deploy and its dry run refused while the installed files were
   another commit's, and accepted after the install; `--dump-only`; a rollback from the record, then
   2.3's install and start; a rollback refused for a version outside the record; a failed release

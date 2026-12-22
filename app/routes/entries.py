@@ -438,7 +438,10 @@ def _refused_reference_response(txn_id: int, host: str) -> ResponseReturnValue:
     step#1034 deleted the payback sync.
 
     Args:
-        txn_id: Parent transaction ID for re-fetching after rollback.
+        txn_id: Parent transaction ID for re-fetching after rollback.  An id
+            the caller held BEFORE its write, never ``txn.id`` read in its
+            ``except`` arm: that read raises ``PendingRollbackError``, a 500
+            (finding#1529).
         host: The validated host prefix from :func:`_request_host`.
 
     Returns:
@@ -619,7 +622,7 @@ def create_entry(txn_id):
         )
         db.session.commit()
     except IntegrityError:
-        return _refused_reference_response(txn.id, host)
+        return _refused_reference_response(txn_id, host)
     except NotFoundError as exc:
         # A submitted ``account_id`` that is not the ROW's owner's -- or does
         # not exist -- is the door's 404 (plan step ``credit_card:CC-5-2``;
@@ -656,6 +659,9 @@ def _execute_entry_update(
     validated surface prefix from :func:`_request_host`; ``shown`` is what
     the edit form named (:func:`_entry_shown`).
     """
+    # Read before the write: a failed flush expires the row, and the session
+    # answers no read until it is rolled back.
+    txn_id = txn.id
     try:
         with Press(shown) as one_save:
             entry_service.update_entry(
@@ -668,7 +674,7 @@ def _execute_entry_update(
         )
         return _stale_entry_response(txn, host)
     except IntegrityError:
-        return _refused_reference_response(txn.id, host)
+        return _refused_reference_response(txn_id, host)
     except NotFoundError as exc:
         return _error_entry_response(txn, str(exc), host, status=404)
     except ValidationError as exc:
@@ -807,6 +813,9 @@ def _execute_entry_delete(
     service call, the commit and the error translation.  ``shown`` is what
     the X's confirmation named (:func:`_entry_shown`).
     """
+    # Read before the write: a failed flush expires the row, and the session
+    # answers no read until it is rolled back.
+    txn_id = txn.id
     try:
         with Press(shown) as one_save:
             entry_service.delete_entry(entry_id, current_user.id, press=one_save)
@@ -817,7 +826,7 @@ def _execute_entry_delete(
         )
         return _stale_entry_response(txn, host)
     except IntegrityError:
-        return _refused_reference_response(txn.id, host)
+        return _refused_reference_response(txn_id, host)
     except NotFoundError as exc:
         db.session.rollback()
         return str(exc), 404

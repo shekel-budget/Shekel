@@ -2,9 +2,9 @@
 
 Plan step ``credit_card:CC-6``, task#2681, task#4119, task#4185 and
 task#4189 (ruling#4116, ruling#4117, ruling#4118, ruling#4159 and ruling#4195).
-What :meth:`~._card_payment.CardPayments.statements_to_fall_due`,
-:meth:`~._card_payment.CardPayments.choices_toward` and
-:meth:`~._card_payment.CardPayments.next_payment` answer, each figure the card
+What :meth:`~._card_payment.CardPayments.statements_to_fall_due` and
+:meth:`~._card_payment.CardPayments.choices_toward` answer, and a card
+payment's payments to come (:mod:`._card_payment_doors`), each figure the card
 payment rule's (:mod:`._card_payment`); stated here, beside nothing that
 prices, so the module that prices stays one concern.
 
@@ -48,22 +48,50 @@ _ZERO_MONEY = Decimal("0.00")
 
 @dataclass(frozen=True)
 class NextCardPayment:
-    """A card's next payment from a day: the day it is dated, and what it pays.
+    """A card's payment to come: the day it is dated, and what it pays that day.
 
-    Asked of one payment definition (the Recurring page's Next and Amount,
-    :meth:`~._card_payment.CardPayments.next_payment`), or of every payment
-    into the card after a statement's due date, saved or estimated (that
-    statement's warning, :attr:`PaidWith.next_payment`).
+    The next one, asked of one payment definition (the Recurring page's Next
+    and Amount, :func:`~._card_payment_doors.next_card_payment`) or of every
+    payment into the card after a statement's due date, saved or estimated
+    (that statement's warning, :attr:`PaidWith.next_payment`); and each of a
+    definition's from the pass's day, split at the end of a day
+    (:class:`PaymentsThrough`).
 
     Attributes:
-        dated_on: The first day one of the payments asked of is dated on or
-            after the day asked from: the pass's day for a definition, the day
-            after the due date for a statement.
+        dated_on: The day the payments asked of are dated.  For the next one,
+            the first on or after the day asked from: the pass's day for a
+            definition, the day after the due date for a statement.
         amount: What those dated that day pay together.
     """
 
     dated_on: date
     amount: Decimal
+
+
+@dataclass(frozen=True)
+class PaymentsThrough:
+    """A card payment's payments from the pass's day, split at the end of a day.
+
+    What :func:`~._card_payment_doors.card_payments_through` answers, for the
+    card's page (ruling#5787 and ruling#5817): what the card owes at the end
+    of a day is already net of each payment its running total has taken in by
+    then, and the first it takes in after is the one that pays that figure.
+    The split is by the day the card takes a payment in, never the day it is
+    dated.  A payment dated the pass's day lands the day after (ruling R-G):
+    read on a paycheck's last day, the end of today is not net of it, so it
+    pays that figure.  And a row typed over and dated by a true-up is inside
+    the true-up's balance from its own day (ruling#2963).
+
+    Attributes:
+        held: Each day's payment dated from the pass's day on that the card
+            holds all of by the end of the day, ascending (one per day,
+            :class:`NextCardPayment`).
+        after: The first it takes in after that day; ``None`` when the plan
+            holds no row dated later.
+    """
+
+    held: "tuple[NextCardPayment, ...]"
+    after: "NextCardPayment | None"
 
 
 @dataclass(frozen=True)

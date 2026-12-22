@@ -2,7 +2,8 @@
 Shekel Budget App -- the figures of a card's own page, as one value
 
 Step#1035's task#5548, rulings #5541, #5542 and #5543: what the card owes and
-the day it is as of, its next payment, its latest statement until the next one
+the day it is as of, the payment that pays it (the split at that day is
+``test_the_card_pages_payment_lines.py``'s), its latest statement until the next one
 closes (close, balance, due date, minimum, what is left, grace kept, what
 true-ups lowered it by), the next close, the credit used, and the day-by-day
 path from the latest statement to its due date.  And task#5609's purchases of
@@ -34,7 +35,7 @@ from app.services.balance_at import (
     statement_closed_on,
     statements_to_fall_due,
 )
-from app.services.card_figures import CardNextPayment, CreditUsed
+from app.services.card_figures import CardNextPayment, CardPaymentLines, CreditUsed
 from app.services.card_page import card_page_figures
 from app.services.card_statement import CycleWindow
 from app.services.card_terms import load_card_term_versions, set_terms
@@ -119,11 +120,12 @@ class TestWhatItOwes:
         assert figures.owed_on == _JAN_15
 
     def test_the_payday_after_pays_the_figure(self, seed_user, seed_periods):
-        """Payoff rows each payday: the next is Jan 16 at $900.00, from checking, a payday.
+        """Payoff rows each payday: Jan 16 pays it, $900.00 from checking, a payday.
 
         Jan 16's row pays what the card owes at the end of Jan 15, the
-        headline's own figure: $800 + $100 = $900.00.  Jan 2's row is dated
-        before the pass's day, so it is not next.
+        headline's own figure: $800 + $100 = $900.00.  The card takes it in on
+        Jan 16, after the figure's day, so no line is above it.  Jan 2's row is
+        dated before the pass's day, so it is no line at all.
         """
         card = _card(seed_user)
         _bought(seed_user, card, seed_periods)
@@ -132,19 +134,22 @@ class TestWhatItOwes:
         figures = _figures(card, _JAN_8)
 
         assert figures.owed == Decimal("900.00")
-        assert figures.next_payment == CardNextPayment(
-            dated_on=_JAN_16, amount=Decimal("900.00"),
-            leaves=seed_user["account"].name, on_paydays=True,
+        assert figures.payments == CardPaymentLines(
+            taken_off=(),
+            pays_it=CardNextPayment(
+                dated_on=_JAN_16, amount=Decimal("900.00"),
+                leaves=seed_user["account"].name, on_paydays=True,
+            ),
         )
 
-    def test_no_payment_has_no_next(self, seed_user, seed_periods):
-        """A card no payment names has no next payment; the rest still stands."""
+    def test_no_payment_has_no_line(self, seed_user, seed_periods):
+        """A card no payment names has no payment line; the rest still stands."""
         card = _card(seed_user)
         _bought(seed_user, card, seed_periods)
 
         figures = _figures(card, _JAN_8)
 
-        assert figures.next_payment is None
+        assert figures.payments == CardPaymentLines(taken_off=(), pays_it=None)
         assert figures.statement is not None
 
 
@@ -832,7 +837,8 @@ class TestWhatACardCannotAnswer:
 
         assert figures.statement is None
         assert (figures.owed, figures.owed_on) == (Decimal("800.00"), _JAN_15)
-        assert figures.next_payment.amount == Decimal("800.00")
+        assert figures.payments.taken_off == ()
+        assert figures.payments.pays_it.amount == Decimal("800.00")
 
     def test_no_saved_paycheck(self, seed_user):
         """No paycheck saved, the card trued up to $250 owed Jan 3; read Jan 8.
@@ -840,7 +846,7 @@ class TestWhatACardCannotAnswer:
         No paycheck holds Jan 8, so the figure is the day's own, $250.00 as of
         Jan 8.  The Jan 5 statement holds it: $250.00, minimum $25.00 (2% is
         $5.00), due Jan 27, all of it left.  No row exists to be the next
-        payment.
+        payment, so no payment line is drawn.
         """
         card = _card(seed_user)
         _payoff(seed_user, card)
@@ -849,7 +855,7 @@ class TestWhatACardCannotAnswer:
         figures = _figures(card, _JAN_8)
 
         assert (figures.owed, figures.owed_on) == (Decimal("250.00"), _JAN_8)
-        assert figures.next_payment is None
+        assert figures.payments == CardPaymentLines(taken_off=(), pays_it=None)
         latest = figures.statement.latest
         assert (latest.closes, latest.balance, latest.minimum, latest.due_on) == (
             _JAN_5, Decimal("250.00"), Decimal("25.00"), _JAN_27,

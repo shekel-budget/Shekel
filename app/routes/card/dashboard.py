@@ -158,7 +158,7 @@ def _day_path_chart(path: DayPath, today: date) -> str:
 def card_band_context(
     account: Account, ctx: BalanceContext, versions: list[CreditCardParams],
 ) -> dict:
-    """The band's context: the hero, its caption and payment line, the chips, the chart.
+    """The band's context: the hero, its caption and payment lines, the chips, the chart.
 
     One builder for the page and for the band's refresh fragment
     (:func:`band`), so a refresh cannot disagree with the page it redraws.
@@ -174,7 +174,8 @@ def card_band_context(
         :class:`~app.services.card_page.CardPageFigures`); ``hero``, what it
         owes in the page's words (ruling#5542); ``owed_today``, whether that
         figure is as of the pass's day itself rather than the end of a later
-        day in its paycheck, which the caption says; ``statement``, the
+        day in its paycheck, which the caption says; ``today``, the pass's
+        day, which a payment line dated then names as today's; ``statement``, the
         :class:`StatementOnBand`, and ``chart_json``, its day path's data,
         both ``None`` for a dormant card, which has no statement.
     """
@@ -185,6 +186,7 @@ def card_band_context(
         "figures": figures,
         "hero": worded_owed(figures.owed),
         "owed_today": figures.owed_on == ctx.as_of,
+        "today": ctx.as_of,
         "statement": None if statement is None else _statement_on_band(statement),
         "chart_json": (
             None if statement is None

@@ -210,7 +210,7 @@ from app.services.card_terms import due_dates_of
 from app.services.cash_ledger import CashLedgerWalk
 from app.services.liability_sign import owed
 from app.services.pay_calendar import FiledRow, PayCalendar
-from app.services.transfer_legs import TransferLeg, transfer_side_leg
+from app.services.transfer_legs import transfer_side_leg
 from app.utils.money import ZERO
 from app.utils.plan_landing import landing_day
 
@@ -218,7 +218,6 @@ from ._assertions import CashAnchorCorrection
 from ._card_credits import (
     _counted_after,
     _Credit,
-    _first_day_of,
     _first_paid_after,
     _is_own,
     _money_coming,
@@ -226,6 +225,7 @@ from ._card_credits import (
     _planned_credits,
     _recorded_credits,
 )
+from ._card_payment_rows import rows_from
 from ._card_payment_rule import (
     _MODE_RULES,
     _asked_of,
@@ -245,7 +245,6 @@ from ._fold import sample_cumulative
 from ._least_payment import _least_payment_paying_it
 from ._statements_due import (
     _CHOICE_ORDER,
-    NextCardPayment,
     PaidWith,
     StatementChoices,
     StatementToFallDue,
@@ -934,57 +933,19 @@ class CardPayments:
             list(self._priced.values()),
         )
 
-    def next_payment(self, template_id: int, on: date) -> NextCardPayment | None:
-        """Return a definition's next payment: its first day on or after *on*.
+    def payment_rows(self, template_id: int, on: date) -> "list[_Credit]":
+        """Return a definition's rows planned from *on* on, as the card takes each in.
 
-        **The one answer the Recurring page reads for both its Next and Amount
-        columns** (task#3700 and task#3894), so the two cannot name
-        different rows: the first day one of the definition's rows still planned
-        is dated on or after *on*, and what its rows dated that day ask together,
-        each read as every reader reads it -- a worked-out row at the card's
-        figure, a row typed over at its own.  Two rows on one day are one payment
-        that day (two scheduled payments moved into one paycheck are each dated
-        its first day, or today once it has started: ruling#4823).
-
-        **A row dated before *on* and still unmarked is not next**, whatever it
-        reads: its money is the grid's to show.  The earliest worked-out row in
-        the plan answered here until task#3700, so an unmarked $0.00 row (none
-        can be marked Paid) held the figure at $0.00 while the next one asked
-        $800, and a row typed over was passed by.  A cancelled or settled row is
-        not in the plan, so the next is the row after it.  The page's Next date
-        came from the repeat's schedule until task#3894 and named the cancelled
-        row's day beside the row after's figure.
+        The fold's one listing of them (:func:`~._card_payment_rows.rows_from`):
+        the Recurring page's next payment and the payments a figure on the
+        card's page is already net of both read it
+        (:mod:`._card_payment_doors`).
 
         Args:
             template_id: The definition.
-            on: The first day a row can be dated and be next: the pass's day.
+            on: The first day a row can be dated and be listed: the pass's day.
 
         Returns:
-            The :class:`NextCardPayment`, or ``None`` with no row dated then.
+            One :class:`~._card_credits._Credit` per row; empty with none.
         """
-        dated: "list[tuple[date, Decimal]]" = []
-        for item in self.plan.rows:
-            if not (
-                isinstance(item, TransferLeg)
-                and item.transfer.transfer_template_id == template_id
-            ):
-                continue
-            dated_on = dated_on_a_card(item, self.calendar)
-            if dated_on >= on:
-                dated.append((dated_on, self._figure(item)))
-        return _first_day_of(dated)
-
-    def _figure(self, leg: TransferLeg) -> Decimal:
-        """Return what one of the card's planned payment rows asks, as every reader reads it.
-
-        Args:
-            leg: The card's side of a planned transfer into it.
-
-        Returns:
-            The card's figure for a worked-out row; for a row typed over, its own,
-            valued as :func:`~._card_credits._planned_credits` values one.
-        """
-        transfer_id = leg.transfer.id
-        if transfer_id in self._priced:
-            return self._priced[transfer_id].amount
-        return self.plan.deltas[leg]
+        return rows_from(self.plan, self.calendar, self._priced, template_id, on)

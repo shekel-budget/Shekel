@@ -390,12 +390,14 @@ from ._kind_correct import (
 )
 from ._statements_due import (
     NextCardPayment,
+    PaymentsThrough,
     StatementChoices,
     StatementShortfall,
     StatementToFallDue,
     TrueUpDrop,
 )
 from ._card_payment_doors import (
+    card_payments_through,
     next_card_payment,
     statement_choices,
     statement_closed_on,
@@ -484,6 +486,7 @@ from ._secured_debt import (
 # (finding N-52).
 __all__ = [
     "NextCardPayment",
+    "PaymentsThrough",
     "StatementChoices",
     "StatementShortfall",
     "StatementToFallDue",
@@ -529,6 +532,7 @@ __all__ = [
     "card_books",
     "card_books_open_on",
     "card_charges_in",
+    "card_payments_through",
     "cash_anchor_history",
     "cash_balance_at",
     "cash_balance_map",

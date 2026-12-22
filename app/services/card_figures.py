@@ -13,7 +13,11 @@ worked out here once and both read it:
 * **The next payment** (:func:`next_payment`): the card's worked-out payment's
   next, its day and its figure the Recurring page's own
   (:func:`app.services.balance_at.next_card_payment`), and the account it
-  comes out of.
+  comes out of.  The tile names it (ruling#5787).
+* **The payment lines** (:func:`payment_lines`): what the card's page states
+  under what the card owes (ruling#5787 and ruling#5817), each payment that
+  figure is already net of and the one that pays it, each read as the next
+  payment is, so the first of them is the tile's next payment.
 
 **A module of its own** because the card's page reads the tile's valuation
 rule (:func:`app.services.savings_dashboard_service.tile_reading_on`) while
@@ -31,11 +35,17 @@ from typing import TYPE_CHECKING
 
 from app.models.account import Account
 from app.services import card_payoff
-from app.services.balance_at import BalanceContext, next_card_payment
+from app.services.balance_at import (
+    BalanceContext,
+    NextCardPayment,
+    card_payments_through,
+    next_card_payment,
+)
 from app.services.card_statement import terms_in_effect
 from app.utils.money import percent_complete
 
 if TYPE_CHECKING:
+    from app.models.card_payment_settings import CardPaymentSettings
     from app.models.credit_card_params import CreditCardParams
 
 #: The step credit used is printed at, a whole percent: the card page's chip
@@ -125,11 +135,11 @@ def credit_used(
 
 @dataclass(frozen=True)
 class CardNextPayment:
-    """A card's next payment: its day, its figure and the account it leaves.
+    """A card's payment to come: its day, its figure and the account it leaves.
 
     Attributes:
-        dated_on: The first day one of the payment's rows still planned is
-            dated on or after the pass's day.
+        dated_on: The day its rows still planned are dated, on or after the
+            pass's day: for the next payment, the first such day.
         amount: What its rows dated that day ask together, each at the figure
             every reader of it reads.
         leaves: The name of the account the payment comes out of.
@@ -145,13 +155,39 @@ class CardNextPayment:
     on_paydays: bool
 
 
+@dataclass(frozen=True)
+class CardPaymentLines:
+    """The payments a card's page states under what the card owes (ruling#5787, ruling#5817).
+
+    What the card owes is as of the end of a day (the end of the paycheck
+    holding today), so it is already net of each payment the card takes in by
+    then: the payment that pays it is the first the card takes in after, and
+    each one before it has a line of its own, above.  On a payday under the
+    payoff rows: $900 owed, $300 bought Jan 20, read Jan 16, the card owes
+    $300.00 as of Jan 29, net of today's $900.00, which reaches the card
+    tomorrow (ruling R-G); the Jan 30 payday pays the $300.00.
+
+    Attributes:
+        taken_off: Each payment dated from the pass's day on that the card
+            takes all of in by the end of the day what it owes is as of,
+            ascending; empty with none.
+        pays_it: The first it takes in after that day: the one that pays what
+            it owes.  ``None`` for a card no payment names, and when the plan
+            holds no row dated later.
+    """
+
+    taken_off: "tuple[CardNextPayment, ...]"
+    pays_it: CardNextPayment | None
+
+
 def next_payment(card: Account, ctx: BalanceContext) -> CardNextPayment | None:
     """Return *card*'s next payment, or ``None``.
 
     The Recurring page's one answer for its Next and Amount columns
     (:func:`app.services.balance_at.next_card_payment`, task#3700 and
-    task#3894), so the card's page, its tile and the Recurring page name one
-    row at one figure.
+    task#3894), so the card's tile and the Recurring page name one row at one
+    figure, which is the first of the card page's payment lines
+    (:func:`payment_lines`).
 
     Args:
         card: The card, owner-checked by the caller.
@@ -171,15 +207,68 @@ def next_payment(card: Account, ctx: BalanceContext) -> CardNextPayment | None:
     settings = card_payoff.card_payment_on(card.id)
     if settings is None:
         return None
-    template = settings.template
-    payment = next_card_payment(template, ctx)
+    payment = next_card_payment(settings.template, ctx)
     if payment is None:
         return None
+    return _of_the_card(settings, payment)
+
+
+def payment_lines(
+    card: Account, ctx: BalanceContext, through: date,
+) -> CardPaymentLines:
+    """Return the payments *card*'s page states under what it owes as of *through*.
+
+    The card's payment's payments from the pass's day, split at the end of
+    *through* by the day the card takes each in
+    (:func:`app.services.balance_at.card_payments_through`).
+
+    Args:
+        card: The card, owner-checked by the caller.
+        ctx: The read pass, whose day the first payment is dated on or after.
+        through: The day what the card owes is as of
+            (:attr:`app.services.card_page.CardOwed.on`).
+
+    Returns:
+        The :class:`CardPaymentLines`; no line for a card no payment names
+        (:func:`app.services.card_payoff.card_payment_on`).
+
+    Raises:
+        BaselineMissingError: The pass has no baseline scenario.
+        AmountUnresolvable: See
+            :func:`app.services.balance_at.next_card_payment`.
+    """
+    settings = card_payoff.card_payment_on(card.id)
+    if settings is None:
+        return CardPaymentLines(taken_off=(), pays_it=None)
+    split = card_payments_through(settings.template, ctx, through)
+    return CardPaymentLines(
+        taken_off=tuple(
+            _of_the_card(settings, payment) for payment in split.held
+        ),
+        pays_it=(
+            None if split.after is None else _of_the_card(settings, split.after)
+        ),
+    )
+
+
+def _of_the_card(
+    settings: "CardPaymentSettings", payment: NextCardPayment,
+) -> CardNextPayment:
+    """Return *payment* with the account it leaves and whether it falls on paydays.
+
+    Args:
+        settings: The card's payment settings
+            (:func:`app.services.card_payoff.card_payment_on`).
+        payment: One of its payments, dated and priced by the seam.
+
+    Returns:
+        The :class:`CardNextPayment`.
+    """
     choice = card_payoff.current_choice(settings)
     return CardNextPayment(
         dated_on=payment.dated_on,
         amount=payment.amount,
-        leaves=template.from_account.name,
+        leaves=settings.template.from_account.name,
         on_paydays=(
             choice is not None
             and card_payoff.PAYMENT_CHOICES[choice] == card_payoff.PAYOFF_ROWS

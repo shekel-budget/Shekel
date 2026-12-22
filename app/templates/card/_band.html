@@ -3,7 +3,10 @@
 {# A card page's band (step#1035; rulings #5541, #5543, #5671 and #5673): what
    the card owes and the payment that pays it, the latest statement's figures
    as chips beside it, and what the card owes at the end of each day from the
-   last day that statement covers to a due date.  The chart marks each
+   last day that statement covers to a due date.  The figure is as of the end
+   of a day, so each payment the card takes in by then is already off it and
+   has a line of its own above the one that pays it (ruling#5787 and
+   ruling#5817): on a payday, today's payment reaches the card tomorrow.  The chart marks each
    statement by its close alone: its balance is the chip's, which counts money
    into the card by its date, where the chart's line holds it from the day it
    reaches the card (task#5728).  The checking page's band grammar (.pulse-canvas /
@@ -32,9 +35,15 @@
    figures are amounts, never below zero, or the credit used, whose over-limit
    arm says by how much.
 
-   Context: account, figures, hero, owed_today, statement (StatementOnBand or
-   None), chart_json (or None). #}
-{% set payment = figures.next_payment %}
+   Context: account, figures, hero, owed_today, today (the pass's day),
+   statement (StatementOnBand or None), chart_json (or None). #}
+{% macro pays_line(payment, today) -%}
+<div class="cardp-pays">
+  <i class="bi bi-arrow-right-circle" aria-hidden="true"></i>
+  {% if payment.dated_on == today %}Today's{% else %}Your {{ payment.dated_on.strftime('%b %-d') }}{% endif %}
+  {{- ' payday' if payment.on_paydays else ' payment' }} pays <span class="font-mono">{{ money(payment.amount) }}</span> from {{ payment.leaves }}
+</div>
+{%- endmacro %}
 <div class="pulse-canvas mb-4">
   <div class="nw-sky">
     <div class="nw-hero">
@@ -45,15 +54,11 @@
         {%- else %}as of {{ figures.owed_on.strftime('%a, %b %-d') }}, the end of this paycheck
         {%- endif -%}
       </div>
-      {% if payment is not none %}
-      <div class="cardp-pays" id="card-next-payment">
-        <i class="bi bi-arrow-right-circle" aria-hidden="true"></i>
-        {% if payment.on_paydays -%}
-        Your {{ payment.dated_on.strftime('%b %-d') }} payday pays
-        {%- else -%}
-        Your payment on {{ payment.dated_on.strftime('%b %-d') }} pays
-        {%- endif %} <span class="font-mono">{{ money(payment.amount) }}</span> from {{ payment.leaves }}
-      </div>
+      {% for payment in figures.payments.taken_off %}
+      {{ pays_line(payment, today) }}
+      {% endfor %}
+      {% if figures.payments.pays_it is not none %}
+      {{ pays_line(figures.payments.pays_it, today) }}
       {% endif %}
     </div>
 

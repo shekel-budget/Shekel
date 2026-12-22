@@ -30,6 +30,7 @@ from tests.test_services.test_card_payment_price import _dormant_card
 from tests.test_services.test_due_date_repeat_read_pass import _TERMS_FROM, _terms
 
 _JAN_8 = date(2026, 1, 8)
+_JAN_16 = date(2026, 1, 16)
 
 
 def _projections(seed_user, as_of):
@@ -38,6 +39,14 @@ def _projections(seed_user, as_of):
         BalanceContext.build(seed_user["user"].id, as_of=as_of),
     )
     return {ad.account.id: ad for ad in data["account_data"]}
+
+
+def _page(card, as_of):
+    """*card*'s page figures off a fresh pass held at *as_of*."""
+    return card_page_figures(
+        card, BalanceContext.build(card.user_id, as_of=as_of),
+        load_card_term_versions(card.id),
+    )
 
 
 def _limited_card(seed_user, seed_periods):
@@ -78,18 +87,41 @@ class TestTheCardArm:
         )
 
     def test_the_card_page_states_the_same_figures(self, seed_user, seed_periods):
-        """The page's owed, credit used and next payment, off a pass held the same day."""
+        """The page's owed, credit used, and its one payment line the tile's next payment.
+
+        Read Jan 8, the Jan 16 row is both: the next row, and the first the
+        card takes in after Jan 15, the day the figure is as of.
+        """
         card = _limited_card(seed_user, seed_periods)
 
         tile = _projections(seed_user, _JAN_8)[card.id]
-        page = card_page_figures(
-            card, BalanceContext.build(card.user_id, as_of=_JAN_8),
-            load_card_term_versions(card.id),
-        )
+        page = _page(card, _JAN_8)
 
         assert tile.owed == page.owed
         assert tile.card.credit_used == page.statement.credit_used
-        assert tile.card.next_payment == page.next_payment
+        assert page.payments.taken_off == ()
+        assert tile.card.next_payment == page.payments.pays_it
+
+    def test_on_a_payday_the_tile_names_todays_payment(self, seed_user, seed_periods):
+        """Read on payday Jan 16: the tile's next payment is the page's line above, today's.
+
+        ruling#5787: the tile keeps "Next payment", the Jan 16 row at $900.00,
+        what the card owed at the end of Jan 15.  The page's figure is as of
+        Jan 29 and net of it (the card takes it in Jan 17, ruling R-G), so on
+        the page it is the line above the one that pays the figure, the Jan 30
+        row's.
+        """
+        card = _limited_card(seed_user, seed_periods)
+
+        tile = _projections(seed_user, _JAN_16)[card.id]
+        page = _page(card, _JAN_16)
+
+        assert tile.card.next_payment == CardNextPayment(
+            dated_on=_JAN_16, amount=Decimal("900.00"),
+            leaves=seed_user["account"].name, on_paydays=True,
+        )
+        assert page.payments.taken_off == (tile.card.next_payment,)
+        assert page.payments.pays_it.dated_on == date(2026, 1, 30)
 
     def test_a_card_projects_no_horizon(self, seed_user, seed_periods):
         """Its caption is its card figures, so it carries no horizon; checking still does."""

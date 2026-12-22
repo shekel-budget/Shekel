@@ -14,8 +14,12 @@ cannot disagree:
   at the end of the paycheck holding the pass's day, which the grid's column
   shows too, and the day it is as of (:func:`card_owed`, which the hero's own
   redraw reads alone).
-* **The next payment** is the Recurring page's
-  (:func:`app.services.card_figures.next_payment`).
+* **The payment lines** (ruling#5787 and ruling#5817,
+  :func:`app.services.card_figures.payment_lines`): the payment that pays
+  what it owes, the first the card takes in after the day that figure is as
+  of, and each payment from the pass's day the figure is already net of, on a
+  line of its own above.  Each is read as the Recurring page reads its next
+  payment, so the first line is that page's and the tile's.
 * **The latest statement** is the one that closed last on or before the
   pass's day, until the next one closes, priced by its close
   (:func:`app.services.balance_at.statement_closed_on`) through the body the
@@ -47,10 +51,9 @@ a card holding a credit, through the one flip
 
 **What a card cannot answer is ``None``**: a dormant card (no terms) has no
 statement, close, limit, path or cycle's purchases
-(:attr:`CardPageFigures.statement`); terms
-with no credit limit have no credit used; and a card with no payment, or with
-none dated from the pass's day on (an owner with no saved paycheck has no row),
-has no next payment.
+(:attr:`CardPageFigures.statement`); and terms with no credit limit have no
+credit used.  A card with no payment, or with none dated from the pass's day
+on (an owner with no saved paycheck has no row), has no payment line.
 
 Boundary discipline (``CLAUDE.md``): no Flask import.  All money is
 :class:`~decimal.Decimal`.
@@ -72,10 +75,10 @@ from app.services.balance_at import (
     statement_closed_on,
 )
 from app.services.card_figures import (
-    CardNextPayment,
+    CardPaymentLines,
     CreditUsed,
     credit_used,
-    next_payment,
+    payment_lines,
 )
 from app.services.card_statement import (
     CycleWindow,
@@ -204,15 +207,16 @@ class CardPageFigures:
         owed_on: The day :attr:`owed` is as of: the last day of the paycheck
             holding the pass's day, or the pass's day itself when no saved
             paycheck holds it.
-        next_payment: The card's next payment, ``None`` with none
-            (:func:`app.services.card_figures.next_payment`).
+        payments: The payments stated under :attr:`owed`: each it is
+            already net of, and the one that pays it
+            (:func:`app.services.card_figures.payment_lines`).
         statement: The figures its terms decide; ``None`` for a dormant card,
             which has no statement, close, limit or path.
     """
 
     owed: Decimal
     owed_on: date
-    next_payment: CardNextPayment | None
+    payments: CardPaymentLines
     statement: CardStatementFigures | None
 
 
@@ -354,6 +358,6 @@ def card_page_figures(
     return CardPageFigures(
         owed=owes.owed,
         owed_on=owes.on,
-        next_payment=next_payment(card, ctx),
+        payments=payment_lines(card, ctx, owes.on),
         statement=statement,
     )

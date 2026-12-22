@@ -4,7 +4,7 @@
    .pulse-chip* / .pulse-chart from dashboard.css and accounts.css) and the
    acctd-* additions (the type tag, the empty note, the chart caption); the
    cardp-* classes below add only what is new on a card's page: the word
-   beside the hero's figure, the payment line under it, the chips' caption
+   beside the hero's figure, the payment lines under it, the chips' caption
    line, the note under the chips, and the chips two to a row on a phone.
    ============================================= */
 
@@ -18,11 +18,17 @@
   margin-left: 0.35rem;
 }
 
-/* The payment that pays what the card owes, under the hero's caption. */
+/* The payment lines under the hero's caption: each payment already off what
+   the card owes, then the one that pays it (ruling#5787, ruling#5817), one
+   short list, so a line after another sits closer. */
 .cardp-pays {
   font-size: 0.875rem;
   color: var(--shekel-text-secondary);
   margin-top: 0.375rem;
+}
+
+.cardp-pays + .cardp-pays {
+  margin-top: 0.125rem;
 }
 
 .cardp-pays .font-mono {

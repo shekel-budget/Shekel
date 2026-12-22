@@ -24,7 +24,6 @@ from decimal import Decimal
 import pytest
 
 from app.extensions import db
-from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer import Transfer
 from app.services import savings_dashboard_service
@@ -51,14 +50,6 @@ def _pay_the_card(world) -> None:
         if row.pay_period.start_date == _TODAY
     ]
     world.post(f"/transfers/instance/{payment.id}/mark-done")
-
-
-def _pay_the_payback(world) -> None:
-    """Press Paid on the old CC line's payback, the one row made for another."""
-    payback = db.session.query(Transaction).filter(
-        Transaction.credit_payback_for_id.isnot(None),
-    ).one()
-    world.paid(payback)
 
 
 def _nothing(_world) -> None:
@@ -100,10 +91,6 @@ _CASES = [
     _Case(money_moved.swiped_in_an_open_envelope, _pay_the_card, "178.75"),
     # 100 from checking and the 165 payment.  It read 465.83: 265 + 165.
     _Case(money_moved.swiped_in_a_closed_envelope, _pay_the_card, "287.08"),
-    # The 165 payback of an old CC line.  It read the same, the row not paid.
-    _Case(money_moved.flagged, _pay_the_payback, "178.75"),
-    # The same 165 payback.  It read 357.50: 165 + 165.
-    _Case(money_moved.flagged_in_a_closed_envelope, _pay_the_payback, "178.75"),
     # Savings paid it.  It read 130.00.
     _Case(money_moved.checking_bill_paid_from_savings, _nothing, "0.00"),
     # Checking paid the 120.  It read 0.00.

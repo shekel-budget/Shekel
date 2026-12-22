@@ -1,7 +1,7 @@
 """What the card's findings require of the worked-out read: a source that left the settled set has
 no line (N-162), a moved settle day is read where it lands (N-310), a transfer's effect has one
-rule (N-164), a refund, a card purchase, an over-posted envelope and a purchase beside a stated
-close book what moved (N-318), and a loan's terms written by id mid-session are read
+rule (N-164), a refund, an over-posted envelope and a purchase beside a stated close book what
+moved (N-318), and a loan's terms written by id mid-session are read
 (finding#2691).
 """
 
@@ -45,7 +45,7 @@ from tests._test_helpers import (
 )
 
 from ._helpers import _TODAY, _budgeted, _read
-from tests._legacy_credit import plant_old_credit, plant_old_flagged_purchase
+from tests._legacy_credit import plant_old_credit
 
 
 def _true_ups_of(lines, account):
@@ -80,14 +80,9 @@ def _envelope(seed_user, period, amount):
     return generate_row_of(template, period)
 
 
-def _purchase(seed_user, txn, amount, *, is_credit=False, posted_on=_TODAY):
-    """Record a purchase of *amount* on *txn*, made and posted on *posted_on*.
-
-    *is_credit* plants an old flagged line as the add door wrote it until
-    task#2930, which files a ticked purchase on the card instead.
-    """
-    record = plant_old_flagged_purchase if is_credit else entry_service.create_entry
-    return record(
+def _purchase(seed_user, txn, amount, *, posted_on=_TODAY):
+    """Record a purchase of *amount* on *txn*, made and posted on *posted_on*."""
+    return entry_service.create_entry(
         transaction_id=txn.id,
         user_id=seed_user["user"].id,
         details=entry_service.EntryDetails(
@@ -438,25 +433,6 @@ class TestRefundsCardsAndOverPostedEnvelopes:
                     Decimal("-28.29"),
                 ),
             ]
-
-    def test_a_card_purchase_books_no_line(
-        self, app, db, seed_user, seed_periods,
-    ):
-        """A $60.00 card purchase posted today: no line.
-
-        A card purchase never touches the account its envelope pays from; it
-        leaves later through its own CC Payback, which is a row of its own.
-        The control: a $15.00 debit purchase on the same envelope books its
-        two lines.
-        """
-        with app.app_context():
-            envelope = _envelope(seed_user, seed_periods[0], "200.00")
-            _purchase(seed_user, envelope, "60.00", is_credit=True)
-            _purchase(seed_user, envelope, "15.00")
-
-            assert sorted(
-                line.amount for line in _budgeted(_read(seed_user))
-            ) == [Decimal("-15.00"), Decimal("15.00")]
 
     def test_a_purchase_past_its_envelopes_figure_books_its_whole_figure_out(
         self, app, db, seed_user, seed_periods,

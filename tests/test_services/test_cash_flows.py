@@ -66,6 +66,7 @@ from app.enums import StatusEnum
 from app.services import status_seam, transaction_service
 from app.services.cash_ledger import in_flight_movements, planned_deltas
 from app.services.transfer_legs import planned_transfer_legs
+from tests._cards import add_card
 from tests._test_helpers import (
     add_entry,
     add_txn,
@@ -121,16 +122,19 @@ def _add_outstanding_purchases(db_session, seed_user, txn, entries):
         seed_user: The ``seed_user`` fixture dict.
         txn: The envelope :class:`~app.models.transaction.Transaction`
             (``create_envelope_txn``'s) the purchases are made against.
-        entries: An iterable of ``(amount, is_credit)`` pairs.  Every purchase
+        entries: An iterable of ``(amount, on_card)`` pairs, *on_card*
+            putting the purchase ON a card added for it (the old CC flag stood
+            for that until step#1034's task#5586).  Every purchase
             is left with a NULL ``settled_on`` -- not yet seen on a statement,
             and so OUTSTANDING -- which is the shape these reduction tests were
             written on: which BUCKET a purchase falls in is
             ``test_cash_amounts/``'s subject, not this file's.
     """
-    for amount, is_credit in entries:
+    card = add_card(seed_user) if any(on_card for _, on_card in entries) else None
+    for amount, on_card in entries:
         add_entry(
             db_session, seed_user, txn, Decimal(amount), _PURCHASED_ON,
-            is_credit=is_credit,
+            account_id=card.id if on_card else None,
         )
 
 
@@ -338,7 +342,7 @@ class TestEachItemIsPricedByItsOwnRule:
         Groceries: est=500, uncleared_debit=200, credit=100 ->
         max(500 - 0 - 100, 200) = 400, which is the reservation
         max(500 - 300, 0) = 200 (-200.00) plus the debit in flight (-200.00);
-        the card purchase leaves through its payback, never in flight.
+        the card purchase is in flight on the card, never on checking.
         Gas: est=80, uncleared_debit=60, credit=0 -> max(80 - 0 - 0, 60) = 80,
         the reservation max(80 - 60, 0) = 20 (-20.00) plus the debit in
         flight (-60.00).  Sum: -480.00 (reduction: (0.00, 480.00)).

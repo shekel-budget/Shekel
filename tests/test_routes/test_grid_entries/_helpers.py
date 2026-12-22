@@ -130,14 +130,15 @@ def _create_plain_txn(seed_user, seed_periods_today, period_index=0,
 
 
 def _add_entry(txn, seed_user, amount, is_credit=False,
-               description="Purchase", purchased_on=None):
+               description="Purchase", purchased_on=None, account_id=None):
     """Add a purchase entry to a transaction.
 
     Args:
         txn: The parent transaction.
         seed_user: The seed_user fixture dict.
         amount: The purchase amount.
-        is_credit: Whether the purchase was made on a credit card.
+        is_credit: The old CC flag's column, which no reader reads since
+            step#1034's task#5586.
         description: The store name / note.
         purchased_on: The day the purchase was made.  **Pass one wherever the
             test asserts anything about the OUT-OF-PERIOD warning**, and pass
@@ -148,13 +149,17 @@ def _add_entry(txn, seed_user, amount, is_credit=False,
             (the weekly clock sweep moves it, ``docs/test-suite-clocks.md``).
             A test that leaves it defaulted may assert the sums but must not
             assert the warning.
+        account_id: The account the purchase's money moved on, the row's
+            when ``None``; a card's puts it ON the card.
 
     Returns:
         The flushed :class:`TransactionEntry`.
     """
     entry = TransactionEntry(
         **figure_source_columns(),
-        transaction_id=txn.id, account_id=txn.account_id, owner_id=txn.user_id,
+        transaction_id=txn.id,
+        account_id=txn.account_id if account_id is None else account_id,
+        owner_id=txn.user_id,
         user_id=seed_user["user"].id,
         amount=amount,
         description=description,

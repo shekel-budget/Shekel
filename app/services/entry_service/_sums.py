@@ -107,9 +107,10 @@ def compute_entry_sums(
     """Compute (sum_debit, sum_credit) from a list of entries: off a card, and on one.
 
     **The credit half is every purchase ON A CARD** (task#3143,
-    :func:`~app.services.movement_account.on_a_card`): the old CC flag, or a
-    purchase on a card other than its row's account, which is how the CC tick
-    files one since task#2930.  It split on the flag alone until then, so the
+    :func:`~app.services.movement_account.on_a_card`): a purchase on a card
+    other than its row's account, which is how the CC tick files one since
+    task#2930 (the old CC flag was a second arm until step#1034's task#5586).
+    It split on the flag alone until then, so the
     cell's "includes $X on CC" missed every ticked purchase: a $120.00 tick in
     an $800.00 envelope said nothing on CC, and beside an old $100.00 flagged
     line a $50.00 tick said "includes $100.00 on CC".

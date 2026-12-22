@@ -14,15 +14,18 @@ from tests._test_helpers import figure_source_columns
 
 
 def _make_entry(transaction, user, amount="50.00", description="Kroger",
-                purchased_on=None, is_credit=False):
+                purchased_on=None, is_credit=False, account_id=None):
     """Create an entry directly via ORM (bypasses service validation).
 
     Used by tests that need pre-existing entries without re-testing
-    the full create_entry validation chain.
+    the full create_entry validation chain.  *account_id* is the account its
+    money moved on, the row's when ``None``: a card's puts it ON the card.
     """
     entry = TransactionEntry(
         **figure_source_columns(),
-        transaction_id=transaction.id, account_id=transaction.account_id, owner_id=transaction.user_id,
+        transaction_id=transaction.id,
+        account_id=transaction.account_id if account_id is None else account_id,
+        owner_id=transaction.user_id,
         user_id=user.id,
         amount=Decimal(amount),
         description=description,

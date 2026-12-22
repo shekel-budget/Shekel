@@ -245,11 +245,6 @@
     {% if t.is_override %}
       <i class="bi bi-pencil text-info ms-1 small" title="Overridden"></i>
     {% endif %}
-
-    {# Credit payback indicator #}
-    {% if not is_leg and t.credit_payback_for_id %}
-      <span class="badge-credit ms-1" aria-label="Credit card payback" data-bs-toggle="tooltip" data-bs-trigger="click focus" data-bs-title="CC Payback">CC</span>
-    {% endif %}
   </span>
 
   {# One-click mark-paid (rebuild decision 1, audit A1): revealed on

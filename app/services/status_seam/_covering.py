@@ -548,7 +548,6 @@ def _cover(
         # The AUTHOR column names who recorded the movement; the seam records
         # it on the owner's behalf, and the owner is the row's.
         user_id=row.user_id,
-        is_credit=False,
         # The mark the seam finds its own mirror by (module docstring).
         covers_settlement=True,
     )

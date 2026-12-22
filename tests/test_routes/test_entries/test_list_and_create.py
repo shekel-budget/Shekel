@@ -126,20 +126,6 @@ class TestListEntries:
             # Edit form uses hx-patch for submission.
             assert b"hx-patch" in resp.data
 
-    def test_credit_entry_shows_cc_badge(
-        self, app, auth_client, seed_user, seed_periods,
-        seed_entry_template,
-    ):
-        """Credit entries display a CC badge in the entry list."""
-        with app.app_context():
-            txn = seed_entry_template["transaction"]
-            _add_entry(txn, seed_user, "40.00", "Amazon", is_credit=True)
-
-            resp = auth_client.get(f"/transactions/{txn.id}/entries")
-            assert resp.status_code == 200
-            assert b"CC" in resp.data
-            assert b"bg-warning-subtle" in resp.data
-
     def test_out_of_period_entry_shows_warning(
         self, app, auth_client, seed_user, seed_periods,
         seed_entry_template,

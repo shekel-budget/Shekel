@@ -190,9 +190,11 @@ def seed_cross_page_account(app, db, seed_user):
 
     Returns:
         Callable ``(anchor_balance, expense_amount, entries) ->
-        dict``.  Each entry is a 3-tuple ``(amount, is_credit,
+        dict``.  Each entry is a 3-tuple ``(amount, on_card,
         is_settled)`` -- amount as ``Decimal`` (from string), and the two
         booleans as the entries-aware reduction's discriminants.
+        ``on_card`` puts the purchase ON a card added for the case (the old
+        CC flag stood for it until step#1034's task#5586).
         ``is_settled`` stamps the purchase's ``settled_on`` with the anchor
         period's start day, which is the assertion's own ``observed_on``
         here, so the purchase reads as already inside the asserted balance
@@ -208,6 +210,8 @@ def seed_cross_page_account(app, db, seed_user):
         expense_amount: Decimal,
         entries: list[tuple[Decimal, bool, bool]],
     ) -> dict:
+        from tests._cards import add_card
+
         user = seed_user["user"]
         account = seed_user["account"]
         scenario = seed_user["scenario"]
@@ -258,16 +262,19 @@ def seed_cross_page_account(app, db, seed_user):
             is_envelope=True,
         )
         txn = generate_row_of(template, anchor_period)
+        card = add_card(seed_user) if any(on_card for _, on_card, _ in entries) else None
 
         # Entries all dated on anchor_period.start_date -- a date that
         # is on or before every month-end ``as_of`` the calendar
         # surface evaluates, so the E-27 entry-date cut is a no-op
         # for this fixture and the calendar surface's balance equals
         # the resolver's anchor-period balance by construction.
-        for amount, is_credit, is_settled in entries:
+        for amount, on_card, is_settled in entries:
             db.session.add(TransactionEntry(
                 **figure_source_columns(),
-                transaction_id=txn.id, account_id=txn.account_id, owner_id=txn.user_id,
+                transaction_id=txn.id,
+                account_id=card.id if on_card else txn.account_id,
+                owner_id=txn.user_id,
                 user_id=user.id,
                 amount=amount,
                 description="PT-01 entry",
@@ -278,7 +285,6 @@ def seed_cross_page_account(app, db, seed_user):
                 **settle_day_columns(
                     anchor_period.start_date if is_settled else None
                 ),
-                is_credit=is_credit,
             ))
         db.session.commit()
 

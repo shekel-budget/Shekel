@@ -375,9 +375,8 @@ class CashSourceFact:  # pylint: disable=too-many-instance-attributes
             (:func:`app.services.cash_ledger.movement_cash_leg`): ``-amount``
             for a purchase against an envelope or a bill's covering movement,
             ``+amount`` for a paycheck's or a transfer's incoming leg, and
-            ``0.00`` for a card purchase (which leaves through its CC Payback
-            sibling) or a movement under a non-contributing parent -- the two
-            the producer is total over, stated there.
+            ``0.00`` for a movement under a non-contributing parent, the one
+            case the producer is total over, stated there.
         parent_due_date: The PARENT's ``due_date``, ``None`` for a parent with
             none: the day it was planned for, beside :attr:`settled_on`, the
             day it moved.  Its one reader is the card rule, which dates money

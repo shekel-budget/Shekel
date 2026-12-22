@@ -40,22 +40,24 @@ row dated a day the fold no longer read.  Those purchases are movements in
 flight now, the row books nothing, and the function is deleted.  What
 remains of the row-leg family here is :func:`cash_leg_of` -- the matcher's
 pricing of a PROJECTED row that holds no purchases, what the bank would see
-if the row it names settled -- and :func:`off_statement_sum` with its three
+if the row it names settled -- and :func:`off_statement_sum` with its two
 terms, the reconcile panel's cash figure beside the booked one and the
 matcher's corrected figure for a line, all ``bank_import``'s questions.
 
 **The subtracted terms are why the row-leg family existed at all.**  A
-card purchase leaves later through its own CC Payback sibling, and a purchase
-carrying a recorded bank posting day is already a cash movement of its own on
-its own day (ruling **R-FM**, plan step ``balance:X-f3b``) -- so an
-envelope's close booked only the remainder, or the same dollars left the
+purchase carrying a recorded bank posting day is already a cash movement of
+its own on its own day (ruling **R-FM**, plan step ``balance:X-f3b``) -- so
+an envelope's close booked only the remainder, or the same dollars left the
 account twice.  That was measured: entry 89 (`$12.79`, taken by the bank on
 2026-08-12) was being taken a second time by its envelope's 08-13 close,
-reading the whole of that day `$12.79` low (finding **N-274**).  The third
+reading the whole of that day `$12.79` low (finding **N-274**).  The other
 term arrived with the first door that files a purchase on another account
 than its row's (plan step ``credit_card:CC-5-2``): a card swipe in a
 checking envelope is a movement on the CARD, and checking's statement never
-shows it, flag or no flag.
+shows it.  A third, the old CC flag's (a card purchase on checking that left
+later through its own CC Payback row), went with the flag's last line at
+step#1034, which put each such purchase on the card (ruling#5552,
+finding#2975).
 
 **Where ``gross`` comes from is the CALLER'S, and it must be.**  A projected
 row is worth what settling it would book, which is
@@ -76,44 +78,6 @@ from app.models.transaction import Transaction
 from app.utils.balance_predicates import is_balance_contributing
 
 
-def credit_entry_sum(txn: Transaction) -> Decimal:
-    """Return the sum of a transaction's credit (credit-card) entry amounts.
-
-    The ``Sigma(credit entry amounts)`` term of the confirmed-cash-effect
-    formula: an envelope's credit purchases are excluded from the checking
-    outflow because each posts its own CC Payback when that payback settles
-    (``credit_workflow``), so counting them here would double-count against the
-    payback.  A plain transaction has no entries, so this is ``Decimal("0")``
-    and the effect collapses to ``effective_amount``.
-
-    **PUBLIC since plan step X-f2-c3, for the reconcile panel** (finding
-    **N-226**).  That panel offers an envelope at what a tick would BOOK, which
-    is ``sum(entries)`` over every entry INCLUDING the card ones -- against a
-    statement that shows only the debit half.  The panel therefore prints the
-    cash figure beside the booked one, and it takes this term rather than
-    writing ``entry.is_credit`` a second time: the two would then be one rule
-    in two places, on the screen a user reads beside a paper statement.
-
-    **It reads the row's PURCHASES, not its family** (ruling **R-BAL68**):
-    a card purchase is something a person recorded against the row, and
-    ``Transaction.purchases`` is the one reading of that.  The seam's covering
-    movement is never a card entry, so this term read the same over
-    ``entries``; it is spelled over the purchases because that is what it
-    means, and because its twin below was not the same over both.
-
-    Args:
-        txn: The transaction whose credit purchases to sum.
-
-    Returns:
-        The sum of ``amount`` over the transaction's ``is_credit`` purchases,
-        as a ``Decimal`` (``Decimal("0")`` when there are none).
-    """
-    return sum(
-        (entry.amount for entry in txn.purchases if entry.is_credit),
-        Decimal("0"),
-    )
-
-
 def posted_purchase_sum(txn: Transaction) -> Decimal:
     """Return the sum of a transaction's purchases that have ALREADY posted.
 
@@ -123,17 +87,15 @@ def posted_purchase_sum(txn: Transaction) -> Decimal:
     :func:`~._events.settled_cash_facts`), so a row's leg priced beside it
     must leave it out or the same dollars are counted twice.
 
-    A DEBIT purchase only: a card purchase never touches checking at all, and
-    :func:`credit_entry_sum` is the term that removes it.  The two are disjoint
-    by construction (``is_credit`` partitions the entries), so subtracting both
-    subtracts nothing twice.  A plain transaction has no entries, so this is
-    ``Decimal("0")`` and the effect collapses to ``effective_amount``.
+    A plain transaction has no entries, so this is ``Decimal("0")`` and the
+    effect collapses to ``effective_amount``.
 
-    **PUBLIC for the same reason** :func:`credit_entry_sum` **is**: the reconcile
-    panel prints what the STATEMENT will show for a tick beside what the tick
-    BOOKS, and those differ by exactly these two terms.  It takes this one rather
-    than writing ``entry.settled_on is not None`` a second time, so a change to
-    what "already posted" means cannot leave the panel saying the old thing.
+    **PUBLIC for the reconcile panel** (finding **N-226**, plan step X-f2-c3):
+    it prints what the STATEMENT will show for a tick beside what the tick
+    BOOKS, and those differ by exactly :func:`off_statement_sum`'s two terms.
+    It takes this one rather than writing ``entry.settled_on is not None`` a
+    second time, so a change to what "already posted" means cannot leave the
+    panel saying the old thing.
 
     **It reads the row's PURCHASES, not its family, and through plan step
     ``balance:X-bi-4a``'s first cut it did not** (ruling **R-BAL68**: a
@@ -160,16 +122,16 @@ def posted_purchase_sum(txn: Transaction) -> Decimal:
     :func:`elsewhere_purchase_sum`'s whatever its posting day says: dated or
     not, its cash never crossed this account, and counting a posted card
     swipe here as well would take it out of the reconcile panel's cash figure
-    twice.  The three terms of :func:`off_statement_sum` partition the row's
-    purchases by construction -- the flag, the account, then the day -- so
-    no purchase is in two of them.
+    twice.  The two terms of :func:`off_statement_sum` partition the row's
+    purchases by construction -- the account, then the day -- so no purchase
+    is in both.
 
     Args:
         txn: The transaction whose posted purchases to sum.
 
     Returns:
-        The sum of ``amount`` over the transaction's debit purchases on its
-        own account carrying a ``settled_on``, as a ``Decimal``
+        The sum of ``amount`` over the transaction's purchases on its own
+        account carrying a ``settled_on``, as a ``Decimal``
         (``Decimal("0")`` when there are none).
     """
     return sum(
@@ -184,29 +146,17 @@ def posted_purchase_sum(txn: Transaction) -> Decimal:
 def elsewhere_purchase_sum(txn: Transaction) -> Decimal:
     """Return the sum of a transaction's purchases whose money moved ELSEWHERE.
 
-    The account-keyed arm beside the flag's (plan step ``credit_card:CC-5-2``,
-    rulings **R-CC15** and **R-BAL75**): a purchase naming an account other
-    than its row's -- a card swipe recorded in a checking envelope -- is a
-    movement on THAT account.  Its row's statement never shows it, exactly as
-    it never shows a flag-marked purchase, so the reconcile panel's cash
-    figure leaves it out for the same reason :func:`credit_entry_sum` leaves
-    the flagged ones out.  The flag is the CHEAT's spelling of this fact for
-    the legacy lines that carry it with no account of their own; ``CC-7``
-    converts those lines and deletes the flag, its arm, and the
-    ``not is_credit`` clause below, which then partitions nothing.
-
-    **A purchase carrying BOTH is written by no purchase door**: the add door
-    refuses the CC tick beside another "Paid from"
-    (``entry_service._refusals._reject_tick_beside_another_account``), and no
-    door writes the flag on since task#3142 (the edit tick moves
-    the purchase); an old flagged line whose ROW moved accounts carries
-    both (ruling **R-CC36**), and
-    this arm still excludes the flag so that :func:`off_statement_sum`'s
-    three terms partition the purchases whatever a row holds -- a rule that
-    rests on a door alone is one refactor from resting on nothing.
+    The account-keyed term (plan step ``credit_card:CC-5-2``, rulings
+    **R-CC15** and **R-BAL75**): a purchase naming an account other than its
+    row's -- a card swipe recorded in a checking envelope -- is a movement on
+    THAT account.  Its row's statement never shows it, so the reconcile
+    panel's cash figure leaves it out.  The old CC flag was a second spelling
+    of this fact, for lines that carried it with no account of their own,
+    until step#1034 put each on the card (ruling#5552) and deleted the flag's
+    term (finding#2975).
 
     **It reads the row's PURCHASES, not its family** (ruling **R-BAL68**), as
-    its two siblings do.  The seam writes a covering movement on the TENDER
+    its sibling does.  The seam writes a covering movement on the TENDER
     since ``CC-5-3`` (the row's own account unless the owner named another,
     ruling **R-CC15**), which is never a purchase, and no reconcile offer
     holds a settled row with a covering movement anyway.
@@ -215,14 +165,14 @@ def elsewhere_purchase_sum(txn: Transaction) -> Decimal:
         txn: The transaction whose purchases to sum.
 
     Returns:
-        The sum of ``amount`` over the transaction's unflagged purchases whose
+        The sum of ``amount`` over the transaction's purchases whose
         ``account_id`` is not the row's, as a ``Decimal`` (``Decimal("0")``
         when there are none).
     """
     return sum(
         (
             entry.amount for entry in txn.purchases
-            if not entry.is_credit and entry.account_id != txn.account_id
+            if _moves_elsewhere(txn, entry)
         ),
         Decimal("0"),
     )
@@ -231,28 +181,25 @@ def elsewhere_purchase_sum(txn: Transaction) -> Decimal:
 def _moves_elsewhere(txn: Transaction, entry) -> bool:
     """Return whether *entry*'s money is NOT on its row's account.
 
-    The ONE predicate the three off-statement terms partition on: the flag
-    (the cheat's spelling, until ``CC-7``) or an account of the purchase's
-    own that differs from the row's (plan step ``credit_card:CC-5-2``).
-    :func:`credit_entry_sum` and :func:`elsewhere_purchase_sum` are its two
-    halves stated separately, because the flag's half is deleted at ``CC-7``
-    and the account's half is what remains; :func:`posted_purchase_sum` reads
-    it whole so the third term is exactly the complement.
+    The ONE predicate :func:`off_statement_sum`'s two terms partition on: an
+    account of the purchase's own that differs from the row's (plan step
+    ``credit_card:CC-5-2``).  :func:`elsewhere_purchase_sum` sums the
+    purchases it holds for and :func:`posted_purchase_sum` reads its
+    complement, so the second term is exactly the rest.  The old CC flag was
+    its other arm until step#1034 (finding#2975).
     """
-    return entry.is_credit or entry.account_id != txn.account_id
+    return entry.account_id != txn.account_id
 
 
 def off_statement_sum(txn) -> Decimal:
     """Return what *txn* BOOKS but does not move through its cash account.
 
-    The three terms a row can carry that never reach this account's
+    The two terms a row can carry that never reach this account's
     statement, stated once for the reconcile panel's cash figure beside the
     booked one (``reconcile_service._transactions``), its one reader since
     the matcher's corrected figure dropped it (finding **BAL-523**; the
     row-leg family read it through ``X-bi-3e``):
 
-    * a CARD purchase marked by the flag, which leaves later through its own
-      CC Payback sibling;
     * a purchase whose money moved through ANOTHER account than the row's
       (plan step ``credit_card:CC-5-2``, ruling **R-CC15**) -- a card swipe
       recorded in a checking envelope, which the card's statement shows and
@@ -261,12 +208,12 @@ def off_statement_sum(txn) -> Decimal:
       whose cash left on its own day and is a movement of its own in the
       ledger (ruling **R-FM**, plan step ``balance:X-f3b``).
 
-    **The three PARTITION the row's purchases** (:func:`_moves_elsewhere`):
-    the flag, else the account, else the day -- so a posted card swipe is
-    counted once, by the account arm, and the sum cannot double a purchase
-    whatever combination a row holds.
+    **The two PARTITION the row's purchases** (:func:`_moves_elsewhere`):
+    the account, else the day -- so a posted card swipe is counted once, by
+    the account term, and the sum cannot double a purchase whatever
+    combination a row holds.
 
-    All three are read over the row's PURCHASES (ruling **R-BAL68**), so a
+    Both are read over the row's PURCHASES (ruling **R-BAL68**), so a
     settled row's covering movement is in none; and no row the statement
     matcher prices holds a purchase (ruling **R-BAL78** makes a stated figure
     beside purchases unrepresentable, and a row settling from its purchases
@@ -279,13 +226,9 @@ def off_statement_sum(txn) -> Decimal:
         txn: The row, with ``entries`` loaded.
 
     Returns:
-        Their sum, ``0.00`` for the ordinary row that carries none of the
-        three.
+        Their sum, ``0.00`` for the ordinary row that carries neither.
     """
-    return (
-        credit_entry_sum(txn) + elsewhere_purchase_sum(txn)
-        + posted_purchase_sum(txn)
-    )
+    return elsewhere_purchase_sum(txn) + posted_purchase_sum(txn)
 
 
 def cash_leg_of(txn, gross: Decimal) -> Decimal:
@@ -336,15 +279,14 @@ def movement_cash_leg(txn: Transaction, entry) -> Decimal:
     row's since ``credit_card:CC-5-2``) -- this function answers how much
     and which way, and takes no position on where.
 
-    **TOTAL over the two facts that make a movement move nothing here**, so
-    a caller that forgets to pre-filter still reads the right figure:
-
-    * a CARD purchase leaves through its own CC Payback sibling and never
-      touches this account (:func:`credit_entry_sum` is the term that keeps
-      it out of the parent's leg for the same reason);
-    * a movement under a NON-CONTRIBUTING parent -- soft-deleted, Credit or
-      Cancelled -- moves nothing, the family's zero :func:`cash_leg_of`
-      states for the parent (ruling **R-FM**).
+    **TOTAL over the fact that makes a movement move nothing**, so a caller
+    that forgets to pre-filter still reads the right figure: a movement under
+    a NON-CONTRIBUTING parent -- soft-deleted, Credit or Cancelled -- moves
+    nothing, the family's zero :func:`cash_leg_of` states for the parent
+    (ruling **R-FM**).  A purchase the old CC flag marked was the other such
+    fact until step#1034 put each on the card it was bought on (ruling#5552,
+    finding#2975): a purchase on a card is a movement ON the card, and this
+    figure is what it moves there.
 
     It does NOT read ``settled_on``: whether a movement has POSTED is a
     question about the event stream and the ledger, which both load the
@@ -361,13 +303,13 @@ def movement_cash_leg(txn: Transaction, entry) -> Decimal:
         entry: One of its ``budget.transaction_entries`` rows.
 
     Returns:
-        The signed ``Decimal``: positive INTO the account, ``0.00`` for a card
-        purchase or a movement under a non-contributing parent.  A stored
+        The signed ``Decimal``: positive INTO the account, ``0.00`` for a
+        movement under a non-contributing parent.  A stored
         REFUND (a negative purchase, ruling **bank_import:R-II**) passes
         through as money coming back, because this is arithmetic and not a
         case analysis.
     """
-    if entry.is_credit or not is_balance_contributing(txn):
+    if not is_balance_contributing(txn):
         return Decimal("0.00")
     return _signed_by_type(txn, _moved_figure(txn, entry))
 

@@ -547,10 +547,11 @@ def _entry_aware_amount(txn: PlanParent, basis: AmountBasis) -> Decimal:
         own that the projection holds from tomorrow
         (:func:`~._events.in_flight_movements`).  Neither is this row's to
         hold, so the row holds only what is unspent.
-      - A card purchase reduces the reservation like any other -- the
-        envelope's budget is spent -- and its money leaves later through
-        its CC Payback sibling, which is why the settled stream and the
-        in-flight tier both leave it out.
+      - A purchase on a card reduces the reservation like any other -- the
+        envelope's budget is spent -- and its money is a movement ON the
+        card (its own ``account_id``, ruling **R-BAL75**), so the settled
+        stream and the in-flight tier read it in the card's fold and never
+        in this row's account's.
 
     Example (the user's grocery bug):
       est = 500, three debit purchases summing to 462.34, all confirmed

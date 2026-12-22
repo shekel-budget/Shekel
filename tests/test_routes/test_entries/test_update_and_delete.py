@@ -354,35 +354,6 @@ class TestTheDerivedPostedIndicator:
         assert self._INSIDE in body
         assert self._OUTSTANDING not in body
 
-    def test_a_credit_purchase_shows_no_indicator_at_all(
-        self, app, auth_client, seed_user, seed_periods,
-        seed_entry_template,
-    ):
-        """A credit-card purchase never touches checking, so the question is moot.
-
-        It leaves through its own CC Payback sibling rather than this account's
-        statement, so the reservation ignores its dates entirely.  Rendering
-        either arm of the indicator for one would be answering a question that
-        does not apply.
-        """
-        with app.app_context():
-            txn = seed_entry_template["transaction"]
-            _add_entry(
-                txn, seed_user, "50.00", "Amazon",
-                purchased_on=_PURCHASED_ON, is_credit=True,
-            )
-            append_balance_assertion(
-                db.session, seed_user["account"],
-                Decimal("1000.00"), settle_instant_on(_ASSERTED_ON),
-            )
-            db.session.commit()
-
-            body = self._list(auth_client, txn.id)
-
-        assert b"Amazon" in body, "the entry must actually have rendered"
-        assert self._INSIDE not in body
-        assert self._OUTSTANDING not in body
-
     def test_the_cleared_toggle_route_is_gone(
         self, app, auth_client, seed_user, seed_periods,
         seed_entry_template,

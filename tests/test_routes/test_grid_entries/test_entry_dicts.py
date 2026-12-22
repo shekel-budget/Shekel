@@ -12,6 +12,7 @@ from app.routes._render_helpers import fragment_amounts
 from app.services.movement_account import owner_accounts
 from app.services.entry_service import build_entry_lists_dict
 
+from tests._cards import add_card
 from tests._test_helpers import generate_row_of, make_expense_template
 
 from ._helpers import _sums, _lists, _create_tracked_txn, _create_plain_txn, _add_entry
@@ -40,10 +41,11 @@ class TestBuildEntrySumsDict:
             assert sums["count"] == 2
 
     def test_credit_entries_only(self, app, seed_user, seed_periods_today):
-        """Tracked txn with only credit entries: debit sum is Decimal('0')."""
+        """Tracked txn with only purchases on a card: debit sum is Decimal('0')."""
         with app.app_context():
+            card = add_card(seed_user)
             txn, _ = _create_tracked_txn(seed_user, seed_periods_today)
-            _add_entry(txn, seed_user, Decimal("75.00"), is_credit=True)
+            _add_entry(txn, seed_user, Decimal("75.00"), account_id=card.id)
             db.session.commit()
 
             result = _sums([txn])
@@ -56,12 +58,13 @@ class TestBuildEntrySumsDict:
             assert sums["count"] == 1
 
     def test_mixed_entries(self, app, seed_user, seed_periods_today):
-        """Both debit and credit sums correct for mixed entries."""
+        """Both debit and credit sums correct for mixed entries, $100.00 on a card."""
         with app.app_context():
+            card = add_card(seed_user)
             txn, _ = _create_tracked_txn(seed_user, seed_periods_today)
             _add_entry(txn, seed_user, Decimal("150.00"))
             _add_entry(txn, seed_user, Decimal("80.00"))
-            _add_entry(txn, seed_user, Decimal("100.00"), is_credit=True)
+            _add_entry(txn, seed_user, Decimal("100.00"), account_id=card.id)
             db.session.commit()
 
             result = _sums([txn])

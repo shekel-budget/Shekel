@@ -9,9 +9,10 @@ titled the cell "$120.00 / $800.00 -- $680.00 remaining -- 1 entry", with no
 tick it said "includes $100.00 on CC", $50.00 short.  The purchase list drew no
 CC badge on the ticked purchase.
 
-**One predicate now** (``movement_account.on_a_card``): the old flag, or a
-purchase on a card other than the account its row lives on, which is what the
-edit form's tick reads a purchase as (``movement_account.purchase_card``).  It
+**One predicate now** (``movement_account.on_a_card``): a purchase on a card
+other than the account its row lives on, which is what the edit form's tick
+reads a purchase as (``movement_account.purchase_card``).  The old flag was a
+second arm until step#1034 put each flagged line on the card.  It
 is NARROWER than the money side's "not on the row's account"
 (``cash_ledger._cash_leg._moves_elsewhere``): a purchase paid from checking
 under a row that lives on the Visa, or on Savings, has moved off its row's
@@ -20,8 +21,7 @@ called one.
 
 **The posted indicator does not read it** (the review of this task): a
 purchase on a card is a movement ON the card, in flight there until its posting
-day, so the list draws its indicator as it always did; only an old flagged
-line, on no account's books, is drawn without one.
+day, so the list draws its indicator as it always did.
 
 What is graded is what each screen draws: the desktop cell's title
 (``/transactions/<id>/cell``), the purchase list (``/transactions/<id>/entries``)
@@ -41,25 +41,15 @@ from app.extensions import db
 from app.models.transaction_entry import TransactionEntry
 from app.services import entry_service
 from tests._cards import add_card, add_savings
-from tests._legacy_credit import plant_old_flagged_purchase
 from tests._test_helpers import (
     current_pay_period,
     generate_row_of,
     make_expense_template,
     typed,
 )
-# Pylint: ``shekel-private-module-import`` -- the statement-match builders are
-# the suite's one way to stage the later paycheck an old flagged line's CC
-# payback lands in; the convention ``test_statement_reconcile`` keeps.
-# pylint: disable=shekel-private-module-import
-from tests.test_services.test_statement_match._builders import a_later_period
 
 #: The CC badge the purchase list draws on a purchase on a card.
 _CC_BADGE = 'title="Credit card">CC</span>'
-
-#: The posted indicator's two screen-reader words, one of which every
-#: purchase it is drawn for carries.
-_INDICATOR_WORDS = ("Still outstanding", "Already left your account")
 
 #: The indicator's words for a purchase whose posting day is not recorded.
 _UNPOSTED = "Still outstanding"
@@ -110,19 +100,6 @@ def _recorded(seed_user, row, amount, description, *, account_id=None, card=None
             purchased_on=_bought_on(seed_user["bootstrap_period"]),
             account_id=account_id, on_card=card is not None,
             card_account_id=None if card is None else card.id,
-        ),
-    )
-    db.session.commit()
-    return entry
-
-
-def _flagged(seed_user, row, amount, description, bought_on):
-    """Plant an old flagged line, its CC payback in the next paycheck."""
-    a_later_period(seed_user)
-    entry = plant_old_flagged_purchase(
-        row.id, seed_user["user"].id, entry_service.EntryDetails(
-            figure=typed(Decimal(amount)), description=description,
-            purchased_on=bought_on,
         ),
     )
     db.session.commit()
@@ -201,27 +178,6 @@ class TestTheCellCountsAPurchaseOnTheCardOnCC:
                 "includes $120.00 on CC"
             ) in _cell(auth_client, row)
 
-    def test_an_old_flagged_line_and_a_tick_are_both_on_cc(
-        self, app, auth_client, seed_user,
-    ):
-        """An old $100.00 flagged line beside a $50.00 tick: $150.00 on CC, not $100.00.
-
-        Arithmetic: 100.00 + 50.00 = 150.00 spent and on a card, and
-        800.00 - 150.00 = 650.00 remaining.  Before task#3143 the title said
-        "includes $100.00 on CC", the flagged line alone.
-        """
-        with app.app_context():
-            add_card(seed_user, "Visa")
-            period = seed_user["bootstrap_period"]
-            row = _groceries(seed_user, period)
-            _flagged(seed_user, row, "100.00", "Costco", _bought_on(period))
-            _tick(auth_client, row, "50.00", "Kroger", _bought_on(period))
-
-            assert (
-                "$150.00 / $800.00 -- $650.00 remaining -- 2 entries -- "
-                "includes $150.00 on CC"
-            ) in _cell(auth_client, row)
-
     def test_a_checking_purchase_beside_a_tick_is_not_on_cc(
         self, app, auth_client, seed_user,
     ):
@@ -267,7 +223,7 @@ class TestTheCellCountsAPurchaseOnTheCardOnCC:
 
 
 class TestThePurchaseListMarksAPurchaseOnTheCard:
-    """The CC badge on every purchase on a card; the posted indicator on all but a flagged line."""
+    """The CC badge on every purchase on a card; the posted indicator on every purchase."""
 
     def test_a_ticked_purchase_has_the_badge_and_its_indicator(
         self, app, auth_client, seed_user,
@@ -288,21 +244,6 @@ class TestThePurchaseListMarksAPurchaseOnTheCard:
             assert _CC_BADGE in kroger
             assert 'title="On Visa">Visa</span>' in kroger
             assert _UNPOSTED in kroger
-
-    def test_an_old_flagged_line_keeps_the_badge_and_no_indicator(
-        self, app, auth_client, seed_user,
-    ):
-        """The old flagged line reads as it did: badged CC, no indicator, no chip."""
-        with app.app_context():
-            add_card(seed_user, "Visa")
-            period = seed_user["bootstrap_period"]
-            row = _groceries(seed_user, period)
-            _flagged(seed_user, row, "100.00", "Costco", _bought_on(period))
-
-            costco = _display_row(_list(auth_client, row), "Costco")
-            assert _CC_BADGE in costco
-            assert "flag-chip" not in costco
-            assert not any(word in costco for word in _INDICATOR_WORDS)
 
     def test_a_checking_purchase_has_the_indicator_and_no_badge(
         self, app, auth_client, seed_user,

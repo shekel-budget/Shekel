@@ -27,10 +27,10 @@
                           the edit form's pick is drawn as and its tick's
                           title and caption name.
      on_a_card         -- {entry id: bool}: whether each purchase is on a card
-                          (``movement_account.on_a_card``: the old CC flag, or
-                          a card other than the row's account;
-                          task#3143), the one predicate the cell's "on CC"
-                          sum reads too.  The display row's CC badge and the
+                          (``movement_account.on_a_card``: a card other than
+                          the row's account; task#3143), the one predicate
+                          the cell's "on CC" sum reads too.  The display
+                          row's CC badge and the
                           edit form's tick, drawn ticked, read it; the posted
                           indicator does not (its comment says why).  A map,
                           so a caller that forgets it raises rather than
@@ -296,8 +296,8 @@
       <span class="text-muted fs-xs">
         {{ entry.purchased_on.strftime('%m/%d') }}
       </span>
-      {#- On a card (task#3143): the old flag, or a card other than
-          the row's account, whose chip below names it. -#}
+      {#- On a card (task#3143): a card other than the row's account,
+          whose chip below names it. -#}
       {% if on_a_card[entry.id] %}
       <span class="badge bg-warning-subtle text-warning" title="Credit card">CC</span>
       {% endif %}
@@ -318,7 +318,6 @@
       </span>
       {% endif %}
       <span class="font-mono">{{ money(entry.amount) }}</span>
-      {% if not entry.is_credit %}
       {# Read-only POSTED indicator (ruling **R-FM**).  A purchase whose bank
          posting day is recorded has left the account and is a cash movement of
          its own, so it is subtracted from the budget reservation; one that has
@@ -327,11 +326,10 @@
          icon and the number beside it cannot disagree.  Not clickable: the
          manual toggle it replaced let the indicator and the projection be set
          against each other, and the fact that is actually wrong when this is
-         wrong is the POSTING DATE -- which the edit form above carries.  Hidden
-         for an old FLAGGED line alone: it is a movement on no account (every
-         fold and every statement offer leaves out ``is_credit``, and its CC
-         Payback settles it), so its posting day moves nothing and the question
-         does not apply.  NOT for every purchase on a card (`on_a_card`, the
+         wrong is the POSTING DATE -- which the edit form above carries.
+         Drawn for EVERY purchase (it was hidden for an old FLAGGED line, a
+         movement on no account, until step#1034 put each on the card:
+         finding#2975), a purchase on a card included (`on_a_card`, the
          badge's predicate; the review of task#3143): a purchase the
          tick or "Paid from" put on a card is a movement ON the card, in flight
          until its posting day and booked on it after
@@ -355,7 +353,6 @@
           {%- if has_posted %}{{ 'Marked as posted' if counts_on_a_card[entry.id] else 'Already left your account' }}{% else %}Still outstanding{% endif -%}
         </span>
       </span>
-      {% endif %}
       <button type="button" class="btn btn-link btn-sm p-0 text-primary"
               hx-get="{{ url_for('entries.list_entries', txn_id=txn.id, editing=entry.id, host=entry_list_host) }}"
               hx-target="#{{ entry_list_host_id }}"

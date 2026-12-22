@@ -139,7 +139,7 @@ def make_recurring_raise(
 
 def add_entry(  # pylint: disable=too-many-arguments,too-many-positional-arguments
     db_session, seed_user, txn, amount, purchased_on,
-    *, is_credit=False, settled_on=None, description="purchase",
+    *, is_credit=False, settled_on=None, description="purchase", account_id=None,
 ):
     """Attach one :class:`TransactionEntry` of ``amount`` to ``txn``.
 
@@ -171,9 +171,8 @@ def add_entry(  # pylint: disable=too-many-arguments,too-many-positional-argumen
         amount: The entry amount (Decimal).
         purchased_on: The day the purchase was made.  Never after the user's
             today, which the service refuses (ruling R-M).
-        is_credit: True for a credit-card purchase, which never hits checking
-            directly (it leaves via the CC Payback sibling) and so only
-            REDUCES the reservation whatever its dates say.
+        is_credit: The old CC flag's column, which no reader reads since
+            step#1034's task#5586: a purchase on a card is *account_id*'s.
         settled_on: The day the bank took the money, or ``None`` (the default)
             for a purchase not yet seen on a statement.  A purchase whose
             ``settled_on`` is at or before the account's latest asserted day is
@@ -182,13 +181,18 @@ def add_entry(  # pylint: disable=too-many-arguments,too-many-positional-argumen
             *purchased_on* (``ck_transaction_entries_settled_not_before_purchase``).
         description: The entry description; the default suits a test that
             does not assert on it.
+        account_id: The account the purchase's money moved on, the row's
+            when ``None``; a card's puts it ON the card, a movement there that
+            never touches the row's account and only REDUCES its reservation.
     """
     # pylint: disable=import-outside-toplevel  -- same circular-dep
     # avoidance as the loan helpers in ``_loans.py``.
     from app.models.transaction_entry import TransactionEntry
 
     db_session.add(TransactionEntry(
-        transaction_id=txn.id, account_id=txn.account_id, owner_id=txn.user_id,
+        transaction_id=txn.id,
+        account_id=txn.account_id if account_id is None else account_id,
+        owner_id=txn.user_id,
         user_id=seed_user["user"].id,
         amount=amount,
         description=description,

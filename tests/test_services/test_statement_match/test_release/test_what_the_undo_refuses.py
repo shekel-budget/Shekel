@@ -21,15 +21,11 @@ from app.services import (
     status_seam,
     transaction_service,
 )
-from app.services.cash_ledger import in_flight_movements, movement_cash_leg
+from app.services.cash_ledger import in_flight_movements
 from app.models.statement_match import StatementMatch, StatementMatchCreation
 from app.services.statement_match._release import planned_removals
 
-from tests._legacy_credit import live_payback, plant_old_flagged_purchase
-from tests._test_helpers import typed
-
 from tests.test_services.test_statement_match._builders import (
-    a_later_period,
     a_purchase,
     a_transaction,
 )
@@ -168,72 +164,6 @@ class TestTheSettledParentRuleIsTheArithmetic:
             entry_service.delete_entry(doomed.id, seed_user["user"].id)
 
         assert db.session.get(TransactionEntry, doomed.id) is not None
-
-    def test_a_CREDIT_purchase_may_be_removed(
-        self, app, db, seed_user,
-    ):
-        """The arm the rule's own paragraph is written about, graded.
-
-        A card purchase moves no cash through THIS account
-        (``cash_ledger.movement_cash_leg`` reads it as ``0.00``; it leaves
-        through its CC Payback), so removing it changes nothing the family
-        moves here: the movements' cash sum reads the same before and after,
-        and the row itself is worth nothing of its own either way (ruling
-        **R-BAL81**).  The CC Payback was re-derived down by the purchase
-        until step#1034 deleted that sync, so its payback is no longer
-        graded.  (Through X-bi-4a's first cut this
-        pinned ``settled_cash_leg``, whose credit term moved with the figure
-        so the row's own close read the same; R-BAL81 deleted it.)
-
-        **It had no test at all until adversarial financial review 2026-08-24
-        deleted the ``is_credit`` clause and watched the whole suite pass** --
-        the create arm never mints a credit purchase, so the matcher's own
-        cases cannot reach it and only a hand delete does.
-        """
-        start = seed_user["bootstrap_period"].start_date
-        envelope = a_transaction(
-            seed_user, name="Groceries", amount="500.00", is_envelope=True,
-            template=False,
-        )
-        a_purchase(
-            seed_user, envelope, amount="120.00", description="Kroger",
-            purchased_on=start + timedelta(days=1),
-            settled_on=start + timedelta(days=1),
-        )
-        a_later_period(seed_user)
-        doomed = plant_old_flagged_purchase(
-            transaction_id=envelope.id, user_id=seed_user["user"].id,
-            details=entry_service.EntryDetails(
-                figure=typed(Decimal("57.96")), description="Amazon",
-                purchased_on=start + timedelta(days=3),
-            ),
-        )
-        payback = live_payback(envelope)
-        db.session.flush()
-        transaction_service.settle_from_entries(envelope)
-        db.session.flush()
-        assert movement_cash_leg(envelope, doomed) == Decimal("0.00")
-        before = sum(
-            (movement_cash_leg(envelope, entry) for entry in envelope.entries),
-            Decimal("0.00"),
-        )
-        assert before == Decimal("-120.00")
-        assert status_seam.covered_cash_leg(envelope, envelope.account_id) == Decimal("0.00")
-        assert payback.estimated_amount == Decimal("57.96")
-
-        entry_service.delete_entry(doomed.id, seed_user["user"].id)
-        db.session.flush()
-        db.session.expire(envelope)
-
-        assert db.session.get(TransactionEntry, doomed.id) is None
-        # What the family moves through THIS account is untouched: the card
-        # purchase moved none of it, which is the whole argument for
-        # admitting this.
-        assert sum(
-            (movement_cash_leg(envelope, entry) for entry in envelope.entries),
-            Decimal("0.00"),
-        ) == before
-        assert status_seam.covered_cash_leg(envelope, envelope.account_id) == Decimal("0.00")
 
     def test_a_PROJECTED_parent_is_unaffected(self, app, db, seed_user):
         """The rule speaks only about a settled row; an open one is untouched."""

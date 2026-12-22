@@ -152,11 +152,10 @@ class PlannedRemoval:
             budget line's name.
         cash_amount: The signed cash the account would stop recording if this
             row went, positive INTO the account.  ``0.00`` for a row that
-            books nothing: a card purchase (its money leaves through the CC
-            Payback), one whose parent no longer contributes to the balance,
-            or an emptied container.  Carried because the Undo button destroys
-            money records and a control that names no figure is the bare
-            consent box ruling **R-GD(a)** refused one tier up.
+            books nothing: a purchase whose parent no longer contributes to
+            the balance, or an emptied container.  Carried because the Undo
+            button destroys money records and a control that names no figure
+            is the bare consent box ruling **R-GD(a)** refused one tier up.
         is_container: Whether this row is the CONTAINER a created purchase
             went into rather than a subject the act names.  The two are
             removed on different terms; see the module docstring.
@@ -297,10 +296,9 @@ def _entry_cash(entry: TransactionEntry) -> Decimal:
 
     :func:`app.services.cash_ledger.movement_cash_leg`, asked of a row about
     to be destroyed: its stored figure in its PARENT's direction, and
-    ``0.00`` for the two shapes that book nothing on this account -- a CARD
-    purchase, whose money leaves through its envelope's CC Payback sibling
-    rather than through this row, and one under a row that no longer
-    contributes to the balance at all.  It is the same producer
+    ``0.00`` under a row that no longer contributes to the balance at all
+    (a purchase the old CC flag marked was a second such shape until
+    step#1034, finding#2975).  It is the same producer
     :func:`~._valuation.purchase_candidate` offers with and
     :func:`~._accepted_view._accepted_row` grades a member by; this spelled
     the three-clause rule for itself until plan step ``balance:X-bi-3b``.
@@ -612,9 +610,9 @@ def _remove(row: PlannedRemoval, owner_id: int) -> None:
 
     A PURCHASE goes through ``entry_service.delete_entry``, which is the one
     door for removing one: it takes the purchase off the books through the one
-    removal act (``movement_removal.remove_movements``) and re-derives the
-    envelope's CC Payback.  **Its settled-parent refusal is what plan step
-    X-f6f corrected at the root** rather than bypassed here: removing a
+    removal act (``movement_removal.remove_movements``).  **Its settled-parent
+    refusal is what plan step X-f6f corrected at the root** rather than
+    bypassed here: removing a
     purchase that carries a posting day cannot change what a
     ``purchases``-basis close booked, measured at that step on the stored
     ledger, `0.00` -> `0.00` on the envelope's own leg with only the
@@ -714,10 +712,8 @@ def _remove(row: PlannedRemoval, owner_id: int) -> None:
         ValidationError: From the purchase door, which this step's own rule
             has already been asked (:func:`planned_removals` reads the same
             state) -- reachable only if the row moved between the two.  The
-            transaction verb's own refusals cannot fire: an act creates
-            neither a transfer shadow nor a CC payback, and the third -- a
-            merchant rule naming the last row's definition -- is answered
-            BEFORE the verb by
+            transaction verb's own refusal cannot fire: a merchant rule
+            naming the last row's definition is answered BEFORE the verb by
             :func:`~._naming.unname_the_disposed_definition` (leaf 7b-3; a
             first build called this arm unreachable and the undo met it on the
             register's own "DESTROYS 2 rows" promise, found by both reviews).

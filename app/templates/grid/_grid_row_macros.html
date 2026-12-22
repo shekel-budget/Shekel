@@ -490,9 +490,6 @@
         {% if is_leg %}
           <i class="bi bi-arrow-left-right text-muted ms-1 small"></i>
         {% endif %}
-        {% if not is_leg and txn.credit_payback_for_id %}
-          <span class="badge-credit ms-1">CC</span>
-        {% endif %}
         {#- The account chips (plan steps credit_card:CC-4-2 and CC-5-2): the
             row's own account and its movements' accounts, less the balance
             line's -- ONE rule, `account_chips` above.  It emits no bytes for
@@ -743,9 +740,6 @@
       {% endif %}
       {% if is_leg %}
         <i class="bi bi-arrow-left-right text-muted ms-1 small"></i>
-      {% endif %}
-      {% if not is_leg and txn.credit_payback_for_id %}
-        <span class="badge-credit ms-1">CC</span>
       {% endif %}
       {#- The account chips, as on the interactive card: `account_chips`
           above, the one rule. -#}

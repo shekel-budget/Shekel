@@ -2,11 +2,13 @@
 form, and the control that withdraws a mis-dated entry and refuses one that would move a price.
 """
 
+import re
 from datetime import date
 from decimal import Decimal
 from html.parser import HTMLParser
 
 from app.extensions import db
+from app.models.template_amount_version import TemplateAmountVersion
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
 from app.services import template_amount_service as tas
@@ -45,6 +47,20 @@ def _max_form_nesting(html: str) -> int:
     parser = _FormNesting()
     parser.feed(html)
     return parser.deepest
+
+
+def _panel_lines(html: str) -> list[list[str]]:
+    """Return the history panel's lines, each as the texts its cells show.
+
+    Split at each line's own class, the heading's dropped, and the tags taken
+    out, so a line reads as the owner sees it.
+    """
+    _before, *lines = re.split(r'<div class="amount-ver amount-ver--(?!head)', html)
+    shown = []
+    for line in lines:
+        cells = re.sub(r"<[^>]*>", "\n", line.split(">", 1)[1].split("</div>")[0])
+        shown.append([cell.strip() for cell in cells.splitlines() if cell.strip()])
+    return shown
 
 
 # ── The panel ────────────────────────────────────────────────────────
@@ -96,6 +112,33 @@ class TestHistoryPanel:
 
             assert resp.status_code == 200
             assert "Amount history" not in body
+
+    def test_the_first_price_reads_starting_price(self, app):
+        """The first price has no date, so its line says "Starting price" (ruling#6104).
+
+        The panel is rendered on its own over a definition nobody saved: $100.00
+        to start with and $120.00 from 2026-06-01, read on 2026-05-31, when the
+        change is still ahead.  Each line is compared whole, badge to amount.
+        """
+        with app.app_context():
+            template = TransactionTemplate(name="Geico")
+            for effective_date, amount in (
+                (None, "100.00"), (date(2026, 6, 1), "120.00"),
+            ):
+                template.amount_versions.append(TemplateAmountVersion(
+                    effective_date=effective_date, amount=Decimal(amount),
+                ))
+            macros = app.jinja_env.get_template("_amount_macros.html").module
+
+            panel = str(macros.amount_history(
+                tas.build_amount_history(template, date(2026, 5, 31)),
+                "templates.delete_amount_version", 1,
+            ))
+
+            assert _panel_lines(panel) == [
+                ["Scheduled", "Jun 1, 2026", "$120.00"],
+                ["Current", "Starting price", "$100.00"],
+            ]
 
 
 # ── The withdrawal control ───────────────────────────────────────────

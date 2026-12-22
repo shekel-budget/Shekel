@@ -20,9 +20,12 @@ docstring holds the supersession argument and this one holds the rules.
    manufacture a price history nobody ever set.  None gets one.
 
 2. **What a definition is worth on a date** (:func:`amount_as_of`).  The version
-   with the greatest ``effective_date`` at or before the date; before the
-   earliest version the series HOLDS FLAT at that earliest amount.  Holding flat
-   rather than answering ``None`` is ruling **R-I**'s shape, and it is what makes
+   with the greatest ``effective_date`` at or before the date.  A version whose
+   ``effective_date`` is NULL is the definition's FIRST price: it names no day
+   it began, so it answers every date before the first dated version
+   (step#5313).  A series of dated versions alone HOLDS FLAT at its earliest
+   amount before that version.  Holding flat rather than answering ``None`` is
+   ruling **R-I**'s shape, and it is what makes
    this resolver TOTAL: a template generates rows into historical pay periods as
    readily as future ones, so a partial resolver would refuse to price a row the
    app itself created.  ``None`` is reserved for the one honest gap -- a
@@ -173,20 +176,28 @@ def amount_versions(template) -> list[TemplateAmountVersion]:
     tie that the partial unique indexes make unreachable in the database but
     which two pending inserts in one session could still produce.
 
+    The first price, whose ``effective_date`` is ``None``, sorts before every
+    dated version.  The key's leading flag is what says so, and it also keeps
+    ``None`` from ever being compared with a date.
+
     Args:
         template: The transaction or transfer template to read.
 
     Returns:
-        The template's versions ascending by ``(effective_date, id or 0)``;
-        empty for a template that has none.
+        The template's versions ascending by ``(effective_date, id or 0)``, an
+        undated one first; empty for a template that has none.
     """
     return sorted(
         template.amount_versions,
-        key=lambda version: (version.effective_date, version.id or 0),
+        key=lambda version: (
+            version.effective_date is not None,
+            version.effective_date,
+            version.id or 0,
+        ),
     )
 
 
-def series_image(template) -> tuple[tuple[date, Decimal], ...]:
+def series_image(template) -> tuple[tuple[date | None, Decimal], ...]:
     """Return *template*'s price history as plain values, oldest first.
 
     ``((effective_date, amount), ...)`` off :func:`amount_versions`, for a
@@ -201,8 +212,8 @@ def series_image(template) -> tuple[tuple[date, Decimal], ...]:
         template: The transaction or transfer template to read.
 
     Returns:
-        One ``(effective_date, amount)`` pair per version, ascending; empty for
-        a template with no series.
+        One ``(effective_date, amount)`` pair per version, ascending, the date
+        ``None`` for the first price; empty for a template with no series.
     """
     return tuple(
         (version.effective_date, Decimal(str(version.amount)))
@@ -214,8 +225,9 @@ def amount_as_of(template, on_date: date) -> Decimal | None:
     """Return the amount *template* states for ``on_date``, or ``None``.
 
     Supersession resolution: the version with the greatest ``effective_date`` at
-    or before ``on_date``, which is the one no later version has superseded.
-    **Before the earliest version the series holds FLAT** at that earliest
+    or before ``on_date``, which is the one no later version has superseded, and
+    the undated first price where every dated version is later than ``on_date``.
+    **A series of dated versions alone holds FLAT before its earliest**, at that
     amount rather than answering ``None`` -- ruling **R-I**'s shape, and the
     reason this resolver is TOTAL for any template that has a version at all.
     Generation writes rows into historical pay periods as readily as future
@@ -251,11 +263,13 @@ def _version_in_effect(template, on_date: date) -> TemplateAmountVersion | None:
     """Return the version that answers ``on_date``, or ``None`` for an empty series.
 
     **The ONE walk behind rule 2**, shared by :func:`amount_as_of` (which
-    reads its amount) and :func:`restate_in_effect` (which corrects it in
-    place, **R-BAL29**), so what a row is priced at and what a restatement
-    corrects cannot be two different versions.  The version with the
-    greatest ``effective_date`` at or before ``on_date``; before the earliest
-    version, the earliest -- the series holds FLAT there, which is what makes
+    reads its amount), :func:`restate_in_effect` (which corrects it in
+    place, **R-BAL29**) and :func:`build_amount_history` (which marks it
+    Current), so what a row is priced at, what a restatement corrects and what
+    the panel calls current cannot be different versions.  The version with the
+    greatest ``effective_date`` at or before ``on_date``, an undated first price
+    standing before every date; where no version qualifies, the earliest -- a
+    series of dated versions alone holds FLAT there, which is what makes
     the resolver total (see :func:`amount_as_of`).
 
     Args:
@@ -269,7 +283,10 @@ def _version_in_effect(template, on_date: date) -> TemplateAmountVersion | None:
     versions = amount_versions(template)
     if not versions:
         return None
-    in_effect = [v for v in versions if v.effective_date <= on_date]
+    in_effect = [
+        v for v in versions
+        if v.effective_date is None or v.effective_date <= on_date
+    ]
     return in_effect[-1] if in_effect else versions[0]
 
 
@@ -288,7 +305,8 @@ def _states_something_new(template, amount: Decimal, effective_on: date) -> bool
       documented repair for a mis-dated earliest entry -- "state the amount at
       the date you want first, then withdraw the old one" -- wrote NOTHING, since
       back-projection made the restatement compare equal, leaving that entry
-      permanently uncorrectable.
+      permanently uncorrectable.  No date precedes an undated first price, so a
+      series that opens with one never takes this arm.
 
     Args:
         template: The transaction or transfer template being stated.
@@ -299,7 +317,8 @@ def _states_something_new(template, amount: Decimal, effective_on: date) -> bool
         ``True`` when a version should be appended.
     """
     versions = amount_versions(template)
-    if versions and effective_on < versions[0].effective_date:
+    earliest_date = versions[0].effective_date if versions else None
+    if earliest_date is not None and effective_on < earliest_date:
         return True
     return amount_as_of(template, effective_on) != amount
 
@@ -352,6 +371,7 @@ def _version_on(template, effective_on: date) -> TemplateAmountVersion | None:
     both need.  At most one can exist -- the partial unique indexes on
     ``(<template fk>, effective_date)`` say so -- which is what makes a same-day
     restatement a CORRECTION of one row rather than a second row racing it.
+    An undated first price stands on no date, so it is never the answer.
 
     Args:
         template: The transaction or transfer template to read.
@@ -632,39 +652,44 @@ class AmountVersionRow:
     ``status_key`` is a CSS-modifier token and ``status_label`` its caption;
     ``is_deletable`` is :func:`delete_amount_version`'s own verdict for this row,
     read off the same rule rather than restated in the template.
+    ``effective_date`` is ``None`` for the first price, which the panel's line
+    reads as "Starting price" (ruling#6104).
     """
 
     id: int
-    effective_date: date
+    effective_date: date | None
     amount: Decimal
     status_key: str
     status_label: str
     is_deletable: bool
 
 
-def _version_status(version, current_id: int | None, is_earliest: bool,
+def _version_status(version, is_current: bool, is_earliest: bool,
                     on_date: date) -> tuple[str, str]:
     """Classify one amount version for the history display: ``(key, label)``.
 
-    A future-dated version is ``scheduled`` (a price change already queued); the
-    version in effect on ``on_date`` is ``current``; the oldest version, when it
+    The version in effect on ``on_date`` is ``current``, asked first because the
+    walk may answer with a version dated after ``on_date`` (a series of dated
+    versions alone holds flat); any other future-dated version is ``scheduled``
+    (a price change already queued); the oldest version, when it
     is neither, is ``earliest`` -- named because it is the one every date before
     the series answers from, and the one :func:`delete_amount_version` refuses.
     Anything else is a superseded ``past`` version.
 
     Args:
         version: The :class:`~app.models.template_amount_version.TemplateAmountVersion`.
-        current_id: The id of the version in effect on ``on_date``, or ``None``.
+        is_current: Whether this is the version in effect on ``on_date``
+            (:func:`_version_in_effect`).
         is_earliest: Whether this is the oldest version of the series.
         on_date: Today (the cutoff the ``scheduled`` classification uses).
 
     Returns:
         ``(status_key, status_label)`` for the version.
     """
-    if version.effective_date > on_date:
-        return ("scheduled", "Scheduled")
-    if version.id is not None and version.id == current_id:
+    if is_current:
         return ("current", "Current")
+    if version.effective_date is not None and version.effective_date > on_date:
+        return ("scheduled", "Scheduled")
     if is_earliest:
         return ("earliest", "Earliest")
     return ("past", "Past")
@@ -688,7 +713,8 @@ def build_amount_history(template, on_date: date) -> list[AmountVersionRow]:
             in-effect lookup resolve against.
 
     Returns:
-        One :class:`AmountVersionRow` per version, descending by effective date;
+        One :class:`AmountVersionRow` per version, descending by effective date,
+        the undated first price last;
         empty for a template with no series, and empty for one whose amount is
         DERIVED even when it holds versions from an earlier mode.
     """
@@ -702,14 +728,11 @@ def build_amount_history(template, on_date: date) -> list[AmountVersionRow]:
         # it.  A price nothing prices from is history, not a control.
         return []
     versions = amount_versions(template)
-    if not versions:
-        return []
-    in_effect = [v for v in versions if v.effective_date <= on_date]
-    current_id = in_effect[-1].id if in_effect else None
+    in_effect = _version_in_effect(template, on_date)
     rows = []
     for index, version in enumerate(versions):
         status_key, status_label = _version_status(
-            version, current_id, index == 0, on_date,
+            version, version is in_effect, index == 0, on_date,
         )
         rows.append(AmountVersionRow(
             id=version.id,

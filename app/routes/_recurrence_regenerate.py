@@ -88,7 +88,8 @@ class PreEditTemplateState:
 
     Attributes:
         series: The template's price history before the edit, as values
-            (:func:`~app.services.template_amount_service.series_image`).
+            (:func:`~app.services.template_amount_service.series_image`; the
+            first price's date is ``None``).
             The conflict chooser is offered only when the edit changed it:
             it asks whether hand-edited rows follow the definition's price,
             so an edit that stated no new price has nothing to ask about.
@@ -112,7 +113,7 @@ class PreEditTemplateState:
             and the occurrences it is read against.
     """
 
-    series: tuple[tuple[date, Decimal], ...]
+    series: tuple[tuple[date | None, Decimal], ...]
     had_recurrence_rule: bool
     account_id: int | None
     comes_on: RowsComeOn | None

@@ -84,7 +84,15 @@
     {% for row in rows %}
     <div class="amount-ver amount-ver--{{ row.status_key }}">
       <span><span class="badge amount-ver__badge">{{ row.status_label }}</span></span>
-      <span>{{ row.effective_date.strftime('%b %-d, %Y') }}</span>
+      {# The first price has no date: it was the price until the first change
+         (ruling#6104). #}
+      <span>
+        {%- if row.effective_date is none -%}
+        Starting price
+        {%- else -%}
+        {{ row.effective_date.strftime('%b %-d, %Y') }}
+        {%- endif -%}
+      </span>
       <span class="text-end font-mono">{{ money(row.amount) }}</span>
       <span class="text-end">
         {% if row.is_deletable %}

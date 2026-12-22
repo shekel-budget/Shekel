@@ -6,7 +6,7 @@ helpers wrote.
 from decimal import Decimal
 
 from app.enums import FilingStatusEnum, TaxTypeEnum
-from app.tax_law import FicaRules, StateYearLaw, TaxLaw, TaxYearLaw
+from app.tax_law import FicaRules, StateWithholding, StateYearLaw, TaxLaw, TaxYearLaw
 from tests._made_up_federal import (
     made_up_credits,
     made_up_federal,
@@ -80,6 +80,8 @@ def made_up_state(rate, standard_deduction=Decimal("25500.00")):
 
     The row carried ONE filing status (single); a law states every status, so
     each carries the row's deduction.  The row held no child deduction tiers.
+    Its employers withhold on the return's own rate and deduction, as the row
+    priced a paycheck, with a made-up $1,000.00 an allowance (step#2682).
 
     Args:
         rate: The flat rate as a fraction (``Decimal("0.0399")``).
@@ -93,6 +95,12 @@ def made_up_state(rate, standard_deduction=Decimal("25500.00")):
         flat_rate=rate,
         standard_deduction={status: standard_deduction for status in FilingStatusEnum},
         child_deduction_tiers={status: () for status in FilingStatusEnum},
+        withholding=StateWithholding(
+            rate_addition=Decimal("0.0000"),
+            standard_deduction={},
+            allowance=Decimal("1000.00"),
+            no_certificate_status=FilingStatusEnum.SINGLE,
+        ),
     )
 
 

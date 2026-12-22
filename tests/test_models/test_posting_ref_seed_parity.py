@@ -98,6 +98,7 @@ from app.enums import (
     SettledDayBasisEnum,
     MovementFigureSourceEnum,
     BusinessDayShiftEnum,
+    CardPaymentModeEnum,
     InterestAccrualConventionEnum,
     PeriodPlacementEnum,
     RecurrenceUnitEnum,
@@ -127,6 +128,7 @@ _INLINE_SEEDED_REF_ENUMS: tuple[tuple[type[Enum], str], ...] = (
     (MovementFigureSourceEnum, "ref.movement_figure_sources"),
     (AccountOpeningSourceEnum, "ref.account_opening_sources"),
     (WithholdingKindEnum, "ref.withholding_kinds"),
+    (CardPaymentModeEnum, "ref.card_payment_modes"),
     (InterestAccrualConventionEnum, "ref.interest_accrual_conventions"),
 )
 
@@ -145,6 +147,7 @@ _SEED_LIST_REF_ENUMS: tuple[tuple[type[Enum], str], ...] = (
     (MovementFigureSourceEnum, "MovementFigureSource"),
     (AccountOpeningSourceEnum, "AccountOpeningSource"),
     (WithholdingKindEnum, "WithholdingKind"),
+    (CardPaymentModeEnum, "CardPaymentMode"),
     (InterestAccrualConventionEnum, "InterestAccrualConvention"),
 )
 

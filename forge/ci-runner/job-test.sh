@@ -10,10 +10,11 @@
 #   - tries every target of the network's proof (proof.sh).
 # The job must succeed, in that machine.  Its Docker daemon must be the
 # machine's own, and not this host's.  The door must refuse it on both of its
-# paths for want of a key, and answer for nothing else of the tracker's.  Every
-# target but the listed ports' relays must be refused, and recorded by the table.
-# And Gitea must take the machine's runner credential before the job and refuse
-# it after.
+# paths for want of a key, and nothing else of the tracker's must answer but the
+# front's own health check, which shows the job came through the front's socket
+# (network.sh, PLAN_PORT).  Every target but the listed ports' relays must be
+# refused, and recorded by the table.  And Gitea must take the machine's runner
+# credential before the job and refuse it after.
 #
 # The job's log, kept in Gitea, and this test's output name this host's
 # addresses: the record goes to shekel-audits (ruling#4448), never in this
@@ -32,12 +33,14 @@ source "${here}/gitea-job.sh"
 
 readonly JOB_SECONDS=300
 # What the door's address answers a request with no key, PATH:STATUS: the door's
-# two paths refuse it (shekel-tracker.git, server/ci_door.py), and nothing of the
-# board's (server/pages.py) or of quill's own door (server/doors.py) is there.
+# two paths refuse it (shekel-tracker.git, server/ci_door.py), the front answers
+# its own health check (hooks/post_receive.py, FRONT_HEALTH_PATH), where quill's
+# own door would answer 200, and nothing of the board's (server/pages.py) or of
+# quill's own door (server/doors.py) is there.
 readonly DOOR_ANSWERS=(
-    /ci/landing:401 /ci/alert:401
+    /ci/landing:401 /ci/alert:401 /health:204
     /:404 /plan:404 /cards/1:404
-    /commands/next:404 /reads/show:404 /look:404 /health:404
+    /commands/next:404 /reads/show:404 /look:404
 )
 
 [[ $# -eq 0 ]] || die "usage: $0"

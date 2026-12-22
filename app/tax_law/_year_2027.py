@@ -52,6 +52,9 @@ SOURCES = (
     "Carolina flat rate 3.49% in 2027)",
     "N.C.G.S. 105-153.5(a)(1) and (a1) (North Carolina standard and child "
     "deductions)",
+    "NCDOR NC-30, 2027 Income Tax Withholding Tables and Instructions for "
+    "Employers, Sections 13 and 27 (North Carolina withholding: 3.59%, "
+    "$12,750 or $19,125, $2,500 an NC-4 allowance)",
 )
 
 _FEDERAL = {

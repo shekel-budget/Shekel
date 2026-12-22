@@ -29,27 +29,26 @@ from app.services.entry_service import compute_remaining
 from app.services.statement_match import (
     CreationBar,
     IncomeCreation,
-    MintedEnvelopes,
     PurchaseCreation,
     RuleAnswer,
     file_new_swipes,
     merchant_directory,
-    record_income_from_line,
     review_set,
     skip_line,
     state_rules,
 )
 from app.services.statement_match._card_sections import to_explain_sections
 from app.services.statement_match._panel import AddAct
+from app.services.pay_calendar import calendar_for
 from app.services.statement_match._undisposed import awaiting_review_count
 from app.services.statement_match._verbs import (
-    TRANSFER_WAITS,
-    TRANSFER_WAITS_ON_A_CARD,
-    TRANSFER_WAITS_TO_BE_ADDED,
+    TRANSFER_SHUT_PAYMENT_RETURNED,
     Verb,
 )
 from tests._test_helpers import create_account_of_type, create_transfer
 from tests.test_services.test_statement_match._builders import (
+    add_purchase,
+    add_income,
     a_bank_line,
     a_rule,
     a_scope,
@@ -142,18 +141,16 @@ def _income_rows():
 
 def _record_as_income(seed_user, card, line):
     """Send *line* to the income door."""
-    return record_income_from_line(
-        IncomeCreation(line_id=line.id), a_scope(seed_user, card),
-        an_answers(seed_user, card),
+    return add_income(
+        seed_user, IncomeCreation(line_id=line.id), account=card,
     )
 
 
 def _record_as_purchase(seed_user, card, line, **destination):
     """Send *line* to the purchase door."""
-    return statement_match.create_purchase_from_line(
-        PurchaseCreation(line_id=line.id, **destination),
-        a_scope(seed_user, card), MintedEnvelopes.none_yet(),
-        an_answers(seed_user, card), applied_by_rule=False,
+    return add_purchase(
+        seed_user, PurchaseCreation(line_id=line.id, **destination),
+        account=card,
     )
 
 
@@ -199,10 +196,14 @@ class TestAPaymentIsItsTransfer:
         assert _income_rows() == []
         assert review_set(a_scope(seed_user, card)).unmatched == ()
 
-    def test_with_NO_transfer_it_waits_and_says_to_add_one(
+    def test_with_NO_transfer_it_opens_on_TRANSFER_offering_checking(
         self, app, db, seed_user, card,
     ):
-        """In the inbox, ADD shut, open on the tab that says what to add."""
+        """In the inbox, ADD shut, open on the pane that makes its transfer.
+
+        *It said to add the transfer by hand first, while TRANSFER had no
+        door* (task#5274 of step#5047, the developer's word 2026-12-21).
+        """
         line = _money_in(seed_user, card, _PAYMENT, "800.00")
 
         review = review_set(a_scope(seed_user, card))
@@ -213,18 +214,24 @@ class TestAPaymentIsItsTransfer:
 
         only = _one_card(seed_user, card)
         assert _words(only) == (
-            "Transfer to this card add it first, then match this line to it"
+            "Transfer to this card pick the account it came from"
         )
         assert only.opens_on is Verb.TRANSFER
+        # No account is pre-picked, so the OK is the pane's, not one click.
         assert not only.offers_ok
+        assert only.takes_ok
         assert only.panel.add is None
         add = only.panel.offer_for(Verb.ADD)
         assert not add.is_open
-        assert "add it first" in add.waiting_for
-        assert (
-            only.panel.offer_for(Verb.TRANSFER).waiting_for
-            == TRANSFER_WAITS_TO_BE_ADDED
-        )
+        assert "add it first" not in add.waiting_for
+        assert "press Transfer and pick the account" in add.waiting_for
+        assert only.panel.offer_for(Verb.TRANSFER).is_open
+        # Money ARRIVING on the card came from Checking, the one other
+        # account, which a transfer may leave.
+        assert only.panel.transfer.arriving
+        assert [
+            end.account_id for end in only.panel.transfer.accounts
+        ] == [seed_user["account"].id]
 
     def test_a_transfer_of_ANOTHER_amount_is_there_to_match_by_hand(
         self, app, db, seed_user, card,
@@ -238,6 +245,56 @@ class TestAPaymentIsItsTransfer:
         assert _words(only) == "Match the transfer that paid this card"
         assert only.suggested is None
         assert only.opens_on is Verb.MATCH
+
+    def test_a_transfer_beyond_the_pairing_window_is_not_offered_as_it(
+        self, app, db, seed_user, card, seed_periods,
+    ):
+        """A transfer in that does not fit THIS line leaves it on its own pane.
+
+        task#5274: MATCH's words are offered where a transfer fits the line,
+        not wherever the page holds any transfer in (the retired
+        ``ReviewSet.offers_a_transfer_in``).  $800.00 planned for January 2
+        and the bank's $800.00 on February 13 are 42 days apart, past the
+        14-day window; the case above is the control inside it.
+
+        **The January purchase is what makes this grade the window**: the
+        rows a card's pass holds are bounded to the days its statement's
+        lines span (``_reads._held_rows``), so with the payment alone the
+        transfer was never held at all, and the case passed with the window
+        test deleted (mutation, 2026-12-21).
+        """
+        create_transfer(
+            seed_user, seed_user["account"], card, seed_periods[0],
+            amount=Decimal("800.00"), due_date=seed_periods[0].start_date,
+        )
+        statement = an_import(
+            seed_user, card, source=StatementSourceEnum.CAPITAL_ONE_CARD_OFX,
+        )
+        a_bank_line(
+            seed_user, statement, amount="-35.00",
+            posted_on=seed_periods[0].start_date,
+            description=_STORE, merchant=_STORE,
+        )
+        payment = a_bank_line(
+            seed_user, statement, amount="800.00",
+            posted_on=seed_periods[3].start_date,
+            description=_PAYMENT, merchant=_PAYMENT,
+        )
+        db.session.commit()
+
+        (only,) = [
+            each
+            for section in to_explain_sections(
+                review_set(a_scope(seed_user, card)),
+            )
+            for each in section.cards
+            if each.line.line_id == payment.id
+        ]
+
+        assert _words(only) == (
+            "Transfer to this card pick the account it came from"
+        )
+        assert only.opens_on is Verb.TRANSFER
 
     @pytest.mark.parametrize("income", (False, True))
     def test_a_row_that_is_NOT_a_transfer_in_does_not_read_as_one(
@@ -346,15 +403,15 @@ class TestAPaymentIsItsTransfer:
         """
         line = _money_in(seed_user, card, _PAYMENT, "800.00")
         owner = seed_user["user"].id
-        opens = seed_user["bootstrap_period"].start_date
+        calendar = calendar_for(owner)
 
-        assert awaiting_review_count(owner, card.id, opens) == 1
+        assert awaiting_review_count(card.id, calendar) == 1
         assert _one_card(seed_user, card).panel.offer_for(Verb.SKIP).is_open
 
         skip_line(line.id, owner, card.id)
         db.session.commit()
 
-        assert awaiting_review_count(owner, card.id, opens) == 0
+        assert awaiting_review_count(card.id, calendar) == 0
 
     @pytest.mark.parametrize("name,is_payment", (
         ("CAPITAL ONE ONLINE PYMT", True),
@@ -378,7 +435,8 @@ class TestMoneyOutUnderThePaymentsNameIsAPaymentReturned:
 
     It bought nothing, so ADD stays shut.  It is not a payment either, and no
     transfer to the card could match it: the app refuses one going out of a card
-    (``transfer_service``), so nothing here may tell the owner to add one.
+    (``transfer_service``), so nothing here may tell the owner to add one, and
+    TRANSFER says the app cannot record it (task#5274).
     """
 
     def test_it_is_not_told_to_add_a_transfer(self, app, db, seed_user, card):
@@ -395,11 +453,13 @@ class TestMoneyOutUnderThePaymentsNameIsAPaymentReturned:
         add = only.panel.offer_for(Verb.ADD)
         assert not add.is_open
         assert "a payment that was returned" in add.waiting_for
+        assert "The app cannot record that yet" in add.waiting_for
         assert "add it first" not in add.waiting_for
         assert (
             only.panel.offer_for(Verb.TRANSFER).waiting_for
-            == TRANSFER_WAITS_ON_A_CARD
+            == TRANSFER_SHUT_PAYMENT_RETURNED
         )
+        assert only.panel.transfer is None
         assert only.panel.offer_for(Verb.SKIP).is_open
 
     def test_a_planned_payment_does_not_make_it_read_as_one(
@@ -436,34 +496,56 @@ class TestMoneyOutUnderThePaymentsNameIsAPaymentReturned:
 
 
 class TestTheTransferTabOfAnOrdinaryLine:
-    """What the shut TRANSFER tab says, which turns on whose statement it is."""
+    """What the TRANSFER tab offers, which turns on whose statement it is.
 
-    @pytest.mark.parametrize("amount", ("-35.00", "35.00"))
-    def test_on_a_CARD_it_does_not_say_payments_are_recorded_as_paybacks(
-        self, app, db, seed_user, card, amount,
+    *It graded the sentences a shut tab said while TRANSFER had no door*
+    (task#5274 of step#5047, the developer's word 2026-12-21).
+    """
+
+    def test_money_OUT_of_a_CARD_is_refused_in_the_doors_words(
+        self, app, db, seed_user, card,
     ):
-        """A payment's own line on this page is matched to its transfer."""
-        _money_in(seed_user, card, _STORE, amount)
+        """No transfer may leave a card, so the tab says so and offers none."""
+        _money_in(seed_user, card, _STORE, "-35.00")
 
-        said = _one_card(seed_user, card).panel.offer_for(
-            Verb.TRANSFER,
-        ).waiting_for
+        only = _one_card(seed_user, card)
+        said = only.panel.offer_for(Verb.TRANSFER).waiting_for
 
-        assert said == TRANSFER_WAITS_ON_A_CARD
+        assert said.startswith("Cannot transfer money out of a credit card")
         assert "payback" not in said
+        assert only.panel.transfer is None
 
-    @pytest.mark.usefixtures("card")
-    def test_on_CHECKING_it_is_what_it_was(self, app, db, seed_user):
-        """The control, with a card beside it: finding#1292 holds this one."""
+    def test_money_INTO_a_CARD_may_have_come_from_checking(
+        self, app, db, seed_user, card,
+    ):
+        """A line of money arriving may be a payment the statement did not name."""
+        _money_in(seed_user, card, _STORE, "35.00")
+
+        only = _one_card(seed_user, card)
+
+        assert only.panel.offer_for(Verb.TRANSFER).is_open
+        assert only.panel.transfer.arriving
+        assert [
+            end.account_id for end in only.panel.transfer.accounts
+        ] == [seed_user["account"].id]
+
+    def test_on_CHECKING_it_offers_the_card_the_money_may_have_paid(
+        self, app, db, seed_user, card,
+    ):
+        """Money leaving Checking may go to the card: a card may be paid."""
         a_bank_line(
             seed_user, an_import(seed_user), amount="-35.00",
             posted_on=_day(seed_user), description=_STORE, merchant=_STORE,
         )
         db.session.commit()
 
-        assert _one_card(
-            seed_user, seed_user["account"],
-        ).panel.offer_for(Verb.TRANSFER).waiting_for == TRANSFER_WAITS
+        only = _one_card(seed_user, seed_user["account"])
+
+        assert only.panel.offer_for(Verb.TRANSFER).is_open
+        assert only.panel.transfer.leaving
+        assert [
+            end.account_id for end in only.panel.transfer.accounts
+        ] == [card.id]
 
 
 class TestARefundGoesBackToAnEnvelope:

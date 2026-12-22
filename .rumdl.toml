@@ -12,7 +12,9 @@
 
 [global]
 
-# Maximum line length applied globally. Individual rules can override this.
+# Maximum line length, the limit's one home: MD013 below inherits it, and
+# tools/ci/test_rumdl_line_limit.py reads it here to hold the locked rumdl to
+# it (ruling#5598).
 line-length = 100
 
 # GitHub Flavored Markdown enables tables, task lists, strikethrough, and
@@ -116,12 +118,12 @@ maximum = 1
 # ---------------------------------------------------------------------------
 # MD013 - Line Length
 # ---------------------------------------------------------------------------
-# Enforce a maximum of 100 characters per line. Reflow is enabled so that
-# rumdl fmt and rumdl check --fix will automatically re-wrap paragraphs
-# that exceed the limit.
+# Enforce the global line-length above on paragraphs and headings (code
+# blocks and tables are exempt below). Reflow is enabled so that rumdl fmt
+# and rumdl check --fix will automatically re-wrap paragraphs that exceed the
+# limit.
 
 [MD013]
-line-length = 100
 code-blocks = false
 tables = false
 headings = true

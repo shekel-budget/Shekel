@@ -107,7 +107,7 @@ fi
 _wait_for_postgres shekel_app
 
 # ── 2. Copy static files to shared volume ────────────────────────
-# When a static_files volume is MOUNTED (bundled mode, where the
+# When the static-files volume is MOUNTED (bundled mode, where the
 # in-stack nginx serves /static/ from it), the copy must succeed
 # LOUDLY or fail LOUDLY -- a silent miss means stale assets with
 # content-hash URLs pointing at bytes that no longer exist (polyglot

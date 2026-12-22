@@ -18,8 +18,10 @@ written (``balance_at._definition_walk``).  Three pieces:
 **Why a module of its own** (plan step ``balance`` step#4524): these lived in
 ``_recurrence_common``, which stood at pylint's 1,000-line ceiling when this
 step added the batch form, and they are the one part of it every reader shares
--- the regenerate pass's own decision (``classify_maintain_work``) stays there
-and reads its claims from here.  Moved, not changed: the rule, and the query's
+-- the regenerate pass's own decision
+(``_recurrence_maintain.classify_maintain_work``, split from
+``_recurrence_common`` at plan step credit_card:CC-6 for the same ceiling)
+reads its claims from here.  Moved, not changed: the rule, and the query's
 meaning for one definition, are what they were.
 
 **Why the batch form** (step#4524, ruling#4626 and ruling#4623).  Past the
@@ -76,11 +78,11 @@ class OccurrenceClaims(NamedTuple):
     means "this row answers no occurrence" (see ``Transaction.occurs_on``).
     Such a row cannot be compared against an occurrence at all, so the only
     claim it can make is the pre-R17 one: it holds the paycheck it sits in.
-    Two live writers create them -- ``carry_forward_service._execute`` rolls an
-    unspent envelope forward, and the one-time branch of
-    ``routes/transfers/_instances.py`` materialises a transfer whose template
-    has no rule -- and the backfill deliberately leaves NULL every row no
-    occurrence claims.
+    ``carry_forward_service._execute`` creates them, rolling an unspent
+    envelope forward; the one-time transfer, whose template has no rule, was
+    a second writer until plan step ``balance:X-ci-1`` dated its birth (ruling
+    **R-BAL94**), and the ones born before it still stand.  The backfill
+    deliberately leaves NULL every row no occurrence claims.
 
     **Letting a NULL row claim NOTHING was measured, and it moves money.**  The
     unarchive door restores a template's soft-deleted rows and then generates.
@@ -107,7 +109,7 @@ class OccurrenceClaims(NamedTuple):
         Args:
             rows: The (Transaction|Transfer) rows to read.  EVERY state counts
                 -- immutable, overridden and soft-deleted alike -- which is the
-                long-standing rule ``_recurrence_common.owner_hold_on`` states
+                long-standing rule ``_recurrence_maintain.owner_hold_on`` states
                 for the maintain pass and which this predicate has always
                 applied on the generate path: a row the owner removed must not
                 be resurrected, and a row they overrode must not be written
@@ -132,8 +134,9 @@ class OccurrenceClaims(NamedTuple):
             placement: A ``recurrence_engine.PlannedOccurrence`` -- duck-typed
                 on ``.occurrence`` and ``.period.period_id`` exactly as the rest
                 of this module does, because importing that type here would
-                close a cycle (``_plan`` imports ``_recurrence_common``, which
-                imports this module).
+                close a cycle (the ``recurrence_engine`` package that defines
+                it imports this module, through its generate and maintain
+                passes).
 
         Returns:
             True when some existing row already answers this occurrence, or
@@ -230,7 +233,7 @@ def rows_claiming_each(asks: "list[ClaimAsk]") -> "list[list]":
         **REC-516** that subtraction removes nothing -- an undated row is
         retained rather than retired, so the two sets are disjoint -- and the
         return type is now shaped by the forward guard rather than by a live
-        need; ``_recurrence_common.classify_maintain_work`` states why the
+        need; ``_recurrence_maintain.classify_maintain_work`` states why the
         guard is kept.  An ask with no placements is answered ``[]``, and a
         table and scenario none of whose asks names an occurrence issues no
         statement.
@@ -365,7 +368,7 @@ def rows_claiming(selector, placements) -> list:
     """Read what already answers ONE definition's occurrences.
 
     The batch of one (:func:`rows_claiming_each`), for the maintain pass's
-    create arm (``_recurrence_common.classify_maintain_work``), which asks
+    create arm (``_recurrence_maintain.classify_maintain_work``), which asks
     about one definition at a time.
 
     Args:

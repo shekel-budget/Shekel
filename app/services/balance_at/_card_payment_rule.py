@@ -1,0 +1,248 @@
+"""Balance-at-T seam -- what a card's payment rule reads of a payment and of each amount.
+
+Plan step ``credit_card:CC-6``, rulings **R-CC22** (the rule) and ruling#2666
+(the three amounts).  A payment as the rule reads it (:class:`_Payment`),
+built one way for a worked-out row and for an occurrence past the last saved
+paycheck that no row answers (:func:`_payment_of`, task#4526), or asked
+of a statement's due date (:func:`_asked_of`); the card's terms, read only if
+an amount asks (:class:`_CardTerms`); and what each amount reads, the rule's
+day and A off what was owed on it (:data:`_MODE_RULES`).  The rule itself, and
+why each day is the one it reads, is :mod:`._card_payment`'s module docstring.
+
+**A module of its own since task#4526**, a pure move but for
+:func:`_payment_of`, the builder that task lifted out of the row's: the card's
+payments past the last saved paycheck took :mod:`._card_payment` to 1,051
+lines against the 1,000-line ceiling.  The dependency runs one way:
+:mod:`._card_payment` and :mod:`._card_estimate` import this, and this imports
+nothing of either.
+
+Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
+:class:`~decimal.Decimal`.
+"""
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import date, timedelta
+from decimal import Decimal
+from functools import cached_property
+
+from app import ref_cache
+from app.enums import CardPaymentModeEnum
+from app.exceptions import AmountUnresolvable
+from app.models.credit_card_params import CreditCardParams
+from app.models.transfer_template import TransferTemplate
+from app.services.card_statement import (
+    close_of_statement_paid_on,
+    cycle_containing,
+    minimum_payment,
+)
+from app.services.card_terms import load_card_term_versions
+from app.services.pay_calendar import DerivedPeriod
+from app.services.payoff_row import repeats_on_paydays
+from app.utils.plan_landing import landing_day
+
+_ONE_DAY = timedelta(days=1)
+
+
+class _CardTerms:
+    """A card's dated terms, read at most once and only if a mode asks."""
+
+    def __init__(self, card_id: int) -> None:
+        """Hold the card whose terms a statement's rule may ask for.
+
+        Args:
+            card_id: The card's account id.
+        """
+        self._card_id = card_id
+
+    @cached_property
+    def loaded(self) -> "list[CreditCardParams]":
+        """The card's terms versions as stated, none for a dormant card."""
+        return load_card_term_versions(self._card_id)
+
+    @property
+    def versions(self) -> "list[CreditCardParams]":
+        """The card's terms versions, refusing a card that has none.
+
+        Returns:
+            The versions, non-empty.
+
+        Raises:
+            AmountUnresolvable: A dormant card has no statement to price from,
+                a state the setup door refuses.
+        """
+        if not self.loaded:
+            raise AmountUnresolvable(
+                f"Card {self._card_id}'s payment is worked out from a statement "
+                "and the card has no terms, so it has no statement. State the "
+                "card's terms first."
+            )
+        return self.loaded
+
+
+@dataclass(frozen=True)
+class _Payment:
+    """A payment the rule prices: a worked-out row, or one asked of a due date.
+
+    All the rule reads of a payment, so a payment that is no row can be asked
+    too (:meth:`~._card_payment.CardPayments.statements_to_fall_due`).
+
+    Attributes:
+        mode: The amount it pays.
+        dated_on: Its dated day.
+        lands_on: The day it joins the card's running total, or would: its
+            dated day for a row outside the plan, which never does, and ruling
+            R-G's landing for one asked of a due date.
+        on_paydays: Whether it repeats on paydays, so that its date is only its
+            paycheck's (:func:`~app.services.payoff_row.repeats_on_paydays`).
+        counts_to: The latest date money can carry and still shrink it.
+        transfer_id: Its row, whose own money is never a credit against it;
+            ``None`` for one asked of a due date, which has no money of its own.
+    """
+
+    mode: CardPaymentModeEnum
+    dated_on: date
+    lands_on: date
+    on_paydays: bool
+    counts_to: date
+    transfer_id: "int | None"
+
+
+def _payment_of(
+    definition: TransferTemplate,
+    paycheck: DerivedPeriod,
+    *,
+    dated_on: date,
+    lands_on: date,
+    transfer_id: "int | None",
+) -> _Payment:
+    """Return the payment one of *definition*'s rows or occurrences is, as the rule reads it.
+
+    **The one builder for a row and an occurrence** (task#4526): a
+    worked-out row in the plan or outside it, and an occurrence past the last
+    saved paycheck that no row answers (:mod:`._card_estimate`), so the two
+    cannot read their mode, their repeat or the last day money counts
+    against them two ways.
+
+    Args:
+        definition: The payment's definition: its settings name the mode and
+            its rule the repeat.
+        paycheck: The paycheck the row is filed in, or the occurrence's row
+            would be.
+        dated_on: Its dated day.
+        lands_on: The day it joins the card's running total.
+        transfer_id: Its row's id; ``None`` for an occurrence, which has no
+            money of its own.
+
+    Returns:
+        The :class:`_Payment`.  The latest date money can carry and still
+        shrink it is *dated_on* for a payment on deadlines, and for one
+        repeating on paydays the later of *dated_on* and *paycheck*'s last day
+        (:mod:`._card_payment`'s docstring).  A payoff row is never moved
+        (ruling#4910), but one can be dated after its paycheck ends: a
+        scheduled payment moved there, which the chooser's Keep leaves as it is
+        when the card's payment is switched to paydays.  Money dated by its own
+        day is still its to count.  Its paycheck's last day alone falls before
+        the rule's day there, and the money it counts after that day
+        (:func:`~._card_credits._counted_after`) would come out negative.
+    """
+    on_paydays = repeats_on_paydays(definition)
+    return _Payment(
+        mode=ref_cache.card_payment_mode_member(
+            definition.card_payment_settings.mode_id,
+        ),
+        dated_on=dated_on,
+        lands_on=lands_on,
+        on_paydays=on_paydays,
+        counts_to=max(paycheck.end_date, dated_on) if on_paydays else dated_on,
+        transfer_id=transfer_id,
+    )
+
+
+def _day_before_the_row(_on_paydays: bool, dated_on: date, _terms: _CardTerms) -> date:
+    """Return the rule's day for the balance: the end of the day before the row."""
+    return dated_on - _ONE_DAY
+
+
+def _end_of_the_statement(on_paydays: bool, dated_on: date, terms: _CardTerms) -> date:
+    """Return the rule's day for a statement: the end of the day before its close.
+
+    A row repeating on paydays pays the last statement to close STRICTLY before
+    its day: the cycle holding the day before the row opened on that close.  Any
+    other row's day is a deadline (:mod:`._card_payment`'s docstring).
+    """
+    if on_paydays:
+        closes = cycle_containing(terms.versions, dated_on - _ONE_DAY).opens
+    else:
+        closes = close_of_statement_paid_on(terms.versions, dated_on)
+    return closes - _ONE_DAY
+
+
+def _what_is_owed(owed_then: Decimal, _valued_on: date, _terms: _CardTerms) -> Decimal:
+    """Return the balance or the statement balance: what was owed on the rule's day."""
+    return owed_then
+
+
+def _the_statement_minimum(
+    owed_then: Decimal, valued_on: date, terms: _CardTerms,
+) -> Decimal:
+    """Return the minimum of the statement whose balance is *owed_then*."""
+    return minimum_payment(terms.versions, valued_on + _ONE_DAY, owed_then)
+
+
+@dataclass(frozen=True)
+class _ModeRule:
+    """What one mode reads: the rule's day, A from what was owed on it, and X.
+
+    Attributes:
+        valued_on: Whether the payment repeats on paydays, its dated day and
+            the card's terms to the rule's day.
+        figure: What was owed on that day, that day and the terms, to A.
+        payments_only: Whether X counts payments alone: a minimum is met by
+            a payment, and a refund lowers what is owed but is none
+            (ruling#4258), so it shrinks A, and the ceiling, but not X.
+    """
+
+    valued_on: "Callable[[bool, date, _CardTerms], date]"
+    figure: "Callable[[Decimal, date, _CardTerms], Decimal]"
+    payments_only: bool
+
+
+# One entry per amount, keyed by the member.  A member added to the enum raises
+# at this lookup instead of pricing as whichever arm happened to be last.
+_MODE_RULES = {
+    CardPaymentModeEnum.CARD_BALANCE: _ModeRule(
+        _day_before_the_row, _what_is_owed, payments_only=False,
+    ),
+    CardPaymentModeEnum.STATEMENT_BALANCE: _ModeRule(
+        _end_of_the_statement, _what_is_owed, payments_only=False,
+    ),
+    CardPaymentModeEnum.MINIMUM_PAYMENT: _ModeRule(
+        _end_of_the_statement, _the_statement_minimum, payments_only=True,
+    ),
+}
+
+
+def _asked_of(due_on: date, on: date) -> "dict[CardPaymentModeEnum, _Payment]":
+    """Return the payments a statement's due date asks, one per amount.
+
+    The payment :mod:`._card_payment`'s statements still to fall due are priced
+    by: no row, dated the due date, repeating on no payday, counting money
+    dated by the due date, and landing where ruling R-G lands a row dated that
+    day.
+
+    Args:
+        due_on: The due date.
+        on: The pass's day.
+
+    Returns:
+        One :class:`_Payment` per member.
+    """
+    lands_on = landing_day(due_on, on)
+    return {
+        mode: _Payment(
+            mode=mode, dated_on=due_on, lands_on=lands_on,
+            on_paydays=False, counts_to=due_on, transfer_id=None,
+        )
+        for mode in CardPaymentModeEnum
+    }

@@ -12,6 +12,7 @@ from app.extensions import db as _db
 from app.models.statement_match import StatementMatch
 from app.models.transaction import Transaction
 from app.services import statement_match
+from app.services.balance_at import BalanceContext
 from app.services.statement_match import MatchSubmission, Consent, ReviewedBatch
 
 from tests._test_helpers import purchases_of, count_amount_bases
@@ -461,6 +462,7 @@ def test_a_scope_serves_the_screen_and_the_doors_alike(app, db, seed_user):
         assert len(review.proposals) == 1
         proposal = review.proposals[0]
         outcome = statement_match.apply_reviewed(ReviewedBatch(
+            transfers=(),
             consent=Consent.TICKED,
             incomes=(),
             skips=(),
@@ -522,7 +524,7 @@ class TestThePassHoldsONEAmountBasis:
 
             built = count_amount_bases(monkeypatch)
             scope = statement_match.ReviewScope.build(
-                seed_user["user"].id, seed_user["account"].id,
+                BalanceContext.build(seed_user["user"].id), seed_user["account"].id,
             )
 
             assert len(scope.candidates.rows) >= 8, (

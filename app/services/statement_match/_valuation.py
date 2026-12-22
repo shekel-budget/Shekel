@@ -70,6 +70,7 @@ from app.utils.balance_predicates import is_projected
 
 from ._leg_valuation import (
     leg_candidate,
+    matched_elsewhere,
     repriced_leg,
 )
 from ._settle_price import settle_prices
@@ -181,6 +182,7 @@ def purchase_candidate(
         states_own_figure=True,
         parent_id=entry.transaction_id,
         envelope_definition_id=entry.transaction.template_id,
+        category_id=entry.transaction.category_id,
         # WHERE it is budgeted: its envelope's paycheck, read off the parent
         # this label already reads (plan step ``bank_import:X-gz``).
         period=calendar.period_by_id(entry.transaction.pay_period_id),
@@ -227,13 +229,13 @@ def _states_own_figure(txn: Transaction) -> bool:
     about another row.  Measured by the batch suite's own stale-price case,
     which booked `-60.00` against a payback re-derived to `50.00`.
 
-    One side of a TRANSFER is the third member of that class and is NOT
-    folded in: the candidate's ``transfer_id`` already states it, and what
-    the owner must do about one is different (change the transfer, not a
-    purchase), which is why the accept door gives it its own sentence.  It
-    never reaches this function: a transfer's side is offered as its LEG or
-    its leg's payment (leaf ``balance:X-bi-6-4c-1``), whose constructors
-    state their own answer.
+    One side of a TRANSFER is not folded in: whether the bank's figure may
+    be written to it is whether the other account's statement has shown its
+    other side (:attr:`~._subjects.CandidateRow.other_side_matched`), a
+    different fact with its own sentence at the accept door.  It never
+    reaches this function: a transfer's side is offered as its LEG or its
+    leg's payment (leaf ``balance:X-bi-6-4c-1``), whose constructors state
+    their own answer.
     :attr:`~._subjects.CandidateRow.figure_is_correctable` is where the two
     facts are read together.
 
@@ -299,6 +301,7 @@ def transaction_candidate(
         settled_on=txn.settled_on,
         is_settled=txn.status.is_settled,
         states_own_figure=_states_own_figure(txn),
+        category_id=txn.category_id,
         is_envelope=txn.tracks_purchases,
         # Its own paycheck, whole: ``expected_on`` / ``expected_through`` are
         # its two ends, derived.
@@ -512,6 +515,7 @@ def settlement_candidate(
         # The ROW's answer: the row's door refuses a figure on a row whose
         # figure is not its own to state, and this is that row's record.
         states_own_figure=_states_own_figure(txn),
+        category_id=txn.category_id,
         is_envelope=txn.tracks_purchases,
         parent_id=txn.id,
         period=period,
@@ -578,6 +582,7 @@ def held_elsewhere_of(
 
 def leg_settlement_candidate(
     leg: TransferLeg, calendar: "PayCalendar", account_id: int,
+    *, other_side_matched: bool,
 ) -> "CandidateRow | None":
     """Return a transfer leg's DATED covering movement as the candidate every consumer shares.
 
@@ -620,6 +625,10 @@ def leg_settlement_candidate(
             (``transfer_legs.recorded_transfer_legs``).
         calendar: The pass's :class:`~app.services.pay_calendar.PayCalendar`.
         account_id: The screen's account.
+        other_side_matched: Whether a bank line on the other account is
+            matched to the transfer's other side
+            (:func:`~._leg_valuation.matched_elsewhere`), for
+            :func:`~._leg_valuation.leg_candidate`'s reason.
 
     Returns:
         Its :class:`~._subjects.CandidateRow`, or ``None`` when the leg has
@@ -642,6 +651,7 @@ def leg_settlement_candidate(
     # identity with its parent's record).
     candidate = leg_candidate(
         leg, calendar, cash_ledger.movement_cash_leg(leg, record),
+        other_side_matched=other_side_matched,
     )
     if candidate is None:
         return None
@@ -702,7 +712,11 @@ def repriced(
             way.  Nothing an accept act does -- settling rows, creating
             purchases -- writes a salary profile, a payday or a loan
             parameter, which is the same argument that lets the calendar
-            beside it be shared across the pass.
+            beside it be shared across the pass.  **A card's worked-out payment
+            is the one exception** (task#2859): its price is read off the
+            pass's memoized fold, so it stays what it was when the pass first
+            folded the card, and what refuses a stale one is
+            :func:`~._accept._reject_drifted_under_the_act`.
         account_id: The pass's account (:class:`~._scope.ReviewScope`), the
             screen a SETTLEMENT is re-read for (:func:`settlement_candidate`:
             its partition and its label) -- so a payment re-pointed onto
@@ -855,4 +869,9 @@ def _leg_payment(
     if not legs:
         return None
     (leg,) = legs
-    return leg_settlement_candidate(leg, calendar, account_id)
+    return leg_settlement_candidate(
+        leg, calendar, account_id,
+        other_side_matched=bool(
+            matched_elsewhere(account_id, (leg.transfer.id,)),
+        ),
+    )

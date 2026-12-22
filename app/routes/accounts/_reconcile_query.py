@@ -4,9 +4,9 @@ Shekel Budget App -- What the Reconcile page's REQUEST asked for
 Three readers of the query string, one per argument the screen carries --
 which TAB is open, whether the bound on the settled tabs is lifted, and which
 card's MATCH pane renders in the document (plan step ``bank_import:X-gi-1``)
--- and, since plan step ``bank_import:X-gi-2a``, the reader of what the FORM
-holds for one card's MATCH tab, and the ask the page is handed for the card it
-opens.
+-- and, since plan step ``bank_import:X-gi-2a``, the readers of what the FORM
+holds for one card's MATCH tab and its ADD tab, and the ask the page is handed
+for the card it opens.
 
 **They are here because the page module is FULL**, and that is the honest
 reason rather than a discovered cohesion: ``statement_reconcile`` stood at 993
@@ -29,19 +29,33 @@ Services boundary: these are HTTP-shaped concerns.  What they import from the
 service package is only the VALUES they hand back --
 :class:`~app.services.statement_match.Tab`,
 :class:`~app.services.statement_match.OpenedAsk`,
-:class:`~app.services.statement_match.MatchSubmission` -- and the one schema
-the form reader grades with.
+:class:`~app.services.statement_match.MatchSubmission` and
+:class:`~app.services.statement_match.PurchaseCreation`.  Each form reader is
+the validation package's payload reader and schema for its tab, and the
+construction :mod:`._statement_doors` builds the pass's own acts with.
 """
 
 from flask import abort, request
 
 from app.routes.accounts._statement_doors import (
+    purchase_creation,
     refusal_sentence,
     submitted_match,
 )
-from app.schemas.validation.statement_reconcile import reconcile_match_payload
-from app.schemas.validation.statements import StatementMatchSchema
-from app.services.statement_match import MatchSubmission, OpenedAsk, Tab
+from app.schemas.validation.statement_reconcile import (
+    reconcile_creation_payload,
+    reconcile_match_payload,
+)
+from app.schemas.validation.statements import (
+    StatementMatchSchema,
+    StatementPurchaseSchema,
+)
+from app.services.statement_match import (
+    MatchSubmission,
+    OpenedAsk,
+    PurchaseCreation,
+    Tab,
+)
 from app.utils.digit_strings import parse_row_id
 
 #: The schema that grades ONE card's MATCH tab, constructed at import like
@@ -50,6 +64,10 @@ from app.utils.digit_strings import parse_row_id
 #: a card priced by the live fragment, the same card priced by the page on
 #: Apply, and the same card the pass applies are graded by one set of rules.
 _match_schema = StatementMatchSchema()
+
+#: The same for ONE card's ADD tab, whose held rows are listed again when the
+#: owner picks another envelope.
+_purchase_schema = StatementPurchaseSchema()
 
 
 def requested_tab() -> Tab:
@@ -76,7 +94,7 @@ def requested_tab() -> Tab:
     Raises:
         werkzeug.exceptions.NotFound: When the value names no tab at all.
             **A 404 rather than a rendered apology**, which is the answer
-            :func:`~.bank_agreement._requested_day` already gives for the same
+            :func:`~._asked_day.requested_day` already gives for the same
             shape: nothing composes this URL by hand, so a value that does not
             resolve is a tampered or stale request rather than a person
             mid-edit.
@@ -227,6 +245,34 @@ def read_match(
     if errors:
         return None, refusal_sentence(errors)
     return submitted_match(_match_schema.load(payload)), None
+
+
+def read_creation(
+    form, line_id: int,
+) -> "tuple[PurchaseCreation | None, str | None]":
+    """Return what *form* holds for one card's ADD tab, graded.
+
+    :func:`read_match`'s twin for the other tab, and Apply's own reading of it:
+    one payload reader, one schema and one construction.
+
+    Args:
+        form: The request's ``MultiDict``.
+        line_id: The bank line whose card to read.
+
+    Returns:
+        ``(creation, refusal)``: the
+        :class:`~app.services.statement_match.PurchaseCreation` and ``None``;
+        ``None`` twice where the owner has picked nowhere to put the line; or
+        ``None`` and the schema's own sentence where the body is not one this
+        page could have rendered.
+    """
+    payload = reconcile_creation_payload(form, str(line_id))
+    if payload is None:
+        return None, None
+    errors = _purchase_schema.validate(payload)
+    if errors:
+        return None, refusal_sentence(errors)
+    return purchase_creation(_purchase_schema.load(payload)), None
 
 
 def opened_ask(line_id: "int | None", submitted=None) -> "OpenedAsk | None":

@@ -35,10 +35,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
+from typing import TYPE_CHECKING
 from decimal import Decimal
 
 from ._sides import MatchSides
 from ._subjects import CandidateRow, RowKind
+
+if TYPE_CHECKING:  # pragma: no cover -- annotations only
+    from app.models.statement_import import BankStatementLine
 
 
 def merchant_label(merchant: "str | None", description: str) -> str:
@@ -216,6 +220,41 @@ def day_made(line) -> date:
         Its budget-clock day.
     """
     return line.transaction_on or line.posted_on
+
+
+def as_bank_line(row: "BankStatementLine") -> BankLine:
+    """Return *row* as the value the proposer and the screen share.
+
+    **PUBLIC since plan step ``bank_import:X-gj-4c-2``, and the promotion is
+    ``CLAUDE.md`` rule 14 rather than a widening for its own sake.**  A second
+    reader needs it -- :func:`~._skipping.skipped_acts`, which lists the
+    recorded skips the Skipped tab renders -- and every one of its eight fields
+    would otherwise be spelled a second time, including the ``Decimal(str(...))``
+    that keeps a float off a money value.
+
+    **Beside** :class:`BankLine` **since task#5273**, where rule 14 places it
+    first.  It stood in :mod:`._reads` while this module was at 996 lines of
+    1,000; at 551 it has the room, and the membership walk
+    (:func:`~._undisposed.inbox_partition`) now proposes a payment line
+    itself, which it could not reach in :mod:`._reads`, the module that
+    imports the walk.
+
+    Args:
+        row: A recorded line.
+
+    Returns:
+        Its :class:`BankLine`.
+    """
+    return BankLine(
+        line_id=row.id,
+        posted_on=row.posted_on,
+        amount=Decimal(str(row.amount)),
+        description=row.description,
+        transaction_on=row.transaction_on,
+        merchant_id=row.merchant_id,
+        merchant=row.merchant_name,
+        source_category=row.source_category,
+    )
 
 
 @dataclass(frozen=True)
@@ -439,12 +478,14 @@ class MatchProposal:
 
     @property
     def review_class(self) -> str:
-        """Return which of four things accepting this proposal would DO.
+        """Return which of six things accepting this proposal would DO.
 
         ``"reprice"`` when the two sides state different figures,
-        ``"confirm"`` when it changes no recorded day, ``"correct"`` when it
-        moves one the app had wrong, ``"settle"`` when no member carries a day
-        at all and the match is what marks the money as having moved.
+        ``"redate"`` when it moves a purchase's own date, and
+        ``"reprice_redate"`` when it does both; otherwise ``"confirm"`` when
+        it changes no recorded day, ``"correct"`` when it moves one the app
+        had wrong, ``"settle"`` when no member carries a day at all and the
+        match is what marks the money as having moved.
 
         **A PARTITION, and that is what the review screen's sweep controls
         rest on** (plan step ``bank_import:X-f6a-3c-2``, developer ruling
@@ -456,8 +497,8 @@ class MatchProposal:
         27 / 46 / 51 of 124 and they sum -- which is the property a caption
         counting them has to be able to rely on.
 
-        **``"reprice"`` is the fourth member and it takes PRECEDENCE, on
-        ruling R-FZ(c)'s own criterion** (plan step ``bank_import:X-f6d-1``,
+        **``"reprice"`` takes PRECEDENCE over the day classes, on ruling
+        R-FZ(c)'s own criterion** (plan step ``bank_import:X-f6d-1``,
         developer decision 2026-08-22).  A near miss moves an AMOUNT as well
         as a day, which is the only act on this card that changes what money
         was spent; classing it by its day effect alone would put it on the
@@ -467,14 +508,25 @@ class MatchProposal:
         per row, so nothing is hidden by the reclassification -- what changes
         is which sweep the proposal answers to.
 
+        **A match that moves a purchase's own date is never under a caption
+        that does not say so** (finding#4861).  That date is the one the owner
+        typed, undoing the match does not put it back, and until step#4856
+        such a match was swept as ``"settle"`` or ``"correct"``, whose
+        captions speak only of the day the money moved.  Both facts can be
+        true of one near miss, so the pair has a class rather than either
+        caption being silent about the other.
+
         It is derived HERE rather than as a Jinja condition for the reason
         :attr:`confirms` is: ``day_gap`` is three-valued, and a template
         reading ``None`` as falsy would sweep the settle class in with the
         confirm class -- the exact collapse that caption was made three-valued
         to stop.
         """
+        redates = bool(self.redated_purchases)
         if self.reprices:
-            return "reprice"
+            return "reprice_redate" if redates else "reprice"
+        if redates:
+            return "redate"
         if self.day_gap is None:
             return "settle"
         return "confirm" if self.day_gap == 0 else "correct"
@@ -492,10 +544,11 @@ class MatchProposal:
     def redated_purchases(self) -> "tuple[CandidateRow, ...]":
         """Return the member purchases whose PURCHASE day accepting would move.
 
-        The screen's own question, answered by
-        :func:`corrected_purchase_day` rather than by a second date test in a
-        Jinja condition -- where the rule would be stated twice and the two
-        would diverge the first time either changed.
+        Asked by the card's sentence (:func:`~._sentence.for_proposal`), which
+        says the move before the press, and by :attr:`review_class`, which
+        keeps it out of a sweep that does not (finding#4861).  Answered by
+        :func:`corrected_purchase_day`, the rule the accept door writes by,
+        so the page and the write cannot part.
 
         Empty for every proposal that only moves a posting day, which is most
         of them: measured on the developer's own statement, 3 of the 44
@@ -515,26 +568,6 @@ class MatchProposal:
         earliest day the bank states for this proposal's lines.
         """
         return self.days.happened_on
-
-    @property
-    def redate_gap(self) -> "int | None":
-        """Return the FURTHEST a purchase day would move, in days.
-
-        **The screen named the day a purchase moves TO and never the day it
-        moves FROM**, on the one write a release cannot undo -- so a reviewer
-        was shown "corrects 1 purchase date(s) to 2026-05-30" with nothing
-        saying the app currently holds 2026-07-27.  The posting-day caption
-        beside it has always stated its distance; this is that caption's twin.
-        Found by adversarial financial review 2026-08-18.
-
-        ``None`` when nothing would be re-dated.
-        """
-        moved = self.redated_purchases
-        if not moved:
-            return None
-        return max(
-            (row.expected_on - self.days.happened_on).days for row in moved
-        )
 
     @property
     def posts_on(self) -> date:

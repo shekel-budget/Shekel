@@ -42,11 +42,11 @@ from app.services import paycheck_calculator, retirement_dashboard_service
 from app.services.pay_calendar import PayCadence, PayCalendar, days_paid_for
 from app.services.pay_list_service import pay_rows
 from app.services.pay_rhythm import Era, FixedDays, Monthly, Rhythm, SemiMonthly
-from app.services.paycheck_calculator._calendar_questions import _get_cumulative_wages
 from app.services.payroll_basis import PayrollBasis, RhythmChangeWithoutPay
 from app.services.salary_raises import RaiseTerms
 from app.utils.business_days import SATURDAY
 from tests._tax_configs import own_year_rules
+from tests.test_services.test_paycheck_calculator._helpers import wages_before
 
 _NONE = BusinessDayShiftEnum.NONE
 
@@ -64,12 +64,17 @@ class _Entry:
 
 @dataclass
 class _Profile:
-    """The profile attributes the walk reads: its pay list, its lines and its pay periods."""
+    """The profile attributes the walk reads: its pay list, its lines and its pay periods.
+
+    And its pay stubs, none here: the year's payroll-tax count picks the stub
+    that priced each earlier payday (plan step step#2637).
+    """
 
     pay_entries: list
     lines: list = field(default_factory=list)
     raises: list = field(default_factory=list)
     period_end_days_before_payday: int = 6
+    pay_stubs: list = field(default_factory=list)
 
 
 def _era(day, cadence_days):
@@ -820,7 +825,7 @@ class TestARaiseOnNewYearsDay:
         paycheck's wages are its base.
         """
         basis = _basis(_biweekly(), [(_OPENS, "2060.00")], _NEW_YEARS_RAISE)
-        assert [_get_cumulative_wages(basis, payday) for payday in (
+        assert [wages_before(basis, payday) for payday in (
             date(2027, 12, 30), date(2028, 1, 13), date(2028, 1, 27), date(2028, 2, 10),
         )] == [Decimal("51500.00"), Decimal("0"), Decimal("2090.90"), Decimal("4212.70")]
 

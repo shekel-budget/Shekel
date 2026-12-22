@@ -20,15 +20,19 @@ without each one it requires (`${VAR:?...}`).
   the digest is immutable. For production enforcement, use `${VAR:?msg}`
   interpolation so a missing digest fails the compose parse loud.
 - **Hardening defaults:** `security_opt: [no-new-privileges:true]`,
-  `cap_drop: [ALL]`, `read_only: true`, non-root `user:`, `tmpfs:` for any path
+  `cap_drop: [ALL]`, `read_only: true`, non-root `user:` (but the app and migrate
+  run as their image's own, `USER 65520:65520`, and no compose file sets theirs:
+  production's rollback starts an older image, which cannot run as another number,
+  step#5296), `tmpfs:` for any path
   the process writes, with `:mode=1777` where the image's own directory is root's:
   a tmpfs takes the mode of the directory it covers (finding#4685). Add caps back one at a time with a comment explaining the
   specific entrypoint step that needs them.
 - **Docker secrets (compose v2, non-Swarm):** `uid:`/`gid:`/`mode:` in the secret
   reference are silently ignored; the container sees the HOST file's ownership and
   mode. If the process runs as uid X, the host file must be readable by uid X --
-  chown to X (sudo) or `chmod 0644` and rely on directory containment (mode 0700
-  on `secrets/`).
+  give it a group X holds with `sudo chgrp` and mode 0640 (the app's two, group
+  65520, ruling#5384) or `chmod 0644` and rely on directory containment (mode 0700
+  on `secrets/`). The table is `docs/runbook_secrets.md`'s.
 - **Networks:** pin subnets explicitly (`ipam.config.subnet`) for any bridge that
   `FORWARDED_ALLOW_IPS` or `set_real_ip_from` reference -- otherwise an
   auto-assigned subnet silently drifts on recreate and the trust boundary breaks.

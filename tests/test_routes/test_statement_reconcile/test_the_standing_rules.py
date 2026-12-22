@@ -23,6 +23,7 @@ from tests.test_services.test_statement_match._builders import (
     an_envelope,
     an_import,
     an_unexplained_outflow,
+    as_shown,
     the_merchant_id,
 )
 
@@ -129,7 +130,10 @@ class TestTheReceiptOffersOneStandingRulePerMerchant:
         db.session.query(MerchantRule).delete()
         db.session.commit()
 
-        offered = form_fields(body, "/reconcile/merchants")
+        offered = form_fields(
+            body,
+            f"/accounts/{seed_user['account'].id}/statements/reconcile/merchants",
+        )
         chosen = _choosing(
             offered, f"rule-{merchant_id}", f"t:{envelope.template_id}",
         )
@@ -161,7 +165,10 @@ class TestTheReceiptOffersOneStandingRulePerMerchant:
         db.session.query(MerchantRule).delete()
         db.session.commit()
 
-        offered = form_fields(body, "/reconcile/merchants")
+        offered = form_fields(
+            body,
+            f"/accounts/{seed_user['account'].id}/statements/reconcile/merchants",
+        )
         assert (f"rule-{merchant_id}", "unset") in offered, (
             "the offer arrived pre-selected, so Save would record an answer "
             "the owner never gave"
@@ -269,9 +276,11 @@ class TestTheROUTEHandsTheOfferWhatTheDoorAPPLIED:
             data=MultiDict([
                 ("csrf_token", "x"),
                 ("ok", str(lands.id)),
+                (f"line-{lands.id}", as_shown(lands).token),
                 (f"verb-{lands.id}", "add"),
                 (f"destination-{lands.id}", str(envelope.id)),
                 ("ok", str(far.id)),
+                (f"line-{far.id}", as_shown(far).token),
                 (f"verb-{far.id}", "add"),
                 (f"destination-{far.id}", "new"),
                 (f"envelope_name-{far.id}", "Faraway"),

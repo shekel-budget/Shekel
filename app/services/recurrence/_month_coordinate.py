@@ -494,7 +494,7 @@ def _require_weekday_reading_pair(
 
     **The one statement of the invariant, held at CONSTRUCTION** by both value
     types, beside :func:`~._nominal_day._require_nominal_day_pair` and
-    ``_resolution._require_month_ceiling_pair`` (plan step
+    ``_spec._require_month_ceiling_pair`` (plan step
     ``recurrence:R8-c``).  Two refusals:
 
     * **beside a nominal day** -- the exclusive arc ruling **R-R25** put on

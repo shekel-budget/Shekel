@@ -202,7 +202,7 @@ jobs:
 
   tools:
     runs-on: ubuntu-26.04
-    timeout-minutes: 10  # longest of 58 runs: 4.30 min
+    timeout-minutes: 25  # longest of 1 run with forge/host: 11.37 min (run 50982517562)
     steps:
       # ── 1. Check out the repository ──────────────────────────────
       - name: Checkout code
@@ -221,6 +221,20 @@ jobs:
         with:
           install: all
 
+      # ``forge/host``'s tests build and install Arch packages as homelab-apply
+      # does on the host (step#5337): makepkg, and binutils' strip, which it
+      # requires; pacman, pacman-conf and repo-add, the throwaway machine's,
+      # whose pacman runs under fakeroot; bsdtar, which writes a re-packed
+      # package's .MTREE; and acl's setfacl, which grants the writes the check
+      # must find.  GitHub's image carries some of them, and this step names
+      # them all.  Ubuntu 26.04 carries pacman and makepkg 7.1.0, the host's
+      # (measured 2026-12-21), and apt checks the archive's signature.
+      - name: Install what forge/host's tests build packages with
+        run: |
+          sudo apt-get update -q
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
+            pacman-package-manager makepkg binutils fakeroot libarchive-tools acl
+
       # ── 4b. Every tools package, at one floor, in one step ───────
       # Each package's 10.00/10 pylint floor and its tests: quill
       # (tools/quill/: the private tracker's setup and the ``quill`` command;
@@ -235,8 +249,10 @@ jobs:
       # runs; ruling#2351, ruling#2449, ruling#2829).  Beside them, the
       # forge's own Python: ``forge/ci-inputs`` (the server that answers CI's
       # sealed machines, and the filler that fetches what they need beforehand;
-      # step#4458) and ``forge/updates`` (that Renovate watches every version
-      # pinned here; step#4379).  A job of its own, beside
+      # step#4458), ``forge/updates`` (that Renovate watches every version
+      # pinned here; step#4379) and ``forge/host`` (homelab-apply, the one way
+      # a change reaches what root runs on the host, and root-inputs-check;
+      # step#5337).  A job of its own, beside
       # lint and the shards rather than ahead of them.  ``yaml`` (PyYAML, in
       # the lock's dev group) is what ``tools/ci/test_ci_workflow.py`` reads
       # THIS file with, which is why the step follows the install.
@@ -262,6 +278,8 @@ jobs:
           pytest forge/ci-inputs -c /dev/null -q
           pylint forge/updates/*.py --fail-under=10 --fail-on=E,F --output-format=colorized
           pytest forge/updates -c /dev/null -q
+          pylint forge/host/*.py --fail-under=10 --fail-on=E,F --output-format=colorized
+          pytest forge/host -c /dev/null -q
 
   tax-law:
     runs-on: ubuntu-26.04
@@ -691,6 +709,28 @@ jobs:
           found="$(find / -xdev \( -name pip -o -name "pip[0-9]*" -o -name "pip-*" -o -name uv -o -name uvx -o -name "uv-*" \) -print)" || exit 1
           echo "${found:-no pip and no uv}"
           test -z "${found}"
+          '
+
+      # The app's user writes nothing of the image but the two mount points
+      # new volumes copy their owner from, and reads every file of the app
+      # and its venv (ruling#5386): the code and the home folder are root's,
+      # and COPY keeps the build context's modes, so a file the context holds
+      # unreadable would fail only when the app first imported it.  Run as
+      # the image's own user, its USER, which ``id`` prints; the number is
+      # test_dockerfile.py's to hold.  Measured 2026-12-21 on the rootless
+      # daemon: the built image passes; today's image (code and home its
+      # user's) and one with uv's 0666 lock file left in the venv each fail.
+      - name: The image's user writes only its two mount points
+        shell: bash
+        run: |
+          docker run --rm --network none --entrypoint sh "${IMAGE}" -c '
+          id
+          unreadable="$(find /home/shekel /opt/venv ! -readable -print)" || exit 1
+          writable="$(find /home/shekel /opt/venv /var/www -writable -print)" || exit 1
+          echo "unreadable: ${unreadable:-none}"
+          echo "writable: ${writable:-none}"
+          test -z "${unreadable}" \
+              && test "${writable}" = "$(printf "%s\n" /home/shekel/app/state /var/www/static)"
           '
 
       # The Dockerfile's ENV TZ pins the image's process clock to the app's

@@ -491,11 +491,14 @@ Follows `docs/design/overhaul_plan.md`, "Process per screen":
    page, the home<->mortgage link, and the analytics-chart fix; 32 tests, full suite green. See the
    "Implemented" subsection above for the as-built design (the form field became a setup page; the
    collateral link and equity card are net-new beyond Decision 5).
+
 1. **Gate A confirm** (this audit's rebuild decisions).
+
 2. **Loop A** scratch mockups for the Net Worth Cockpit in /tmp (never committed), screenshot rounds
    via `tests/manual/shoot.py`, iterate, lock the visual here. DONE 2026-06-24: round 1 produced
    three hero-band directions (A single-canvas, B chart-forward, C compact); the developer chose
    **B**. Rulings recorded above (Rebuild decisions 6-10; Loop A build refinements).
+
 3. **Loop B** (gated, full suite per phase).
    **P1 net-worth headline and forward-series producer DONE** (`e5ecd26`, shared
    `net_worth_kernel`). **P2 BACKEND (Opus) DONE 2026-06-25 on dev** -- the cockpit data contract

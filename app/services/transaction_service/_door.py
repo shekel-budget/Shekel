@@ -75,8 +75,10 @@ class StatedRecord:
             when the statement matcher stopped naming its own account.
             Read by the SETTLE arm, which hands it to the verb, and by the
             identity arm, which re-points a settled row's covering movement
-            when it names an account other than the recorded one; ``None``
-            means nobody named one.
+            when it names an account other than the recorded one -- but on
+            a row put on the card from another account, which refuses it
+            (``status_seam.tender_for_status``, task#3289);
+            ``None`` means nobody named one.
     """
 
     figure: StatedFigure | None = None
@@ -114,8 +116,8 @@ def apply_requested_status(
     So the routes stop choosing.  A door states the status the USER asked for
     and this decides what applying it means.  After plan step X-ap the only
     ``app/`` callers of the seam are this function, :func:`._settle.settle_transaction`,
-    :func:`._envelope_close.settle_from_entries`, ``credit_workflow`` (Credit and its revert,
-    neither of them settled statuses) and ``transfer_service._status`` (a transfer,
+    :func:`._envelope_close.settle_from_entries`, ``credit_workflow`` (an old Credit row's
+    revert, not a settled status) and ``transfer_service._status`` (a transfer,
     one row, which settles through ``transfer_service`` because every write of a
     transfer does: the transfer paragraph of ``CLAUDE.md``'s Architecture) -- so
     a FOURTH transaction settle door cannot be opened by reaching for the obvious
@@ -278,9 +280,11 @@ def _correction_for_status(
         ValidationError: When the status settles nothing (propagated from
             :func:`~app.services.status_seam.reject_figure_without_settled_status`
             / :func:`~app.services.status_seam.reject_tender_without_settled_status`),
-            when the row takes its figure from its own purchases, when a
-            tender arrives for a row recording no payment movement, or from
-            the tender gate.
+            when a tender arrives for a row put on the card from another
+            account, whose way off it is Undo CC (propagated from the
+            tender's reading, task#3289), when the row takes its
+            figure from its own purchases, when a tender arrives for a row
+            recording no payment movement, or from the tender gate.
         NotFoundError: When *tender_account_id* names no account of the row's
             owner (the gate's 404).
     """

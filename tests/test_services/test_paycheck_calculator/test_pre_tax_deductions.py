@@ -4,7 +4,7 @@ from datetime import date
 from decimal import Decimal, ROUND_HALF_UP
 
 from app.services.paycheck_calculator import calculate_paycheck
-from tests._tax_configs import hand_built_law
+from tests._tax_configs import hand_built_law, payroll_on
 from tests._test_helpers import payroll_basis
 
 from ._helpers import (
@@ -42,10 +42,15 @@ class TestPreTaxDeductionTaxImpact:
     std_deduction=$15,000) and nc_state_config (NC 4.5% flat, no state
     standard deduction) unless otherwise noted.
 
+    The state line is NC-30's method on the fake's figures since step#2682:
+    annualised, less the deduction, times the rate, back over 26, to the
+    WHOLE DOLLAR, so a reduction is the deduction x rate only up to that
+    rounding of each side.
+
     Baseline reference (no deductions, $60k salary, established by
     TestCalculatePaycheckPipeline.test_basic_paycheck_no_deductions):
-      gross=2307.69, federal=173.08, state=103.85, SS=143.08,
-      medicare=33.46, net=1854.22
+      gross=2307.69, federal=173.08, state=104.00, SS=143.08,
+      medicare=33.46, net=1854.07
     """
 
     def test_flat_pretax_deduction_reduces_federal_and_state(
@@ -69,12 +74,11 @@ class TestPreTaxDeductionTaxImpact:
             tax = 39,799.94 * 0.10 = $3,979.99  (all in 10% bracket)
             per_period = 3,979.99 / 26 = $153.08
 
-          State:
+          State (NC-30's method, step#2682):
             annual = 2,107.69 * 26 = $54,799.94
-            tax = 54,799.94 * 0.045 = $2,466.00
-            per_period = 2,466.00 / 26 = $94.85
+            per_period = 54,799.94 * 0.045 / 26 = 94.846 -> $95.00
 
-        Without deduction: federal=173.08, state=103.85 (baseline).
+        Without deduction: federal=173.08, state=104.00 (baseline).
         Reduction: federal drops by $20.00 (= $200 * 10% marginal rate),
                    state drops by $9.00 (= $200 * 4.5% flat rate).
         """
@@ -91,13 +95,13 @@ class TestPreTaxDeductionTaxImpact:
         period = _period(start_date=date(2026, 1, 16), period_id=1)
 
         with_ded = calculate_paycheck(
-            payroll_basis(profile, [period]), period,
-            simple_tax_configs
+            payroll_on(payroll_basis(profile, [period]), {2026: simple_tax_configs}),
+            period
         )
 
         # Baseline comparison (from established test):
         baseline_federal = Decimal("173.08")
-        baseline_state = Decimal("103.85")
+        baseline_state = Decimal("104.00")
 
         # Federal tax must be LOWER with pre-tax deduction.
         assert with_ded.taxes.federal == Decimal("153.08"), (
@@ -108,8 +112,8 @@ class TestPreTaxDeductionTaxImpact:
         )
 
         # State tax must be LOWER with pre-tax deduction.
-        assert with_ded.taxes.state == Decimal("94.85"), (
-            f"state_tax: expected 94.85, got {with_ded.taxes.state}"
+        assert with_ded.taxes.state == Decimal("95.00"), (
+            f"state_tax: expected 95.00, got {with_ded.taxes.state}"
         )
         assert with_ded.taxes.state < baseline_state, (
             "Pre-tax deduction must reduce state tax"
@@ -168,12 +172,12 @@ class TestPreTaxDeductionTaxImpact:
         period = _period(start_date=date(2026, 1, 16), period_id=1)
 
         no_ded = calculate_paycheck(
-            payroll_basis(no_ded_profile, [period]), period,
-            simple_tax_configs
+            payroll_on(payroll_basis(no_ded_profile, [period]), {2026: simple_tax_configs}),
+            period
         )
         with_ded = calculate_paycheck(
-            payroll_basis(with_ded_profile, [period]), period,
-            simple_tax_configs
+            payroll_on(payroll_basis(with_ded_profile, [period]), {2026: simple_tax_configs}),
+            period
         )
 
         # SS must be identical -- computed on gross, not taxable.
@@ -220,10 +224,9 @@ class TestPreTaxDeductionTaxImpact:
             tax = 41,399.98 * 0.10 = $4,140.00
             per_period = 4,140.00 / 26 = $159.23
 
-          State:
+          State (NC-30's method, step#2682):
             annual = 2,169.23 * 26 = $56,399.98
-            tax = 56,399.98 * 0.045 = $2,538.00
-            per_period = 2,538.00 / 26 = $97.62
+            per_period = 56,399.98 * 0.045 / 26 = 97.615 -> $98.00
 
           FICA: unchanged at SS=$143.08, Medicare=$33.46
         """
@@ -241,8 +244,8 @@ class TestPreTaxDeductionTaxImpact:
         period = _period(start_date=date(2026, 1, 16), period_id=1)
 
         result = calculate_paycheck(
-            payroll_basis(profile, [period]), period,
-            simple_tax_configs
+            payroll_on(payroll_basis(profile, [period]), {2026: simple_tax_configs}),
+            period
         )
 
         # Deduction amount computed from gross.
@@ -259,8 +262,8 @@ class TestPreTaxDeductionTaxImpact:
         assert result.taxes.federal == Decimal("159.23"), (
             f"federal_tax: expected 159.23, got {result.taxes.federal}"
         )
-        assert result.taxes.state == Decimal("97.62"), (
-            f"state_tax: expected 97.62, got {result.taxes.state}"
+        assert result.taxes.state == Decimal("98.00"), (
+            f"state_tax: expected 98.00, got {result.taxes.state}"
         )
 
         # FICA on gross -- unaffected by percentage deduction.
@@ -272,9 +275,9 @@ class TestPreTaxDeductionTaxImpact:
         )
 
         # Net pay end-to-end.
-        # 2307.69 - 138.46 - 159.23 - 97.62 - 143.08 - 33.46 = 1735.84
-        assert result.earnings.net_pay == Decimal("1735.84"), (
-            f"net_pay: expected 1735.84, got {result.earnings.net_pay}"
+        # 2307.69 - 138.46 - 159.23 - 98.00 - 143.08 - 33.46 = 1735.46
+        assert result.earnings.net_pay == Decimal("1735.46"), (
+            f"net_pay: expected 1735.46, got {result.earnings.net_pay}"
         )
 
     def test_third_paycheck_skipped_deduction_increases_taxes(
@@ -295,16 +298,18 @@ class TestPreTaxDeductionTaxImpact:
           annual_pre_tax = 100 * 26 = $2,600
           federal taxable = (59,999.94 - 2,600 - 15,000) = $42,399.94
           federal = 42,399.94 * 0.10 = $4,239.99 / 26 = $163.08
-          state = (2207.69 * 26) * 0.045 = $2,583.00 / 26 = $99.35
+          state = (2207.69 * 26) * 0.045 / 26 = 99.346 -> $99.00 (NC-30's
+            method, to the dollar, step#2682)
 
         On p3 (3rd paycheck, deduction skipped):
           pre_tax = $0
           federal = $173.08 (same as no-deduction baseline)
-          state = $103.85
+          state = $104.00
 
         Tax increase on 3rd paycheck:
           federal: 173.08 - 163.08 = $10.00 (= $100 * 10% bracket)
-          state: 103.85 - 99.35 = $4.50 (= $100 * 4.5% flat)
+          state: 104.00 - 99.00 = $5.00 ($100 * 4.5% flat = $4.50 before
+            each side is rounded to the dollar)
         """
         profile = FakeProfile(
             pay=Decimal("2307.69"),  # $60,000.00 a year / 26
@@ -324,12 +329,12 @@ class TestPreTaxDeductionTaxImpact:
         all_periods = [p1, p2, p3]
 
         normal = calculate_paycheck(
-            payroll_basis(profile, all_periods), p2,
-            simple_tax_configs
+            payroll_on(payroll_basis(profile, all_periods), {2026: simple_tax_configs}),
+            p2
         )
         third = calculate_paycheck(
-            payroll_basis(profile, all_periods), p3,
-            simple_tax_configs
+            payroll_on(payroll_basis(profile, all_periods), {2026: simple_tax_configs}),
+            p3
         )
 
         # On normal paycheck, deduction applies.
@@ -340,8 +345,8 @@ class TestPreTaxDeductionTaxImpact:
         assert normal.taxes.federal == Decimal("163.08"), (
             f"Normal federal: expected 163.08, got {normal.taxes.federal}"
         )
-        assert normal.taxes.state == Decimal("99.35"), (
-            f"Normal state: expected 99.35, got {normal.taxes.state}"
+        assert normal.taxes.state == Decimal("99.00"), (
+            f"Normal state: expected 99.00, got {normal.taxes.state}"
         )
 
         # On 3rd paycheck, deduction is skipped.
@@ -356,8 +361,8 @@ class TestPreTaxDeductionTaxImpact:
             f"3rd paycheck federal: expected 173.08, "
             f"got {third.taxes.federal}"
         )
-        assert third.taxes.state == Decimal("103.85"), (
-            f"3rd paycheck state: expected 103.85, "
+        assert third.taxes.state == Decimal("104.00"), (
+            f"3rd paycheck state: expected 104.00, "
             f"got {third.taxes.state}"
         )
         assert third.taxes.federal > normal.taxes.federal, (
@@ -373,9 +378,9 @@ class TestPreTaxDeductionTaxImpact:
             f"(= $100 * 10% bracket), "
             f"got {third.taxes.federal - normal.taxes.federal}"
         )
-        assert third.taxes.state - normal.taxes.state == Decimal("4.50"), (
-            f"State increase: expected $4.50 "
-            f"(= $100 * 4.5% flat), "
+        assert third.taxes.state - normal.taxes.state == Decimal("5.00"), (
+            f"State increase: expected $5.00 "
+            f"($100 * 4.5% flat, each side to the dollar), "
             f"got {third.taxes.state - normal.taxes.state}"
         )
 
@@ -399,16 +404,17 @@ class TestPreTaxDeductionTaxImpact:
             taxable = 52,199.94 - 15,000 = $37,199.94
             tax = 37,199.94 * 0.10 = $3,719.99 / 26 = $143.08
 
-          State:
+          State (NC-30's method, step#2682):
             annual = 2,007.69 * 26 = $52,199.94
-            tax = 52,199.94 * 0.045 = $2,349.00 / 26 = $90.35
+            per_period = 52,199.94 * 0.045 / 26 = 90.346 -> $90.00
 
           Federal reduction from baseline: 173.08 - 143.08 = $30.00
             = $300 * 10% bracket rate
-          State reduction from baseline: 103.85 - 90.35 = $13.50
-            = $300 * 4.5% flat rate
+          State reduction from baseline: 104.00 - 90.00 = $14.00
+            ($300 * 4.5% flat = $13.50 before each side is rounded to the
+            dollar)
 
-          Net = 2307.69 - 300 - 143.08 - 90.35 - 143.08 - 33.46 = $1,597.72
+          Net = 2307.69 - 300 - 143.08 - 90.00 - 143.08 - 33.46 = $1,598.07
         """
         profile = FakeProfile(
             pay=Decimal("2307.69"), pay_from=date(2026, 1, 16),  # $60,000.00 a year / 26
@@ -427,8 +433,8 @@ class TestPreTaxDeductionTaxImpact:
         period = _period(start_date=date(2026, 1, 16), period_id=1)
 
         result = calculate_paycheck(
-            payroll_basis(profile, [period]), period,
-            simple_tax_configs
+            payroll_on(payroll_basis(profile, [period]), {2026: simple_tax_configs}),
+            period
         )
 
         assert result.deductions.total_pre_tax == Decimal("300.00"), (
@@ -441,16 +447,16 @@ class TestPreTaxDeductionTaxImpact:
         assert result.taxes.federal == Decimal("143.08"), (
             f"federal_tax: expected 143.08, got {result.taxes.federal}"
         )
-        assert result.taxes.state == Decimal("90.35"), (
-            f"state_tax: expected 90.35, got {result.taxes.state}"
+        assert result.taxes.state == Decimal("90.00"), (
+            f"state_tax: expected 90.00, got {result.taxes.state}"
         )
 
         # Reduction from baseline matches total deduction * marginal rate.
         assert Decimal("173.08") - result.taxes.federal == Decimal("30.00"), (
             "Federal reduction should be $30 = $300 * 10%"
         )
-        assert Decimal("103.85") - result.taxes.state == Decimal("13.50"), (
-            "State reduction should be $13.50 = $300 * 4.5%"
+        assert Decimal("104.00") - result.taxes.state == Decimal("14.00"), (
+            "State reduction should be $14.00: $300 * 4.5%, each side to the dollar"
         )
 
         # FICA still on gross.
@@ -458,8 +464,8 @@ class TestPreTaxDeductionTaxImpact:
         assert result.taxes.medicare == Decimal("33.46")
 
         # End-to-end net pay.
-        assert result.earnings.net_pay == Decimal("1597.72"), (
-            f"net_pay: expected 1597.72, got {result.earnings.net_pay}"
+        assert result.earnings.net_pay == Decimal("1598.07"), (
+            f"net_pay: expected 1598.07, got {result.earnings.net_pay}"
         )
 
     def test_post_tax_deduction_does_not_affect_any_tax(
@@ -472,10 +478,10 @@ class TestPreTaxDeductionTaxImpact:
         leaking into the tax base calculation.
 
         All tax values must match the no-deduction baseline exactly:
-          federal=173.08, state=103.85, SS=143.08, Medicare=33.46
+          federal=173.08, state=104.00, SS=143.08, Medicare=33.46
 
-        Net = 2307.69 - 173.08 - 103.85 - 143.08 - 33.46 - 200.00
-            = $1,654.22
+        Net = 2307.69 - 173.08 - 104.00 - 143.08 - 33.46 - 200.00
+            = $1,654.07
         """
         no_ded_profile = FakeProfile(
             pay=Decimal("2307.69"), pay_from=date(2026, 1, 16),  # $60,000.00 a year / 26
@@ -494,12 +500,12 @@ class TestPreTaxDeductionTaxImpact:
         period = _period(start_date=date(2026, 1, 16), period_id=1)
 
         no_ded = calculate_paycheck(
-            payroll_basis(no_ded_profile, [period]), period,
-            simple_tax_configs
+            payroll_on(payroll_basis(no_ded_profile, [period]), {2026: simple_tax_configs}),
+            period
         )
         post_ded = calculate_paycheck(
-            payroll_basis(post_ded_profile, [period]), period,
-            simple_tax_configs
+            payroll_on(payroll_basis(post_ded_profile, [period]), {2026: simple_tax_configs}),
+            period
         )
 
         # Every tax field must be identical.
@@ -507,7 +513,7 @@ class TestPreTaxDeductionTaxImpact:
             f"Post-tax deduction changed federal: "
             f"{no_ded.taxes.federal} -> {post_ded.taxes.federal}"
         )
-        assert post_ded.taxes.state == no_ded.taxes.state == Decimal("103.85"), (
+        assert post_ded.taxes.state == no_ded.taxes.state == Decimal("104.00"), (
             f"Post-tax deduction changed state: "
             f"{no_ded.taxes.state} -> {post_ded.taxes.state}"
         )
@@ -526,8 +532,8 @@ class TestPreTaxDeductionTaxImpact:
         )
 
         # Only net pay changes (reduced by $200 post-tax).
-        assert post_ded.earnings.net_pay == Decimal("1654.22"), (
-            f"net_pay: expected 1654.22, got {post_ded.earnings.net_pay}"
+        assert post_ded.earnings.net_pay == Decimal("1654.07"), (
+            f"net_pay: expected 1654.07, got {post_ded.earnings.net_pay}"
         )
         assert post_ded.earnings.net_pay == no_ded.earnings.net_pay - Decimal("200.00"), (
             "Net pay should decrease by exactly the post-tax amount"
@@ -542,10 +548,10 @@ class TestPreTaxDeductionTaxImpact:
         deduction reduces the tax base. Post-tax is subtracted after taxes.
 
         Tax values should match the "$200 pre-tax only" scenario:
-          federal=$153.08, state=$94.85, SS=$143.08, Medicare=$33.46
+          federal=$153.08, state=$95.00, SS=$143.08, Medicare=$33.46
 
-        Net = 2307.69 - 200.00 - 153.08 - 94.85 - 143.08 - 33.46 - 150.00
-            = $1,533.22
+        Net = 2307.69 - 200.00 - 153.08 - 95.00 - 143.08 - 33.46 - 150.00
+            = $1,533.07
         """
         profile = FakeProfile(
             pay=Decimal("2307.69"), pay_from=date(2026, 1, 16),  # $60,000.00 a year / 26
@@ -564,16 +570,16 @@ class TestPreTaxDeductionTaxImpact:
         period = _period(start_date=date(2026, 1, 16), period_id=1)
 
         result = calculate_paycheck(
-            payroll_basis(profile, [period]), period,
-            simple_tax_configs
+            payroll_on(payroll_basis(profile, [period]), {2026: simple_tax_configs}),
+            period
         )
 
         # Taxes match the $200 pre-tax scenario (post-tax has no effect).
         assert result.taxes.federal == Decimal("153.08"), (
             f"federal: expected 153.08, got {result.taxes.federal}"
         )
-        assert result.taxes.state == Decimal("94.85"), (
-            f"state: expected 94.85, got {result.taxes.state}"
+        assert result.taxes.state == Decimal("95.00"), (
+            f"state: expected 95.00, got {result.taxes.state}"
         )
         assert result.taxes.social_security == Decimal("143.08"), (
             f"SS: expected 143.08, got {result.taxes.social_security}"
@@ -587,8 +593,8 @@ class TestPreTaxDeductionTaxImpact:
         assert result.deductions.total_post_tax == Decimal("150.00")
 
         # Net pay accounts for both deduction types.
-        assert result.earnings.net_pay == Decimal("1533.22"), (
-            f"net_pay: expected 1533.22, got {result.earnings.net_pay}"
+        assert result.earnings.net_pay == Decimal("1533.07"), (
+            f"net_pay: expected 1533.07, got {result.earnings.net_pay}"
         )
 
     def test_state_tax_with_standard_deduction_and_pretax(
@@ -596,26 +602,29 @@ class TestPreTaxDeductionTaxImpact:
     ):
         """State standard deduction and pre-tax deductions both reduce state tax.
 
-        The state tax pipeline is: (gross - pre_tax) * 26 - state_std_ded,
-        then multiply by flat rate. Both reductions must apply.
+        The state line is NC-30's method (step#2682): (gross - pre_tax) * 26
+        - the deduction it withholds on, times the flat rate, back over 26, to
+        the dollar.  Both reductions must apply.
 
-        Setup: NC 4.5% flat rate WITH $12,750 standard deduction.
+        Setup: 4.5% flat rate WITH a $12,750 standard deduction, which the
+        fake's employers withhold on too.
 
         Without pre-tax deductions:
           annual = 2307.69 * 26 = $59,999.94
           state_taxable = 59,999.94 - 12,750 = $47,249.94
-          tax = 47,249.94 * 0.045 = $2,126.25 / 26 = $81.78
+          per_period = 47,249.94 * 0.045 / 26 = 81.779 -> $82.00
 
         With $200 pre-tax deduction:
           annual = 2107.69 * 26 = $54,799.94
           state_taxable = 54,799.94 - 12,750 = $42,049.94
-          tax = 42,049.94 * 0.045 = $1,892.25 / 26 = $72.78
+          per_period = 42,049.94 * 0.045 / 26 = 72.779 -> $73.00
 
-        Reduction: 81.78 - 72.78 = $9.00 (= $200 * 4.5% flat rate)
+        Reduction: 82.00 - 73.00 = $9.00 (= $200 * 4.5% flat rate)
         """
         # State config with standard deduction (not in default fixture).
-        state_with_std_ded = FakeStateTaxRules(flat_rate="0.045")
-        state_with_std_ded.standard_deduction = Decimal("12750")
+        state_with_std_ded = FakeStateTaxRules(
+            flat_rate="0.045", standard_deduction="12750.00",
+        )
 
         configs = hand_built_law(
             2026,
@@ -641,23 +650,23 @@ class TestPreTaxDeductionTaxImpact:
         period = _period(start_date=date(2026, 1, 16), period_id=1)
 
         no_ded = calculate_paycheck(
-            payroll_basis(no_ded_profile, [period]), period,
-            configs
+            payroll_on(payroll_basis(no_ded_profile, [period]), {2026: configs}),
+            period
         )
         with_ded = calculate_paycheck(
-            payroll_basis(with_ded_profile, [period]), period,
-            configs
+            payroll_on(payroll_basis(with_ded_profile, [period]), {2026: configs}),
+            period
         )
 
         # Without deduction: state std ded reduces the base.
-        assert no_ded.taxes.state == Decimal("81.78"), (
-            f"No-deduction state: expected 81.78, "
+        assert no_ded.taxes.state == Decimal("82.00"), (
+            f"No-deduction state: expected 82.00, "
             f"got {no_ded.taxes.state}"
         )
 
         # With deduction: both reductions apply.
-        assert with_ded.taxes.state == Decimal("72.78"), (
-            f"With-deduction state: expected 72.78, "
+        assert with_ded.taxes.state == Decimal("73.00"), (
+            f"With-deduction state: expected 73.00, "
             f"got {with_ded.taxes.state}"
         )
 
@@ -678,8 +687,8 @@ class TestPreTaxDeductionTaxImpact:
         is wrong, the net pay will not match.
 
         Net = gross - pre_tax - federal - state - SS - medicare - post_tax
-            = 2307.69 - 200.00 - 153.08 - 94.85 - 143.08 - 33.46 - 0
-            = $1,683.22
+            = 2307.69 - 200.00 - 153.08 - 95.00 - 143.08 - 33.46 - 0
+            = $1,683.07 (the state line NC-30's whole dollar, step#2682)
         """
         profile = FakeProfile(
             pay=Decimal("2307.69"), pay_from=date(2026, 1, 16),  # $60,000.00 a year / 26
@@ -694,8 +703,8 @@ class TestPreTaxDeductionTaxImpact:
         period = _period(start_date=date(2026, 1, 16), period_id=1)
 
         r = calculate_paycheck(
-            payroll_basis(profile, [period]), period,
-            simple_tax_configs
+            payroll_on(payroll_basis(profile, [period]), {2026: simple_tax_configs}),
+            period
         )
 
         # Verify every component individually.
@@ -703,7 +712,7 @@ class TestPreTaxDeductionTaxImpact:
         assert r.deductions.total_pre_tax == Decimal("200.00")
         assert r.earnings.taxable_income == Decimal("2107.69")
         assert r.taxes.federal == Decimal("153.08")
-        assert r.taxes.state == Decimal("94.85")
+        assert r.taxes.state == Decimal("95.00")
         assert r.taxes.social_security == Decimal("143.08")
         assert r.taxes.medicare == Decimal("33.46")
         assert r.deductions.total_post_tax == Decimal("0")
@@ -722,8 +731,8 @@ class TestPreTaxDeductionTaxImpact:
         assert r.earnings.net_pay == expected_net, (
             f"net_pay {r.earnings.net_pay} != formula result {expected_net}"
         )
-        assert r.earnings.net_pay == Decimal("1683.22"), (
-            f"net_pay: expected 1683.22, got {r.earnings.net_pay}"
+        assert r.earnings.net_pay == Decimal("1683.07"), (
+            f"net_pay: expected 1683.07, got {r.earnings.net_pay}"
         )
 
     def test_pretax_deduction_in_higher_bracket_larger_reduction(
@@ -772,12 +781,12 @@ class TestPreTaxDeductionTaxImpact:
         period = _period(start_date=date(2026, 1, 16), period_id=1)
 
         no_ded = calculate_paycheck(
-            payroll_basis(no_ded_profile, [period]), period,
-            simple_tax_configs
+            payroll_on(payroll_basis(no_ded_profile, [period]), {2026: simple_tax_configs}),
+            period
         )
         with_ded = calculate_paycheck(
-            payroll_basis(with_ded_profile, [period]), period,
-            simple_tax_configs
+            payroll_on(payroll_basis(with_ded_profile, [period]), {2026: simple_tax_configs}),
+            period
         )
 
         assert no_ded.taxes.federal == Decimal("657.69"), (

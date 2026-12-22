@@ -66,6 +66,7 @@ no Flask import, no query, no clock read.
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal, InvalidOperation
@@ -413,6 +414,42 @@ def as_reviewed(row: CandidateRow) -> ReviewedRow:
     )
 
 
+#: What separates one row's token from the next where ONE control carries
+#: several.  It cannot occur inside a token: a figure is :data:`_FIGURE`'s
+#: alphabet, which has no thousands comma, and the other fields are digit runs
+#: and a :class:`~._subjects.RowKind` value.
+_ROW_LIST_SEPARATOR: str = ","
+
+
+def rows_token(rows: "Iterable[CandidateRow]") -> str:
+    """Return *rows* as the one value a single checkbox submits for all of them.
+
+    ADD's *this is a separate purchase* is one answer about every row its pane
+    lists, so it is one box, and a browser sends an unticked box as nothing.
+
+    Args:
+        rows: The rows the pane lists.
+
+    Returns:
+        Their :attr:`ReviewedRow.token` values, which :func:`row_tokens` takes
+        apart.
+    """
+    return _ROW_LIST_SEPARATOR.join(as_reviewed(row).token for row in rows)
+
+
+def row_tokens(raw: str) -> "list[str]":
+    """Return the tokens in a value :func:`rows_token` wrote.
+
+    Args:
+        raw: What the ticked box submitted.
+
+    Returns:
+        One string per row, not yet read: :meth:`ReviewedRow.from_token` grades
+        each, so a value this app never wrote is refused there.
+    """
+    return raw.split(_ROW_LIST_SEPARATOR)
+
+
 #: How many fields a reviewed LINE's token carries, on :data:`_TOKEN_FIELDS`'
 #: terms: a short body and an over-long one are refused by the same test.
 _LINE_TOKEN_FIELDS: int = 2
@@ -426,6 +463,32 @@ _LINE_TOKEN_FIELDS: int = 2
 #: ``fromisoformat``'s, which refuses it with the ``ValueError`` this reader
 #: documents.
 _DAY = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}\Z")
+
+
+def parse_day(raw: str) -> date:
+    """Return the day *raw* spells, read as this app's pages spell one.
+
+    The ONE reader of a submitted day: :data:`_DAY` first, then
+    ``date.fromisoformat`` for the calendar.  Two tokens carry a day, the
+    reviewed line's and the loan month a Transfer answers (task#5274), so it
+    is a function rather than a second pattern beside the first.
+
+    Args:
+        raw: The submitted text.
+
+    Returns:
+        The :class:`~datetime.date`.
+
+    Raises:
+        ValueError: When *raw* is not ``YYYY-MM-DD``, or names no day on the
+            calendar.
+    """
+    if not _DAY.match(raw):
+        raise ValueError("that is not a day this page could have shown")
+    try:
+        return date.fromisoformat(raw)
+    except ValueError as exc:
+        raise ValueError("that is not a day this page could have shown") from exc
 
 
 @dataclass(frozen=True)
@@ -486,7 +549,7 @@ class ReviewedLine:
         **Total over every ``str``**, for :meth:`ReviewedRow.from_token`'s
         reason: the id goes through :func:`~app.utils.digit_strings
         .parse_row_id` as every other id on this screen does, and the day
-        through :data:`_DAY` before ``date.fromisoformat`` sees it.
+        through :func:`parse_day`.
 
         Args:
             raw: One submitted ``line-<line_id>`` value.
@@ -508,15 +571,7 @@ class ReviewedLine:
         parsed_id = parse_row_id(line_id)
         if parsed_id is None:
             raise ValueError("that is not a line this page could have shown")
-        if not _DAY.match(day):
-            raise ValueError("that is not a day this page could have shown")
-        try:
-            happened_on = date.fromisoformat(day)
-        except ValueError as exc:
-            raise ValueError(
-                "that is not a day this page could have shown"
-            ) from exc
-        return cls(line_id=parsed_id, happened_on=happened_on)
+        return cls(line_id=parsed_id, happened_on=parse_day(day))
 
     def disagrees_with(self, line) -> "str | None":
         """Return why *line*'s day is no longer what was reviewed, or ``None``.

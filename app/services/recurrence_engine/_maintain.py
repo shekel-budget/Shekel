@@ -6,7 +6,9 @@ amount, schedule or fields change, it MAINTAINS the rows the definition already
 generated: a row the rule still names is updated in place, a period the rule
 names with no row gets one, and a row the rule no longer names is retired --
 unless the owner has records against it, in which case the pass leaves it
-exactly as it found it and asks.
+exactly as it found it and asks, or it is left over from a paycheck that has
+ended, in which case it stays and takes the definition's fields
+(**ruling#4960**).
 
 **Until plan step R10-a this deleted every auto-generated row in the window and
 generated replacements** (ruling **R-R19**, finding **N-292**).  That was safe
@@ -20,11 +22,11 @@ worth ``$499.82``, taken with no prompt and an ``overridden_conflict_count`` of
 ``actual_amount``, ``created_at`` and the row's own id.
 
 The decision and the write are separate on purpose
-(:func:`~app.services._recurrence_common.classify_maintain_work` reads,
+(:func:`~app.services._recurrence_maintain.classify_maintain_work` reads,
 :func:`_apply_maintain_work` writes), so what a regeneration decides can be
 asserted without a database write.  **The decision itself is SHARED with the
 transfer engine since plan step R10-b** and lives in
-:mod:`app.services._recurrence_common`; what stays here is what is about this
+:mod:`app.services._recurrence_maintain`; what stays here is what is about this
 table -- what a generated row's definition says, what "the owner's records"
 means on it, and the write.
 """
@@ -67,6 +69,8 @@ def regenerate_for_template(template, schedule, scenario_id, effective_from=None
          exactly as :func:`generate_for_template` would;
       3. the rule NO LONGER names the period -- the row is removed if it is
          empty, and RETAINED as a conflict if the owner has records against it;
+         a row left over from a paycheck that ended before *effective_from* is
+         updated as the first kind is (**ruling#4960**);
       4. the row answers NO occurrence at all (``occurs_on`` is NULL) -- it is
          left exactly as found and RETAINED as a conflict, because the
          definition has moved past a row it cannot place (finding
@@ -97,7 +101,11 @@ def regenerate_for_template(template, schedule, scenario_id, effective_from=None
     being the one that keeps its purchases.
 
     **The pass and the rule share ONE bound and ONE domain, and since
-    pay-calendar plan step C2-f3c both are structural rather than upheld.**
+    pay-calendar plan step C2-f3c both are structural rather than upheld**
+    (``GenerationSchedule.writes_into``).  Sharing them is not enough to delete
+    by: a row INSIDE the domain can answer a date whose own paycheck is outside
+    it, which the rule was never asked about (finding#3036, the third
+    outcome above).
     They shared the bound before it too -- ``resolve_generation_plan`` resolved
     the ORM row before applying it, so both halves read the same STORED
     ``end_date`` -- and an adversarial review of C2-f3c corrected a draft of
@@ -113,7 +121,7 @@ def regenerate_for_template(template, schedule, scenario_id, effective_from=None
     non-override row from the owner's first payday forward while the rule was
     resolved only inside the window, retiring rows nothing would recreate.  A
     period-ID set taken from that same window
-    (``_recurrence_common.rows_this_pass_may_maintain``) needs no translation
+    (``_recurrence_maintain.rows_this_pass_may_maintain``) needs no translation
     for ``None`` and cannot exceed the window whatever the bound is, so both
     halves of that helper's job are gone and the helper with them.
 
@@ -148,9 +156,9 @@ def preview_regeneration_for_template(
 
     The pass's own decision, read and not applied
     (:func:`~._pass.preview_regeneration`): the transactions it would bring
-    into line, with the fields it would write onto each, and those it would
-    delete.  Read by the edit door's stranded-row refusal before the save
-    regenerates (plan step ``pay_calendar:C18-a``).
+    into line, with the fields it would write onto each, those it would
+    delete, and those it would hold back for their owner.  Who reads it:
+    :class:`~._pass.RegenerationPreview`.
 
     Args:
         template: The edited TransactionTemplate.
@@ -261,7 +269,7 @@ def _no_row_is_reattributed(existing, template) -> "frozenset[int]":
     """Return the ids of rows an account move would re-file: NONE, for a transaction.
 
     The transaction engine's answer to the question
-    :func:`_recurrence_common.classify_maintain_work` asks both engines
+    :func:`_recurrence_maintain.classify_maintain_work` asks both engines
     (``reattributed``: which rows hold records the definition's account move
     would re-attribute), and the answer is the empty set since plan step
     ``credit_card:CC-5-2`` (ruling **R-CC36**).
@@ -321,14 +329,14 @@ def _apply_maintain_work(work, derived, template, scenario_id, projected_id):
     point would be a change of its own.
 
     Args:
-        work: The :class:`~app.services._recurrence_common.MaintainWork`
-            from :func:`~app.services._recurrence_common.classify_maintain_work`.
-        derived: ``{pay_period_id: DerivedRowFields}`` for every period the
-            rule names -- the single statement of what a generated row's
-            definition says, consumed identically by the update and the create.
+        work: The :class:`~app.services._recurrence_maintain.MaintainWork`
+            from :func:`~app.services._recurrence_maintain.classify_maintain_work`.
+        derived: The pass's :class:`~._pass.DerivedRows` of
+            :class:`~._amounts.DerivedRowFields` -- the single statement of
+            what a generated row's definition says, for each row in *work*.
         template: The definition every written row is linked to.  Taken whole
             rather than as an id since plan step balance:X-au-d, because
-            :class:`~app.services._recurrence_common.MaintainActs` gives both
+            :class:`~._pass.MaintainActs` gives both
             engines' writers one signature and a transfer's needs the template
             itself.  **Plan step ``pay_calendar:C13-a`` needs it whole for a
             second, independent reason**: a created row states its OWNER as
@@ -373,19 +381,19 @@ def _apply_maintain_work(work, derived, template, scenario_id, projected_id):
     # derived a row this pass can reach.
     #
     # The rows it can reach are narrower than the fetch:
-    # ``_recurrence_common.classify_maintain_work`` routes an IMMUTABLE, an
+    # ``_recurrence_maintain.classify_maintain_work`` routes an IMMUTABLE, an
     # OVERRIDDEN and a soft-DELETED row away from ``work.update`` before this
     # loop sees them, so a figure a human authored is never overwritten here.
     updated = []
     for row in work.update:
-        for field, value in derived[row.occurs_on]._asdict().items():
+        for field, value in derived.kept[row.id]._asdict().items():
             setattr(row, field, value)
         updated.append(row)
 
     created = []
     for create in work.create_in:
         txn = Transaction(
-            **derived[create.occurs_on]._asdict(),
+            **derived.added[create.occurs_on]._asdict(),
             # The OWNER sits here rather than in ``DerivedRowFields``, and the
             # loop above is exactly why (plan step ``pay_calendar:C13-a``): it
             # ``setattr``s every derived field onto an EXISTING row, and a row
@@ -405,7 +413,8 @@ def _apply_maintain_work(work, derived, template, scenario_id, projected_id):
 
     # **This is now the ONLY path here that deletes**, and it is reached only
     # when the rule stopped naming the row's OCCURRENCE (plan step R17; it was
-    # the row's PERIOD) AND the row carries nothing of the owner's -- no entry
+    # the row's PERIOD) in a paycheck this pass could write into
+    # (ruling#4960) AND the row carries nothing of the owner's -- no entry
     # at all and no envelope's carry (:func:`_rows_holding_owner_records`), so
     # no link strands (``fk_transactions_rolled_into``) and it has no posted
     # leg to reverse: a row's legs are its movements' since plan step
@@ -441,7 +450,7 @@ def propagate_to_unruled_definition(template, rows) -> "list[int]":
     **It RETAINS NOTHING since plan step ``credit_card:CC-5-2`` (ruling
     **R-CC36**), and so it decides nothing.**  Through ``CC-5-1`` it made the
     regular pass's one account-move refusal in the shared place
-    (``_recurrence_common.classify_unruled_work``, over this engine's
+    (``_recurrence_maintain.classify_unruled_work``, over this engine's
     :func:`_rows_holding_owner_records` and the rows whose account the
     definition moved): a row holding purchases was RETAINED where it was,
     because the parent-account key dragged its purchases with it.  That key

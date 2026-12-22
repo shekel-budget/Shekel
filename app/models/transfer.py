@@ -124,10 +124,11 @@ class Transfer(
         # constructor that sets ``transfer_template_id`` dates the row: the
         # recurrence engine splats ``DerivedTransferFields`` (whose date is
         # ``compute_due_date``'s answer, never ``None``) and the one-time
-        # branch of ``routes/transfers/_instances`` writes the chosen
-        # paycheck's start.  The one PATCH door left that could clear the date
-        # on a linked transfer refuses it first
-        # (``routes/transfers/mutations._reject_generated_due_date_edit``,
+        # transfer's producer (``one_time_transfer.place_one_time_transfer``)
+        # writes the day its caller states or its paycheck's start.  The one
+        # PATCH door left that could clear the date on a linked transfer
+        # refuses it first
+        # (``routes/transfers/_gates._reject_generated_due_date_edit``,
         # reading ``recurs`` and ``is_placed`` since plan step X-ci-1); this is
         # its backstop for a writer that is not the application.
         # An AD-HOC transfer is untouched: it owns its figure, nothing prices
@@ -203,6 +204,11 @@ class Transfer(
         db.UniqueConstraint(
             "id", "to_account_id", name="uq_transfers_id_to_account",
         ),
+        # The superkey a bank-line act's record of the transfer it MADE names
+        # to hold that transfer to the act's owner
+        # (``fk_statement_match_creations_transfer_owner``, task#5267 under
+        # step#5047), as ``uq_transactions_id_user`` serves a created row.
+        db.UniqueConstraint("id", "user_id", name="uq_transfers_id_user"),
         # **A TRANSFER'S ACCOUNTS ARE ITS OWNER'S** (plan step
         # ``balance:X-bi-6-4d-2``, ruling **R-BAL107**): each endpoint keys,
         # with ``user_id``, onto ``uq_accounts_id_user``, exactly as
@@ -224,6 +230,20 @@ class Transfer(
             name="fk_transfers_owner_to_account",
             ondelete="RESTRICT",
         ),
+        # **THE BALANCE A PAYMENT CAME AFTER IS ONE TYPED FOR THE ACCOUNT IT
+        # GOES INTO** (task#5093), in the form
+        # ``fk_transaction_entries_reconciled_by`` has: keyed with
+        # ``to_account_id``, so another account's balance is unstorable, and a
+        # transfer moved to another account must let go of its own first
+        # (``transfer_service._endpoints``).
+        db.ForeignKeyConstraint(
+            ["to_account_id", "after_balance_id"],
+            ["budget.account_anchor_history.account_id",
+             "budget.account_anchor_history.id"],
+            name="fk_transfers_after_balance",
+            ondelete="RESTRICT",
+        ),
+        db.Index("idx_transfers_after_balance", "after_balance_id"),
         # Ad-hoc duplicate prevention (F-050 / C-22).  Without this index
         # a double-submit of the ad-hoc transfer form -- network retry,
         # double-click, browser back-and-resubmit -- creates two parent
@@ -327,8 +347,9 @@ class Transfer(
     # (migration ``b7e4c1f38a20``), and both creators of a transfer of a
     # definition write it derived since
     # (``transfer_recurrence._create_from_definition``, from
-    # ``DerivedTransferFields``, and the one-time branch of
-    # ``routes/transfers/_instances``); an ad-hoc transfer owns its figure.
+    # ``DerivedTransferFields``, and the one-time transfer's producer
+    # ``one_time_transfer.place_one_time_transfer``); an ad-hoc transfer owns
+    # its figure.
     #
     # **PRIVATE since plan step X-au-k**, with the SQL name unchanged: read it
     # through :attr:`amount`, write it through :attr:`amount_ownership`.  The
@@ -410,7 +431,8 @@ class Transfer(
     notes = db.Column(db.Text)
     # Calendar date the transfer is due.  Nullable, matching
     # ``Transaction.due_date`` (ad-hoc transfers may omit it; a generated
-    # transfer's is ``recurrence.compute_due_date``'s answer).  Each side's leg reads
+    # transfer's is ``recurrence.compute_due_date``'s answer, until a move into a
+    # card re-dates it, ruling#2991).  Each side's leg reads
     # it here (``TransferLeg.due_date``, :mod:`app.services.transfer_legs`).
     # Until plan step ``balance:X-bi-6-4d-2`` deleted the shadows, the
     # transfer service mirrored it to both shadow transactions, and the
@@ -435,7 +457,7 @@ class Transfer(
     # ``PlannedOccurrence.occurrence`` and the shared skip predicate reads it
     # identically, so a divergence here would be the drift
     # ``_recurrence_common`` exists to prevent (plan step **R17**).  A transfer
-    # the one-time branch of ``routes/transfers/_instances`` PLACES answers its
+    # the one-time transfer's producer (``one_time_transfer``) PLACES answers its
     # own due date: it writes the two equal at birth, and ``transfer_service``
     # writes ``occurs_on`` beside a placed transfer's due date whenever that
     # date moves (ruling **R-BAL94**).  Two placed shapes differ until their
@@ -451,6 +473,26 @@ class Transfer(
     # engine from an occurrence), and no generate pass asked a shadow whether
     # an occurrence had been written.
     occurs_on = db.Column(db.Date, nullable=True)
+    # The day a repeating transfer came onto the CARD it pays, the parallel of
+    # ``Transaction.on_card_from``, which carries the full statement
+    # (**ruling#4836**).  NULL into any other account, and on a card's own worked-out
+    # payment, whose rows its repeat places (ruling#2669, ruling#2671).
+    on_card_from = db.Column(db.Date, nullable=True)
+    # The day the transfer's repeat gave it when it was written, the parallel of
+    # ``Transaction.first_due_on``, which carries the full statement
+    # (**ruling#5109**).  NULL on a transfer no repeat wrote or kept.
+    first_due_on = db.Column(db.Date, nullable=True)
+    # The last balance typed for the card that this payment is NOT in
+    # (task#5093): the mirror of a record's ``reconciled_by_id``, which names one
+    # that showed it.  A balance closes its own day, so a day cannot say that a
+    # payment was made after the balance typed that same day; this does, and only
+    # a later balance can then hold the payment (``StatementCoverage.first_after``).
+    # Written as a payment into a card is marked paid
+    # (``transfer_service._card_dates``), or as its owner says so
+    # (``transfer_service._balance_question``), and kept across a correction and a
+    # revert, as the settled figure is.  NULL is every other transfer, and a
+    # payment whose dates alone say which balance holds it.
+    after_balance_id = db.Column(db.Integer, nullable=True)
     # version_id + its version_id_col mapper config: from OptimisticLockMixin.
 
     # Relationships
@@ -619,8 +661,8 @@ class Transfer(
         **The ONE accessor for "is this a one-time transfer"** (plan step
         ``balance:X-ci-1``, the twin of :attr:`Transaction.is_placed`): a
         definition with no recurrence rule PLACES its one transfer
-        (``routes/transfers/_instances._materialize_one_time_transfer``, in
-        the paycheck the owner chose, due on its start) where a definition
+        (``one_time_transfer.place_one_time_transfer``, in the paycheck its
+        caller chose, due on its start unless the caller states a day) where a definition
         with a rule GENERATES them, and an ad-hoc transfer names no
         definition at all.  Three doors fork on exactly this until ``X-ci-3``
         deletes the ad-hoc shape: the PATCH's due-date gate lets such a

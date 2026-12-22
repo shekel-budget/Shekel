@@ -4,7 +4,7 @@ from datetime import date
 from decimal import Decimal
 
 from app.services import paycheck_calculator
-from tests._tax_configs import hand_built_law, tax_configs_for
+from tests._tax_configs import hand_built_law, payroll_on, tax_configs_for
 from app.tax_law import FicaRules, TaxLaw
 from tests._test_helpers import (
     made_up_state,
@@ -74,17 +74,21 @@ class TestLiveProjectedNetUsesPerYearTaxConfigs:
             net_2027_rate = {
                 bd.period.period_id: bd.earnings.net_pay
                 for bd in paycheck_calculator.project_salary(
-                    payroll_basis(profile, _derived(user_id)),
+                    payroll_on(
+                        payroll_basis(profile, _derived(user_id)),
+                        {year: tax_configs_for(profile, 2027) for year in (2026, 2027)},
+                    ),
                     _derived(user_id),
-                    tax_configs_for(profile, 2027),
                 )
             }[period_2027.id]
             net_2026_rate = {
                 bd.period.period_id: bd.earnings.net_pay
                 for bd in paycheck_calculator.project_salary(
-                    payroll_basis(profile, _derived(user_id)),
+                    payroll_on(
+                        payroll_basis(profile, _derived(user_id)),
+                        {year: tax_configs_for(profile, 2026) for year in (2026, 2027)},
+                    ),
                     _derived(user_id),
-                    tax_configs_for(profile, 2026),
                 )
             }[period_2027.id]
             # The two state rates genuinely diverge, so the test cannot
@@ -216,29 +220,33 @@ class TestTheProjectionDoesNotMoveWhenTheCalendarYearTURNS:
             )
             basis = payroll_basis(profile, derived)
             resolved = paycheck_calculator.calculate_paycheck(
-                basis, derived_2027,
-                tax_configs_for(profile, 2027),
+                payroll_on(basis, {2027: tax_configs_for(profile, 2027)}),
+                derived_2027,
             )
             # The three ``None``s the retired rule produced on 2027-01-01.
             unresolved = paycheck_calculator.calculate_paycheck(
-                basis, derived_2027,
-                hand_built_law(
-                    2027, bracket_set=None, state_config=None, fica_config=None,
-                ),
+                payroll_on(basis, {
+                    2027: hand_built_law(
+                        2027, bracket_set=None, state_config=None, fica_config=None,
+                    ),
+                }),
+                derived_2027,
             )
 
             # $104,000 / 26 = $4,000.00 gross, no pre-tax deductions, so each
             # line is a flat rate on the full gross:
-            #   state    4000.00 * 0.0399 = 159.60
+            #   state    4000.00 * 0.0399 = 159.60 -> 160.00  (NC-30's method
+            #            on the made-up state's figures, to the dollar,
+            #            step#2682)
             #   SS       4000.00 * 0.0620 = 248.00  (under the $184,500 base)
             #   medicare 4000.00 * 0.0145 =  58.00
             #   federal                    =   0.00  (zero federal rules)
-            # net = 4000.00 - 159.60 - 248.00 - 58.00 = 3,534.40
+            # net = 4000.00 - 160.00 - 248.00 - 58.00 = 3,534.00
             assert resolved.earnings.gross_biweekly == Decimal("4000.00")
-            assert resolved.taxes.state == Decimal("159.60")
+            assert resolved.taxes.state == Decimal("160.00")
             assert resolved.taxes.social_security == Decimal("248.00")
             assert resolved.taxes.medicare == Decimal("58.00")
-            assert resolved.earnings.net_pay == Decimal("3534.40")
+            assert resolved.earnings.net_pay == Decimal("3534.00")
 
             assert unresolved.taxes.state == Decimal("0.00")
             assert unresolved.taxes.social_security == Decimal("0.00")
@@ -248,5 +256,5 @@ class TestTheProjectionDoesNotMoveWhenTheCalendarYearTURNS:
             # The whole withholding, handed back to the projection as income.
             assert (
                 unresolved.earnings.net_pay - resolved.earnings.net_pay
-                == Decimal("465.60")
+                == Decimal("466.00")
             )

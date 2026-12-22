@@ -61,6 +61,7 @@ from ._migrations import (
     _pay_schedule_carries_a_cadence,
     rewind_paycheck_lines_rename,
     replay_paycheck_lines_rename,
+    paycheck_line_kind_names,
     _R5A_REVISION_FILE,
     restore_rule_due_day_column,
     restore_pay_period_derived_columns,
@@ -231,6 +232,7 @@ from ._read_passes import (
     current_pay_period,
     read_pass_over_paydays,
     read_pass,
+    outstanding_set_of,
     counting_calls,
     recording_folds,
     counting_read_passes,
@@ -261,5 +263,7 @@ from ._amount_bases_and_stubs import (
     make_flat_paycheck_line,
     build_pay_stub_world,
     add_test_pay_stub,
+    record_test_pay_stub_year_to_date,
+    empty_pay_stub_year_to_date,
     _stub_line_amount,
 )

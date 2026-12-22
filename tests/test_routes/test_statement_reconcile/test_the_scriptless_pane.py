@@ -55,7 +55,7 @@ class _TestTheMatchPaneIsReachableWithNoScriptMembers:
         to build.
 
         **A SECOND recorded line is staged and it is load-bearing.**  The
-        pass's ``unmatched_rows`` is already bounded to the span the recorded
+        pass's ``held_rows`` is already bounded to the span the recorded
         lines cover (``_reads._could_have_been_shown``), so without a line in
         the earlier period the row there is not offered by ANY surface and
         this class would be grading the bound rather than the reach.
@@ -295,7 +295,7 @@ class TestTheMatchPaneIsReachableWithNoScript(
         """
         an_unexplained_outflow(seed_user, merchant="Amazon")
         # **Its figure matches no line**, so no tier proposes a match for it
-        # and it stays in ``unmatched_rows`` -- which is what keeps the MATCH
+        # and it stays in ``held_rows`` unexplained -- which is what keeps the MATCH
         # verb OPEN on every card here.  At the seeded `-57.96` the Amazon
         # line's own proposal claimed it, and the pane this case is about was
         # never offered at all.

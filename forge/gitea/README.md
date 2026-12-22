@@ -224,6 +224,7 @@ options hold one (ruling#4437, ruling#4461, ruling#4621). So is every push a CI 
   to the check by an id: above 0 for an account, below it for Gitea's own users, a CI job's `-2`
   among them. Any other answer, or none, refuses the push. A job that must push one day needs an
   account of its own, by Josh's decision.
+
 - **What a job was refused,** measured 2026-12-16 on a throwaway Gitea 28.4.0 with these settings
   (on SQLite) and the pinned runner, the job's workflow giving it `contents: write`: a push to a new
   branch, to an existing one, for review and to delete one; a file and a patch through the API; a
@@ -233,6 +234,7 @@ options hold one (ruling#4437, ruling#4461, ruling#4621). So is every push a CI 
   made; one the sessions' account told to was, as that account, though a job's status set it off. A
   job can still rename a branch and delete one through the API, which run no push and bring no
   commit.
+
 - **What it reads:** each commit the push brings that no branch or tag already reaches, its own
   changes, a merge's included (a conflict resolved by hand); and each such commit and annotated tag
   itself, its message and the headers above it, as `git cat-file -p ID` prints them. Commits and
@@ -242,6 +244,7 @@ options hold one (ruling#4437, ruling#4461, ruling#4621). So is every push a CI 
   the words the push itself carries: the name of each ref it makes or moves, and each push option
   (`git push -o`), which a push for review (`refs/for/BRANCH`) makes a pull request's title and
   description. Gitea decodes one that starts `{base64}`, and so does the check.
+
 - **By what:** gitleaks 8.30.1 with the check's own rules, `secret-check/gitleaks.toml`, and the
   list of findings already in Shekel's history, `secret-check/known-findings`, both read from this
   clone, never from the push, so a push cannot loosen its own check: rules, an ignore file, git
@@ -252,11 +255,13 @@ options hold one (ruling#4437, ruling#4461, ruling#4621). So is every push a CI 
   12 paths tried, `deploy/.env`, `package-lock.json`, `docs/report.pdf` and `node_modules/` among
   them. With its own rules the live Gitea refused a push of each, as the sessions' account, and of
   the three secrets the cut allowlists of gitleaks's rules had passed (measured 2026-12-15).
+
 - **Fails closed:** a scan that does not run in full refuses the push. gitleaks itself passes one
   whose git failed, so the check also reads git's own trace; and it skips a message it takes for an
   archive or cannot read, so the check also requires its count of the bytes it read to be every byte
   of every commit and tag, and of every ref name and push option. An option that says it is base64
   and cannot be decoded refuses the push.
+
 - **Every door:** a push over HTTP, a push for review (`refs/for/BRANCH`) and a file written through
   Gitea's API, which Gitea pushes into the repository itself, were each refused holding a key; a
   pull request's merge, pushed the same way, passed with the check in place (measured 2026-12-14). A
@@ -270,11 +275,13 @@ options hold one (ruling#4437, ruling#4461, ruling#4621). So is every push a CI 
   their own with no check in them, are off, and so are releases, whose notes and files Gitea keeps
   outside git (`config/app.ini`, ruling#4462): the sessions' token is refused listing, reading and
   making a release (403), and tags still push and list (measured 2026-12-14).
+
 - **Not read:** no path is exempt. A file git counts as binary, which the sessions' token can push,
   is not read; nor is a tag made through Gitea's tag API, which Gitea writes into the repository
   with no push, so with no check (measured 2026-12-14: a key in its message passed). The tag rule
   (below) leaves that door to Josh's administrator alone (ruling#4468): a tag he makes in the web
   page is his own act, unread.
+
 - **Not read: text written through Gitea's API with no push**, so no hook runs (ruling#4621). Gitea
   keeps it in its database, and so in the backups. Every write Gitea's API describes was tried with
   the sessions' token (measured 2026-12-16 on a throwaway Gitea 28.4.0 with these settings). Those
@@ -700,4 +707,5 @@ run step 3 of the setup here: the secrets are restored, and new ones would lose 
    ```
 
 2. The checks (Upgrades, step 4).
+
 3. The two timers (Backups, "Install them").

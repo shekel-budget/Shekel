@@ -335,6 +335,32 @@ def reverts_to_projected(row: Transaction | Transfer, new_status_id: int) -> boo
     )
 
 
+def enters_credit(row: Transaction, new_status_id: int) -> bool:
+    """Return whether moving *row* to *new_status_id* puts it IN the Credit status.
+
+    **The move no row makes any more** (task#3057,
+    finding#2133): a Credit press settles a row as Paid with its movement on the
+    card (ruling#2887, ruling#2888), so the stored status is the old rows'
+    alone and the state machine admits no edge into it.  Asked by the popover's
+    status door to say so in words when a Save posts Credit for a row not in
+    it (``transaction_service._status_rules.verify_requested_status``), where the
+    state machine's own refusal would only name the two statuses.  An old
+    Credit row asked for Credit again is the identity move, not this one.
+
+    Args:
+        row: The :class:`~app.models.transaction.Transaction`, read for its
+            CURRENT ``status_id``.  A transfer has no Credit at all.
+        new_status_id: The status a door is asking for.
+
+    Returns:
+        True when *new_status_id* is Credit and *row* is not in it.
+    """
+    return (
+        new_status_id == ref_cache.status_id(StatusEnum.CREDIT)
+        and not is_credit(row)
+    )
+
+
 def delete_returns_to_plan(row: Transaction | Transfer, *, took_off: bool) -> bool:
     """Return whether the delete that took *row*'s payments off sets it back to Projected.
 
@@ -622,12 +648,11 @@ def is_done(txn: Transaction) -> bool:
     ``entry_service``'s actual-recompute hook. Pure status equality, does
     not consider ``is_deleted``.
 
-    **It has NO caller in ``app/`` as of plan step X-ap**, which merged that
-    hook with its posting-reconcile sibling onto the settled BAND -- the two
-    halves of one act were grading the same row differently (finding
-    **N-229**). Reported for plan step **X-e**, whose subject is exactly the
-    callerless public helper, rather than deleted inside a step scoped to the
-    settle doors.
+    It had no caller in ``app/`` from plan step X-ap, which merged that hook
+    with its posting-reconcile sibling onto the settled BAND (finding
+    **N-229**), until task#3054: ``status_seam.settled_on_a_card``
+    asks it, because a row on the card is stored Paid exactly, and a refund
+    Received onto the card is not Credit.
 
     Note on the name: ``StatusEnum.DONE`` is the enum member; the
     ref-table row carries display name "Paid" and ``is_settled=True``.

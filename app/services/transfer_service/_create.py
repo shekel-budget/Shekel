@@ -43,7 +43,7 @@ from app.services.transfer_service._ownership import (
 )
 from app.services.transfer_service._validation import (
     _reject_payment_before_origination,
-    _reject_unmodeled_source,
+    reject_unmodeled_source,
     _validate_positive_amount,
 )
 from app.utils.log_events import (
@@ -59,15 +59,15 @@ logger = logging.getLogger(__name__)
 class TransferSpec:  # pylint: disable=too-many-instance-attributes
     """The canonical inputs for creating a transfer.
 
-    Bundles the thirteen fields :func:`create_transfer` needs into one
+    Bundles the fourteen fields :func:`create_transfer` needs into one
     cohesive value object so the sole transfer-creation path takes a
-    single argument rather than a thirteen-field signature.  Every field
+    single argument rather than a fourteen-field signature.  Every field
     is read by ``create_transfer`` and supplied together by every caller
     (the new-transfer route, the recurrence engine, the materialize path)
     -- this is one "transfer to create" request, mirroring the columns
     of the ``Transfer`` row it produces.
 
-    Pylint: ``too-many-instance-attributes`` (13/7) -- these are the
+    Pylint: ``too-many-instance-attributes`` (15/7) -- these are the
     irreducible inputs of one creation request, read as a flat unit by
     the single consumer; there is NO cohesive sub-group to nest, so
     splitting would fragment one concept for no gain.  Mirrors the
@@ -104,10 +104,16 @@ class TransferSpec:  # pylint: disable=too-many-instance-attributes
         due_date: Optional due date stored on the transfer.
         occurs_on: WHICH OCCURRENCE this transfer answers: the day its
             template's cadence named (the transfer recurrence engine), or its
-            own due date for a ONE-TIME transfer (the one-time branch of
-            ``routes/transfers/_instances``, since plan step
+            own due date for a ONE-TIME transfer
+            (``one_time_transfer.place_one_time_transfer``, since plan step
             ``balance:X-ci-1``, ruling **R-BAL94**); ``None`` only for an
             ad-hoc transfer, which no definition placed.
+        on_card_from: The day a repeating transfer came onto the card it pays
+            (**ruling#4836**), from the transfer recurrence engine;
+            ``None`` from every other caller.
+        first_due_on: The day the repeat writing this transfer gives it
+            (**ruling#5109**), from the transfer recurrence engine; ``None`` from every
+            other caller.
     """
 
     user_id: int
@@ -123,6 +129,8 @@ class TransferSpec:  # pylint: disable=too-many-instance-attributes
     name: str | None = None
     due_date: date | None = None
     occurs_on: date | None = None
+    on_card_from: date | None = None
+    first_due_on: date | None = None
 
 
 def create_transfer(spec: TransferSpec) -> Transfer:
@@ -186,7 +194,7 @@ def create_transfer(spec: TransferSpec) -> Transfer:
     # plan step credit_card:CC-10, a card (a cash advance or balance transfer)
     # -- composed in ``_validation`` so this door and the endpoint move read
     # one home rather than each spelling the set.
-    _reject_unmodeled_source(from_account)
+    reject_unmodeled_source(from_account)
     # R-C: a loan cannot receive a payment before it originates -- the fold
     # would erase it while the cash side still debits the funding account.
     #
@@ -243,6 +251,8 @@ def create_transfer(spec: TransferSpec) -> Transfer:
         notes=spec.notes,
         due_date=spec.due_date,
         occurs_on=spec.occurs_on,
+        on_card_from=spec.on_card_from,
+        first_due_on=spec.first_due_on,
         is_override=False,
         is_deleted=False,
     )

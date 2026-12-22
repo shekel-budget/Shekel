@@ -11,7 +11,6 @@ from app.enums import LedgerAccountKindEnum
 from app.extensions import db as _db
 from app.models.pay_period import PayPeriod
 from app.services import balance_at
-from app.services.cash_flow_set import CashFlowSet
 from app.services.pay_calendar import PayCalendarError
 from app.utils.dates import to_display_date
 from tests._ledger_reads import (
@@ -373,7 +372,7 @@ class TestLedgerAgreesWithTheGridOnAssertionPeriods:
                 .order_by(PayPeriod.start_date)
                 .all()
             )
-            grid = balance_at.grid_balance_view(CashFlowSet.single(account), ctx)
+            grid = balance_at.grid_balance_view(account, ctx)
 
             compared = 0
             for period in periods:

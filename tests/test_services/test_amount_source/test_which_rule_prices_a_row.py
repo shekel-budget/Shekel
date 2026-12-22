@@ -9,7 +9,7 @@ from decimal import Decimal
 import pytest
 
 from app import ref_cache
-from app.enums import AmountSourceEnum, StatusEnum, TxnTypeEnum
+from app.enums import AmountSourceEnum, CardPaymentModeEnum, StatusEnum, TxnTypeEnum
 from app.exceptions import AmountUnresolvable
 from app.models.transaction import Transaction
 from app.services import status_seam
@@ -20,9 +20,12 @@ from app.services.cash_ledger import (
     amounts_by_key,
     contributions_by_key,
 )
-from app.services.cash_ledger import transfer_amount_rule
+from app.services.cash_ledger import transfer_amount_rule, transfer_definition_rule
 from app.services.cash_ledger._amount_rule import _RELATION_RULES, _TRANSFER_RELATION_RULES
-from app.services.cash_ledger._amount_source import _RULE_ANSWERS, _TRANSFER_RULE_ANSWERS
+from app.services.cash_ledger._rule_answers import _RULE_ANSWERS, _TRANSFER_RULE_ANSWERS
+from app.services.cash_ledger._definition_cash import _DEFINITION_RULE_ANSWERS
+from app.services.obligations_aggregator import _TODAYS_PRICE_BY_RULE
+from app.models.transfer_template import TransferTemplate
 from tests._test_helpers import (
     add_txn,
     one_off_row_of,
@@ -30,10 +33,15 @@ from tests._test_helpers import (
     priced_alone,
     settlement_if_settling,
 )
+from tests.test_services.test_card_payment_price import _card, _works_out
+from tests._legacy_credit import plant_old_credit
 
 from ._helpers import (
     _OLD_PRICE,
     _NOT_AN_ANSWER,
+    _PAYCHECK_UNDER_OLD_PRICE,
+    _priced_transfer_template,
+    _template_transfer,
     _basis_for,
     _resolve,
     _priced_template,
@@ -91,6 +99,7 @@ class TestTheDispatchIsTotal:
             AmountRule.OWN,
             AmountRule.TEMPLATE,
             AmountRule.LOAN_PAYMENT,
+            AmountRule.CARD_PAYMENT,
         }
 
     def test_every_declarable_relation_has_a_rule(self):
@@ -121,6 +130,90 @@ class TestTheDispatchIsTotal:
         """
         assert set(_TRANSFER_RELATION_RULES) == {AmountSourceEnum.TEMPLATE}
         assert set(AmountSourceEnum) - set(_TRANSFER_RELATION_RULES) == set()
+
+    def test_each_pricer_of_a_transfer_definition_answers_the_rules_it_can_take(self):
+        """The estimate's pricer and the Recurring page's answer the same three rules.
+
+        ruling#4548: one reading says which rule prices a transfer
+        definition (:func:`transfer_definition_rule`), and each pricer of a
+        definition dispatches on it through a table keyed by the rule.  A
+        definition takes the card's rule, rule 4 or rule 3; rule 1 is a figure
+        typed onto a row, which no definition has, and rule 2 prices a
+        paycheck, a transaction template.  So OWN is the one rule a written
+        transfer takes that its definition cannot, and the third assertion ties
+        the two pricers to the row's table: a rule a written transfer gains
+        arrives with a decision at both, where plan step credit_card:CC-6
+        taught the card's rule to the row and the Recurring page but not the
+        estimate.
+        """
+        definition_rules = {
+            AmountRule.TEMPLATE, AmountRule.LOAN_PAYMENT, AmountRule.CARD_PAYMENT,
+        }
+        assert set(_DEFINITION_RULE_ANSWERS) == definition_rules
+        assert set(_TODAYS_PRICE_BY_RULE) == definition_rules
+        assert set(_TRANSFER_RULE_ANSWERS) - definition_rules == {AmountRule.OWN}
+
+
+class TestOneReadingOfATransferDefinition:
+    """ruling#4548: which rule prices a transfer definition, read once for every pricer.
+
+    Each case builds one kind of definition and asks :func:`transfer_definition_rule`
+    of it, then asks the row classifier of a row it generated, which reads the same
+    answer: a row, its estimate and the definition's figure on the Recurring page are
+    priced by one rule.
+    """
+
+    def test_a_transfer_priced_from_its_series_is_rule_3(
+        self, db, seed_user, seed_periods,
+    ):
+        """No settings row: the definition's own dated series prices it."""
+        template = _priced_transfer_template(seed_user)
+        xfer = _template_transfer(seed_periods[_PAYCHECK_UNDER_OLD_PRICE], template)
+        assert transfer_definition_rule(template) is AmountRule.TEMPLATE
+        assert transfer_amount_rule(xfer) is AmountRule.TEMPLATE
+
+    @pytest.mark.usefixtures("seed_periods")
+    @pytest.mark.parametrize("derive", [True, False])
+    def test_a_loan_payment_in_either_mode_is_rule_4(self, seed_user, derive):
+        """The settings row decides the rule; the mode only picks rule 4's arm."""
+        xfer = _loan_payment(seed_user, derive=derive)
+        assert transfer_definition_rule(xfer.template) is AmountRule.LOAN_PAYMENT
+        assert transfer_amount_rule(xfer) is AmountRule.LOAN_PAYMENT
+
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_cards_worked_out_payment_is_the_cards_rule(self, seed_user):
+        """Card-payment settings: every row it generated reads the card's rule too."""
+        template = _works_out(
+            seed_user, _card(seed_user), CardPaymentModeEnum.CARD_BALANCE,
+        )
+        assert transfer_definition_rule(template) is AmountRule.CARD_PAYMENT
+        assert template.transfers
+        assert {transfer_amount_rule(row) for row in template.transfers} == {
+            AmountRule.CARD_PAYMENT,
+        }
+
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_fixed_amount_sent_to_a_card_is_rule_3(self, seed_user):
+        """A transfer into a card with no settings row is a plain one (ruling#2666)."""
+        template = TransferTemplate(
+            user_id=seed_user["user"].id,
+            from_account_id=seed_user["account"].id,
+            to_account_id=_card(seed_user).id,
+            name="Fixed to the Visa",
+        )
+        assert transfer_definition_rule(template) is AmountRule.TEMPLATE
+
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_transaction_template_reads_rule_3(self, seed_user):
+        """Kind-agnostic: a bill's definition carries neither settings row.
+
+        ``obligations_aggregator.todays_price`` asks the reading of a
+        definition of either kind once no paycheck prices it, so a bill reads
+        rule 3 here rather than raising on a relationship it does not have.
+        """
+        assert transfer_definition_rule(_priced_template(seed_user)) is (
+            AmountRule.TEMPLATE
+        )
 
 
 class TestWhichRulePricesARow:
@@ -239,7 +332,8 @@ class TestTheDeclarationDecides:
     from having left Projected -- neither of which
     ``ck_transactions_amount_ownership`` can see -- so four live doors could
     write a row the schema admits and the resolver refuses.  Each of the four is
-    reached here on a DECLARED row and shown to resolve through its relation
+    reached here on a DECLARED row (Credit's planted, no door since task#3057)
+    and shown to resolve through its relation
     rather than falling into OWN and raising.
     """
 
@@ -250,10 +344,11 @@ class TestTheDeclarationDecides:
     def test_leaving_projected_does_not_take_a_declared_row_back(
         self, app, db, seed_user, seed_periods, status,
     ):
-        """A declared row keeps its relation in every status the machine admits.
+        """A declared row keeps its relation in every status a row can be in.
 
-        Credit and Cancelled are the reachable half and they are why this is a
-        parametrize rather than a settled-only case: both leave Projected WITHOUT
+        Credit and Cancelled are the unsettled half and they are why this is a
+        parametrize rather than a settled-only case (Credit an old row's alone
+        since task#3057, planted): both leave Projected WITHOUT
         entering the settled band, so no freeze fires and no figure is written
         back.  Under the inference such a row took the OWN arm and
         ``_own_figure`` raised on its empty column -- and production carries 7
@@ -265,15 +360,22 @@ class TestTheDeclarationDecides:
         template = _priced_template(seed_user)
         txn = _template_row(seed_periods[0], template)
         status_id = ref_cache.status_id(status)
-        # Through the seam, and the two settling arms record a figure no rule
-        # may answer: a resolver that read the settlement record instead of
-        # the series would answer 999.99 here rather than the old price.
-        status_seam.apply_status_change(
-            txn, status_id,
-            settlement=settlement_if_settling(
-                txn, status_id, submitted=Decimal(_NOT_AN_ANSWER),
-            ),
-        )
+        if status is StatusEnum.CREDIT:
+            # An OLD Credit row, the shape the 2 production rows have: no door
+            # enters Credit since task#3057, so it is planted as the
+            # deleted writer left it.
+            plant_old_credit(txn)
+        else:
+            # Through the seam, and the two settling arms record a figure no
+            # rule may answer: a resolver that read the settlement record
+            # instead of the series would answer 999.99 here rather than the
+            # old price.
+            status_seam.apply_status_change(
+                txn, status_id,
+                settlement=settlement_if_settling(
+                    txn, status_id, submitted=Decimal(_NOT_AN_ANSWER),
+                ),
+            )
         db.session.flush()
         assert amount_rule(txn) is AmountRule.TEMPLATE
         assert _resolve(seed_user, txn) == _OLD_PRICE

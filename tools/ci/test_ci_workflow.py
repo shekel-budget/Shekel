@@ -318,6 +318,13 @@ class TestTheWorkflowIsWiredToTheAnswer:
         assert "pylint forge/ci-inputs/*.py --fail-under=10 --fail-on=E,F" in run
         assert "pytest forge/ci-inputs -c /dev/null -q" in run
 
+    def test_homelab_apply_and_its_check_are_linted_and_tested(self):
+        """``forge/host`` (step#5337), homelab-apply and root-inputs-check, which root runs on the
+        host, holds the same floor in the same step."""
+        run = _steps("tools")[TOOLS_STEP]["run"]
+        assert "pylint forge/host/*.py --fail-under=10 --fail-on=E,F" in run
+        assert "pytest forge/host -c /dev/null -q" in run
+
     def test_the_rehearsal_kit_s_cluster_tests_run_on_one_shard(self):
         """The ``cluster`` tests the tools job deselects run in the test job, on ONE
         shard, which must be one the matrix still has: a shard index past its end would skip

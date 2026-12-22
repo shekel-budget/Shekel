@@ -40,7 +40,8 @@ from dataclasses import dataclass
 
 from app.extensions import db
 from app.models.account import Account
-from app.services.account_resolver import resolve_owner_cash_flow_set
+from app.models.user import User
+from app.services.account_resolver import resolve_cash_flow_set
 from app.services.cash_flow_set import CashFlowSet
 
 
@@ -70,6 +71,11 @@ class PassAccounts:
     def of(cls, owner_id: int, account_id: int) -> "PassAccounts":
         """Return the accounts a pass over *account_id*'s statement works on.
 
+        **The owner's set with no override**: a page's ``?account_id=`` moves
+        the grid's balance line and never where a statement's spending is
+        budgeted, so the owner's saved primary is the one asked.  The ``User``
+        read is an identity-map hit when the owner is the requester.
+
         Args:
             owner_id: The user the caller proved owns the account.
             account_id: The account the statement is for.
@@ -77,11 +83,13 @@ class PassAccounts:
         Returns:
             The :class:`PassAccounts`.  An owner with no account the grid can
             show has no set (:func:`~app.services.account_resolver
-            .resolve_owner_cash_flow_set`), and the statement's account budgets
-            on itself.
+            .resolve_cash_flow_set`), and the statement's account budgets on
+            itself.
         """
         account = db.session.get(Account, account_id)
-        owned = resolve_owner_cash_flow_set(owner_id)
+        owned = resolve_cash_flow_set(
+            owner_id, db.session.get(User, owner_id).settings,
+        )
         budget = (
             CashFlowSet.single(account) if owned is None
             else owned.seen_from(account)

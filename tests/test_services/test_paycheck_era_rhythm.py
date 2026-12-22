@@ -73,13 +73,10 @@ from app.services.pay_calendar import (
 )
 from app.services.pay_rhythm import Era, FixedDays, Monthly, Rhythm, era_covering
 from app.services.paycheck_calculator import calculate_paycheck
-from app.services.paycheck_calculator._calendar_questions import (
-    _get_cumulative_wages,
-)
 from app.services.payroll_basis import PayrollBasis
 from app.utils.dates import display_today
 from tests._stub_period import STUB_PERIOD_ENDS_DAYS_BEFORE, stub_period_on
-from tests._tax_configs import hand_built_law
+from tests._tax_configs import hand_built_law, payroll_on
 from tests._test_helpers import (
     era_of,
     fica_only_law,
@@ -87,11 +84,12 @@ from tests._test_helpers import (
 )
 from tests.test_services.test_paycheck_calculator._helpers import (
     FakeBracket,
-    FakeFederalRules,
     FakeDeduction,
+    FakeFederalRules,
     FakeFicaRules,
     FakeProfile,
     FakeStateTaxRules,
+    wages_before,
 )
 from tests.test_services.test_retirement_dashboard_service._helpers import _picture
 from tests.test_services.test_salary_cockpit_service import _pair
@@ -291,9 +289,8 @@ class TestAnEarlierRhythmsPaycheck:
         """
         calendar = _monthly_then_biweekly()
         paycheck = calculate_paycheck(
-            PayrollBasis(_profile(), calendar),
+            payroll_on(PayrollBasis(_profile(), calendar), {2026: _tax_configs()}),
             _period_on(calendar, date(2026, 3, 1)),
-            _tax_configs(),
         )
 
         assert paycheck.earnings.annual_salary == Decimal("60000")
@@ -317,9 +314,8 @@ class TestAnEarlierRhythmsPaycheck:
         """
         calendar = _monthly_then_biweekly()
         paycheck = calculate_paycheck(
-            PayrollBasis(_profile(), calendar),
+            payroll_on(PayrollBasis(_profile(), calendar), {2026: _tax_configs()}),
             _period_on(calendar, date(2026, 7, 16)),
-            _tax_configs(),
         )
 
         assert paycheck.earnings.base_biweekly == Decimal("2307.69")
@@ -342,13 +338,13 @@ class TestAnEarlierRhythmsPaycheck:
         calendar = _monthly_then_biweekly()
         basis = PayrollBasis(_profile(), calendar)
 
-        assert _get_cumulative_wages(
+        assert wages_before(
             basis, date(2026, 7, 16),
         ) == Decimal("32307.69")
 
         paycheck = calculate_paycheck(
-            basis, _period_on(calendar, date(2026, 7, 2)),
-            _tax_configs(ss_wage_base="31000"),
+            payroll_on(basis, {2026: _tax_configs(ss_wage_base="31000")}),
+            _period_on(calendar, date(2026, 7, 2)),
         )
         assert paycheck.taxes.social_security == Decimal("62.00")
 
@@ -374,10 +370,12 @@ class TestAnEarlierRhythmsPaycheck:
         basis = PayrollBasis(_profile(lines=[line]), calendar)
 
         june = calculate_paycheck(
-            basis, _period_on(calendar, date(2026, 6, 1)), _tax_configs(),
+            payroll_on(basis, {2026: _tax_configs()}),
+            _period_on(calendar, date(2026, 6, 1)),
         )
         july = calculate_paycheck(
-            basis, _period_on(calendar, date(2026, 7, 2)), _tax_configs(),
+            payroll_on(basis, {2026: _tax_configs()}),
+            _period_on(calendar, date(2026, 7, 2)),
         )
 
         assert [d.amount for d in june.deductions.pre_tax] == [Decimal("500.00")]
@@ -399,7 +397,8 @@ class TestAnEarlierRhythmsPaycheck:
 
         bases = {
             payday: calculate_paycheck(
-                basis, _period_on(calendar, payday), _tax_configs(),
+                payroll_on(basis, {payday.year: _tax_configs()}),
+                _period_on(calendar, payday),
             ).earnings.base_biweekly
             for payday in (date(2026, 8, 1), date(2026, 9, 4), date(2027, 1, 11))
         }
@@ -413,26 +412,28 @@ class TestAnEarlierRhythmsPaycheck:
         """A state standard deduction makes the state line see the count.
 
         Input: $60,000, the 2026-03-01 monthly payday, the flat 4.5% state
-        config given a made-up $12,750 standard deduction.
-        Expected: (5,000 x 12 - 12,750) x 4.5% = 2,126.25 a year, / 12 =
-        177.1875 -> $177.19.
+        config given a made-up $12,750 standard deduction, which its employers
+        withhold on too.
+        Expected (NC-30's method, to the dollar, step#2682): (5,000 x 12 -
+        12,750) x 4.5% = 2,126.25 a year, / 12 = 177.1875 -> $177.00.
         Why: with no deduction a flat rate annualised and divided back by one
         count is the same at any count, so the monthly case above cannot tell
         the state annualiser's count apart; with a deduction the wrong count
-        reads (5,000 x 26 - 12,750) x 4.5% = 5,276.25, / 26 = $202.93.  An
-        adversarial review of this step moved only the state line onto the
+        reads (5,000 x 26 - 12,750) x 4.5% = 5,276.25, / 26 = 202.93 -> $203.00.
+        An adversarial review of this step moved only the state line onto the
         latest count and found the other cases green.
         """
         calendar = _monthly_then_biweekly()
         configs = _tax_configs()
-        configs["state_config"].standard_deduction = Decimal("12750")
+        configs["state_config"] = FakeStateTaxRules(
+            flat_rate="0.045", standard_deduction="12750.00",
+        )
         paycheck = calculate_paycheck(
-            PayrollBasis(_profile(), calendar),
+            payroll_on(PayrollBasis(_profile(), calendar), {2026: configs}),
             _period_on(calendar, date(2026, 3, 1)),
-            configs,
         )
 
-        assert paycheck.taxes.state == Decimal("177.19")
+        assert paycheck.taxes.state == Decimal("177.00")
 
     def test_the_paycheck_carries_the_rhythm_it_was_priced_at(self):
         """``PeriodInfo.cadence`` is the era in force on the payday (R-SAL70).
@@ -447,10 +448,12 @@ class TestAnEarlierRhythmsPaycheck:
         basis = PayrollBasis(_profile(), calendar)
 
         assert calculate_paycheck(
-            basis, _period_on(calendar, date(2026, 3, 1)), _tax_configs(),
+            payroll_on(basis, {2026: _tax_configs()}),
+            _period_on(calendar, date(2026, 3, 1)),
         ).period.cadence == PayCadence(Monthly(1))
         assert calculate_paycheck(
-            basis, _period_on(calendar, date(2026, 7, 16)), _tax_configs(),
+            payroll_on(basis, {2026: _tax_configs()}),
+            _period_on(calendar, date(2026, 7, 16)),
         ).period.cadence == PayCadence(FixedDays(14))
 
 
@@ -490,16 +493,18 @@ class TestARecordPaidEarlyBeforeASeam:
 
         assert cadence_on(calendar, payday).periods_per_year == Decimal("52")
         assert calculate_paycheck(
-            PayrollBasis(
-                _profile(
-                    # This calendar opens BIWEEKLY on 2026-01-02:
-                    # $60,000.00 a year / 26.
-                    pay=Decimal("2307.69"), pay_from=date(2026, 1, 2),
+            payroll_on(
+                PayrollBasis(
+                    _profile(
+                        # This calendar opens BIWEEKLY on 2026-01-02:
+                        # $60,000.00 a year / 26.
+                        pay=Decimal("2307.69"), pay_from=date(2026, 1, 2),
+                    ),
+                    calendar,
                 ),
-                calendar,
+                {2026: _tax_configs()},
             ),
             _period_on(calendar, payday),
-            _tax_configs(),
         ).earnings.base_biweekly == Decimal("1153.85")
 
 

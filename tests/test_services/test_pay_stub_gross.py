@@ -41,7 +41,7 @@ from app.extensions import db
 from app.models.pay_stub import PayStub
 from app.services import pay_stub_gross, pay_stub_service
 from app.services.pay_stub_service import LineFigure, OneOffFigure
-from app.services.paycheck_calculator import StubTotals
+from app.services.paycheck_calculator import PayTotals, StubTotals
 
 # The worked example and its helpers have one home (plan step salary:S11-c-2c,
 # SAL-594); each is imported under the name this suite always used, and
@@ -250,7 +250,9 @@ class TestThePrintedGross:
 
         Ruling R-SAL108's own case: a typo in the gross box leaves the net
         exact, so the gross typed is named beside the headings (worded by
-        R-SAL114 and R-SAL116).
+        R-SAL114 and R-SAL116).  The figures come to less and record nothing
+        taxed but not paid to you, so the refusal asks whether the stub lists
+        one (ruling#5392, which added that sentence).
         """
         with pytest.raises(PayStubRefused) as refused:
             _record(world, printed_gross=Decimal("2999.63"))
@@ -258,7 +260,9 @@ class TestThePrintedGross:
             "Base pay plus your taxable earnings come to $2,999.62, but the stub's Gross "
             "Pay is $2,999.63 ($0.01 apart).  Your amounts match the stub's Net Pay, so "
             "check the Gross Pay you typed, and which earnings you marked Taxable earning "
-            "and which After-tax earning."
+            "and which After-tax earning.  Or does the stub list an amount it taxes but "
+            "doesn't pay you, such as imputed income?  Enter it and choose Taxed, not "
+            "paid to you for it."
         )}
 
     def test_the_gross_is_checked_without_a_complete_set_of_taxes(self, world):
@@ -493,7 +497,9 @@ class TestTheJobSaysWhatItsGrossHolds:
         (True, "2984.62", (
             "Base pay plus your earnings, taxable and untaxed, come to $2,964.62, but "
             "the stub's Gross Pay is $2,984.62 ($20.00 apart).  Your amounts match the "
-            "stub's Net Pay, so check the Gross Pay you typed."
+            "stub's Net Pay, so check the Gross Pay you typed.  Or does the stub list an "
+            "amount it taxes but doesn't pay you, such as imputed income?  Enter it and "
+            "choose Taxed, not paid to you for it."
         )),
     ], ids=["no-job-over", "yes-job-short"])
     def test_the_after_tax_total_the_wrong_way_names_no_setting(
@@ -506,7 +512,11 @@ class TestTheJobSaysWhatItsGrossHolds:
         ABOVE the check (2964.62) -- the reverse of a gross that leaves them
         out.  The net is exact, so the typed gross is named, and on "no" the
         headings too (rulings R-SAL106, R-SAL108); on "yes" no heading moves
-        the gross.  Worded by R-SAL114 and R-SAL116.
+        the gross.  Worded by R-SAL114 and R-SAL116.  On "yes" the figures come
+        to less and record nothing taxed but not paid to you, so the refusal
+        asks whether the stub lists one (ruling#5392, which added that
+        sentence); on "no" they come to more, which no such amount left out
+        makes, so nothing is added.
         """
         if yes:
             _say_yes(world)
@@ -678,22 +688,37 @@ class TestTheJobSaysWhatItsGrossHolds:
         assert phone.kind_agrees is False
 
 
+def _hand_totals(not_paid: str = "0.00") -> StubTotals:
+    """Totals built by hand: base pay 2884.62 + taxable 115.00 = gross 2999.62; after-tax 20.00.
+
+    *not_paid* is the "Taxed, not paid to you" total, which the taxed gross
+    adds to the gross (step#2638); ``"0.00"`` makes the taxed gross the gross.
+    """
+    return StubTotals(
+        pay=PayTotals(Decimal("2884.62"), {
+            **{member: Decimal("0.00") for member in PaycheckLineKindEnum},
+            PaycheckLineKindEnum.TAXABLE_EARNING: Decimal("115.00"),
+            PaycheckLineKindEnum.IMPUTED_INCOME: Decimal(not_paid),
+            PaycheckLineKindEnum.PRE_TAX_DEDUCTION: Decimal("315.00"),
+            PaycheckLineKindEnum.POST_TAX_DEDUCTION: Decimal("110.00"),
+            PaycheckLineKindEnum.AFTER_TAX_EARNING: Decimal("20.00"),
+        }),
+        taxes=Decimal("472.00"),
+    )
+
+
 class TestTheCheckedGross:
     """The ONE spelling of what Gross Pay a stub's figures make (ruling R-SAL127).
 
     :func:`app.services.pay_stub_gross.checked_gross` is the rule the door's
     check reads and plan step salary:S11-d's rehearsal measure adds a saved
-    stub up with: base pay plus the taxable earnings (R-SAL99), and on a "yes"
-    job the after-tax earnings too (R-SAL102).  Graded on totals built by
-    hand, so a figure here moves only with the rule.
+    stub up with: base pay plus the taxable earnings (R-SAL99) and the
+    amounts taxed but not paid to you (step#2638, ruling#5262), and on a
+    "yes" job the after-tax earnings too (R-SAL102).  Graded on totals built
+    by hand (:func:`_hand_totals`), so a figure here moves only with the rule.
     """
 
-    #: Base pay 2884.62 + taxable 115.00 = gross 2999.62; after-tax 20.00.
-    _TOTALS = StubTotals(
-        gross=Decimal("2999.62"), pre_tax=Decimal("315.00"), pre_fica=Decimal("0.00"),
-        taxes=Decimal("472.00"),
-        post_tax=Decimal("110.00"), after_tax=Decimal("20.00"), net=Decimal("2122.62"),
-    )
+    _TOTALS = _hand_totals()
 
     def test_a_no_job_counts_the_taxable_earnings_alone(self):
         """A "no" job: the totals' gross, 2999.62, the after-tax 20.00 left out."""
@@ -706,6 +731,20 @@ class TestTheCheckedGross:
         assert pay_stub_gross.checked_gross(
             self._TOTALS, includes_after_tax=True,
         ) == Decimal("3019.62")
+
+    @pytest.mark.parametrize(("includes_after_tax", "checked"), [
+        (False, "3003.76"),
+        (True, "3023.76"),
+    ], ids=["no-job", "yes-job"])
+    def test_either_job_counts_what_is_taxed_but_not_paid(self, includes_after_tax, checked):
+        """$4.14 taxed but not paid: "no" 2999.62 + 4.14 = 3003.76; "yes" + 20.00 = 3023.76.
+
+        The stub counts the amount in its Gross Pay on either answer of the
+        job's setting (ruling#5262), so the check reads the TAXED gross.
+        """
+        assert pay_stub_gross.checked_gross(
+            _hand_totals("4.14"), includes_after_tax=includes_after_tax,
+        ) == Decimal(checked)
 
     def test_the_door_refuses_by_the_same_figure(self, world):
         """The door's refusal quotes the figure the rule makes, on a "no" job.

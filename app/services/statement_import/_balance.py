@@ -58,7 +58,10 @@ while a later overlapping import keeps its own window.  Before that release
 existed this reported "covered" over a `$150.00` hole.  A balance on the day its
 own file states (:mod:`._stated_day`) is the bank's for that day whatever lines
 go, so it stays, and a line missing between two of them shows as the difference
-of a checkpoint.
+of a checkpoint.  **A line removed on its own leaves its imports standing**, so
+each that showed it stops covering the line's day (:mod:`._coverage`,
+**ruling#5438**): the gap, not a release, is what keeps every balance, a stated
+one included, from being walked across the day without the line.
 
 Services-boundary discipline: no Flask import, no clock read.  It queries, which
 is this package's shape (:mod:`._identity`, :mod:`._anchor`) and for the same
@@ -84,6 +87,7 @@ from app.models.statement_import import (
 )
 
 from ._adapters import exact_balance_day_source_ids
+from ._coverage import coverage_by_import
 from ._evidence import StandingFigure, evidence_among
 
 _ZERO_MONEY = Decimal("0.00")
@@ -434,15 +438,23 @@ def _strongest_then_latest(
 
 
 def covered_runs(account_id: int) -> "list[tuple[date, date]]":
-    """Return this account's declared windows, merged into contiguous runs.
+    """Return the days this account's imports cover, merged into contiguous runs.
 
     Args:
         account_id: The account whose imports to read.
 
     Returns:
         ``[(first_day, last_day), ...]`` ascending and disjoint, with
-        overlapping or ADJACENT windows merged into one run.  Two runs in the
-        list are therefore separated by at least one day nobody has imported.
+        overlapping or ADJACENT stretches merged into one run.  Two runs in the
+        list are therefore separated by at least one day no import covers.
+
+    **What an import covers is its declared window, less each day it stopped
+    covering** (:func:`~._coverage.coverage_by_import`, **ruling#5438**): a
+    line removed on its own takes its day out of every window that showed it,
+    until a file whose window holds that day is imported.  Without that, the
+    windows went on saying the day was fully described without the line, and a
+    balance placed before the day was walked across it (the adversarial
+    review's H1: 29.19 on 03-06 where the bank said 19.19).
 
     **Adjacent counts as contiguous** -- a window ending on the 4th and one
     starting on the 5th leave no day unimported between them -- which is what
@@ -471,11 +483,9 @@ def covered_runs(account_id: int) -> "list[tuple[date, date]]":
     declared window means.
     """
     return _merged_runs(
-        db.session.query(
-            StatementImport.declared_start, StatementImport.declared_end,
-        )
-        .filter(StatementImport.account_id == account_id)
-        .all()
+        piece
+        for coverage in coverage_by_import(account_id)
+        for piece in coverage.pieces
     )
 
 
@@ -484,9 +494,11 @@ def _merged_runs(
 ) -> "list[tuple[date, date]]":
     """Return *windows* merged into contiguous runs, ascending and disjoint.
 
-    THE merge rule, for the two readers that differ in WHICH windows they
+    THE merge rule, for the two readers that differ in WHICH imports they
     hold: :func:`covered_runs`, every import's as the record stands, and
-    :func:`placements_of`, those that stood when one figure was placed.
+    :func:`placements_of`, those that stood when one figure was placed.  Both
+    hand it what each import covers now
+    (:func:`~._coverage.coverage_by_import`), never its declared window.
 
     Args:
         windows: ``(first day, last day)`` pairs, in any order.
@@ -517,8 +529,9 @@ class Placement:
     Attributes:
         level: The placed figure's row in the level relation.
         rests_from: The stretch's first day.  The day AFTER the level's own
-            for a figure placed on the day before its file's window, which is
-            the balance the stretch starts from and rests on no line of it.
+            when no imported day ends at it, which is a figure placed on the
+            day before its file's window: the balance the stretch starts from,
+            resting on no line of it.
     """
 
     level: AccountAnchorHistory
@@ -548,10 +561,15 @@ def placements_of(
     the rest until then, and deleting one of two statements that agreed took the
     other's balance with it.
 
-    The stretch is read off the windows of the imports up to and including
-    the one that placed the level, in the order they ran
-    (:meth:`~app.models.statement_import.StatementImport.act_order`): the
-    record as it stood when the figure was worked out.
+    The stretch is read off what the imports up to and including the one that
+    placed the level cover, in the order they ran
+    (:func:`~._coverage.coverage_by_import`): the record as it stood when the
+    figure was worked out.  **A day one of them has stopped covering since**
+    (**ruling#5438**) is read as uncovered here too.  For a placement worked out
+    after the removal that is the record as it stood, so a line re-imported
+    onto the day does not undercut it; for one standing from before, it
+    changes nothing, since the removal withdrew every placement resting on
+    the day.
 
     **An import deleted since is not among them**, so a placement worked out
     over days that only a deleted import covered reads as resting from the
@@ -570,37 +588,34 @@ def placements_of(
     """
     if not levels:
         return []
-    acts = (
-        db.session.query(
-            StatementImport.id, StatementImport.source_id,
-            StatementImport.declared_start, StatementImport.declared_end,
-        )
-        .filter(StatementImport.account_id == account_id)
-        .order_by(*StatementImport.act_order())
-        .all()
-    )
-    windows = [(start, end) for _import_id, _source_id, start, end in acts]
+    acts = coverage_by_import(account_id)
     exact = exact_balance_day_source_ids()
     through = {
-        import_id: count
-        for count, (import_id, source_id, _start, _end) in enumerate(acts, start=1)
-        if source_id not in exact
+        act.import_id: count
+        for count, act in enumerate(acts, start=1)
+        if act.source_id not in exact
     }
     placements = []
     for level in levels:
         if level.statement_import_id not in through:
             continue
-        # Exactly one run holds it: ``budget.level_lies_within_file`` keeps a
-        # level on its own file's window or the day before, and two runs are
-        # never closer than a whole day nobody imported.
-        [rests_from] = [
-            first
-            for first, last in _merged_runs(
-                windows[:through[level.statement_import_id]],
-            )
-            if reaches_end_of((first, last), level.observed_on, last)
-        ]
-        placements.append(Placement(level=level, rests_from=rests_from))
+        # The run holding the level's own day, at most one since runs are
+        # disjoint.  None holds a level on the day before its file's window
+        # when no import covered that day, and the stretch ending at it is
+        # then empty: it starts the day after.
+        day = level.observed_on
+        placements.append(Placement(level=level, rests_from=next(
+            (
+                first
+                for first, last in _merged_runs(
+                    piece
+                    for act in acts[:through[level.statement_import_id]]
+                    for piece in act.pieces
+                )
+                if first <= day <= last
+            ),
+            day + _ONE_DAY,
+        )))
     return placements
 
 
@@ -774,11 +789,14 @@ def _recorded_runs(
         its anchor, if any, and its checkpoints; and ``{import_id: evidence}``
         over *standing*, whole.
 
-    **A standing bank level belongs to exactly one run**
-    (:func:`reaches_end_of` to the run's last day).  It stands no longer than its
-    own import, whose window is in some run, and ``budget.level_lies_within_file``
-    keeps it in that window or on the day before; and runs are disjoint and never
-    adjacent, so no second one reaches it.
+    **A standing bank level belongs to at most one run**
+    (:func:`reaches_end_of` to the run's last day): runs are disjoint and never
+    adjacent, so no second one reaches it.  ``budget.level_lies_within_file``
+    keeps a level in its own import's window or on the day before, and it
+    belongs to the run holding its day or starting the day after.  **It can
+    belong to none** since a removed line's imports stop covering its day
+    (**ruling#5438**): a level whose day and the day after are both uncovered
+    reaches no run, so it anchors nothing and prices no day, its own included.
     """
     names = file_names_of(level.statement_import_id for level in standing)
     proved = _proved_imports(names)

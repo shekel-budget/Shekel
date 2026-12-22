@@ -48,6 +48,14 @@ one accessor that names a paycheck, and a single day through
 :func:`~app.utils.dates.day_label` beside it, so ``07/13`` sits against
 ``07/16 - 07/29`` and not against ``2026-07-16 - 2026-07-29``.
 
+**And what a match would WRITE over the purchase day, where it would**
+(finding#4861, step#4856).  Matching a bank line to a purchase dated after the
+bank posted that line moves the purchase's own date back
+(:func:`~._offers.corrected_purchase_day`, the rule the accept door writes by),
+and only the receipt said so.  Each row says it now, from which day to which,
+ticked or not: a card is about ONE bank line, so the row and the line settle
+it and no other tick can change it.
+
 **Composed here and not in Jinja**, for the reason every labelled sentence in
 this package is: the kind of a row is :class:`~._subjects.RowKind` and a
 template may not branch on an enum's name, and a partition restated in a
@@ -62,9 +70,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date
 
-from app.utils.dates import day_label
+from app.utils.dates import day_label, day_pair_labels
 
-from ._offers import BankLine
+from ._offers import BankLine, MatchDays, corrected_purchase_day
 from ._subjects import CandidateRow, RowKind
 from ._pairing import signed_days_outside
 
@@ -80,6 +88,11 @@ BUDGETED: str = "budgeted"
 #: the discipline :func:`~._offers.corrected_purchase_day` applies to its own
 #: impossible case.
 UNDATED: str = "the app holds no pay period for it"
+
+#: What is said beside a new purchase date the row's own paycheck does not
+#: hold (:meth:`~._subjects.CandidateRow.is_outside_its_paycheck`).  Public
+#: because the card's sentence says it too (:func:`~._sentence.for_proposal`).
+OUTSIDE_ITS_PAYCHECK: str = "outside its envelope's paycheck"
 
 
 @dataclass(frozen=True)
@@ -109,10 +122,15 @@ class RowDays:
         gap: One sentence measuring the bank's POSTED day from the row's
             budget clock -- the purchase day for a purchase, the whole pay
             period for a transaction.
+        moves: One sentence saying a match would move this purchase's date,
+            from which day to which, or ``None`` where a match leaves the
+            date alone -- which is every row that is not a purchase, and every
+            purchase the bank does not contradict.
     """
 
     facts: "tuple[DayFact, ...]"
     gap: str
+    moves: "str | None"
 
 
 def _days(count: int) -> str:
@@ -152,6 +170,32 @@ def _gap(row: CandidateRow, posted_on: date) -> str:
     return f"the bank posted it {_days(abs(distance))} {side} {clock}"
 
 
+def _moves(row: CandidateRow, line: BankLine) -> "str | None":
+    """Return the sentence saying a match with *line* would move *row*'s date.
+
+    Args:
+        row: The candidate.
+        line: The bank line the card is about, which is the only line a match
+            built on this card names.
+
+    Returns:
+        The sentence, or ``None`` where no match would move it.  **A line the
+        bank dates MADE after it POSTED moves nothing**: there is no day a
+        match could write that the purchase door takes, so that match is
+        refused whole and a sentence promising a move would be false.
+    """
+    if line.states_impossible_days:
+        return None
+    moved_to = corrected_purchase_day(row, MatchDays.of((line,)))
+    if moved_to is None:
+        return None
+    before, after = day_pair_labels(row.purchased_on, moved_to)
+    said = f"a match moves its purchase date from {before} to {after}"
+    if row.is_outside_its_paycheck(moved_to):
+        return f"{said}, {OUTSIDE_ITS_PAYCHECK}"
+    return said
+
+
 def row_days(row: CandidateRow, line: BankLine) -> RowDays:
     """Return what the pane prints about WHEN for *row* against *line*.
 
@@ -169,4 +213,7 @@ def row_days(row: CandidateRow, line: BankLine) -> RowDays:
         facts.append(DayFact(label=PURCHASED, text=day_label(row.purchased_on)))
     if row.period is not None:
         facts.append(DayFact(label=BUDGETED, text=row.period.label))
-    return RowDays(facts=tuple(facts), gap=_gap(row, line.posted_on))
+    return RowDays(
+        facts=tuple(facts), gap=_gap(row, line.posted_on),
+        moves=_moves(row, line),
+    )

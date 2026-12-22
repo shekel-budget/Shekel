@@ -34,18 +34,12 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
-from app.services.cash_flow_set import FarLegs
-from app.services.cash_ledger import CashLedgerWalk
-from app.services.transfer_legs import TransferLeg
 from app.services.pay_calendar import PeriodWindow
 from app.utils.money import round_money
 
 from ._assertions import CashAnchorCorrection
-from ._cash_fold import (
-    AssembledCashFold,
-    _CashPlan,
-    period_balances,
-)
+from ._cash_fold import AssembledCashFold, period_balances
+from ._item_cash import item_cash
 
 _ZERO_MONEY = Decimal("0.00")
 
@@ -92,7 +86,8 @@ class CashPeriodFigures:
     Attributes:
         balance: The fold's balance at the period's ``end_date``, cent-quantized
             -- assertions replayed, settled cash counted from the day it moved,
-            and the still-projected plan clamped forward (ruling R-G).
+            and the still-projected plan clamped forward (ruling R-G), but for a
+            card's row on its own date (ruling#2926).
         income: Every row ATTRIBUTED to this period whose type is income --
             settled at its confirmed cash leg, still-projected at its live or
             entries-aware amount.  A magnitude, cent-quantized.
@@ -224,8 +219,9 @@ def period_view_of(
     causes.  :attr:`~CashPeriodFigures.period_timing` carries the two that are
     about WHEN money moved: a row that settled outside its own pay period (19 of
     the real account's 130 settled rows; nets to ``$0.00`` across history and
-    swings to ``-$2,007.46`` inside one period), and a still-projected row
-    ruling R-G clamped forward out of its column.
+    swings to ``-$2,007.46`` inside one period), a still-projected row
+    ruling R-G clamped forward out of its column, and a card's row whose own date
+    falls outside its column or whose date the opening already holds.
     :attr:`~CashPeriodFigures.book_vs_bank` carries EVERY balance ASSERTION
     (the first one included since plan step X-f3c-2a, where the opening used to
     be held back because the fold had swallowed its correction into the seed)
@@ -246,7 +242,8 @@ def period_view_of(
     ordinary correction: ``0.00`` where the owner's declaration agrees with the
     books, and a real movement where it does not.
 
-    Kind-blind, exactly as the fold is (ruling R-J): this is the CASH-FLOW view,
+    Kind-blind, as the fold is but for a card's plan dates (ruling R-J): this is the
+    CASH-FLOW view,
     whose balance has to reconcile with the transaction rows rendered beside it.
     An INTEREST account's accrual is layered on ABOVE this by the grid view,
     which is the ``+ accrual[p]`` term of R-K's identity.
@@ -275,51 +272,11 @@ def period_view_of(
         columns=_assemble_figures(
             window,
             period_balances(folded, window),
-            _budget_legs(folded.walk, folded.plan, window, FarLegs.none()),
-            _cash_sums(folded.walk, folded.day_nets, window),
+            _budget_legs(folded, window),
+            _cash_sums(folded, window),
             _assertion_sums(folded.corrections, window),
         ),
     )
-
-
-def paycheck_legs(
-    folded: AssembledCashFold, window: PeriodWindow, far: FarLegs,
-) -> "dict[int, tuple[Decimal, Decimal]]":
-    """Return a NON-balance member's budget legs -- the grid's composed subtotal.
-
-    The other half of ruling ``credit_card:R-CC16``'s composed subtotal (plan
-    step CC-4-1): the budget grid reads the owner's cash-flow set (checking
-    and its cards) as ONE paycheck, so its Total Income / Total Expenses / Net
-    Cash Flow rows sum every member's rows, while the Projected End Balance
-    stays ONE account's.  :func:`period_view_of` answers the balance account;
-    this answers each other member, off ITS OWN assembled fold -- the same
-    walk, plan and valuation :func:`_budget_legs` reads for the balance
-    account, so a card's ``$45`` phone bill is priced by the one reduction
-    every reader prices it by (rule 14: one walk per account, one producer
-    of a budget leg).
-
-    **It takes the far legs and drops them** (ruling ``credit_card:R-CC23``):
-    a transfer between two members shows on the paycheck grid ONCE, from the
-    balance line's side, so a card's leg of a checking -> card payment is
-    neither a leg the grid draws nor a figure this sums.  The exclusion is
-    the same ONE rule the readers' legs apply
-    (:func:`app.services.cash_flow_set.leg_accounts_shown`; its row spelling
-    ``far_leg_clause`` went at leaf ``balance:X-bi-6-1b``), answered once by
-    :func:`app.services.cash_flow_set.far_legs_of` and threaded here, so the
-    cells and the subtotal cannot disagree about which items are the
-    paycheck's.
-
-    Args:
-        folded: The member's :class:`~._cash_fold.AssembledCashFold`.
-        window: The reported periods.
-        far: The set's :class:`~app.services.cash_flow_set.FarLegs`.
-
-    Returns:
-        ``{period_id: (income, expense)}`` -- SIGNED, UNROUNDED, total over the
-        window, in the same contract as :func:`_budget_legs`; the grid view
-        sums them across members and rounds once at its boundary.
-    """
-    return _budget_legs(folded.walk, folded.plan, window, far)
 
 
 def _column_for(window: PeriodWindow, day: date) -> "int | None":
@@ -380,40 +337,33 @@ def _zeroed(window: PeriodWindow) -> "dict[int, Decimal]":
 
 
 def _budget_legs(
-    walk: CashLedgerWalk,
-    plan: _CashPlan,
-    window: PeriodWindow,
-    far: FarLegs,
+    folded: AssembledCashFold, window: PeriodWindow,
 ) -> "dict[int, tuple[Decimal, Decimal]]":
     """Return ``{period_id: (income, expense)}`` on the BUDGET clock.
 
-    Every row ATTRIBUTED to a reported period, whatever day its money moved:
-    settled rows at the confirmed cash leg the walk already valued them at, and
-    still-projected rows -- the account's own, one derived leg per
-    still-projected transfer it is on (plan step **X-bi-6a**), and each
-    movement in flight -- at the figure the plan carries for each
-    (:attr:`~._cash_fold._CashPlan.deltas`, the amount model's one answer for
-    the whole plan, ruling#4568).  :func:`~._cash_fold._planned_day_nets`
-    adds up the very same figures on the other clock, which is why the two
-    groupings reconcile to the cent.
+    Every item ATTRIBUTED to a reported period, whatever day its money moved:
+    the sum by paycheck of what each item moves on this account
+    (:func:`~._item_cash.item_cash`), settled money at the confirmed cash leg
+    the walk already valued it at and still-projected money at the figure the
+    plan carries for each (:attr:`~._cash_plan._CashPlan.assembled_deltas`, the
+    amount model's one answer for the whole plan, ruling#4568).  The fold's
+    day nets add up the very same figures on the other clock
+    (:func:`~._cash_plan._planned_day_nets`, and a card's own-dated items and
+    worked-out payments beside it), which is why the two groupings reconcile to
+    the cent.  The analytics calendar sums the same figures by the day each item
+    is drawn on (ruling#4938).
 
-    **Less the far legs** (ruling ``credit_card:R-CC23``, plan step CC-4-1):
-    *far* names the transfer legs this account holds as the NON-balance member
-    of a cash-flow set, which the paycheck grid shows from the balance line's
-    side and not from here.  Both halves are excluded by their TRANSFER's id:
-    a settled one is a fact naming it
-    (:attr:`~app.services.cash_ledger.CashSourceFact.transfer_id`, leaf
-    ``X-bi-6-4a``; its shadow's ``transaction_id`` until then), a
-    still-projected one a :class:`~app.services.transfer_legs.TransferLeg`
-    carrying it.  The balance account itself passes
-    :meth:`~app.services.cash_flow_set.FarLegs.none` -- every leg it holds is
-    the near side by definition -- so :func:`period_view_of`'s columns are
-    unchanged by the parameter.
+    **Every leg the account holds is its own** (task#2932).  From
+    plan step CC-4-1 this took the far legs of a cash-flow set's intra-set
+    transfers and left them out, because the grid then summed a card's legs
+    into checking's subtotals and a checking -> card payment would have
+    counted from both sides; the grid reads one account's subtotals now
+    (ruling#2926), so a transfer's leg on this account is this account's
+    money and nothing is excluded.
 
-    **A partially-spent envelope therefore counts on BOTH sides of the split,
-    and their sum is what the period costs** (ruling **R-FM**, plan step
-    X-f3b).  Its posted purchases are settled facts here, at the parent's own
-    budget column; the reservation
+    **A partially-spent envelope counts at its whole cost here** (ruling
+    **R-FM**, plan step X-f3b).  Its posted purchases are settled facts, at
+    the parent's own budget column; the reservation
     (:func:`~app.services.cash_ledger.unspent_budget`) holds
     the rest.  Before X-f3b a purchase was no fact at all, so an envelope
     budgeted ``$100.00`` with ``$45.85`` already taken by the bank contributed
@@ -422,121 +372,59 @@ def _budget_legs(
 
     The income / expense split follows the transaction TYPE
     (:attr:`~app.services.cash_ledger.CashSourceFact.is_income`), never the sign
-    of the row's value, and the difference is observable: a settled expense whose
-    ``actual_amount`` was corrected BELOW its credit-card entries has a POSITIVE
-    cash leg (it nets money back into checking) and still belongs on the expense
-    row, as a negative expense.  An expense that came back is not income.  The
-    net and the balance agree either way, which is exactly why the shape is
-    pinned -- it is the only one that can tell the two rules apart, and without
-    it this classification would be an untested claim
-    (``test_cash_period_view/test_the_subtotals.py``:
+    of the row's value, and the difference is observable: a settled envelope
+    its refunds carried below zero (ruling **bank_import:R-II**) has a POSITIVE
+    cash leg and still belongs on the expense row, as a negative expense.  An
+    expense that came back is not income.  The net and the balance agree either
+    way, which is exactly why the shape is pinned -- it is the only one that can
+    tell the two rules apart, and without it this classification would be an
+    untested claim (``test_cash_period_view/test_the_subtotals.py``:
     ``test_a_row_counts_on_its_TYPE_row_even_when_its_cash_leg_inverts``).
 
     Args:
-        walk: The account's walk -- its settled facts carry both clocks.
-        plan: The account's :class:`~._cash_fold._CashPlan`.
+        folded: The account's assembled fold: its settled facts carry both
+            clocks, and its plan the rows still to move.
         window: The reported periods.
-        far: The far legs to leave out, by their transfers.
 
     Returns:
         ``{period_id: (income, expense)}`` -- SIGNED, UNROUNDED (the caller
         rounds once at the boundary), and total over the window.  Each is a
-        magnitude in the ordinary case; the paragraph above states the two
-        shapes that invert one.
+        magnitude in the ordinary case; the paragraph above states the shape
+        that inverts one.
     """
     income = _zeroed(window)
     expense = _zeroed(window)
-    for fact in walk.source_facts:
-        if fact.pay_period_id not in income:
-            continue
-        if fact.transfer_id in far.transfer_ids:
-            continue
-        _file_on_its_type(
-            (income, expense), fact.pay_period_id, fact.is_income, fact.delta,
-        )
-    # A transfer LEG files under its PARENT's period (plan step X-bi-6a):
-    # ``TransferLeg.pay_period_id`` reads the parent's column, so the
-    # one attribute this grouping asks is answered by rows and legs alike.
-    for item in plan.rows:
-        if item.pay_period_id not in income:
-            continue
-        if (
-            isinstance(item, TransferLeg)
-            and item.transfer.id in far.transfer_ids
-        ):
-            continue
-        _file_on_its_type(
-            (income, expense), item.pay_period_id, item.is_income,
-            plan.deltas[item],
-        )
+    for item in item_cash(folded, income.keys()).values():
+        leg = income if item.is_income else expense
+        leg[item.pay_period_id] += item.amount
     return {
         period_id: (income[period_id], expense[period_id])
         for period_id in income
     }
 
 
-def _file_on_its_type(
-    legs: "tuple[dict[int, Decimal], dict[int, Decimal]]",
-    period_id: int,
-    is_income: bool,
-    delta: Decimal,
-) -> None:
-    """Add one signed *delta* to its period's income or expense leg, by TYPE.
-
-    The ONE statement of :func:`_budget_legs`' split, for a settled fact and
-    a planned item alike (ruling#4568 made the planned half a figure
-    per item, signed as the walk signs a movement, so the two halves file
-    the same way).  The split asks the TYPE, never the sign: an expense's
-    delta is NEGATIVE (money leaves), so negating it puts the row on screen
-    the right way up, and a delta that inverted -- a correction below the
-    card entries, or an envelope its refunds carried below zero (ruling
-    **bank_import:R-II**) -- comes out as a NEGATIVE expense rather than as
-    income.
-
-    Args:
-        legs: The ``(income, expense)`` accumulators, each ``{period_id:
-            Decimal}``, mutated in place.
-        period_id: The budget column the item is attributed to.
-        is_income: The item's type.
-        delta: Its signed figure: positive in, negative out.
-    """
-    income, expense = legs
-    if is_income:
-        income[period_id] += delta
-    else:
-        expense[period_id] -= delta
-
-
 def _cash_sums(
-    walk: CashLedgerWalk,
-    day_nets: "dict[date, Decimal]",
-    window: PeriodWindow,
+    folded: AssembledCashFold, window: PeriodWindow,
 ) -> "dict[int, Decimal]":
     """Return ``{period_id: net}`` on the CASH clock -- what MOVED in the period.
 
     The same rows :func:`_budget_legs` groups by budget column, grouped instead
     by the day each one's money moves: a settled row on its ``settled_on``
     (a STORED civil day since plan step X-f1, read once onto the fact; it was
-    ``paid_at``'s display-timezone day under ruling R-DH), a planned row on
-    the day ruling R-G lands it.
+    ``paid_at``'s display-timezone day under ruling R-DH), a card's row on its own
+    date (ruling#2926), and a planned row on the day ruling R-G lands it.
     Assertions are NOT here -- they are :func:`_assertion_sums`, because an
     assertion is not a row.
 
     Args:
-        walk: The account's walk.
-        day_nets: The plan's per-day nets
-            (:func:`~._cash_fold._planned_day_nets`).
+        folded: The account's assembled fold.
         window: The reported periods.
 
     Returns:
         ``{period_id: net}`` -- signed, UNROUNDED, total over the window.
     """
     moved = _zeroed(window)
-    for fact in walk.source_facts:
-        period_id = _column_for(window, fact.settled_on)
-        if period_id is not None:
-            moved[period_id] += fact.delta
-    for day, net in day_nets.items():
+    for day, net in [*folded.recorded_steps, *folded.day_nets.items()]:
         period_id = _column_for(window, day)
         if period_id is not None:
             moved[period_id] += net

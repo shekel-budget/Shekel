@@ -134,10 +134,12 @@ together, so an update takes both. From your `shekel` directory:
 
 1. Run the block of [step 2](#2-download-configuration-files) that pulls the image and downloads the
    files again.
+
 2. Once, for an install from before the rate limiter moved from Redis to Valkey: if `.env` names
    `SHEKEL_REDIS_PASSWORD`, rename it to `SHEKEL_VALKEY_PASSWORD`, keeping its value. The app now
    names its store itself, the bundled Valkey, so if `.env` sets `RATELIMIT_STORAGE_URI`, delete the
    line: nothing reads it, and a store of your own is no longer supported.
+
 3. Once, for an install from before the deploy moved into the `migrate` service: its database has no
    owner login yet. Add `OWNER_ROLE_PASSWORD` to `.env` (step 3's table), then make the database
    container again with its new settings and run its provisioning script in it, which makes the
@@ -148,7 +150,13 @@ together, so an update takes both. From your `shekel` directory:
    docker exec shekel-prod-db /docker-entrypoint-initdb.d/10-provision-roles.sh
    ```
 
-4. Start the new release:
+4. If `.env` still sets `SEED_USER_EMAIL`, remove the `SEED_USER_` lines, as [Security](#security)
+   step 5 says. An update from a release whose app ran as uid 1000 (below) makes a new
+   `app-state-65520` volume, which holds no record of the first user's seed, so the seed runs again:
+   it creates no user, as yours exists, but a `SEED_USER_PASSWORD` under 12 characters, or
+   `.env.example`'s, stops the update.
+
+5. Start the new release:
 
    ```bash
    docker compose pull && docker compose up -d --remove-orphans
@@ -163,6 +171,17 @@ deploy could migrate the database for another release than the app serves. Move 
 whose service the new `docker-compose.yml` no longer names, as it removes `shekel-prod-redis` once
 Valkey replaces it. Database migrations run in the deploy, in the `migrate` service, which every
 `docker compose up` runs before it starts the app.
+
+If `docker volume ls` still lists `shekel-prod_static_files`, `shekel-prod_shekel-prod-app-state` or
+`shekel-prod_valkey-socket` once the update runs, they are an earlier release's. The app ran as uid
+1000 then, the number most Linux machines give their first login account, and now runs as 65520,
+which none hands out. A volume that holds files keeps its owner, and every volume keeps the settings
+it was made with, so the release makes three new ones whose names end `-65520`. The old ones hold
+nothing it reads, and `docker compose down -v` does not remove them; remove them by name:
+
+```bash
+docker volume rm shekel-prod_static_files shekel-prod_shekel-prod-app-state shekel-prod_valkey-socket
+```
 
 ### Stopping and Removing
 
@@ -198,6 +217,7 @@ docker volume rm shekel-prod-pgdata
 | `VALKEY_PASSWORD is not set` in `docker compose logs app` | Your `docker-compose.yml` is older than the image, so it does not hand the app the rate limiter's password. Follow [Updating](#updating) from step 1. |
 | `the web server was handed a database credential it must not hold` in `docker compose logs app` | Your `docker-compose.yml` is older than the image: it hands the app the database superuser's password, and has no `migrate` service to run the deploy. Follow [Updating](#updating) from step 1. If the two are from the same release, your `docker-compose.override.yml` gives the app a variable the message lists: remove it there. |
 | Signing in fails, and `docker compose logs app` names `redis:6379` | Your configuration files are newer than the image, as when `SHEKEL_IMAGE` pins an older digest: an image from before the switch to Valkey looks for a Redis the files no longer start. Follow [Updating](#updating) from step 1. |
+| `static file copy to /var/www/static failed` in `docker compose logs app`, after a `cp: ... Permission denied` line | Your configuration files are newer than the image, as when `SHEKEL_IMAGE` pins an older digest: an image from before the app ran as uid 65520 cannot write the `static-files-65520` volume. Follow [Updating](#updating) from step 1. |
 
 ### Deployment Architecture
 
@@ -266,15 +286,15 @@ server {
         proxy_set_header   X-Forwarded-Proto $scheme;
         proxy_read_timeout 120;
     }
-
-    location /static/ {
-        # Optional: serve static files directly if you mount the
-        # static_files volume into your Nginx container.
-        # Otherwise, Gunicorn serves them (slightly slower but simpler).
-        proxy_pass http://shekel-prod-app:8000;
-    }
 }
 ```
+
+The app serves its own static files (CSS, JavaScript, images) through that one `location`: the
+override mounts no static-files volume on the app, so there is none for your Nginx to serve them
+from. An Nginx set up to serve `/static/` from the `shekel-prod_static_files` volume, as an earlier
+version of this section offered, serves an earlier release's files from now on, as nothing copies
+into that volume any more: remove that mount and its `location`, then the volume itself
+(`docker volume rm shekel-prod_static_files`).
 
 **3. Start and verify:**
 
@@ -352,13 +372,17 @@ If you expose Shekel outside your local network, take these additional steps:
 1. **Verify public registration is disabled.** `REGISTRATION_ENABLED` defaults to `false` in
    production (set in `docker-compose.yml` and enforced by `ProdConfig`). Confirm with
    `docker exec shekel-prod-app env | grep REGISTRATION_ENABLED` -- the value should be `false`.
+
 2. **Every account uses two-factor.** The app holds each account, yours too, at two-factor setup at
    its first sign-in until it has set it up, and no account can turn it off. This requires
    `TOTP_ENCRYPTION_KEY` to be set (see [MFA Setup](#mfa-setup) below).
+
 3. **Verify HTTPS.** Cloudflare Tunnel and Tailscale handle TLS automatically. If using a different
    method, ensure your reverse proxy terminates HTTPS.
+
 4. **Set your own seed password before the first boot.** The deploy refuses to seed `.env.example`'s
    published `ChangeMe!2026`, so the first boot stops until `SEED_USER_PASSWORD` holds another.
+
 5. **Scrub seed credentials from `.env` after the first successful boot.** Only the deploy, the
    `migrate` service, is given them. Remove the `SEED_USER_EMAIL` and `SEED_USER_PASSWORD` lines
    from `.env`, then run `docker compose up -d`, which makes the `migrate` container again without
@@ -608,8 +632,6 @@ Last evaluated: 2026-03-23
 | UI/UX                    | Remediation                    | Complete    | Nav restructure, settings consolidation, polish     |
 | --                       | Production Readiness Audit     | Complete    | IDOR fixes, ownership guards, pool config, docs     |
 | **Status key:** Complete | In Progress                    | Not Started | Deferred                                            |
-
-See [docs/project_roadmap_v5.md](docs/project_roadmap_v5.md) for the project roadmap.
 
 ---
 

@@ -202,8 +202,16 @@ class TestAStillPlannedTransferIsOfferedAsItsLeg:
             assert leg.settled_on is None and not leg.is_settled
             assert leg.version_id == transfer.version_id
             assert leg.period.period_id == transfer.pay_period_id
-            # A side's figure is its transfer's, so it is never corrected alone.
-            assert leg.figure_is_correctable is False
+            # ruling#5258: no other statement has shown it, so the bank's
+            # figure is the transfer's.  The other account's match ending
+            # that is graded in test_transfer/test_a_transfer_you_may_already
+            # _have.py: a still-PLANNED side cannot have it, as that match
+            # settles the transfer.
+            assert leg.figure_is_correctable is True
+            assert leg.other_side_matched is False
+        assert (out.other_account_id, into.other_account_id) == (
+            savings.id, checking.id,
+        )
         # Moved here at plan step balance:X-bi-6-4d-2 from the deleted
         # test_a_broken_shadow_pair_is_offered_at_its_price_and_counted_nowhere
         # (ruling R-BAL313): measured 2026-10-18 without these reads, a leg
@@ -254,7 +262,10 @@ class TestAStillPlannedTransferIsOfferedAsItsLeg:
             cash_amount=-_AMOUNT, settled_on=None, is_settled=False,
             states_own_figure=True, version_id=1, transfer_id=7,
         )
-        offered = Candidates(rows=[leg], unpriceable=(), held_elsewhere=())
+        offered = Candidates(
+            rows=[leg], unpriceable=(), held_elsewhere=(),
+            transfer_sides=(leg,),
+        )
 
         entry_seven = MatchedSubjects(
             lines=frozenset(), transactions=frozenset(),
@@ -389,6 +400,32 @@ class TestAPaidSideIsItsLegsRecord:
         assert statement_match.review_set(
             a_scope(seed_user),
         ).bounds.unpriceable_count == 0
+
+
+class TestASideNamesTheTransfersCategory:
+    """Ruling#5150: a deposit's rule asks what an arriving row is filed under."""
+
+    def test_planned_or_paid_each_side_names_it(self, app, db, seed_user):
+        """The transfer's own category, off the leg and off its payment."""
+        savings = _savings(seed_user)
+        transfer = _a_transfer(seed_user, savings)
+        category = seed_user["categories"]["Rent"]
+        transfer.category_id = category.id
+        db.session.flush()
+
+        def named():
+            """Return the category each side's one candidate names."""
+            return [
+                row.category_id
+                for account in (seed_user["account"], savings)
+                for row in _of_transfer(
+                    _offered(seed_user, account.id).rows, transfer,
+                )
+            ]
+
+        assert named() == [category.id, category.id]
+        _settle(seed_user, transfer)
+        assert named() == [category.id, category.id]
 
 
 class TestAcceptingALeg:

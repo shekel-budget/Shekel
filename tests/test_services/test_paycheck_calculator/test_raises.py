@@ -9,12 +9,12 @@ from decimal import Decimal
 
 from app.models.salary_raise import SalaryRaise
 from app.services.paycheck_calculator import calculate_paycheck
-from app.services.paycheck_calculator._calendar_questions import _get_cumulative_wages
 from app.services.paycheck_calculator._lines import _LineContext, _priced_lines
 from app.utils.money import ZERO
 from app import ref_cache
 from app.enums import RaiseTypeEnum
 from app.services.salary_raises import RaiseTerms, terms_of
+from tests._tax_configs import payroll_on
 from tests._test_helpers import payroll_basis
 
 from ._helpers import (
@@ -25,6 +25,7 @@ from ._helpers import (
     FakeProfile,
     _WALK_OPENS,
     _walked_pay,
+    wages_before,
 )
 
 
@@ -569,10 +570,12 @@ class TestTheBasisNamesItsRaiseSet:
         believed = replace(stored, raise_terms=terms)
 
         assert calculate_paycheck(
-            stored, june, simple_tax_configs,
+            payroll_on(stored, {2029: simple_tax_configs}),
+            june,
         ).earnings.gross_biweekly == Decimal("2671.43")
         assert calculate_paycheck(
-            believed, june, simple_tax_configs,
+            payroll_on(believed, {2029: simple_tax_configs}),
+            june,
         ).earnings.gross_biweekly == Decimal("2423.07"), (
             "the paycheck's gross was priced off the profile's rows, not the "
             "raise set the basis names"
@@ -598,10 +601,12 @@ class TestTheBasisNamesItsRaiseSet:
         believed = replace(stored, raise_terms=terms)
 
         assert calculate_paycheck(
-            stored, march, simple_tax_configs,
+            payroll_on(stored, {2029: simple_tax_configs}),
+            march,
         ).period.banner.text == "Merit +5%"
         assert calculate_paycheck(
-            believed, march, simple_tax_configs,
+            payroll_on(believed, {2029: simple_tax_configs}),
+            march,
         ).period.banner.text == "", (
             "the raise event was badged off the profile's rows while the "
             "paycheck was priced off the basis's terms"
@@ -627,8 +632,8 @@ class TestTheBasisNamesItsRaiseSet:
         stored = payroll_basis(profile, periods)
         believed = replace(stored, raise_terms=terms)
 
-        assert _get_cumulative_wages(stored, eleventh.start_date) == Decimal("26040.09")
-        assert _get_cumulative_wages(believed, eleventh.start_date) == Decimal("24230.70"), (
+        assert wages_before(stored, eleventh.start_date) == Decimal("26040.09")
+        assert wages_before(believed, eleventh.start_date) == Decimal("24230.70"), (
             "the FICA wage-base cumulative summed the profile's rows' salary, "
             "not the raise set the basis names"
         )

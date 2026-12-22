@@ -13,13 +13,17 @@ from app.services.statement_match import (
     MerchantSection,
     ReviewBounds,
     ReviewSet,
+    TransferEnds,
+)
+from app.services.statement_match._already_held import (  # pylint: disable=protected-access
+    HeldRows,
 )
 
 from tests.test_services.test_statement_match._builders import (
     a_purchase,
     a_rule,
     an_import,
-    no_bars,
+    nothing_said,
 )
 
 from ._helpers import MERCHANT, _groceries, _swipe, _file, _purchases_in
@@ -160,8 +164,8 @@ class TestEveryBoundThePassPublishesWITHHOLDS:
             # (plan step ``bank_import:X-gj-4b``): empty bars mean *nothing is
             # barred*, and that is the value that reads as safe.  This helper
             # exercises no SKIP and no card-payment merchant, so empty is honest.
-            bars=no_bars(),
-            proposals=(), unmatched=(), unmatched_rows=(),
+            answers=nothing_said(),
+            proposals=(), unmatched=(), held_rows=HeldRows(rows=()),
             creatable=(), parked=(), add_shut=(),
             recordable_inflows=(),
             merchants=MerchantSection(merchants=(), templates=()),
@@ -173,6 +177,12 @@ class TestEveryBoundThePassPublishesWITHHOLDS:
                 unpriceable_count=bounds.get("unpriceable_count", 0),
             ),
             declined_lines=bounds.get("declined", {}),
+            # No account a transfer may name (task#5274): these cases
+            # exercise no TRANSFER.
+            transfer_ends=TransferEnds(
+                out_of_here=None, sources=(), destinations=(),
+                day_refusals={},
+            ),
         )
 
     @staticmethod

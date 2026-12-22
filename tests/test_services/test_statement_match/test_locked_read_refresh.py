@@ -64,6 +64,7 @@ from app.models.statement_line_skip import StatementLineSkip
 from app.models.transaction_entry import TransactionEntry
 from app.services import statement_match
 from app.services.statement_match import (
+    ReviewedLine,
     Consent,
     PurchaseCreation,
     ReviewedBatch,
@@ -80,6 +81,7 @@ from app.services.statement_match._undisposed import undisposed_lines
 from app.services.statement_match._verbs import SKIP_SHUT_PAYS_AN_ACCOUNT
 
 from ._builders import (
+    answered,
     a_bank_line,
     a_merchant,
     a_scope,
@@ -312,10 +314,11 @@ class TestTheDoorDecidesOnTheFilledLine:
 
             outcome = statement_match.apply_reviewed(
                 ReviewedBatch(
+                    transfers=(),
                     consent=Consent.TICKED, matches=(), incomes=(),
-                    creations=(PurchaseCreation(
+                    creations=answered(scope, PurchaseCreation(
                         line_id=to_file.id, transaction_id=envelope.id,
-                    ),),
+                    )),
                     skips=(SkipRequest(line_id=card_payment.id),),
                 ),
                 scope,
@@ -360,9 +363,16 @@ class TestTheDoorDecidesOnTheFilledLine:
 
             outcome = statement_match.apply_reviewed(
                 ReviewedBatch(
+                    transfers=(),
                     consent=Consent.TICKED, matches=(), incomes=(), skips=(),
                     creations=(PurchaseCreation(
                         line_id=line.id, transaction_id=envelope.id,
+                        # The page was drawn after the re-export, so it
+                        # showed the day filled; the press's own derivation
+                        # is what still holds the line without it.
+                        reviewed_line=ReviewedLine(
+                            line_id=line.id, happened_on=made_on,
+                        ),
                     ),),
                 ),
                 scope,

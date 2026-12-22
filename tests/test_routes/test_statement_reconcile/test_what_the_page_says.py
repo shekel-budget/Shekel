@@ -299,7 +299,13 @@ class TestAHoldingChipLeadsToTheTabThatHoldsItsLines:
         href, count, label = (
             chip.group(1).replace("&amp;", "&"), chip.group(2), chip.group(3)
         )
-        assert label == "waiting for the account they paid"
+        # *"waiting for the account they paid" while TRANSFER had no door*
+        # (task#5274 of step#5047, the developer's word 2026-12-21), then
+        # "with no transfer yet" until task#5701 (the developer's word
+        # 2026-12-22): a parked line is one the app suggests no transfer for.
+        assert label == (
+            "payments to your other accounts with no transfer suggested"
+        )
         landed = auth_client.get(href)
 
         assert landed.status_code == 200
@@ -418,10 +424,10 @@ class TestTheBooksAlreadyHoldSentenceIsONESpelling:
     once in ``_statement_review_body.html`` and once in
     ``_statement_reconcile_macros.html`` -- and only the first was graded, by
     one case in ``test_statement_matches.py``.  Both said *N income row(s)*
-    about a set filtered on ``cash_amount > 0`` over ``unmatched_rows``, which
+    about a set of rows whose cash is positive, which
     holds PURCHASE rows: a stored REFUND is a positive-cash row there since
     ruling **bank_import:R-II**.  The SERVICE-composed twin
-    (``ArrivalsAlreadyHeld.why_it_could_double_count``) was corrected at plan
+    (now ``AlreadyHeld.why_it_could_double_count``) was corrected at plan
     step ``bank_import:X-gj-2b`` and these were not, which is the drift one
     composer exists to prevent.
 
@@ -430,8 +436,8 @@ class TestTheBooksAlreadyHoldSentenceIsONESpelling:
     """
 
     _SAID = (
-        "This pay period already holds 1 row(s) totalling $2,473.38 your "
-        "records say arrived and no bank line explains"
+        "Your records already hold 1 row(s) totalling $2,473.38 arriving "
+        "that no bank line explains"
     )
 
     def test_the_reconcile_card_prints_the_shared_sentence(
@@ -464,20 +470,18 @@ class TestTheBooksAlreadyHoldSentenceIsONESpelling:
                 "the set holds a stored refund too, whose cash is positive"
             )
 
-    def test_a_deposit_too_SMALL_to_be_them_gets_no_sentence(
+    def test_a_deposit_with_nothing_arriving_near_it_gets_no_sentence(
         self, app, db, auth_client, seed_user,
     ):
         """The control: an alarm on every row teaches an owner to ignore them.
 
-        A `$0.15` dividend cannot be any subset of a `$2,473.38` row, every
-        member being positive -- so the macro is not reached, and without this
-        case the assertion above would pass on a page that printed the
-        sentence unconditionally.
+        The one row near this deposit is a bill, so the macro is not reached,
+        and without this case the assertion above would pass on a page that
+        printed the sentence unconditionally.  It was a `$0.15` dividend
+        beside the salary until ruling#5150, which asks about that one too.
         """
         with app.app_context():
-            a_transaction(
-                seed_user, name="Salary", amount="2473.38", income=True,
-            )
+            a_transaction(seed_user, name="Electricity", amount="180.00")
             a_bank_line(
                 seed_user, an_import(seed_user), amount="0.15",
                 posted_on=seed_user["bootstrap_period"].start_date,
@@ -487,7 +491,7 @@ class TestTheBooksAlreadyHoldSentenceIsONESpelling:
 
             page = " ".join(_page(auth_client, seed_user).split())
 
-            assert "This pay period already holds" not in page
+            assert "Your records already hold" not in page
 
     def test_an_OUTFLOW_card_prints_the_LEAVING_sentence_through_the_same_macro(
         self, app, db, auth_client, seed_user,
@@ -527,7 +531,42 @@ class TestTheBooksAlreadyHoldSentenceIsONESpelling:
                 "bank line explains, named for this merchant or inside its "
                 "envelope."
             ) in page, "the glyph's title is the value's, not a fixed string"
-            assert "This pay period already holds" not in page
+
+    def test_a_row_SUGGESTED_for_another_line_says_which_line(
+        self, app, db, auth_client, seed_user,
+    ):
+        """Ruling#5151, on the card the owner reads.
+
+        The `$50.00` written down for Food Lion is suggested for a `$50.00`
+        Shell charge, because an exact figure is paired on the amount and the
+        day alone.  Matching it here ends that suggestion, so the Food Lion
+        card says whose it is.
+        """
+        with app.app_context():
+            a_purchase(
+                seed_user, an_envelope(seed_user), amount="50.00",
+                description="Food Lion",
+            )
+            statement = an_import(seed_user)
+            day = seed_user["bootstrap_period"].start_date
+            for sequence, (amount, merchant) in enumerate(
+                [("-50.00", "Shell"), ("-54.12", "Food Lion")],
+            ):
+                a_bank_line(
+                    seed_user, statement, amount=amount, posted_on=day,
+                    sequence_in_group=sequence, merchant=merchant,
+                    description=f"POINT OF SALE DEBIT L340 ({merchant})",
+                )
+            db.session.commit()
+
+            page = " ".join(_page(auth_client, seed_user).split())
+
+            assert (
+                "Your records already hold 1 row(s) totalling -$50.00 leaving "
+                "that you have matched to no bank line: Groceries: Food Lion "
+                f"-$50.00 (suggested for Shell {day}). If this line is those, "
+                "match it against them instead of recording it here."
+            ) in page
 
     def test_a_REFUND_card_prints_the_ARRIVING_sentence_whole_on_the_purchase_side(
         self, app, db, auth_client, seed_user,
@@ -540,15 +579,12 @@ class TestTheBooksAlreadyHoldSentenceIsONESpelling:
         the income branch drew the alert.  The line's own fact reaches the
         purchase ADD branch now, so the refund card draws the amber alert
         and the glyph with the ARRIVING words -- and this case asserts the
-        sentence WHOLE, tail included, which is what grades the reworded
-        macro as byte-identical for the value that existed before it.
+        sentence WHOLE, tail included.
         """
         with app.app_context():
             envelope = an_envelope(seed_user, name="Home Improvement")
-            # Smaller than the refund, or the arriving fact's own proof
-            # (a deposit smaller than the smallest row) drops it.
-            a_transaction(
-                seed_user, name="Interest", amount="20.00", income=True,
+            a_purchase(
+                seed_user, envelope, amount="-20.00", description="Amazon",
             )
             a_bank_line(
                 seed_user, an_import(seed_user), amount="28.29",
@@ -565,16 +601,16 @@ class TestTheBooksAlreadyHoldSentenceIsONESpelling:
                 "the card is the purchase side's, not the income branch's"
             )
             assert (
-                "This pay period already holds 1 row(s) totalling $20.00 your "
-                "records say arrived and no bank line explains: Interest "
-                "$20.00. If this line is those, match it against them instead "
-                "of recording it here."
+                "Your records already hold 1 row(s) totalling $20.00 arriving "
+                "that no bank line explains: Home Improvement: Amazon $20.00. "
+                "If this line is those, match it against them instead of "
+                "recording it here."
             ) in page
             assert (
-                "This pay period already holds money arriving that no bank "
-                "line explains."
-            ) in page, "the glyph's title is the arriving value's"
-            assert "Your records already hold" not in page
+                "Your records already hold money arriving near this line that "
+                "no bank line explains, named for this merchant or inside its "
+                "envelope."
+            ) in page, "the glyph's title says money arriving"
 
 
 class TestTheHeroSaysHowFarTheRecordsRun:

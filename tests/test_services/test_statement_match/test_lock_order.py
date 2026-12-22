@@ -1,7 +1,7 @@
 """Every row lock first, in one order -- plan step ``bank_import:X-gi-5``.
 
-Finding **N-471**.  A reviewed pass runs four arms -- matches, creations,
-incomes, skips -- and each door locks the bank line it writes as it reads it.
+Finding **N-471**.  A reviewed pass runs five arms -- matches, creations,
+incomes, transfers, skips -- and each door locks the bank line it writes as it reads it.
 Each of those reads is ordered, but a door per ITEM took a pass's locks in the
 order the SUBMISSION listed them, so two concurrent presses naming the same
 lines in different arms took them in opposite orders and PostgreSQL aborted
@@ -21,11 +21,11 @@ statement ORDER and a presence check cannot see order
 (:func:`tests._test_helpers.capture_sql_statements`'s own argument):
 
 1. **The first lock names every line and is ordered.**  A pass carrying all
-   four arms, submitted in the REVERSE of lock order, emits one locking read
+   five arms, submitted in the REVERSE of lock order, emits one locking read
    before anything else, naming exactly :attr:`ReviewedBatch.line_ids` with
    the ``ORDER BY`` that orders the locks; every later locking read names a
    subset.  Firing control: without ``lock_lines`` the first lock is the match
-   arm's, naming two of the five lines.
+   arm's, naming two of the six lines.
 2. **It really blocks, and blocks BEFORE the first item.**  A second
    connection holding the FIRST line in lock order -- the one the pass names
    only in its LAST arm -- stops the pass at that first read with nothing
@@ -50,12 +50,14 @@ from __future__ import annotations
 import re
 from dataclasses import fields
 from datetime import timedelta
+from decimal import Decimal
 
 import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import OperationalError
 
 from app.enums import StatusEnum
+from app.extensions import db
 from app.models.statement_import import BankStatementLine
 from app.services import statement_match
 from app.services.statement_match import (
@@ -65,6 +67,7 @@ from app.services.statement_match import (
     PurchaseCreation,
     ReviewedBatch,
     SkipRequest,
+    TransferCreation,
 )
 
 # Pylint: protected-access -- the query the pass locks through is a private
@@ -72,9 +75,11 @@ from app.services.statement_match import (
 # the mechanism reaches into it, the allowance every sibling here takes.
 from app.services.statement_match import _resolve  # pylint: disable=protected-access
 
-from tests._test_helpers import capture_sql_statements
+from app.utils.dates import display_today
+from tests._test_helpers import capture_sql_statements, create_account_of_type
 
 from ._builders import (
+    answered,
     a_bank_line,
     a_scope,
     a_submission,
@@ -120,8 +125,8 @@ def _line_ids_bound(parameters):
     )
 
 
-def _four_arms(seed_user):
-    """Stage one item per arm, five lines, submitted in REVERSE lock order.
+def _every_arm(seed_user):
+    """Stage one item per arm, six lines, submitted in REVERSE lock order.
 
     Lock order is ascending ``id``.  The SKIP -- the last arm -- names the
     FIRST line and the MATCH -- the first arm -- names the two LAST, so a
@@ -133,7 +138,7 @@ def _four_arms(seed_user):
     UPDATEs.
 
     Returns:
-        ``(batch, lines)`` -- the :class:`ReviewedBatch` and the five staged
+        ``(batch, lines)`` -- the :class:`ReviewedBatch` and the six staged
         lines in lock order.
     """
     statement = an_import(seed_user)
@@ -141,6 +146,17 @@ def _four_arms(seed_user):
     to_skip = a_bank_line(
         seed_user, statement, amount="-9.99", posted_on=day + timedelta(days=4),
         description="SKIP ME",
+    )
+    # The TRANSFER arm runs between the income and the skip, so its line is
+    # staged between theirs: submission order stays the reverse of id order.
+    to_transfer = a_bank_line(
+        seed_user, statement, amount="-250.00",
+        posted_on=day + timedelta(days=3), description="ONLINE TRANSFER",
+        sequence_in_group=5,
+    )
+    savings = create_account_of_type(
+        seed_user, db.session, "Savings", "Rainy Day",
+        anchor_balance=Decimal("1000.00"),
     )
     deposit = a_bank_line(
         seed_user, statement, amount="0.15", posted_on=day + timedelta(days=3),
@@ -176,16 +192,20 @@ def _four_arms(seed_user):
     ]
     category = seed_user["categories"]["Groceries"]
     batch = ReviewedBatch(
+        transfers=(TransferCreation(
+            line_id=to_transfer.id, other_account_id=savings.id,
+            made_on=display_today(),
+        ),),
         consent=Consent.TICKED,
         matches=(a_submission(a_scope(seed_user), lines=matched, transactions=rows),),
-        creations=(PurchaseCreation(
+        creations=answered(a_scope(seed_user), PurchaseCreation(
             line_id=to_record.id, transaction_id=None,
             new_envelope=NewEnvelope(name="Home Improvement", category_id=category.id),
-        ),),
-        incomes=(IncomeCreation(line_id=deposit.id),),
+        )),
+        incomes=answered(a_scope(seed_user), IncomeCreation(line_id=deposit.id)),
         skips=(SkipRequest(line_id=to_skip.id),),
     )
-    return batch, [to_skip, deposit, to_record, *matched]
+    return batch, [to_skip, to_transfer, deposit, to_record, *matched]
 
 
 def _every_arm_is_carried(batch):
@@ -211,14 +231,14 @@ class TestTheFirstLockNamesEveryLineInOneOrder:
     """Property 1: one ordered read, before every arm, covering every line."""
 
     def test_one_ordered_read_precedes_every_arm(self, app, db, seed_user):
-        """The first lock is the pass's own, names all five, and is ordered.
+        """The first lock is the pass's own, names all six, and is ordered.
 
         FIRING CONTROL: delete the ``lock_lines`` call from ``apply_reviewed``
         and the first locking statement is the match arm's ``load_lines``,
-        naming two lines, not five.
+        naming two lines, not six.
         """
         with app.app_context():
-            batch, lines = _four_arms(seed_user)
+            batch, lines = _every_arm(seed_user)
             _every_arm_is_carried(batch)
             db.session.commit()
 
@@ -226,7 +246,7 @@ class TestTheFirstLockNamesEveryLineInOneOrder:
                 lambda: _pass(seed_user, batch),
             )
 
-            assert outcome.applied_count == 4, outcome.refused
+            assert outcome.applied_count == 5, outcome.refused
             locking = [
                 (index, statement, parameters)
                 for index, (statement, parameters) in enumerate(statements)
@@ -263,14 +283,14 @@ class TestTheFirstLockNamesEveryLineInOneOrder:
     ):
         """Ruling **bank_import:R-BI5**, graded off the emitted text.
 
-        Five locking reads -- the pass's own, three doors through
+        Six locking reads -- the pass's own, four doors through
         ``load_lines`` and the skip door through ``_line_on`` -- and every
         one says ``FOR NO KEY UPDATE``.  FIRING CONTROL: ``key_share=False``
         in ``locked_for_write`` renders ``FOR UPDATE OF`` and this fails on
-        all five.
+        all six.
         """
         with app.app_context():
-            batch, _ = _four_arms(seed_user)
+            batch, _ = _every_arm(seed_user)
             db.session.commit()
 
             _, statements = capture_sql_statements(lambda: _pass(seed_user, batch))
@@ -287,6 +307,7 @@ class TestTheFirstLockNamesEveryLineInOneOrder:
         """An untouched form posts an empty batch, and that emits no lock."""
         with app.app_context():
             empty = ReviewedBatch(
+                transfers=(),
                 consent=Consent.TICKED, matches=(), creations=(), incomes=(),
                 skips=(),
             )
@@ -315,7 +336,7 @@ class TestTheReadReallyBlocksBeforeTheFirstItem:
         ``INSERT`` or ``UPDATE`` precedes it.
         """
         with app.app_context():
-            batch, lines = _four_arms(seed_user)
+            batch, lines = _every_arm(seed_user)
             db.session.commit()
             earliest = lines[0]
 
@@ -368,7 +389,7 @@ class TestTheReadReallyBlocksBeforeTheFirstItem:
     ):
         """The non-vacuity control: same pass, same timeout, no holder."""
         with app.app_context():
-            batch, _ = _four_arms(seed_user)
+            batch, _ = _every_arm(seed_user)
             db.session.commit()
             scope = a_scope(seed_user)
             db.session.execute(
@@ -377,7 +398,7 @@ class TestTheReadReallyBlocksBeforeTheFirstItem:
 
             outcome = statement_match.apply_reviewed(batch, scope)
 
-            assert outcome.applied_count == 4, outcome.refused
+            assert outcome.applied_count == 5, outcome.refused
             assert outcome.refused_count == 0
             db.session.rollback()
 
@@ -416,6 +437,7 @@ class TestTheLockOutlivesARefusedItemsSavepoint:
             filed_by(seed_user, line, envelope, by_rule=False)
             db.session.commit()
             batch = ReviewedBatch(
+                transfers=(),
                 consent=Consent.TICKED, matches=(), creations=(), incomes=(),
                 skips=(SkipRequest(line_id=line.id),),
             )
@@ -464,6 +486,7 @@ class TestALineThePassMayNotTouchLocksNothing:
             )
             db.session.commit()
             batch = ReviewedBatch(
+                transfers=(),
                 consent=Consent.TICKED, matches=(), creations=(), incomes=(),
                 skips=(SkipRequest(line_id=theirs.id), SkipRequest(line_id=mine.id)),
             )
@@ -511,7 +534,7 @@ class TestPostgreSQLOrdersTheLocksByTheOrderBy:
         neither is the failure this exists to catch.
         """
         with app.app_context():
-            _, lines = _four_arms(seed_user)
+            _, lines = _every_arm(seed_user)
             db.session.commit()
             # Pylint: protected-access -- the query builder is the package's
             # own; the plan under test is its plan.

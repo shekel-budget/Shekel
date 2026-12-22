@@ -24,15 +24,15 @@ from app.services.statement_match import (
     review_set,
     state_rules,
 )
-from app.services.statement_match import _create
 
 from tests.test_services.test_statement_match._builders import (
+    answered,
+    add_purchase,
     a_bank_line,
     a_merchant,
     a_rule,
     a_scope,
     a_transaction,
-    an_answers,
     an_import,
     the_merchant_id,
 )
@@ -55,11 +55,7 @@ class TestTheDoorRefusesABarredLine:
 
     def _record(self, seed_user, line):
         """Call the create door for *line*, with this pass's real bars."""
-        return statement_match.create_purchase_from_line(
-            self._creation(seed_user, line), a_scope(seed_user),
-            _create.MintedEnvelopes.none_yet(), an_answers(seed_user),
-            applied_by_rule=False,
-        )
+        return add_purchase(seed_user, self._creation(seed_user, line))
 
     def test_a_NEVER_line_is_refused_and_NOTHING_is_written(
         self, app, db, seed_user,
@@ -145,11 +141,9 @@ class TestTheDoorRefusesABarredLine:
         db.session.flush()
 
         with pytest.raises(ValidationError) as refusal:
-            statement_match.create_purchase_from_line(
+            add_purchase(
+                seed_user,
                 PurchaseCreation(line_id=line.id, transaction_id=999_999),
-                a_scope(seed_user),
-                _create.MintedEnvelopes.none_yet(), an_answers(seed_user),
-                applied_by_rule=False,
             )
 
         assert "never a purchase" in str(refusal.value)
@@ -173,8 +167,10 @@ class TestABarredItemCostsOnlyItself:
         a_rule(seed_user, CARD_MERCHANT)
         db.session.commit()
 
+        scope = a_scope(seed_user)
         outcome = statement_match.apply_reviewed(
-            ReviewedBatch(skips=(), consent=Consent.TICKED, matches=(), incomes=(), creations=(
+            ReviewedBatch(transfers=(), skips=(), consent=Consent.TICKED, matches=(), incomes=(), creations=answered(
+                scope,
                 PurchaseCreation(line_id=barred.id, new_envelope=NewEnvelope(
                     name=CARD_MERCHANT,
                     category_id=seed_user["categories"]["Groceries"].id,
@@ -183,7 +179,7 @@ class TestABarredItemCostsOnlyItself:
                     line_id=ordinary.id, transaction_id=envelope.id,
                 ),
             )),
-            a_scope(seed_user),
+            scope,
         )
         db.session.flush()
 
@@ -440,7 +436,8 @@ class TestACARDPAYMENTMerchantsCREDITIsBarredToo:
         before = db.session.query(TransactionEntry).count()
 
         with pytest.raises(ValidationError) as refusal:
-            statement_match.create_purchase_from_line(
+            add_purchase(
+                seed_user,
                 PurchaseCreation(
                     line_id=credit.id,
                     new_envelope=NewEnvelope(
@@ -448,8 +445,6 @@ class TestACARDPAYMENTMerchantsCREDITIsBarredToo:
                         category_id=seed_user["categories"]["Groceries"].id,
                     ),
                 ),
-                a_scope(seed_user), _create.MintedEnvelopes.none_yet(),
-                an_answers(seed_user), applied_by_rule=False,
             )
 
         assert "payment to an account you hold" in str(refusal.value)

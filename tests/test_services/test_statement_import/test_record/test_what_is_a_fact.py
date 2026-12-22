@@ -89,6 +89,37 @@ class TestTheAccountMappingIsAFactNotAGuess:
         with pytest.raises(StatementAccountMismatch):
             _record(seed_user, _file(), account=other)
 
+    def test_the_claimed_arm_names_the_account_holding_the_pairing(
+        self, app, db, seed_user,
+    ):
+        """The repair is on the OTHER account, so the sentence names it.
+
+        Until step#1241 this arm passed a phrase where the other passes a
+        pairing, and the sentence said this account "has been imported from
+        'another of your own accounts, which has already imported it'
+        before": false, since this account has no pairing at all.
+        """
+        _record(seed_user, _file())
+        other = _second_account(db, seed_user)
+        db.session.flush()
+        holder = seed_user["account"].name
+
+        with pytest.raises(StatementAccountMismatch) as caught:
+            _record(seed_user, _file(), account=other)
+
+        assert caught.value.claimed_by == holder
+        assert caught.value.recorded is None
+        assert caught.value.submitted == build.ACCOUNT_IDENTITY
+        assert str(caught.value) == (
+            f"This file is for account '{build.ACCOUNT_IDENTITY}', which "
+            f"your Shekel account '{holder}' has already been imported from.  "
+            f"Nothing was imported.  Choose the matching account, or check "
+            f"that you exported the right one.  If that pairing is wrong, it "
+            f"is on '{holder}', so that is where to clear it: delete its "
+            f"imports on its own statements page, and the last one takes the "
+            f"pairing with it."
+        )
+
     def test_a_refused_import_stages_nothing(self, app, db, seed_user):
         """"Nothing was imported" is true BEFORE the rollback, not because of it.
 
@@ -277,9 +308,40 @@ class TestAGroupIsReconciledAsASet:
         with pytest.raises(StatementLineConflict) as caught:
             _record(seed_user, _file(restated), file_name="restated.csv")
 
-        assert caught.value.recorded == _TWINS[1][2]
+        assert caught.value.unstated == (_TWINS[1][2],)
         assert caught.value.submitted == "SOMETHING ELSE ENTIRELY"
         assert db.session.query(BankStatementLine).count() == 2
+
+    def test_a_restatement_names_EVERY_recorded_line_in_the_way(
+        self, app, db, seed_user,
+    ):
+        """Both twins are unstated, so both must go: the refusal names both.
+
+        One left beside the unaccounted-for line refuses the file again, so
+        naming one of the two sent the owner back to a refusal (step#1241).
+        Named in the order recorded, which is the file's order on one import.
+        """
+        _record(seed_user, _file(_TWINS))
+
+        with pytest.raises(StatementLineConflict) as caught:
+            _record(
+                seed_user,
+                _file([(date(2026, 3, 2), "-4.75", "SOMETHING ELSE ENTIRELY")]),
+                file_name="restated.csv",
+            )
+
+        assert caught.value.recorded == (date(2026, 3, 2), Decimal("-4.75"))
+        assert caught.value.posted_on == date(2026, 3, 2)
+        assert caught.value.unstated == (_TWINS[0][2], _TWINS[1][2])
+        assert (
+            f"while it holds 2 lines, '{_TWINS[0][2]}' and '{_TWINS[1][2]}', "
+            f"for that day and amount, which this file does not state."
+        ) in str(caught.value)
+        assert str(caught.value).endswith(
+            "If those 2 recorded lines are the wrong ones, remove all 2 on "
+            "the page of bank lines posted on 2026-03-02, then import this "
+            "file again."
+        )
 
     def test_a_SHORTER_export_over_a_shared_group_refuses_nothing(
         self, app, db, seed_user,

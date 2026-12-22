@@ -130,12 +130,13 @@ _REF_TABLE_SEEDS = (
     # waterfall (ruling R-SAL38), in waterfall order.  ``ref.deduction_
     # timings`` (``pre_tax`` / ``post_tax``) until plan step salary:R18-a,
     # whose migration renamed the table and those two rows; R18-b's
-    # migration inline-seeds the two earning kinds and S11-e's the
-    # all-payroll-taxes pre-tax kind (the dual-seed pattern), so a freshly
-    # upgraded database resolves the enum before this idempotent reseed runs.
+    # migration inline-seeds the two earning kinds, S11-e's the
+    # all-payroll-taxes pre-tax kind and step#2638's the taxed-not-paid kind
+    # (the dual-seed pattern), so a freshly upgraded database resolves the
+    # enum before this idempotent reseed runs.
     ("PaycheckLineKind", [
-        "taxable_earning", "pre_fica_deduction", "pre_tax_deduction",
-        "post_tax_deduction", "after_tax_earning",
+        "taxable_earning", "imputed_income", "pre_fica_deduction",
+        "pre_tax_deduction", "post_tax_deduction", "after_tax_earning",
     ]),
     ("CalcMethod", ["flat", "percentage"]),
     ("RaiseType", ["merit", "cola", "custom"]),
@@ -190,12 +191,17 @@ _REF_TABLE_SEEDS = (
     # (step#2302, ruling#2748) is the units' one statement of
     # which are measured in months and how many; migration ``c4e8a1f7d2b6``
     # writes it onto the rows that exist, and ``has_day_of_month`` is
-    # generated from it.
+    # generated from it.  ``due_date`` joined at plan step
+    # ``credit_card:CC-6`` (ruling#2671), inline-seeded by migration
+    # ``e2b8c4f1a9d3``: its dates are the card's statements' due dates, read
+    # off the card's dated terms, so it is not measured in months and names no
+    # day of the month.
     ("RecurrenceUnit", [
-        {"name": "period", "months_per_unit": None},
-        {"name": "week",   "months_per_unit": None},
-        {"name": "month",  "months_per_unit": 1},
-        {"name": "year",   "months_per_unit": MONTHS_PER_YEAR},
+        {"name": "period",   "months_per_unit": None},
+        {"name": "week",     "months_per_unit": None},
+        {"name": "month",    "months_per_unit": 1},
+        {"name": "year",     "months_per_unit": MONTHS_PER_YEAR},
+        {"name": "due_date", "months_per_unit": None},
     ]),
     ("PeriodPlacement", ["containing_date", "period_starting_on_or_after"]),
     ("BusinessDayShift", ["none", "prior", "next"]),
@@ -249,7 +255,8 @@ _REF_TABLE_SEEDS = (
     # asserted a BALANCE for -- an UPPER BOUND on the true posting day, not a
     # point -- ``entered`` is the owner's own word with no bank document behind
     # it, and ``borrowed`` (plan step X-bi-6-4c-3) is a transfer side's day with
-    # no evidence of its own: its other side's, or the day Paid was pressed.
+    # no evidence of its own: its other side's, or the writer's fallback day
+    # (``transfer_service._status._fallback_day``).
     # Migration ``d3b8f5a1c7e2`` inline-seeds that fourth row the same way.
     # A row that carries no settle day carries no basis, so there is
     # deliberately no ``not_settled`` row here; each table's pairing CHECK is a
@@ -281,6 +288,19 @@ _REF_TABLE_SEEDS = (
     (
         "WithholdingKind",
         ["federal_income", "state_income", "social_security", "medicare"],
+    ),
+    # WHICH AMOUNT a card works out for its payment (credit_card arc, plan
+    # step CC-6, ruling#2666 and ruling#2671): what the card owed at the
+    # end of the day before the payment, the statement balance, the
+    # statement's minimum.  No ``fixed`` row: a fixed payment is a plain
+    # recurring transfer -- see :class:`app.enums.CardPaymentModeEnum`.  The
+    # migration that creates ``ref.card_payment_modes`` inline-seeds the
+    # identical rows so a freshly upgraded DB resolves the enum before this
+    # idempotent reseed runs -- the same dual-seed pattern every ref above
+    # uses.  Names match the enum ``.value`` strings in ``app/enums/`` exactly.
+    (
+        "CardPaymentMode",
+        ["card_balance", "statement_balance", "minimum_payment"],
     ),
 )
 # pylint: enable=line-too-long

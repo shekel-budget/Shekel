@@ -1,0 +1,20 @@
+{% from "accounts/_statement_queue_macros.html" import held_answer %}
+
+{# WHAT THE BOOKS MAY ALREADY HOLD ONE LINE AS, for the envelope just picked.
+
+   `accounts.statement_reconcile_held` renders this into the ADD tab's own
+   `rec-held` element when its destination select changes.  The page draws the
+   first list there itself, through the same macro.
+
+   Context: refusal (the schema's own sentence where it refused the body, or
+   None), and where that is None, line (the BankLine), add (its AddTab), held
+   (an AlreadyHeld, or None where no row could be this line) and separate_from
+   (the rows the body already answered for). #}
+{% if refusal %}
+<div class="alert alert-warning d-flex gap-2 align-items-start mb-2 py-2" role="alert">
+  <i class="bi bi-exclamation-triangle mt-1"></i>
+  <div class="small">{{ refusal }}</div>
+</div>
+{% elif held %}
+{{ held_answer(line, add.separate_words, held, separate_from) }}
+{% endif %}

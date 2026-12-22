@@ -12,17 +12,20 @@ of ruling **R-HB** this keeps.  *It named four until plan step
 verbs and moves with them.
 
 **A verb is OFFERED only where its door is open, and which those are is stated
-HERE rather than in a Jinja condition** (ruling **R-HW**).  ONE of the four has
-no door in the app at all, and a second is shut for one class of line:
+HERE rather than in a Jinja condition** (ruling **R-HW**).  All four have a
+door, and each is shut for the lines its door refuses:
 
-* TRANSFER waits for a door that turns a bank line INTO a transfer, which
-  no module in the app has.  It is not the card ACCOUNT that is missing --
-  ``AccountType.CREDIT_CARD`` is an enum member and a seeded reference row --
-  it is the MODEL: paying a card is one movement between two accounts the
-  owner holds, and the books still record it as ``CC Payback`` rows against
-  the purchases it covers (finding **N-337**, owner ``credit_card:CC3b``,
-  ruling **R-GJ**).  :mod:`._bars` PARKS such a line rather than letting it
-  become spending.
+* TRANSFER is OPEN as of step#5047 (ruling#5048), which gave it its door
+  (:func:`~._transfer.make_transfer_from_line`).  *This module said it waited
+  for a door no module had, and carried three sentences telling the owner to
+  add the transfer by hand* (``TRANSFER_WAITS`` and its two card twins): they
+  are deleted with the wait.  It is shut where the app suggests a row for the
+  line (:data:`TRANSFER_SHUT_BY_A_PROPOSAL`: MATCH is the answer, item 4 of
+  the card), for money leaving an account no transfer may leave
+  (:meth:`~._transfer_ends.TransferEnds.waits`), where no other account
+  could be the other end (:data:`TRANSFER_SHUT_NO_OTHER_END`), and where the
+  door refuses the line's own day, posted after today or in no saved paycheck
+  (task#5698, in the door's own words).
 * SKIP is OPEN as of plan step ``bank_import:X-gj-4b``, which lit it.  *This
   module said the verb had no door and that a skipped line would come back on
   the next visit*, which was true of a build with no store: the store and its
@@ -106,9 +109,11 @@ class Verb(enum.Enum):
         was the lines a standing *never a purchase* answer barred, whose
         past-tense sentence was ``_sentence.for_parked_never`` -- deleted by
         ruling **bank_import:R-JH**, because that answer states no
-        disposition.  Three of the four have a past-tense reader now, and
-        :attr:`TRANSFER` has none: the table is TOTAL over the four
-        (:data:`_WORDS`) rather than sized to its current callers.
+        disposition.  All four have a past-tense reader since task#5267, whose
+        record of a transfer an act made is what an Explained card opens
+        *Transferred* on (:attr:`~._accepted_view.AcceptedGroup.verb`); the
+        table is TOTAL over the four (:data:`_WORDS`) either way, never sized
+        to its current callers.
 
         Returns:
             The capitalised past-tense word.
@@ -129,49 +134,34 @@ _WORDS: "dict[Verb, tuple[str, str]]" = {
 }
 
 
-#: Why TRANSFER cannot be pressed yet.  It is the card ARC's work rather than
-#: this one's (finding **N-337**, owner ``credit_card:CC3b``), and the sentence
-#: says what is missing rather than naming a plan step, because a screen may
-#: not cite one.
-#:
-#: **It does NOT say the card account is missing**, which an earlier draft did
-#: and which is false: ``AccountType.CREDIT_CARD`` is an enum member and a
-#: seeded reference row, so an owner can hold one today.  What is missing is
-#: the model that makes a card PAYMENT one movement between two accounts
-#: instead of paybacks against the purchases it covers.
-#:
-#: **It is what a BANK ACCOUNT's lines are told, and no card's**: on a card's
-#: own statement a payment is matched to its transfer, so *still records it as
-#: paybacks* is false there (task#5115).  A card's lines get
-#: :data:`TRANSFER_WAITS_TO_BE_ADDED` or :data:`TRANSFER_WAITS_ON_A_CARD`.
-#: What is left of it on checking is finding#1292's.
-TRANSFER_WAITS = (
-    "Nothing here can pair a bank line with another of your own accounts "
-    "yet. A payment to a credit card is one movement between two accounts, "
-    "and the app still records it as paybacks against the purchases it "
-    "covers."
+#: Why TRANSFER is shut for a line the app suggests a row for (item 4 of
+#: step#5047's card).  Its door refuses one in as many words
+#: (:func:`~._adding.reject_suggested_line`): the books hold the line at its own
+#: figure, and a transfer made beside that row counts the money twice.
+TRANSFER_SHUT_BY_A_PROPOSAL = (
+    "The app found rows of yours that this line pairs with, so making a "
+    "transfer of it could count the same money twice.  Match it to them "
+    "instead."
 )
 
-#: Why TRANSFER cannot be pressed yet on any other line of a CARD's statement
-#: (task#5115): a purchase, a refund, cash back, or a payment returned.  It
-#: names the one transfer a card can take, because the app refuses one going out
-#: of a card (``transfer_service``), so *add it yourself* may not be said of any
-#: other; and a payment the statement did not name as one is still a payment.
-TRANSFER_WAITS_ON_A_CARD = (
-    "Nothing here can turn a bank line into a transfer yet.  The only transfer "
-    "a card takes is a payment to it: if this line is one, add that transfer "
-    "yourself and then match this line to it."
+#: Why TRANSFER is shut for a payment to this card that went back out
+#: (:attr:`~._bars.CreationBar.PAYMENT_RETURNED`, task#5274).  It is money
+#: leaving a card, and no transfer may leave one (``transfer_service``), while
+#: ADD's bar refuses it as spending: so the app has no act that records it, and
+#: the sentence says so rather than naming a door that would refuse.
+TRANSFER_SHUT_PAYMENT_RETURNED = (
+    "That line is a payment to this card that went back out.  The app cannot "
+    "record it yet: no transfer may leave a card, and it bought nothing, so "
+    "it is not a purchase either.  Match it to a row of yours, or skip it."
 )
 
-#: Why TRANSFER cannot be pressed yet on a payment made TO this card
-#: (task#5052, ruling#5048).  :data:`TRANSFER_WAITS` is false of one: the
-#: app does pair such a line, with the transfer's card side.  What it cannot do
-#: is ADD the transfer, so the sentence says who does and what comes next; the
-#: button that adds it is step#5047, which deletes this.
-TRANSFER_WAITS_TO_BE_ADDED = (
-    "That line is a payment to this card, so it is a transfer from the "
-    "account that paid it.  Nothing here can add that transfer yet: if your "
-    "records have none, add it yourself and then match this line to it."
+#: Why TRANSFER is shut where no other account of the owner's could be the
+#: transfer's other end (:meth:`~._transfer_ends.TransferEnds.waits`): they hold
+#: no other active account, or, for money arriving, none a transfer may leave.
+TRANSFER_SHUT_NO_OTHER_END = (
+    "None of your other accounts can be the other end of this money: a "
+    "transfer needs one that is not archived, and money cannot come out of a "
+    "card or a loan."
 )
 
 #: Why SKIP is shut for a line whose merchant a source files as paying an
@@ -193,8 +183,8 @@ TRANSFER_WAITS_TO_BE_ADDED = (
 #: control is not a refusal.
 #:
 #: **And it is not only doctrine.**  Such a line is a
-#: :class:`~._bars.BarredLine` the Reconcile page counts on its *waiting for
-#: the account they paid* chip, whose label carries a COUNT and a MAGNITUDE
+#: :class:`~._bars.BarredLine` the Reconcile page counts on its Transfers
+#: chip, whose label carries a COUNT and a MAGNITUDE
 #: (:func:`~._reconcile._chips`).  Skipping one drops it out of the pass, so
 #: that money figure falls -- a skip moving a rendered amount, which is the
 #: one thing this act is supposed never to do.  Named by adversarial review
@@ -202,8 +192,7 @@ TRANSFER_WAITS_TO_BE_ADDED = (
 SKIP_SHUT_PAYS_AN_ACCOUNT = (
     "Your bank files that line as a payment to another account you hold, so "
     "it is not explained by nothing -- the money moved between two of your "
-    "own accounts.  It waits on the Transfers tab until the app can pair the "
-    "two sides."
+    "own accounts.  Match it to its transfer, or press Transfer to make one."
 )
 
 #: Why ADD is shut for a line this pass has PROPOSED a match for.  The pass
@@ -269,12 +258,23 @@ class VerbOffer:
     def is_add(self) -> bool:
         """Return whether this offer is the ADD verb.
 
-        See :attr:`is_match`.  The three predicates here do NOT partition
-        :class:`Verb` -- TRANSFER has no door in this build -- so a template
-        renders one arm each with no ``else``, and a verb none of them claims
-        renders its explanation instead of a control.
+        See :attr:`is_match`.  The four predicates here partition
+        :class:`Verb`, and a template renders one arm each with no ``else``,
+        so a fifth verb none of them claims renders its explanation instead
+        of a control.  *This said three that do not partition, while
+        TRANSFER had no door* (:attr:`is_transfer`, task#5274).
         """
         return self.verb is Verb.ADD
+
+    @property
+    def is_transfer(self) -> bool:
+        """Return whether this offer is the TRANSFER verb.
+
+        See :attr:`is_match`.  Added at task#5274 of step#5047, which gave the
+        verb its pane: until then it was shut on every line, so its pane
+        rendered :attr:`waiting_for` and no template asked which verb it was.
+        """
+        return self.verb is Verb.TRANSFER
 
     @property
     def is_skip(self) -> bool:
@@ -298,7 +298,7 @@ class VerbOffer:
 
 def offers_for(
     *, add_waits: "str | None", has_rows_to_match: bool,
-    transfer_waits: str, skip_waits: "str | None",
+    transfer_waits: "str | None", skip_waits: "str | None",
 ) -> "tuple[VerbOffer, ...]":
     """Return all four verbs for one line, each with its door's state.
 
@@ -327,17 +327,16 @@ def offers_for(
             One fact about the pass that every line shares, so it is passed in
             rather than re-derived per line -- the redundant producer call
             this package treats as a DRY violation rather than a cost.
-        transfer_waits: Why TRANSFER may not be pressed for this line, which is
-            never ``None`` while no line has that door.  Stated by the caller
-            because the reason is the line's: :data:`TRANSFER_WAITS` on a bank
-            account; on a card :data:`TRANSFER_WAITS_TO_BE_ADDED` for a payment
-            to it and :data:`TRANSFER_WAITS_ON_A_CARD` for any other line.
+        transfer_waits: Why TRANSFER may not be pressed for this line, or
+            ``None`` when it may.  Stated by the caller because the reason is
+            the line's: :data:`TRANSFER_SHUT_BY_A_PROPOSAL` on a proposal's,
+            else :meth:`~._transfer_ends.TransferEnds.waits`.
         skip_waits: Why this line may not be recorded as explained by nothing,
             or ``None`` when it may.  **Stated by the caller for the same
             reason ``add_waits`` is**, and with a sharper edge: the ONE line
             class it is ever set for (ruling **bank_import:R-JI**) is not
             derivable from any of the pass's lists, which is argued once on
-            :attr:`~._reads.ReviewSet.bars`.
+            :attr:`~._reads.ReviewSet.answers`.
 
     Returns:
         One :class:`VerbOffer` per :class:`Verb`, in the enum's own order,

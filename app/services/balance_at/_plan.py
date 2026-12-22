@@ -180,6 +180,7 @@ Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
+from typing import TYPE_CHECKING
 
 from app.models.account import Account
 from app.services import loan_loaders
@@ -200,11 +201,15 @@ from app.services.transfer_legs import TransferLeg, cell_key
 from app.utils.dates import add_months
 from app.utils.plan_landing import landing_day
 
-from ._context import BalanceContext
 from ._memoize import _memoize_once, require_scenario
 from ._plan_definitions import estimated_from_definitions
 from ._plan_records import LoanForwardPlan, PlannedPayment
 from ._resolution import resolved_loan
+
+if TYPE_CHECKING:
+    # Type-only: the read pass imports the seam, never the reverse
+    # (``_context``'s docstring, task#4520).
+    from ._context import BalanceContext
 
 # How far past the contract's last installment the DEFINITIONS' walk runs
 # (finding N-16), in installments.  A loan whose recurring payment pays below
@@ -333,9 +338,9 @@ def _planned_from_legs(
     (``._split.split_one_payment`` until plan step X-au-g-2c-3b-2),
     ``loan_posting_service._sync`` (deleted at task#3133) and
     ``._display`` (``loan_walk_reads`` since that task),
-    ``savings_dashboard_service._metrics``, and the spending report's
-    ``_window`` and ``_breakdown`` -- each loading rows filtered to the settled
-    statuses in SQL.
+    ``savings_dashboard_service._metrics`` (until task#4940), and
+    the spending report's ``_window`` and ``_breakdown`` -- each loading rows
+    filtered to the settled statuses in SQL.
 
     **What has NOT changed is the DATA, and that is a fact about production
     rather than about the loan.**  ``ck_transactions_amount_ownership`` is a
@@ -708,13 +713,13 @@ def memoized_plan(account: Account, ctx: BalanceContext) -> LoanForwardPlan:
     axis -- goes through here, so one ``/savings`` or property render builds a
     loan's plan exactly once.
 
-    **The context receives no builder (plan step D-ctx-b).**  ``loan_plan`` lives
-    in this seam module ABOVE the context, so the context cannot import it back to
-    build the plan itself without inverting the dependency arrow and closing a real
-    import cycle (finding N-25).  The earlier design INJECTED the builder into a
-    context method; this funnel now fills a PUBLIC pass-through cache instead -- the
-    seam owns the derivation, the context owns the storage -- so there is no builder
-    argument a caller could get wrong (the Section 8 lesson the injection conceded).
+    **The context receives no builder (plan step D-ctx-b).**  The earlier design
+    INJECTED the builder into a context method; this funnel fills a PUBLIC
+    pass-through cache instead -- the seam owns the derivation, the context owns the
+    storage -- so there is no builder argument a caller could get wrong (the Section
+    8 lesson the injection conceded).  *It also read that the context could not
+    import this module back without closing an import cycle (finding N-25), which
+    held until task#4520 reversed the seam's import arrow.*
 
     Args:
         account: The loan account to plan.  Must belong to ``ctx.user_id`` (the

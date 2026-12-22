@@ -13,7 +13,7 @@ a paycheck, and what an investment account receives is read off that paycheck.
 
 Pure function, no ORM access -- mirrors ``app/utils/money.py`` /
 ``app/utils/balance_predicates.py``.  The "annual" window is the calendar year,
-matching the FICA wage-base cap (``paycheck_calculator._get_cumulative_wages``)
+matching the FICA wage-base cap (``paycheck_calculator._stubs.YearToDate``)
 and the contribution limit's year (``balance_at._asset_contributions``);
 there is no per-deduction ``cap_year`` column, so the year is taken from the
 period date by the caller.

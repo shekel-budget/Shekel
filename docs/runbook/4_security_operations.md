@@ -73,7 +73,7 @@ See [§5.3 Key LogQL Queries](5_monitoring.md#53-key-logql-queries).
 ### 4.7 Audit Log Retention
 
 Old audit log rows are cleaned up automatically by the systemd timer `shekel-audit-cleanup.timer`,
-daily at 03:30 (`docs/runbook.md` 1, Cron Schedule). The default retention period is 365 days,
+daily at 03:30 (`docs/runbook.md` 1, Schedule). The default retention period is 365 days,
 configurable via the `AUDIT_RETENTION_DAYS` environment variable, which `docker-compose.yml` gives
 the migrate service. The cleanup runs there, as the database owner: the web login cannot delete an
 audit row.
@@ -332,6 +332,7 @@ docker compose \
 The override:
 
 - Mounts the cert/key read-only into `/etc/postgresql/certs/` inside the db container.
+
 - Adds this to the db service's `command` so the postgres process loads the cert at startup:
 
   ```text
@@ -342,6 +343,7 @@ The override:
   `?sslmode=require` on the URL it builds (`scripts/_entrypoint_lib.sh`): the web login's
   `DATABASE_URL_APP` and the owner's `DATABASE_URL`. Neither SQLAlchemy engine accepts a connection
   the server cannot upgrade to TLS.
+
 - Sets `PGSSLMODE=require` on both, the standard libpq variable, so every libpq connection that
   names no mode takes it: each entrypoint's wait for the database, and the deploy's `psql`
   (`scripts/deploy.sh`).
@@ -460,23 +462,28 @@ sudo docker run --rm \
     -c 'chown -R 70:70 /d'
 ```
 
-**2. Verify the `shekel-prod-app-state` volume is shekel-owned.**
+**2. Verify the `shekel-prod_app-state-65520` volume is shekel-owned.**
 
-The migrate service runs as the `shekel` user (Dockerfile USER directive) and writes the
-seed-complete sentinel under `/home/shekel/app/state`. The volume was created under Commit C-34 and
-inherits the in-image directory ownership, so this is mostly defensive. Verify once:
+The migrate service runs as the `shekel` user, uid and gid 65520 (the Dockerfile's `USER`,
+ruling#5382), and writes the seed-complete sentinel under `/home/shekel/app/state`. The volume,
+`app-state-65520` in `docker-compose.yml`, takes that folder's owner from the image at each new
+container while it holds nothing, and keeps the owner once the sentinel is in it, so this is mostly
+defensive. Verify once:
 
 ```bash
 sudo docker run --rm \
-    -v shekel-prod-app-state:/d \
+    -v shekel-prod_app-state-65520:/d \
     --entrypoint sh \
     ghcr.io/shekel-budget/shekel:latest \
     -c 'stat -c "%u:%g %n" /d'
-# Expected: <shekel uid>:<shekel gid> /d
+# Expected: 65520:65520 /d
 ```
 
-If the volume came up root-owned, chown it the same way as the PGDATA volume above (substituting the
-correct uid/gid for `shekel`).
+An empty volume reads as the image that last mounted it at that folder: `1000:1000` after an image
+from before ruling#5382 ran the deploy, or `0:0` if none has, as when this check made it (a
+`docker run -v` makes a named volume it does not find). Neither is a fault while it is empty. If a
+volume holding the sentinel is owned by another, chown it to `65520:65520` the same way as the
+PGDATA volume above.
 
 **3. Bring up the stack and watch for healthy state.**
 

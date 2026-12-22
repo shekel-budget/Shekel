@@ -13,7 +13,9 @@ The two kinds R18-a's tree held were the deduction side, ``pre_tax_deduction``
 and ``post_tax_deduction``, and every row was still a deduction: the rename
 was a change of NAME, not of figure, graded byte-identical over the
 developer's saved paychecks.  :class:`~app.enums.PaycheckLineKindEnum`
-holds five kinds since plan step salary:S11-e split the pre-tax kind in two.
+holds five kinds since plan step salary:S11-e split the pre-tax kind in two,
+and six since step#2638 added "Taxed, not paid to you", an amount the
+employer taxes and never pays (ruling#5261).
 """
 
 from app.extensions import db

@@ -400,9 +400,11 @@ class Transaction(
     # definition's series as of THIS day and an undated one cannot be priced
     # at all; a one-off's row is due on its paycheck's start unless the owner
     # states a day (ruling **R-BAL22**; the cutover at ``X-bi-7d-2`` dated
-    # every bare row so).  No other rule reads a transaction's own date: a
-    # credit payback is priced through its parent (as a transfer shadow was
-    # until plan step ``balance:X-bi-6-4d-2`` deleted the shadows), so on one
+    # every bare row so), or on a card today once that paycheck has started
+    # (**ruling#2965**, ``one_off.due_date_for``).  Off a card no other rule
+    # reads a transaction's own date: a credit payback is priced through its
+    # parent (as a transfer shadow was until plan step ``balance:X-bi-6-4d-2``
+    # deleted the shadows), so on one
     # the field is the owner's optional note of when the bill falls and NULL
     # means they gave none.
     due_date = db.Column(db.Date, nullable=True)
@@ -424,7 +426,7 @@ class Transaction(
     # seven of them already Paid.  ``pay_period_id`` is the FUNDING and the
     # owner may move it; this column is the cadence, and only re-placing a
     # one-off's date rewrites it (``one_off.state_due_date``, and
-    # carry-forward's ``re_placed_ids`` pass, which states the same rule in
+    # carry-forward's ``re_placed`` pass, which states the same rule in
     # SQL).
     #
     # **NULL means the row answers no occurrence**, and that is a real state
@@ -432,8 +434,8 @@ class Transaction(
     # specification said ``NOT NULL``.  One live writer creates a
     # template-linked row that answers no occurrence: ``carry_forward_service``
     # rolls an unspent envelope into a fresh ``is_override`` row where the
-    # next paycheck holds none to take it.  The
-    # one-time branch of ``routes/transfers/_instances.py``, named here as a
+    # next paycheck holds none to take it.  The one-time transfer's producer
+    # (``one_time_transfer.place_one_time_transfer``), named here as a
     # second, writes a TRANSFER and no row of this table, and that transfer
     # records its due date as the occurrence it answers (ruling **R-BAL94**,
     # :attr:`app.models.transfer.Transfer.occurs_on`); a one-off's row does
@@ -452,6 +454,28 @@ class Transaction(
     # $26,000 where the correct answer is 11 / $5,500, at the unarchive
     # door on the developer's own data.
     occurs_on = db.Column(db.Date, nullable=True)
+    # The day a REPEATING row came onto the card it is on (**ruling#4836**).  A card
+    # counts a row from its date, so such a row is due the later of this day and the one
+    # its rule gives it (``recurrence.day_on_a_card``), and each regeneration works that
+    # date out again from here.  The recurrence engine writes it
+    # (``card_row_dates.RowDating``, which says which day it is).
+    #
+    # NULL where no card counts the row from a date its rule gives it: off a card, on an
+    # envelope, and on a row no rule dates (a one-off, whose date is its owner's).
+    on_card_from = db.Column(db.Date, nullable=True)
+    # The day the row's repeat gave it when it was WRITTEN (**ruling#5109**), which
+    # nothing changes afterwards: not a move, not an edit of the repeat, not a card moving
+    # ``due_date`` later.  It says which paycheck funded the row when it was written, the
+    # one holding this day (``recurrence._row_day.date_row`` answers the occurrence inside
+    # its paycheck, or that paycheck's payday).  An edit overwrites the repeat that placed
+    # the row, so no later read of the repeat can answer that, and an edit must not delete
+    # a bill left over from an ended paycheck (**ruling#4960**): its pass asks this
+    # (``GenerationSchedule.is_left_over``).
+    #
+    # A DATE, not a ``pay_periods.id``: a schedule change deletes and re-creates paychecks.
+    # NULL on a row no repeat wrote (a one-off, an envelope's rolled-on remainder), whose
+    # own ``due_date`` stands for it until a repeat's pass keeps the row and saves it here.
+    first_due_on = db.Column(db.Date, nullable=True)
     # settled_on, settled_day_basis_id and reconciled_by_id are provided by
     # SettleDatedMixin -- the three columns that ARE this row's ASSERTION, and
     # its ``settled_on`` validator refuses a ``datetime`` on every write path

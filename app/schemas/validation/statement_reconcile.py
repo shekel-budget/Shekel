@@ -39,7 +39,7 @@ from app.schemas.validation.statements import (
     ENVELOPE_NAME_PREFIX,
     LEAVE_ALONE,
 )
-from app.services.statement_match import RECORD_AS_INCOME, Verb
+from app.services.statement_match import RECORD_AS_INCOME, Verb, row_tokens
 
 
 #: What a RECONCILE card's OK checkbox is named with, its value being the bank
@@ -74,7 +74,7 @@ _VERB_PREFIX = "verb-"
 _ROWS_PREFIX = "rows-"
 
 #: What a card carries its BANK LINE in, AS THE SCREEN SHOWED IT, which its
-#: MATCH tab submits: one token per line carrying its id and the day the bank
+#: MATCH and ADD tabs submit: one token per line carrying its id and the day the bank
 #: said it was made
 #: (:class:`~app.schemas.validation.statements.ReviewedLineField`), since
 #: plan step ``bank_import:X-f6b-2`` (ruling **bank_import:R-BI14**).  The
@@ -125,23 +125,118 @@ _LINE_PREFIX = "line-"
 #: was said* means.
 _CONSENT_PREFIX = "consent-"
 
+#: What a card's ADD tab submits when the owner ticks that this is a separate
+#: purchase, keyed by its BANK LINE: every row the tab listed, as
+#: :func:`~app.services.statement_match.rows_token` spells them.  The rows
+#: rather than a bare yes, because a yes says nothing about a row that has
+#: changed or arrived since the page was drawn.
+_SEPARATE_PREFIX = "separate-"
 
-def _reconcile_creation(form, key: str, destination: str) -> dict:
-    """Return one OK'd ADD card as the creation item the schema loads.
+#: What a card's TRANSFER tab names the account at the other end with, keyed
+#: by its BANK LINE (step#5047, task#5274).  **Its own names beside ADD's**,
+#: because one card renders both panes and a browser submits every control in
+#: the card: ADD's ``separate-`` box and TRANSFER's would otherwise be one name
+#: read for whichever verb the card was left on.
+_OTHER_ACCOUNT_PREFIX = "other_account-"
+
+#: What a card's TRANSFER tab submits when the owner ticks that the line is a
+#: separate transfer, keyed by its BANK LINE: every row the tab listed, as
+#: ``_SEPARATE_PREFIX`` carries them for ADD.
+_TRANSFER_SEPARATE_PREFIX = "transfer_separate-"
+
+#: Which month a payment into a loan pays, keyed by its BANK LINE: one
+#: :class:`~app.services.statement_match.LoanMonthAnswer` token (ruling#5265).
+_LOAN_MONTH_PREFIX = "loan_month-"
+
+
+def other_account_field(key: str) -> str:
+    """Return the name a card's TRANSFER tab submits its account under.
+
+    One spelling for the reader below and the route that asks the pane's
+    question when an account is picked (task#5274).
+
+    Args:
+        key: The bank line's id.
+
+    Returns:
+        The field name.
+    """
+    return f"{_OTHER_ACCOUNT_PREFIX}{key}"
+
+
+def reconcile_transfer_payload(form, key: str) -> "dict | None":
+    """Return one card's TRANSFER tab as :class:`StatementTransferSchema` loads it.
 
     Args:
         form: The request's ``MultiDict``.
         key: The bank line's id, as submitted.
-        destination: What that line's destination control named.
 
     Returns:
-        The item.  Raw strings: the schema is what reads them.
+        The item, as raw strings the schema reads, or ``None`` where the owner
+        has picked no account.  What is missing besides is left out rather
+        than sent empty: the creation's defaults say what an absence means.
     """
+    other = form.get(other_account_field(key), "")
+    if not other:
+        return None
+    item = {"line_id": key, "other_account_id": other}
+    rows = form.get(f"{_TRANSFER_SEPARATE_PREFIX}{key}")
+    if rows:
+        item["separate_from"] = row_tokens(rows)
+    month = form.get(f"{_LOAN_MONTH_PREFIX}{key}")
+    if month:
+        item["loan_month"] = month
+    return item
+
+
+def _what_add_was_shown(form, key: str) -> dict:
+    """Return what an ADD card showed the owner, as either creation carries it.
+
+    Args:
+        form: The request's ``MultiDict``.
+        key: The bank line's id, as submitted.
+
+    Returns:
+        ``"reviewed_line"`` where the body names the line, and
+        ``"separate_from"`` where the box was ticked.  What is missing is left
+        out rather than sent empty: the creation's own defaults are the one
+        statement of what an absence means.
+    """
+    shown = {}
+    line = form.get(f"{_LINE_PREFIX}{key}")
+    if line:
+        shown["reviewed_line"] = line
+    rows = form.get(f"{_SEPARATE_PREFIX}{key}")
+    if rows:
+        shown["separate_from"] = row_tokens(rows)
+    return shown
+
+
+def reconcile_creation_payload(form, key: str) -> "dict | None":
+    """Return one card's ADD tab as :class:`StatementPurchaseSchema` loads it.
+
+    Two callers, one reader: :func:`reconcile_payload` for a card the owner
+    OK'd, and the list of held rows the tab asks for again when another
+    envelope is picked, so the rows listed and the rows the door asks about
+    follow from one reading of one body.
+
+    Args:
+        form: The request's ``MultiDict``.
+        key: The bank line's id, as submitted.
+
+    Returns:
+        The item, as raw strings the schema reads, or ``None`` where the owner
+        has picked nowhere to put the line.
+    """
+    destination = form.get(f"{DESTINATION_PREFIX}{key}", LEAVE_ALONE)
+    if destination == LEAVE_ALONE:
+        return None
     return {
         "line_id": key,
         "destination": destination,
         "envelope_name": form.get(f"{ENVELOPE_NAME_PREFIX}{key}", ""),
         "category_id": form.get(f"{CATEGORY_PREFIX}{key}", ""),
+        **_what_add_was_shown(form, key),
     }
 
 
@@ -202,11 +297,11 @@ def reconcile_payload(form) -> "tuple[dict, tuple[str, ...]]":
     **The OK checkbox is the consent and the VERB radio is the act**, so
     nothing here infers an arm from an absence -- the defect that made the
     existing-envelope arm unreachable from a browser at plan step X-f6a-3b.
-    A card OK'd on a verb this build has no door for (TRANSFER), or on ADD
-    with nothing chosen, produces no item and is REPORTED rather than dropped:
-    see the second half of the return value.  *SKIP was in that list until
-    plan step ``bank_import:X-gj-4b`` lit it*, and it is out rather than
-    reworded: a card OK'd on SKIP now produces an item.
+    A card OK'd on ADD with nothing chosen, or on TRANSFER with no account
+    picked, produces no item and is REPORTED rather than dropped: see the
+    second half of the return value.  *SKIP was in that list until plan step
+    ``bank_import:X-gj-4b`` lit it, and TRANSFER, with no account asked for,
+    until task#5274 of step#5047 lit it.*
 
     **A card OK'd on a SKIP the panel rendered SHUT still produces one**, and
     that is deliberate.  Ruling **bank_import:R-JI** shuts the verb for a line
@@ -223,7 +318,7 @@ def reconcile_payload(form) -> "tuple[dict, tuple[str, ...]]":
     Returns:
         ``(payload, ok_with_no_act)``.  The payload is
         ``{"matches": [...], "creations": [...], "incomes": [...],
-        "skips": [...]}``, in
+        "skips": [...], "transfers": [...]}``, in
         ascending bank-line order through the same
         :func:`~app.schemas.validation._helpers.order_token_key` every other
         reader here uses, because the receipt this order becomes is meant to
@@ -236,6 +331,7 @@ def reconcile_payload(form) -> "tuple[dict, tuple[str, ...]]":
     creations: list = []
     incomes: list = []
     skips: list = []
+    transfers: list = []
     silent: list = []
     for key in sorted(set(form.getlist(_OK_FIELD)), key=order_token_key):
         verb = form.get(f"{_VERB_PREFIX}{key}", "")
@@ -243,29 +339,38 @@ def reconcile_payload(form) -> "tuple[dict, tuple[str, ...]]":
             matches.append(reconcile_match_payload(form, key))
             continue
         if verb == Verb.SKIP.value:
-            # **One id and nothing to unpack**, which is ruling
-            # **bank_import:R-GW**'s argument for the income arm below taken
-            # one verb further: a skip is filed against nothing at all, so the
+            # **One id and nothing to unpack**: a skip is filed against
+            # nothing at all, so the
             # verb the tab submitted is the whole of what the wire has to say.
             skips.append({"line_id": key})
             continue
-        destination = (
-            form.get(f"{DESTINATION_PREFIX}{key}", LEAVE_ALONE)
-            if verb == Verb.ADD.value else LEAVE_ALONE
+        if verb == Verb.TRANSFER.value:
+            transfer = reconcile_transfer_payload(form, key)
+            if transfer is None:
+                silent.append(key)
+            else:
+                transfers.append(transfer)
+            continue
+        creation = (
+            reconcile_creation_payload(form, key)
+            if verb == Verb.ADD.value else None
         )
-        if destination == RECORD_AS_INCOME:
-            # **One id and nothing to unpack** (ruling **bank_import:R-GW**):
-            # an income row is filed against no container, so the arm the
-            # control names is the whole of what the wire has to say.
-            incomes.append({"line_id": key})
-        elif destination != LEAVE_ALONE:
-            creations.append(_reconcile_creation(form, key, destination))
-        else:
+        if creation is None:
             silent.append(key)
+        elif creation["destination"] == RECORD_AS_INCOME:
+            # **No destination to unpack** (ruling **bank_import:R-GW**):
+            # an income row is filed against no container, so the arm the
+            # control names says where it goes and the rest is what the owner
+            # was shown.
+            incomes.append(
+                {"line_id": key, **_what_add_was_shown(form, key)},
+            )
+        else:
+            creations.append(creation)
     return (
         {
             "matches": matches, "creations": creations, "incomes": incomes,
-            "skips": skips,
+            "skips": skips, "transfers": transfers,
         },
         tuple(silent),
     )

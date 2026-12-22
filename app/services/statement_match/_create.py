@@ -77,10 +77,12 @@ from typing import TYPE_CHECKING
 from app.enums import MovementFigureSourceEnum, SettledDayBasisEnum
 from app.exceptions import ValidationError
 from app.extensions import db
+from app.models.account import Account
 from app.models.statement_import import BankStatementLine
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.services import entry_service
+from app.services.account_projection import is_revolving
 from app.services.cash_ledger import movement_figure_for
 from app.services.settle_day import SettleDay
 from app.services.stated_figure import StatedFigure
@@ -91,6 +93,7 @@ from app.utils.log_events import (
 )
 
 from ._accept import MatchContent, record_match
+from ._adding import AddPass
 from ._bars import MerchantAnswers, reject_barred_line
 from ._container import (
     MintedEnvelopes,
@@ -107,10 +110,9 @@ from ._creations import (
     CreatedSubject,
     PurchaseCreation,
 )
-from ._offers import day_made, merchant_label
+from ._offers import as_bank_line, day_made, merchant_label
 from ._subjects import CandidateRow, RowKind
 from ._outcome import FiledMerchant
-from ._reads import as_bank_line
 from ._naming import name_the_filed_definition
 from ._rules import LinePipeline, is_inflow
 from ._scope import ReviewScope, reject_impossible_days
@@ -314,11 +316,19 @@ def _born_purchase(
             ``docs/design/credit_card_from_scratch.md`` 3.2): the bank says
             the money moved there, so a card's swipe filed into a Checking
             envelope leaves the envelope and is owed on the card, and
-            Checking's cash does not move.
+            Checking's cash does not move.  **A card other than the
+            envelope's own is named by the CC tick** (``on_card``, task#2930),
+            the one act that puts a purchase on a card: "Paid from"
+            (``account_id``) lists only the envelope's own account and the
+            accounts that hold cash, never a card (ruling#3227).
 
     Returns:
         The staged :class:`~app.models.transaction_entry.TransactionEntry`.
     """
+    on_a_card = (
+        scope.account_id != envelope.account_id
+        and is_revolving(db.session.get(Account, scope.account_id))
+    )
     return entry_service.create_entry(
         transaction_id=envelope.id,
         user_id=scope.owner_id,
@@ -360,7 +370,9 @@ def _born_purchase(
             )[:200],
             purchased_on=made_on,
             settle_day=observed,
-            account_id=scope.account_id,
+            account_id=None if on_a_card else scope.account_id,
+            on_card=on_a_card,
+            card_account_id=scope.account_id if on_a_card else None,
         ),
     )
 
@@ -410,19 +422,16 @@ def _match_content(
 
 
 def create_purchase_from_line(
-    creation: PurchaseCreation,
-    scope: ReviewScope,
-    minted: MintedEnvelopes,
-    answers: MerchantAnswers,
-    *,
-    applied_by_rule: bool,
+    creation: PurchaseCreation, adds: AddPass, minted: MintedEnvelopes,
 ) -> CreatedPurchase:
     """Record one bank line as a purchase, and match the line to it.
 
     The whole act, in the order its refusals have to happen: the line is
-    checked, the merchant is checked against ruling **R-GJ**'s bars, the
-    destination is resolved against the set the screen may offer, and only then
-    is anything staged.  The match itself goes through
+    checked, the merchant is checked against ruling **R-GJ**'s bars, what the
+    owner was shown is checked against what the books hold now
+    (:meth:`~._adding.AddPass.reject_unreviewed`), the destination is resolved
+    against the set the screen may offer, and only then is anything staged.  The
+    match itself goes through
     :func:`~._accept.record_match`, so the correspondence is written by the same
     function that writes every other one -- ruling **R-FT**'s table, ruling
     **R-FV**'s identity-only rule, and every guard those already carry.
@@ -449,41 +458,21 @@ def create_purchase_from_line(
     Does NOT commit -- the caller owns the session boundary.
 
     Args:
-        creation: What the owner submitted: one line, and one destination.
-        scope: The pass's derived offer set (:class:`~._scope.ReviewScope`).
-            **Required rather than defaulted**, for the reason
-            :func:`~._accept.accept_match`'s is.
-        answers: What the owner has said about this account's merchants
-            (:class:`~._bars.MerchantAnswers`) -- the stated rules and ruling
-            **R-GJ**'s bars, derived ONCE by the pass and read here rather than
-            re-derived, which is the rule :class:`MintedEnvelopes` states
-            beside it.  It replaced a bare ``bars`` argument at plan step
-            ``bank_import:X-gj-2b-2``, when this door also needed the ANSWERS
-            to tell a refund from a deposit: the two come from one read of
-            ``merchant_rules`` and passing them separately let a caller supply
-            them from two instants.
+        creation: What the owner submitted: one line, one destination, and
+            what their page showed them for it.
+        adds: What every ADD in this pass reads (:class:`~._adding.AddPass`):
+            the scope, the review as the pass's matches left it, what the owner
+            has said about this account's merchants, and whether a STANDING RULE
+            performed the act rather than a person ticking it (ruling **R-GT**).
+            One value because one pass reads each once, and two of them taken
+            separately could come from two instants.
         minted: What this REQUEST has already created
             (:class:`MintedEnvelopes`), so one press mints one definition
             per answer and places one row of it per pay period rather than
             one per line (finding **N-327**).  **Required rather than
-            defaulted for the same reason
-            *scope* is**: a default would silently mean *converge with
+            defaulted**: a default would silently mean *converge with
             nothing*, and the caller that forgot it would mint the fragments
             this parameter exists to stop.
-        applied_by_rule: Whether a STANDING RULE performed this act rather than
-            a person ticking it (ruling **R-GT**, plan step
-            ``bank_import:X-ge``).  **Keyword-only and with no default**, for
-            the reason :func:`~._accept.record_match`'s own flag has neither:
-            its two values are *the owner agreed to this* and *the app did it
-            on their behalf*, so a positional ``False`` says nothing at a call
-            site and a default would let a future door claim consent by
-            omission.  It is the PASS's answer
-            (:attr:`~._batch.Consent.applied_by_rule`) rather than one this
-            door derives -- both of its entrances create the same purchase in
-            the same place, and the only thing that differs is who asked.
-            **This door has TWO entrances since X-ge**: the review screen's own
-            destination select, one line at a time, and an import filing a new
-            swipe under a rule the owner stated.
 
     Returns:
         The :class:`CreatedPurchase`.
@@ -498,6 +487,7 @@ def create_purchase_from_line(
     # ONE read of what this account's matches have claimed, for this act:
     # the line refusal narrows with it.  The destination refusal re-asks the
     # row itself (``_destinations.current_destinations``).
+    scope, answers = adds.scope, adds.review.answers
     matched = matched_subjects(scope.account_id)
     line = _load_line(creation, matched, scope, answers)
     # **Before anything is staged**, and before the destination is even looked
@@ -557,11 +547,17 @@ def create_purchase_from_line(
     # (``entry_service.entry_list_view``, which asks
     # ``DerivedPeriod.covers``) on a row this door had just built.
     period = scope.period_holding(made_on, "this purchase")
+    # **Asked before anything is staged** (card step#4856): the refusals above
+    # say this line may not become a purchase at all, and this one says the
+    # owner has not answered for it as it now stands.  It comes before
+    # ``resolve_destination``, which refuses a destination the pass does not
+    # offer and otherwise may write the envelope.
+    adds.reject_unreviewed(creation, line, minted)
     envelope, created = resolve_destination(
         creation, period,
         ActReads(
             scope=scope, minted=minted,
-            placeable=answers.view.placeable_templates,
+            placeable=frozenset(answers.view.placeable_templates),
             posted_on=line.posted_on,
         ),
     )
@@ -587,7 +583,7 @@ def create_purchase_from_line(
         # identical purchase in the identical place.  The only fact that
         # differs is who asked, which is why it arrives as an argument instead
         # of being read off anything here.
-        applied_by_rule=applied_by_rule,
+        applied_by_rule=adds.applied_by_rule,
     )
 
     recorded = CreatedPurchase(

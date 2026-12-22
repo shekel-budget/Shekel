@@ -5,7 +5,11 @@
 from app.services import statement_match
 from app.services.statement_match import PurchaseCreation, Consent, ReviewedBatch
 
-from tests.test_services.test_statement_match._builders import a_scope, a_submission
+from tests.test_services.test_statement_match._builders import (
+    a_scope,
+    a_submission,
+    answered,
+)
 
 
 def _batch(seed_user, matches=(), creations=(), incomes=(), skips=()):
@@ -23,18 +27,20 @@ def _batch(seed_user, matches=(), creations=(), incomes=(), skips=()):
     Returns:
         The :class:`~app.services.statement_match.BatchOutcome`.
     """
+    # DERIVED HERE, so every pass sees the rows this test has staged.  The
+    # ROUTE is what builds one in the app; a door that built its own would
+    # force its caller to derive a second time for the refusal render.
+    scope = a_scope(seed_user)
     return statement_match.apply_reviewed(
         ReviewedBatch(
+            transfers=(),
             consent=Consent.TICKED,
             matches=tuple(matches),
-            creations=tuple(creations),
-            incomes=tuple(incomes),
+            creations=answered(scope, *creations),
+            incomes=answered(scope, *incomes),
             skips=tuple(skips),
         ),
-        # DERIVED HERE, so every pass sees the rows this test has staged.  The
-        # ROUTE is what builds one in the app; a door that built its own would
-        # force its caller to derive a second time for the refusal render.
-        a_scope(seed_user),
+        scope,
     )
 
 

@@ -303,7 +303,9 @@ def _sightings_from(row: BankStatementLine, source_id: int) -> list:
     )
 
 
-def _refuse_restatement(line: StatementLine, recorded: str) -> None:
+def _refuse_restatement(
+    line: StatementLine, unstated: "tuple[str, ...]",
+) -> None:
     """Refuse when a source restates a line's own DESCRIPTION.
 
     A statement line is an OBSERVATION, and an observation quietly rewritten is
@@ -335,20 +337,23 @@ def _refuse_restatement(line: StatementLine, recorded: str) -> None:
     (:func:`~._integrity.verify_running_balance`) is where a balance is graded;
     once recorded it is a sighting's provenance.
 
-    **The two wordings it names are EXAMPLES, not a pairing.**
+    **The wordings it names are not a pairing.**
     :func:`~._line.pair_by_statement` declined to pair them -- that is what
     makes them leftovers -- so with three unaccounted-for incoming lines and
     two unclaimed recorded ones there is no correspondence to state, and a
     message asserting one would be a true sentence about the wrong problem.
     The wording therefore says what the code knows: the file states this, the
-    app holds that, at this day and amount.  A first version read "was already
-    recorded as X and this file states Y", which asserts a pairing; found by
-    adversarial design review 2026-08-20.
+    app holds those, at this day and amount.  A first version read "was
+    already recorded as X and this file states Y", which asserts a pairing;
+    found by adversarial design review 2026-08-20.  It names EVERY recorded
+    line the file no longer states, since those are the lines the owner must
+    remove for the file to be recorded (step#1241), and one example of the
+    file's.
 
     Args:
         line: One incoming line the file states and the app cannot account for.
-        recorded: What this source called one recorded line in the same group
-            that the file no longer states.
+        unstated: What this source called each recorded line in the same
+            group that the file no longer states, in ordinal order.
 
     Raises:
         StatementLineConflict: Always.  The caller has already established that
@@ -356,7 +361,7 @@ def _refuse_restatement(line: StatementLine, recorded: str) -> None:
             copy of that decision.
     """
     raise StatementLineConflict(
-        line.posted_on, line.amount, recorded, line.description,
+        group_key(line.posted_on, line.amount), unstated, line.description,
     )
 
 
@@ -397,16 +402,16 @@ class _GroupPairing:
     Attributes:
         held: ``(incoming index, recorded index)`` pairs.
         fresh: The incoming indexes nothing recorded accounts for.
-        restated: What THIS source called a recorded member the file no
-            longer states, or ``None``.  Set only when :attr:`fresh` is also
-            non-empty, which is the contradiction :func:`_refuse_restatement`
-            refuses; a same-source member the file merely omits is a shorter
-            export and refuses nothing.
+        restated: What THIS source called each recorded member the file no
+            longer states, in ordinal order, or ``None``.  Set only when
+            :attr:`fresh` is also non-empty, which is the contradiction
+            :func:`_refuse_restatement` refuses; a same-source member the
+            file merely omits is a shorter export and refuses nothing.
     """
 
     held: "list[tuple[int, int]]"
     fresh: "list[int]"
-    restated: "str | None"
+    restated: "tuple[str, ...] | None"
 
 
 def _pair_by_id(
@@ -521,7 +526,7 @@ def _pair_group(
         held=pairs,
         fresh=fresh,
         restated=(
-            by_source[unclaimed_same[0]][0].description
+            tuple(by_source[index][0].description for index in unclaimed_same)
             if fresh and unclaimed_same else None
         ),
     )

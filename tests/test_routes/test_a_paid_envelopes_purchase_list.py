@@ -94,8 +94,13 @@ def _said(page):
 
 
 def _save(client, row, purchase, **changed):
-    """Open *purchase*'s edit form, change the named fields, and press Save."""
-    door = f"/transactions/{row.id}/entries/{purchase.id}"
+    """Open *purchase*'s edit form, change the named fields, and press Save.
+
+    The form is named by its whole ``hx-patch``, as the list renders it for the popover
+    (``?host=`` and no prefix), and the Save goes there, as a browser's does
+    (ruling#4560: a part of an address names no form).
+    """
+    door = f"/transactions/{row.id}/entries/{purchase.id}?host="
     held = form_fields(
         _list(client, row, editing=purchase.id), door, attribute="hx-patch",
     )

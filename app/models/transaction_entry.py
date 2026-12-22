@@ -662,11 +662,31 @@ class TransactionEntry(
     # joins to 17).  Its readers are the transfer endpoint move, which
     # assigns it, and the grid's account chip and the entry list's account
     # name (plan step ``credit_card:CC-5-2``), which read ``.name`` only for
-    # a movement off its row's account -- an identity-map hit for a member
-    # of the owner's cash-flow set, which the page's resolver has loaded
-    # (measured: a card swipe adds no statement to the grid render), and
-    # one load per distinct account per render otherwise.
+    # a movement off its row's account -- an identity-map hit for an active
+    # cash account or card of the owner's, which the page's
+    # ``movement_account.owner_accounts`` read has loaded (measured: a card
+    # swipe adds no statement to the grid render), and one load per
+    # distinct account per render otherwise.
     account = db.relationship("Account", foreign_keys=[account_id])
+    # The bank-line act naming this movement, as its member, or ``None``: at
+    # most one (``uq_statement_match_members_entry``).  The member's own
+    # ``entry`` reversed, joined on the same composite key so the account is
+    # in the JOIN, and ``viewonly`` for that relationship's reason: the
+    # match's writer states the member's columns.  Its reader is the undo of
+    # a transfer the Transfer button made (``statement_match._made_transfers
+    # ._other_side_act``, ruling#5259), which asks whether the transfer's
+    # other side is still matched; the act's loader brings it with the act.
+    match_member = db.relationship(
+        "StatementMatchMember",
+        primaryjoin=(
+            "and_(TransactionEntry.id"
+            " == foreign(StatementMatchMember.transaction_entry_id),"
+            " TransactionEntry.account_id"
+            " == foreign(StatementMatchMember.account_id))"
+        ),
+        uselist=False,
+        viewonly=True,
+    )
     user = db.relationship("User", lazy="joined")
     credit_payback = db.relationship(
         "Transaction", foreign_keys=[credit_payback_id],

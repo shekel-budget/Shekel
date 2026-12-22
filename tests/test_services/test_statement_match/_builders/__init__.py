@@ -14,10 +14,8 @@ that argument** (plan step balance:X-cf): the recurrence engine generates it
 undated, owning a figure with ``is_override=False``.  The engine is not the
 code under test here; the settle still is, and it stays bare.
 
-The builders live in this package's three modules, one subject each,
-moved verbatim from the single module this package replaced (task#3568).  This
-module imports every name they define, so an import of a builder from this
-package reads it where it always did.
+The builders live in this package's modules, one subject each.  This module
+imports every name they define, so a case imports any builder from here.
 """
 
 from ._ledger_rows import a_transaction, a_purchase, an_assertion
@@ -31,6 +29,8 @@ from ._statement_rows import (
     a_rule,
     an_account_whose_books_hide_a_line,
 )
+from ._adding import add_income, add_purchase, answered
+from ._transfers import shown_by_the_other_statement
 from ._filing_and_the_pass import (
     a_one_off_envelope,
     an_envelope,
@@ -45,8 +45,10 @@ from ._filing_and_the_pass import (
     a_bars,
     an_answers,
     no_bars,
+    nothing_said,
     a_purchase_in_a_minted_envelope,
     a_basis,
     a_submission,
+    as_shown,
     _attribution,
 )

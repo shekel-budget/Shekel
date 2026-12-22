@@ -108,6 +108,7 @@ from app.utils.log_events import (
 )
 
 from ._accept import MatchContent, record_match
+from ._adding import AddPass
 from ._bars import MerchantAnswers, reject_barred_line
 from ._candidates import MatchedSubjects, matched_subjects
 from ._creations import CreatedSubject, IncomeCreation, RecordedIncome
@@ -159,7 +160,8 @@ def _load_line(
     :func:`~._bars.line_pipeline` routes to :attr:`~._rules.LinePipeline.
     INCOME` and no others.  **Every line the schema allows is exactly one
     door's by this test**, though a bar may then refuse it there -- a payment
-    to this card is refused by both.
+    to this card is refused by both.  The two lists the screen builds are that
+    same partition (:func:`~._leftovers._by_pipeline`).
 
     **ONE refusal asking the dispatcher, worded by what the line is** (plan step
     ``bank_import:X-gj-2b``, after that step's own adversarial review).  It was
@@ -240,17 +242,15 @@ def _observed(line: BankStatementLine) -> SettleDay:
 
 
 def record_income_from_line(
-    creation: IncomeCreation,
-    scope: ReviewScope,
-    answers: MerchantAnswers,
-    *,
-    applied_by_rule: bool = False,
+    creation: IncomeCreation, adds: AddPass,
 ) -> RecordedIncome:
     """Record one bank line as an income row, and match the line to it.
 
     The whole act, in the order its refusals have to happen: the line is
-    checked, the paycheck that holds it is resolved -- which can refuse -- and
-    only then is anything written.  The match goes through
+    checked, the paycheck that holds it is resolved -- which can refuse -- what
+    the owner was shown is checked against what the books hold now
+    (:meth:`~._adding.AddPass.reject_unreviewed`), and only then is anything
+    written.  The match goes through
     :func:`~._accept.record_match`, so the correspondence is written by the
     same function that writes every other one, with ruling **R-FT**'s table,
     ruling **R-FV**'s identity-only rule and every guard those carry.
@@ -269,17 +269,14 @@ def record_income_from_line(
     Does NOT commit -- the caller owns the session boundary.
 
     Args:
-        creation: What the owner submitted, which is one line id and nothing
-            else.  **There is no destination and no figure**: an income row has
-            no container to choose between, and the amount and the day are read
-            from the recorded LINE inside this transaction, so a stale page
-            cannot commit a number the bank did not state.
-        scope: The pass's derived offer set (:class:`~._scope.ReviewScope`).
-            **Required rather than defaulted**, for the reason
-            :func:`~._accept.accept_match`'s is.
-        answers: What the owner has SAID and what the sources say
-            (:class:`~._bars.MerchantAnswers`), from which this door derives
-            whether the line is its own and what the deposit is filed under.
+        creation: What the owner submitted: one line, and what their page
+            showed them for it.  **There is no destination and no figure**: an
+            income row has no container to choose between, and the amount and
+            the day are read from the recorded LINE inside this transaction, so
+            a stale page cannot commit a number the bank did not state.
+        adds: What every ADD in this pass reads (:class:`~._adding.AddPass`),
+            shared with the purchase door.  Its merchant answers decide whether
+            the line is this door's own and what the deposit is filed under.
 
             **The DOOR derives it, and that is the whole of ruling R-HT(a)'s
             consent story** (plan step ``bank_import:X-gj-2a``, corrected by
@@ -294,30 +291,19 @@ def record_income_from_line(
             because it is one derivation, which is what that field's own
             docstring had claimed and nothing performed.
 
-            **Read once per BATCH and threaded**, exactly as
-            :class:`~._bars.CreationBars` is: a per-act read would ask
-            ``merchant_rules`` once per deposit.
-        applied_by_rule: Whether a STANDING RULE performed this rather than a
-            person ticking it (**R-GT**, **R-HT(a)**).  Keyword-only and
-            defaulted FALSE, which is the shape :func:`~._accept.record_match`
-            already has and for its reason: the two values are *the owner
-            agreed to this* and *the app did it on their behalf*, and the
-            default has to be the one that claims less.  It was a hardcoded
-            literal ``False`` here until plan step ``bank_import:X-gj-2a`` --
-            correct while ruling **bank_import:R-GW** said a rule could never
-            answer a deposit, and R-HT(a) is what moved that.
-
     Returns:
         The :class:`~._creations.RecordedIncome`.
 
     Raises:
-        ValidationError: On any of this door's refusals, the settle day's or
-            the period resolution's -- all of which fire BEFORE anything is
+        ValidationError: On any of this door's refusals, the settle day's,
+            the period resolution's or the answer check's -- all of which fire
+            BEFORE anything is
             written.  A 400: every one is reachable by an ordinary owner
             working from a stale page.
     """
     # ONE read of what this account's matches have claimed, for this act: the
     # line refusal narrows with it.
+    scope, answers = adds.scope, adds.review.answers
     matched = matched_subjects(scope.account_id)
     line = _load_line(creation, matched, scope, answers)
     amount = Decimal(str(line.amount))
@@ -364,6 +350,10 @@ def record_income_from_line(
     # theoretical.
     period = scope.period_holding(line.posted_on, "this deposit")
     pay_period_id = period.period_id
+    # The purchase door asks its line the same, on the same terms: the owner
+    # has answered for every row this deposit could be, as the row now stands
+    # (ruling#5150).
+    adds.reject_unreviewed(creation, line)
     candidate = mint_uncategorized(
         MovementToRecord(
             # What the BANK NAMES the merchant, not the whole line, for the
@@ -413,7 +403,7 @@ def record_income_from_line(
         # answer set a fifth member that says what a DEPOSIT is, so the flag is
         # now the caller's to state and this door records what it is told
         # rather than asserting what it assumed.
-        applied_by_rule=applied_by_rule,
+        applied_by_rule=adds.applied_by_rule,
     )
     recorded = RecordedIncome(
         transaction_id=candidate.row_id,

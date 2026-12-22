@@ -1,6 +1,6 @@
 {% from "_money_macros.html" import money %}
 {% from "accounts/_statement_undo_macros.html" import undo_form, undo_removals %}
-{% from "accounts/_statement_queue_macros.html" import held_alert %}
+{% from "accounts/_statement_queue_macros.html" import held_answer %}
 
 {# THE THREE CARDS THIS PAGE IS MADE OF, and the panel one click behind one of
    them.
@@ -201,12 +201,6 @@ under <strong>{{ add.income_category }}</strong>.
     <span class="font-mono">{{ card.line.happened_on }}</span>.
   </p>
   {% endif %}
-  {# WHAT THE BOOKS MAY ALREADY HOLD THIS AS (ruling bank_import:R-BI19, plan
-     step X-f6b-2): the rows named for this merchant or inside the envelope
-     the rule would file into, printed above the control that would record
-     the line a second time.  The income branch below has had its twin since
-     X-gj-2b; this side had NO positive signal at all (finding N-381). #}
-  {% if card.already_held %}{{ held_alert(card.already_held) }}{% endif %}
   <div class="rec-add" data-rec-add>
     <label class="form-label small mb-1" for="destination-{{ card.line.line_id }}">
       Where does it go?
@@ -216,26 +210,37 @@ under <strong>{{ add.income_category }}</strong>.
        PRE-FILLED (R-HS) without an untouched card writing a purchase.  On the
        review queue this select IS the tick, so it has to open on "leave this
        line alone"; here OK is the tick and this says only WHERE. #}
-    {% set chosen = card.panel.add.placement.select_value if card.panel.add.placement else none %}
+    {# WHAT IT OPENS ON IS THE SERVICE'S ANSWER: what a rule suggests, or, on a
+       card whose ADD was just refused, what the owner had picked (R-BI3). #}
+    {% set chosen = card.panel.add.chosen %}
+    {# PICKING AN ENVELOPE ASKS THE SERVER WHAT IT HOLDS (ruling#5151): a
+       purchase already in it could be this line, so the list below the control
+       is asked for again.  The `unset` stops the Apply form's own
+       hx-disabled-elt from reaching here, as it does on the MATCH pane. #}
     <select class="form-select form-select-sm" data-destination
             id="destination-{{ card.line.line_id }}"
-            name="destination-{{ card.line.line_id }}">
+            name="destination-{{ card.line.line_id }}"
+            hx-post="{{ url_for('accounts.statement_reconcile_held', account_id=account.id, line_id=card.line.line_id) }}"
+            hx-trigger="change"
+            hx-include="closest .rec-card"
+            hx-target="#held-{{ card.line.line_id }}"
+            hx-swap="innerHTML"
+            hx-disabled-elt="unset">
       <option value=""{% if not chosen %} selected{% endif %}>-- choose where this goes --</option>
       {% for destination in card.panel.add.destinations %}
       <option value="{{ destination.transaction_id }}"{% if chosen == destination.transaction_id|string %} selected{% endif %}>
         {{ destination.label }}{% if destination.is_settled %} -- closed{% endif %}
       </option>
       {% endfor %}
-      {# ASKED OF THE PLACEMENT, not by comparing NEW_ENVELOPE's own string: the
-         same value that decides the minted name below decides this. #}
-      <option value="new"{% if card.panel.add.placement and card.panel.add.placement.creates %} selected{% endif %}>-- a new envelope --</option>
+      <option value="new"{% if card.panel.add.opens_on_a_new_envelope %} selected{% endif %}>-- a new envelope --</option>
       {# A row of a ONE-OFF envelope's definition, placed in this paycheck
          (plan step balance:X-bi-7b leaf 7b-3, ruling R-BAL24): offered only
          where the owner's standing rule names such a definition and this
          paycheck holds no row of it, and the value is the placement's own
          (``select_value``), the one spelling of the PLACE token. #}
       {% if card.panel.add.placement and card.panel.add.placement.places %}
-      <option value="{{ chosen }}" selected>-- {{ card.panel.add.placement.placed.name }}, placed in this paycheck --</option>
+      {% set placed = card.panel.add.placement.select_value %}
+      <option value="{{ placed }}"{% if chosen == placed %} selected{% endif %}>-- {{ card.panel.add.placement.definition.name }}, placed in this paycheck --</option>
       {% endif %}
     </select>
     {% if not card.panel.add.destinations %}
@@ -246,10 +251,11 @@ under <strong>{{ add.income_category }}</strong>.
     </p>
     {% endif %}
     <div class="rec-new-envelope mt-2" data-new-envelope-field>
-      {# PREFILLED FROM THE RULE where one names an envelope, else from what
-         the bank called the merchant.  Decided on the SERVER so a swept
-         value and a hand-picked "a new envelope" cannot disagree. #}
-      {% set minted = card.panel.add.placement.new_envelope if card.panel.add.placement and card.panel.add.placement.creates else none %}
+      {# PREFILLED FROM THE RULE where one names an envelope, or from what the
+         owner typed on a card that came back, else from what the bank called
+         the merchant.  Decided on the SERVER so a swept value and a hand-picked
+         "a new envelope" cannot disagree. #}
+      {% set minted = card.panel.add.new_envelope %}
       <input class="form-control form-control-sm mb-2" type="text"
              name="envelope_name-{{ card.line.line_id }}" maxlength="200"
              value="{{ minted.name if minted else card.line.merchant_label }}"
@@ -277,6 +283,14 @@ under <strong>{{ add.income_category }}</strong>.
        written anyway.  The offer is on the RECEIPT now, once per merchant,
        about what the door actually applied. #}
   </div>
+  {# WHAT THE BOOKS MAY ALREADY HOLD THIS AS (ruling bank_import:R-BI19 and
+     ruling#5151): the rows named for this merchant or inside the envelope the line
+     would go in, BELOW the control that says which envelope that is, because
+     picking another one redraws them.  The element is always here, so there is
+     somewhere to draw them on a card that opened with none. #}
+  <div class="rec-held mt-2" id="held-{{ card.line.line_id }}">
+    {% if card.already_held %}{{ held_answer(card.line, card.panel.add.separate_words, card.already_held, card.panel.add.separate_from) }}{% endif %}
+  </div>
 
   {% elif offer.is_add and card.panel.add.records_income %}
   <p class="small mb-2">
@@ -289,7 +303,7 @@ under <strong>{{ add.income_category }}</strong>.
      rather than left to be inferred from a missing destination, which is the
      defect plan step X-f6a-3c-2 corrected on the purchase side. #}
   <input type="hidden" name="destination-{{ card.line.line_id }}" value="income">
-  {% if card.already_held %}{{ held_alert(card.already_held) }}{% endif %}
+  {% if card.already_held %}{{ held_answer(card.line, card.panel.add.separate_words, card.already_held, card.panel.add.separate_from) }}{% endif %}
 
   {% elif offer.is_add and card.panel.add.credits_this_card %}
   {# THE SAME ARM ON A CREDIT CARD, worded for what the row is there
@@ -300,7 +314,64 @@ under <strong>{{ add.income_category }}</strong>.
     {{ filed_under(card.panel.add) }}
   </p>
   <input type="hidden" name="destination-{{ card.line.line_id }}" value="income">
-  {% if card.already_held %}{{ held_alert(card.already_held) }}{% endif %}
+  {% if card.already_held %}{{ held_answer(card.line, card.panel.add.separate_words, card.already_held, card.panel.add.separate_from) }}{% endif %}
+
+  {% elif offer.is_transfer %}
+  {# THE THIRD VERB, LIT (step#5047, task#5274; ruling#5048).  One press makes
+     the transfer this line is, at the bank's figure and day, settled, and
+     matches the line to it.  What the owner states is the account at the other
+     end: the picker offers no account the door refuses for its kind (a card or
+     a loan the money would have left), and opens on none, because nothing
+     justifies one (R-HS).  Picking one asks the server what the door will ask
+     about it, drawn below the picker; the `unset` stops the Apply form's own
+     hx-disabled-elt from reaching here, as on the ADD pane.
+
+     A CARD WHOSE TRANSFER WAS JUST REFUSED opens on the account its owner
+     picked, with what that asks already drawn below it, answered as they left
+     it (task#5524, R-BI3): with scripting off the picker's request never runs,
+     so the question would otherwise never reach them.  Where the door refuses
+     that account (its books start after the line's day), the refusal is drawn
+     in the question's place, as the picker's request draws it (task#5698). #}
+  {% set transfer = card.panel.transfer %}
+  {% if transfer.leaving %}
+  <p class="small mb-2">
+    Transfer records this as money moving from this account to another of
+    yours, on the bank's day <span class="font-mono">{{ card.line.posted_on }}</span>,
+    and matches this line to it.
+  </p>
+  <label class="form-label small mb-1" for="other_account-{{ card.line.line_id }}">
+    Which account did it go to?
+  </label>
+  {% endif %}
+  {% if transfer.arriving %}
+  <p class="small mb-2">
+    Transfer records this as money moving into this account from another of
+    yours, on the bank's day <span class="font-mono">{{ card.line.posted_on }}</span>,
+    and matches this line to it.
+  </p>
+  <label class="form-label small mb-1" for="other_account-{{ card.line.line_id }}">
+    Which account did it come from?
+  </label>
+  {% endif %}
+  <select class="form-select form-select-sm"
+          id="other_account-{{ card.line.line_id }}"
+          name="other_account-{{ card.line.line_id }}"
+          hx-post="{{ url_for('accounts.statement_reconcile_transfer', account_id=account.id, line_id=card.line.line_id) }}"
+          hx-trigger="change"
+          hx-include="closest .rec-card"
+          hx-target="#transfer-question-{{ card.line.line_id }}"
+          hx-swap="innerHTML"
+          hx-disabled-elt="unset">
+    <option value=""{% if not transfer.chosen %} selected{% endif %}>-- choose the account --</option>
+    {% for end in transfer.accounts %}
+    <option value="{{ end.account_id }}"{% if end == transfer.chosen %} selected{% endif %}>{{ end.name }}</option>
+    {% endfor %}
+  </select>
+  <div class="rec-held mt-2" id="transfer-question-{{ card.line.line_id }}">
+    {% if transfer.question or transfer.refusal %}
+    {% with refusal=transfer.refusal, line=card.line, question=transfer.question %}{% include "accounts/_statement_reconcile_transfer.html" %}{% endwith %}
+    {% endif %}
+  </div>
 
   {% elif offer.is_skip %}
   {# THE FOURTH VERB, LIT (plan step bank_import:X-gj-4b, rulings R-JG and
@@ -357,7 +428,7 @@ under <strong>{{ add.income_category }}</strong>.
 {% set mine = opened if opened and opened.line.line_id == card.line.line_id else none %}
 <details class="rec-card"
          id="rec-card-{{ card.line.line_id }}"
-         {% if mine %}open{% endif %}
+         {% if mine or card.came_back %}open{% endif %}
          {% if card.sweep_class %}data-sweep-class="{{ card.sweep_class }}"{% endif %}
          data-rec-card>
   <summary class="rec-summary">
@@ -443,10 +514,11 @@ under <strong>{{ add.income_category }}</strong>.
              id="ok-{{ card.line.line_id }}" name="ok" value="{{ card.line.line_id }}"
              data-rec-ok>
       {% if card.offers_ok %}
-      {# The ONE-CLICK OK, on the summary, and only where a verb was justified
-         AND its door exists (R-HS, R-HX).  A card with neither shows its
-         caret and the panel's own button instead, so the two are exclusive. #}
-      <label class="btn btn-sm btn-outline-primary rec-ok-btn"
+      {# The ONE-CLICK OK, on the summary, and only where a verb was justified,
+         its door exists (R-HS, R-HX) and no row the books hold could be this
+         line (ruling#5151).  Any other card shows its caret and the panel's
+         own button instead, so the two are exclusive. #}
+      <label class="btn btn-sm btn-outline-primary rec-ok-btn" data-rec-one-click
              for="ok-{{ card.line.line_id }}">OK</label>
       {% endif %}
       {% endif %}
@@ -463,15 +535,20 @@ under <strong>{{ add.income_category }}</strong>.
        rather than a second one: the link exists so a scriptless owner can
        build a match, and the checked radio is BOTH which pane CSS shows and
        which verb the card is OK'd with.  Left on `opens_on`, a parked card
-       payment opened on TRANSFER -- a verb with no door -- so the rows were
+       payment opened on TRANSFER -- then a verb with no door -- so the rows were
        rendered but hidden, and OK plus Apply recorded nothing and said
        "you pressed OK without choosing what to do with them" (adversarial
-       review 2026-09-05, which reproduced both halves against the door). #}
+       review 2026-09-05, which reproduced both halves against the door).
+
+       A CARD THAT CAME BACK FROM A REFUSED ADD OPENS ON ADD, and one from a
+       refused TRANSFER on TRANSFER, even where the link opened it: its owner
+       has moved off MATCH since they followed it. #}
+    {% set on_match = mine and not card.came_back %}
     {% for offer in card.panel.offers %}
     <input class="rec-verb" type="radio" autocomplete="off"
            id="verb-{{ card.line.line_id }}-{{ offer.verb.value }}"
            name="verb-{{ card.line.line_id }}" value="{{ offer.verb.value }}"
-           {% if offer.verb == card.opens_on and not mine %}checked{% elif mine and offer.is_match %}checked{% endif %}>
+           {% if (offer.is_match if on_match else offer.verb == card.opens_on) %}checked{% endif %}>
     {% endfor %}
     <div class="rec-verb-strip" role="group"
          aria-label="What is this line?">

@@ -53,6 +53,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from itertools import groupby
+from typing import TYPE_CHECKING
 
 from app.models.account import Account
 from app.services.amortization_engine import AmortizationRow
@@ -64,8 +65,12 @@ from app.services.installment_calendar import (
 from app.services.loan_ledger import LoanCalendar, PaymentOutcome
 from app.services.rate_period_engine import payment_number
 
-from ._context import BalanceContext
 from ._positions import loan_installments
+
+if TYPE_CHECKING:
+    # Type-only: the read pass imports the seam, never the reverse
+    # (``_context``'s docstring, task#4520).
+    from ._context import BalanceContext
 
 _ZERO_MONEY = Decimal("0.00")
 

@@ -58,55 +58,45 @@ Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes.
 
 from dataclasses import dataclass, field
 from datetime import date
-from typing import TYPE_CHECKING
+from functools import partial
 
 from app.exceptions import ForeignAccountError
-from app.models.account import Account
 from app.models.scenario import Scenario
+from app.services.card_statement import DueDateSchedule
 from app.services.cash_ledger import AmountBasis, amount_basis
 from app.services.income_service import PaycheckPricing, paycheck_pricing
-from app.services.loan_ledger import (
-    LoanCalendars,
-    LoanContract,
-    LoanLedgerWalk,
-    LoanRecordAsOf,
-    load_loan_record_as_of,
-    replay_loan_stream,
-)
+from app.services.loan_ledger import LoanCalendars, LoanLedgerWalk, LoanRecordAsOf
 from app.services.pay_calendar import PayCalendar, PeriodWindow, calendar_for
 from app.services.recurrence import (
+    CardDays,
     BooksWalk,
     RecurrenceSpec,
     ResolvedRecurrence,
 )
 from app.services.scenario_resolver import get_baseline_scenario
 
+from ._asset_contributions import ContributionInputs
+from ._asset_fold import ModelledFold
+from ._card_payment_doors import card_payment_price
+from ._cash_estimate import PricedWalk
+from ._cash_fold import AssembledCashFold
 from ._definition_books import DefinitionBooks
-from ._memoize import _memoize_once, require_own_account, require_scenario
+from ._definition_card_days import CardRowMemo
+from ._loan_memos import LoanMemosMixin
+from ._memoize import require_scenario
+from ._owner_definitions import OwnerDefinitions
+from ._plan import LoanForwardPlan
 from ._recurrence_memos import RecurrenceMemosMixin
-
-if TYPE_CHECKING:
-    # Type-only: all seven RECORD types below are defined by seam SIBLINGS that
-    # import THIS module at runtime.  They type the caches the seam FILLS (this
-    # module never builds a plan, never resolves a loan, never assembles a
-    # fold and never loads a feed or prices a definition), so they carry NO
-    # runtime edge back -- the sibling cycle a runtime import would close (finding N-25)
-    # stays open.
-    from ._asset_contributions import ContributionInputs
-    from ._asset_fold import ModelledFold
-    from ._cash_estimate import PricedWalk
-    from ._cash_fold import AssembledCashFold
-    from ._owner_definitions import OwnerDefinitions
-    from ._plan import LoanForwardPlan
-    from ._resolution import ResolvedLoan
+from ._resolution import ResolvedLoan
 
 @dataclass(frozen=True)
-class BalanceContext(RecurrenceMemosMixin):  # pylint: disable=too-many-instance-attributes
+class BalanceContext(RecurrenceMemosMixin, LoanMemosMixin):  # pylint: disable=too-many-instance-attributes
     """One read pass's pinned as-of, scenario, and memoized derivations.
 
-    Pylint: ``too-many-instance-attributes`` (21/7) -- suppressed because the
-    twenty-one ARE one read pass's state and there is no smaller cohesive object
-    inside them: three PINS (``user_id`` / ``scenario`` / ``as_of``) and eighteen
+    Pylint: ``too-many-instance-attributes`` (23/7) -- suppressed because the
+    twenty-three ARE one read pass's state and there is no smaller cohesive
+    object inside them: three PINS (``user_id`` / ``scenario`` / ``as_of``) and
+    twenty
     MEMOS, each keyed by the thing it is a derivation of.  Bundling the memos
     behind a nested record would put an access level in front of state the
     seam fills from five different modules while creating a second object with
@@ -120,12 +110,15 @@ class BalanceContext(RecurrenceMemosMixin):  # pylint: disable=too-many-instance
     pay_calendar:**C18-a** (each account's books floor), 16 at
     recurrence:**R25** (the loan calendars its walk and its pricer share),
     17 at pay_calendar:**C9** (each recurring definition's priced occurrences
-    past the last saved paycheck), 18 at balance:**step#4524** (the owner's
-    recurring definitions, loaded and walked once), 19 and 20 at
-    balance:**step#4143** (each account's stored contribution feed, and each
-    modelled fold per lever set), and 21 at recurrence:**R16-f** (each loan's
-    record, parted by the pass's as-of); plan step
-    **X-i1** raises it further, because that step's remaining inputs (the
+    past the last saved paycheck), 18 at credit_card:**CC-6** (each card's
+    due dates, task#2787), met in the merge of the two, 19 at its
+    task#4849 (the days a card's rows came onto it), and 23 at the merge that
+    met dev's four: balance:**step#4524** (the owner's recurring definitions,
+    loaded and walked once), balance:**step#4143** (each account's stored
+    contribution feed, and each modelled fold per lever set) and
+    recurrence:**R16-f** (each loan's record, parted by the pass's as-of);
+    plan step **X-i1** raises it further, because that step's remaining inputs
+    (the
     standing extra, the contractual schedule) are memos of exactly this kind.
     The count is a property of what a read pass IS rather than a threshold
     this class is drifting past.  *The figure read ``(8/7)`` and "five MEMOS"
@@ -152,7 +145,9 @@ class BalanceContext(RecurrenceMemosMixin):  # pylint: disable=too-many-instance
     define this class, which import them outright, so all seven stay private,
     filled by its own methods -- the last two inherited from
     :class:`~._recurrence_memos.RecurrenceMemosMixin`, split out of this
-    module by ruling **R-BAL146**.  *The count read "two" and named only the first two
+    module by ruling **R-BAL146**.  The amount basis also binds one seam
+    function, the card rule's door (:meth:`amounts`, plan step
+    credit_card:CC-6).  *The count read "two" and named only the first two
     until plan step X-i4, having missed ``amounts`` when X-au-c2b added it, and
     "three" until R16-b-2's review, having missed ``paychecks`` -- the same
     omission the attribute-count note above records, one sentence over.  It
@@ -162,23 +157,37 @@ class BalanceContext(RecurrenceMemosMixin):  # pylint: disable=too-many-instance
     task#4878's ``_modelled_folds`` the third.*  The
     RESOLUTION, PLAN and PAYOFF caches (:attr:`loans` /
     :attr:`plans` / :attr:`payoffs`) are derived in the
-    ``balance_at`` seam modules ABOVE it (``_resolution`` / ``_plan`` /
-    ``_positions``, which import THIS
-    module); the context cannot import them back to compute them without inverting
-    the dependency arrow and closing a real import cycle (finding N-25), so those
-    caches are PUBLIC pass-through state the seam FILLS through
-    :func:`~._memoize._memoize_once`.  The fourth, :attr:`estimates`, is the
-    same pass-through state keyed by a DEFINITION rather than an account, and
-    filled by ``_cash_estimate`` for that reason; the fifth,
+    ``balance_at`` seam modules (``_resolution`` / ``_plan`` /
+    ``_positions``), so those caches are PUBLIC pass-through state the seam
+    FILLS through :func:`~._memoize._memoize_once`.  The fourth,
+    :attr:`estimates`, is the same pass-through state keyed by a DEFINITION
+    rather than an account, and filled by ``_cash_estimate``; the fifth,
     :attr:`definitions`, is keyed by the OWNER and filled by
     ``_owner_definitions``; the sixth, :attr:`contribution_inputs`, is keyed by
-    the account and filled by ``_inputs``.  Plan step D-ctx-b retired
-    the earlier design that INJECTED the builder into a context method: no
-    builder crosses into the context now -- the seam owns the derivation, the
-    context owns the storage.  Plan step E1d-a moved the RESOLUTION under that
-    same rule (it was a context METHOD, the
-    one surface W9910 cannot see -- finding H1 of step D3's review), which is why
+    the account and filled by ``_inputs``.  Plan step
+    D-ctx-b retired the earlier design that INJECTED the builder into a
+    context method: no builder crosses into the context -- the seam owns the
+    derivation, the context owns the storage, so each derivation has one home
+    and there is no builder argument a caller could get wrong.  Plan step
+    E1d-a moved the RESOLUTION under that same rule (it was a context METHOD,
+    the one surface W9910 cannot see -- finding H1 of step D3's review), which is why
     ``loans`` is a cache here rather than a ``resolved_loan`` method.
+
+    **The import arrow points DOWN from this module** (task#4520,
+    developer ruling of 2026-12-15).  A read pass is the one object that wires
+    a read together, so this module imports the seam modules it names, and
+    every seam module names this class as a TYPE only (an ``if
+    TYPE_CHECKING:`` import): each uses the pass it is handed and none builds
+    one.  Pylint's ``cyclic-import`` refuses a module this one reaches that
+    imports it at runtime.  *It pointed UP until that task*: the twenty seam
+    modules naming this class imported it at runtime though none used it at
+    runtime (an AST census of 2026-12-15), so this module could not import
+    them back without closing an import cycle (finding N-25), and named its
+    four cache records type-only.  The merge that met plan step
+    credit_card:CC-6, whose amount basis binds the card rule's door, a reader
+    of a cash fold (:meth:`amounts`), with pay_calendar:C9, whose cash fold
+    reaches this module through its estimated tier, closed that cycle, and
+    reversing the arrow is what opened it.
 
     **Every account-keyed cache above is filled through ONE primitive, and that
     is where this pass BINDS the account it values** (plan step **X-i4**,
@@ -264,7 +273,10 @@ class BalanceContext(RecurrenceMemosMixin):  # pylint: disable=too-many-instance
             recurring definition owes on a projected paycheck through the
             farthest day any reader of the pass has asked of it, each priced
             as its row would be.  Priced once per definition per pass, so the
-            two accounts a transfer moves money between read one figure.  Not
+            two accounts a transfer moves money between read one figure.  A
+            loan payment's and a card's worked-out payment's are not here: the
+            loan's plan walks the one and the card's fold the other
+            (``_card_estimate``, task#4526).  Not
             filled through :func:`~._memoize._memoize_once`, which binds an
             ACCOUNT: the templates reaching it are :attr:`definitions`', for
             an account that primitive has already bound.
@@ -377,9 +389,12 @@ class BalanceContext(RecurrenceMemosMixin):  # pylint: disable=too-many-instance
             exactly as :meth:`calendar` and :meth:`amounts` are for the two
             memos above.
         _recurrences: The pass's rule-resolution memo, keyed by the rule's
-            SPEC and its definition's BOOKS (what it authors, where its
-            accounts' books open and whether it is an envelope, not which row
-            it is; :meth:`resolved_for`).  Private
+            SPEC, its definition's BOOKS, the DUE DATES of the card it pays
+            and the CARD DAYS of its rows (what it authors, where its
+            accounts' books open, whether it is an envelope, for a repeat on
+            each statement's due date the dates its card's terms decide, and
+            on a card the days its rows came onto it -- not which row it is;
+            :meth:`resolved_for`).  Private
             because this class owns the derivation (its mixin's module imports
             the pure resolver, a leaf below the
             seam), and a ``None`` value is a MEMOIZED "the owner has no pay
@@ -398,6 +413,18 @@ class BalanceContext(RecurrenceMemosMixin):  # pylint: disable=too-many-instance
             "they start nowhere".  Keyed by rows, so stale after a restatement
             inside the pass -- the convention :meth:`resolved_recurrence_of`
             states for its row-keyed siblings.
+        _card_due_dates: ``card account id -> DueDateSchedule`` (plan step
+            ``credit_card:CC-6``, task#2787): the due dates
+            :meth:`resolved_for` attaches to a repeat on each statement's due
+            date, the card's terms read once per card per pass.  A refusal
+            (no configured card) is not memoised.  Keyed by rows, so stale
+            after a terms change inside the pass, under the same convention.
+        _card_rows: What the pass has read of the days rows came onto their
+            cards (:class:`~._definition_card_days.CardRowMemo`,
+            task#4849), which :meth:`resolved_for` attaches.  Read once per
+            card for every definition on it, so stale after a row is written
+            inside the pass, under the same convention: a generate pass walks
+            a definition before it writes that definition's rows.
     """
 
     user_id: int
@@ -446,7 +473,8 @@ class BalanceContext(RecurrenceMemosMixin):  # pylint: disable=too-many-instance
         default_factory=LoanCalendars, repr=False, compare=False,
     )
     _recurrences: (
-        "dict[tuple[RecurrenceSpec, DefinitionBooks], ResolvedRecurrence | None]"
+        "dict[tuple[RecurrenceSpec, DefinitionBooks, DueDateSchedule | None, "
+        "CardDays | None], ResolvedRecurrence | None]"
     ) = field(default_factory=dict, repr=False, compare=False)
     _placements: "dict[ResolvedRecurrence, BooksWalk]" = field(
         default_factory=dict, repr=False, compare=False,
@@ -456,6 +484,12 @@ class BalanceContext(RecurrenceMemosMixin):  # pylint: disable=too-many-instance
     )
     _books_opened_on: "dict[int, date | None]" = field(
         default_factory=dict, repr=False, compare=False,
+    )
+    _card_due_dates: "dict[int, DueDateSchedule]" = field(
+        default_factory=dict, repr=False, compare=False,
+    )
+    _card_rows: CardRowMemo = field(
+        default_factory=CardRowMemo, repr=False, compare=False,
     )
 
     def __post_init__(self) -> None:
@@ -619,135 +653,6 @@ class BalanceContext(RecurrenceMemosMixin):  # pylint: disable=too-many-instance
         """
         return self.scenario.id if self.scenario is not None else None
 
-    def loan_contract(self, account: Account) -> LoanContract:
-        """Return *account*'s contract, each of its rows loaded at most once per pass.
-
-        The one way in to a loan's stored terms for a reader holding a pass
-        (plan step recurrence:R16-f, finding **REC-559**): the loan's
-        resolution (:func:`~app.services.balance_at._resolution
-        .resolve_loan_bundle`), the loan page's rate history and escrow card,
-        and the savings page's loan tiles.  It is the very instance the pass's
-        walk charges from and its pricer prices from, so a figure read off it
-        cannot disagree with theirs.  It needs no baseline scenario: a
-        contract is not scoped to one (plan step C8e's rule).
-
-        Args:
-            account: The loan account.  One that is not a configured loan has
-                a contract too, whose ``params`` and ``calendar`` are ``None``.
-
-        Returns:
-            The pass's :class:`~app.services.loan_ledger.LoanContract`.
-
-        Raises:
-            ForeignAccountError: When *account* belongs to another owner.
-        """
-        require_own_account(self, account)
-        return self._loan_calendars.contract_of(account.id)
-
-    def loan_record(self, account: Account) -> LoanRecordAsOf:
-        """Return *account*'s record parted by this pass's ``as_of``, loading it once.
-
-        The one place a pass decides which of a loan's settled payments have
-        HAPPENED for it (finding **REC-529**): the facts visible by
-        :attr:`as_of`, which :meth:`loan_walk` replays, and the payments
-        settled after it, which the loan's forward plan folds as PLANNED
-        (:func:`~app.services.balance_at._plan.loan_plan`).  Both readers take
-        their half from this memo, so neither states the test and a payment
-        cannot be in both halves or in neither
-        (:func:`~app.services.loan_ledger.load_loan_record_as_of`).
-
-        Args:
-            account: The loan account, bound as :meth:`loan_walk` states.
-
-        Returns:
-            The memoized :class:`~app.services.loan_ledger.LoanRecordAsOf`;
-            both halves empty for an account that is not a configured loan.
-
-        Raises:
-            ForeignAccountError: When *account* belongs to another owner.
-            BaselineMissingError: When this pass has no baseline scenario.
-        """
-        return _memoize_once(
-            self, self._records, account,
-            lambda: load_loan_record_as_of(
-                account.id, self.scenario_id, self._loan_calendars,
-                visible_by=self.as_of,
-            ),
-        )
-
-    def loan_walk(self, account: Account) -> LoanLedgerWalk:
-        """Return *account*'s walk of the facts VISIBLE to this pass, walking once.
-
-        The memo that collapses a read pass's N folds of one loan to one WALK.
-        The seam's confirmed view, its retired predicate, its paid-in-year
-        figures and -- through the timeline that appends the forward plan to
-        this walk's stream (:func:`~app.services.balance_at._loan_stream
-        .loan_timeline`) -- its balance, payoff and projected interest all read
-        it in a single ``/savings`` render, and the loan page's payment table
-        and drift scorecard read it beside them (:mod:`app.services
-        .loan_walk_reads`, since task#3081).  The LOAD
-        (:meth:`loan_record`) is the expensive
-        part -- the loan's params, anchors, rate periods, escrow lines and
-        settled shadows -- so re-loading per producer is exactly the redundant
-        derivation the seam's resolution memo already removes.  The first call
-        loads and replays; every later call in the same pass reads that same
-        :class:`~app.services.loan_ledger.LoanLedgerWalk`.
-
-        **It replays the facts VISIBLE by this pass's ``as_of``** (plan step
-        recurrence:R16-c-1, ruling **R-R91**; the half :meth:`loan_record`
-        has seen):
-        a payment from its settled day, an assertion from its own date, the
-        opening always.  That is the spec's ``as_of`` -- the mark where
-        recorded fact becomes projection -- stated ONCE, at the load, so a
-        pass pinned to an earlier day answers what the loan looked like on
-        that day (plan step ``recurrence:R7d-h``: the pass decides which
-        crossing answers), and every reader that needs the bounded set reads
-        THIS walk's stream (the plan's latest assertion and settled payments
-        included, ``_plan.loan_plan``) rather than deriving the bound again.  The
-        ledger's own walk
-        (:func:`~app.services.loan_ledger.walk_loan_ledger`) takes no bound and
-        is not this memo.  For a pass whose ``as_of`` is on or after every
-        recorded fact -- every production pass -- the two are the same walk.
-        So this memo is a pure function of the loan and the pass's pinned
-        ``scenario`` and ``as_of``, exactly like the resolver memo above.
-
-        **Un-FENCED at plan step D3, the same ground as the resolution memo.**
-        The walk is FACTS, not a balance-at-T (plan step D-fold), and the leaf's
-        own :func:`~app.services.loan_ledger.walk_loan_ledger` is public and
-        deliberately unfenced -- so this memo hands a consumer nothing it could
-        not already obtain, and the fold that turns a walk into a balance is a
-        seam-private module W9910 protects.  A consumer that wants a loan's
-        balance takes :func:`app.services.balance_at.balance_at`.
-
-        **It goes through :func:`~._memoize._memoize_once` since plan step X-i4**, where it
-        open-coded the same three store-once lines before.  That was a fourth
-        copy of the primitive whose own docstring says a copy is where two memos
-        drift on the property they exist to guarantee -- and it was the one
-        account-keyed cache on this object that the binding could not reach.
-
-        Args:
-            account: The loan account to walk.  Must belong to ``user_id``, and
-                since plan step X-i4 that is REFUSED rather than trusted (see
-                :func:`~._memoize._memoize_once`).  A non-loan / unconfigured
-                account walks to an empty
-                :class:`~app.services.loan_ledger.LoanLedgerWalk` (the leaf's own
-                no-params contract), which the seam never reaches for -- it
-                resolves the schedule first.
-
-        Returns:
-            The memoized :class:`~app.services.loan_ledger.LoanLedgerWalk` for
-            this loan under the pass's scenario.
-
-        Raises:
-            ForeignAccountError: When *account* belongs to another owner.
-            BaselineMissingError: When this pass has no baseline scenario --
-                ``scenario_id`` scopes the walk.
-        """
-        return _memoize_once(
-            self, self._walks, account,
-            lambda: replay_loan_stream(self.loan_record(account).seen),
-        )
-
     def calendar(self) -> PayCalendar:
         """Return the owner's pay calendar for this pass, deriving it once.
 
@@ -841,6 +746,13 @@ class BalanceContext(RecurrenceMemosMixin):  # pylint: disable=too-many-instance
         a leaf BELOW the seam (it imports no ``balance_at`` module at all --
         its own docstring states the arrow), so filling it here opens no cycle.
 
+        **It hands the basis the card rule's answer** (plan step
+        ``credit_card:CC-6``): a card's worked-out payment is priced off the
+        card's running total, which that leaf cannot reach, so the pass
+        injects a function reading its own memoized fold.  Asking costs
+        nothing until a row asks, and a card's assembly leaves those rows out
+        of what it values, so it never asks itself.
+
         Returns:
             The pass's :class:`~app.services.cash_ledger.AmountBasis`.
 
@@ -857,6 +769,7 @@ class BalanceContext(RecurrenceMemosMixin):  # pylint: disable=too-many-instance
             # under this pass reads, rather than deriving a second set.
             self._amount_bases[scenario_id] = amount_basis(
                 self.paychecks(), scenario_id, self._loan_calendars,
+                card_payments=partial(card_payment_price, ctx=self),
             )
         return self._amount_bases[scenario_id]
 
@@ -915,9 +828,11 @@ class BalanceContext(RecurrenceMemosMixin):  # pylint: disable=too-many-instance
         (ruling **R-SAL71**; a salary definition is refused one tier down
         since plan step X-bp, its stored copy being gone), where
         :meth:`amounts` would refuse the whole page for an owner missing a
-        baseline -- which ruling **R-R30** does only when a definition pays
-        into a configured loan.  :func:`._resolution.resolve_loan_bundle` was
-        the other from plan step X-au-g-2c, pricing a loan's payment list --
+        baseline -- which ruling **R-R30** does only for a definition whose
+        price needs the scenario: a loan payment, or a card's worked-out
+        payment (``obligations_aggregator.todays_price``).
+        :func:`._resolution.resolve_loan_bundle` was the other from plan step
+        X-au-g-2c, pricing a loan's payment list --
         its one scenario-scoped input, empty with no baseline while the
         CONTRACT terms still resolved (plan step C8e's rule) -- until
         task#3388 deleted the list (ruling **R-R93**).

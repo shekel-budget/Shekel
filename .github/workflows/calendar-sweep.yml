@@ -32,8 +32,9 @@
 # workers levelled off near 800 MB each, pytest's controller grew in a straight
 # line from 181 to 497 MB, keeping every test's report for its summary, and
 # four workers were killed for memory, the first after 23 minutes with 39 MB
-# left (task#5147, the copy's probe run 30, 2026-12-22).  A sixth of the suite
-# left 373 MiB at worst on such a machine (forge/ci-runner/README.md, Sizing).
+# left (task#5147, the copy's probe run 30, 2026-12-22).  Split so, every one
+# of the 30 jobs there kept at least 126 MiB free, and none was killed (probe
+# run 31, 2026-12-22); the whole run took 65 minutes on its six machines.
 #
 # A FAILED RUN reaches the developer by GitHub's email, and on the Gitea on
 # this project's own computer, which sends no mail, by a card a program there
@@ -48,13 +49,12 @@
 # checkout's twice for the post step of the action it runs, plus 5 for setting
 # the job up (tools/ci/test_scheduled_checks.py).  Each step's is twice its
 # longest successful run on either host, rounded up to a whole five minutes
-# (ruling#2330).  The suite's runs one shard: until the sweep's own shards
-# have run, it is sized from ci.yml's test job, which runs each shard's tests
-# and the container tests beside them, at most 24.50 min (the copy's shard 3,
-# run 26, 2026-12-22).  The others took at most 11 s, 51 s and 4 s in ci.yml's
-# test job on GitHub (2026-12-11 to 22) and 10 s, 79 s and 1 s there on the
-# copy.  Gitea and its runner end any job at 3 hours, which the job's limit
-# stays under.
+# (ruling#2330).  The suite's, one shard's, took at most 11.15 min on GitHub
+# (run 51072201895, 2026-12-22) and 13.73 on the copy (probe run 31, the same
+# day), over every job that passed.  The checkout, the lock and the suite's
+# tools took at most 11 s, 45 s and 1 s there on GitHub and 22 s, 77 s and 1 s
+# on the copy.  Gitea and its runner end any job at 3 hours, which the job's
+# limit stays under.
 
 name: Calendar sweep
 
@@ -73,7 +73,7 @@ permissions:
 jobs:
   sweep:
     runs-on: ubuntu-26.04
-    timeout-minutes: 75
+    timeout-minutes: 55
 
     strategy:
       # One red date must not cancel the others: the whole point is to
@@ -139,7 +139,7 @@ jobs:
       # runner, which is what sanctions the wrapper using the runner's own
       # throwaway daemon.
       - name: Run shard ${{ matrix.shard }} of the tests as if today were ${{ matrix.fake_today }}
-        timeout-minutes: 50
+        timeout-minutes: 30
         env:
           SHEKEL_TEST_SHARD: ${{ matrix.shard }}/6
         run: ./scripts/test.sh -n logical --tb=short -q -m "not docker and not server_clock"

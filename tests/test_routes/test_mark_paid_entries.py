@@ -24,7 +24,6 @@ from app.exceptions import ValidationError
 
 from app.services.row_valuation import settled_figure
 from tests._cards import add_card
-from tests._legacy_credit import live_payback
 from tests._test_helpers import (
     typed,
     an_entered_day,
@@ -346,7 +345,6 @@ class TestCreditStatusGuard:
             txn = db.session.get(Transaction, txn_id)
             assert txn.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
             assert not txn.entries
-            assert live_payback(txn) is None
 
 
 # ── Post-Paid Entry Mutations ────────────────────────────────────

@@ -32,7 +32,6 @@ from app.services import status_seam, transaction_service
 from app.utils.balance_predicates import is_balance_contributing
 from app.utils.dates import display_today
 from tests._cards import add_card
-from tests._legacy_credit import live_payback
 from tests._test_helpers import add_txn
 from tests.test_routes._statement_forms import ReconcileFormReader
 
@@ -162,7 +161,6 @@ class TestASaveCannotSetCredit:
         assert after.status_id == _status(StatusEnum.PROJECTED)
         assert (after.notes, after.version_id) == (None, version), "nothing written"
         assert not after.entries, "no movement on the card"
-        assert live_payback(after) is None
         assert is_balance_contributing(after), "the $800 stays in checking's projection"
 
     def test_a_row_paid_from_checking_is_told_the_same(

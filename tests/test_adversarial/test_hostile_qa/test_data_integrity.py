@@ -217,9 +217,6 @@ class TestCreditWorkflowEdgeCases:
             assert (movement.account_id, movement.amount) == (
                 card.id, Decimal("100.00"),
             )
-            assert db.session.query(Transaction).filter_by(
-                credit_payback_for_id=txn.id,
-            ).count() == 0
 
 
 # ══════════════════════════════════════════════════════════════════════

@@ -115,13 +115,6 @@ def _caption(page):
     return " ".join(html_lib.unescape(page).split())
 
 
-def _paybacks(txn_id):
-    """The CC Payback rows naming *txn_id*."""
-    return db.session.query(Transaction).filter_by(
-        credit_payback_for_id=txn_id,
-    ).all()
-
-
 class TestTheEditFormDrawsTheTickAsTheDoorReadsIt:
     """``movement_account.purchase_card``: the tick and the pick drawn as the purchase is."""
 
@@ -178,12 +171,12 @@ class TestTheEditFormDrawsTheTickAsTheDoorReadsIt:
 
 
 class TestTheTickMovesThePurchase:
-    """Onto the card, back to checking, between cards: one write, no payback."""
+    """Onto the card, back to checking, between cards: one write."""
 
     def test_ticking_moves_a_checking_purchase_onto_the_card(
         self, app, auth_client, seed_user,
     ):
-        """$12.34 Kroger ticked: on the Visa from the day it was bought, off checking, no payback.
+        """$12.34 Kroger ticked: on the Visa from the day it was bought, off checking.
 
         The envelope holds 300.00 - 12.34 = 287.66 on checking either way; what
         moves is which account the 12.34 is in flight on.
@@ -201,7 +194,6 @@ class TestTheTickMovesThePurchase:
 
             assert response.status_code == 200, response.get_data(as_text=True)
             assert _stored(kroger.id) == (visa.id, None)
-            assert _paybacks(txn.id) == []
             assert [
                 (m.entry_id, m.delta, m.purchased_on)
                 for m in cash_ledger.in_flight_movements(visa.id, scenario_id)
@@ -482,7 +474,6 @@ class TestAMatchedPurchaseNamesItsLineFirst:
             assert response.status_code == 200, response.get_data(as_text=True)
             assert _stored(kroger.id)[0] == visa.id
             assert not _claimed(seed_user, line)
-            assert _paybacks(txn.id) == []
 
     def test_an_untouched_save_of_a_matched_purchase_keeps_its_match(
         self, app, auth_client, seed_user,

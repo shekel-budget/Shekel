@@ -9,7 +9,7 @@ from decimal import Decimal
 import pytest
 
 from app import ref_cache
-from app.enums import AmountSourceEnum, CardPaymentModeEnum, StatusEnum, TxnTypeEnum
+from app.enums import AmountSourceEnum, CardPaymentModeEnum, StatusEnum
 from app.exceptions import AmountUnresolvable
 from app.models.transaction import Transaction
 from app.services import status_seam
@@ -28,8 +28,6 @@ from app.services.obligations_aggregator import _TODAYS_PRICE_BY_RULE
 from app.models.transfer_template import TransferTemplate
 from tests._test_helpers import (
     add_txn,
-    one_off_row_of,
-    payback_row_of,
     priced_alone,
     settlement_if_settling,
 )
@@ -226,30 +224,6 @@ class TestWhichRulePricesARow:
         txn = add_txn(db.session, seed_user, seed_periods[0], "Haircut", "35.00")
         assert txn.recurs is False and txn.is_placed is True
         assert amount_rule(txn) is AmountRule.TEMPLATE
-
-    def test_a_cc_payback_owns_its_amount(self, app, db, seed_user, seed_periods):
-        """A payback carries NEITHER link, so today's rules can only call it OWN.
-
-        The kind ruling R-FI names and this step does not move: its figure is
-        DERIVED (the sum of the source row's credit entries) and stored, with no
-        link for a discriminator to key on -- which is why R-FI's discriminator
-        is an explicit column and why finding **N-243** stays open.  21 such rows
-        on the production clone, all classified here.
-        """
-        source = one_off_row_of(
-            seed_periods[0], name="Groceries", amount="500.00",
-            user_id=seed_user["user"].id, account_id=seed_user["account"].id,
-            scenario_id=seed_user["scenario"].id,
-            transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
-            category_id=seed_user["categories"]["Groceries"].id,
-            is_envelope=True,
-        )
-        payback = payback_row_of(
-            seed_user, source, Decimal("123.18"),
-            seed_periods[0].start_date,
-        )
-        assert payback.pay_period_id == seed_periods[1].id
-        assert amount_rule(payback) is AmountRule.OWN
 
     def test_a_template_row_is_priced_by_its_definition(
         self, app, db, seed_user, seed_periods,

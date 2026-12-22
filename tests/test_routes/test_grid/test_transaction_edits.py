@@ -93,12 +93,12 @@ class TestTransactionCRUD(_TestTransactionCRUDMembers):
             assert settled_contribution(txn) == Decimal("0")
 
     def test_mark_credit_puts_the_row_on_the_card(self, app, auth_client, seed_user, seed_periods_today):
-        """POST /transactions/<id>/mark-credit puts the row on the card, no payback.
+        """POST /transactions/<id>/mark-credit puts the row on the card.
 
         ruling#2887 / ruling#2888 (task#2929): the row settles
-        with its $123.45 moved on the card from its own day, and no CC Payback
-        row is written -- the card's own payment pays it off.  This test graded
-        the payback in the next period until then.
+        with its $123.45 moved on the card from its own day, and the card's
+        own payment pays it off.  This test graded the payback in the next
+        period until then.
         """
         with app.app_context():
             card = add_card(seed_user)
@@ -113,9 +113,6 @@ class TestTransactionCRUD(_TestTransactionCRUDMembers):
             assert txn.status_id == ref_cache.status_id(StatusEnum.DONE)
             movement = status_seam.covering_movement_of(txn)
             assert (movement.account_id, movement.amount) == (card.id, Decimal("123.45"))
-            assert db.session.query(Transaction).filter_by(
-                credit_payback_for_id=txn.id,
-            ).count() == 0
 
     def test_create_transaction_full_form(self, app, auth_client, seed_user, seed_periods_today):
         """POST /transactions with all fields creates a complete transaction."""

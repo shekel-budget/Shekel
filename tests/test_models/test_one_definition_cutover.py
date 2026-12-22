@@ -53,7 +53,6 @@ from tests._test_helpers import (
     load_migration_module,
     one_off_row_of,
     open_books_before_the_first_assertion,
-    payback_row_of,
     resolved_amount,
     run_migration_callable,
 )
@@ -489,45 +488,29 @@ class TestTheRefusals:
             _assert_pre_cutover_schema()
             assert db.session.get(Transaction, survivor).template_id is None
 
-    def test_both_restrict_keys_refuse_the_delete_that_would_null_a_link(
+    def test_the_restrict_key_refuses_the_delete_that_would_null_a_link(
         self, app, db, seed_user, seed_periods,
     ):
-        """After the cutover a definition with a row, and a Credit source with a payback, cannot go alone.
+        """After the cutover a definition with a row cannot go alone.
 
-        The two deletes ``SET NULL`` used to perform silently: each would
-        have manufactured a zero-link row, and each is refused naming its
-        key.  The second is finding **CC-352**'s window, disclosed: the
-        bulk paths that delete a Credit source without its payback meet this
-        refusal until the card cutover deletes every payback (R-CC17).
+        The delete ``SET NULL`` used to perform silently would have
+        manufactured a zero-link row, and it is refused naming its key.  The
+        payback's key was the second until step#1034 deleted the payback
+        (ruling#5552).
         """
         with app.app_context():
-            open_books_before_the_first_assertion(
-                db.session, seed_user["account"],
-                also_before=seed_periods[0].start_date,
-            )
             envelope = _one_off(
                 seed_user, seed_periods[1], name="Card envelope", is_envelope=True,
             )
-            payback = payback_row_of(
-                seed_user, envelope, Decimal("30.00"),
-                seed_periods[1].start_date,
-            )
-            db.session.commit()
+            definition_id = envelope.template_id
 
             with pytest.raises(sa.exc.IntegrityError) as exc:
                 db.session.execute(sa.text(
                     "DELETE FROM budget.transaction_templates WHERE id = :d"
-                ), {"d": envelope.template_id})
+                ), {"d": definition_id})
             assert constraint_name_from(exc.value) == _TEMPLATE_KEY
             db.session.rollback()
-
-            with pytest.raises(sa.exc.IntegrityError) as exc:
-                db.session.execute(sa.text(
-                    "DELETE FROM budget.transactions WHERE id = :p"
-                ), {"p": envelope.id})
-            assert constraint_name_from(exc.value) == _PAYBACK_KEY
-            db.session.rollback()
-            assert db.session.get(Transaction, payback.id).credit_payback_for_id == envelope.id
+            assert db.session.get(Transaction, envelope.id).template_id == definition_id
 
 
 class TestTheResidueRowsAreReattached:

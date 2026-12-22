@@ -31,7 +31,6 @@ from app.services import movement_account, status_seam, transaction_service
 from app.services.cash_ledger import account_opening_fact
 from app.utils.dates import display_today
 from tests._cards import add_card
-from tests._legacy_credit import live_payback
 from tests._test_helpers import (
     add_txn,
     create_account_via_service,
@@ -87,27 +86,25 @@ def _press(row, **kwargs):
 
 
 def _assert_untouched(row_id):
-    """Assert the row is still Projected, holds no movement, and has no payback."""
+    """Assert the row is still Projected and holds no movement."""
     db.session.rollback()
     db.session.expire_all()
     row = db.session.get(Transaction, row_id)
     assert row.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
     assert not row.entries
-    assert live_payback(row) is None
 
 
 class TestThePressPutsTheRowOnTheCard:
     """The row settles with its money moved on the card, and nothing else."""
 
     def test_the_row_is_paid_on_the_card_from_its_date(self, seed_user, seed_periods):
-        """$800 dated Jan 3: Paid, ONE movement of $800.00 on the card, dated Jan 3, no payback."""
+        """$800 dated Jan 3: Paid, ONE movement of $800.00 on the card, dated Jan 3."""
         card = _card(seed_user)
         row = _press(_groceries(seed_user, seed_periods[0]))
 
         assert row.status_id == ref_cache.status_id(StatusEnum.DONE)
         assert row.settled_on == _JAN_3
         assert [(m.account_id, m.amount) for m in row.entries] == [(card.id, _EIGHT_HUNDRED)]
-        assert live_payback(row) is None
 
     def test_the_card_owes_it_from_its_date_and_checking_does_not_move(
         self, seed_user, seed_periods,
@@ -145,7 +142,7 @@ class TestThePressPutsTheRowOnTheCard:
         assert _balances(seed_user, card, _JAN_10, _JAN_16) == (Decimal("200.00"), _ZERO)
 
     def test_a_second_press_changes_nothing(self, seed_user, seed_periods):
-        """A double click: the same one movement, the same day, no payback."""
+        """A double click: the same one movement, the same day."""
         _card(seed_user)
         row = _press(_groceries(seed_user, seed_periods[0]))
         movement_id = row.entries[0].id
@@ -154,7 +151,6 @@ class TestThePressPutsTheRowOnTheCard:
 
         assert [m.id for m in row.entries] == [movement_id]
         assert row.settled_on == _JAN_3
-        assert live_payback(row) is None
 
     def test_a_reverted_rows_kept_payment_goes_on_the_card(self, seed_user, seed_periods):
         """Paid on checking, reverted, then Credit: its one kept movement moves to the card."""

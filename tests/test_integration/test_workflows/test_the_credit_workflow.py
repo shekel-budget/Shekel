@@ -25,7 +25,6 @@ from app.services import balance_at
 from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import amounts_by_key
 from tests._cards import add_card_with_its_payoff
-from tests._legacy_credit import live_payback
 from tests._test_helpers import one_off_row_of, priced_alone
 
 
@@ -80,7 +79,6 @@ class TestCreditPaybackBalance:
             assert [(m.account_id, m.amount) for m in txn.entries] == [
                 (card.id, Decimal("75.00")),
             ]
-            assert live_payback(txn) is None
 
             # The payoff row pays nothing in period 0 and the $75.00 in period 1.
             ctx = BalanceContext.build(

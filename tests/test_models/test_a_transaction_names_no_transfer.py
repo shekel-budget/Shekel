@@ -197,20 +197,15 @@ class TestTheSchemaEachWay:
 
 
 class TestTheReCutCheckStillRefuses:
-    """``= 1`` over two terms: a row with no link and a row with both are refused."""
+    """``= 1`` over two terms: a row with no link is refused."""
 
-    @pytest.mark.parametrize(
-        "assignment",
-        ["template_id = NULL", "credit_payback_for_id = id"],
-        ids=["no-link", "two-links"],
-    )
-    def test_a_row_not_priced_through_exactly_one_relation(
-        self, app, seed_user, seed_periods, assignment,
-    ):
-        """A one-off's row names its definition; stripping it or adding a payback link is refused.
+    def test_a_row_priced_through_no_relation(self, app, seed_user, seed_periods):
+        """A one-off's row names its definition; stripping it is refused.
 
         The control for the re-cut: ``DROP COLUMN`` alone would have dropped
-        the whole CHECK, and both statements would then be stored.
+        the whole CHECK, and the statement would then be stored.  A row
+        naming a definition and a payback too was the second case until
+        step#1034 deleted the payback (ruling#5552).
         """
         with app.app_context():
             txn = add_txn(
@@ -219,7 +214,7 @@ class TestTheReCutCheckStillRefuses:
             _db.session.commit()
             with pytest.raises(exc.IntegrityError) as raised:
                 _db.session.execute(
-                    text(f"UPDATE budget.transactions SET {assignment} WHERE id = :id"),
+                    text("UPDATE budget.transactions SET template_id = NULL WHERE id = :id"),
                     {"id": txn.id},
                 )
             _db.session.rollback()

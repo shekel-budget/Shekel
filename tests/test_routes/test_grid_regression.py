@@ -298,13 +298,13 @@ class TestPaydayWorkflowRegression:
 
     def test_mark_credit_puts_the_row_on_the_card(self, app, auth_client,
                                                   seed_user, seed_periods_today):
-        """Marking an expense as credit puts it on the card, with no payback.
+        """Marking an expense as credit puts it on the card.
 
         Covers Step 6: the user indicates an expense was charged to a
         credit card rather than paid from checking.  Since
         task#2929 (ruling#2887 / ruling#2888) the row settles with its
-        $75.00 moved on the card and no CC Payback row is written; until then
-        it took status Credit and a payback in the next pay period.
+        $75.00 moved on the card; until then it took status Credit and a
+        payback in the next pay period.
         """
         with app.app_context():
             card = add_card(seed_user)
@@ -336,9 +336,6 @@ class TestPaydayWorkflowRegression:
             assert (movement.account_id, movement.amount) == (
                 card.id, Decimal("75.00"),
             )
-            assert db.session.query(Transaction).filter_by(
-                credit_payback_for_id=txn.id,
-            ).count() == 0
 
     # -- C-0-6 -------------------------------------------------------
 

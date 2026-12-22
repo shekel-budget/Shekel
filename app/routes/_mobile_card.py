@@ -126,11 +126,11 @@ def render_mobile_card(
     the next payday after this one" query here would be a second
     implementation of the rule this arc exists to state once.
 
-    **And that owner's cash-flow set, since plan step ``credit_card:CC-5-2``**,
-    for the envelope's add-purchase account picker -- the owner's set with no
-    override, the purchase door's own predicate -- from the SAME walk that
-    resolves the chip's balance line (:func:`fragment_cash_flow`), so the
-    card pays one resolve for its two questions.
+    **And that owner's accounts, since plan step ``credit_card:CC-5-2``**,
+    for the envelope's add-purchase account picker and CC tick -- the
+    owner's, whatever page the card is on, the purchase door's own predicate
+    (``movement_account.owner_accounts``, task#3232) -- beside the
+    chip's balance line, each read once (:func:`fragment_cash_flow`).
 
     Args:
         item: The row or transfer side just acted on, with a row's
@@ -197,12 +197,12 @@ def render_mobile_card(
         return render_transaction_cell(item)
     amounts = fragment_amounts(item)
     budgets = amounts.budgets
-    # The owner's cash-flow set, resolved ONCE for the two things this card
-    # draws from it (plan step credit_card:CC-5-2): the balance line its
-    # account chip is decided against, and the add-purchase picker's
-    # accounts -- the OWNER's set with no override, because the purchase
-    # door admits the row's own account plus the owner's members whatever
-    # page the card is on.  Two questions, one walk.
+    # The two account answers this card draws, each read once (plan step
+    # credit_card:CC-5-2; task#3232): the balance line its account
+    # chip is decided against, and the add-purchase picker's accounts -- the
+    # OWNER's, because the purchase door admits the row's own account plus
+    # every account of the owner's that holds cash whatever page the card is
+    # on (ruling#3227).
     cash_flow = fragment_cash_flow(owner_id)
     # The purchase list, drawn for an item that TRACKS PURCHASES and for no
     # other: the builder's own filter (``build_entry_lists_dict`` emits an
@@ -245,7 +245,7 @@ def render_mobile_card(
     if item.tracks_purchases:
         period = calendar_for(owner_id).require_period(FiledRow.for_row(item))
         entry_lists = build_entry_lists_dict(
-            [item], budgets, {period.period_id: period}, cash_flow.purchases,
+            [item], budgets, {period.period_id: period}, cash_flow.accounts,
             # The SESSION's user decides whether the card's purchase list may
             # name the owner's bank lines, never ``can_edit`` below, which the
             # browser posts back (plan step ``credit_card:CC-5-4a-5``).

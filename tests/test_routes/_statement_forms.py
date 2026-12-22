@@ -19,8 +19,14 @@ called them, leaving every one of those five with no caller, so they went in
 the same commit rather than being left as a shape a later author would copy.
 The Reconcile page is scraped rather than spelled
 (:class:`ReconcileFormReader`), which is the stronger form of the same rule.
+
+**And a browser submits ONE form, the one pressed** (**ruling#4560**,
+task#4191): :func:`form_fields` reads exactly one, named by its whole
+action and, where several post to one door, by the element around it, and
+refuses a page where those name none or several.
 """
 
+from dataclasses import dataclass
 from html.parser import HTMLParser
 
 
@@ -152,7 +158,11 @@ class ReconcileFormReader(HTMLParser):
             return
         if tag == "input":
             kind = attributes.get("type", "text")
-            value = attributes.get("value", "")
+            # A ticked box or radio that states no value submits ``on``, which is
+            # what a browser sends; an empty string is what a door reads as unticked.
+            value = attributes.get(
+                "value", "on" if kind in {"checkbox", "radio"} else "",
+            )
             # **What this control COULD send.**  A checkbox or radio sends its
             # own value or nothing, so the pair is what a browser can produce;
             # any other field carries whatever the owner types, so only the
@@ -178,6 +188,20 @@ class ReconcileFormReader(HTMLParser):
             self._select = self._first = self._chosen = None
 
 
+#: Tags that never carry an end tag, so a reader counting open elements must not
+#: count them.  **Without this the counter only ever goes up**: ``<input>`` is
+#: the most common tag in these fragments and every one of them left the
+#: subtree looking one level deeper than it was, so the trigger element never
+#: appeared to close and everything after it read as inside.  Measured by
+#: mutation 2026-08-30 -- the case using :class:`_TriggerSubtreeReader` passed
+#: with the consent box on either side of the boundary.  :class:`_FormsReader`
+#: keeps its stack of open elements by the same list.
+_VOID = frozenset({
+    "area", "base", "br", "col", "embed", "hr", "img", "input",
+    "link", "meta", "param", "source", "track", "wbr",
+})
+
+
 class _TriggerSubtreeReader(HTMLParser):
     """Collect the control names inside the element that carries ``hx-trigger``.
 
@@ -193,18 +217,6 @@ class _TriggerSubtreeReader(HTMLParser):
     element's real subtree.
     """
 
-    #: Tags that never carry an end tag, so a depth counter must not count
-    #: them.  **Without this the counter only ever goes up**: ``<input>`` is
-    #: the most common tag in these fragments and every one of them left the
-    #: subtree looking one level deeper than it was, so the trigger element
-    #: never appeared to close and everything after it read as inside.
-    #: Measured by mutation 2026-08-30 -- the case using this passed with the
-    #: consent box on either side of the boundary.
-    _VOID = frozenset({
-        "area", "base", "br", "col", "embed", "hr", "img", "input",
-        "link", "meta", "param", "source", "track", "wbr",
-    })
-
     def __init__(self):
         super().__init__()
         self.inside = set()
@@ -217,9 +229,9 @@ class _TriggerSubtreeReader(HTMLParser):
             name = attributes.get("name")
             if name:
                 self.inside.add(name)
-            if tag not in self._VOID:
+            if tag not in _VOID:
                 self._depth += 1
-        elif "hx-trigger" in attributes and tag not in self._VOID:
+        elif "hx-trigger" in attributes and tag not in _VOID:
             self._depth = 0
 
     def handle_endtag(self, tag):
@@ -268,67 +280,159 @@ def reconcile_form_fields(page):
     return reader.fields
 
 
-class _OneFormReader(ReconcileFormReader):
-    """Collect only the controls inside the FORM whose action matches.
+@dataclass(frozen=True)
+class _ScrapedForm:
+    """One form on a page: its tag's attributes, the ids around it, what it posts.
 
-    Plan step ``bank_import:X-gj-1b``.  The Reconcile page carries two forms --
-    the cards and the standing-rule offer -- and
-    :func:`reconcile_form_fields` scrapes the whole document, which a browser
-    never submits.  A case posting the union to one door passes for the right
-    reason only by accident: it would keep passing if the offer form dropped
-    its own ``csrf_token`` or ``tab``, because the cards form carries both.
+    Attributes:
+        attributes: The ``<form>`` tag's attributes.
+        around: The form's own id, then the id of every element enclosing it,
+            innermost first; elements with no id are left out.
+        fields: What a browser submits from it, by
+            :class:`ReconcileFormReader`'s rules: ``(name, value)`` pairs,
+            repeats kept, in document order.
     """
 
-    def __init__(self, action, attribute="action"):
+    attributes: dict[str, str]
+    around: tuple[str, ...]
+    fields: tuple[tuple[str, str], ...]
+
+    def described(self, attribute: str) -> str:
+        """Return the form as a refusal lists it: its *attribute* and its ids."""
+        return f"{attribute}={self.attributes.get(attribute)!r} inside {list(self.around)}"
+
+
+class _FormsReader(HTMLParser):
+    """Split a page into its forms, each with the ids of the elements around it.
+
+    **ruling#4560** (task#4191).  It replaced ``_OneFormReader``,
+    which collected from every form whose attribute merely CONTAINED the
+    action into one list: the card's page draws a form per short statement,
+    all posting to the one door, so two of them read as one payload no
+    browser can send (the door reads the first value of each repeated name,
+    and a case's ``dict`` the last).  Plan step ``bank_import:X-gj-1b`` had
+    made it for the Reconcile page, whose two forms carry different actions.
+
+    **Containment is read off a stack of open elements**, as
+    :class:`_TriggerSubtreeReader` reads its subtree, never off string
+    indices: a void tag opens nothing, and an end tag closes the innermost
+    open element of its name with any left open inside it.
+
+    **A form opened inside another is refused**: HTML allows none, and a
+    browser drops the inner tag, its controls posting with the outer form, so
+    no reading of that page as two forms is what a browser sends.
+    """
+
+    def __init__(self):
         super().__init__()
-        self._action = action
-        self._attribute = attribute
-        self._depth = None
+        self.forms: list[_ScrapedForm] = []
+        self._open: list[tuple[str, str | None]] = []
+        self._form: tuple[dict[str, str], tuple[str, ...], ReconcileFormReader] | None = None
 
     def handle_starttag(self, tag, attrs):
-        """Collect only while inside the form named by *action*."""
+        """Open a form, or hand a control inside one to its reader."""
+        attributes = dict(attrs)
         if tag == "form":
-            if self._action in dict(attrs).get(self._attribute, ""):
-                self._depth = 0
-            return
-        if self._depth is None:
-            return
-        super().handle_starttag(tag, attrs)
+            assert self._form is None, (
+                f"a form opens inside the form {self._form[0]!r}, which HTML "
+                f"does not allow: a browser drops the inner tag {attributes!r}"
+            )
+            own = attributes.get("id")
+            enclosing = tuple(
+                found for _name, found in reversed(self._open) if found
+            )
+            self._form = (
+                attributes,
+                (own, *enclosing) if own else enclosing,
+                ReconcileFormReader(),
+            )
+        elif self._form is not None:
+            self._form[2].handle_starttag(tag, attrs)
+        if tag not in _VOID:
+            self._open.append((tag, attributes.get("id")))
 
     def handle_endtag(self, tag):
-        """Leave the form, and let the base class close its selects."""
+        """Close a form, or let its reader close a select."""
         if tag == "form":
-            self._depth = None
+            self._finish()
+        elif self._form is not None:
+            self._form[2].handle_endtag(tag)
+        if tag in _VOID:
             return
-        if self._depth is not None:
-            super().handle_endtag(tag)
+        for depth in range(len(self._open) - 1, -1, -1):
+            if self._open[depth][0] == tag:
+                del self._open[depth:]
+                return
+
+    def close(self):
+        """Read what is left, and keep a form the page never closed.
+
+        A browser ends an unclosed form with the document, so its controls to
+        the end are what it posts.
+        """
+        super().close()
+        self._finish()
+
+    def _finish(self):
+        """Keep the form being read, if one is open."""
+        if self._form is None:
+            return
+        attributes, around, controls = self._form
+        self.forms.append(_ScrapedForm(attributes, around, tuple(controls.fields)))
+        self._form = None
 
 
-def form_fields(page, action, *, attribute="action"):
+def form_fields(page, action, *, attribute="action", within=None):
     """Return what a browser would submit from ONE form on *page*.
+
+    **ruling#4560**: a browser submits the one form pressed, so this
+    reads exactly one, and refuses where the page holds none or several that
+    the arguments name, rather than merging them or taking the first.  Where
+    several forms post to one door (the card's page draws one per short
+    statement), *within* names the one pressed by the element around it,
+    which leaves what that form posts, its ``due_on`` among it, a fact the
+    case can check rather than the key it was picked by.
 
     Args:
         page: The rendered page or body, as text.
-        action: A substring of the form's *attribute*, naming which form.
+        action: The whole value of the form's *attribute*, as the page
+            renders it: matched whole, since ``/templates/5`` is a part of
+            ``/templates/5/archive``.
         attribute: The form attribute that names it -- ``action`` for a
             plain form, ``hx-patch`` for the grid popover's HTMX form (plan
             step ``balance:X-bi-7b``, whose door tests post what that card
             renders).
+        within: The id of the form or of an element around it, naming which
+            of several forms with that *action*; ``None`` where the page holds
+            one.
 
     Returns:
         Its ``(name, value)`` pairs, repeats kept, in document order.
 
     Raises:
-        AssertionError: When no form on the page has that attribute value,
-            which would make every assertion over the result vacuous.
+        AssertionError: When no form, or more than one, has that *action*
+            (inside *within*, where it is named), listing every form on the
+            page: none would make every assertion over the result vacuous,
+            and several would be a payload no browser sends.
     """
-    assert f'{attribute}="' in page and action in page, (
-        f"no form on this page has a {attribute} containing {action!r}, so "
-        f"a payload scraped from it would be empty"
-    )
-    reader = _OneFormReader(action, attribute)
+    reader = _FormsReader()
     reader.feed(page)
-    return reader.fields
+    reader.close()
+    matched = [
+        form for form in reader.forms
+        if form.attributes.get(attribute) == action
+        and (within is None or within in form.around)
+    ]
+    assert len(matched) == 1, (
+        f"{len(matched)} forms on this page have {attribute}={action!r}"
+        + ("" if within is None else f" inside id={within!r}")
+        + ", and a browser submits exactly one"
+        + (", so name it with within=, the id of an element around it"
+           if len(matched) > 1 else "")
+        + ". The page's forms: "
+        + ("; ".join(form.described(attribute) for form in reader.forms) or "none")
+    )
+    return list(matched[0].fields)
 
 
 def reconcile_offerable(page):

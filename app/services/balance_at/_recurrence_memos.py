@@ -26,6 +26,7 @@ from app.services.recurrence import (
     BooksWalk,
     RecurrenceSpec,
     ResolvedRecurrence,
+    RowsComeOn,
     occurrence_walk,
     recurrence_spec,
 )
@@ -36,18 +37,23 @@ from ._definition_books import (
     read_books_opened_on,
     resolved_with_books,
 )
+from ._definition_card_days import definition_card_days
+from ._definition_due_dates import definition_due_dates
 
 
 class RecurrenceMemosMixin:
     """A rule's resolution and a resolved recurrence's walk, memoized per pass.
 
     Methods only: the state they fill is the host dataclass's --
-    ``_recurrences``, ``_placements`` and ``_books_opened_on`` -- and they
+    ``_recurrences``, ``_placements``, ``_books_opened_on``,
+    ``_card_due_dates`` and ``_card_rows`` -- and they
     derive from its :meth:`~app.services.balance_at._context.BalanceContext
     .calendar`.  Each field's contract is in ``BalanceContext``'s Attributes.
     """
 
-    def resolved_recurrence_of(self, rule) -> "ResolvedRecurrence | None":
+    def resolved_recurrence_of(
+        self, rule, comes_on: RowsComeOn | None = None,
+    ) -> "ResolvedRecurrence | None":
         """Return what *rule* MEANS against this owner's calendar, resolving it once.
 
         The memo that collapses a read pass's N resolutions of one rule to
@@ -114,6 +120,7 @@ class RecurrenceMemosMixin:
         Args:
             rule: The :class:`~app.models.recurrence_rule.RecurrenceRule` to
                 resolve, stored or transient.
+            comes_on: See :meth:`resolved_for`.
 
         Returns:
             The :class:`~app.services.recurrence.ResolvedRecurrence` with the
@@ -133,12 +140,13 @@ class RecurrenceMemosMixin:
         owner = getattr(rule, "transaction_template", None)
         if owner is None:
             owner = getattr(rule, "transfer_template", None)
-        return self.resolved_for(recurrence_spec(rule), owner)
+        return self.resolved_for(recurrence_spec(rule), owner, comes_on)
 
     def resolved_for(
         self, spec: RecurrenceSpec, definition: object | None,
+        comes_on: RowsComeOn | None = None,
     ) -> "ResolvedRecurrence | None":
-        """Return what *spec* MEANS for *definition*, its books floor attached.
+        """Return what *spec* MEANS for *definition*, with what the definition decides attached.
 
         **The ONE composition of a definition's resolved value with where its
         books open** (plan step ``pay_calendar:C18-a``, rulings **R-PC85**,
@@ -146,36 +154,67 @@ class RecurrenceMemosMixin:
         reader of its occurrences takes the floor from one call: the composed
         door and the loan estimate's walk through
         :meth:`resolved_recurrence_of`, and the form preview's unsaved
-        definition (``recurring_definition.resolved_submission``).
+        definition (``recurring_definition.resolved_submission``).  **And
+        with the card's due dates a repeat on each statement's due date
+        walks** (plan step ``credit_card:CC-6``, task#2787; the argument is
+        :mod:`._definition_due_dates`'), so generation, the Recurring page,
+        the preview and every other reader of such a repeat walk the dates
+        its card's terms decide on this pass, each card's terms read once.
+        **And with the days its rows came onto their card** (task#4849;
+        the argument is :mod:`._definition_card_days`'), so every reader asks
+        the books about the day the card's row is due.
 
-        Memoised by ``(spec, books)``: two definitions stating one spec
-        over accounts that open on one day, both envelopes or neither, share
-        one value (so repeated reads are the SAME object, which the walk
-        memo keys by); over different openings, or an envelope beside a bill
-        (ruling **R-PC89**), they mean different occurrences and walk apart.
-        The floor is read first -- a memo hit per account -- so a foreign
-        spec costs one opening read (memoised) before the resolver refuses
-        it; no resolution is stored for it, and the refusal names the rule.
+        Memoised by ``(spec, books, due_dates, card_days)``: two definitions
+        stating one spec over accounts that open on one day, both envelopes or
+        neither, paying one card or none, share one value (so repeated reads
+        are the SAME object, which the walk memo keys by); over different
+        openings, an envelope beside a bill (ruling **R-PC89**), two cards
+        whose terms differ, or rows that came onto the card on different days,
+        they mean different occurrences and walk apart.
+        The key is what is attached rather than which card it came from, so
+        a pass that read a card's terms before a change and one that reads
+        them after cannot share a resolution even were one memo to outlive
+        its pass.  The floor and the dates are read first -- a memo hit per
+        account and per card -- so a foreign spec costs one opening read
+        (memoised), and a foreign due-date repeat one terms read, before the
+        resolver refuses it; no resolution is stored for it, and the refusal
+        names the rule.  A due-date repeat whose destination is not a
+        configured card is refused by the dates' read, ahead of the
+        resolver: both refusals are ``RecurrenceResolutionError``, and that
+        state is one no write door leaves (task#2788).
 
         Args:
             spec: The authored recurrence.
             definition: What moves the money -- a transaction or transfer
                 template, an unsaved definition, or ``None`` (a payroll
                 line's rule, which creates no row of its own).
+            comes_on: What *definition*'s save says of the rows it adds
+                (:class:`~app.services.recurrence.RowsComeOn`), handed in by
+                that save's generation, its refusal and the form's preview of
+                it.  ``None`` for every other reader, which then names no
+                occurrence by the day a row nobody wrote would have had.
 
         Returns:
-            The resolved value with ``books_opened_on`` and ``is_envelope``
-            set, or ``None`` when the owner has no pay periods.
+            The resolved value with ``books_opened_on``, ``is_envelope``,
+            ``due_dates`` and ``card_days`` set, or ``None`` when the owner has
+            no pay periods.
 
         Raises:
             RecurrenceResolutionError: See
-                :func:`~app.services.recurrence.resolved_spec`.
+                :func:`~app.services.recurrence.resolved_spec`; or a repeat
+                on each statement's due date whose destination is not a
+                configured card (:func:`~._definition_due_dates
+                .definition_due_dates`).
         """
         books = definition_books(definition, self._books_opened_on)
-        key = (spec, books)
+        due_dates = definition_due_dates(spec, definition, self._card_due_dates)
+        card_days = definition_card_days(
+            definition, books.opened_on, self._card_rows, comes_on,
+        )
+        key = (spec, books, due_dates, card_days)
         if key not in self._recurrences:
             self._recurrences[key] = resolved_with_books(
-                spec, self.calendar(), books,
+                spec, self.calendar(), books, due_dates, card_days,
             )
         return self._recurrences[key]
 

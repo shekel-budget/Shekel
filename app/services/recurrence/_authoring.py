@@ -74,7 +74,8 @@ from app.services.recurrence._frequency import (
     RecurrenceResolutionError,
     has_day_of_month_coordinate,
 )
-from app.services.recurrence._resolution import RecurrenceSpec, resolve
+from app.services.recurrence._resolution import resolve
+from app.services.recurrence._spec import RecurrenceSpec
 
 class EmptyAuthoredWindowError(RecurrenceResolutionError):
     """The spec's date stop precedes the first occurrence the write door would store.

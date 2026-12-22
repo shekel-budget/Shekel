@@ -359,7 +359,7 @@ class TestTheChooserOffersTheOwnAmount:
         # Pylint: ``import-outside-toplevel`` -- a route module's import pulls
         # the blueprint stack, which only this case needs.
         # pylint: disable=import-outside-toplevel
-        from app.routes._recurrence_conflict_chooser import _build_conflict_choices
+        from app.routes._recurrence_conflict_chooser import build_conflict_choices
         from app.routes.templates.crud import _TXN_TEMPLATE_KIND
         template = _envelope(db.session, seed_user, "500.00")
         source = _settled(
@@ -370,7 +370,7 @@ class TestTheChooserOffersTheOwnAmount:
         source.rolled_into = target
         db.session.commit()
 
-        [choice] = _build_conflict_choices(
+        [choice] = build_conflict_choices(
             RecurrenceConflict(overridden=[target.id]), _TXN_TEMPLATE_KIND,
             balance_at.BalanceContext.build(
                 seed_user["user"].id, as_of=_RENDER_DAY,

@@ -8,11 +8,11 @@ from decimal import Decimal
 from app.models.pay_period import PayPeriod
 from app.services import ledger_report_service
 from app.services.ledger_report_service import StatementWindow
-from app.services.pay_calendar import calendar_for
 
 from tests._test_helpers import create_account_of_type, create_settled_cash_transaction
 
 from ._helpers import (
+    _statement_pass,
     _Y,
     _FIXTURE_OPENING,
     _noon,
@@ -179,7 +179,7 @@ class TestArticulation:
             start_sheet = _reader_bs(user_id, date(_Y - 1, 12, 31))
             end_sheet = _reader_bs(user_id, date(_Y, 12, 31))
             income = ledger_report_service.compute_income_statement(
-                user_id, calendar_for(user_id), StatementWindow("year", year=_Y),
+                _statement_pass(user_id), StatementWindow("year", year=_Y),
             )
 
             equity_delta = end_sheet.equity.total - start_sheet.equity.total
@@ -243,10 +243,10 @@ class TestPeriodVsCalendarAgreement:
             db.session.commit()
 
             by_period = ledger_report_service.compute_income_statement(
-                user_id, calendar_for(user_id), StatementWindow("pay_period", period_id=period.id),
+                _statement_pass(user_id), StatementWindow("pay_period", period_id=period.id),
             )
             by_month = ledger_report_service.compute_income_statement(
-                user_id, calendar_for(user_id), StatementWindow("month", month=3, year=_Y),
+                _statement_pass(user_id), StatementWindow("month", month=3, year=_Y),
             )
 
             assert _labels(by_period.income.lines) == _labels(

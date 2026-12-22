@@ -46,6 +46,7 @@ Seam-PRIVATE.
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from datetime import date
+from typing import TYPE_CHECKING
 
 from app.extensions import db
 from app.models.transaction_template import TransactionTemplate
@@ -56,12 +57,16 @@ from app.services.recurring_transfer_query import (
     owners_active_recurring_transfer_templates,
 )
 
-from ._context import BalanceContext
 from ._definition_walk import (
     UnwrittenOccurrence,
     WalkedPaychecks,
     unwritten_occurrences_each,
 )
+
+if TYPE_CHECKING:
+    # Type-only: the read pass imports the seam, never the reverse
+    # (``_context``'s docstring, task#4520).
+    from ._context import BalanceContext
 
 #: A definition's key within one owner: its class and its id, since an id is
 #: unique within one template kind only.

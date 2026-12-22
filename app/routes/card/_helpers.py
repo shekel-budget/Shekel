@@ -10,9 +10,11 @@ learned there when a fragment shipped without one.
 from flask import abort
 
 from app.models.account import Account
+from app.models.card_payment_settings import CardPaymentSettings
 from app.routes._redirect_target import RedirectTarget
 from app.services.account_projection import is_revolving
-from app.services.card_terms import load_card_term_versions
+from app.services.card_payoff import card_payment_on
+from app.services.card_terms import is_configured_card
 from app.utils.auth_helpers import get_or_404
 
 
@@ -54,7 +56,7 @@ def load_configured_card_or_404(account_id: int) -> Account:
     a dormant card is a forged or stale one and gets the same answer a wrong
     kind does.  The versions are not returned: no door behind this gate
     reads them yet, and one that does will load them through
-    :func:`~app.services.card_terms.load_card_term_versions` as this does.
+    :func:`~app.services.card_terms.load_card_term_versions`.
 
     Args:
         account_id: The URL's account id.
@@ -64,9 +66,31 @@ def load_configured_card_or_404(account_id: int) -> Account:
         revolving, with its terms stated.
     """
     account = load_card_or_404(account_id)
-    if not load_card_term_versions(account.id):
+    if not is_configured_card(account):
         abort(404)
     return account
+
+
+def card_payment_or_404(card: Account) -> CardPaymentSettings:
+    """Return *card*'s payment settings, or 404 for a card with none.
+
+    Every door that brings a card into being makes its payment
+    (task#2933), so a card without one is no door's state, and a door that acts
+    on the payment answers it as it answers a card that is not the owner's:
+    the payment door (``card.save_payment``) and the door that plans a payment
+    toward a statement, out of the payment's account
+    (``card.plan_statement_payment``).
+
+    Args:
+        card: A card :func:`load_card_or_404` loaded.
+
+    Returns:
+        The :class:`~app.models.card_payment_settings.CardPaymentSettings`.
+    """
+    settings = card_payment_on(card.id)
+    if settings is None:
+        abort(404)
+    return settings
 
 
 def back_to_card(account_id: int) -> RedirectTarget:

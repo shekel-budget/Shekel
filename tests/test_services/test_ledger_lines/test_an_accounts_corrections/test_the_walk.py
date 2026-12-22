@@ -16,14 +16,13 @@ from app.enums import StatusEnum
 from app.extensions import db as _db
 from app.models.transaction_entry import TransactionEntry
 from app.services import status_seam
-from app.services.cash_ledger import walk_cash_ledger
 # The account walk's framing is package-private in the worked-out ledger, the
 # read's own composition over each account's walk (task#3155 deleted
 # its account door); these cases reach it by name, as ``test_the_target_rules.py``
 # reaches the account half's rules, rather than asking for a re-export that would
 # exist only for a test.
-from app.services.ledger_lines._account_walk import account_corrections
 from app.utils.dates import display_today, to_display_date
+from tests._ledger_reads import records_corrections
 from tests._test_helpers import (
     create_envelope_txn,
     create_settled_transfer,
@@ -76,9 +75,7 @@ class TestTheAccountWalk:
         """
         with app.app_context():
             account = _make_account(seed_user, "500.00")
-            corrections = account_corrections(
-                walk_cash_ledger(account.id, seed_user["scenario"].id),
-            )
+            corrections = records_corrections(account.id, seed_user["scenario"].id)
             assert len(corrections) == 2
             assert corrections[0].opens_the_books is True
             assert corrections[0].target_balance == Decimal("500.00")
@@ -119,9 +116,7 @@ class TestTheAccountWalk:
             )
             _db.session.commit()
 
-            corrections = account_corrections(
-                walk_cash_ledger(account.id, seed_user["scenario"].id),
-            )
+            corrections = records_corrections(account.id, seed_user["scenario"].id)
             assert len(corrections) == 2
             assert corrections[0].ledger_before == Decimal("0.00")
             assert corrections[0].target_balance == Decimal("500.00")
@@ -190,9 +185,7 @@ class TestTheAccountWalk:
             assert to_display_date(pinned) == _PINNED_OPENING_DAY
             assert settle.settled_on == _PINNED_OPENING_DAY
 
-            corrections = account_corrections(
-                walk_cash_ledger(account.id, seed_user["scenario"].id),
-            )
+            corrections = records_corrections(account.id, seed_user["scenario"].id)
             assert len(corrections) == 2
             assert corrections[1].ledger_before == Decimal("300.00")
 
@@ -221,9 +214,7 @@ class TestTheAccountWalk:
             )
             _db.session.commit()
 
-            corrections = account_corrections(
-                walk_cash_ledger(account.id, seed_user["scenario"].id),
-            )
+            corrections = records_corrections(account.id, seed_user["scenario"].id)
             assert corrections[1].ledger_before == Decimal("300.00")
 
     def test_a_movement_with_no_day_moves_no_correction(
@@ -257,9 +248,7 @@ class TestTheAccountWalk:
             )
             _db.session.commit()
             movement, = txn.covering_movements
-            dated = account_corrections(
-                walk_cash_ledger(account.id, scenario_id),
-            )
+            dated = records_corrections(account.id, scenario_id)
             assert dated[1].ledger_before == Decimal("300.00"), (
                 "CONTROL: dated, the movement is inside the assertion"
             )
@@ -272,9 +261,7 @@ class TestTheAccountWalk:
             )
             _db.session.commit()
 
-            dayless = account_corrections(
-                walk_cash_ledger(account.id, scenario_id),
-            )
+            dayless = records_corrections(account.id, scenario_id)
             assert dayless[1].ledger_before == Decimal("500.00")
 
     def test_a_transfers_clearing_link_is_read_off_THIS_accounts_leg(
@@ -347,9 +334,7 @@ class TestTheAccountWalk:
             _db.session.commit()
 
             checking_corrections = (
-                account_corrections(
-                    walk_cash_ledger(checking.id, seed_user["scenario"].id),
-                )
+                records_corrections(checking.id, seed_user["scenario"].id)
             )
             assert checking_corrections[-1].ledger_before == Decimal("800.00")
 
@@ -410,9 +395,7 @@ class TestTheAccountWalk:
             )
             _db.session.commit()
 
-            control = account_corrections(
-                walk_cash_ledger(checking.id, scenario_id),
-            )
+            control = records_corrections(checking.id, scenario_id)
             assert [c.ledger_before for c in control[-2:]] == [
                 Decimal("960.00"), Decimal("1000.00"),
             ], (
@@ -423,9 +406,7 @@ class TestTheAccountWalk:
             entry.reconciled_by_id = governing.id
             _db.session.commit()
 
-            corrections = account_corrections(
-                walk_cash_ledger(checking.id, scenario_id),
-            )
+            corrections = records_corrections(checking.id, scenario_id)
             assert [c.ledger_before for c in corrections[-2:]] == [
                 Decimal("1000.00"), Decimal("960.00"),
             ], (
@@ -462,9 +443,7 @@ class TestTheAccountWalk:
             )
             _db.session.commit()
 
-            corrections = account_corrections(
-                walk_cash_ledger(account.id, seed_user["scenario"].id),
-            )
+            corrections = records_corrections(account.id, seed_user["scenario"].id)
             assert len(corrections) == 2
             # [0] is the account's OPENING EQUITY; the assertion follows it and
             # absorbs the pre-anchor transfer leg (plan step X-f3c-2a).
@@ -508,9 +487,7 @@ class TestTheAccountWalk:
             )
             _db.session.commit()
 
-            corrections = account_corrections(
-                walk_cash_ledger(account.id, seed_user["scenario"].id),
-            )
+            corrections = records_corrections(account.id, seed_user["scenario"].id)
             assert len(corrections) == 3
             assert corrections[0].opens_the_books is True
             assert corrections[0].ledger_before == Decimal("0.00")
@@ -588,9 +565,7 @@ class TestTheAccountWalk:
             assert settle.settled_on == day
             assert to_display_date(trueup_at) == day
 
-            corrections = account_corrections(
-                walk_cash_ledger(account.id, seed_user["scenario"].id),
-            )
+            corrections = records_corrections(account.id, seed_user["scenario"].id)
             # THREE, not "at least three": a fourth would be an event no line
             # above wrote, and every index below would still read as it does.
             assert len(corrections) == 3
@@ -630,7 +605,5 @@ class TestTheAccountWalk:
             _add_assertion(account, "480.00", settle_instant_on(origin + timedelta(days=2)))
             _db.session.commit()
 
-            corrections = account_corrections(
-                walk_cash_ledger(account.id, seed_user["scenario"].id),
-            )
+            corrections = records_corrections(account.id, seed_user["scenario"].id)
             assert corrections[1].ledger_before == Decimal("500.00")

@@ -12,6 +12,7 @@ from app import ref_cache
 from app.exceptions import AmountUnresolvable
 from app.enums import StatusEnum
 from app.services import spending_analysis, transfer_service
+from app.services.balance_at import BalanceContext
 from app.services.cash_flow_set import AttributionSpan, CashFlowSet, Paychecks
 from app.services.cash_ledger import amounts_by_key, derived_amount_basis
 from app.services.row_valuation import settled_contribution
@@ -19,6 +20,7 @@ from app.services.transfer_legs import cell_key, leg_of, parent_of
 from app.services.spending_report_service import SpendingWindow, compute_spending_report
 from app.services.spending_report_service._surprises import _build_surprises
 from app.services.spending_report_service._window import _CHART_WINDOW_COUNT
+from app.utils.dates import display_today
 from tests._test_helpers import (
     create_account_of_type,
     create_savings_account,
@@ -45,7 +47,7 @@ class TestScopeAndContracts:
             db.session.commit()
 
             report = compute_spending_report(
-                seed_user["user"].id, _pp_window(seed_periods[0]),
+                BalanceContext.build(seed_user["user"].id), _pp_window(seed_periods[0]),
                 user_settings=None,
             )
             assert report.scope.account_id == seed_user["account"].id
@@ -63,7 +65,7 @@ class TestScopeAndContracts:
         """
         with app.app_context():
             report = compute_spending_report(
-                seed_user["user"].id, _pp_window(seed_periods[0]),
+                BalanceContext.build(seed_user["user"].id), _pp_window(seed_periods[0]),
                 user_settings=None,
             )
             assert report is not None
@@ -86,7 +88,7 @@ class TestScopeAndContracts:
                 return_value=None,
             ):
                 report = compute_spending_report(
-                    seed_user["user"].id, _pp_window(seed_periods[0]),
+                    BalanceContext.build(seed_user["user"].id), _pp_window(seed_periods[0]),
                     user_settings=None,
                 )
             assert report is None
@@ -94,14 +96,14 @@ class TestScopeAndContracts:
     def test_none_when_no_baseline_scenario(self, app, seed_user, seed_periods):
         """No baseline scenario -> None (empty state, not a crash)."""
         with app.app_context():
-            with patch(
-                "app.services.spending_report_service.get_baseline_scenario",
-                return_value=None,
-            ):
-                report = compute_spending_report(
-                    seed_user["user"].id, _pp_window(seed_periods[0]),
-                    user_settings=None,
-                )
+            report = compute_spending_report(
+                BalanceContext(
+                    user_id=seed_user["user"].id, scenario=None,
+                    as_of=display_today(),
+                ),
+                _pp_window(seed_periods[0]),
+                user_settings=None,
+            )
             assert report is None
 
     def test_invalid_window_raises(self, app, seed_user):
@@ -110,7 +112,7 @@ class TestScopeAndContracts:
         with app.app_context():
             with pytest.raises(ValueError, match="Invalid window_type"):
                 compute_spending_report(
-                    seed_user["user"].id,
+                    BalanceContext.build(seed_user["user"].id),
                     SpendingWindow(window_type="bogus"),
                     user_settings=None,
                 )
@@ -159,7 +161,7 @@ class TestTheReportReadsTheCashFlowSet:
             db.session.commit()
 
             report = compute_spending_report(
-                seed_user["user"].id, _pp_window(seed_periods[0]),
+                BalanceContext.build(seed_user["user"].id), _pp_window(seed_periods[0]),
                 user_settings=None,
             )
             assert report.hero.spent_total == Decimal("545.00")
@@ -186,23 +188,23 @@ class TestTheReportReadsTheCashFlowSet:
             db.session.commit()
 
             report = compute_spending_report(
-                seed_user["user"].id,
+                BalanceContext.build(seed_user["user"].id),
                 SpendingWindow(window_type="month", month=1, year=2026),
                 user_settings=None,
             )
             assert report.hero.spent_total == Decimal("545.00")
 
-    def test_a_transfer_between_members_is_counted_once_from_the_lines_side(
+    def test_a_transfer_between_members_is_no_spending_from_the_lines_side(
         self, app, seed_user, seed_periods, db,
     ):
         """Ruling R-CC23 on the report: the far leg is not spending.
 
-        A settled $165.00 checking -> card payment is one settled expense,
-        checking's expense leg (the card's is its income leg and the far
-        leg).  A settled $40.00 card -> checking transfer is NO spending here:
-        checking's leg is income and the card's expense leg is the far leg.
-        spent_total = 165.00; without the far-leg arm the card's 40.00 leg
-        would count too, 205.00.
+        A settled $165.00 checking -> card payment is no spending
+        (ruling#2926, task#2932: it pays off what was bought on the card;
+        165.00 until then).  A settled $40.00 card -> checking transfer is NO
+        spending here: checking's leg is income and the card's expense leg is
+        the far leg.  spent_total = 0.00; without the far-leg arm the card's
+        40.00 leg would count, 40.00.
 
         The transfer doors refuse a transfer OUT of a card (plan step CC-10),
         so the $40.00 card -> checking transfer is the representable-but-
@@ -229,7 +231,7 @@ class TestTheReportReadsTheCashFlowSet:
         (ruling R-BAL167 class 1).  The savings account is not a member of
         the set.  The plant carries its own tell, the transfer's endpoints,
         because an UN-planted fixture (helper -> checking, never re-pointed)
-        reads the same $165.00 with or without the far-leg arm and would
+        reads the same $0.00 with or without the far-leg arm and would
         grade nothing.
         """
         with app.app_context():
@@ -258,10 +260,10 @@ class TestTheReportReadsTheCashFlowSet:
             )
 
             report = compute_spending_report(
-                seed_user["user"].id, _pp_window(seed_periods[0]),
+                BalanceContext.build(seed_user["user"].id), _pp_window(seed_periods[0]),
                 user_settings=None,
             )
-            assert report.hero.spent_total == Decimal("165.00")
+            assert report.hero.spent_total == Decimal("0.00")
 
     def test_the_default_reads_the_saved_default_grid_account(
         self, app, seed_user, seed_periods, db,
@@ -284,11 +286,11 @@ class TestTheReportReadsTheCashFlowSet:
             db.session.commit()
 
             with_layer = compute_spending_report(
-                seed_user["user"].id, _pp_window(seed_periods[0]),
+                BalanceContext.build(seed_user["user"].id), _pp_window(seed_periods[0]),
                 user_settings=settings,
             )
             without = compute_spending_report(
-                seed_user["user"].id, _pp_window(seed_periods[0]),
+                BalanceContext.build(seed_user["user"].id), _pp_window(seed_periods[0]),
                 user_settings=None,
             )
             assert with_layer.scope.account_name == "Rainy Day"
@@ -388,7 +390,7 @@ class TestATransferIsALegOfItsParent:
             db.session.commit()
 
             report = compute_spending_report(
-                seed_user["user"].id, _pp_window(period), user_settings=None,
+                BalanceContext.build(seed_user["user"].id), _pp_window(period), user_settings=None,
             )
             assert report.hero.spent_total == Decimal("240.00")
             [group] = report.breakdown
@@ -490,7 +492,7 @@ class TestATransferIsALegOfItsParent:
             # No row is seeded, so the one list is the legs (ruling#2218).
             assert by_period == [] and by_span == []
             report = compute_spending_report(
-                seed_user["user"].id, _pp_window(period), user_settings=None,
+                BalanceContext.build(seed_user["user"].id), _pp_window(period), user_settings=None,
             )
             assert report.hero.spent_total == Decimal("0")
             assert report.surprises.rows == []
@@ -528,7 +530,7 @@ class TestATransferIsALegOfItsParent:
             assert settled_contribution(parent_of(leg)) == Decimal("0")
             assert leg.settled_on is None and leg.days_paid_before_due is None
             report = compute_spending_report(
-                seed_user["user"].id, _pp_window(period), user_settings=None,
+                BalanceContext.build(seed_user["user"].id), _pp_window(period), user_settings=None,
             )
             assert report.hero.spent_total == Decimal("0")
             assert report.hero.payment_timing is None
@@ -551,7 +553,7 @@ class TestATransferIsALegOfItsParent:
             )
             db.session.commit()
             report = compute_spending_report(
-                seed_user["user"].id, _pp_window(period), user_settings=None,
+                BalanceContext.build(seed_user["user"].id), _pp_window(period), user_settings=None,
             )
             assert report.hero.payment_timing is None
 
@@ -561,7 +563,7 @@ class TestATransferIsALegOfItsParent:
             )
             db.session.commit()
             report = compute_spending_report(
-                seed_user["user"].id, _pp_window(period), user_settings=None,
+                BalanceContext.build(seed_user["user"].id), _pp_window(period), user_settings=None,
             )
             assert report.hero.payment_timing == {
                 "total_bills_paid": 1, "paid_on_time": 1, "paid_late": 0,
@@ -602,7 +604,7 @@ class TestATransferIsALegOfItsParent:
             db.session.commit()
 
             report = compute_spending_report(
-                seed_user["user"].id, _pp_window(period), user_settings=None,
+                BalanceContext.build(seed_user["user"].id), _pp_window(period), user_settings=None,
             )
 
             assert report.hero.payment_timing == {

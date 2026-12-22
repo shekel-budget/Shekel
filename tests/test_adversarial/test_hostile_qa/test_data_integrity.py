@@ -23,7 +23,14 @@ from app.models.ref import Status, TransactionType
 from app.models.transaction import Transaction
 from app.models.transfer_template import TransferTemplate
 from app.services.balance_at import BalanceContext
-from app.services import carry_forward_service, credit_workflow, status_seam
+from app.services import (
+    carry_forward_service,
+    credit_workflow,
+    status_seam,
+    transaction_service,
+)
+from tests._cards import add_card
+from tests._legacy_credit import plant_old_credit
 
 from ._helpers import _make_transaction, _make_savings_account
 
@@ -179,8 +186,8 @@ class TestCreditWorkflowEdgeCases:
             txn = _make_transaction(seed_user, seed_periods, period_index=0)
             db.session.commit()
 
-            # Mark as credit -- creates payback in next period.
-            payback = credit_workflow.mark_as_credit(txn.id, seed_user["user"].id)
+            # The old Credit shape, a payback in the next period.
+            payback = plant_old_credit(txn)
             db.session.commit()
             payback_id = payback.id
 
@@ -216,24 +223,34 @@ class TestCreditWorkflowEdgeCases:
 
             from app.exceptions import ValidationError
             with pytest.raises(ValidationError, match="Cannot mark income as credit"):
-                credit_workflow.mark_as_credit(txn.id, seed_user["user"].id)
+                transaction_service.mark_as_credit(txn)
 
     def test_mark_credit_on_last_period(self, app, auth_client, seed_user, seed_periods):
-        """Mark credit on a transaction in the last period -- no next period.
+        """A row in the LAST pay period goes on the card all the same.
 
-        Bug: get_next_period() returns None when the transaction is in the
-        last pay period.  mark_as_credit raises ValidationError.
+        The old press refused it ("No next pay period"), because it wrote a
+        payback into the paycheck after.  Since task#2929 the press
+        puts the row on the card (ruling#2887, ruling#2888) and writes no
+        payback, so it needs no next paycheck: the $100.00 moves on the card.
         """
         with app.app_context():
+            card = add_card(seed_user)
             last_period_idx = len(seed_periods) - 1
             txn = _make_transaction(
                 seed_user, seed_periods, period_index=last_period_idx,
             )
             db.session.commit()
 
-            from app.exceptions import ValidationError
-            with pytest.raises(ValidationError, match="No next pay period"):
-                credit_workflow.mark_as_credit(txn.id, seed_user["user"].id)
+            transaction_service.mark_as_credit(txn)
+            db.session.commit()
+
+            movement = status_seam.covering_movement_of(txn)
+            assert (movement.account_id, movement.amount) == (
+                card.id, Decimal("100.00"),
+            )
+            assert db.session.query(Transaction).filter_by(
+                credit_payback_for_id=txn.id,
+            ).count() == 0
 
 
 # ══════════════════════════════════════════════════════════════════════
@@ -281,10 +298,10 @@ class TestCarryForwardEdgeCases:
         credit-status items are correctly excluded.
         """
         with app.app_context():
-            # Create a transaction and mark it as credit.
+            # A transaction in the old Credit shape (status Credit, a payback).
             txn = _make_transaction(seed_user, seed_periods, period_index=0)
             db.session.commit()
-            credit_workflow.mark_as_credit(txn.id, seed_user["user"].id)
+            plant_old_credit(txn)
             db.session.commit()
 
             # Also create a projected transaction in the same period.

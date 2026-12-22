@@ -41,7 +41,11 @@ subjects**: :mod:`._seam` (the mechanics -- ``apply_status_change`` and the two
 form-submission readings), :mod:`._record` (WHAT a settle records: the
 ``Settlement`` value and the reads over it), and :mod:`._refusals` (the
 invariants stated as guards); :mod:`._covering` writes a row's covering
-movement and, since plan step ``balance:X-bi-6-4d-2``, :mod:`._side` a
+movement (:mod:`._covering_reads`, since task#3055, holds what
+readers ask of it; the read twin of its match withdrawals,
+``pending_payment_withdrawals``, sits beside the writes instead, since it asks
+the session and those readers are pure) and, since plan step
+``balance:X-bi-6-4d-2``, :mod:`._side` a
 transfer side's record (the Transfer arm).  The split is the one ``transfer_service`` and
 ``cash_ledger`` already made at the same 1000-line ceiling, and by the same
 rule: BY RESPONSIBILITY, not by line count.  **The public surface is this module
@@ -99,11 +103,16 @@ Architecture:
 
 from app.services.status_seam._record import (
     Settlement,
+    booked_tender_id,
+    card_paid_on,
     correction_record,
     covering_movement_of,
+    drawn_status_id,
     honoured_correction,
     honoured_figure,
     recorded_settlement,
+    revert_moves_payment_home,
+    settled_on_a_card,
     tender_account_id_of,
 )
 from app.services.status_seam._refusals import (
@@ -118,11 +127,15 @@ from app.services.status_seam._refusals import (
     reject_tender_without_settled_status,
 )
 from app.services.status_seam._covering import (
+    pending_payment_withdrawal,
+    pending_payment_withdrawals,
+    record_clearing,
+)
+from app.services.status_seam._covering_reads import (
     covered_cash_leg,
     covering_clause,
     holds_no_purchase_clause,
     payment_recorded_elsewhere_clause,
-    record_clearing,
 )
 from app.services.status_seam._side import (
     free_moving_side_record,
@@ -146,6 +159,8 @@ __all__ = [
     "covering_clause",
     "holds_no_purchase_clause",
     "payment_recorded_elsewhere_clause",
+    "pending_payment_withdrawal",
+    "pending_payment_withdrawals",
     "record_clearing",
     "free_moving_side_record",
     "land_moved_side_record",
@@ -154,11 +169,16 @@ __all__ = [
     "sync_side_records",
     "figure_for_status",
     "tender_for_status",
+    "booked_tender_id",
+    "card_paid_on",
     "correction_record",
     "covering_movement_of",
+    "drawn_status_id",
     "honoured_correction",
     "honoured_figure",
     "recorded_settlement",
+    "revert_moves_payment_home",
+    "settled_on_a_card",
     "tender_account_id_of",
     "deleted_row_payment_refusal",
     "reject_figure_without_settled_status",

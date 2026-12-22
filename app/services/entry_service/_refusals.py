@@ -287,8 +287,8 @@ def _reject_future_posting_day(settled_on: "date | None") -> None:
             f"A posting date records the day your bank TOOK the money, so it "
             f"cannot be in the future: {settled_on.isoformat()} is after today "
             f"({today.isoformat()}).  Leave the posting date empty until you "
-            f"see the purchase on a statement -- an unposted purchase already "
-            f"holds its whole budget back."
+            f"see the purchase on a statement: Shekel counts the purchase "
+            f"without one."
         )
 
 
@@ -336,7 +336,7 @@ def _reject_settled_before_purchase(
 def _reject_flag_beside_another_account(
     is_credit: bool, account_id: int, row_account_id: int,
 ) -> None:
-    """Refuse the ``CC`` flag on a purchase whose account is not its row's.
+    """Refuse the CC tick, or the old ``CC`` flag, beside an account other than the row's.
 
     Plan step ``credit_card:CC-5-2``, ruling **R-CC15**: a card swipe in a
     checking envelope is a movement ON the card, named by the purchase's own
@@ -346,10 +346,14 @@ def _reject_flag_beside_another_account(
     no account of their own to say it with.  A purchase carrying BOTH would
     be one fact in two homes (CLAUDE.md rule 14), and the flag's arm in
     ``cash_ledger.movement_cash_leg`` would zero a movement the card's fold
-    must read.  Refused at both purchase doors, so the combination is
-    unwritable rather than reconciled; ``cash_ledger.off_statement_sum``
-    still partitions its terms by both facts, so the sum would hold even for
-    a row that reached the table around the doors.
+    must read.  Refused at the add door, where the CC tick and "Paid from"
+    are both drawn and would each say where the money went
+    (task#2930); the edit door draws no "Paid from", its tick MOVES the
+    purchase, and no door writes the flag on (task#3142), so the
+    combination is unwritable rather than reconciled.
+    ``cash_ledger.off_statement_sum`` still partitions its terms by both
+    facts, so the sum would hold even for a row that reached the table
+    around the doors.
 
     Args:
         is_credit: The flag the write would leave on the purchase.
@@ -361,10 +365,10 @@ def _reject_flag_beside_another_account(
     """
     if is_credit and account_id != row_account_id:
         raise ValidationError(
-            "A purchase on another account than its row's already says how it "
-            "was paid, so the CC box does not apply to it: pick the card as "
-            "the purchase's account, or tick CC and leave the account as the "
-            "row's, not both."
+            "Tick CC or pick another account under \"Paid from\", not both: CC "
+            "says a purchase went on a card. If this one did, keep CC and set "
+            "\"Paid from\" back to the first account in its list; if it did "
+            "not, untick CC."
         )
 
 

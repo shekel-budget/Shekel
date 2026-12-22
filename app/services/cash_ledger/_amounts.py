@@ -9,7 +9,7 @@ question for one loan payment (principal / interest / escrow).
 
 **The VALUATION is here and the AMOUNT is next door.**  :mod:`._amount_source`
 answers *what is this row's amount* -- the quantity the amount column holds or
-would hold, by ruling R-FI's four rules.  This module answers *what is it
+would hold, by ruling R-FI's rules.  This module answers *what is it
 worth*, which composes that amount with an entered actual, an excluded status, a
 soft delete and an envelope's purchases.  :func:`contributed_amount` is that
 composition in one function and it took over from
@@ -83,7 +83,7 @@ yet gone -- is :func:`_contribution_of` for an ordinary row or a transfer and
 envelope reservation rather than a second amount rule.  A still-projected
 TRANSFER is worth to each of its two accounts what :func:`_contribution_of` of
 the transfer answers, its resolved amount (plan step **X-bi-6a**, ruling
-**R-BAL13**: the same figure rule 5 answered for the shadow row a leg
+**R-BAL13**: the same figure the TRANSFER rule answered for the shadow row a leg
 replaced, read from the parent without the shadow in between).
 
 What money that really MOVED is worth is the other, and it is deliberately
@@ -106,7 +106,7 @@ neither of the above:
     question, stated there), read by neither the walk nor the ledger.
 
 **Why they are one module (plan step D1c).**  They were split across two: the
-override map's producer sat in the cash event sources while the four rules that
+override map's producer sat in the cash event sources while the rules that
 read its output sat inside ``balance_calculator``, a PRODUCER module, where
 the fence had ruled all four explicit non-producers.  (The override map itself
 is gone as of plan step X-au-d, above; the reason the valuations live together
@@ -139,6 +139,7 @@ from decimal import Decimal
 # Pylint: ``unused-import`` -- the re-export IS the use; ``__init__`` names it.
 from app.services.row_valuation import (  # pylint: disable=unused-import
     fixed_contribution,
+    purchases_total,
     settled_contribution,
 )
 from app.utils.balance_predicates import is_projected
@@ -416,6 +417,63 @@ def contributions_by_key_or_none(
     return _refusals_as_none(
         _priced_each(items, basis, VALUATION, _contribution_of),
     )
+
+
+def whole_amounts_by_key(
+    items: Iterable[PlanItem], basis: AmountBasis,
+) -> "dict[int | tuple[int, int], Decimal]":
+    """Return ``{cell_key(item): what the item comes to in all}`` for *items*.
+
+    What a screen LISTING an item shows beside its name, whichever accounts
+    its money is on: every purchase recorded against it plus the budget it
+    still holds back (:func:`_entry_aware_amount`).  It differs from
+    :func:`contributions_by_key` on one shape, an OPEN envelope its purchases
+    have carried past its budget: ``$100.00`` budgeted with ``$130.00`` bought
+    is ``$130.00`` here, where the plan alone says ``$100.00``
+    (ruling#4938).  How much of it moved on ONE account is the balance seam's
+    question (``balance_at.cash_moved_by_item``), and the two are one figure
+    for an item whose money is all on that account.
+
+    Args:
+        items: The loaded rows and transfer legs, as
+            :func:`contributions_by_key` takes them, a row with its
+            ``entries`` loaded or loadable.  One load for the whole set, as
+            every set door's (:func:`._inputs._priced_each`).
+        basis: The read pass's :class:`~._amount_source.AmountBasis`.
+
+    Returns:
+        ``{cell_key: Decimal}`` covering every item, each a magnitude in the
+        ordinary case and negative for an envelope its refunds carried below
+        zero (ruling **bank_import:R-II**).
+
+    Raises:
+        AmountUnresolvable: From the resolver, for the first parent in item
+            order whose rule cannot answer; the set is refused whole.
+        UnsupportedStateError: From the resolver, as
+            :func:`contributions_by_key` raises it.
+    """
+    return _first_refusal_raised(
+        _priced_each(items, basis, VALUATION, _whole_amount),
+    )
+
+
+def _whole_amount(parent: PlanParent, basis: AmountBasis) -> Decimal:
+    """Return what one parent comes to in all: its purchases and its unspent budget.
+
+    Only a still-Projected row holding purchases has both halves; every other
+    parent, a settled envelope included, is worth :func:`_contribution_of`.
+
+    Args:
+        parent: The plan row or transfer.
+        basis: The read pass's :class:`~._amount_source.AmountBasis`.
+
+    Returns:
+        The figure.
+    """
+    held = _entry_aware_amount(parent, basis)
+    if not parent.purchases or not is_projected(parent):
+        return held
+    return held + purchases_total(parent.purchases)
 
 
 def _contribution_of(parent: PlanParent, basis: AmountBasis) -> Decimal:

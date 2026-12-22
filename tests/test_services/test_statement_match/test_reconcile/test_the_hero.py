@@ -96,11 +96,12 @@ class TestTheHeroReportsADayBOTHRecordsCanSpeakFor:
 
         Returns:
             The :class:`~app.services.bank_agreement.AgreementDay`, with both
-            movements known and ``0.00``.
+            movements known and ``0.00``, and nothing waiting to post.
         """
         return AgreementDay(
             day=day, bank_lines=Decimal("0.00"), recorded=Decimal("0.00"),
-            asserted=Decimal("0.00"), app_balance=Decimal(books),
+            waiting=Decimal("0.00"), asserted=Decimal("0.00"),
+            app_balance=Decimal(books), waiting_through=Decimal("0.00"),
             bank_balance=None if bank is None else Decimal(bank),
         )
 
@@ -119,8 +120,8 @@ class TestTheHeroReportsADayBOTHRecordsCanSpeakFor:
             The :class:`~app.services.bank_agreement.AgreementDay`.
         """
         return AgreementDay(
-            day=day, bank_lines=Decimal("0.00"), recorded=None,
-            asserted=None, app_balance=None,
+            day=day, bank_lines=Decimal("0.00"), recorded=None, waiting=None,
+            asserted=None, app_balance=None, waiting_through=None,
             bank_balance=None if bank is None else Decimal(bank),
         )
 
@@ -136,8 +137,9 @@ class TestTheHeroReportsADayBOTHRecordsCanSpeakFor:
             The :class:`~app.services.bank_agreement.AgreementDay`.
         """
         return AgreementDay(
-            day=day, bank_lines=Decimal("0.00"), recorded=None,
+            day=day, bank_lines=Decimal("0.00"), recorded=None, waiting=None,
             asserted=None, app_balance=Decimal(books),
+            waiting_through=Decimal("0.00"),
             bank_balance=None if bank is None else Decimal(bank),
         )
 

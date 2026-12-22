@@ -33,7 +33,7 @@ class TestEntryCreateSchema:
             assert data["amount"] == Decimal("50.00")
             assert data["description"] == "Kroger"
             assert data["purchased_on"] == date(2026, 1, 5)
-            assert data["is_credit"] is False
+            assert data["on_card"] is False
 
     def test_schema_rejects_zero_amount(self, app):
         """Amount of 0 is rejected (min is 0.01)."""
@@ -122,8 +122,8 @@ class TestEntryCreateSchema:
             })
             assert data["description"] == desc
 
-    def test_schema_is_credit_default_false(self, app):
-        """is_credit defaults to False when omitted."""
+    def test_schema_on_card_default_false(self, app):
+        """on_card (the CC tick) defaults to False when omitted."""
         with app.app_context():
             schema = EntryCreateSchema()
             data = schema.load({
@@ -131,10 +131,10 @@ class TestEntryCreateSchema:
                 "description": "Test",
                 "purchased_on": "2026-01-05",
             })
-            assert data["is_credit"] is False
+            assert data["on_card"] is False
 
-    def test_schema_is_credit_true(self, app):
-        """is_credit can be set to True."""
+    def test_schema_on_card_true(self, app):
+        """on_card (the CC tick) can be set to True."""
         with app.app_context():
             schema = EntryCreateSchema()
             data = schema.load({
@@ -143,7 +143,7 @@ class TestEntryCreateSchema:
                 "purchased_on": "2026-01-05",
                 "is_credit": True,
             })
-            assert data["is_credit"] is True
+            assert data["on_card"] is True
 
     def test_schema_strips_empty_strings(self, app):
         """Empty string fields are stripped (HTML form pattern)."""
@@ -155,8 +155,8 @@ class TestEntryCreateSchema:
                 "purchased_on": "2026-01-05",
                 "is_credit": "",  # Empty string from unchecked checkbox
             })
-            # is_credit reverts to default (False) after strip
-            assert data["is_credit"] is False
+            # on_card reverts to default (False) after strip
+            assert data["on_card"] is False
 
     def test_schema_amount_quantized(self, app):
         """Amount with extra decimal places is quantized to 2 places.
@@ -331,12 +331,30 @@ class TestEntryUpdateSchema:
             assert "description" not in data
 
     def test_update_partial_is_credit_only(self, app):
-        """Only is_credit provided -- valid partial update."""
+        """Only the CC tick provided, with the form's declaration -- loaded as ``on_card`` alone.
+
+        The tick posts as ``is_credit`` on the wire, and the edit form posts
+        ``tick_drawn`` beside it (task#3142), which the schema reads
+        and drops.
+        """
         with app.app_context():
             schema = EntryUpdateSchema()
-            data = schema.load({"is_credit": True})
-            assert data["is_credit"] is True
-            assert "amount" not in data
+            data = schema.load({"is_credit": True, "tick_drawn": True})
+            assert data == {"on_card": True}
+
+    def test_a_tick_from_a_form_drawn_before_plan_3142_is_refused(self, app):
+        """The tick without the form's declaration: an edit form drawn the old way, refused.
+
+        That form ticked its box only for the old CC flag, so its box left
+        off over a purchase on a card would read as an un-tick and move it.
+        """
+        with app.app_context():
+            errors = EntryUpdateSchema().validate({"is_credit": "false"})
+            assert errors == {"_schema": [
+                "This purchase's edit form was drawn before the CC box "
+                "started moving purchases on and off your card, so nothing "
+                "was saved. Reload the page and make your change again."
+            ]}
 
     def test_update_no_fields(self, app):
         """No fields provided -- empty dict (service handles this error)."""

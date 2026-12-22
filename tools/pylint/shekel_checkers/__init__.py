@@ -36,9 +36,9 @@ Rules implemented:
   balance-ingredient packages W9910 cannot protect (``loan_ledger``,
   ``loan_walk_reads``, ``cash_ledger``, ``loan_resolver``,
   ``account_projection``, plus
-  the seam-private ``balance_at._context`` and ``balance_at._recurrence_memos``
-  (its mixin), whose publicly re-exported ``BalanceContext`` W9910 cannot see
-  methods on). Flags a PUBLIC top-level
+  the seam-private ``balance_at._context``, ``balance_at._recurrence_memos``
+  and ``balance_at._loan_memos`` (its mixins), whose publicly re-exported
+  ``BalanceContext`` W9910 cannot see methods on). Flags a PUBLIC top-level
   function or public method there classified as NEITHER a producer nor a
   deliberate non-producer. The rulings are keyed BY MODULE, so a name ruled
   harmless in one cannot exempt a same-named function added to another. A

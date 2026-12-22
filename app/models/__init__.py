@@ -99,7 +99,6 @@ from app.models.pay_stub import (
     PayStubOneOff,
     PayStubWithholding,
 )
-from app.models.ytd_tax_checkpoint import YtdTaxCheckpoint
 
 # Public API.  Every model class imported above is re-exported here.  Declaring
 # __all__ marks these otherwise side-effect-only imports (needed so Alembic
@@ -184,5 +183,4 @@ __all__ = [
     "PayStubLineAmount",
     "PayStubOneOff",
     "PayStubWithholding",
-    "YtdTaxCheckpoint",
 ]

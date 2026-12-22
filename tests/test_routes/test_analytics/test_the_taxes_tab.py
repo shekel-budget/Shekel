@@ -1,7 +1,6 @@
 """The Taxes tab: its hero, chips, ledger, W-2 and Schedule A."""
 
 import re
-from datetime import date
 from decimal import Decimal
 
 from tests._test_helpers import start_test_pay_list
@@ -9,11 +8,49 @@ from tests._test_helpers import start_test_pay_list
 from ._helpers import _shell_autoload_target, _seed_taxes_profile
 
 
+def _measured_stub(profile, payday, ytd_gross, ytd):
+    """Seed a switched-on ``$5,000.00`` stub recording its year-to-date column (step#2637).
+
+    It prints the formulas' own federal and North Carolina figures on the
+    profile's 5,000.00 (766.69 and 179.93: the class docstring's per-period
+    figures), so the paychecks it prices keep the modeled federal and state;
+    its Social Security 301.66 and Medicare 71.03 are made up (no rate of the
+    base, strict ruling balance:R-BAL132).
+
+    Args:
+        profile: The owning salary profile.
+        payday: Its payday.
+        ytd_gross: Its year-to-date gross, as a string.
+        ytd: ``(federal, state, social security, medicare)`` year-to-date
+            strings.
+
+    Returns:
+        The flushed stub.
+    """
+    # Pylint: import-outside-toplevel -- file-wide test convention.
+    from app.enums import WithholdingKindEnum  # pylint: disable=import-outside-toplevel
+    from tests._test_helpers import (  # pylint: disable=import-outside-toplevel
+        add_test_pay_stub,
+        record_test_pay_stub_year_to_date,
+    )
+
+    kinds = (
+        WithholdingKindEnum.FEDERAL_INCOME, WithholdingKindEnum.STATE_INCOME,
+        WithholdingKindEnum.SOCIAL_SECURITY, WithholdingKindEnum.MEDICARE,
+    )
+    stub = add_test_pay_stub(
+        profile, payday, "5000.00",
+        taxes=dict(zip(kinds, ("766.69", "179.93", "301.66", "71.03"))),
+    )
+    record_test_pay_stub_year_to_date(stub, ytd_gross, dict(zip(kinds, ytd)))
+    return stub
+
+
 class TestTaxesTab:
     """Pins for the Taxes tab (T-P4): hero, chips, ledger, W-2, Schedule A.
 
     Hand-computed baseline (130k single/NC profile, seed_periods = 10
-    paydays in 2026, no checkpoint, no pay stub, no deductions):
+    paydays in 2026, no pay stub, no deductions):
 
       per-period federal = round(19,934 / 26) = 766.69 -> x10 = 7,666.90
       per-period NC      = NC-30 2026 (step#2682), no NC-4 on file:
@@ -32,7 +69,7 @@ class TestTaxesTab:
     def test_taxes_tab_hand_pinned_figures(self, app, auth_client, seed_user, seed_periods, db):
         """The full-modeled baseline renders every hand-computed figure."""
         with app.app_context():
-            _seed_taxes_profile(seed_user, db)
+            profile = _seed_taxes_profile(seed_user, db)
             resp = auth_client.get(
                 "/analytics/taxes?year=2026",
                 headers={"HX-Request": "true"},
@@ -64,13 +101,22 @@ class TestTaxesTab:
             assert "standard deduction wins by" in html
             assert "$14,260.00" in html
 
-            # The YTD checkpoint card and assumptions card are present.
-            assert "ytd-checkpoint-card" in html
+            # The year-to-date card and assumptions card are present.  No
+            # stub records its year to date, so the card offers to enter one
+            # for the job, and holds no form of its own (step#2637: the YTD
+            # checkpoint form it held is deleted, ruling#5247).
+            text = " ".join(re.sub(r"<[^>]+>", " ", html).split())
+            assert (
+                "Year to date, from your pay stub 2026 No 2026 pay stub used for "
+                "pricing has its year-to-date figures entered yet, so withholding "
+                "is fully modeled. Enter a pay stub"
+            ) in text
+            assert f'href="/salary/{profile.id}/stubs/new"' in html
+            assert "checkpoint" not in html.lower()
             assert "Assumptions" in html
             # No pay stub seeded: the tax formulas priced every estimated
             # paycheck (R-SAL100, words R-SAL121; "bracket model" until plan
             # step salary:S11-c-2c deleted the calibration it stood against).
-            text = " ".join(re.sub(r"<[^>]+>", " ", html).split())
             assert "Withholding basis the tax formulas Measured through" in text
 
     def test_taxes_tab_names_the_formulas_then_each_pricing_stub(
@@ -79,9 +125,9 @@ class TestTaxesTab:
         """The Withholding basis row lists what priced the estimated paychecks.
 
         Plan step salary:S11-c-2c, ruling R-SAL100 (its words R-SAL121).  Two
-        made-up stubs on the fourth and seventh paydays and no checkpoint: the
-        first three paydays take the tax formulas, the rest one stub or the
-        other, so the row reads "the tax formulas, then your <4th> and <7th>
+        made-up stubs on the fourth and seventh paydays, neither recording its
+        year to date: the first three paydays take the tax formulas, the rest
+        one stub or the other, so the row reads "the tax formulas, then your <4th> and <7th>
         pay stubs" -- the formulas first, the stubs in payday order.
         """
         # Pylint: import-outside-toplevel -- file-wide test convention.
@@ -169,29 +215,18 @@ class TestTaxesTab:
     def test_taxes_tab_says_nothing_is_left_to_estimate(
         self, app, auth_client, seed_user, seed_periods, db,
     ):
-        """A checkpoint covering every payday leaves no basis to name (R-SAL121).
+        """A stub's year to date covering every payday leaves no basis to name (R-SAL121).
 
-        Plan step salary:S11-c-2c.  The checkpoint is dated 2026-12-31, after
-        every seeded payday, so no paycheck is estimated and the row reads
+        Plan step salary:S11-c-2c.  The stub is on the last seeded payday,
+        2026-05-08, and records its year-to-date column, so the year is
+        measured through it, no paycheck is estimated and the row reads
         "nothing left to estimate".  Its figures are made up and none is read.
         """
-        # Pylint: import-outside-toplevel -- file-wide test convention.
-        from app.services import tax_withholding_service  # pylint: disable=import-outside-toplevel
-        from app.services.tax_withholding_service import CheckpointFigures  # pylint: disable=import-outside-toplevel
-
         with app.app_context():
             profile = _seed_taxes_profile(seed_user, db)
-            tax_withholding_service.save_checkpoint(
-                profile.id,
-                CheckpointFigures(
-                    as_of_date=date(2026, 12, 31),
-                    ytd_gross=Decimal("52341.18"),
-                    ytd_federal=Decimal("4127.66"),
-                    ytd_state=Decimal("1903.29"),
-                    ytd_social_security=Decimal("3245.07"),
-                    ytd_medicare=Decimal("761.14"),
-                ),
-            )
+            _measured_stub(profile, seed_periods[9].start_date, "52341.18", (
+                "4127.66", "1903.29", "3245.07", "761.14",
+            ))
             db.session.commit()
 
             resp = auth_client.get(
@@ -203,33 +238,27 @@ class TestTaxesTab:
             assert resp.status_code == 200
             assert "Withholding basis nothing left to estimate Measured through" in text
 
-    def test_taxes_tab_checkpoint_reanchors_withholding(self, app, auth_client, seed_user, seed_periods, db):
-        """A saved checkpoint re-anchors the measured side of the refund.
+    def test_taxes_tab_a_stubs_year_to_date_reanchors_withholding(
+        self, app, auth_client, seed_user, seed_periods, db,
+    ):
+        """A stub's year-to-date column re-anchors the measured side of the refund.
 
-        Stub dated 2026-01-16 (the second payday) covers paydays 1-2;
-        the remainder is the 8 later paydays.  Entered federal 1,600.00
-        (vs 2 x 766.69 = 1,533.38 modeled), so:
+        step#2637 (ruling#5247): the stub on 2026-01-16 (the second payday)
+        records its year to date, so it covers paydays 1-2 and the remainder
+        is the 8 later paydays.  It prints the formulas' own federal (766.69)
+        on its 5,000.00, so the paychecks it prices keep theirs, and a
+        year-to-date federal of 1,600.00 (vs 2 x 766.69 = 1,533.38 modeled):
 
           federal withheld = 1,600.00 + 8 x 766.69 = 7,733.52
           federal refund   = 7,733.52 - 3,820.00   = 3,913.52
+
+        The card shows the column and links the stub it was read from.
         """
         with app.app_context():
-            from datetime import date as date_cls
-            from app.services import tax_withholding_service
-            from app.services.tax_withholding_service import CheckpointFigures
-
             profile = _seed_taxes_profile(seed_user, db)
-            tax_withholding_service.save_checkpoint(
-                profile.id,
-                CheckpointFigures(
-                    as_of_date=date_cls(2026, 1, 16),
-                    ytd_gross=Decimal("10000.00"),
-                    ytd_federal=Decimal("1600.00"),
-                    ytd_state=Decimal("360.00"),
-                    ytd_social_security=Decimal("620.00"),
-                    ytd_medicare=Decimal("145.00"),
-                ),
-            )
+            stub = _measured_stub(profile, seed_periods[1].start_date, "10000.00", (
+                "1600.00", "360.00", "611.66", "143.53",
+            ))
             db.session.commit()
 
             resp = auth_client.get(
@@ -238,15 +267,69 @@ class TestTaxesTab:
             )
             assert resp.status_code == 200
             html = resp.data.decode()
+            text = " ".join(re.sub(r"<[^>]+>", " ", html).split())
             assert "$3,913.52" in html
             assert "measured through Jan 16" in html
             assert "Jan 16, 2026" in html   # assumptions "Measured through"
+            assert (
+                "Measured through Jan 16, 2026, as your Jan 16 pay stub prints it. "
+                "Gross $10,000.00 Federal $1,600.00 State $360.00 "
+                "Social Security $611.66 Medicare $143.53"
+            ) in text
+            assert f'href="/salary/stubs/{stub.id}"' in html
+            assert "Enter a pay stub" not in text
+
+    def test_taxes_tab_card_names_each_job_when_two_are_active(
+        self, app, auth_client, seed_user, seed_periods, db,
+    ):
+        """Two active jobs: the card shows each job's own year to date, or its link to enter one.
+
+        step#2637 (ruling#5247).  The first job's stub on the fourth payday
+        records its year-to-date column; the second job has no stub, so its
+        year is fully modeled and the card offers to enter one for it.  Each
+        is named, as more than one job is active.
+        """
+        # Pylint: import-outside-toplevel -- file-wide test convention.
+        from app.models.salary_profile import SalaryProfile  # pylint: disable=import-outside-toplevel
+
+        with app.app_context():
+            first = _seed_taxes_profile(seed_user, db)
+            second = SalaryProfile(
+                period_end_days_before_payday=6,
+                user_id=seed_user["user"].id, scenario_id=seed_user["scenario"].id,
+                name="Second Job", filing_status_id=first.filing_status_id,
+                state_code="NC", is_active=True, sort_order=1,
+            )
+            db.session.add(second)
+            start_test_pay_list(second, Decimal("1000.00"))
+            _measured_stub(first, seed_periods[3].start_date, "20000.00", (
+                "3066.76", "719.72", "1240.00", "290.00",
+            ))
+            db.session.commit()
+
+            resp = auth_client.get(
+                "/analytics/taxes?year=2026",
+                headers={"HX-Request": "true"},
+            )
+            html = resp.data.decode()
+            text = " ".join(re.sub(r"<[^>]+>", " ", html).split())
+
+            assert resp.status_code == 200
+            assert (
+                "Taxes Tab Profile Measured through Feb 13, 2026, as your Feb 13 "
+                "pay stub prints it. Gross $20,000.00 Federal $3,066.76 "
+                "State $719.72 Social Security $1,240.00 Medicare $290.00 "
+                "Second Job No 2026 pay stub used for pricing has its "
+                "year-to-date figures entered yet"
+            ) in text
+            assert f'href="/salary/{second.id}/stubs/new"' in html
+            assert f'href="/salary/{first.id}/stubs/new"' not in html
 
     def test_taxes_tab_actc_and_nc_child_deduction(self, app, auth_client, seed_user, seed_periods, db):
         """An MFJ 4-child household renders the ACTC row and NC child deduction.
 
         Hand-computed (130k MFJ, 4 qualifying children, seed_periods = 10
-        paydays, no pre-tax, no checkpoint, 2026 seeds w/ OBBBA CTC 2,200 and
+        paydays, no pre-tax, no pay stub, 2026 seeds w/ OBBBA CTC 2,200 and
         ACTC cap 1,700):
 
           liability on hybrid gross 50,000:

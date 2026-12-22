@@ -133,7 +133,7 @@ class TestItRecordsWhatTheBankSaid:
         [shown] = import_history(
             seed_user["user"].id, seed_user["account"].id,
             bank_record(seed_user["account"].id),
-        )
+        ).records
         assert shown.balance.evidence is outcome.balance.evidence
 
     def test_the_stored_day_is_NOT_the_day_the_header_names(

@@ -1,15 +1,18 @@
 """Shared definitions for the sighting relation's one structural rule.
 
-**A bank line lives while any sighting of it does, and goes with its last**
-(plan step ``bank_import:X-f6b-1``, ruling **R-BI10**).  A line is the bank's
-fact; what each import said about it is a ``budget.statement_line_sightings``
-row keyed to that import, and deleting the import takes its sightings by
-cascade.  What that leaves, without this module, is a line no source stands
-behind: recorded on a day, for an amount, with nothing to say which statement
-showed it -- and a walk that would go on summing it.  The rule makes a line
+**A bank line never outlives its last sighting, and goes with it** (plan step
+``bank_import:X-f6b-1``, ruling **R-BI10**).  A line is the bank's fact; what
+each import said about it is a ``budget.statement_line_sightings`` row keyed
+to that import, and deleting the import takes its sightings by cascade.
+What that leaves, without this module, is a line no source stands behind:
+recorded on a day, for an amount, with nothing to say which statement showed
+it -- and a walk that would go on summing it.  The rule makes a line
 un-STRANDABLE; a line is still insertable before its first sighting (the
 record door stages the line, flushes for its id, then stages the sighting),
-and that instant is inside one unit of work.
+and that instant is inside one unit of work.  The other order is a door's:
+since step#1241 a line can be removed on its own
+(``statement_import.remove_line``), its sightings going with it by cascade
+while every import that showed it stands.
 
 **The rule is a trigger rather than a door's own ``DELETE``, so no door can
 strand a line.**  ``statement_import.delete_import`` is the one writer in

@@ -121,8 +121,8 @@ never touched, and no password leaves any container.
 # Preview what would be deleted.
 ./scripts/backup_retention.sh --dry-run
 
-# Run retention cleanup.
-./scripts/backup_retention.sh
+# Run retention cleanup: without --force it only previews.
+./scripts/backup_retention.sh --force
 
 # Override retention periods.
 RETENTION_DAILY_DAYS=14 RETENTION_WEEKLY_WEEKS=8 ./scripts/backup_retention.sh

@@ -318,7 +318,7 @@ class TestADeleteWithdrawsByTheSameRule:
             row.import_id: row.removes.anchors
             for row in import_history(
                 user_id, account_id, bank_record(account_id),
-            )
+            ).records
         }
 
         removal = delete_import(older.import_id, user_id, account_id)
@@ -352,7 +352,7 @@ class TestADeleteWithdrawsByTheSameRule:
             row.import_id: row.removes.anchors
             for row in import_history(
                 user_id, account_id, bank_record(account_id),
-            )
+            ).records
         }
 
         removal = delete_import(earlier.import_id, user_id, account_id)
@@ -380,7 +380,7 @@ class TestADeleteWithdrawsByTheSameRule:
             row.import_id: row.removes.anchors
             for row in import_history(
                 user_id, account_id, bank_record(account_id),
-            )
+            ).records
         }
 
         removal = delete_import(mistaken.import_id, user_id, account_id)
@@ -424,7 +424,7 @@ class TestADeleteWithdrawsByTheSameRule:
             row.import_id: row.removes.anchors
             for row in import_history(
                 user_id, account_id, bank_record(account_id),
-            )
+            ).records
         }
 
         removal = delete_import(third.import_id, user_id, account_id)

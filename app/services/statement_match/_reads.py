@@ -272,10 +272,10 @@ class ReviewSet:  # pylint: disable=too-many-instance-attributes
             a match for is in :attr:`proposals` and in neither of them.  An
             OUTFLOW from such a merchant could not be proposed from plan step
             ``bank_import:X-gm`` (ruling **R-HQ**) until task#5273, and since
-            then is proposed its transfer side
-            (:func:`~._undisposed.inbox_partition`, ruling#5257).  An INFLOW
-            from one always could:
-            a deposit no container answer claims routes to INCOME
+            then is proposed its side of a transfer into a card or a loan
+            (:func:`~._undisposed.inbox_partition`, ruling#5257, ruling#5793).
+            An INFLOW from one always could: a deposit no container answer
+            claims routes to INCOME
             (:func:`~._bars.line_pipeline`), so it is not a holding state, it
             is in the inbox, and it reaches this pass as a
             :class:`~._leftovers.RecordableInflow` rather than a
@@ -809,10 +809,11 @@ def review_set(scope: ReviewScope) -> ReviewSet:
     candidates = scope.candidates
     # **ONE statement of what the inbox IS**, which the grid's badge counts and
     # this pass is built from (:func:`~._undisposed.inbox_partition`).  It
-    # applies both day bounds and proposes each holding state its transfer
-    # side, parking the ones with none, so the proposer below is given exactly
-    # the lines that are TASKS -- ruling **bank_import:R-HQ** made structural
-    # rather than restated per surface (task#5273 for the payment lines).
+    # applies both day bounds and proposes each holding state its side of a
+    # transfer into a card or a loan (ruling#5793), parking the ones with
+    # none, so the proposer below is given exactly the lines that are TASKS --
+    # ruling **bank_import:R-HQ** made structural rather than restated per
+    # surface (task#5273 for the payment lines).
     lines = inbox_partition(
         account_id, opens, scope.books_start,
         HoldingTest(rules=answers.view.rules, bars=answers.bars),
@@ -828,8 +829,8 @@ def review_set(scope: ReviewScope) -> ReviewSet:
     # ``unmatched`` -- no proposal explains them, and the hand-built group
     # match ruling **R-GJ** leaves open is reached off this list, as is the
     # MATCH pane's own membership test (:meth:`ReviewSet.card_subject`) -- but
-    # they were offered only the transfer sides, which is the half that
-    # changed.
+    # they were offered only the sides of a transfer into a card or a loan,
+    # which is the half that changed.
     # Sorted back into the pass's documented order rather than appended, so a
     # surface rendering this list still reads oldest first.
     unmatched = sorted(

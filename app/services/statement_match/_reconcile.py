@@ -476,7 +476,8 @@ def _chips(
             # no door* (task#5274): the tab's cards make their transfer now.
             # *Then "with no transfer yet" (task#5701)*, false wherever the
             # app holds a transfer the proposer did not pair a line with: a
-            # line is parked because none was SUGGESTED (ruling#5257).
+            # line is parked because none was SUGGESTED (ruling#5257), and
+            # only a transfer into a card or a loan is (ruling#5793).
             label="payments to your other accounts with no transfer suggested",
             count=len(transfers),
             amount=sum(

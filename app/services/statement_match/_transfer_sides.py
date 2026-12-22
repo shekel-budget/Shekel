@@ -7,7 +7,8 @@ other line is offered them among the account's whole offer set
 (:func:`~._candidates.candidates_for`, which takes them from here), and a line
 the bank files as a payment to another account the owner holds is offered
 them ALONE (:func:`~._undisposed.inbox_partition`): such a line is a transfer,
-so it is suggested its transfer side or nothing.
+so it is suggested its transfer side or nothing, and only a side of a transfer
+into a card or a loan, which that walk keeps (ruling#5704, ruling#5793).
 
 **Its own module so the grid's badge reaches them without the rest**
 (:func:`~._undisposed.awaiting_review_count`).  The badge counts the lines

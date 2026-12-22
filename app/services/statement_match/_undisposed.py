@@ -263,9 +263,10 @@ class InboxPartition:
     **A payment line is in the inbox when it is suggested its transfer**
     (task#5273, ruling#5257).  A line the bank files as paying another account
     the owner holds is a transfer, so the walk proposes it against the
-    account's transfer sides alone; suggested one, it is work the owner can
-    finish with MATCH, and without one it is :attr:`parked`.  So the walk
-    proposes those lines itself, and the badge and the page read one answer.
+    account's sides of a transfer into a card or a loan alone (ruling#5704,
+    ruling#5793); suggested one, it is work the owner can finish with MATCH,
+    and without one it is :attr:`parked`.  So the walk proposes those lines
+    itself, and the badge and the page read one answer.
 
     Attributes:
         inbox: The lines the review is still asking about, ascending by posted
@@ -274,13 +275,15 @@ class InboxPartition:
             a line that is not a task (ruling **bank_import:R-HQ**), so the
             proposer is given :attr:`asking` and nothing parked.
         suggestions: What the payment lines in :attr:`inbox` are suggested:
-            the account's transfer sides, proposed to those lines alone and
-            before any other line.  Empty where no line is held.
+            the account's sides of a transfer into a card or a loan, proposed
+            to those lines alone and before any other line.  Empty where no
+            line is held.
         parked: The payment lines with no transfer side to be suggested
             (:meth:`HoldingTest.holds`) -- money a source says moved between
             two accounts the owner holds, which the proposer pairs with none
-            of this account's transfer sides: the app may hold no transfer
-            for it, or hold one the proposer does not pair it with.
+            of this account's sides of a transfer into a card or a loan: the
+            app may hold no such transfer for it, or hold one the proposer
+            does not pair it with.
             Rendered on the Transfers tab, and still reachable by a
             hand-built group match (ruling **R-GJ** leaves that arm open);
             not counted as outstanding work.
@@ -417,6 +420,19 @@ def inbox_partition(
     suggested is no other line's, where a shared pool would have scored the
     two lines against each other.
 
+    **And only the sides of a transfer INTO an account the owner owes on, a
+    card or a loan** (:attr:`~._subjects.CandidateRow.into_a_liability`,
+    ruling#5704, ruling#5793).  The source's word is a payment's: SECU files
+    card payments and loan payments under one category
+    (:data:`~._vocabulary.SOURCE_WORDS`), and nothing else.  Offered every
+    side, a card payment proposed first took the Savings transfer of its
+    figure that the Savings line was (task#5179's review measured it),
+    because going first is what the narrow pool costs.  Here it is never
+    offered that side, so the Savings line is proposed it after.  What going
+    first still costs is a side into a card or a loan that an ordinary line
+    paid, at the same figure inside the same window.  This is the one place
+    the restriction is stated, so the badge and the page cannot part over it.
+
     Args:
         account_id: The account.
         opens: The first day the owner's pay calendar covers, or ``None`` for
@@ -437,7 +453,10 @@ def inbox_partition(
             the order :attr:`~._transfer_sides.TransferSides.rows` gives.
             Called only where a line is held, so an account with none pays
             nothing for them; the page hands over the ones its offer set
-            already holds, and the badge reads them alone.
+            already holds, and the badge reads them alone.  Every side,
+            whatever account it pays: the walk keeps the ones into a card or
+            a loan itself, so neither caller can hand it a narrower or a
+            wider set than the other.
 
     Returns:
         The :class:`InboxPartition`.
@@ -445,7 +464,10 @@ def inbox_partition(
     bounded = bounded_lines(undisposed_lines(account_id), opens, start)
     held = [line for line in bounded.inside if holding.holds(line)]
     suggestions = (
-        propose([as_bank_line(line) for line in held], list(sides()))
+        propose(
+            [as_bank_line(line) for line in held],
+            [side for side in sides() if side.into_a_liability],
+        )
         if held else ProposedMatches(proposals=(), crowded_days=())
     )
     suggested = suggestions.named_lines()
@@ -486,8 +508,10 @@ def awaiting_review_count(account_id: int, calendar: "PayCalendar") -> int:
     the owner ACCEPTS it, so an ordinary line is counted without proposing
     it.  A line the bank files as paying another account the owner holds is
     counted only where it is suggested its transfer, so those lines are
-    proposed here, against this account's transfer sides alone
-    (:func:`~._transfer_sides.transfer_sides`), and only when one is held.
+    proposed here, through the walk, against this account's sides of a
+    transfer into a card or a loan alone
+    (:func:`~._transfer_sides.transfer_sides`, narrowed by
+    :func:`inbox_partition`), and only when one is held.
     Measured on production's copy of 2026-12-21 (its Checking: 147
     undisposed lines, 17 held inside the calendar, 101 planned and 26 paid
     transfer sides): the badge took 62 ms before this, loading the sides and

@@ -196,6 +196,15 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
             (:attr:`figure_is_correctable`): the two statements disagree, and
             nothing here can say which is wrong.  Read in one statement per
             offer set (:func:`~._leg_valuation.matched_elsewhere`).
+        into_a_liability: Whether this row is one side of a transfer whose
+            money goes INTO an account the owner owes on, a card or a loan
+            (:func:`~app.services.account_category.is_liability_account` of
+            its ``to_account``); ``False`` for every other row.  Carried
+            because a line the bank files as paying another account the
+            owner holds is suggested only such a side
+            (:func:`~._undisposed.inbox_partition`, ruling#5704,
+            ruling#5793), and the grid's badge asks that of rows it builds
+            without a session read per row.
         parent_id: The envelope a PURCHASE belongs to, or the row a
             SETTLEMENT is the payment of, else ``None`` -- a transaction IS a
             parent and names no other, and a leg's payment pays no row (its
@@ -305,6 +314,7 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
     transfer_id: "int | None" = None
     other_account_id: "int | None" = None
     other_side_matched: bool = False
+    into_a_liability: bool = False
     parent_id: "int | None" = None
     envelope_definition_id: "int | None" = None
     category_id: "int | None" = None

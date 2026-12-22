@@ -43,6 +43,7 @@ from app.extensions import db
 from app.models.statement_match import StatementMatchMember
 from app.models.transaction_entry import TransactionEntry
 from app.services import cash_ledger, transfer_legs
+from app.services.account_category import is_liability_account
 from app.services.transfer_legs import TransferLeg, cell_key
 
 from ._settle_price import settle_prices
@@ -238,6 +239,9 @@ def leg_candidate(
             else leg.transfer.to_account_id
         ),
         other_side_matched=other_side_matched,
+        # The destination and its type ride the transfer row (both
+        # ``lazy="joined"``), so this reads no row the loader did not.
+        into_a_liability=is_liability_account(leg.transfer.to_account),
         category_id=leg.transfer.category_id,
         period=period,
         version_id=leg.transfer.version_id,

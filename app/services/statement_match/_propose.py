@@ -220,9 +220,9 @@ class ProposedMatches:
         """Return these proposals and *later*'s as one pass's, in its order.
 
         task#5273: a payment line to another account the owner holds is
-        proposed first and against its transfer sides alone
-        (:func:`~._undisposed.inbox_partition`), and every other line after
-        it against what that left.  The page shows the two as one list, so
+        proposed first and against its sides of a transfer into a card or a
+        loan alone (:func:`~._undisposed.inbox_partition`, ruling#5793), and
+        every other line after it against what that left.  The page shows the two as one list, so
         they are ordered by :func:`_review_order`, the key :func:`propose`
         sorts by, and each pass's crowded days and declined lines are kept.
 

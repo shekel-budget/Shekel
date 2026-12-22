@@ -9,8 +9,12 @@ each case below that counts asserts both.
 
 The line is the seeded Checking's: merchant ``Capital One Credit Card`` under
 SECU's ``Financial Services/Credit Card Payment``, the category that makes it a
-holding state.  The transfer goes from Checking to a second account the owner
-holds, ``$250.00`` in the bootstrap period, made through ``transfer_service``.
+holding state.  The transfer goes from Checking to a card, ``$250.00`` in the
+bootstrap period, made through ``transfer_service``.
+
+**Only a transfer into a card or a loan is suggested** (task#5707, ruling#5704,
+ruling#5793): SECU files card and loan payments under that one category, and a
+payment line offered every transfer took one a Savings line was.
 """
 
 from datetime import timedelta
@@ -28,8 +32,10 @@ from app.services.statement_match._undisposed import (
 from app.services.statement_match._bars import CreationBars
 from app.services.statement_match._rules import rules_for
 from app.services.cash_ledger import required_books_start
+from tests._cards import add_card
 from tests._test_helpers import (
     an_entered_day,
+    create_loan_account,
     create_transfer,
     on_both_sides,
     open_books_before_the_first_assertion,
@@ -62,10 +68,16 @@ def _savings(seed_user):
     return savings
 
 
-def _a_transfer(seed_user):
-    """Return a Projected ``$250.00`` transfer from the seeded Checking to a new Savings."""
+def _a_transfer(seed_user, destination=None):
+    """Return a Projected ``$250.00`` transfer from the seeded Checking to *destination*.
+
+    A new card where none is given: a payment line is suggested only a
+    transfer into a card or a loan (ruling#5793).  *It went to a new Savings
+    until task#5707, the developer's yes 2026-12-22.*
+    """
     transfer = create_transfer(
-        seed_user, seed_user["account"], _savings(seed_user),
+        seed_user, seed_user["account"],
+        destination if destination is not None else add_card(seed_user),
         seed_user["bootstrap_period"], amount=Decimal("250.00"),
     )
     db.session.flush()
@@ -237,15 +249,113 @@ class TestItIsSuggestedATransferOnly:
         assert _badge(seed_user) == _to_explain(scope) == 2
 
 
+class TestOnlyATransferIntoACardOrALoan:
+    """A payment line is suggested a transfer into a card or a loan, never one to Savings.
+
+    task#5707, ruling#5704, ruling#5793.  The source's word means a payment
+    to an account the owner owes on, so a transfer anywhere else is another
+    line's to be suggested.
+    """
+
+    def test_the_savings_line_keeps_its_transfer_and_the_payment_is_parked(
+        self, app, db, seed_user,
+    ):
+        """The review's measured case (task#5179), in the bootstrap paycheck.
+
+        A ``$250.00`` Savings transfer; Checking's ``ONLINE TRANSFER TO SAV``
+        ``-$250.00`` on day 3 and the card payment ``-$250.00`` on day 10.
+        Offered every side, the payment line went first and was suggested the
+        Savings transfer, and the Savings line nothing.  Now the Savings line
+        is suggested it, and the payment line, with no transfer into a card
+        or a loan, waits on the Transfers tab: 1 card in the inbox, 1 parked.
+        """
+        transfer = _a_transfer(seed_user, _savings(seed_user))
+        statement = an_import(seed_user)
+        to_savings = a_bank_line(
+            seed_user, statement, amount=_PAID, sequence_in_group=0,
+            posted_on=_day(seed_user, 3), merchant="ONLINE TRANSFER TO SAV",
+        )
+        payment = _a_payment_line(
+            seed_user, statement, sequence=1, days_in=10,
+        )
+        db.session.commit()
+
+        scope = a_scope(seed_user)
+        review = statement_match.review_set(scope)
+
+        assert _proposed_for(review, to_savings) == [
+            (RowKind.LEG, transfer.id),
+        ]
+        assert _proposed_for(review, payment) == []
+        assert [one.line.line_id for one in review.parked] == [payment.id]
+        assert _badge(seed_user) == _to_explain(scope) == 1
+
+    def test_it_is_suggested_its_card_transfer_over_one_to_savings(
+        self, app, db, seed_user,
+    ):
+        """A ``$250.00`` transfer to Savings and one to a card, the payment line alone.
+
+        Both sides are on Checking at its figure in its paycheck, and the
+        Savings one is the nearer: settled on the line's own day, where the
+        card's is still planned.  Offered both, the line is suggested the
+        Savings side; only the card's is the payment line's to be suggested.
+        """
+        to_savings = _a_transfer(seed_user, _savings(seed_user))
+        transfer_service.settle_transfer(
+            to_savings.id, seed_user["user"].id,
+            side_days=on_both_sides(
+                to_savings.from_account_id, to_savings.to_account_id,
+                an_entered_day(_day(seed_user)),
+            ),
+        )
+        into_the_card = _a_transfer(seed_user)
+        line = _a_payment_line(seed_user)
+        db.session.commit()
+
+        scope = a_scope(seed_user)
+        review = statement_match.review_set(scope)
+
+        assert _proposed_for(review, line) == [(RowKind.LEG, into_the_card.id)]
+        assert _badge(seed_user) == _to_explain(scope) == 1
+
+    def test_it_is_suggested_its_loan_transfer(self, app, db, seed_user):
+        """A ``$250.00`` payment planned into a car loan due on the line's day.
+
+        SECU files a loan payment under the card-payment category too, so the
+        line is suggested the loan's side and counted (ruling#5793).
+        """
+        start = seed_user["bootstrap_period"].start_date
+        loan = create_loan_account(
+            seed_user, db.session, name="Car Loan",
+            principal=Decimal("20000.00"), rate=Decimal("0.06000"), term=60,
+            origination_date=start - timedelta(days=31),
+            payment_day=_day(seed_user).day,
+        )
+        transfer = create_transfer(
+            seed_user, seed_user["account"], loan,
+            seed_user["bootstrap_period"], amount=Decimal("250.00"),
+            due_date=_day(seed_user),
+        )
+        line = _a_payment_line(seed_user)
+        db.session.commit()
+
+        scope = a_scope(seed_user)
+        review = statement_match.review_set(scope)
+
+        assert _proposed_for(review, line) == [(RowKind.LEG, transfer.id)]
+        assert not review.parked
+        assert _badge(seed_user) == _to_explain(scope) == 1
+
+
 class TestTheBadgeEqualsThePage:
     """The four kinds of line the inbox can hold, staged together."""
 
     def test_with_a_suggested_and_a_parked_payment_line(
         self, app, db, seed_user,
     ):
-        """An ordinary line, one proposed a bill, a payment line suggested its transfer, one parked.
+        """An ordinary line, one proposed a bill, one payment line suggested, one parked.
 
-        The page's inbox renders three cards and the Transfers tab one; the
+        The suggested payment line is suggested its transfer.  The page's inbox renders three cards and the Transfers tab one; the
         badge reads the inbox's three.  A badge that left the payment lines
         out reads 2, and one that counted both reads 4.
         """

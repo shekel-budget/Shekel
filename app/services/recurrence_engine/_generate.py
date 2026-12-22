@@ -23,6 +23,7 @@ from app.extensions import db
 from app.models.transaction import Transaction
 from app.services._occurrence_claims import occurrences_to_write
 from app.services._template_rows import row_selector_for
+from app.services.card_row_dates import RowDating
 from app.services.recurrence_engine._pass import create_for_unclaimed_occurrences
 from app.services.recurrence_engine._amounts import _derive_row_fields
 from app.services.recurrence_engine._plan import resolve_generation_plan
@@ -72,6 +73,8 @@ def generate_for_template(template, schedule, scenario_id, effective_from=None):
     # (``recurrence_engine._pass.create_for_unclaimed_occurrences``); what a row IS
     # is this engine's, and that split is the whole of it since plan step
     # balance:X-au-d.
+    dating = RowDating.of(template, comes_on=schedule.comes_on)
+
     def _new_row(period, occurrence):
         """Build and stage one generated transaction for *occurrence*.
 
@@ -91,7 +94,7 @@ def generate_for_template(template, schedule, scenario_id, effective_from=None):
         """
         txn = Transaction(
             **_derive_row_fields(
-                template, plan.rule, occurrence, period,
+                template, dating.of_an_added_row(occurrence, period),
             )._asdict(),
             # The OWNER sits here beside the other four rather than inside
             # ``DerivedRowFields`` (plan step ``pay_calendar:C13-a``), for the
@@ -224,9 +227,11 @@ def rows_to_generate_in_period(template, period_id, scenario_id, *, schedule):
     plan = _plan_in_period(template, period_id, scenario_id, schedule)
     if plan is None or not plan.placements:
         return ()
+    dating = RowDating.of(template, comes_on=schedule.comes_on)
     return tuple(
         _derive_row_fields(
-            template, plan.rule, placement.occurrence, placement.period,
+            template,
+            dating.of_an_added_row(placement.occurrence, placement.period),
         )
         for placement in occurrences_to_write(
             row_selector_for(template, scenario_id), plan.placements,

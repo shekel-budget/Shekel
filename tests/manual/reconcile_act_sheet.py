@@ -492,7 +492,7 @@ def derive(
         sheet, lines, [row for row in rows if row.payback_for is None],
         [
             candidate for candidate in statement_match.ReviewScope.build(
-                account.user_id, account.id,
+                ctx, account.id,
             ).candidates.rows
             if candidate.kind is statement_match.RowKind.LEG
         ],

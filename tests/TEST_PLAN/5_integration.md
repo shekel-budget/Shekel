@@ -14,7 +14,7 @@ priority matrix and legend are [`tests/TEST_PLAN.md`](../TEST_PLAN.md).
 | ✅     | Salary → Grid                | `test_salary_generates_income_per_period`                                                  |
 | ✅     | Template → Recurrence → Grid | `test_monthly_recurrence_hits_correct_periods`                                             |
 | ✅     | Transfer → Balance           | `test_transfer_reduces_source_balance`                                                     |
-| ✅     | Credit → Payback → Balance   | `test_credit_creates_payback_and_zeroes_effective`                                         |
+| ✅     | Credit → Card → Balance      | `test_credit_is_paid_off_next_paycheck_and_zeroes_effective`                               |
 | ✅     | Anchor True-Up → Balance     | `test_anchor_change_shifts_all_balances`                                                   |
 | ✅     | Carry Forward                | `test_carry_forward_moves_projected_items`                                                 |
 

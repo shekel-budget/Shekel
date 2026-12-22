@@ -98,7 +98,8 @@ In shared mode:
 - `deploy/docker-compose.prod.yml` joins `shekel-prod-app` to the external `shekel-frontend` bridge
   network (NOT the wider `homelab` network) and parks the bundled `shekel-prod-nginx` service in the
   `disabled` profile, so `docker compose up -d` starts only `db`, `valkey`, the one-shot `migrate`
-  (the deploy, which exits) and `app`.
+  (the deploy, which exits) and `app`. It mounts no static-files volume on the app: the shared Nginx
+  proxies every path to the app, which serves its own static files, so nothing would read one.
 - The shared Nginx (managed under `/opt/docker/nginx/` on the host) proxies traffic to
   `shekel-prod-app:8000` over the `shekel-frontend` bridge, using the vhost in
   `deploy/nginx-shared/conf.d/shekel.conf`. Co-tenants like Jellyfin, Immich, and UniFi sit on edge
@@ -176,8 +177,9 @@ truth.
    docker compose up -d --force-recreate valkey   # when deploy/valkey/ changed
    ```
 
-A change that needs more than a copy (a renamed `.env` variable, a new file under `secrets/`)
-carries host steps of its own, in `docs/runbook/2_deployment.md` 2.6, which `/release` runs.
+A change that needs more than a copy (a renamed `.env` variable, a new file under `secrets/`, a file
+there given another group or mode, as `docs/runbook_secrets.md`'s table holds them) carries host
+steps of its own, in `docs/runbook/2_deployment.md` 2.6, which `/release` runs.
 
 See `docs/runbook/2_deployment.md` -> "Shared-mode deployment" for full details including the
 rollback procedure and the planned `scripts/config_audit.py` drift check.

@@ -20,10 +20,12 @@ and its definitions' estimate (``balance_at._plan_definitions``).
 ``_cash_fold`` said the loan's rule and the cash rule were "meant to read as
 one"; this is that one.  Plan step recurrence:R16-f added the contract line's
 remaining installments (:func:`app.services.loan_ledger.contract_projections`)
-and made the contract-only estimate read them, so those two are one site.  What
-each site passes is its own day:
-a row's attribution day, a payment's due date, an installment's due date, a
-purchase's day.
+and made the contract-only estimate read them, so those two are one site.  A
+card's worked-out payment asked of a due date
+(``balance_at._card_payment.CardPayments.statements_to_fall_due``, plan step
+credit_card:CC-6) was written apart on its branch and calls this since the
+merge that met it.  What each site passes is its own day: a row's attribution
+day, a payment's due date, an installment's due date, a purchase's day.
 
 **Why a module of its own, below the seam** (**ruling#4805**).
 task#4154 placed the function in the seam (``balance_at._landing``), where

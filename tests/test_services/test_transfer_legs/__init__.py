@@ -2,8 +2,8 @@
 
 Plan step **balance:X-bi-6a**, ruling **R-BAL13** (developer ruling
 **R-BAL38**).  Until this step every balance reader loaded a still-projected
-transfer's two SHADOW rows and priced each through amount rule 5 (*a shadow is
-worth its parent*).  Now the readers derive one
+transfer's two SHADOW rows and priced each through the TRANSFER amount rule (*a
+shadow is worth its parent*).  Now the readers derive one
 :class:`~app.services.transfer_legs.TransferLeg` per side from the parent
 row in ``budget.transfers`` and no reader folding a projection reads a
 projected shadow at all.

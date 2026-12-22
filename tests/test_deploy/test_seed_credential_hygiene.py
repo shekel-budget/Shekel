@@ -39,6 +39,8 @@ ENV_EXAMPLE = REPO_ROOT / ".env.example"
 DOCKERIGNORE = REPO_ROOT / ".dockerignore"
 DOCKERFILE = REPO_ROOT / "Dockerfile"
 APP_CONFIG = REPO_ROOT / "app" / "config.py"
+#: The deploy's state volume, which holds the seed sentinel.
+STATE_VOLUME = "app-state-65520"
 
 
 # ──────────────────────────────────────────────────────────────────
@@ -215,27 +217,27 @@ class TestComposeAppStateVolume:
         return DOCKER_COMPOSE.read_text(encoding="utf-8")
 
     def test_app_service_mounts_state_volume(self, compose_text: str) -> None:
-        """``shekel-prod-app-state`` is mounted at /home/shekel/app/state."""
+        """The state volume is mounted at /home/shekel/app/state."""
         assert (
-            "shekel-prod-app-state:/home/shekel/app/state" in compose_text
+            f"{STATE_VOLUME}:/home/shekel/app/state" in compose_text
         ), (
-            "docker-compose.yml does not mount the shekel-prod-app-state "
+            f"docker-compose.yml does not mount the {STATE_VOLUME} "
             "volume; the seed sentinel cannot persist across restarts"
         )
 
     def test_top_level_volumes_declares_state(self, compose_text: str) -> None:
         """The state volume is declared in the top-level volumes block."""
         # Match the top-level ``volumes:`` block (no indentation) and
-        # check that ``shekel-prod-app-state:`` (one level of
-        # indentation) appears inside it.  Catches a regression where
-        # the mount line is added but the volume itself isn't
-        # declared, which would fail compose at first ``up``.
+        # check that the volume's key (one level of indentation)
+        # appears inside it.  Catches a regression where the mount line
+        # is added but the volume itself isn't declared, which would
+        # fail compose at first ``up``.
         assert re.search(
-            r"^volumes:\n(?:\s+\S.*\n)*\s+shekel-prod-app-state:",
+            rf"^volumes:\n(?:\s+\S.*\n)*\s+{re.escape(STATE_VOLUME)}:",
             compose_text,
             re.MULTILINE,
         ), (
-            "docker-compose.yml mounts shekel-prod-app-state but does not "
+            f"docker-compose.yml mounts {STATE_VOLUME} but does not "
             "declare it in the top-level volumes block"
         )
 
@@ -547,7 +549,7 @@ class TestComposeEntrypointAgreement:
         services = yaml.safe_load(DOCKER_COMPOSE.read_text(encoding="utf-8"))["services"]
         mounts = {(name, entry.split(":")[1]) for name, spec in services.items()
                   for entry in spec.get("volumes") or []
-                  if isinstance(entry, str) and entry.split(":")[0] == "shekel-prod-app-state"}
+                  if isinstance(entry, str) and entry.split(":")[0] == STATE_VOLUME}
 
         sentinel_dir_match = re.search(
             r'SEED_STATE_DIR="([^"]+)"', DEPLOY_SCRIPT.read_text(encoding="utf-8"),
@@ -558,7 +560,7 @@ class TestComposeEntrypointAgreement:
         sentinel_dir = sentinel_dir_match.group(1)
 
         assert mounts == {("migrate", sentinel_dir)}, textwrap.dedent(f"""
-            docker-compose.yml mounts shekel-prod-app-state as {sorted(mounts)}, where
+            docker-compose.yml mounts {STATE_VOLUME} as {sorted(mounts)}, where
             scripts/deploy.sh, the migrate service's command, writes the sentinel to
             {sentinel_dir}.  The volume belongs on the migrate service alone, at that path:
             elsewhere the sentinel lands on the read-only rootfs (or is lost on every deploy).

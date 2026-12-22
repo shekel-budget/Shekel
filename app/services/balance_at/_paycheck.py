@@ -26,15 +26,20 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
+from typing import TYPE_CHECKING
 
 from app.models.account import Account
 from app.utils.money import ZERO
 
 from ._asset_contributions import ContributionInputs, PaydayContribution
 from ._asset_fold import modelled_fold
-from ._context import BalanceContext
 from ._inputs import _contribution_inputs_for_accounts, _require_scenario
 from ._levers import ProjectionLevers
+
+if TYPE_CHECKING:
+    # Type-only: the read pass imports the seam, never the reverse
+    # (``_context``'s docstring, task#4520).
+    from ._context import BalanceContext
 
 
 @dataclass(frozen=True)

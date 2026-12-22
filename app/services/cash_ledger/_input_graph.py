@@ -38,7 +38,7 @@ published two option sets of its own until task#4236
 Recurring and savings pages' loaders; those pages price their definitions as
 one set since then, the definition doors load what they price, and the two
 sets had no caller left.
-:mod:`app.services.cash_ledger._amount_source` owns the four rules; this owns
+:mod:`app.services.cash_ledger._amount_source` owns the five rules; this owns
 the relationship graph those rules traverse, so a rule that starts reading a new
 relationship adds it here in the same edit, and the amount model's loader gets
 it.
@@ -66,7 +66,7 @@ from functools import lru_cache
 from typing import NamedTuple
 
 from sqlalchemy import inspect
-from sqlalchemy.orm import QueryableAttribute, selectinload
+from sqlalchemy.orm import QueryableAttribute, joinedload, selectinload
 from sqlalchemy.orm.attributes import PASSIVE_NO_FETCH, get_history
 
 from app.models.transaction import Transaction
@@ -88,9 +88,10 @@ class PricingInput:
     """One relationship the amount model reads, what it reads beneath, and when.
 
     A node of the declared graph.  :func:`_load_options` reads the
-    relationship and ``beneath`` (one ``selectinload`` chain per node,
+    relationship, ``beneath`` and ``joined`` (one loader chain per node,
     unconditionally: a loader does not know which rule will price each row it
-    selects), and :func:`_inputs_missing` reads all three.
+    selects), and :func:`_inputs_missing` reads the relationship, ``beneath``,
+    ``read_when`` and ``recurs``.
 
     **The relationship is named by its table and key and looked up when it
     is read** (:func:`_relation_of`), never held as the attribute:
@@ -120,6 +121,14 @@ class PricingInput:
             carried into a row: an envelope carried forward may have been
             carried into itself, so a chain is read to its end
             (:func:`_beneath`).
+        joined: Whether the relationship is loaded by a join on the select
+            of the object holding it rather than by a statement of its own
+            (:func:`_load_option`).  For a one-to-one only, whose join adds
+            no row; the one such input is a card payment's settings row,
+            which a ``selectinload`` cannot fetch without a second statement
+            against the definition's own table, the relationship being keyed
+            on the definition's ``(id, to_account_id)`` superkey rather than
+            its primary key.
     """
 
     table: type
@@ -127,6 +136,7 @@ class PricingInput:
     beneath: tuple[PricingInput, ...] = ()
     read_when: Callable[[object], bool] | None = None
     recurs: bool = False
+    joined: bool = False
 
 
 def _relation_of(node: PricingInput) -> QueryableAttribute:
@@ -207,7 +217,7 @@ def _priced_by_rule_4(xfer) -> bool:
     """Return whether rule 4 prices *xfer*, the one rule that reads its pay period.
 
     The rules' own dispatch (:func:`~._amount_rule.transfer_amount_rule`): a
-    loan payment, in either mode, since ``_amount_source._loan_payment_cash``
+    loan payment, in either mode, since ``_rule_answers._loan_payment_cash``
     dates the installment off ``xfer.pay_period.start_date`` before it picks
     the derive or the manual arm.  Rules 1 and 3 read no period, so a
     transfer they price is missing nothing for want of one
@@ -276,14 +286,26 @@ def _reserves_its_purchases(row) -> bool:
 #   definition: rule 4's refinement (``cash_ledger.is_loan_payment_definition``),
 #   its mode, its standing extra, and ``owns_its_amount`` for a payment that
 #   follows its loan;
+# * ``card_payment_settings`` -- whether a card's worked-out payment's settings
+#   row hangs off a transfer definition: the card rule's refinement
+#   (``cash_ledger.is_card_payment_definition``), and ``owns_its_amount`` for
+#   that payment (plan step credit_card:CC-6, task#2677).  JOINED rather
+#   than selected in (``joined``), as it was in ``app.utils
+#   .amount_relationships`` before the graph moved here: the relationship is
+#   keyed on the definition's ``(id, to_account_id)`` superkey, so a
+#   ``selectinload`` cannot skip the parent and issues a statement of its own
+#   against ``budget.transfer_templates``, where the join is one-to-one and
+#   adds no row and no statement
+#   (``tests/test_services/test_balance_at/test_the_owners_definitions_load_once.py``
+#   counts the definition table's reads);
 # * ``amount_versions`` -- the price series as of the day, read only for a
 #   definition that STATES its price (``template_amount_service
 #   .owns_its_amount``, the gate ``_definition_cash._stated_amount`` asks just
 #   before every read of a series): rule 3, and rule 4's manual arm.  A
 #   salary-linked transaction definition (rule 2) and a derive-mode loan
 #   payment (rule 4's derive arm) read none (ruling#4594).  The gate
-#   reads the salary link or the settings row, so the series is declared after
-#   it.
+#   reads the salary link or a settings row, so the series is declared after
+#   them.
 _TRANSACTION_DEFINITION_INPUTS = (
     PricingInput(TransactionTemplate, "salary_profiles"),
     PricingInput(
@@ -293,6 +315,7 @@ _TRANSACTION_DEFINITION_INPUTS = (
 )
 _TRANSFER_DEFINITION_INPUTS = (
     PricingInput(TransferTemplate, "settings"),
+    PricingInput(TransferTemplate, "card_payment_settings", joined=True),
     PricingInput(
         TransferTemplate, "amount_versions",
         read_when=template_amount_service.owns_its_amount,
@@ -308,8 +331,9 @@ _ENTRIES = PricingInput(Transaction, "entries")
 #: ``cash_ledger.stated_prices``; ruling#4162).  The same nodes
 #: :data:`PRICING` composes under a row's ``template``, so a definition's
 #: half of the graph has one spelling whichever root a loader selects
-#: (task#2733).  The salary link and the settings row are asked of every
-#: definition (whether it owns its price, whether it is a loan payment), and
+#: (task#2733).  The salary link and the settings rows are asked of every
+#: definition (whether it owns its price, whether it is a loan's or a card's
+#: payment), and
 #: the series of every one but a derive-mode loan payment and a salary-linked
 #: definition, which read none: the series' ``read_when`` asks the gate the
 #: rules ask, so a definition loaded but for a series it never reads is
@@ -416,7 +440,7 @@ PROJECTION: Mapping[type, tuple[PricingInput, ...]] = {
 
 
 def _load_options(inputs: Iterable[PricingInput]) -> tuple:
-    """Return the ``selectinload`` chain a select applies to load *inputs*.
+    """Return the loader chains a select applies to load *inputs*.
 
     One chain per node, each node's ``beneath`` composed under it, and every
     node whatever its ``read_when``: a select of rows does not know which
@@ -425,9 +449,10 @@ def _load_options(inputs: Iterable[PricingInput]) -> tuple:
     ``SELECT ... IN ()``-shaped query at most, where a missing one costs a
     query per row.
 
-    ``selectinload`` throughout rather than ``joinedload``: two of the chains
-    end in a COLLECTION, and a joined load over two collections multiplies the
-    row count.
+    ``selectinload`` rather than ``joinedload`` but for a node marked
+    ``joined``: two of the chains end in a COLLECTION, and a joined load over
+    two collections multiplies the row count.  A ``joined`` node is a
+    one-to-one, whose join multiplies nothing.
 
     Args:
         inputs: Nodes of one table's graph.
@@ -439,9 +464,11 @@ def _load_options(inputs: Iterable[PricingInput]) -> tuple:
 
 
 def _load_option(node: PricingInput):
-    """Return the ``selectinload`` chain that loads *node* and all beneath it.
+    """Return the loader chain that loads *node* and all beneath it.
 
-    A relationship that recurs is followed to the end of its chain, its
+    A ``selectinload``, but a ``joinedload`` for a node marked ``joined``,
+    which rides on the statement selecting the object that holds it.  A
+    relationship that recurs is followed to the end of its chain, its
     ``beneath`` loaded at every level: one statement per input per LEVEL of
     the deepest chain the set holds, never one per row, and nothing beneath a
     level that holds no row.
@@ -452,10 +479,13 @@ def _load_option(node: PricingInput):
     Returns:
         The SQLAlchemy loader option.
     """
-    load = selectinload(
-        _relation_of(node),
-        recursion_depth=_EVERY_LEVEL if node.recurs else None,
-    )
+    if node.joined:
+        load = joinedload(_relation_of(node))
+    else:
+        load = selectinload(
+            _relation_of(node),
+            recursion_depth=_EVERY_LEVEL if node.recurs else None,
+        )
     beneath = _load_options(node.beneath)
     return load.options(*beneath) if beneath else load
 

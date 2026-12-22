@@ -22,7 +22,7 @@
 # to an older image, run the copy at the commit that image was built from,
 # its org.opencontainers.image.revision label: a check added since grades
 # what that image never promised (ruling#3701; docs/runbook/
-# 2_deployment.md 2.6, step 4, holds the commands).
+# 2_deployment.md 2.3, "After any rollback", holds the commands).
 #
 # A KNOWN FALSE FAILURE (finding BAL-628, owner X-do): after an in-place
 # RESTART of the same container, not after a deploy (which creates a fresh

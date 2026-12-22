@@ -14,7 +14,7 @@ account's plan derives the same pair from the same parent.
 **What it replaces.**  Until this step every balance reader loaded the two
 SHADOW rows the transfer service wrote beside each parent -- an expense
 ``Transaction`` on the from-account and an income ``Transaction`` on the
-to-account -- and priced each through amount rule 5 (*a shadow is worth its
+to-account -- and priced each through the TRANSFER amount rule (*a shadow is worth its
 parent*).  From this step no reader FOLDING a projection read one; the
 shadows stayed, maintained by the transfer service for the settle doors and
 the screens that rendered them, until plan step ``balance:X-bi-6-4d-2``

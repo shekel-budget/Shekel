@@ -413,7 +413,7 @@ def planned_cash_rows(
     the transfer service wrote beside each parent were that parent's
     projection onto its two accounts, and until this step this loader was
     kind-blind on ``transfer_id``: it loaded the shadow on this account and
-    the valuation walked it to the parent (amount rule 5).  The row half of
+    the valuation walked it to the parent (the TRANSFER amount rule).  The row half of
     the plan then EXCLUDED shadows, until plan step ``balance:X-bi-6-4d-2``
     deleted them (ruling **R-BAL166**); no transaction row names a transfer
     since.  The leg half is
@@ -534,7 +534,7 @@ def _unwindowed_contributing_rows(
 
     **``joinedload(pay_period)`` was a THIRD option here and pay-calendar plan
     step C4-a-1 deleted it, which is worth a paragraph because of what kept it
-    alive.**  It was the fold's -- ``_cash_fold._cash_plan`` read
+    alive.**  It was the fold's -- ``_cash_plan._cash_plan`` read
     ``txn.pay_period`` for its attribution clamp until that step moved the clamp
     onto the owner's derived calendar.  Once that reader left, the load had no
     consumer of its own at all: what it still did was warm SQLAlchemy's identity

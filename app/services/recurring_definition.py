@@ -98,18 +98,25 @@ the 2026-08-16 ruling that a producer below the route does not call
 pass its derived stop is resolved in cannot be two values that disagree.
 """
 
+import logging
 from dataclasses import dataclass, replace
+from datetime import date
 
 from app.services.loan_recurrence_sync import loan_payment_window
 from app.services.balance_at import BalanceContext
 from app.services.recurrence import (
     Closing,
     EndBound,
+    RecurrenceGenerationError,
     RecurrenceOwner,
+    RecurrenceResolutionError,
     RecurrenceSpec,
     ResolvedRecurrence,
+    RowsComeOn,
     RuleReading,
 )
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -172,6 +179,7 @@ class UnsavedDefinition:
 
 def resolved_rule_of(
     template: RecurrenceOwner, ctx: BalanceContext,
+    comes_on: RowsComeOn | None = None,
 ) -> ResolvedRecurrence | None:
     """Return what *template*'s RULE means on *ctx*, its books attached, or ``None``.
 
@@ -198,6 +206,10 @@ def resolved_rule_of(
         template: The recurring definition; see :func:`resolved_definition`
             for the ownership contract.
         ctx: The read pass.
+        comes_on: What *template*'s save says of the rows it adds, from a
+            reader grading or running that save
+            (:meth:`~app.services.balance_at.BalanceContext.resolved_for`);
+            ``None`` from every other.
 
     Returns:
         The resolved value, or ``None`` when the definition does not repeat
@@ -209,11 +221,12 @@ def resolved_rule_of(
     rule = getattr(template, "recurrence_rule", None)
     if rule is None:
         return None
-    return ctx.resolved_recurrence_of(rule)
+    return ctx.resolved_recurrence_of(rule, comes_on)
 
 
 def resolved_definition(
     template: RecurrenceOwner, ctx: BalanceContext,
+    comes_on: RowsComeOn | None = None,
 ) -> ResolvedRecurrence | None:
     """Return what *template*'s recurrence MEANS, narrowed by its destination.
 
@@ -258,6 +271,7 @@ def resolved_definition(
         ctx: The read pass.  Its ``calendar()`` is the schedule the cadence
             resolves against and its ``as_of`` and scenario scope the fold, so
             both halves are measured in one pass.
+        comes_on: See :func:`resolved_rule_of`.
 
     Returns:
         The :class:`~app.services.recurrence.ResolvedRecurrence`, or ``None``
@@ -279,7 +293,7 @@ def resolved_definition(
     # The pass's memo, not a fresh resolution: the forward plan behind the
     # derived stop below walks this same rule to sum the definition's
     # occurrences (plan step R16-b-2), and one pass resolves one rule once.
-    resolved = resolved_rule_of(template, ctx)
+    resolved = resolved_rule_of(template, ctx, comes_on)
     if resolved is None:
         return None
     # The occurrence walk is deliberately NOT run first.  ``resolved_recurrence``
@@ -334,6 +348,15 @@ def resolved_submission(
     until then -- one producer either way, the memo adding nothing but a key;
     the floor is what the memo's method adds now.
 
+    **It is asked as the save it previews** (task#4849): onto a card, the
+    rows come on from the start *spec* states, as a create's do
+    (ruling#4837), so a bill started on Jan 22 on a card whose books open Jan 20
+    lists Jan 16's paycheck, which saving it fills.  **What an EDIT's preview
+    cannot know**: the request names no definition, so one that leaves the
+    start alone is previewed by that stored start rather than by today, and a
+    bill it moves onto a card lists that paycheck's row only once saved
+    (finding#4884).
+
     Args:
         spec: What the form states, unresolved.
         definition: The destination the form names, as an
@@ -359,7 +382,7 @@ def resolved_submission(
             has no baseline scenario (ruling **R-R30**); see
             :func:`resolved_definition`.
     """
-    resolved = ctx.resolved_for(spec, definition)
+    resolved = ctx.resolved_for(spec, definition, RowsComeOn(spec.starts_on))
     if resolved is None:
         return None
     return _narrowed(
@@ -407,6 +430,7 @@ def _narrowed(
 
 def read_definition(
     template: RecurrenceOwner, ctx: BalanceContext,
+    comes_on: RowsComeOn | None = None,
 ) -> RuleReading:
     """Read *template* against *ctx*, keeping the meaning and the placements.
 
@@ -442,6 +466,9 @@ def read_definition(
         template: The recurring definition.  See :func:`resolved_definition`
             for the ownership contract.
         ctx: The read pass.
+        comes_on: See :func:`resolved_rule_of`; a generate pass hands its
+            schedule's
+            (:attr:`~app.services.generation_schedule.GenerationSchedule.comes_on`).
 
     Returns:
         The :class:`~app.services.recurrence.RuleReading`.  Its ``resolved`` is
@@ -457,7 +484,7 @@ def read_definition(
             :func:`~app.services.recurrence.rule_occurrences`.
         BaselineMissingError: See :func:`resolved_definition`.
     """
-    resolved = resolved_definition(template, ctx)
+    resolved = resolved_definition(template, ctx, comes_on)
     if resolved is None:
         return RuleReading(
             resolved=None, placements=(), horizon=ctx.calendar().horizon(),
@@ -471,10 +498,58 @@ def read_definition(
     )
 
 
+def rows_an_edit_adds(
+    template: RecurrenceOwner, ctx: BalanceContext, day: date,
+) -> RowsComeOn:
+    """Return what an edit of *template* will say of the rows it adds, asked BEFORE it.
+
+    The day they come onto a card, and every occurrence the definition names as it
+    stands, the ones its books drop included
+    (:class:`~app.services.recurrence.RowsComeOn` says why those are not the edit's to
+    date).  Each edit door asks this where it captures its other before-images, since
+    the edit overwrites the rule and the accounts it is read off, and hands the one
+    answer to both the save's refusal and its regeneration.
+
+    **Under the rule's own closing**, without a loan's derived stop: an occurrence a
+    payoff had stopped is one no card charged, and it is ahead of the payoff, where a
+    row's own day and the edit's date it alike.
+
+    **A stored rule no walk can read named nothing.**  The edit form is where such a rule
+    is repaired (``_recurrence_form_refusals.UNREPAIRED_CADENCE_CANNOT_BE_CLEARED``), so
+    this must not raise over it; no pass could have written a row by it either.
+
+    Args:
+        template: The owner-checked transaction or transfer template, no field of the
+            edit yet applied.
+        ctx: The edit door's PRE-WRITE read pass.
+        day: The day the rows come on
+            (:meth:`~app.services.recurrence.RecurrenceSubmission.rows_come_on`).
+
+    Returns:
+        The :class:`~app.services.recurrence.RowsComeOn`.
+    """
+    try:
+        resolved = resolved_rule_of(template, ctx)
+        walk = None if resolved is None else ctx.placements_of(resolved)
+    except (RecurrenceResolutionError, RecurrenceGenerationError):
+        logger.warning(
+            "Reading %s %d as naming no occurrence before its edit: its stored "
+            "recurrence rule cannot be walked.",
+            type(template).__name__, template.id, exc_info=True,
+        )
+        walk = None
+    if walk is None:
+        return RowsComeOn(day)
+    return RowsComeOn(day, frozenset(
+        placement.occurrence for placement in (*walk.below_the_books, *walk.kept)
+    ))
+
+
 __all__ = [
     "UnsavedDefinition",
     "read_definition",
     "resolved_definition",
     "resolved_rule_of",
     "resolved_submission",
+    "rows_an_edit_adds",
 ]

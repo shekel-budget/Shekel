@@ -96,7 +96,12 @@ from app.schemas.validation.auth import (
     ReauthSchema,
     RegisterSchema,
 )
-from app.schemas.validation.cards import CardAprSchema, CreditCardTermsSchema
+from app.schemas.validation.cards import (
+    CardAprSchema,
+    CardPaymentSchema,
+    CreditCardTermsSchema,
+    StatementPaymentSchema,
+)
 from app.schemas.validation.categories import (
     CategoryCreateSchema,
     CategoryEditSchema,
@@ -176,6 +181,7 @@ from app.schemas.validation.templates import (
     TemplateUpdateSchema,
 )
 from app.schemas.validation.transactions import (
+    CreditPressSchema,
     InlineTransactionCreateSchema,
     MarkDoneSchema,
     TransactionCreateSchema,
@@ -207,12 +213,15 @@ __all__ = [
     "OpeningRestatementSchema",
     "AppreciationParamsUpdateSchema",
     "CardAprSchema",
+    "CardPaymentSchema",
+    "StatementPaymentSchema",
     "CategoryCreateSchema",
     "CategoryEditSchema",
     "ChangePasswordSchema",
     "CompanionCreateSchema",
     "CompanionEditSchema",
     "CreditCardTermsSchema",
+    "CreditPressSchema",
     "DebtStrategyCalculateSchema",
     "PaycheckLineCreateSchema",
     "PaycheckLineUpdateSchema",

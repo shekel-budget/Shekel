@@ -8,7 +8,6 @@ from decimal import Decimal
 from app.models.pay_period import PayPeriod
 from app.services import ledger_report_service
 from app.services.ledger_report_service import StatementWindow
-from app.services.pay_calendar import calendar_for
 
 from tests._ledger_reads import account_net
 from tests._test_helpers import (
@@ -19,6 +18,7 @@ from tests._test_helpers import (
 )
 
 from ._helpers import (
+    _statement_pass,
     _Y,
     _FIXTURE_OPENING,
     _assert_ledger_self_consistent,
@@ -117,7 +117,7 @@ class TestRichFixtureStatements:
 
             # --- Income statement (year 2099), hand-computed line by line.
             income = ledger_report_service.compute_income_statement(
-                user_id, calendar_for(user_id), StatementWindow("year", year=_Y),
+                _statement_pass(user_id), StatementWindow("year", year=_Y),
             )
             assert income.window_label == "2099"
             assert _labels(income.income.lines) == ["Income: Salary"]
@@ -250,7 +250,7 @@ class TestLoanInterestEscrowInStatements:
 
             # --- Income statement: interest + escrow present, cash absent.
             income = ledger_report_service.compute_income_statement(
-                user_id, calendar_for(user_id), StatementWindow("year", year=_Y),
+                _statement_pass(user_id), StatementWindow("year", year=_Y),
             )
             assert _labels(income.income.lines) == ["Income: Salary"]
             assert income.income.total == Decimal("2000.00")

@@ -8,6 +8,7 @@ from decimal import Decimal
 from app.extensions import db
 from app.models.transaction_entry import TransactionEntry
 
+from tests._cards import add_card
 from tests._test_helpers import (
     an_asserted_day,
     an_entered_day,
@@ -68,20 +69,27 @@ class TestUpdateEntry:
         self, app, auth_client, seed_user, seed_periods,
         seed_entry_template,
     ):
-        """PATCH with is_credit=true toggles a debit entry to credit."""
+        """PATCH with is_credit=true moves a checking purchase onto the owner's card.
+
+        task#3142, ruling#2888: the tick says where the money
+        went, so it MOVES the purchase (``entry_service._details.tick_edit``)
+        and writes no CC flag; it set the flag until then, which the ruling
+        changed.
+        """
         with app.app_context():
+            visa = add_card(seed_user, "Visa")
             txn = seed_entry_template["transaction"]
             entry = _add_entry(txn, seed_user, "50.00", "Kroger")
 
             resp = auth_client.patch(
                 f"/transactions/{txn.id}/entries/{entry.id}",
-                data={"is_credit": "true"},
+                data={"is_credit": "true", "tick_drawn": "true"},
             )
             assert resp.status_code == 200
 
             db.session.expire_all()
             entry = db.session.get(TransactionEntry, entry.id)
-            assert entry.is_credit is True
+            assert (entry.account_id, entry.is_credit) == (visa.id, False)
 
     def test_update_toggle_credit_off(
         self, app, auth_client, seed_user, seed_periods,
@@ -96,7 +104,7 @@ class TestUpdateEntry:
 
             resp = auth_client.patch(
                 f"/transactions/{txn.id}/entries/{entry.id}",
-                data={"is_credit": "false"},
+                data={"is_credit": "false", "tick_drawn": "true"},
             )
             assert resp.status_code == 200
 

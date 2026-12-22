@@ -34,7 +34,7 @@ from app.models.recurrence_rule import RecurrenceRule
 from app.services.recurrence._bounds import NEVER_ENDS, EndBound
 from app.services.recurrence._picker import MonthReading
 from app.services.recurrence._reading import recurrence_spec_with_cadence
-from app.services.recurrence._resolution import RecurrenceSpec
+from app.services.recurrence._spec import RecurrenceSpec
 
 
 class Unset(Enum):
@@ -199,6 +199,26 @@ class RecurrenceSubmission:
             The stated start, or *stored* where the form did not mention it.
         """
         return _over(self.starts_on, stored)
+
+    def rows_come_on(self, rule: RecurrenceRule | None, today: date) -> date:
+        """Return the day the rows this EDIT adds come onto the card they are on.
+
+        The start typed in the edit, else *today* (**ruling#4836**).  The form
+        posts its "Starts on" box on every save, so a start equal to the one it was
+        rendered with was not typed.  Read before the save writes the rule, which may
+        keep another day: a paycheck's repeat stores the payday hosting the one typed.
+
+        Args:
+            rule: The stored rule, before this save writes it, or ``None`` where the
+                definition has none.
+            today: The owner's day.
+
+        Returns:
+            The stated start where it differs from *rule*'s, else *today*.
+        """
+        stored = None if rule is None else rule.starts_on
+        stated = self.starts_on_over(stored)
+        return today if stated is None or stated == stored else stated
 
     def end_bound_over(self, stored: EndBound | None) -> EndBound | None:
         """Return the closing bound the definition has once this is applied.

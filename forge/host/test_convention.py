@@ -6,10 +6,10 @@ from pathlib import Path
 
 import pytest
 
+from convention import Selection, names, select, version
 from fetch import fetch
 from homelab_apply import apply
 from machine import Machine
-from packages import Selection, names, select, version
 from refusal import Refusal
 from sources import Source
 from throwaway import BOTH, Repository, directly, host, terminal

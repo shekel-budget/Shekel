@@ -21,8 +21,10 @@ Every piece root runs is a local Arch package (ruling#5333), built from the comm
       pkgrel=1
 
 - **Config files and units** are files the ``PKGBUILD``'s ``package()`` installs, like any other:
-  units in ``UNITS``, config files under ``etc``.  An apply restarts the running units of each
-  package it changes (``diff.py``).  None is listed in ``backup=``.  pacman keeps a ``backup=``
+  units in ``UNITS``, config files under ``etc``.  A package enables a unit with its own link in
+  ``UNITS/TARGET.wants/``, never by ``systemctl enable``, whose link under ``/etc`` no package
+  holds; such a unit has no ``[Install]``.  An apply restarts the running units of each package it
+  changes (``diff.py``).  None is listed in ``backup=``.  pacman keeps a ``backup=``
   file someone changed, writes the approved one beside it as ``.pacnew``, and ``pacman -Qkk``
   does not count it altered, so the machine would drift from the repository unseen.  A file made
   by hand on this host, such as a secret, is in no package.

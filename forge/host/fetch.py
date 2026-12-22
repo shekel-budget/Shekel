@@ -7,7 +7,7 @@ Each apply fetches, into each source's mirror (``mirror.py``):
 
 Exactly one source must then hold the commit, and at least one of its branches must take it: the
 commit keeps that branch's rule (``sources.py``).  What the apply installs is what the branches
-that take it name (``packages.select``).
+that take it name (``convention.select``).
 """
 
 import re

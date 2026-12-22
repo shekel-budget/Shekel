@@ -7,9 +7,9 @@ from pathlib import Path
 import pytest
 
 from build import Built, Sandbox, build
+from convention import select
 from fetch import fetch
 from machine import Machine
-from packages import select
 from sources import DESCENDS, REACHABLE, Branch, Source
 from throwaway import Build, Repository, directly, new_machine
 

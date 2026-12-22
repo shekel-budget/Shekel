@@ -1,6 +1,7 @@
 """The repositories homelab-apply installs from, as root's sources file names them.
 
-The file is ``/etc/homelab-apply/sources``, root's, in TOML.  Each table is one source, a
+The file is ``sources.toml``, in TOML, beside the program: the package homelab-apply installs it,
+root's, from ``forge/host/sources.toml`` (``homelab_apply.SOURCES``).  Each table is one source, a
 repository, and each table under its ``branches`` one branch it installs from (ruling#5478):
 
     [shekel]
@@ -35,9 +36,9 @@ repository, and each table under its ``branches`` one branch it installs from (r
     branch, any commit that descends from it.
 - A branch's ``packages`` are the names of the packages it may install.  An apply installs, of
   the packages the commit holds, those named by a branch that takes the commit, and leaves out the
-  rest (``packages.select``).  So root's file, never a commit, says what each branch installs: a
-  ``dev`` commit never installs what only ``main`` may.  Each package is named once in the file,
-  so no two branches install the same package.
+  rest (``convention.select``).  So the installed file, never the commit being applied, says what
+  each branch installs: a ``dev`` commit never installs what only ``main`` may.  Each package is
+  named once in the file, so no two branches install the same package.
 
 A source's name also names its mirror and its key (``mirror.py``), so it is a word of lower-case
 letters, digits and hyphens.

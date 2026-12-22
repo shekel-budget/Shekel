@@ -27,8 +27,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from build import FILE, FOLDER, LINK, Built, Entry
+from convention import UNITS
 from machine import Machine, named
-from packages import UNITS
 from refusal import Refusal
 from terminal import visible
 

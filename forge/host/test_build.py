@@ -14,8 +14,8 @@ from pathlib import Path
 import pytest
 
 from build import FILE, FOLDER, LINK, Entry
+from convention import VERSION_VARIABLE, version
 from fetch import fetch
-from packages import VERSION_VARIABLE, version
 from refusal import Refusal
 from sources import Source
 from throwaway import BOTH, Build, Repository, pkgbuild

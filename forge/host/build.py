@@ -1,6 +1,6 @@
 """How homelab-apply builds the commit's packages: as a throwaway account, then re-packed by root.
 
-Every package the commit holds that a branch taking it names (``packages.select``) is built at
+Every package the commit holds that a branch taking it names (``convention.select``) is built at
 every apply and installed, so each apply makes the machine match the commit.  What an apply
 changes is then what each package installs, against the machine, never a guess from which folders
 the commit changed.
@@ -22,7 +22,7 @@ A package is refused when:
 
 - its name or version is not its folder's and the commit's;
 - it has an install script, which pacman would run as root, out of the diff's sight;
-- it lists a ``backup=`` file (``packages.py`` says why);
+- it lists a ``backup=`` file (``convention.py`` says why);
 - it holds an entry that is not a file, a folder or a link, or whose path is not plain and
   relative;
 - an entry is not root's, can be written by another account, or is setuid, setgid or sticky.
@@ -36,7 +36,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
-import packages
+import convention
 from fetch import Fetched
 from refusal import Refusal
 
@@ -113,16 +113,16 @@ def build(fetched: Fetched, names: list[str], folder: Path, sandbox: Sandbox) ->
     """The packages ``names`` of ``fetched``'s commit, built in ``sandbox`` and re-packed into
     ``folder``, in that order.
 
-    An apply builds those ``packages.select`` chooses, and no other.  Raises Refusal when the
+    An apply builds those ``convention.select`` chooses, and no other.  Raises Refusal when the
     build fails or a package breaks the convention.
     """
     if not names:
         return []
     mirror, commit = fetched.mirror, fetched.commit
-    pkgver = packages.version(mirror, commit)
+    pkgver = convention.version(mirror, commit)
     command = ["/bin/sh", "-c", _SCRIPT, "homelab-apply-build", *names]
-    environment = {"PATH": "/usr/bin", "FOLDER": packages.FOLDER,
-                   packages.VERSION_VARIABLE: pkgver}
+    environment = {"PATH": "/usr/bin", "FOLDER": convention.FOLDER,
+                   convention.VERSION_VARIABLE: pkgver}
     ran = subprocess.run(sandbox(command, environment), input=mirror.export(commit),
                          capture_output=True, check=False, env={"PATH": "/usr/bin"})
     if ran.returncode != 0:
@@ -160,7 +160,7 @@ def _packages(archive: bytes, names: list[str]) -> dict[str, bytes]:
             raise Refusal(f"the build's output holds {member.name!r}, which is not the package "
                           f"of a folder it built")
         if parts[0] in made:
-            raise Refusal(f"the build of {packages.FOLDER}/{parts[0]} made more than one "
+            raise Refusal(f"the build of {convention.FOLDER}/{parts[0]} made more than one "
                           f"package")
         made[parts[0]] = content
     if missing := [name for name in names if name not in made]:
@@ -173,7 +173,7 @@ def _repack(name: str, pkgver: str, archive: bytes, folder: Path) -> Built:
 
     Raises Refusal when it breaks the convention.
     """
-    where = f"the package built from {packages.FOLDER}/{name}"
+    where = f"the package built from {convention.FOLDER}/{name}"
     metadata: dict[str, tuple[tarfile.TarInfo, bytes]] = {}
     entries: dict[str, Entry] = {}
     for member, content in _members(archive, where):
@@ -244,7 +244,7 @@ def _check_pkginfo(where: str, name: str, pkgver: str, pkginfo: bytes) -> None:
                       f"by its folder")
     if fields.get("pkgver") != [f"{pkgver}-1"]:
         raise Refusal(f"{where} has the version {fields.get('pkgver')}, not {pkgver}-1: a "
-                      f"PKGBUILD's pkgver is ${packages.VERSION_VARIABLE}, and its pkgrel 1")
+                      f"PKGBUILD's pkgver is ${convention.VERSION_VARIABLE}, and its pkgrel 1")
     if "backup" in fields:
         raise Refusal(f"{where} lists backup= files, {fields['backup']}: pacman would keep a "
                       f"changed one and install the approved one beside it")

@@ -4,16 +4,19 @@
 Josh runs it as root, with the full id of a commit a session pushed.  It fetches the commit into
 root's own mirror of the source holding it, refusing one that breaks the source's rule
 (``fetch.py``, ``sources.py``).  Of the packages the commit holds, it builds those a branch taking
-the commit names (``packages.py``), as a throwaway account, and re-packs each itself
+the commit names (``convention.py``), as a throwaway account, and re-packs each itself
 (``build.py``).  It shows him each package it leaves out and why, then every change the install
 makes to the machine (``diff.py``), and goes on only when he types the commit's first characters
 back (``approval.py``).  Then it installs them in one transaction, records the commit, restarts
 what changed and moves the branch root keeps (``install.py``).
 
-Its sources are root's file ``/etc/homelab-apply/sources``, and its mirrors, builds and lock are
-under ``/var/lib/homelab-apply``, a folder only root reads.  One apply runs at a time: the lock is
-held from before the fetch to the end, so no other apply installs between the diff Josh reads and
-the install he approves.
+Its sources are the file ``sources.toml`` beside the program, which its own package installs
+(``packages/homelab-apply``), so the homelab-apply installed, never the commit it applies, says
+what each branch may install.  Its first install runs this program from a root-only export of the
+commit, which reads the export's own file (``README.md``).  Its mirrors, builds and lock are under
+``/var/lib/homelab-apply``, a folder only root reads.  One apply runs at a time: the lock is held
+from before the fetch to the end, so no other apply installs between the diff Josh reads and the
+install he approves.
 """
 
 import argparse
@@ -28,17 +31,18 @@ from pathlib import Path
 
 from approval import TERMINAL, confirm, open_terminal
 from build import Sandbox, build, systemd_run
+from convention import select
 from diff import diff
 from fetch import fetch
 from install import install
 from machine import THIS, Machine
 from mirror import MIRRORS
-from packages import select
 from refusal import Refusal, Unfinished
 from sources import read_sources
 from terminal import visible_lines
 
-SOURCES = Path("/etc/homelab-apply/sources")
+# Beside the program's own file, a link's target: /usr/lib/homelab-apply once installed.
+SOURCES = Path(__file__).resolve().with_name("sources.toml")
 BUILDS = Path("/var/lib/homelab-apply/builds")
 LOCK = Path("/var/lib/homelab-apply/lock")
 

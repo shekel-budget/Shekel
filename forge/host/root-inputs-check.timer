@@ -1,4 +1,6 @@
-# Runs root-inputs-check each night.
+# Runs root-inputs-check each night.  Its package enables it with a link in timers.target.wants
+# (packages/homelab-apply), so the machine runs it as the commit says, and it has no [Install]:
+# systemctl enable would make a link under /etc, which no package holds.
 [Unit]
 Description=Run root-inputs-check each night
 
@@ -6,6 +8,3 @@ Description=Run root-inputs-check each night
 OnCalendar=*-*-* 04:30:00
 Persistent=true
 RandomizedDelaySec=15min
-
-[Install]
-WantedBy=timers.target

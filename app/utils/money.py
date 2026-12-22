@@ -10,16 +10,18 @@ in the app implies. Python's Decimal default of ``ROUND_HALF_EVEN``
 boundaries and must never be reached implicitly through a bare
 ``.quantize(Decimal("0.01"))``.
 
-This module exposes three rounding helpers and the calendar-month
+This module exposes four rounding helpers and the calendar-month
 denominator every monthly figure divides by. ``round_money`` is the default
 boundary rounding. ``round_money_ceiling`` is the explicitly-named sanctioned
 variant for the savings-goal monthly contribution case, where under-
 funding by a fraction of a cent must never round down. ``round_money_floor``
 is the sanctioned variant for largest-remainder cent allocation, where a
-set of display rows must sum exactly to their already-rounded total --
+set of display rows must sum exactly to their already-rounded total.
+``round_money_to_dollar`` is the sanctioned variant for a figure the law
+itself rounds to the whole dollar: North Carolina's withholding (NC-30) --
 naming each exception at the call site makes the deviation auditable.
 
-Both helpers reject ``float`` input with ``TypeError``. Construction of a
+Every helper rejects ``float`` input with ``TypeError``. Construction of a
 Decimal from a float (``Decimal(0.1)``) re-introduces the float
 imprecision the helper exists to eliminate, so the helper refuses the
 input at the boundary rather than silently rounding an already-imprecise
@@ -78,6 +80,7 @@ from app.enums import InterestAccrualConventionEnum
 from app.utils.dates import month_ordinal
 
 CENTS = Decimal("0.01")
+DOLLARS = Decimal("1")
 ZERO = Decimal("0")
 HUNDRED = Decimal("100")
 
@@ -193,6 +196,43 @@ def round_money_floor(value: Decimal) -> Decimal:
             f"round_money_floor expects Decimal, got {type(value).__name__}: {value!r}"
         )
     return value.quantize(CENTS, rounding=ROUND_FLOOR)
+
+
+def round_money_to_dollar(value: Decimal) -> Decimal:
+    """Round a monetary Decimal to the nearest whole dollar using ``ROUND_HALF_UP``.
+
+    Sanctioned variant for a figure the law rounds to the whole dollar:
+    North Carolina's withholding, whose instructions (NCDOR NC-30, each year
+    2025-2027) round "the final amount to the nearest whole dollar" (step#2682,
+    :func:`app.services.tax_calculator.calculate_state_withholding`).  Half a
+    dollar rounds up, as half a cent does in :func:`round_money`.  Naming
+    the variant at the call site makes the deviation from default
+    ``round_money`` explicit and auditable; callers must never reach a
+    non-default rounding mode implicitly.
+
+    Args:
+        value: a Decimal in full precision. ``float`` is rejected for
+            the same reason as ``round_money``.
+
+    Returns:
+        ``value`` rounded to the dollar and written at the cent, as every
+        money figure is: ``Decimal("102.64")`` becomes ``Decimal("103.00")``,
+        ``Decimal("94.50")`` becomes ``Decimal("95.00")`` and
+        ``Decimal("94.49")`` becomes ``Decimal("94.00")``.
+
+    Raises:
+        TypeError: if ``value`` is not a ``Decimal``. Specifically
+            rejects ``float``.
+    """
+    if not isinstance(value, Decimal):
+        raise TypeError(
+            f"round_money_to_dollar expects Decimal, got {type(value).__name__}: {value!r}"
+        )
+    # The second quantize only writes the whole dollar at the cent, so it
+    # rounds nothing; its mode is named anyway, as every quantize here is.
+    return value.quantize(DOLLARS, rounding=ROUND_HALF_UP).quantize(
+        CENTS, rounding=ROUND_HALF_UP,
+    )
 
 
 def percent_complete(total: Decimal, target: Decimal) -> Decimal:

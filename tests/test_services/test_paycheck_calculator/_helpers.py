@@ -9,6 +9,7 @@ from decimal import Decimal
 from app import ref_cache
 from app.enums import PaycheckLineKindEnum, TaxTypeEnum
 from app.services.pay_calendar import DerivedPeriod
+from app.services.tax_config_service import StateWithholdingRules
 from tests._test_helpers import payroll_basis
 
 
@@ -212,9 +213,28 @@ class FakeFederalRules:
 
 
 class FakeStateTaxRules:
-    def __init__(self, flat_rate="0.045"):
+    """A made-up flat-rate state whose employers withhold on its return's own figures.
+
+    Its withholding figures (step#2682) are its return's: the rate, and the
+    standard deduction (``$0.00`` unless given) with or without a
+    certificate, so a case here grades what it names and not North
+    Carolina's NC-30, which ``test_tax_calculator/test_state_withholding.py``
+    grades.  The paycheck's state line is NC-30's method on them:
+    ``(taxable x 26 - deduction) x rate / 26`` to the whole dollar.  An
+    allowance takes out a made-up $1,000.00 a year.
+    """
+
+    def __init__(self, flat_rate="0.045", standard_deduction="0.00"):
+        self.state_code = "XX"
         self.flat_rate = Decimal(str(flat_rate))
+        self.standard_deduction = Decimal(standard_deduction)
         self.tax_type = TaxTypeEnum.FLAT
+        self.withholding = StateWithholdingRules(
+            rate=self.flat_rate,
+            standard_deduction=self.standard_deduction,
+            allowance=Decimal("1000.00"),
+            no_certificate_deduction=self.standard_deduction,
+        )
 
 
 class FakeFicaRules:
@@ -255,6 +275,9 @@ class FakeProfile:
 
     **It names an owner** (``user_id``, :data:`_STAND_IN_OWNER` by default),
     because ``payroll_basis`` derives the calendar for the profile's owner.
+
+    **Its state certificate is a new profile's** (step#2682): no NC-4 on file
+    (allowances ``None``) and no additional amount.
     """
 
     def __init__(self, pay, raises=None, lines=None,
@@ -276,6 +299,8 @@ class FakeProfile:
         self.extra_withholding = Decimal(str(extra_withholding))
         self.qualifying_children = qualifying_children
         self.other_dependents = other_dependents
+        self.state_withholding_allowances = None
+        self.state_extra_withholding = Decimal("0.00")
 
 
 #: The schedule the raise walks below are priced on (plan step

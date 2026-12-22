@@ -1,7 +1,7 @@
 """The door that removes ONE recorded bank line, and its preview.
 
 step#1241, finding#1458, ruling#5281.  The import refusals are about one LINE,
-and the only undo was a whole IMPORT: a line goes only with the last import
+and the only undo was a whole IMPORT: a line went only with the last import
 showing it, so repairing one reworded line meant deleting every import that
 showed it.  This door removes the line itself.
 

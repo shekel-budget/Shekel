@@ -179,8 +179,9 @@ class TestTheDeleteComesBackToItsPage:
         """21 imports and a delete of one already gone, from page 2.
 
         Nothing is deleted, so page 2 still holds the oldest import and the
-        refusal lands there.  A landing worked out BEFORE the act as though
-        the delete had worked would send it to page 1.
+        refusal lands there with its sentence.  It cannot tell a landing
+        worked out before the act from one worked out after the rollback: the
+        refusal changed nothing, so both are page 2.
         """
         account_id = seed_user["account"].id
         newest_first = _imports(db, seed_user, IMPORTS_PER_PAGE + 1)
@@ -217,8 +218,8 @@ class TestTheDeleteComesBackToItsPage:
     ):
         """A refused delete from page 5 of 2 lands on page 2, not on a 404.
 
-        A refusal lands where the door worked out BEFORE the act, which is the
-        page asked for only while it stands.
+        The rule that places a refusal gives the page asked for only while it
+        stands, and the last page otherwise.
         """
         account_id = seed_user["account"].id
         newest_first = _imports(db, seed_user, IMPORTS_PER_PAGE + 1)

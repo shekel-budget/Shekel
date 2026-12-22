@@ -3,14 +3,14 @@
 step#1241 (finding#1458, ruling#5281).  **The import refusals are about one
 LINE, and the only undo was a whole IMPORT.**  When a bank rewords a line the
 app already holds, ``StatementLineConflict`` refuses the file, and the repair
-it offered was to delete the import that recorded the line.  Since plan step
-``bank_import:X-f6b-1`` a line goes only with the LAST import showing it
-(``budget.remove_line_left_unsighted``), so that repair meant deleting every
-import that showed the line, with every line and accepted match those imports
-alone held.  Measured read-only on production 2026-12-21, that was several
-imports and far more lines than the one being repaired (the figures are in
-step#1241's root-cause check, not here: this repository is public).  This
-door repairs that one line.
+it offered was to delete the import that recorded the line.  From plan step
+``bank_import:X-f6b-1`` until this door a line went only with the LAST import
+showing it (``budget.remove_line_left_unsighted``), so that repair meant
+deleting every import that showed the line, with every line and accepted
+match those imports alone held.  Measured read-only on production
+2026-12-21, that was several imports and far more lines than the one being
+repaired (the figures are in step#1241's root-cause check, not here: this
+repository is public).  This door repairs that one line.
 
 **It is the import delete's act, narrowed to one line, in that door's order**
 (:func:`~._undo.delete_import`): every fact is read while the rows exist; the

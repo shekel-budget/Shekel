@@ -12,8 +12,9 @@ ruling **R-BI10**):
   * :class:`BankStatementLine` -- one line the bank showed: the fact every
     source agrees on.
   * :class:`StatementLineSighting` -- what ONE import said about ONE line.
-    A line is held by the sightings of the imports that showed it, and lives
-    while any sighting does.
+    A line is held by the sightings of the imports that showed it, and never
+    outlives the last of them; since step#1241 it can also be removed on its
+    own, taking every sighting with it.
 
 **None of them moves a figure, and that is the leaf boundary rather than a
 coincidence.**  Recording what a statement said is separable from deciding
@@ -303,11 +304,13 @@ class BankStatementLine(AccountScopedMixin, db.Model):
     holds that source's wording, stated transaction day, running balance,
     category and the MERCHANT its word names (the source's own id for the
     line is a :class:`~app.models.line_source_id.LineSourceId` row, held
-    once, since step#2232).  A line lives while any
-    sighting does
+    once, since step#2232).  Deleting an import takes a line only with its
+    last sighting
     (``budget.remove_line_left_unsighted``, :mod:`app.sighting_infrastructure`),
     which is what lets a second source start recording over the first's
-    span without the two disagreeing about a line neither authored.  Until
+    span without the two disagreeing about a line neither authored.  The
+    line can also be removed on its own, taking every sighting with it
+    (:func:`~app.services.statement_import.remove_line`, step#1241).  Until
     that step the wording lived HERE, so a different wording on a known
     day+amount was read as the bank RESTATING a line and refused the whole
     file (finding **N-303**).
@@ -471,9 +474,11 @@ class BankStatementLine(AccountScopedMixin, db.Model):
     # their ids (``statement_import._record``).  ``delete, delete-orphan``
     # with ``passive_deletes`` so the unit of work agrees with the database
     # about disposal -- a sighting goes with its line -- rather than trying
-    # to null a loaded child's NOT NULL key on the way; no door in ``app/``
-    # deletes a line through the ORM (the trigger and the cascades do), so
-    # this is what a fixture or a psql-less repair gets.
+    # to null a loaded child's NOT NULL key on the way.  No door in ``app/``
+    # deletes a line through the unit of work: an import's delete leaves it
+    # to the trigger, and ``remove_line`` issues one bulk DELETE whose
+    # cascades take the sightings (its comment says why not
+    # ``session.delete``).
     sightings = db.relationship(
         "StatementLineSighting", back_populates="line",
         foreign_keys="[StatementLineSighting.line_id, "
@@ -679,7 +684,9 @@ class StatementLineSighting(db.Model):
 
     **Audit-logged like its siblings, and NOT append-only**: a sighting is
     deleted with its import, which rulings **R-GG(e)** and **R-BAL51**
-    already permit for a level.  When the LAST sighting of a line goes, the
+    already permit for a level, or with its line when the owner removes that
+    line on its own (:func:`~app.services.statement_import.remove_line`,
+    step#1241).  When the LAST sighting of a line goes, the
     line goes with it (``budget.remove_line_left_unsighted``,
     :mod:`app.sighting_infrastructure`) -- so an import's deletion removes
     exactly the lines no other import vouches for, and a line cannot be

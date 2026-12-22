@@ -6,14 +6,15 @@ wrong one?"  step#1241 (finding#1458, ruling#5281).
 
 **The import refusals are about one LINE, and the only undo was a whole
 IMPORT.**  When the bank rewords a line the app already holds, the file is
-refused, and since plan step ``bank_import:X-f6b-1`` a line goes only with the
-last import showing it, so deleting imports repaired one line by deleting
-every import that showed it, with every line and accepted match those imports
-alone held.  This page is the repair: every line recorded as posted on one
-day, its amount, what the bank calls it now, the imports that show it, and its
-own Remove (:func:`~app.services.statement_import.remove_line`).  The
-statements page's recent lines link each day here, and an import a recorded
-line stands in the way of is sent here with its refusal
+refused, and from plan step ``bank_import:X-f6b-1`` until this page a line went
+only with the last import showing it, so deleting imports repaired one line by
+deleting every import that showed it, with every line and accepted match
+those imports alone held.  This page is the repair: every line recorded as
+posted on one day, its amount, what the bank calls it now, the imports that
+show it, and its own Remove
+(:func:`~app.services.statement_import.remove_line`).  The statements page's
+recent lines link each day here, and an import a recorded line stands in the
+way of is sent here with its refusal
 (:class:`~app.services.statement_import.StatementLineInTheWay`).
 
 **A day with nothing recorded is a page, not a 404**: removing the last line
@@ -194,9 +195,10 @@ def remove_statement_line(account_id):
     **A plain POST-redirect-GET**, like the import delete: it names ONE act
     and either does it or refuses it, so a flash carries the whole answer.
     The day it comes back to is the form ACTION's ``day`` argument, read by
-    the page's own reader, so every outcome lands on the page the Remove was
-    pressed on -- the refusals and the database error included, so the owner
-    reads what happened beside the lines it happened to.
+    the page's own reader, so the removal and its refusals land on the page
+    the Remove was pressed on, and the owner reads what happened beside the
+    lines it happened to.  A database error is meant to land there too; until
+    step#5329 it rolls the removal back and answers 500.
 
     Args:
         account_id: The account the line is on.

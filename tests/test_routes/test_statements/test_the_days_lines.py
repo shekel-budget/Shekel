@@ -122,25 +122,66 @@ class TestTheDaysPage:
             data={"line_id": "1"},
         ).status_code == 404
 
-    def test_ANOTHER_users_account_answers_404_and_its_line_stays(
-        self, auth_client, db, seed_user, seed_second_user,
+    def test_ANOTHER_users_account_answers_404_and_their_line_stays(
+        self, auth_client, second_auth_client, db, seed_second_user,
     ):
         """FIRING CONTROL against an IDOR on the read and on the destroy.
 
-        The stranger's line is real, so a 404 here is ownership and not a
-        missing row.
+        The second user has a real line on 03-03.  Their own client then
+        reads it on this page's URL and removes it through this door's URL,
+        so the two 404s before that are ownership: never a missing line, and
+        never a URL that no longer routes.
         """
         theirs = seed_second_user["account"].id
-        _upload(auth_client, seed_user["account"].id, _payload(_DAY_OF_TWO))
-        mine = _line_on(db, date(2026, 3, 3))
+        _upload(second_auth_client, theirs, _payload(_DAY_OF_TWO))
+        their_line = _line_on(db, date(2026, 3, 3)).id
 
         assert _page(auth_client, theirs, "2026-03-03").status_code == 404
-        response = auth_client.post(
+        attempt = auth_client.post(
             f"/accounts/{theirs}/statements/lines/remove?day=2026-03-03",
-            data={"line_id": str(mine.id)},
+            data={"line_id": str(their_line)},
         )
+        assert attempt.status_code == 404
+        db.session.expire_all()
+        assert db.session.get(BankStatementLine, their_line) is not None
 
-        assert response.status_code == 404
+        # The control: the same two URLs, from the line's owner.
+        page = _page(second_auth_client, theirs, "2026-03-03")
+        assert page.status_code == 200
+        assert _form_for(page.get_data(as_text=True), their_line)
+        removed = _remove(second_auth_client, theirs, their_line, "2026-03-03")
+        assert [category for category, _ in _toasts(removed)] == ["info"]
+        db.session.expire_all()
+        assert db.session.get(BankStatementLine, their_line) is None
+
+    def test_ANOTHER_users_line_through_ones_OWN_account_is_refused_as_missing(
+        self, auth_client, second_auth_client, db, seed_user, seed_second_user,
+    ):
+        """The stranger's line id, posted through the caller's own account.
+
+        The account is the caller's, so the route lets them in; the door then
+        refuses a line that is not on it in the very sentence an id naming no
+        line gets, so the answer says nothing of the stranger's line, which
+        stays.
+        """
+        theirs = seed_second_user["account"].id
+        _upload(second_auth_client, theirs, _payload(_DAY_OF_TWO))
+        their_line = _line_on(db, date(2026, 3, 3)).id
+        no_line = max(
+            line.id for line in db.session.query(BankStatementLine)
+        ) + 1000
+        mine = seed_user["account"].id
+
+        stranger = _toasts(_remove(auth_client, mine, their_line, "2026-03-03"))
+        missing = _toasts(_remove(auth_client, mine, no_line, "2026-03-03"))
+
+        assert stranger == missing == [(
+            "danger",
+            "That bank line is no longer there.  Reload the page; nothing was "
+            "changed.",
+        )]
+        db.session.expire_all()
+        assert db.session.get(BankStatementLine, their_line) is not None
         assert db.session.query(BankStatementLine).count() == 3
 
     def test_the_statements_page_links_each_recent_day_here(

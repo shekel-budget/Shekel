@@ -270,11 +270,12 @@ class StatementLineInTheWay(StatementImportError):
     this class ends every one of them with says so.
 
     **The sentence used to say to delete imports, and that repaired nothing
-    it named.**  Since plan step ``bank_import:X-f6b-1`` a line goes only
-    with the LAST import showing it, its ids with it (**ruling#2233**), so
-    deleting "the import that recorded it" left the file refused while
-    another import still showed the line, and deleting every import that
-    did took every line and accepted match those imports alone held.
+    it named.**  From plan step ``bank_import:X-f6b-1`` until step#1241 a
+    line went only with the LAST import showing it, its ids with it
+    (**ruling#2233**), so deleting "the import that recorded it" left the
+    file refused while another import still showed the line, and deleting
+    every import that did took every line and accepted match those imports
+    alone held.
 
     **Removing the lines named clears this refusal, and every one is
     needed.**  Each refusal names every recorded line whose presence refuses

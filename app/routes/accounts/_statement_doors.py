@@ -97,16 +97,18 @@ class StatementDoorContext:
         lands: ``refusal -> URL``: where to send the user once the act has
             FINISHED, worked out then from how it finished, or ``None`` for
             :attr:`target`.  Called with the designed refusal that stopped
-            the act, or with ``None`` once the act has COMMITTED; a database
-            error keeps :attr:`target`, since it rolls back to the state that
-            was worked out from.  For a door whose outcome is seen on
-            another page (step#1241): deleting the only import on the last
-            page of imports takes that page with it, so the delete lands on
-            the last page there is; and an import a recorded line stands in
-            the way of is repaired on the page of that line's day, so the
-            refusal lands there.  ONE function per door rather than one per
-            outcome, because the question is one: where this request's answer
-            is read.
+            the act, or with ``None`` once the act has COMMITTED.  A database
+            error is meant to keep :attr:`target`, since it rolls back to the
+            state that was worked out from; today it answers 500 instead,
+            because its arm hands ``DbErrorContext`` this URL where a
+            ``RedirectTarget`` belongs (step#5329).  For a door whose outcome
+            is seen on another page (step#1241): deleting the only import on
+            the last page of imports takes that page with it, so the delete
+            lands on the last page there is; and an import a recorded line
+            stands in the way of is repaired on the page of that line's day,
+            so the refusal lands there.  ONE function per door rather than
+            one per outcome, because the question is one: where this
+            request's answer is read.
     """
 
     logger: logging.Logger

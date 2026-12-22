@@ -589,13 +589,16 @@ def delete_statement_import(account_id):
     **It comes back to the page of imports it was pressed on, or to the last
     page when that one is gone** (step#1241): deleting the only import on the
     last page takes that page with it, and the page reader 404s a page that is
-    not there.  So where it lands is worked out twice from one rule: before
-    the act, for a refusal or a database error, which roll back to that
-    state; and after the commit, for the delete that worked
-    (:attr:`~._statement_doors.StatementDoorContext.lands`).  A page that
-    is already gone when the form is posted -- another tab deleted its last
-    import first -- is not a reason to refuse this delete, so it lands on the
-    last page too rather than 404ing.
+    not there.  So where it lands is worked out by one rule, ``landing()``,
+    once the act has finished, whether it deleted or was refused
+    (:attr:`~._statement_doors.StatementDoorContext.lands`): a refusal rolls
+    back, so the rule gives what it gave before the act, unless another tab
+    changed the imports meanwhile and then the page there is now.  A form the
+    schema refuses never reaches the act and lands where the rule gave before
+    it; a database error is meant to land there too, and answers 500 until
+    step#5329.  A page that is already gone when the form is posted
+    -- another tab deleted its last import first -- is not a reason to refuse
+    this delete, so it lands on the last page too rather than 404ing.
 
     Args:
         account_id: The account whose import to delete.
@@ -638,9 +641,9 @@ def delete_statement_import(account_id):
                 "changed."
             ),
             target=target,
-            # A refusal or a database error rolls back to the state *target*
-            # was worked out from, so only the delete that worked asks again.
-            lands=lambda refusal: target if refusal is not None else landing(),
+            # The deletion and its refusal alike: a refusal rolled back, so
+            # asking again gives *target* unless another tab moved the imports.
+            lands=lambda _refusal: landing(),
         ),
         lambda: delete_import(import_id, current_user.id, account.id),
         lambda removal: _removal_flash(account.id, removal),

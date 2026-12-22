@@ -9,11 +9,19 @@ import re
 import pytest
 
 from app.models.statement_import import BankStatementLine, StatementImport
-from app.services.statement_import import bank_levels, remove_line
+from app.services.statement_import import bank_levels
 from app.utils.log_events import EVT_STATEMENT_IMPORTED
 from tests.test_services.test_statement_import import _csv_builder as build
 
-from ._helpers import _ENTRIES, _placed_on, _payload, _flash_toasts, _upload
+from ._helpers import (
+    _ENTRIES,
+    _flash_toasts,
+    _payload,
+    _placed_on,
+    _remove,
+    _toasts,
+    _upload,
+)
 
 
 class TestTheAccountPageLinksHere:
@@ -784,15 +792,19 @@ class TestTheAccountPageLinksHere:
         the import's own among them, and the release names no import because
         every import that showed the line had its balance worked out over
         it.  The badge names that event beside the deleted import's, rather
-        than claiming an import was deleted when none was.  The door is
-        called directly: the page that presses Remove is task#5288's.
+        than claiming an import was deleted when none was.  The line is
+        removed the way the owner removes it, through its day's Remove form.
         """
         _upload(auth_client, seed_user["account"].id, _payload())
         doomed = db.session.query(BankStatementLine).filter(
             BankStatementLine.posted_on == date(2026, 3, 2),
-        ).one()
-        remove_line(doomed.id, seed_user["user"].id, seed_user["account"].id)
-        db.session.commit()
+        ).one().id
+        removed = _remove(
+            auth_client, seed_user["account"].id, doomed, "2026-03-02",
+        )
+        # The setup asserts its own success: a removal that did not happen
+        # would leave the badge below unexplained.
+        assert [category for category, _ in _toasts(removed)] == ["info"]
 
         page = auth_client.get(
             f"/accounts/{seed_user['account'].id}/statements"

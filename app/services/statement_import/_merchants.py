@@ -135,9 +135,10 @@ def forget_merchants(account_id: int, merchant_ids: "list[int]") -> int:
     invariant.  What separates the two evaluations is the window between the
     page's GET and the door's POST, and it fails CLOSED: a sighting recorded
     or a rule stated for a listed merchant in that window makes this DELETE
-    raise under the two ``NO ACTION`` foreign keys, and the door rolls the
-    whole removal back with its "nothing was changed" sentence -- where the
-    sweep would have succeeded with a count the confirmation never showed.
+    raise under the two ``NO ACTION`` foreign keys, and the whole removal
+    rolls back -- where the sweep would have succeeded with a count the
+    confirmation never showed.  The door's database-error arm is meant to say
+    "nothing was changed" then, and answers 500 until step#5329.
     It runs AFTER the sightings are gone, because a sighting names its
     merchant under ``fk_statement_line_sightings_merchant_account`` (ruling
     **R-BI16**) and would refuse the delete while it stood.  It lived in

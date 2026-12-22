@@ -135,9 +135,10 @@ class ImportRemoval:  # pylint: disable=too-many-instance-attributes
         lines_removed: Bank lines this import ALONE had sighted, and which
             went with it (plan step ``bank_import:X-f6b-1``, ruling
             **R-BI10**).  A line another import also sighted stays, whichever
-            of the two showed it first, because a line lives while any
-            sighting does.  *It read "lines this import had FIRST recorded"
-            until that step*, when a line belonged to one import.
+            of the two showed it first, because an import's delete takes a
+            line only with its last sighting.  *It read "lines this import
+            had FIRST recorded" until that step*, when a line belonged to one
+            import.
         matches_released: Accepted matches that named at least one of those
             lines.  Each is released whole, so a match spanning two imports
             frees the other import's lines back to unexplained as well.

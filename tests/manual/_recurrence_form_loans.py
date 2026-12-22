@@ -13,6 +13,7 @@ Split out of ``verify_recurrence_form.py`` when it passed 1,000 lines
 (task#2680).
 """
 from _recurrence_form_kit import (
+    CARD_PAYMENTS,
     DEV_BASE_URL,
     _check,
     _leave_date,
@@ -336,7 +337,8 @@ def _edit_form_ids() -> dict[str, str | None]:
     Read off the database THE APP IS POINTED AT (:data:`DEV_DATABASE`), for the
     owner the saved session belongs to: the loan-payment table's oldest
     active recurring transfer into a loan (the standing payment, pinned), an
-    active repeating transfer whose destination is NOT a loan (free to move),
+    active repeating transfer whose destination is NOT a loan (free to move:
+    never a card's own payment, whose form renders no recurrence control),
     and an active transfer into a loan that does not repeat yet (about to
     author).  The third seldom exists on a clone -- the recipe creates one
     through the create form -- so its arm prints SKIPPED rather than passing
@@ -363,7 +365,7 @@ def _edit_form_ids() -> dict[str, str | None]:
     pinned = _sql(base + f"AND to_account_id IN {loans} AND id IN {rules} "
                   "ORDER BY id LIMIT 1")
     repeating = _sql(base + f"AND to_account_id NOT IN {loans} AND id IN {rules} "
-                     "ORDER BY id LIMIT 1")
+                     f"AND id NOT IN {CARD_PAYMENTS} ORDER BY id LIMIT 1")
     one_off = _sql(base + f"AND to_account_id IN {loans} AND id NOT IN {rules} "
                    "ORDER BY id LIMIT 1")
     return {

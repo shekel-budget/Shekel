@@ -1,7 +1,7 @@
 """a pay stub records its year-to-date column
 
 Revision ID: 59ed0a8d3ea0
-Revises: d1d2e5807413
+Revises: a7c4e9b2d6f1
 Create Date: 2026-12-21
 
 Step#2637's task#5252, rulings ruling#5247 ("A stub's year-to-date figures
@@ -55,7 +55,7 @@ import sqlalchemy as sa
 
 # Revision identifiers, used by Alembic.
 revision = "59ed0a8d3ea0"
-down_revision = "d1d2e5807413"
+down_revision = "a7c4e9b2d6f1"
 branch_labels = None
 depends_on = None
 

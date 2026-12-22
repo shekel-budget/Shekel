@@ -49,12 +49,13 @@ from decimal import Decimal
 
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.services.cash_ledger import baseline_amount_basis
+from app.services.balance_at import BalanceContext
 from app.services.match_press import Press, Shown
 from app.services.pay_calendar import DerivedPeriod, FiledRow
 from app.services.transfer_legs import key_order
+from app.services.transfer_service import BalanceAnswer
 
-from . import _purchases, _rows, _transactions, _transfers
+from . import _marked, _purchases, _rows, _transactions, _transfers
 from ._offers import (
     OutstandingGroup,
     ReconcileSubmission,
@@ -317,7 +318,9 @@ def _summarise(groups: "tuple[OutstandingGroup, ...]") -> OutstandingSet:
     )
 
 
-def outstanding_set(statement: _rows.Statement) -> OutstandingSet:
+def outstanding_set(
+    statement: _rows.Statement, ctx: BalanceContext,
+) -> OutstandingSet:
     """Return what this account has not been seen to have paid for, grouped.
 
     The reconcile panel's list.  It asks each arm what it still owes against
@@ -382,10 +385,13 @@ def outstanding_set(statement: _rows.Statement) -> OutstandingSet:
             not independent facts, and the same value is what the WRITE half
             takes (:class:`ReconcileSubmission`) -- so the offer set and the
             tick cannot describe different statements.
+        ctx: The route's read pass for the statement's owner, whose basis prices
+            every offer (task#2859).  It holds a card's fold, so a route that
+            has just written opens a fresh one.
 
     Raises:
         BaselineMissingError: From
-            :func:`~app.services.scenario_resolver.require_baseline_scenario`,
+            :meth:`~app.services.balance_at.BalanceContext.amounts`,
             answered by the application-level handler that renders the
             setup-recovery page (ruling **R-BW**).  The RAISING form is right
             on that ruling's own criterion: the panel prices every offer from
@@ -407,7 +413,7 @@ def outstanding_set(statement: _rows.Statement) -> OutstandingSet:
         siblings said 53 and 46, so one package held two answers to one count.
         Finding **N-227** owns that bound.
     """
-    blocks = _purchases.outstanding_purchases(statement)
+    blocks = _purchases.outstanding_purchases(statement, ctx)
     # **ONE amount basis for the whole panel** (plan step X-au-j, finding
     # **N-295**).  Both source-row arms price their offered rows through the
     # settle composition (``transaction_service.settle_amounts_by_key``, one
@@ -419,11 +425,10 @@ def outstanding_set(statement: _rows.Statement) -> OutstandingSet:
     # tier up, which ``amount_basis``'s own docstring names, and N-295 records
     # it at these two call sites by name.
     #
-    # The BASELINE pin and its Phase-1 deferral are stated ONCE, in
-    # ``cash_ledger.baseline_amount_basis`` -- three surfaces make the same
-    # pin and spelling it at each was three places to edit when what-if
-    # scenarios land.  It matches the ground ``_rows.outstanding_scope`` gives
-    # for not filtering the offer set on ``scenario_id``.
+    # It is the read pass's own (task#2859), which holds the BASELINE pin and
+    # whose deriver prices a card's worked-out payment.  The pin matches the
+    # ground ``_rows.outstanding_scope`` gives for not filtering the offer set
+    # on ``scenario_id``.
     #
     # **A foreign-scenario row would RAISE out of this panel**, where the
     # review pass one package over reports it instead
@@ -432,7 +437,7 @@ def outstanding_set(statement: _rows.Statement) -> OutstandingSet:
     # ``unpriceable``).
     # The two passes answer it differently on purpose and neither is reachable
     # today; stated so the next reader does not assume symmetry.
-    basis = baseline_amount_basis(statement.owner_id)
+    basis = ctx.amounts()
     # The purchase and transaction arms union on the parent ROW's id: both key
     # a ``budget.transactions`` id, so an envelope's purchases and its close
     # meet in one block.
@@ -467,7 +472,11 @@ def outstanding_set(statement: _rows.Statement) -> OutstandingSet:
     return _summarise(_sectioned(groups))
 
 
-def record_reconciliation(submission: ReconcileSubmission) -> int:
+def record_reconciliation(
+    submission: ReconcileSubmission,
+    *,
+    balance_answers: dict[int, BalanceAnswer] | None = None,
+) -> int:
     """Record everything a statement settled, in the ONE order that works.
 
     The write union.  Each arm still owns what a tick MEANS for its own rows
@@ -532,6 +541,12 @@ def record_reconciliation(submission: ReconcileSubmission) -> int:
     transfer beneath them mean all six or none, so a commit between the arms
     would leave the part that failed invisible behind a rendered success.
 
+    **The payments unticked on a card's list come after every tick**
+    (**ruling#5128**), and that order is load-bearing: a payoff's figure is worked out
+    from what the card owes, and the page drew it with these payments in the balance.
+    Taken out first, the figure in its box would no longer be the one worked out, and
+    an untouched tick would book it as one the owner typed.
+
     **Nothing re-checks the anchor corrections at the act's close any more.**
     The act held every settle's re-check of the stored ledger's anchor
     corrections and ran it once at its close
@@ -542,14 +557,21 @@ def record_reconciliation(submission: ReconcileSubmission) -> int:
     Args:
         submission: The :class:`ReconcileSubmission` -- one statement's worth of
             ticks, already parsed and owner-scoped by the route.
+        balance_answers: ``{transfer id: answer}``, whether the balance typed for the
+            card already includes a payment.  On the paying account's list, of a
+            payment whose amount the owner typed over (**ruling#5127**): a door
+            that could ask passes a map, empty where nobody answered, and an
+            unanswered question refuses the save.  On the card's own, of each payment
+            it shows already marked paid (**ruling#5128**).  ``None`` is a door
+            that asks nobody.
 
     Returns:
         How many of the submitted ticks actually LANDED, across all three arms
-        -- never what was asked for.  The caller compares it against what was
-        submitted to tell a user their ticks landed on rows something else had
-        already moved.  **One total rather than a tuple per arm**, because that
-        is the only thing the caller does with them and a per-arm breakdown
-        would be three numbers nobody adds up differently.
+        -- never what was asked for, and never a payment unticked.  The caller
+        compares it against what was submitted to tell a user their ticks landed
+        on rows something else had already moved.  **One total rather than a tuple
+        per arm**, because that is the only thing the caller does with them and a
+        per-arm breakdown would be three numbers nobody adds up differently.
 
     Raises:
         ValidationError: A ticked ``$0.00`` box (ruling **R-CC125**), or
@@ -563,7 +585,10 @@ def record_reconciliation(submission: ReconcileSubmission) -> int:
             the whole save, at its close -- so a tick whose settle reaches no
             match step, its purchase deleted in another tab, still refuses
             the save when its row's caption named a line, ledger row
-            **BAL-597**).
+            **BAL-597**), or an amount typed over a payoff with nobody saying
+            whether the card's typed balance includes it (``PageOutOfDate``,
+            **ruling#5127**), or a payment unticked that the card's list no
+            longer shows (``PageOutOfDate``, **ruling#5128**).
         RuntimeError: A ticked row names a pay period the submission's calendar
             does not hold
             (:meth:`~app.services.pay_calendar.PayCalendar.require_period`, via
@@ -602,9 +627,10 @@ def record_reconciliation(submission: ReconcileSubmission) -> int:
                     submission.transaction_ids, submission.corrections,
                 ),
                 (
-                    _transfers.ARM,
+                    _transfers.arm_hearing(balance_answers),
                     submission.transfer_ids, submission.transfer_corrections,
                 ),
             )
         )
+        _marked.leave_out(statement, balance_answers or {}, press=press)
     return purchases + source_rows

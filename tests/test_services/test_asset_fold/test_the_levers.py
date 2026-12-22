@@ -28,7 +28,6 @@ from app import ref_cache
 from app.enums import StatusEnum
 from app.services import balance_at, transfer_service
 from app.services.balance_at import ProjectionLevers
-from app.services.cash_flow_set import CashFlowSet
 from app.services.investment_projection import AccountPayrollFeed
 from tests._test_helpers import (
     an_entered_day,
@@ -631,9 +630,7 @@ class TestThePassFoldsOncePerLeverSet:
             [balance] = balance_at.forward_balances(
                 {account: _OPENING}, ctx, [_HORIZON],
             )[account.id]
-            view = balance_at.grid_balance_view(
-                CashFlowSet.single(account), ctx,
-            )
+            view = balance_at.grid_balance_view(account, ctx)
 
         assert view.columns[seed_periods[-1].id].balance == balance
         assert [reach for *_, reach in folds] == [_HORIZON]

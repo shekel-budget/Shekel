@@ -12,6 +12,7 @@ from app.models.ref import (
     AmountSource,
     BusinessDayShift,
     CalcMethod,
+    CardPaymentMode,
     PaycheckLineKind,
     FilingStatus,
     GoalMode,
@@ -60,6 +61,7 @@ from app.models.transfer_template import TransferTemplate
 from app.models.transfer import Transfer
 from app.models.template_amount_version import TemplateAmountVersion
 from app.models.loan_payment_settings import LoanPaymentSettings
+from app.models.card_payment_settings import CardPaymentSettings
 from app.models.savings_goal import SavingsGoal
 from app.models.interest_params import InterestParams
 from app.models.loan_params import LoanParams
@@ -111,6 +113,7 @@ __all__ = [
     "AmountSource",
     "BusinessDayShift",
     "CalcMethod",
+    "CardPaymentMode",
     "PaycheckLineKind",
     "FilingStatus",
     "GoalMode",
@@ -152,6 +155,7 @@ __all__ = [
     "Transfer",
     "TemplateAmountVersion",
     "LoanPaymentSettings",
+    "CardPaymentSettings",
     "SavingsGoal",
     "InterestParams",
     "LoanParams",

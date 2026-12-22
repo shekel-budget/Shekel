@@ -7,6 +7,7 @@ from decimal import Decimal
 from app.models.category import Category
 from app.models.transaction import Transaction
 from app.services.cash_ledger import derived_amount_basis
+from app.services.balance_at import BalanceContext
 from app.services.spending_report_service import compute_spending_report
 from app.services.spending_report_service._surprises import _MAX_SURPRISES, _build_surprises
 from app.services.spending_report_service._breakdown import _build_breakdown, _build_changes
@@ -38,7 +39,7 @@ class TestDeltas:
             db.session.commit()
 
             report = compute_spending_report(
-                seed_user["user"].id, _pp_window(seed_periods[1]),
+                BalanceContext.build(seed_user["user"].id), _pp_window(seed_periods[1]),
                 user_settings=None,
             )
             assert [g.group_name for g in report.breakdown] == ["Home", "Auto"]
@@ -79,7 +80,7 @@ class TestDeltas:
             db.session.commit()
 
             report = compute_spending_report(
-                seed_user["user"].id, _pp_window(seed_periods[1]),
+                BalanceContext.build(seed_user["user"].id), _pp_window(seed_periods[1]),
                 user_settings=None,
             )
             home = _group(report, "Home")
@@ -105,7 +106,7 @@ class TestDeltas:
             db.session.commit()
 
             report = compute_spending_report(
-                seed_user["user"].id, _pp_window(seed_periods[1]),
+                BalanceContext.build(seed_user["user"].id), _pp_window(seed_periods[1]),
                 user_settings=None,
             )
             rows = report.changes
@@ -136,7 +137,7 @@ class TestDeltas:
             db.session.commit()
 
             report = compute_spending_report(
-                seed_user["user"].id, _pp_window(seed_periods[1]),
+                BalanceContext.build(seed_user["user"].id), _pp_window(seed_periods[1]),
                 user_settings=None,
             )
             assert [r.item_name for r in report.changes] == [
@@ -163,7 +164,7 @@ class TestDeltas:
             db.session.commit()
 
             report = compute_spending_report(
-                seed_user["user"].id, _pp_window(seed_periods[0]),
+                BalanceContext.build(seed_user["user"].id), _pp_window(seed_periods[0]),
                 user_settings=None,
             )
             tied = [

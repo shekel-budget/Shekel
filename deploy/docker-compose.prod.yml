@@ -116,7 +116,8 @@
 # scalars; the only keys this file sets are ``image`` and
 # ``pull_policy`` (the pin, below), ``environment.*``, ``secrets``,
 # ``networks`` (replaces the app's list), ``profiles`` (adds disabled
-# to nginx), and the db's ``command`` and ``volumes``.  Every
+# to nginx), the db's ``command`` and ``volumes``, and the app's
+# ``volumes`` (replaced, so it mounts no static volume).  Every
 # hardening field on the app, migrate and db services flows through
 # to the shared-mode runtime unchanged.  Verified by ``docker
 # compose -f docker-compose.yml -f deploy/docker-compose.prod.yml
@@ -273,16 +274,20 @@
 #     # File modes: compose v2 (non-Swarm) IGNORES the uid:/gid:/mode:
 #     # fields on a secret reference -- the container sees the HOST
 #     # file's ownership and mode (see .claude/rules/deploy.md).  The
-#     # secrets the app image alone reads are read by uid 1000 (the
-#     # ``shekel`` user), which matches the operating user's uid, so
-#     # 0600 works:
-#     chmod 0600 /opt/docker/shekel/secrets/secret_key \
+#     # two the app image alone reads go to its group, 65520 (the
+#     # Dockerfile's USER), mode 0640 (ruling#5384): the app reads them
+#     # through that group, and an image from before ruling#5382, which
+#     # runs as uid 1000, the operating user's uid on this host, reads
+#     # them as their owner, so a rollback to one reads them too:
+#     sudo chgrp 65520 /opt/docker/shekel/secrets/secret_key \
+#                      /opt/docker/shekel/secrets/totp_encryption_key
+#     chmod 0640 /opt/docker/shekel/secrets/secret_key \
 #                /opt/docker/shekel/secrets/totp_encryption_key
 #     # The three the DB container reads, as uid 70 (postgres), which
 #     # cannot read a josh-owned 0600 file.  Either chown each to 70
-#     # with mode 0600, which would shut out the app image's uid 1000
-#     # from the two it also reads, or leave them 0644 and rely on the
-#     # 0700 directory for containment -- the deployed posture is the
+#     # with mode 0600, which would shut out the app image's user from
+#     # the two it also reads, or leave them 0644 and rely on the 0700
+#     # directory for containment -- the deployed posture is the
 #     # latter:
 #     chmod 0644 /opt/docker/shekel/secrets/postgres_password \
 #                /opt/docker/shekel/secrets/app_role_password \
@@ -416,16 +421,17 @@ services:
   # host copy /opt/docker/shekel/deploy/valkey/), start.sh, which
   # hashes this file's password into them, and the server flags.
   #
-  # The password file, 0640, and the host copy of deploy/valkey/ are
+  # The password file, 0644, and the host copy of deploy/valkey/ are
   # made by scripts/reconcile_prod_to_canonical.sh (steps 3 and 7) on a
   # fresh host, and on the host that ran Redis by the Valkey cutover,
   # plan#1183's host steps.
   # Mode rationale: compose v2 ignores the uid/gid/mode fields on a file
-  # secret's reference; the container sees the HOST file.  The valkey
-  # image runs as uid 999 gid 1000, and gid 1000 is the operating
-  # user's group on this host, so 0640 group-read suffices -- no
-  # world-readable bit, and the 0700 secrets/ directory contains the
-  # rest.  The app runs as uid 1000, the file's owner.
+  # secret's reference; the container sees the HOST file.  Three users
+  # read it: the valkey image's (uid 999, gid 1000), the app's (65520,
+  # the Dockerfile's USER) and, after a rollback, an image from before
+  # ruling#5382 (uid 1000, the file's owner).  No one group holds the
+  # first two, so it is 0644, as the three the database reads are
+  # (ruling#5384), and the 0700 secrets/ directory contains it.
   valkey:
     environment:
       VALKEY_PASSWORD: ""
@@ -490,8 +496,11 @@ services:
       #
       # Compose ignores a file secret's uid, gid and mode outside Swarm,
       # so the container sees each host file's own owner and mode: the
-      # app's user, uid 1000 (the Dockerfile's ``USER 1000:1000``), reads
-      # them as the host files' owner, the operating user, uid 1000 too.
+      # app's user, 65520 (the Dockerfile's ``USER``), reads secret_key
+      # and totp_encryption_key through their group, 65520, and the other
+      # two through their 0644 mode; an image from before ruling#5382,
+      # uid 1000, reads all four as their owner, the operating user (the
+      # file-level DOCKER SECRETS block).
       - source: secret_key
         target: secret_key
       - source: app_role_password
@@ -500,6 +509,21 @@ services:
         target: totp_encryption_key
       - source: valkey_password
         target: valkey_password
+    # No static-files volume: the shared Nginx proxies every path to the
+    # app, which serves its own static files, so nothing reads one, and
+    # with none mounted the entrypoint copies nothing (entrypoint.sh).
+    # So neither this image nor an older one a rollback starts copies
+    # into a volume the other's number owns (ruling#5383).
+    # ``!override`` replaces the base file's list, which compose would
+    # otherwise merge with this one by mount point, so the socket's mount
+    # is restated here as the base file writes it.
+    volumes: !override
+      - type: volume
+        source: valkey-socket-65520
+        target: /run/valkey
+        read_only: true
+        volume:
+          nocopy: true
     networks:
       - backend
       - shekel-frontend
@@ -526,9 +550,9 @@ services:
       # as unset rather than tried as a password.
       OWNER_ROLE_PASSWORD: ""
     secrets:
-      # Read by the app image's user, uid 1000, as the host file's owner;
-      # the db's user, uid 70, reads it through the file's 0644 mode (the
-      # file-level DOCKER SECRETS block).
+      # Read through the file's 0644 mode by the app image's user, 65520,
+      # and by the db's, uid 70, and by an image from before ruling#5382,
+      # uid 1000, as its owner (the file-level DOCKER SECRETS block).
       - source: owner_role_password
         target: owner_role_password
 

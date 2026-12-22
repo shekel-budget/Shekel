@@ -25,7 +25,7 @@ from app.models.ref import (
     CalcMethod,
     RaiseType,
 )
-from app.routes._recurrence_conflict_chooser import flash_retained_notice
+from app.routes._retained_notice import flash_retained_notice
 from app.routes._redirect_target import RedirectTarget
 from app.routes._recurrence_form_render import (
     RecurrenceEnd,

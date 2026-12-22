@@ -1,10 +1,12 @@
 """A settled payment moved to another account: the account it LEFT reads its asserted balance.
 
-A settled bill's Paid from is corrected after the fact through the door a
-user's correction runs (``transaction_service.apply_requested_status``).  The
-payment's movement then stands on the NEW account, and the account it left
-holds no payment, so the worked-out read must re-derive that account's
-correction from its records and read it back on its assertion.
+A settled bill's payment leaves an account after the fact: between two cash
+accounts by correcting its Paid from (``transaction_service
+.apply_requested_status``), and off a card by Undo CC and a fresh Paid, a
+card's only way off (ruling#3227, task#3289).  The payment's
+movement then stands on the NEW account, and the account it left holds no
+payment, so the worked-out read must re-derive that account's correction from
+its records and read it back on its assertion.
 
 **These two cases were deleted with the stored ledger's re-check they also
 graded** (task#3097, commit 8c6454559, as
@@ -33,6 +35,7 @@ from app.models.account import AccountAnchorHistory
 from app.services import anchor_service, transaction_service
 from app.services.anchor_service import AnchorTrueUpOutcome
 from app.services.settle_day import SettleDay
+from tests._cards import tick_the_purchases
 from tests._ledger_reads import account_net
 from tests._test_helpers import (
     create_account_of_type,
@@ -66,8 +69,9 @@ def _settled_bill_paid_from(seed_user, period, tender, day, *, account=None):
     """Return a $120.00 bill settled from *tender* on *day*, committed.
 
     The bill's own account is *account*, the seed's Checking when ``None``.
-    A payment may be paid from its row's own account, the owner's checking
-    account or a credit card.
+    A payment may be paid from its row's own account or any account of the
+    owner's that holds cash, never a card but the row's own
+    (ruling#3227).
     """
     template = make_expense_template(
         _db.session, seed_user, amount="120.00", name="Hotel",
@@ -96,20 +100,29 @@ def _move_paid_from(row, account) -> None:
 class TestAMovedPaymentLeavesTheAccountItLeftOnItsAssertion:
     """The account a settled payment leaves reads its asserted balance."""
 
-    def test_a_paid_from_moved_off_a_card_leaves_the_card_on_its_opening(
+    def test_a_payment_taken_off_a_card_leaves_the_card_on_its_opening(
         self, app, db, seed_user, seed_periods,
     ):
-        """A $120.00 card payment moved to Checking: the card still reads -$500.00.
+        """A $120.00 payment taken off a card and paid from Checking: the card reads -$500.00.
 
-        The card opens at -$500.00, asserted on its opening day, and the bill
-        is settled from it that day, so the assertion absorbs it: the card's
-        lines are the -500.00 opening, the -120.00 payment and a +120.00
-        true-up.  Moved to Checking, the card's records hold no payment, so
-        its true-up returns to 0.00 and Checking carries the payment on top
-        of its 2024 opening:
+        The card opens at -$500.00, asserted on its opening day, and a bill on
+        Checking is put on the card that day by a Credit press and ticked on
+        that balance (ruling ruling#5061), so the
+        assertion absorbs it: the card's lines are the -500.00 opening, the
+        -120.00 payment and a +120.00 true-up.  Undo CC takes the payment off
+        the card, and Paid from Checking that day books it there, so the
+        card's records hold no payment, its true-up returns to 0.00, and
+        Checking carries the payment on top of its 2024 opening:
 
             card     -500.00 opening + 0.00 true-up = -500.00
             Checking 1,000.00 opening - 120.00 payment = 880.00
+
+        ruling#5019 (task#4796).  Dev's case moved the payment by
+        correcting its Paid from off the card, after settling the bill "from"
+        the card; ruling#3227 refuses both doors (task#3232,
+        task#3289), so the case takes the card's way off it, with dev's
+        figures.  The row stays on Checking so the account the payment leaves
+        is one the row does not name (the card's 593ce70db kept it there).
         """
         with app.app_context():
             checking = seed_user["account"]
@@ -119,9 +132,17 @@ class TestAMovedPaymentLeavesTheAccountItLeftOnItsAssertion:
             )
             _db.session.commit()
             # On the card's opening day, so the opening ABSORBS the payment.
-            row = _settled_bill_paid_from(
-                seed_user, seed_periods[0], card, _opening_day(card),
+            row = generate_row_of(make_expense_template(
+                _db.session, seed_user, amount="120.00", name="Hotel",
+                category_key="Rent",
+            ), seed_periods[0])
+            _db.session.commit()
+            transaction_service.mark_as_credit(
+                row, card_account_id=card.id, day=_opening_day(card),
             )
+            _db.session.commit()
+            tick_the_purchases(card)
+            assert row.covering_movements[0].account_id == card.id
             scenario_id = row.scenario_id
             assert account_net(
                 _db.session, card.id, scenario_id,
@@ -130,7 +151,16 @@ class TestAMovedPaymentLeavesTheAccountItLeftOnItsAssertion:
                 _db.session, checking.id, scenario_id,
             ) == Decimal("1000.00"), "CONTROL: Checking holds no payment yet"
 
-            _move_paid_from(row, checking)
+            transaction_service.undo_credit(row)
+            _db.session.commit()
+            transaction_service.settle_transaction(
+                row,
+                settle_day=SettleDay(
+                    day=_opening_day(card), basis=SettledDayBasisEnum.ENTERED,
+                ),
+                tender_account_id=checking.id,
+            )
+            _db.session.commit()
 
             assert row.covering_movements[0].account_id == checking.id
             assert account_net(

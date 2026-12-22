@@ -26,22 +26,20 @@ from app.exceptions import NotFoundError
 from app.models.account import Account
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
+from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import (
     AmountBasis,
-    derived_amount_basis,
     amounts_by_key,
     settled_amounts_by_key,
 )
-from app.services.account_resolver import (
-    resolve_owner_and_view,
-    resolve_owner_cash_flow_set,
-)
-from app.services.cash_flow_set import CashFlowSet
+from app.services.account_resolver import resolve_cash_flow_set
+from app.services.movement_account import OwnerAccounts, owner_accounts
 from app.services.entry_service import build_entry_sums_dict
 from app.services.row_valuation import settled_figure
 from app.services.settle_day import SettleDay, is_evidence, recorded_settle_day
 from app.services.grid_view_service import due_captions_by_key
 from app.services.transaction_service import (
+    credit_opens_the_popover_by_key,
     retained_amount,
     retained_amounts_by_key,
 )
@@ -150,12 +148,15 @@ def fragment_amounts(item: PlanItem) -> RenderAmounts:
 
     **A transfer side's fragment asks it too** (**ruling#1983**): the
     same three producers over one item, keyed by the side and valued by its
-    parent, with the basis pinned off the PARENT's owner and scenario -- for
-    a row its own columns (``fk_transactions_owner_account`` holds its owner
-    equal to its account's, which this read until then), for a side its
-    transfer's, which is what makes the basis right for the item being
-    priced whichever door called.  ``leg_fragment_amounts`` was this
-    function spelled again for a leg until that ruling.
+    parent, with the read pass opened for the PARENT's owner -- for a row its
+    own column (``fk_transactions_owner_account`` holds its owner equal to its
+    account's, which this read until then), for a side its transfer's, which is
+    what makes the pass right for the item being priced whichever door called.
+    ``leg_fragment_amounts`` was this function spelled again for a leg until
+    that ruling.  **The pass's scenario is the owner's baseline**, so a row of
+    another refuses (``resolve_transaction_amount``), as the pages that draw
+    these cells load no other; nothing writes such a row in Phase 1
+    (``cash_ledger.baseline_amount_basis``).
 
     Args:
         item: The row or transfer side the fragment renders.
@@ -164,6 +165,11 @@ def fragment_amounts(item: PlanItem) -> RenderAmounts:
         A :class:`RenderAmounts` whose three maps hold one entry each, keyed
         by the item's ``cell_key`` for the templates and the entry builders,
         which all index a map.
+
+    Raises:
+        AmountUnresolvable: From the resolver, for a parent whose rule cannot
+            answer (:func:`amounts_against`).
+        BaselineMissingError: The owner has no baseline scenario (ruling R-BW).
     """
     return amounts_against(item, fragment_basis(item))
 
@@ -171,16 +177,22 @@ def fragment_amounts(item: PlanItem) -> RenderAmounts:
 def fragment_basis(item: PlanItem) -> AmountBasis:
     """Return the basis ONE fragment's item is priced against.
 
-    Pinned off the item's parent (:func:`fragment_amounts` says why).  Asked on
-    its own by a fragment that prices its item under more than one question
-    (the edit card: what the row is worth, and what its own figure is), so one
-    request derives one basis.
+    A read pass's, opened here for the item's parent's owner
+    (:func:`fragment_amounts` says why).  Asked on its own by a fragment that
+    prices its item under more than one question (the quick edit: what the
+    row is worth, and what its own figure is), so one request derives one
+    basis.  A render that reads more than its item opens the pass itself and
+    asks :func:`amounts_against` for that pass's basis (the full-edit popover,
+    whose Undo CC line reads the card's balance, task#3095).
 
     Args:
         item: The row or transfer side the fragment renders.
 
     Returns:
-        The parent's owner's and scenario's :class:`AmountBasis`.
+        The pass's :class:`AmountBasis`, pricing the owner's baseline scenario.
+
+    Raises:
+        BaselineMissingError: The owner has no baseline scenario (ruling R-BW).
     """
     # **A SETTLED salary row now costs a projection here, and it did not
     # before** (plan step balance:X-au-d, named by that step's adversarial
@@ -191,14 +203,16 @@ def fragment_basis(item: PlanItem) -> AmountBasis:
     # whole pay-period set.  Measured on the 2026-09-02 production clone: 8
     # statements, and one basis, for one row.
     #
-    # It is not threaded from a read pass because a FRAGMENT has none: this is
-    # the one-row render path, reached by an HTMX swap that loaded nothing else.
-    # A pass-shaped caller (the grid, the fold, the reconcile panel) already
-    # builds one basis for everything it loaded, which is what findings N-228 /
-    # N-268 / N-309 are about; this is the shape those findings do not cover
-    # and the cost is one derivation rather than one per row.
-    parent = parent_of(item)
-    return derived_amount_basis(parent.user_id, parent.scenario_id)
+    # It opens its own read pass: this is the one-row render path, reached by
+    # an HTMX swap that loaded nothing else.  It needs a pass rather than a
+    # bare basis because a card's worked-out payment is priced off the pass's
+    # fold (task#2859), and it is opened here, after whatever the door wrote,
+    # so it reads that write.  A pass-shaped caller
+    # (the grid, the fold, the reconcile panel) already builds one basis for
+    # everything it loaded, which is what findings N-228 / N-268 / N-309 are
+    # about; this is the shape those findings do not cover and the cost is one
+    # derivation rather than one per row.
+    return BalanceContext.build(parent_of(item).user_id).amounts()
 
 
 def amounts_against(item: PlanItem, basis: AmountBasis) -> RenderAmounts:
@@ -206,7 +220,8 @@ def amounts_against(item: PlanItem, basis: AmountBasis) -> RenderAmounts:
 
     Args:
         item: The row or transfer side the fragment renders.
-        basis: The item's own (:func:`fragment_basis`).
+        basis: The item's own (:func:`fragment_basis`), or that of the read
+            pass the render already holds for the item's owner.
 
     Returns:
         A :class:`RenderAmounts`, one entry per map.
@@ -270,9 +285,10 @@ def transfer_budgets(xfer: Transfer) -> "dict[int, Decimal]":
     **SINGLE-ROW reads only.**  Plan step X-au-f-2 gave a loan payment's PARENT
     its producer (ruling **R-BAL10**), so this now builds a read pass and one
     call per row is what an N+1 would look like.  A transfer that owns its
-    figure or reads its definition's series still costs no query -- the basis
-    resolves nothing until a rule asks it -- and only a DERIVE-mode loan
-    payment reaches the loan.  The one batch surface -- the grid, which since leaf ``X-bi-6-1``
+    figure or reads its definition's series costs the pass's baseline lookup
+    and no more -- the basis resolves nothing until a rule asks it -- only a
+    DERIVE-mode loan payment reaches the loan, and only a card's worked-out
+    payment folds the card.  The one batch surface -- the grid, which since leaf ``X-bi-6-1``
     draws a transfer's LEGS off the parent -- prices them through
     :func:`~app.services.cash_ledger.amounts_by_key` with the page's
     own basis (``routes/grid/_items.build_amount_maps``), the same door
@@ -287,19 +303,20 @@ def transfer_budgets(xfer: Transfer) -> "dict[int, Decimal]":
     the door loads what pricing it reads first.  The map this returns stays
     keyed by the TRANSFER's id, which is what the fragments index.
 
-    **The basis is BUILT here rather than threaded, exactly as the transaction
-    twin builds one** (:func:`fragment_amounts`, whose comment carries the
-    argument): a FRAGMENT has no read pass to take one from -- it is reached by
-    an HTMX swap that loaded nothing else -- and a pass-shaped caller builds
-    one basis for everything it loaded instead.  It is pinned off the
-    transfer's OWN columns, which is what makes it right for the row being
-    priced whichever site called.
+    **The read pass is OPENED here rather than threaded, exactly as the
+    transaction twin opens one** (:func:`fragment_amounts`, whose comment
+    carries the argument): a FRAGMENT is handed no pass -- it is reached by an
+    HTMX swap that loaded nothing else -- and a pass-shaped caller builds one
+    basis for everything it loaded instead.  Its owner is the transfer's OWN
+    column, which is what makes it right for the row being priced whichever
+    site called; its scenario is the owner's baseline, and a card's worked-out
+    payment in any other refuses rather than answering from that baseline.
 
     Args:
         xfer: The transfer the fragment renders.  It states no ownership rule of
-            its own and needs none: it reads ``user_id`` and ``scenario_id``
-            only to pin the basis to the transfer's own columns and, on the
-            OWN arm, issues no query at all, so there is nothing here to
+            its own and needs none: it reads ``user_id`` only to open the pass
+            for the transfer's own owner and, on the OWN arm, the pass's
+            baseline lookup is all it costs, so there is nothing here to
             scope.  Every caller is a transfers-blueprint render (the quick
             edit, the full-edit popover, :func:`render_transfer_cell`) handed
             a transfer its door loaded for the owner (``_get_owned_transfer``,
@@ -316,11 +333,10 @@ def transfer_budgets(xfer: Transfer) -> "dict[int, Decimal]":
         AmountUnresolvable: From the resolver, for a transfer whose rule cannot
             answer.  A refusal is never a fallback (see
             :mod:`app.services.cash_ledger._amount_source`).
+        BaselineMissingError: The owner has no baseline scenario (ruling R-BW).
     """
     item = item_of(xfer)
-    budgets = amounts_by_key(
-        [item], derived_amount_basis(xfer.user_id, xfer.scenario_id),
-    )
+    budgets = amounts_by_key([item], BalanceContext.build(xfer.user_id).amounts())
     return {xfer.id: budgets[cell_key(item)]}
 
 
@@ -461,7 +477,9 @@ def settles_at_nothing(budget: Decimal, retained: "Decimal | None") -> bool:
 
 #: How an EVIDENCED side's day is known, in the popover's words (ruling
 #: **R-BAL142**'s own wording: the bank showed it, you reconciled it, you typed
-#: it).  A ``borrowed`` side has no entry: its caption names what it borrows.
+#: it).  A ``borrowed`` side has no entry: its caption names what it borrows, or
+#: its day alone where it borrows none, as a card's side keeping the payment's own
+#: date does (ruling#4906).
 _KNOWN_AS = {
     SettledDayBasisEnum.OBSERVED: "bank-shown",
     SettledDayBasisEnum.ASSERTED: "reconciled",
@@ -532,7 +550,10 @@ def transfer_side_boxes(
             prefill, caption = None, None
         elif is_evidence(day):
             prefill, caption = day, _KNOWN_AS[day.basis]
-        elif other_day is not None and is_evidence(other_day):
+        elif (
+            other_day is not None and is_evidence(other_day)
+            and other_day.day == day.day
+        ):
             prefill = None
             caption = f"same as {other.name}, {day.day:%m-%d} (a guess)"
         else:
@@ -636,7 +657,9 @@ def fragment_balance_line(owner_id: int) -> Account | None:
 
     **It is the balance-line half of :func:`fragment_cash_flow`** since plan
     step ``credit_card:CC-5-2``; a fragment that also draws an envelope's
-    add-purchase picker reads both halves from that one walk.
+    add-purchase picker reads both halves there.  The other half is a read
+    of its own since task#3232, so a fragment drawing the balance
+    line alone reads only this.
 
     Args:
         owner_id: ``auth.users.id`` of the row or transfer being rendered.
@@ -647,40 +670,44 @@ def fragment_balance_line(owner_id: int) -> Account | None:
         balance line").  ``None`` too for an owner with no grid-eligible
         account, as the page's own context is.
     """
-    return fragment_cash_flow(owner_id).balance_line
+    if current_user.id != owner_id:
+        return None
+    view = resolve_cash_flow_set(
+        current_user.id, current_user.settings, _page_account_override(),
+    )
+    return view.balance if view is not None else None
 
 
 class FragmentCashFlow(NamedTuple):
-    """What a one-row fragment resolves about the owner's cash-flow set, once.
+    """What a one-row fragment resolves about the owner's accounts, once each.
 
     Attributes:
-        purchases: The OWNER's set with no override -- the accounts a purchase
-            under the row may name
-            (:func:`~app.services.cash_flow_set.purchase_accounts`, ruling
-            **R-CC37**) -- or ``None`` for an owner with no grid-eligible
-            account.  Resolved for the row's owner whoever the requester is: a
+        accounts: The OWNER's
+            :class:`~app.services.movement_account.OwnerAccounts` -- what a
+            payment or a purchase under the row may be paid from, and the
+            cards Credit and the CC tick may put it on (ruling#3227).
+            Resolved for the row's owner whoever the requester is: a
             companion records the owner's purchase (ruling **R-CC11**).
         balance_line: :func:`fragment_balance_line`'s answer -- the page's
             balance line for the owner, ``None`` for anyone else.
     """
 
-    purchases: CashFlowSet | None
+    accounts: OwnerAccounts
     balance_line: Account | None
 
 
 def fragment_cash_flow(owner_id: int) -> FragmentCashFlow:
-    """Resolve a one-row fragment's two cash-flow answers from ONE walk.
+    """Resolve a one-row fragment's two account answers, each read once.
 
     The mobile card draws an account chip (against the page's balance line)
-    AND an add-purchase picker (from the owner's set), and the HTMX entry
-    list draws the picker alone; each question is one resolve of the same
-    set, so a fragment that asked them apart paid the primary chain and the
-    cards query twice (the review of plan step ``credit_card:CC-5-2``).  For
-    the OWNER both come off
-    :func:`~app.services.account_resolver.resolve_owner_and_view` with the
-    page's override; for anyone else the balance line is ``None`` by
-    :func:`fragment_balance_line`'s rule and the picker is the owner's set by
-    :func:`~app.services.account_resolver.resolve_owner_cash_flow_set`.
+    AND an add-purchase picker (from the owner's accounts), the HTMX entry
+    list draws the picker alone, and the cell draws what its Credit press
+    does.  The two are different questions since task#3232 --
+    the balance line is the page's cash-flow view, and what "Paid from" may
+    name is every account of the owner's that holds cash
+    (ruling#3227), which that view does not hold -- so each is one read: the
+    balance line by :func:`fragment_balance_line`, and the accounts by
+    :func:`~app.services.movement_account.owner_accounts`.
 
     Args:
         owner_id: ``auth.users.id`` of the row being rendered.
@@ -688,16 +715,9 @@ def fragment_cash_flow(owner_id: int) -> FragmentCashFlow:
     Returns:
         The :class:`FragmentCashFlow` for this request.
     """
-    if current_user.id != owner_id:
-        return FragmentCashFlow(
-            purchases=resolve_owner_cash_flow_set(owner_id), balance_line=None,
-        )
-    sets = resolve_owner_and_view(
-        current_user.id, current_user.settings, _page_account_override(),
-    )
     return FragmentCashFlow(
-        purchases=sets.owner,
-        balance_line=sets.view.balance if sets.view is not None else None,
+        accounts=owner_accounts(owner_id),
+        balance_line=fragment_balance_line(owner_id),
     )
 
 
@@ -750,8 +770,8 @@ def render_transfer_cell(xfer: Transfer, **extra: Any) -> str:
 
     Raises:
         AmountUnresolvable: From :func:`transfer_budgets`, for a transfer whose
-            rule cannot answer.  Unreachable while every transfer owns its
-            figure; the leaves after this one are what give it a population.
+            rule cannot answer.
+        BaselineMissingError: The owner has no baseline scenario (ruling R-BW).
     """
     amounts = transfer_settlement_amounts(xfer, current_user.id)
     return render_template(
@@ -835,16 +855,23 @@ def render_transaction_cell(item: PlanItem, **extra: Any) -> str:
     ``account_chips`` macro decides off ``t.account_id`` and each of
     ``t.entries``' against the ``account`` published here, the way the grid
     page's row macro publishes its own.  Resolved through
-    :func:`fragment_balance_line`, the same call the transfer cell's arrow
-    reads, and PUBLISHED even when it resolves ``None``: the partial reads it
-    with ``is not none``, so a surface that forgets the key raises where a
-    ``None`` draws no chip.  The chips' labels cost this fragment nothing
-    beyond what it already paid: ``Transaction.account`` is
-    ``lazy="joined"`` on the model, the family is loaded by
-    :func:`fragment_amounts`'s settled-record read (17 statements for a
-    bill's cell and 18 for an envelope's, one of them the family, on the
-    tree before CC-5-2 and after it), and a movement's account is an
+    :func:`fragment_cash_flow`, the walk :func:`fragment_balance_line` (the
+    transfer cell's arrow) reads, and PUBLISHED even when it resolves
+    ``None``: the partial reads it with ``is not none``, so a surface that
+    forgets the key raises where a ``None`` draws no chip.  The chips' labels
+    cost this fragment nothing beyond what it already paid:
+    ``Transaction.account`` is ``lazy="joined"`` on the model, the family is
+    loaded by :func:`fragment_amounts`'s settled-record read (17 statements
+    for a bill's cell and 18 for an envelope's, one of them the family, on
+    the tree before CC-5-2 and after it), and a movement's account is an
     identity-map hit for a member of the owner's set.
+
+    **What the C key and the palette's Credit do is the sixth**
+    (task#3114, ruling#3112): ``credit_opens_popover``, the map the grid
+    page publishes from the same producer
+    (``transaction_service.credit_opens_the_popover_by_key``), read off the
+    OWNER's set from that same walk, so the fragment a click swaps in stamps
+    what the page stamped.
 
     Args:
         item: The row, or the transfer side, to render.
@@ -858,12 +885,20 @@ def render_transaction_cell(item: PlanItem, **extra: Any) -> str:
     Raises:
         AmountUnresolvable: From the resolver, for a parent whose rule cannot
             answer (:func:`fragment_amounts`).
+        BaselineMissingError: The owner has no baseline scenario (ruling R-BW).
     """
     amounts = fragment_amounts(item)
+    cash_flow = fragment_cash_flow(item.user_id)
     return render_template(
         "grid/_transaction_cell.html",
         txn=item,
-        account=fragment_balance_line(item.user_id),
+        account=cash_flow.balance_line,
+        # What the C key and the palette's Credit do on this cell, from the
+        # producer the grid page asks (task#3114): read off the
+        # OWNER's accounts, the ones ``credit_cards`` takes.
+        credit_opens_popover=credit_opens_the_popover_by_key(
+            [item], cash_flow.accounts,
+        ),
         budgets=amounts.budgets,
         settled=amounts.settled,
         retained=amounts.retained,

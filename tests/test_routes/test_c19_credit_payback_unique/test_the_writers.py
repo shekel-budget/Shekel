@@ -1,5 +1,8 @@
-"""The writers of a payback: two at once leave exactly one, and the route answers the index's
-refusal as a success.
+"""Two writers at once leave one write and no payback, and the Credit route answers an
+IntegrityError with the designed 400.
+
+The writers are a Credit press, a CC-ticked purchase and a CC tick on an edit, each of which puts
+money on the card rather than writing a payback since task#2929, task#2930 and task#3142.
 """
 
 from __future__ import annotations
@@ -10,17 +13,19 @@ from unittest.mock import patch
 from sqlalchemy.exc import IntegrityError
 
 from app.extensions import db
-from app.models.ref import Status
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
-from app.services import credit_workflow
 from app.services.entry_credit_workflow import sync_entry_payback
 from app.utils.dates import display_today
-from tests._test_helpers import generate_row_of, make_expense_template
+from tests._cards import add_card
+from tests._test_helpers import (
+    generate_row_of,
+    make_expense_template,
+    open_books_before_the_first_assertion,
+)
 
 from ._helpers import (
     _make_projected_expense,
-    _insert_payback_directly,
     _create_concurrent_user,
     _run_concurrent,
     _make_auth_client,
@@ -33,99 +38,44 @@ from ._helpers import (
 
 
 class TestMarkAsCreditTOCTOUPrevention:
-    """``credit_workflow.mark_as_credit`` is safe under concurrent calls."""
+    """Two Credit presses on one row put it on the card once.
 
-    def test_double_call_is_idempotent(self, app, db, seed_user, seed_periods):
-        """Sequential second call returns the existing payback (no duplicate)."""
-        with app.app_context():
-            source = _make_projected_expense(seed_user, seed_periods)
-            first = credit_workflow.mark_as_credit(
-                source.id, seed_user["user"].id,
-            )
-            db.session.commit()
-            first_id = first.id
-            second = credit_workflow.mark_as_credit(
-                source.id, seed_user["user"].id,
-            )
-            db.session.commit()
-            assert second.id == first_id, (
-                "Second mark_as_credit must return the existing payback, "
-                "not create a duplicate."
-            )
-            count = (
-                db.session.query(Transaction)
-                .filter_by(credit_payback_for_id=source.id)
-                .count()
-            )
-            assert count == 1
+    Since task#2929 the press writes no payback (ruling#2887,
+    ruling#2888): it settles the row on the card, so what a race could double is
+    the covering movement, and the owner lock is what keeps it single.  This
+    class graded the payback until then; its sequential double press and its
+    re-mark after a soft-deleted payback went with the payback, the double
+    press re-graded in ``tests/test_services/test_credit_puts_the_row_on_the_card.py``.
+    """
 
-    def test_mark_after_softdelete_creates_new_payback(
-        self, app, db, seed_user, seed_periods,
-    ):
-        """A re-mark after the prior payback was soft-deleted succeeds.
-
-        The partial unique index leaves room for a new active payback
-        once the previous one carries ``is_deleted = TRUE``; the
-        service-level idempotency check sees no live payback and the
-        normal create path runs.  Asserts the regression that the
-        partial predicate is the right shape end-to-end.
-        """
-        with app.app_context():
-            source = _make_projected_expense(seed_user, seed_periods)
-            first = credit_workflow.mark_as_credit(
-                source.id, seed_user["user"].id,
-            )
-            db.session.commit()
-            first.is_deleted = True
-            # Reset source back to projected so mark_as_credit's status
-            # guard permits a re-mark.
-            projected_id = (
-                db.session.query(Status).filter_by(name="Projected").one().id
-            )
-            source.status_id = projected_id
-            db.session.expire(source, ["status"])
-            db.session.commit()
-
-            second = credit_workflow.mark_as_credit(
-                source.id, seed_user["user"].id,
-            )
-            db.session.commit()
-            assert second.id != first.id, (
-                "Re-mark after soft-delete must create a fresh payback."
-            )
-            # Both rows persist, but only one is active; the partial
-            # unique index permits this.
-            active_count = (
-                db.session.query(Transaction)
-                .filter_by(
-                    credit_payback_for_id=source.id, is_deleted=False,
-                )
-                .count()
-            )
-            assert active_count == 1
-
-    def test_concurrent_mark_credit_yields_one_payback(self, app, db):
-        """Two simultaneous /mark-credit POSTs end with exactly one payback.
+    def test_concurrent_mark_credit_yields_one_payment_on_the_card(self, app, db):
+        """Two simultaneous /mark-credit POSTs end with ONE movement on the card.
 
         The request's owner write lock serialises the threads at the
         database level: the losing request's transaction waits for it
-        before reading the row, then reads the winner's committed CREDIT
-        status and short-circuits to "return existing payback" without
-        inserting a duplicate.  *Until plan step ``balance:X-bn`` a
-        ``FOR NO KEY UPDATE`` inside ``mark_as_credit`` did this, and
-        ``populate_existing()`` refreshed the row.*
+        before reading the row, then reads the winner's committed row, on
+        the card, and the press changes nothing.  *Until task#2929
+        the loser returned the winner's payback; until plan step
+        ``balance:X-bn`` a ``FOR NO KEY UPDATE`` inside ``mark_as_credit``
+        did the serialising.*
         """
         data = _create_concurrent_user(db.session)
+        owner = {
+            "scenario": data["scenario"],
+            "account": data["account"],
+            "categories": data["categories"],
+            "user": data["user"],
+        }
+        card = add_card(owner)
+        # Checking's books too open before any day the row could carry: the
+        # seam grades the row's own day against them as well as the card's
+        # (the user above opens checking today, after the row's date).
+        open_books_before_the_first_assertion(db.session, data["account"])
         source = _make_projected_expense(
-            seed_user={
-                "scenario": data["scenario"],
-                "account": data["account"],
-                "categories": data["categories"],
-                "user": data["user"],
-            },
-            seed_periods=data["periods"],
+            seed_user=owner, seed_periods=data["periods"],
         )
         db.session.commit()
+        card_id = card.id
         source_id = source.id
 
         # Single shared client with two concurrent requests -- see
@@ -159,18 +109,19 @@ class TestMarkAsCreditTOCTOUPrevention:
             f"Thread B status {resp_b.status_code}: {resp_b.data[:200]!r}"
         )
 
-        # Final-state invariant: exactly one active payback exists.
+        # Final-state invariant: one movement, on the card, and no payback.
         db.session.expire_all()
-        active_paybacks = (
-            db.session.query(Transaction)
-            .filter_by(
-                credit_payback_for_id=source_id, is_deleted=False,
-            )
-            .count()
+        movements = (
+            db.session.query(TransactionEntry)
+            .filter_by(transaction_id=source_id)
+            .all()
         )
-        assert active_paybacks == 1, (
-            f"Expected 1 active payback, found {active_paybacks}"
+        assert [m.account_id for m in movements] == [card_id], (
+            f"Expected one movement on the card, found {movements!r}"
         )
+        assert db.session.query(Transaction).filter_by(
+            credit_payback_for_id=source_id,
+        ).count() == 0
 
 
 # ---------------------------------------------------------------------------
@@ -211,26 +162,31 @@ class TestSyncEntryPaybackTOCTOUPrevention:
             )
             assert paybacks == 0
 
-    def test_concurrent_sync_yields_one_payback(self, app, db):
-        """Two concurrent credit-flagged entry POSTs leave exactly one payback.
+    def test_concurrent_ticked_adds_both_go_on_the_card(self, app, db):
+        """Two concurrent CC-ticked purchase POSTs both land on the card, and no payback is made.
 
-        Each thread inserts a credit entry on the same parent
-        envelope transaction.  Unserialised, the two
-        ``sync_entry_payback`` calls would both find no existing
-        payback and both insert one.  **This grades the OUTCOME, not a
-        lock**: two locks each serialise the pair -- the request's owner
-        lock (plan step ``balance:X-bn``; C-19's row lock until then) and
-        the parent row's ``FOR NO KEY UPDATE`` that the arrival trigger
-        takes on every purchase INSERT (:mod:`app.deleted_row_infrastructure`,
-        ruling **R-CC96**) -- so it passes with the owner lock removed
-        (measured 2026-09-29, 3 of 3 runs, while the Mark Credit race above
-        failed 3 of 3).  The owner lock's order on the purchase route is
-        graded by ``tests/test_services/test_cc5_4a4_row_lock_races/test_the_database_locks.py``'s
-        ``TestTheOwnersLockComesFirst::test_the_purchase_door``.  The
-        database ends up with one payback whose amount equals the sum of
-        both entries.
+        **The race this graded left the add route at task#2930.**
+        It was two credit-flagged purchase POSTs whose ``sync_entry_payback``
+        calls, unserialised, would each find no payback and insert one.  A
+        ticked purchase goes ON the owner's card now (ruling#2888) and the
+        add door syncs no payback, so the same two POSTs are graded for what
+        they do now: both 200, both purchases on the card at their figures,
+        and no payback.  The payback sync's race is reached only by an edit of
+        an old flagged line until step#1034's re-plan converts them (the edit
+        tick moves a purchase since task#3142), and the unique index
+        above is still its backstop.  Two locks serialise the
+        pair -- the request's owner lock (plan step ``balance:X-bn``) and the
+        parent row's ``FOR NO KEY UPDATE`` the arrival trigger takes on every
+        purchase INSERT (:mod:`app.deleted_row_infrastructure`, ruling
+        **R-CC96**).
         """
         data = _create_concurrent_user(db.session)
+        card = add_card({
+            "scenario": data["scenario"],
+            "account": data["account"],
+            "categories": data["categories"],
+            "user": data["user"],
+        })
         # The threaded owner's envelope definition and its engine-generated
         # parent row; the owner dict has the shape the shared builder reads.
         template = make_expense_template(
@@ -240,6 +196,7 @@ class TestSyncEntryPaybackTOCTOUPrevention:
         txn = generate_row_of(template, data["periods"][0])
         db.session.commit()
         txn_id = txn.id
+        card_id = card.id
 
         # Single shared client (see ``_make_auth_client`` docstring).
         client = _make_auth_client(
@@ -273,12 +230,6 @@ class TestSyncEntryPaybackTOCTOUPrevention:
 
         assert err_a is None, f"Thread A errored: {err_a!r}"
         assert err_b is None, f"Thread B errored: {err_b!r}"
-        assert resp_a.status_code != 500, (
-            f"Thread A 500'd: {resp_a.data[:200]!r}"
-        )
-        assert resp_b.status_code != 500, (
-            f"Thread B 500'd: {resp_b.data[:200]!r}"
-        )
         assert resp_a.status_code == 200, (
             f"Thread A status {resp_a.status_code}: {resp_a.data[:200]!r}"
         )
@@ -287,34 +238,93 @@ class TestSyncEntryPaybackTOCTOUPrevention:
         )
 
         db.session.expire_all()
-        # Exactly one active payback should exist after both threads
-        # complete.
-        active_paybacks = (
-            db.session.query(Transaction)
-            .filter_by(credit_payback_for_id=txn_id, is_deleted=False)
-            .all()
-        )
-        assert len(active_paybacks) == 1, (
-            f"Expected 1 active payback, got {len(active_paybacks)}: "
-            f"{[(p.id, p.estimated_amount) for p in active_paybacks]!r}"
-        )
-        # Both entries are flagged credit; the payback's amount must
-        # equal their sum (50 + 75 = 125).
-        assert active_paybacks[0].estimated_amount == Decimal("125.00"), (
-            f"Payback amount {active_paybacks[0].estimated_amount} does "
-            "not match sum of both credit entries (125.00)"
-        )
-        # And both entries must point at the single payback.
+        assert db.session.query(Transaction).filter_by(
+            credit_payback_for_id=txn_id,
+        ).count() == 0
         entries = (
             db.session.query(TransactionEntry)
-            .filter_by(transaction_id=txn_id, is_credit=True)
+            .filter_by(transaction_id=txn_id)
             .all()
         )
-        assert len(entries) == 2
-        assert all(
-            entry.credit_payback_id == active_paybacks[0].id
-            for entry in entries
-        ), "Both credit entries must link to the surviving payback."
+        assert sorted(
+            (entry.account_id, entry.amount, entry.is_credit) for entry in entries
+        ) == [
+            (card_id, Decimal("50.00"), False),
+            (card_id, Decimal("75.00"), False),
+        ]
+
+
+    def test_concurrent_edit_ticks_move_both_onto_the_card(self, app, db):
+        """Two tabs ticking CC on two purchases of one envelope move both onto the card, with no payback.
+
+        The payback sync's race from task#2930 (the task's review,
+        M2) was graded here while the edit door's tick flipped the old CC flag,
+        so two PATCHes each ran the sync's create arm.  Since
+        task#3142 the tick MOVES the purchase (ruling#2888), so neither
+        moves the card total and the sync makes nothing.  The arrival
+        trigger's parent-row lock fires on an INSERT or a re-parent, not on
+        this UPDATE, so the request's owner lock (plan step ``balance:X-bn``)
+        alone serialises the pair.  Graded as the OUTCOME: both purchases on
+        the card, unflagged, and no payback.
+        """
+        data = _create_concurrent_user(db.session)
+        card = add_card({
+            "scenario": data["scenario"],
+            "account": data["account"],
+            "categories": data["categories"],
+            "user": data["user"],
+        })
+        card_id = card.id
+        template = make_expense_template(
+            db.session, data, amount="400.00", name="Concurrent Tracked",
+            category_key="Groceries", is_envelope=True,
+        )
+        txn = generate_row_of(template, data["periods"][0])
+        db.session.commit()
+        txn_id = txn.id
+        client = _make_auth_client(
+            app, "c19-concurrent@shekel.local", "c19concurrent",
+        )
+        today_iso = display_today().isoformat()
+        for amount in ("50.00", "75.00"):
+            assert client.post(
+                f"/transactions/{txn_id}/entries",
+                data={
+                    "amount": amount, "description": "Concurrent purchase",
+                    "purchased_on": today_iso,
+                },
+            ).status_code == 200
+        first, second = sorted(
+            entry.id for entry in db.session.query(TransactionEntry).filter_by(
+                transaction_id=txn_id,
+            )
+        )
+
+        def _tick(entry_id):
+            return client.patch(
+                f"/transactions/{txn_id}/entries/{entry_id}",
+                data={"is_credit": "true", "tick_drawn": "true"},
+            )
+
+        resp_a, resp_b, err_a, err_b = _run_concurrent(
+            app, lambda: _tick(first), lambda: _tick(second),
+        )
+
+        assert err_a is None, f"Thread A errored: {err_a!r}"
+        assert err_b is None, f"Thread B errored: {err_b!r}"
+        assert (resp_a.status_code, resp_b.status_code) == (200, 200)
+        db.session.expire_all()
+        assert db.session.query(Transaction).filter_by(
+            credit_payback_for_id=txn_id,
+        ).count() == 0
+        assert sorted(
+            (entry.account_id, entry.amount, entry.is_credit)
+            for entry in db.session.query(TransactionEntry)
+            .filter_by(transaction_id=txn_id)
+        ) == [
+            (card_id, Decimal("50.00"), False),
+            (card_id, Decimal("75.00"), False),
+        ]
 
 
 # ---------------------------------------------------------------------------
@@ -323,71 +333,19 @@ class TestSyncEntryPaybackTOCTOUPrevention:
 
 
 class TestMarkCreditRouteIntegrityErrorCatch:
-    """The mark_credit route converts the partial-unique-index violation
-    into an idempotent 200 response."""
+    """The mark_credit route answers an IntegrityError with the designed 400.
 
-    def test_unique_violation_returns_200(
-        self, app, db, auth_client, seed_user, seed_periods,
-    ):
-        """Pre-seed a payback so the route's own INSERT collides.
-
-        Inserts an active payback for the source row outside any
-        request, so no owner lock orders it against the route that
-        follows.  The route's call to ``mark_as_credit`` then runs the
-        normal flow but sees ``status_id == projected`` (we leave the
-        source row's status alone), so the idempotency check does
-        not short-circuit; the eventual ``db.session.add(payback)``
-        flush triggers the unique-index violation and the route's
-        ``except IntegrityError`` branch fires.
-
-        Verifies the user-facing contract: 200 OK with an HTMX
-        ``gridRefresh`` trigger, identical to a serialised second
-        click.
-        """
-        with app.app_context():
-            source = _make_projected_expense(seed_user, seed_periods)
-            # Pre-seed a duplicate-blocking payback that the service
-            # cannot see via its idempotency check (because source's
-            # status is still "Projected", and the idempotency clause
-            # only fires when status == "Credit").
-            _insert_payback_directly(
-                source, seed_periods[1],
-                account_id=seed_user["account"].id,
-                scenario_id=seed_user["scenario"].id,
-                category_id=seed_user["categories"]["Payback"].id,
-            )
-            db.session.commit()
-            source_id = source.id
-
-        # The pre-seed leaves the system in a state that mark_as_credit
-        # naturally cannot reach via its own service path; that's the
-        # whole point -- the route's IntegrityError catch is the
-        # backstop.
-        resp = auth_client.post(f"/transactions/{source_id}/mark-credit")
-        assert resp.status_code == 200, (
-            f"Expected idempotent 200, got {resp.status_code}: "
-            f"{resp.data[:200]!r}"
-        )
-        assert resp.headers.get("HX-Trigger") == "gridRefresh"
-
-        # Active payback count remains 1 -- the duplicate INSERT was
-        # rolled back.
-        with app.app_context():
-            active = (
-                db.session.query(Transaction)
-                .filter_by(
-                    credit_payback_for_id=source_id, is_deleted=False,
-                )
-                .count()
-            )
-            assert active == 1
+    It converted the partial-unique-index violation into an idempotent 200
+    until task#2929, when the press stopped writing a payback and
+    the arm had nothing left to catch; that test went with the arm.
+    """
 
     def test_other_integrity_errors_still_return_400(
         self, app, db, auth_client, seed_user, seed_periods,
     ):
         """Non-credit-payback IntegrityErrors do not silently 200.
 
-        Patches ``credit_workflow.mark_as_credit`` to raise an
+        Patches ``transaction_service.mark_as_credit`` to raise an
         ``IntegrityError`` whose ``orig.diag.constraint_name`` is a
         different name -- the route's discriminator must reject it
         and surface the standard 400 response so unrelated FK or
@@ -414,7 +372,7 @@ class TestMarkCreditRouteIntegrityErrorCatch:
             raise forged
 
         with patch(
-            "app.routes.transactions.mutations.credit_workflow.mark_as_credit",
+            "app.routes.transactions.credit.transaction_service.mark_as_credit",
             _raise_other_integrity_error,
         ):
             resp = auth_client.post(f"/transactions/{source_id}/mark-credit")

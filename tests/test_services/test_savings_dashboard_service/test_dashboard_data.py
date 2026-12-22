@@ -1,5 +1,5 @@
 """Savings dashboard service tests: the dashboard data, grouping by category, emergency-fund
-metrics, and a transfer's historical operand.
+metrics, and a transfer in the recent-expenses average.
 
 Split from ``tests/test_services/test_savings_dashboard_service.py`` by ``tools/split`` (ruling
 R-BAL301).
@@ -12,6 +12,11 @@ from app.models.scenario import Scenario
 from app.services import savings_dashboard_service
 from app.services import account_service
 from app.services.balance_at import BalanceContext
+from tests._test_helpers import (
+    create_account_of_type,
+    create_settled_transfer,
+    freeze_today,
+)
 
 
 class TestComputeDashboardData:
@@ -168,23 +173,16 @@ class TestEmergencyFundMetrics:
             assert result["total_savings"] == Decimal("9000.00")
 
 
-class TestTheHistoricalOperandReadsATransferAsItsFromLeg:
-    """A settled transfer out of checking is one expense: its FROM-side leg.
+class TestTheRecentAverageReadsATransferAsItsFromLeg:
+    """A paid transfer out of checking is one expense: its FROM-side leg.
 
-    The historical operand of the emergency-fund denominator
-    (``_metrics._recent_settled_expenses_monthly``) reads a transfer as its
-    legs since leaf ``balance:X-bi-6-4a`` (ruling **R-BAL106**): the
-    transfers are selected in SQL (out of checking, in the window, in the
-    scenario, settled, live) and their legs filtered to the from side by
-    ``expense_legs``.  No test put a settled transfer through it (the leaf's
-    adversarial review, finding M3), so deleting any of those clauses, or
-    the leg arm whole, left the suite green.  This class grades three of the
-    clauses (out of checking, the window, the scenario), ``expense_legs`` and
-    the leg arm.  **The settled and live clauses stay ungraded here**: every
-    transfer in it is settled and live.  A soft-deleted parent's legs are
-    dropped with its shadows already (``transfer_legs
-    ._covering_movements_query`` reads live shadows only) and valued ``0``
-    by ``row_valuation.fixed_contribution`` of their parent.
+    The recent-expenses operand of the emergency-fund denominator
+    (``_metrics._recent_expenses_monthly``) adds what left each checking
+    account (``balance_at.expenses_paid_from``, task#4940), which reads a
+    transfer as the leg it has on that account.  No test put a paid transfer
+    through it (leaf ``balance:X-bi-6-4a``'s adversarial review, finding M3),
+    so deleting the leg arm whole left the suite green.  This class grades the
+    account, the window, the scenario and the side.
     """
 
     def test_a_transfer_out_of_checking_counts_once_and_nothing_else_does(
@@ -193,15 +191,15 @@ class TestTheHistoricalOperandReadsATransferAsItsFromLeg:
         """Five settled transfers; two count, once each.
 
         The pass is pinned to the first period's start, so the window is that
-        period alone (``len(recent_periods) == 1``), and the owner is paid
+        period alone, and the owner is paid
         biweekly (26 paychecks a year).  In the window period, baseline
         scenario:
 
         * ``$200.00`` checking -> savings counts.
         * ``$150.00`` checking -> a SECOND checking account counts ONCE.  Both
           of its legs sit on the checking set, so this is the case that
-          grades the SIDE rather than the account: filtering legs by account
-          instead of by ``expense_legs`` counts it twice.
+          grades the SIDE rather than the account: adding every leg on a
+          checking account, whichever way it moved, counts it twice.
         * ``$300.00`` savings -> checking does not count: it arrives in
           checking, it does not leave it.
 
@@ -214,22 +212,15 @@ class TestTheHistoricalOperandReadsATransferAsItsFromLeg:
         Per period: ``200.00 + 150.00 = 350.00``.  Monthly, unquantized, in
         production's own order (``per_period * 26 / 12``):
         ``350.00 * 26 / 12 = 758.333...``.  What each lost clause reads
-        instead, per period: no ``expense_legs``, every to-side leg too,
-        ``200 + 200 + 150 + 150 = 700``; legs filtered by ACCOUNT,
-        ``200 + 150 + 150 = 500``; no leg arm, ``0``; no out-of-checking
-        clause, the savings -> checking transfer's from-side leg too,
-        ``350 + 300 = 650``; no window clause, ``350 + 40 = 390``; no
-        scenario clause, ``350 + 25 = 375``.
+        instead, per period: legs arriving added too, ``200 + 150 + 150 +
+        300 = 800``; no leg arm, ``0``; no window clause, ``350 + 40 = 390``;
+        no scenario clause, ``350 + 25 = 375``.
         """
         # Pylint: import-outside-toplevel -- the file-wide deferred-import
         # convention for test-local symbols.
         # pylint: disable=import-outside-toplevel
         from app.services.savings_dashboard_service._metrics import (
-            _recent_settled_expenses_monthly,
-        )
-        from tests._test_helpers import (
-            create_account_of_type,
-            create_settled_transfer,
+            _recent_expenses_monthly,
         )
 
         with app.app_context():
@@ -267,11 +258,10 @@ class TestTheHistoricalOperandReadsATransferAsItsFromLeg:
                 seed_user["user"].id, as_of=in_window.start_date,
             )
             calendar = ctx.calendar()
-            monthly = _recent_settled_expenses_monthly(
-                [checking.id, second_checking.id],
-                ctx.reported_periods(),
+            monthly = _recent_expenses_monthly(
+                [checking, second_checking],
+                ctx,
                 calendar.period_containing(ctx.as_of),
-                ctx.scenario_id,
                 calendar.cadence,
             )
 
@@ -279,3 +269,37 @@ class TestTheHistoricalOperandReadsATransferAsItsFromLeg:
                 f"expected $350.00 a period ($200.00 + $150.00, each from-side "
                 f"leg once) as 350.00 * 26 / 12 a month, got {monthly}"
             )
+
+    def test_the_average_covers_six_paychecks_the_current_one_the_last(
+        self, app, db, seed_user, seed_periods, monkeypatch,
+    ):
+        """Eight paychecks, each with a transfer out twice the last one's; six count.
+
+        ``$10.00`` in the first paycheck, ``$20.00`` in the second and so on to
+        ``$1,280.00`` in the eighth, read on the seventh's payday.  The second
+        to the seventh count: ``20 + 40 + 80 + 160 + 320 + 640 = 1260``, over
+        six paychecks ``$210.00``, a month ``210 * 26 / 12 = $455.00``.  Each
+        other window is another figure, because no two paychecks are alike.
+        The day is held at the eighth payday, so every transfer has happened.
+        """
+        freeze_today(monkeypatch, seed_periods[7].start_date)
+        with app.app_context():
+            savings = create_account_of_type(
+                seed_user, db.session, "Savings", "Savings",
+                anchor_balance=Decimal("5000.00"),
+            )
+            for index, period in enumerate(seed_periods[:8]):
+                create_settled_transfer(
+                    seed_user, db.session, seed_user["account"], savings, period,
+                    amount=Decimal("10.00") * 2 ** index,
+                    settled_on=period.start_date,
+                )
+            db.session.commit()
+
+            data = savings_dashboard_service.compute_dashboard_data(
+                BalanceContext.build(
+                    seed_user["user"].id, as_of=seed_periods[6].start_date,
+                ),
+            )
+
+            assert data["avg_monthly_expenses"] == Decimal("455.00")

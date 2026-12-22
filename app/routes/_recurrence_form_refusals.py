@@ -64,8 +64,10 @@ from app.services.balance_at import (
 from app.services.recurrence import (
     RecurrenceSpec,
     RecurrenceSubmission,
+    RowsComeOn,
     stored_cadence,
 )
+from app.services.card_row_dates import destination_id
 from app.services.definition_unarchive import UnarchiveScope
 from app.services.recurring_transfer_query import (
     active_recurring_transfer_templates,
@@ -329,12 +331,6 @@ def is_loan_payment(template: Any) -> bool:
     Public since plan step R7b-3, which gave it a second caller: the transfer
     edit route asks it to decide whether the "Ends" control renders locked.
 
-    **Not the only place the question is asked**, and an adversarial review
-    corrected an earlier claim here that said so:
-    ``cash_ledger._amount_source._is_loan_payment`` answers the same
-    ``settings is not None`` question about a TRANSFER row.  Pre-existing, and
-    a wider concern than this step -- what is fixed here is the claim.
-
     A :class:`~app.models.loan_payment_settings.LoanPaymentSettings` row is
     present "only for recurring loan payments" (decision B), and it carries the
     standing ``extra_principal`` that amount rule 4 prices into every row the
@@ -344,12 +340,14 @@ def is_loan_payment(template: Any) -> bool:
     picked definition's extra into the resolver went at plan step R7d-g-3).
 
     **ONE reading of the settings-row test**: the amount model's
-    :func:`~app.services.cash_ledger.is_loan_payment_definition`, which is
-    how a written row is classified as a loan payment and how the balance
-    seam's estimate classifies a definition whose row does not exist yet.  A
-    third spelling here was what R16-b-2's adversarial review found; the
-    kind-agnostic ``getattr`` lives there now, so a transaction template still
-    answers ``False`` without a query.
+    :func:`~app.services.cash_ledger.is_loan_payment_definition`, which the
+    one reading of which rule prices a transfer definition composes
+    (:func:`~app.services.cash_ledger.transfer_definition_rule`,
+    ruling#4548), so a written row, the balance seam's estimate and this form
+    decide what a loan payment is the same way.  A third spelling here was
+    what R16-b-2's adversarial review found; the kind-agnostic ``getattr``
+    lives there now, so a transaction template still answers ``False``
+    without a query.
 
     Args:
         template: The ``TransactionTemplate`` or ``TransferTemplate`` -- or,
@@ -689,39 +687,59 @@ class StrandingCheck:
     """What the stranded-row refusal reads, gathered BEFORE an edit is applied.
 
     :func:`refuse_stranding_save` grades the state an edit would LEAVE, and
-    for an ARCHIVED definition it also needs a fact about the state the edit
-    REPLACES: the rows its unarchive would restore (rulings **R-PC93**,
-    **R-PC95**), which read after the edit would already leave out every row
-    the edit moves below the books.  One value, built by
-    :meth:`before_the_edit` where each edit door captures its before-image,
-    so no door can ask the refusal without having asked first.  Everything
-    else the refusal reads is the state AFTER the edit, off a pass of its
-    own (the round-8 review's L1).
+    four facts it needs are about the state the edit REPLACES: for an
+    ARCHIVED definition the rows its unarchive would restore (rulings
+    **R-PC93**, **R-PC95**), which read after the edit would already leave out
+    every row the edit moves below the books; which occurrences the definition
+    named, whose rows the save does not date (task#4849); the account
+    its money went to, which says whether the save is a move
+    (**ruling#4879**); and whether it repeated, which says whether a save leaving
+    no rule cleared one (task#5092).  One value, built by
+    :meth:`before_the_edit` where each
+    edit door captures its before-image, so no door can ask the refusal
+    without having asked first.  Everything else the refusal reads is the
+    state AFTER the edit, off a pass of its own (the round-8 review's L1).
 
     Attributes:
         restorable: The rows the definition's unarchive would restore as it
             stood
             (:func:`app.services.planned_rows_books.restorable_before_the_edit`);
             ``None`` for an active definition.
+        comes_on: What the save says of the rows it adds to a card, the one
+            value the regeneration is handed too
+            (``PreEditTemplateState.comes_on``).
+        destination_id: The account the definition's money went to
+            (:func:`~app.services.card_row_dates.destination_id`).
+        recurred: Whether the definition named a recurrence rule.
     """
 
     restorable: UnarchiveScope | None
+    comes_on: RowsComeOn
+    destination_id: int
+    recurred: bool
 
     @classmethod
     def before_the_edit(
-        cls, template: Any, pass_ctx: BalanceContext,
+        cls, template: Any, pass_ctx: BalanceContext, comes_on: RowsComeOn,
     ) -> "StrandingCheck":
         """Return the check for *template*, asked before any field of its edit lands.
 
         Args:
             template: The owner-checked definition, unedited.
             pass_ctx: The door's pre-write read pass.
+            comes_on: :func:`~app.services.recurring_definition.rows_an_edit_adds`'s
+                answer, asked of *template* on *pass_ctx*.
 
         Returns:
             The :class:`StrandingCheck`.
         """
         return cls(
-            planned_rows_books.restorable_before_the_edit(template, pass_ctx),
+            restorable=planned_rows_books.restorable_before_the_edit(
+                template, pass_ctx,
+            ),
+            comes_on=comes_on,
+            destination_id=destination_id(template),
+            recurred=template.recurs,
         )
 
 
@@ -752,15 +770,18 @@ def refuse_stranding_save(
     ``routes/transfers/templates._regenerate_and_commit_template``).
 
     **Asked once the edit is whole and before regeneration**, unlike the four
-    rules above, because it reads what the save would LEAVE.  So the session
+    rules above, because it reads what the save would LEAVE -- the conflict
+    chooser's answers included, which is why the doors hand it to
+    ``_recurrence_regenerate.regenerate_or_conflict_chooser`` to ask
+    between the answers and the pass (task#4809).  So the session
     holds the edit, and a refusal ROLLS IT BACK before it flashes.  **It
     reads a pass built HERE, after every write the door makes before
     regenerating** (the round-8 review's L1), exactly as the regeneration
     builds its own: the pre-write pass's loan caches are keyed by account
     alone and go stale once the edit or the standing payment's sync writes,
     so a preview read off it could decide over a state the save does not
-    leave.  For a definition with a rule -- the only one this refusal walks
-    -- nothing is written between this pass and the regeneration's.
+    leave.  Nothing is written between this pass and the regeneration's for a
+    definition that repeats, or did until this save: the only ones it grades.
 
     Args:
         template: The edited definition -- rule, amount and fields applied,
@@ -779,7 +800,11 @@ def refuse_stranding_save(
     """
     stranded = planned_rows_books.definition_edit_refusal(
         template, BalanceContext.build(current_user.id), check.restorable,
-        planned_rows_books.SaveRegeneration(kind.preview_fn, effective_from),
+        planned_rows_books.SaveRegeneration(
+            kind.preview_fn, effective_from, comes_on=check.comes_on,
+            moves=destination_id(template) != check.destination_id,
+            clears_repeat=check.recurred and not template.recurs,
+        ),
     )
     if stranded is None:
         return None

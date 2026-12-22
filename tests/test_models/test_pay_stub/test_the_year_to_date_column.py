@@ -209,11 +209,12 @@ class TestTheRoundTrip:
             assert _catalogue() == before
 
     def test_the_revision_hangs_off_the_head_it_was_written_against(self):
-        """``59ed0a8d3ea0`` revises ``d1d2e5807413``, step#2682's NC-4 columns.
+        """``59ed0a8d3ea0`` revises ``a7c4e9b2d6f1``, the last of step#1033's card migrations.
 
-        It was written against ``e7b4a91d05c2``; step#2682 landed in dev a
-        revision off the same parent first, so the merge of dev re-pointed this
-        one past it and the chain keeps one head.
+        It was written against ``e7b4a91d05c2``.  Step#2682 landed in dev a
+        revision off that parent first (``d1d2e5807413``, its NC-4 columns),
+        then step#1033 five off ``d1d2e5807413``, so each merge of dev
+        re-pointed this one past them and the chain keeps one head.
         """
         assert _YTD_MIGRATION.revision == "59ed0a8d3ea0"
-        assert _YTD_MIGRATION.down_revision == "d1d2e5807413"
+        assert _YTD_MIGRATION.down_revision == "a7c4e9b2d6f1"

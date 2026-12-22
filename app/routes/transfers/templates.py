@@ -33,11 +33,18 @@ from app.models.transfer_template import TransferTemplate
 from app.models.account import Account
 from app.services import (
     account_service,
+    card_payoff,
     category_service,
     template_amount_service,
 )
+from app.services.card_terms import configured_card_ids
 from app.services.pay_calendar import DerivedPeriod, calendar_for
-from app.services.recurrence import RecurrenceSubmission
+from app.services.recurrence import (
+    RecurrenceSubmission,
+    RowsComeOn,
+    authorable_cadences,
+)
+from app.services.recurring_definition import rows_an_edit_adds
 from app.routes._commit_helpers import (
     STALE_EDITING_MESSAGE,
     StaleConflictContext,
@@ -51,7 +58,7 @@ from app.routes._amount_version_actions import (
     withdraw_amount_version,
 )
 from app.services.balance_at import BalanceContext
-from app.routes._recurrence_conflict_chooser import PreEditTemplateState
+from app.routes._recurrence_regenerate import PreEditTemplateState
 from app.routes._recurrence_form_helpers import (
     author_recurrence_for_create,
     resolve_recurrence_rule_for_update,
@@ -88,6 +95,10 @@ from app.routes.transfers._instances import (
     propagate_to_non_repeating_transfers,
 )
 from app.routes.transfers._helpers import (
+    card_payment_lock,
+    card_payment_repeat_refusal,
+    due_date_repeat_refusal,
+    named_unit,
     _create_schema,
     _first_template_fk_refusal,
     _update_schema,
@@ -193,8 +204,18 @@ def new_transfer_template():
         # route's (``settle_first_occurrence``), so the locks are affordances
         # rather than the enforcement.  The edit form ships the same value
         # computed for its definition (plan step R7d-f-5).
-        recurrence=create_form_recurrence_state(),
+        recurrence=create_form_recurrence_state(authorable_cadences()),
         loan_locks=loan_destination_locks(current_user.id),
+        # Which destinations have statement due dates to repeat on: the fact
+        # each one's <option> carries for ``recurrence_form.js``, from the
+        # predicate the doors refuse with (plan step credit_card:CC-6).
+        due_date_cards=configured_card_ids(accounts),
+        # Which destinations are cards with a payment of their own, a transfer
+        # into which is an extra payment the form says so beside
+        # (task#4046); and no card payment's lock, which only its own edit form
+        # carries.
+        card_ids_with_a_payment=card_payoff.card_ids_with_a_payment(accounts),
+        card_payment_lock=None,
         periods=periods,
         current_period=current_period,
         prefill_from=prefill_from,
@@ -223,7 +244,7 @@ def _settle_create_references(
     R7c-b's fourth arm pushed it past pylint's ``too-many-return-statements``.
     Decomposing is this project's answer to that count, never a disable.
 
-    Three things, in the one order they can be asked in:
+    Four things, in the one order they can be asked in:
 
     1. **Every user-scoped FK is the owner's** (commit C-27 / F-043).  A
        single-return loop so a future FK adds a row rather than an arm; the
@@ -258,6 +279,11 @@ def _settle_create_references(
        or before the loan's origination (ruling **R-R81**).  It runs LAST
        because it reads the destination's loan parameters, which step 1 has
        just proved are the owner's -- reading them first would be an IDOR.
+    4. **A repeat on a card's due dates pays a configured card**
+       (:func:`~app.routes.transfers._helpers.due_date_repeat_refusal`, plan
+       step credit_card:CC-6).  Asked after step 1 for the same reason and
+       just before step 3, which would otherwise read the unit as a cadence
+       a loan's contract can start.
 
     Args:
         data: The validated payload, read for the references it names.
@@ -299,6 +325,13 @@ def _settle_create_references(
         if start_period is None:
             flash("Invalid start period.", "danger")
             return None, redirect(url_for("transfers.new_transfer_template"))
+
+    refused = due_date_repeat_refusal(
+        named_unit(submission), data["to_account_id"],
+    )
+    if refused is not None:
+        flash(refused, "danger")
+        return None, redirect(url_for("transfers.new_transfer_template"))
 
     return start_period, settle_first_occurrence(
         submission,
@@ -404,6 +437,7 @@ def create_transfer_template():
     # service rejection, which is propagated verbatim.
     materialize_redirect = materialize_initial_transfers(
         template, rule, start_period,
+        comes_on=None if spec is None else RowsComeOn(spec.starts_on),
     )
     if materialize_redirect is not None:
         return materialize_redirect
@@ -441,12 +475,22 @@ def edit_transfer_template(template_id):
         # repeat" option the transaction form does, and it is FIRST -- so a
         # cadence left unselected would default to the DESTRUCTIVE clear, not
         # to a wrong cadence.  ``edit_form_cadence`` is what selects it.
-        recurrence=edit_form_recurrence_state(template, pass_ctx),
+        recurrence=edit_form_recurrence_state(
+            template, pass_ctx, authorable_cadences(),
+        ),
         # What the script may lock as the destination changes, computed for
         # THIS definition the way ``settle_destination_for_update`` decides it
         # (plan step R7d-f-5, ruling **R-R79**), and whether the destination
         # may change at all (ruling **R-R76**: the disabled control's help).
         loan_locks=loan_destination_locks_for_edit(template, pass_ctx),
+        due_date_cards=configured_card_ids(accounts),
+        card_ids_with_a_payment=card_payoff.card_ids_with_a_payment(accounts),
+        # A card's worked-out payment pays its card only and repeats as its
+        # card's page sets it (task#4046): the form shows its
+        # destination disabled and its repeat in words, with no control, and
+        # the two values above go unread for it.  ``None`` for every other
+        # definition.
+        card_payment_lock=card_payment_lock(template, pass_ctx),
         # A LOAN PAYMENT's stop is the loan's payoff, resolved through the
         # composed door: its control renders disabled and displays that.
         periods=[],
@@ -539,21 +583,6 @@ def update_transfer_template(template_id):
     # partial update, which the helpers read as "leave the stored one alone".
     submission = data.pop(RECURRENCE_SUBMISSION_KEY)
 
-    # The template's before-image, captured BEFORE anything overwrites it
-    # (plan step R2e-1).  ``had_recurrence_rule`` is what lets the
-    # regeneration below tell "the user just cleared the recurrence" -- which
-    # must sweep the instances the deleted rule generated -- from "this
-    # template never recurred", which must not: a RULE-LESS transfer
-    # template's single Transfer is an ordinary auto-generated row, so a
-    # rename would otherwise delete it -- which is exactly what a
-    # ``Once``-ruled transfer suffered until plan step R2e-3 made it
-    # rule-less (defect D16).  ``series`` lets the chooser ask only when the
-    # edit changed the price history (plan step X-bp).
-    before = PreEditTemplateState(
-        series=template_amount_service.series_image(template),
-        had_recurrence_rule=template.recurs,
-    )
-
     # Route-boundary FK ownership (commit C-27 / F-043), asked BEFORE anything
     # below reads or writes: the field loop writes the submitted FKs, and the
     # destination settle just under this reads the submitted destination's
@@ -582,7 +611,14 @@ def update_transfer_template(template_id):
     edit_form = RedirectTarget(
         "transfers.edit_transfer_template", {"template_id": template_id},
     )
-    refused = _first_template_fk_refusal(template, data)
+    #
+    # Then a card's worked-out payment states no part of its repeat here: its
+    # card's page sets it, and its form renders no recurrence control
+    # (task#4046), so a submission stating one is refused as its destination's
+    # move is.
+    refused = _first_template_fk_refusal(
+        template, data, submission,
+    ) or card_payment_repeat_refusal(template, submission)
     if refused is not None:
         flash(refused, "danger")
         return edit_form.to_response()
@@ -592,10 +628,35 @@ def update_transfer_template(template_id):
     # loan-resolution memo.  Regeneration afterwards builds its own, as a
     # writer must.
     pass_ctx = BalanceContext.build(current_user.id)
+    # The template's before-image, captured BEFORE anything overwrites it
+    # (plan step R2e-1).  ``had_recurrence_rule`` is what lets the
+    # regeneration below tell "the user just cleared the recurrence" -- which
+    # must sweep the instances the deleted rule generated -- from "this
+    # template never recurred", which must not: a RULE-LESS transfer
+    # template's single Transfer is an ordinary auto-generated row, so a
+    # rename would otherwise delete it -- which is exactly what a
+    # ``Once``-ruled transfer suffered until plan step R2e-3 made it
+    # rule-less (defect D16).  ``series`` lets the chooser ask only when the
+    # edit changed the price history (plan step X-bp).
+    before = PreEditTemplateState(
+        series=template_amount_service.series_image(template),
+        had_recurrence_rule=template.recurs,
+        # A transfer names two accounts; the chooser asks no account question
+        # of one (task#3237).
+        account_id=None,
+        # What this save says of the rows it adds to a card, handed to the
+        # refusal and the regeneration alike (task#4849).
+        comes_on=rows_an_edit_adds(
+            template, pass_ctx,
+            submission.rows_come_on(template.recurrence_rule, display_today()),
+        ),
+    )
     # What the stranded-row refusal reads of the definition as it STANDS --
     # the rows its unarchive would restore -- asked before the settle or the
     # recurrence step below touches it (rulings R-PC93, R-PC95).
-    stranding = StrandingCheck.before_the_edit(template, pass_ctx)
+    stranding = StrandingCheck.before_the_edit(
+        template, pass_ctx, before.comes_on,
+    )
     # The pre-write recurrence step, in two halves that share one refusal.
     # FIRST what the destination the edit LEAVES decides about the rule's
     # bounds (plan step R7d-f-4): the submission comes back settled, the
@@ -733,8 +794,10 @@ def _regenerate_and_commit_template(
     it (the round-7 review's M1).  AFTER the sync, because
     the sync can move the rule's first occurrence, and that moves which
     occurrences the save would leave: graded before it, the refusal would
-    read a rule the save does not keep.  A refusal rolls the whole pending
-    write back, the sync's included.
+    read a rule the save does not keep.  AFTER the conflict chooser's answers
+    too, which are part of the state the save leaves, so it is handed to the
+    regeneration to be asked between the two (task#4809).  A refusal
+    rolls the whole pending write back, the sync's and the answers included.
 
     Then re-runs ``transfer_recurrence.regenerate_for_template`` against the
     baseline scenario, diverting to the recurrence-conflict chooser when an
@@ -747,10 +810,10 @@ def _regenerate_and_commit_template(
         template: The TransferTemplate whose field changes are already staged
             in the session.
         before: The template's pre-edit state
-            (:class:`~app.routes._recurrence_conflict_chooser.PreEditTemplateState`)
+            (:class:`~app.routes._recurrence_regenerate.PreEditTemplateState`)
             -- its price history gates the chooser and its
             ``had_recurrence_rule`` gates the sweep; see
-            :func:`~app.routes._recurrence_conflict_chooser.regenerate_or_conflict_chooser`.
+            :func:`~app.routes._recurrence_regenerate.regenerate_or_conflict_chooser`.
         effective_from: Date from which regeneration applies.
         template_id: The template's id, used for redirect kwargs and logging.
         stranding: The route's
@@ -767,17 +830,14 @@ def _regenerate_and_commit_template(
     edit_form = RedirectTarget(
         "transfers.edit_transfer_template", {"template_id": template_id},
     )
-    # The standing payment's sync first, then the stranded-row refusal: the
-    # sync may move the rule's first occurrence, and the refusal grades the
-    # rule the save would leave (the edit is whole and flushed by now).
-    # ``rows_follow=False``: the pass below is the one that brings this
-    # definition's rows along, and the standing payment is the only
+    # The standing payment's sync first, before the stranded-row refusal handed
+    # to the regeneration below: the sync may move the rule's first occurrence,
+    # and the refusal grades the rule the save would leave (the edit is whole and
+    # flushed by now).  ``rows_follow=False``: the pass below is the one that
+    # brings this definition's rows along, and the standing payment is the only
     # definition the sync can move from this door (see the helper).
     refused = sync_loan_payment_start_or_refuse(
         template.to_account_id, redirect=edit_form, rows_follow=False,
-    ) or refuse_stranding_save(
-        template, stranding, edit_form,
-        kind=TRANSFER_TEMPLATE_KIND, effective_from=effective_from,
     )
     if refused is not None:
         return refused
@@ -798,6 +858,10 @@ def _regenerate_and_commit_template(
     # 500 (``_standing_payment.regenerate_or_refuse``).
     diverted = regenerate_or_refuse(
         template, before, effective_from, redirect=edit_form,
+        refuse=lambda: refuse_stranding_save(
+            template, stranding, edit_form,
+            kind=TRANSFER_TEMPLATE_KIND, effective_from=effective_from,
+        ),
     )
     # The chooser short-circuits (its pending edit is already rolled back),
     # and so does a refusal.
@@ -832,14 +896,15 @@ def _regenerate_and_commit_template(
     # projected transfer carrying the owner's own records, and flashes its own
     # notice beside this one -- so the two sentences contradicted each other on
     # a single save.  This one now says what it can promise, and the retained
-    # notice says which rows it did not reach.  (``routes/templates/crud.py``
-    # carries the same wording on the transaction side, stale since plan step
-    # R10-a; reported, not fixed here.)
+    # notice says which rows it did not reach.  **One left over from a paycheck
+    # that has ended stays too** (task#5092, ruling#4960): it is still
+    # owed, whether or not the transfer goes on repeating.
     if before.had_recurrence_rule and not template.recurs:
         flash(
             f"'{template.name}' no longer repeats. Its upcoming projected "
-            "transfers were removed, except any you have records against; "
-            "settled and hand-edited ones were kept.",
+            "transfers were removed, except any you have records against or "
+            "left over from a paycheck that has ended; settled and hand-edited "
+            "ones were kept.",
             "success",
         )
     else:

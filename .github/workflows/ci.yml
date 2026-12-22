@@ -693,6 +693,28 @@ jobs:
           test -z "${found}"
           '
 
+      # The app's user writes nothing of the image but the two mount points
+      # new volumes copy their owner from, and reads every file of the app
+      # and its venv (ruling#5386): the code and the home folder are root's,
+      # and COPY keeps the build context's modes, so a file the context holds
+      # unreadable would fail only when the app first imported it.  Run as
+      # the image's own user, its USER, which ``id`` prints; the number is
+      # test_dockerfile.py's to hold.  Measured 2026-12-21 on the rootless
+      # daemon: the built image passes; today's image (code and home its
+      # user's) and one with uv's 0666 lock file left in the venv each fail.
+      - name: The image's user writes only its two mount points
+        shell: bash
+        run: |
+          docker run --rm --network none --entrypoint sh "${IMAGE}" -c '
+          id
+          unreadable="$(find /home/shekel /opt/venv ! -readable -print)" || exit 1
+          writable="$(find /home/shekel /opt/venv /var/www -writable -print)" || exit 1
+          echo "unreadable: ${unreadable:-none}"
+          echo "writable: ${writable:-none}"
+          test -z "${unreadable}" \
+              && test "${writable}" = "$(printf "%s\n" /home/shekel/app/state /var/www/static)"
+          '
+
       # The Dockerfile's ENV TZ pins the image's process clock to the app's
       # zone (ruling#3807, ruling#3852; parity audit finding M01), and
       # test_dockerfile.py holds the line to DISPLAY_TIMEZONE.  But the line

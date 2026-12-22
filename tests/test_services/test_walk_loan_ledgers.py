@@ -37,6 +37,7 @@ from app.models.loan_features import RateHistory
 from app.services import loan_loaders
 from app.services.ledger_lines import linked_key, loan_correction_lines, worked_out_lines
 from app.services.loan_ledger import walk_loan_ledger, walk_loan_ledgers
+from tests._ledger_reads import scenario_pass
 from tests._test_helpers import (
     add_escrow_line,
     capture_sql_statements,
@@ -255,10 +256,9 @@ class TestTheReadBooksEachLoanOffItsOwnWalk:
             first, second, _unconfigured = _two_loans_and_an_unconfigured_one(
                 seed_user, seed_periods,
             )
-            owner_id = seed_user["user"].id
             scenario_id = seed_user["scenario"].id
 
-            lines = worked_out_lines(owner_id, scenario_id)
+            lines = worked_out_lines(scenario_pass(_db.session, scenario_id))
 
             expected = {
                 loan.id: _booked(loan_correction_lines(

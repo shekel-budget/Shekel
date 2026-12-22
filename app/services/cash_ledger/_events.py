@@ -115,6 +115,7 @@ from decimal import Decimal
 
 from app.extensions import db
 from app.models.account import AccountAnchorHistory
+from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.services.transfer_legs import TransferLeg
 from app.utils.balance_predicates import owner_declared_clause
@@ -123,7 +124,13 @@ from app.utils.dates import utc_instant
 from ._amounts import ReconciledThrough
 from ._cash_leg import movement_cash_leg
 from ._clearing import StatementCoverage, statement_coverage
-from ._movement_scope import _dated_arms, _movements_of, _on_account
+from ._movement_scope import (
+    _dated_arms,
+    _in_flight,
+    _movements_of,
+    _on_account,
+    on_the_owners_word,
+)
 
 
 @dataclass(frozen=True)
@@ -259,7 +266,7 @@ class CashAnchorFact:
 class CashSourceFact:  # pylint: disable=too-many-instance-attributes
     """One dated movement's signed effect on the account, when, and whose column.
 
-    Pylint: ``too-many-instance-attributes`` (8/7) -- one movement, its two
+    Pylint: ``too-many-instance-attributes`` (12/7) -- one movement, its two
     parent links (a plan row's, a transfer's) and what the fold reads of it.
     A leg's fact carries both until ``X-bi-6-4d`` (its shadow's id and its
     transfer's); from then the table takes an exactly-one-parent shape
@@ -330,8 +337,8 @@ class CashSourceFact:  # pylint: disable=too-many-instance-attributes
             on :attr:`entry_id`, because a ``None`` beside an ``int`` does
             not sort.
         transfer_id: The transfer the movement is a LEG of, ``None`` for a
-            plan row's (leaf ``X-bi-6-4a``): what the far-leg exclusion
-            (``balance_at._cash_periods._budget_legs``) asks.
+            plan row's (leaf ``X-bi-6-4a``): what tells a leg's item from a
+            row's (``balance_at._item_cash.item_cash``).
         entry_id: The ``budget.transaction_entries`` row, and the fact's
             identity: one fact per movement, and an envelope's posted
             purchases are distinct movements sharing one parent.  The sort
@@ -340,7 +347,7 @@ class CashSourceFact:  # pylint: disable=too-many-instance-attributes
             PARENT is attributed to (NOT NULL on its column).  A movement
             takes its parent's because it spends or receives in the parent's
             column and has none of its own; that is what keeps the budget-clock
-            regrouping (``balance_at._cash_periods._budget_legs``) reading a
+            regrouping (``balance_at._item_cash.item_cash``) reading a
             partially-spent envelope at its whole cost -- the dated part as
             these facts, the un-dated part as movements in flight, the rest as
             the envelope's unspent budget.  Never used to date the event; the
@@ -371,6 +378,35 @@ class CashSourceFact:  # pylint: disable=too-many-instance-attributes
             ``0.00`` for a card purchase (which leaves through its CC Payback
             sibling) or a movement under a non-contributing parent -- the two
             the producer is total over, stated there.
+        parent_due_date: The PARENT's ``due_date``, ``None`` for a parent with
+            none: the day it was planned for, beside :attr:`settled_on`, the
+            day it moved.  Its one reader is the card rule, which dates money
+            into the card by the earlier of the two, so a payment made late
+            still counts from the day it was due, never its paycheck's clamp
+            of that day (``balance_at._card_credits._recorded_credit_date``,
+            task#4588).
+        purchased_on: The day the movement was MADE, never after
+            :attr:`settled_on` (``ck_transaction_entries_settled_not_before_purchase``).
+            Its one reader is the card rule too, where a refund counts from the
+            day it was made whether or not it has posted, as it does in flight
+            (:attr:`InFlightMovement.purchased_on`).
+        is_purchase: Whether the movement is a purchase recorded against an
+            envelope rather than its parent's own payment, a bill's, a paycheck's
+            or a transfer side's (``covers_settlement``).  Its one reader is the
+            fold's assertion replay, where a purchase on a card whose posting day
+            the owner typed goes by that day with no tick (ruling#5060;
+            ``balance_at._assertions``).
+        on_the_owners_word: Whether only its owner says the money moved here, and
+            when (:func:`._movement_scope.on_the_owners_word`): a purchase, or a
+            row Credit put on a card, that no bank line has dated.  Its one reader
+            is that replay too, where such a movement ticked on a card is inside
+            the balance it was ticked on alone (ruling#5060 and
+            ruling#5061).
+        after_balance_id: The last balance typed for this account that the movement
+            is known not to be in, for a payment into a card marked paid after it
+            (:attr:`app.services.transfer_legs.TransferLeg.after_balance_id`);
+            ``None`` for every other.  Its one reader is that replay
+            (:meth:`~._clearing.StatementCoverage.first_after`).
 
     **There is no instant on this record, and its absence is the ruling** (R-DH).
     It carried ``occurred_at`` -- ``paid_at`` normalized to UTC -- until
@@ -392,6 +428,11 @@ class CashSourceFact:  # pylint: disable=too-many-instance-attributes
     settled_on: date
     reconciled_by_id: "int | None"
     delta: Decimal
+    parent_due_date: "date | None"
+    purchased_on: date
+    is_purchase: bool
+    on_the_owners_word: bool
+    after_balance_id: "int | None"
 
 
 def cash_anchor_facts(account_id: int) -> list[CashAnchorFact]:
@@ -686,6 +727,13 @@ def _source_fact(entry, parent, *, transfer_id: "int | None") -> CashSourceFact:
         settled_on=entry.settled_on,
         reconciled_by_id=entry.reconciled_by_id,
         delta=movement_cash_leg(parent, entry),
+        parent_due_date=parent.due_date,
+        purchased_on=entry.purchased_on,
+        is_purchase=not entry.covers_settlement,
+        on_the_owners_word=on_the_owners_word(entry, parent),
+        after_balance_id=(
+            None if transfer_id is None else parent.after_balance_id
+        ),
     )
 
 
@@ -708,25 +756,42 @@ class InFlightMovement:
     and the ruling deletes the second.
 
     Attributes:
-        transaction_id: The envelope the purchase was recorded against.
+        parent: The envelope the purchase was recorded against, whose paycheck,
+            direction and category are the purchase's.  It carried three of the
+            parent's columns as copies until task#4582, when the
+            seam's card books (``balance_at.card_books``) came to hand each
+            item's parent to a reader that files it.
         entry_id: The ``budget.transaction_entries`` row.
-        pay_period_id: The BUDGET clock -- the parent's column, as every
-            movement's is (:class:`CashSourceFact`).
-        is_income: The parent's type, so a budget-clock reduction files it on
-            the parent's leg.
         purchased_on: The day it happened, the floor the plan's landing day is
-            clamped up from (``balance_at._cash_fold._cash_plan``).
+            clamped up from (``balance_at._cash_plan._cash_plan``), and on a card
+            the day it counts from.
         delta: :func:`~._cash_leg.movement_cash_leg` -- its whole figure in
             the parent's direction, signed as the settled stream would sign it
             the day it is dated.
+        name: What the owner called the purchase, so a reader listing plan items
+            asks ``name`` of a row, a leg and this alike.
     """
 
-    transaction_id: int
+    parent: Transaction
     entry_id: int
-    pay_period_id: int
-    is_income: bool
     purchased_on: date
     delta: Decimal
+    name: str
+
+    @property
+    def transaction_id(self) -> int:
+        """The parent's ``budget.transactions.id``."""
+        return self.parent.id
+
+    @property
+    def pay_period_id(self) -> int:
+        """The BUDGET clock: the parent's paycheck, as a :class:`CashSourceFact`'s is."""
+        return self.parent.pay_period_id
+
+    @property
+    def is_income(self) -> bool:
+        """The parent's type, so a budget-clock reduction files it on the parent's leg."""
+        return self.parent.is_income
 
 
 def in_flight_movements(
@@ -754,19 +819,17 @@ def in_flight_movements(
     """
     return [
         InFlightMovement(
-            transaction_id=entry.transaction_id,
+            parent=entry.transaction,
             entry_id=entry.id,
-            pay_period_id=entry.transaction.pay_period_id,
-            is_income=entry.transaction.is_income,
             purchased_on=entry.purchased_on,
             delta=movement_cash_leg(entry.transaction, entry),
+            name=entry.description,
         )
         for entry in sorted(
             _movements_of(
                 _on_account(account_id),
                 scenario_id,
-                TransactionEntry.settled_on.is_(None),
-                TransactionEntry.covers_settlement.is_(False),
+                _in_flight(),
             ),
             key=lambda entry: entry.id,
         )

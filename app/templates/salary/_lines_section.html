@@ -2,12 +2,14 @@
 {% from "_recurrence_fields.html" import recurrence_cadence_controls, recurrence_end_bound, recurrence_starts_on with context %}
 {# The profile's PAYROLL LINES (plan step salary:R18-b, ruling R-SAL38): a
    paycheck is base pay plus a list of lines, and a line's KIND is its
-   position in the waterfall -- a taxable earning joins gross, a pre-tax
-   deduction leaves before tax (an all-payroll-taxes one before Social
-   Security and Medicare too, plan step salary:S11-e), a post-tax deduction
-   after, an after-tax earning joins the deposit.  One section and one form
-   for all five kinds; the kind's label comes from the one producer
-   (app.services.paycheck_line_kinds), never derived from the ref name. #}
+   position in the waterfall -- a taxable earning joins gross, an amount
+   taxed but not paid to you joins the taxed wages and never the deposit
+   (step#2638), a pre-tax deduction leaves before tax (an all-payroll-taxes
+   one before Social Security and Medicare too, plan step salary:S11-e), a
+   post-tax deduction after, an after-tax earning joins the deposit.  One
+   section and one form for every kind; the kind's label comes from the one
+   producer (app.services.paycheck_line_kinds), never derived from the ref
+   name. #}
 <div class="card mb-3" id="lines-section">
   <div class="card-header d-flex justify-content-between align-items-center">
     <h6 class="mb-0"><i class="bi bi-list-check"></i> Payroll lines</h6>
@@ -164,7 +166,7 @@
           </div>
           <div class="col-md-6">
             <label class="form-label">Kind</label>
-            {# The five kinds in waterfall order, labelled by the vocabulary's
+            {# Every kind in waterfall order, labelled by the vocabulary's
                one producer (kind_options); the value is the id. #}
             <select name="paycheck_line_kind_id" class="form-select form-select-sm" required>
               {% for kind_id, kind_label in kind_options %}
@@ -185,7 +187,7 @@
               {% endfor %}
               {% endif %}
             </select>
-            <small class="text-muted">Deductions only: the retirement or investment account this deduction contributes to. The deducted amount will appear as a contribution in that account's growth projection; an earning is paid to you and funds no account.</small>
+            <small class="text-muted">Deductions only: the retirement or investment account this deduction contributes to. The deducted amount will appear as a contribution in that account's growth projection; an earning takes no money out of your paycheck, so it funds no account.</small>
           </div>
         </div>
         {# Row 3: Amount #}

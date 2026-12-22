@@ -642,7 +642,7 @@ class TestTheRehearsalMeasure:
         """A "yes" job: 2884.62 + 60.00 + 55.00 + 25.00 = 3024.62, so $2,999.62 then differs.
 
         The stub page's rule adds the after-tax earnings on such a job
-        (ruling R-SAL102); the stub's own ``totals.gross`` alone would read
+        (ruling R-SAL102); the stub's own ``totals.pay.gross`` alone would read
         $2,999.62 and agree.
         """
         db.session.execute(text(

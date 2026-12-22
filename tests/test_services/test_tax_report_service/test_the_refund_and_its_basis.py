@@ -57,7 +57,7 @@ class TestWithholdingBasis:
         report = compute_tax_report(seed_user["user"].id, 2026, date(2026, 3, 1))
         return report.withholding.bases
 
-    def test_the_formulas_then_the_stub(self, app, db, seed_user):
+    def test_the_formulas_then_the_stub(self, seed_user):
         """A 03-13 stub: the five earlier paydays take the formulas, the rest the stub."""
         profile = _committed_profile(seed_user)
         _make_full_year_periods(seed_user["user"])
@@ -68,7 +68,7 @@ class TestWithholdingBasis:
         assert basis.stub_paydays == (date(2026, 3, 13),)
         assert basis.formulas_priced is True
 
-    def test_every_pricing_stub_is_named_in_payday_order(self, app, db, seed_user):
+    def test_every_pricing_stub_is_named_in_payday_order(self, seed_user):
         """Two stubs: each prices the paychecks from its payday on, both are named."""
         profile = _committed_profile(seed_user)
         _make_full_year_periods(seed_user["user"])
@@ -80,7 +80,7 @@ class TestWithholdingBasis:
         assert basis.stub_paydays == (date(2026, 1, 2), date(2026, 6, 19))
         assert basis.formulas_priced is False
 
-    def test_a_measured_stub_leaves_only_what_prices_after_it(self, app, db, seed_user):
+    def test_a_measured_stub_leaves_only_what_prices_after_it(self, seed_user):
         """The measured paydays are not estimated, so the formulas' and the 03-13 stub's drop out.
 
         A 03-13 stub recording no year to date, and a 06-19 stub recording
@@ -97,7 +97,7 @@ class TestWithholdingBasis:
         assert basis.stub_paydays == (date(2026, 6, 19),)
         assert basis.formulas_priced is False
 
-    def test_a_switched_off_stub_is_not_named(self, app, db, seed_user):
+    def test_a_switched_off_stub_is_not_named(self, seed_user):
         """The engine skips a stub switched off, so the card does not name it."""
         profile = _committed_profile(seed_user)
         _make_full_year_periods(seed_user["user"])
@@ -109,7 +109,7 @@ class TestWithholdingBasis:
         assert basis.stub_paydays == ()
         assert basis.formulas_priced is True
 
-    def test_each_job_is_named_with_its_own_stubs(self, app, db, seed_user):
+    def test_each_job_is_named_with_its_own_stubs(self, seed_user):
         """Two jobs: the stub prices the first job's paychecks only (the review's MED-1).
 
         The first job's 03-13 stub leaves its five earlier paydays to the
@@ -130,7 +130,7 @@ class TestWithholdingBasis:
         ]
 
     def test_a_measured_stub_on_the_last_payday_leaves_nothing_estimated(
-        self, app, db, seed_user,
+        self, seed_user,
     ):
         """Every payday measured: no basis to name, and no formulas either."""
         profile = _committed_profile(seed_user)
@@ -138,7 +138,7 @@ class TestWithholdingBasis:
         self._stub(profile, date(2026, 3, 13))
         self._measured_stub(profile, date(2026, 12, 18))
 
-        assert self._bases(seed_user) == ()
+        assert len(self._bases(seed_user)) == 0
 
 
 # ── Anchor: single profile, fully modeled ─────────────────────────
@@ -147,7 +147,7 @@ class TestWithholdingBasis:
 class TestSingleProfileFullyModeled:
     """130,000 single/NC, no pay stub, 26 periods."""
 
-    def test_end_to_end_anchor(self, app, db, seed_user):
+    def test_end_to_end_anchor(self, db, seed_user):
         """Refund, chips, W-2, and Schedule A on the locked anchor.
 
         Withholding is fully modeled (no pay stub); gross is exact
@@ -181,7 +181,7 @@ class TestSingleProfileFullyModeled:
 
         assert isinstance(report, TaxReport)
         # Withholding: gross exact, lines == oracle, fully modeled.
-        assert report.withholding.total.gross == Decimal("130000.00")
+        assert report.withholding.total.wages == Decimal("130000.00")
         assert report.withholding.total.federal == oracle["federal"]
         assert report.withholding.total.state == oracle["state"]
         assert report.withholding.measured_through is None
@@ -192,7 +192,7 @@ class TestSingleProfileFullyModeled:
                 figures=report.withholding.measured,
             ),
         )
-        assert report.withholding.measured.gross == ZERO
+        assert report.withholding.measured.wages == ZERO
 
         # Liability (hand-computed).
         assert report.liability.annual_wage_income == Decimal("130000.00")
@@ -267,7 +267,7 @@ class TestSingleProfileFullyModeled:
 class TestActcDrivesFederalRefund:
     """T-P5: a CTC-heavy household's federal refund IS the refundable ACTC."""
 
-    def test_actc_added_to_federal_refund(self, app, db, seed_user):
+    def test_actc_added_to_federal_refund(self, db, seed_user):
         """MFJ, 4 children, 78,000 (3,000/period): liability 0, ACTC drives refund.
 
         Federal (2026 MFJ, std ded 32,200; CTC 2,200; refundable cap 1,700):
@@ -321,7 +321,7 @@ class TestThe2025WithholdingDocumentsLeaveARefund:
         db.session.commit()
         return compute_tax_report(seed_user["user"].id, 2025, date(2025, 3, 1))
 
-    def test_no_child_the_new_deduction_is_the_refund(self, app, db, seed_user):
+    def test_no_child_the_new_deduction_is_the_refund(self, db, seed_user):
         """The 1,500 the law added, at 12%, comes back: 179.94.
 
         Withholding (Pub 15-T 2025, 30,000):
@@ -338,14 +338,14 @@ class TestThe2025WithholdingDocumentsLeaveARefund:
         """
         report = self._report(db, seed_user, children=0)
 
-        assert report.withholding.total.gross == Decimal("104000.00")
+        assert report.withholding.total.wages == Decimal("104000.00")
         assert report.withholding.total.federal == Decimal("8402.94")
         assert report.liability.federal.standard_deduction == Decimal("31500.00")
         assert report.liability.federal.taxable == Decimal("72500.00")
         assert report.liability.federal.liability == Decimal("8223.00")
         assert report.refund.federal_refund == Decimal("179.94")
 
-    def test_one_child_the_new_credit_comes_back_too(self, app, db, seed_user):
+    def test_one_child_the_new_credit_comes_back_too(self, db, seed_user):
         """The deduction's 180 and the credit's 200 come back: 380.02.
 
         Withholding (30,000 and the W-4's 2,000 a child):
@@ -370,7 +370,7 @@ class TestThe2025WithholdingDocumentsLeaveARefund:
 class TestAStubsYearToDateMovesRefundByDelta:
     """A stub whose year-to-date federal differs from the modeled moves the refund by it."""
 
-    def test_federal_delta_and_box_tieouts(self, app, db, seed_user):
+    def test_federal_delta_and_box_tieouts(self, db, seed_user):
         """Elapsed-gross-matched stub, +1,000 injected on its year-to-date federal.
 
         A stub on 2026-06-19 (i=12) measures paydays i=0..12.  Its
@@ -407,7 +407,7 @@ class TestAStubsYearToDateMovesRefundByDelta:
         assert len(elapsed) == 13  # 06-19 is the last elapsed payday
         elapsed_oracle = _project_sum(profile, 2026, elapsed)
         own = _project_sum(profile, 2026, elapsed[-1:])
-        assert elapsed_oracle["gross"] == Decimal("65000.00")
+        assert elapsed_oracle["wages"] == Decimal("65000.00")
 
         stub = add_test_pay_stub(
             profile, date(2026, 6, 19), "5000.00",
@@ -419,7 +419,9 @@ class TestAStubsYearToDateMovesRefundByDelta:
             },
         )
         record_test_pay_stub_year_to_date(stub, "65000.00", {
-            WithholdingKindEnum.FEDERAL_INCOME: str(elapsed_oracle["federal"] + Decimal("1000.00")),
+            WithholdingKindEnum.FEDERAL_INCOME: str(
+                elapsed_oracle["federal"] + Decimal("1000.00"),
+            ),
             WithholdingKindEnum.STATE_INCOME: str(elapsed_oracle["state"]),
             WithholdingKindEnum.SOCIAL_SECURITY: str(elapsed_oracle["ss"]),
             WithholdingKindEnum.MEDICARE: str(elapsed_oracle["medicare"]),
@@ -431,7 +433,7 @@ class TestAStubsYearToDateMovesRefundByDelta:
         )
 
         # Wage income (and thus liability) unchanged: same 130,000.
-        assert report.withholding.total.gross == Decimal("130000.00")
+        assert report.withholding.total.wages == Decimal("130000.00")
         assert report.liability.federal.liability == (
             base.liability.federal.liability
         )

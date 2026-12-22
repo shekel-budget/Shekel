@@ -14,7 +14,7 @@ preview, and the Schedule A check -- for one tax year:
   Child Tax Credit (T-P5), so a household whose CTC exceeds its tax still
   shows the ACTC as a refund.  Positive = refund, negative = owed (see
   :class:`RefundEstimate`).
-* **Hybrid W-2 preview** = per-filer W-2 boxes built from the hybrid gross
+* **Hybrid W-2 preview** = per-filer W-2 boxes built from the hybrid wages
   and the four hybrid withholding lines, labelled "measured through <stub
   date>, modeled after" via the carried measured / modeled split.
 * **Schedule A check** = itemized estimate (mortgage interest from the
@@ -42,12 +42,13 @@ feeds it the hybrid wage and the modeled pre-tax.
 
 Pre-tax modelling (assumptions disclosure): a pay stub's year-to-date column
 records no pre-tax figure, so the annual pre-tax that reduces the liability's
-taxable base is MODELED over the FULL year (``project_salary`` pre-tax totals across
-every one of the year's periods), even for the elapsed periods whose
-WITHHOLDING is measured.  Disclosed via ``pretax_modeled_for_elapsed``.  The
-all-payroll-taxes share of it, which leaves the W-2's Social Security and
-Medicare wages as well, is read off the same breakdowns in the same pass
-(plan step salary:S11-e).
+taxable base is MODELED over the FULL year (the lines of every one of the
+year's paychecks), even for the elapsed periods whose WITHHOLDING is
+measured.  Disclosed via ``pretax_modeled_for_elapsed``.  The year is added
+up by the paycheck's own arithmetic from its wages and those lines
+(:func:`~app.services.paycheck_calculator.pay_totals_from_taxed_gross`,
+task#5450), so each W-2 wage box reads its column of the kind table as each
+paycheck's wage does.
 
 No duplicated data: the liability's own outputs (standard deduction,
 dependent counts + credit amounts, state rate + state standard deduction,
@@ -81,8 +82,8 @@ from app.services import (
     tax_calculator,
 )
 from app.services.paycheck_calculator import (
-    waterfall_fica_wages,
-    waterfall_taxable,
+    PayTotals,
+    pay_totals_from_taxed_gross,
 )
 from app.services.projection_inputs import (
     load_active_accounts_with_types,
@@ -219,26 +220,6 @@ class WithholdingSummary:
 
 
 @dataclass(frozen=True)
-class ModeledPretax:
-    """The year's modeled pre-tax deductions summed across the active profiles.
-
-    Both totals are read off the same breakdowns in one pass
-    (:func:`_aggregate_modeled_pretax`), so the figure the W-2's Social
-    Security and Medicare wages subtract can never be priced apart from the
-    one box 1 subtracts (plan step salary:S11-e).
-
-    Attributes:
-        total_pre_tax: Both pre-tax kinds -- what leaves the income-tax base:
-            the liability's taxable base and W-2 box 1.
-        total_pre_fica: The all-payroll-taxes kind alone, a part of
-            ``total_pre_tax`` -- what leaves W-2 boxes 3 and 5 as well.
-    """
-
-    total_pre_tax: Decimal
-    total_pre_fica: Decimal
-
-
-@dataclass(frozen=True)
 class RefundEstimate:
     """The refund producer's output: federal + state + total refund.
 
@@ -260,22 +241,27 @@ class RefundEstimate:
 class W2Wages:
     """The four per-filer W-2 wage boxes.
 
-    ``box1_wages`` (and ``box16_state_wages``, equal to it) is hybrid gross
-    less the modeled annual pre-tax, both pre-tax kinds, floored at $0.00 by
-    the engine's one rule for the income-tax wage
-    (:func:`~app.services.paycheck_calculator.waterfall_taxable`;
-    finding#2660: it was spelled here by hand without the floor);
-    ``box5_medicare_wages`` is hybrid gross less the modeled annual
+    Each is the year's wage by the engine's own arithmetic
+    (:func:`~app.services.paycheck_calculator.pay_totals_from_taxed_gross`,
+    task#5450): the hybrid wages, with each modeled kind counted as its
+    column of the kind table says.  ``box1_wages`` (and
+    ``box16_state_wages``, equal to it) is the year's income-tax wage, the
+    hybrid wages less both pre-tax kinds, floored at $0.00 (finding#2660: it
+    was spelled here by hand without the floor); ``box5_medicare_wages`` is
+    its Social Security and Medicare wage, the hybrid wages less the
     all-payroll-taxes lines alone (a Section 125 premium, a flexible spending
-    account), the one rule the engine charges Social Security and Medicare on
-    (:func:`~app.services.paycheck_calculator.waterfall_fica_wages`); and
+    account), the wage the engine charges those taxes on; and
     ``box3_ss_wages`` caps that same figure at the year's SS wage base.  An
     income-tax-only line (a retirement deferral) leaves box 1 and stays in
     boxes 3 and 5, as on the employer's W-2.  Until plan step salary:S11-e
     boxes 3 and 5 were built on the raw gross, which counted the
     all-payroll-taxes lines the employer's W-2 leaves out.  Box 3 caps the
     COMBINED figure at one wage base -- an estimate for a multi-job filer
-    whose real per-W-2 caps apply per employer.
+    whose real per-W-2 caps apply per employer.  The hybrid wages
+    (:attr:`~app.services.tax_withholding_service.WithholdingComponents.wages`)
+    hold every amount taxed and never paid to you, as the employer's W-2
+    boxes do (step#2638, task#5279): until then the modeled paychecks'
+    part of the year counted only the money paid.
 
     **Boxes 3 and 5 are WAGES, so they are not read off the engine's count of
     the year** (judged at step#2637).  That count
@@ -283,13 +269,14 @@ class W2Wages:
     withheld, and Medicare in the wages each paycheck's Medicare stands for
     -- its wages plus what its pay stub's Medicare difference stands for at
     the base rate -- so a stub printing a cent over the rule would add wages
-    no W-2 reports.  The employer's box 5 is the gross less the
-    all-payroll-taxes lines, so the rule is applied once, to the hybrid gross
-    (the latest stub's printed year-to-date gross plus the modeled
-    remainder's) less the whole year's modeled lines, since a stub records
-    no year to date for its lines.  The TAX boxes 4 and 6
-    (:class:`W2Withheld`) are the hybrid withholding: the stub's printed
-    year to date plus the engine's charge on the modeled remainder.
+    no W-2 reports.  The employer's box 5 is the wages less the
+    all-payroll-taxes lines, so the kind table's Social Security and Medicare
+    column is read once, over the hybrid wages (the latest stub's printed
+    year-to-date Gross Pay plus the modeled remainder's taxed gross) and the
+    whole year's modeled lines, since a stub records no year to date for its
+    lines.  The TAX boxes 4 and 6 (:class:`W2Withheld`) are the hybrid
+    withholding: the stub's printed year to date plus the engine's charge on
+    the modeled remainder.
     """
 
     box1_wages: Decimal
@@ -537,26 +524,24 @@ def compute_tax_report(user_id: int, year: int, today: date) -> TaxReport | None
     law = primary_paychecks.law(year)
 
     withholding = _aggregate_withholding(year, profiles, balance_ctx)
-    pretax = _aggregate_modeled_pretax(profiles, periods, balance_ctx)
+    year_pay = _year_pay(withholding.total.wages, profiles, periods, balance_ctx)
 
     liability = compute_annual_liability(
-        primary_paychecks, year, withholding.total.gross, pretax.total_pre_tax,
+        primary_paychecks, year, withholding.total.wages, year_pay.pre_tax,
     )
-    box1_wages = waterfall_taxable(withholding.total.gross, pretax.total_pre_tax)
+    w2_preview = _build_w2_preview(withholding, year_pay, law["fica_config"])
     next_stub = _next_stub(periods, today)
 
     return TaxReport(
         refund=_build_refund(withholding, liability),
         withholding=withholding,
         liability=liability,
-        w2_preview=_build_w2_preview(
-            withholding, box1_wages, pretax.total_pre_fica, law["fica_config"],
-        ),
+        w2_preview=w2_preview,
         schedule_a=_build_schedule_a(
             user_id, year, balance_ctx, withholding, liability,
         ),
         chips=_build_chips(
-            liability, box1_wages, law["bracket_set"], next_stub,
+            liability, w2_preview.wages.box1_wages, law["bracket_set"], next_stub,
         ),
         assumptions=_build_assumptions(primary, withholding, profiles),
     )
@@ -627,21 +612,27 @@ def _aggregate_withholding(
     )
 
 
-def _aggregate_modeled_pretax(
-    profiles: list, periods: list, ctx: BalanceContext,
-) -> ModeledPretax:
-    """Sum the FULL-year modeled pre-tax across the active profiles.
+def _year_pay(
+    wages: Decimal, profiles: list, periods: list, ctx: BalanceContext,
+) -> PayTotals:
+    """Add up the filer's year: its *wages* and the FULL year's modeled lines, every profile's.
 
     A pay stub's year-to-date column records no pre-tax figure, so the
     annual pre-tax that reduces the liability's taxable base is modelled
     over EVERY one of the year's periods (not just the remainder): the read
-    pass's pricer prices
-    the full period list and each breakdown's ``deductions.total_pre_tax``
-    is summed, and beside it, from the same breakdowns, its
-    ``deductions.total_pre_fica``: the all-payroll-taxes lines the W-2's
-    Social Security and Medicare wages leave out (plan step salary:S11-e).
-    A pay stub prices only the tax lines, never the pre-tax
-    deductions (plan step salary:S11-c-2c), so the stubs move nothing here.
+    pass's pricer prices the full period list, and every line of every kind
+    its breakdowns priced is added up with the year's *wages* by the
+    paycheck's own arithmetic
+    (:func:`~app.services.paycheck_calculator.pay_totals_from_taxed_gross`,
+    **ruling#5263**, task#5450).  So W-2 box 1 is the year's income-tax wage
+    and box 5 its Social Security and Medicare wage, each read off its column
+    of the kind table, where they were the wages less the year's pre-tax
+    deductions and less its all-payroll-taxes lines (plan step salary:S11-e).
+    The liability reads the year's taxed gross and its
+    :attr:`~app.services.paycheck_calculator.PayTotals.pre_tax`, the two
+    sides of the income-tax column box 1 is the difference of (task#5500).
+    A pay stub prices only the tax lines, never the lines themselves
+    (plan step salary:S11-c-2c), so the stubs move nothing here.
     **The pass's pricer since that step**, where it called ``project_salary``
     with ONE year's tax configs: a stub is priced on its own payday's year
     (ruling **R-SAL77**), and the per-year resolution that answers it has one
@@ -650,6 +641,10 @@ def _aggregate_modeled_pretax(
     per report.
 
     Args:
+        wages: The year's wages, the taxed gross summed across the profiles
+            (:attr:`~app.services.tax_withholding_service
+            .WithholdingComponents.wages`): what a stub's year-to-date Gross
+            Pay prints plus the modeled paychecks' taxed gross.
         profiles: The active salary profiles.
         periods: The year's pay periods.
         ctx: The report's read pass, whose pricer prices each profile's
@@ -662,19 +657,21 @@ def _aggregate_modeled_pretax(
             a cadence.
 
     Returns:
-        The summed modeled annual :class:`ModeledPretax` (both totals
-        ``ZERO`` when there are no periods).
+        The year's :class:`~app.services.paycheck_calculator.PayTotals`,
+        whose taxed gross is *wages*; with no periods it holds no line, and
+        each wage is *wages* itself.
     """
-    total_pre_tax = ZERO
-    total_pre_fica = ZERO
-    if periods:
-        for profile in profiles:
-            for bd in ctx.paychecks().for_profile(profile).over(periods):
-                total_pre_tax += bd.deductions.total_pre_tax
-                total_pre_fica += bd.deductions.total_pre_fica
-    return ModeledPretax(
-        total_pre_tax=total_pre_tax, total_pre_fica=total_pre_fica,
+    lines = (
+        [
+            line
+            for profile in profiles
+            for bd in ctx.paychecks().for_profile(profile).over(periods)
+            for line in bd.priced_lines
+        ]
+        if periods
+        else []
     )
+    return pay_totals_from_taxed_gross(wages, lines)
 
 
 def _sum_components(
@@ -691,7 +688,7 @@ def _sum_components(
     if not parts:
         return _ZERO_COMPONENTS
     return WithholdingComponents(
-        gross=sum((p.gross for p in parts), ZERO),
+        wages=sum((p.wages for p in parts), ZERO),
         federal=sum((p.federal for p in parts), ZERO),
         state=sum((p.state for p in parts), ZERO),
         social_security=sum((p.social_security for p in parts), ZERO),
@@ -733,33 +730,30 @@ def _build_refund(
 
 def _build_w2_preview(
     withholding: WithholdingSummary,
-    box1_wages: Decimal,
-    pre_fica: Decimal,
+    year_pay: PayTotals,
     fica_config,
 ) -> W2Preview:
     """Build the per-filer hybrid W-2 preview from the summed withholding.
 
-    Box 5 (Medicare wages) is the hybrid gross less the modeled annual
-    all-payroll-taxes lines, by the engine's one rule
-    (:func:`~app.services.paycheck_calculator.waterfall_fica_wages`); box 3
+    Box 5 (Medicare wages) is the year's Social Security and Medicare wage
+    (:attr:`~app.services.paycheck_calculator.PayTotals.fica_wages`); box 3
     (SS wages) caps that figure at the year's ``ss_wage_base``, the lines
     leaving it before the cap is applied, and with no FICA config the cap is
-    unknown and box 3 equals box 5.  Box 1 / 16 are the wage base
-    (``box1_wages``); the withholding boxes are the hybrid lines.
+    unknown and box 3 equals box 5.  Box 1 / 16 are the year's income-tax
+    wage (:attr:`~app.services.paycheck_calculator.PayTotals.taxable_wages`);
+    the withholding boxes are the hybrid lines.
 
     Args:
         withholding: The summed withholding-to-date.
-        box1_wages: Hybrid gross less the modeled annual pre-tax, by
-            :func:`~app.services.paycheck_calculator.waterfall_taxable`.
-        pre_fica: The modeled annual all-payroll-taxes lines
-            (:attr:`ModeledPretax.total_pre_fica`).
+        year_pay: The year added up, :func:`_year_pay`.
         fica_config: The year's :class:`app.tax_law.FicaRules` (or ``None``)
             for the SS cap.
 
     Returns:
         The populated :class:`W2Preview`.
     """
-    fica_wages = waterfall_fica_wages(withholding.total.gross, pre_fica)
+    box1_wages = year_pay.taxable_wages
+    fica_wages = year_pay.fica_wages
     if fica_config is not None:
         ss_wages = min(fica_wages, Decimal(str(fica_config.ss_wage_base)))
     else:

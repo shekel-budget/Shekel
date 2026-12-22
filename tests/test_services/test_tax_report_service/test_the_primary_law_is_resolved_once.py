@@ -53,6 +53,6 @@ class TestThePrimarysLawIsResolvedOnce:
             report = compute_tax_report(seed_user["user"].id, 2026, date(2026, 3, 1))
 
         assert report.liability.basis == TaxLawBasis(2026, 2026, 2026, 2026)
-        assert report.withholding.total.gross == Decimal("130000.00")  # 26 x 5,000.00
+        assert report.withholding.total.wages == Decimal("130000.00")  # 26 x 5,000.00
         assert counts["profile_tax_series"] == 1
         assert counts["_configs_from_series"] == 1

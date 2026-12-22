@@ -72,7 +72,16 @@ it, venv or not (this host's is 3.14).
 import json
 import sys
 from collections.abc import Iterator
+from pathlib import Path
 from typing import NamedTuple
+
+# ``scripts`` resolves only from the repo root, which is not on the path when
+# the harness runs this file by its own path.
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+# Pylint: wrong-import-position -- the import must follow the sys.path
+# bootstrap above.
+from scripts.hooks._hooklib import main_session_input  # pylint: disable=wrong-import-position
 
 #: The event this hook is wired to in ``.claude/settings.json``.  Named once:
 #: its answer carries the name, and the transcript files earlier answers under it.
@@ -266,11 +275,8 @@ def main() -> int:
     Returns:
         0 on every path: the hook never blocks the session.
     """
-    try:
-        hook_input = json.load(sys.stdin)
-    except (ValueError, RecursionError):
-        return 0
-    if not isinstance(hook_input, dict) or hook_input.get("agent_id") is not None:
+    hook_input = main_session_input()
+    if hook_input is None:
         return 0
     path = hook_input.get("transcript_path")
     if not isinstance(path, str) or not path:

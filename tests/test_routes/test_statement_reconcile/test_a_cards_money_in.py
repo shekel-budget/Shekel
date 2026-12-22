@@ -123,6 +123,33 @@ class TestWhatEachKindOfLineIsOffered:
         assert row.status.is_settled
         assert row.category_id is None
 
+    def test_a_TICKED_redemption_s_receipt_line_names_the_item(
+        self, auth_client, db, seed_user, card,
+    ):
+        """What the press did says cash back, under the item, and never "no category yet".
+
+        step#1038, task#5697: the deposit line's captions (money "your records
+        did not hold"; "They have no category yet") are false of a row of the
+        card's Cash back item, so a redemption is a line of its own.
+        """
+        line = _money_in(db, seed_user, card, "CASH BACK", "15.00")
+        page = _rendered(auth_client, _url(card.id))
+
+        answered = auth_client.post(
+            _url(card.id),
+            data=MultiDict(
+                reconcile_form_fields(page) + [("ok", str(line.id))],
+            ),
+        )
+
+        said = _said(answered.get_data(as_text=True))
+        assert answered.status_code == 200
+        assert (
+            "<li>1 bank line(s) recorded as the card's cash back, under its "
+            "Cash back item.</li>"
+        ) in said
+        assert "recorded as money that arrived" not in said
+
     def test_a_REDEMPTION_pane_says_the_items_category_and_never_a_rules(
         self, auth_client, db, seed_user, card,
     ):

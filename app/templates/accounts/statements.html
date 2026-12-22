@@ -22,9 +22,10 @@
    Context (accounts.statements): account, sources (the adapters whose files
    are for this kind of account, possibly none), span (RecordedSpan), imports
    (StatementImport, newest first), lines (BankStatementLine, newest posted
-   day first), filed_by_rules (AcceptedGroup, the acts a standing rule
-   performed, newest first) and filed_limit (how many of them this card
-   shows). #}
+   day first), filed_by_rules (AcceptedGroup, the acts an import performed
+   with no press -- a standing rule's, and a card's cash back -- newest
+   first), filed_limit (how many of them this card shows) and filed_label
+   (the list's name, the Reconcile tab's own label, ruling#5726). #}
 
 {% block content %}
 <div class="d-flex justify-content-between align-items-center gap-2 mb-3 flex-wrap">
@@ -61,7 +62,7 @@
        and is on the other one.  Keeping the old words over the new
        destination would be the caption-over-a-count shape that deleted the
        "already explained" chip in the same step.  The tab bar carries the
-       reader to Filed by rules in one click. #}
+       reader to Filed at import in one click. #}
     <a class="btn btn-sm btn-outline-secondary"
        href="{{ url_for('accounts.statement_reconcile', account_id=account.id, tab='explained') }}">
       <i class="bi bi-check2-square"></i> Explained
@@ -90,7 +91,9 @@
     from a merchant you have given a
     <a href="{{ url_for('accounts.statement_merchants', account_id=account.id) }}#merchant-rules">standing
     rule</a> is <em>also</em> filed as a purchase where that rule says it goes
-    -- listed below, and undoable one at a time. Anything that would change a
+    -- listed below, and undoable one at a time. On a credit card, a line its
+    statement calls cash back is recorded as the card's cash back the same
+    way. Anything that would change a
     row you made yourself -- its date, its amount, marking it paid -- is never
     done for you: it waits on the
     <a href="{{ url_for('accounts.statement_reconcile', account_id=account.id) }}">Reconcile
@@ -328,7 +331,7 @@
   </div>
 </div>
 
-{# ── What your standing rules filed ────────────────────────────────── #}
+{# ── What the import filed with no press ───────────────────────────── #}
 {# THE RECEIPT ruling R-GH asks for (plan step bank_import:X-ge), and it is a
    READ rather than a flash.  A rule fires at IMPORT with no press, so the
    ruling requires every application to be itemised with the one-click undo
@@ -338,6 +341,13 @@
    next load, which is exactly when an owner wants to check what was done for
    them.  So what is stored (`statement_matches.applied_by_rule`, R-GT) is what
    is rendered, and this list says the same thing tomorrow.
+
+   IT IS NAMED FOR WHEN, NOT FOR WHO (step#1038, ruling#5726): it read
+   "Filed by your rules" until a card's cash back joined it, which the import
+   records with no rule of the owner's (ruling#5675), so the old name was
+   false of every row of it.  The name is the Reconcile tab's own label
+   (filed_label), so the two pages cannot call one list two things; the
+   footer says what filed each row.
 
    The undo control is `_statement_undo_macros.undo_match`, shared with the
    register's accepted-matches list: the figure it names and the figure the
@@ -358,7 +368,7 @@
 <div class="card mt-3" id="filed-by-rules">
   <div class="card-header d-flex justify-content-between align-items-center">
     <span>
-      <i class="bi bi-signpost-split"></i> Filed by your rules
+      <i class="bi bi-signpost-split"></i> {{ filed_label }}
       {# WHERE ALL OF THEM ARE, and it is a TAB rather than a page since plan
          step bank_import:X-gj-1c.  It named "the page of what you have already
          decided", which was the register and listed every accepted act; the
@@ -370,8 +380,8 @@
          already at X-gf-2. #}
       <span class="text-muted small">-- {{ filed_limit }} most recent, newest
       first; every one is on Reconcile's
-      <a href="{{ url_for('accounts.statement_reconcile', account_id=account.id, tab='filed_by_rules') }}">Filed
-      by rules</a> tab</span>
+      <a href="{{ url_for('accounts.statement_reconcile', account_id=account.id, tab='filed_by_rules') }}">{{ filed_label }}</a>
+      tab</span>
     </span>
     <span class="badge text-bg-secondary">{{ filed_by_rules | length }}</span>
   </div>
@@ -413,16 +423,25 @@
       </tbody>
     </table>
   </div>
+  {# WHAT FILED EACH ROW, since the header no longer says (ruling#5726).
+     It read "These became purchases ... because you had already said where
+     that merchant's spending goes", false of a deposit or a refund a rule
+     files and of a card's cash back, which no rule files; and its last
+     sentence told the owner to change a merchant's answer, which the rules
+     door refuses for a cash-back merchant (task#5635).  So the way to stop a
+     merchant filing itself is offered for the rows a rule filed, and the
+     cash back is said to be filed always. #}
   <div class="card-footer small text-body-secondary">
-    These became purchases without you pressing anything, because you had
-    already said where that merchant's spending goes. Undoing one removes the
-    purchase it created and puts the bank line back among the unexplained on
-    the
+    An import filed these when it recorded them, without you pressing
+    anything: a line one of your merchant rules answers for went where the
+    rule says, and on a credit card, a line its statement calls cash back was
+    recorded as the card's cash back. Undoing one removes the row it created
+    and puts the bank line back among the unexplained on the
     <a href="{{ url_for('accounts.statement_reconcile', account_id=account.id) }}">Reconcile
     page</a>; the Undo itself leaves you here. To stop a merchant filing
     itself, change its answer to <em>ask me every time</em> on
     <a href="{{ url_for('accounts.statement_merchants', account_id=account.id) }}#merchant-rules">where
-    your merchants go</a>.
+    your merchants go</a>. A card's cash back is always recorded this way.
   </div>
 </div>
 {% endif %}

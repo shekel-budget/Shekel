@@ -7,7 +7,7 @@ locked at Loop A round 4 on 2026-08-29 and is
 
 **One page replaces three.**  The review queue, the register and the
 hand-build workbench become five TABS over one list -- To explain, Explained,
-Filed by rules, Transfers, Skipped -- with a hero that answers *am I done* and
+Filed at import, Transfers, Skipped -- with a hero that answers *am I done* and
 holding chips for the lines that are not work.  This module is the whole of
 what that page displays but the hero, which it builds from :mod:`._hero`;
 the template displays it and computes nothing.
@@ -32,8 +32,9 @@ To explain           the pass: :attr:`~._reads.ReviewSet.proposals`,
                      the verb (**R-HP**)
 Explained            :func:`~._accepted_view.accepted_register`, acts a person
                      ticked
-Filed by rules       :func:`~._accepted_view.accepted_register` narrowed to
-                     the acts a standing rule performed (**R-GT**)
+Filed at import      :func:`~._accepted_view.accepted_register` narrowed to
+                     the acts an import performed with no press (**R-GT**):
+                     a standing rule's, and a card's cash back (ruling#5675)
 Transfers            the pass's ``parked`` lines, which a source files as
                      paying an account the owner holds -- a HOLDING state
                      (**R-HQ**), never inbox work
@@ -149,7 +150,12 @@ class Tab(enum.Enum):
 _TAB_LABELS: "dict[Tab, str]" = {
     Tab.TO_EXPLAIN: "To explain",
     Tab.EXPLAINED: "Explained",
-    Tab.FILED_BY_RULES: "Filed by rules",
+    # **"Filed at import" and no longer "Filed by rules"** (step#1038,
+    # ruling#5726): the tab holds every act an import performed with no
+    # press, and a card's cash back is one no rule performs (ruling#5675).
+    # The statements page's list and the import's receipt read this label,
+    # so the list has one name on both pages.
+    Tab.FILED_BY_RULES: "Filed at import",
     Tab.TRANSFERS: "Transfers",
     Tab.SKIPPED: "Skipped",
 }

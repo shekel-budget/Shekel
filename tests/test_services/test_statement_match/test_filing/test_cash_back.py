@@ -145,7 +145,11 @@ class TestTheImportRecordsCashBackWithNoPress:
 
         assert db.session.query(MerchantRule).count() == 0
         assert _story(filing) == {"filed": 1, "withheld": [], "refused": []}
-        assert filing.outcome.deposited_count == 1
+        # A redemption, never a deposit (ruling#5727): the deposit count's
+        # captions ("as income", "no category yet") are false of it.
+        assert (
+            filing.outcome.deposited_count, filing.outcome.redeemed_count,
+        ) == (0, 1)
         assert filing.filed_total == Decimal("25.00")
         (row,) = _income_rows()
         assert row.template_id == held_cash_back_item(card.id).id

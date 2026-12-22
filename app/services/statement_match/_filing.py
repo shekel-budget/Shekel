@@ -179,7 +179,7 @@ class RuleFiling:
 
     @property
     def filed_count(self) -> int:
-        """Return how many lines a rule filed, in EITHER direction.
+        """Return how many lines this pass filed: by a rule, or as cash back.
 
         **ALL THREE counts, and the third arrived the same way the second
         did.**  It read ``recorded_count`` alone until plan step
@@ -195,19 +195,23 @@ class RuleFiling:
         DIRECTION, and this sum had to learn the new one for the identical
         reason: a pass that filed nothing but merchant credits would have
         reported ZERO.  **A count assembled by NAMING its members is one member
-        away from wrong every time a member is added** -- which is now twice on
-        this one property -- and what caught it both times was a case asserting
-        the whole outcome rather than the count alone.
+        away from wrong every time a member is added** -- which is now three
+        times on this one property -- and what caught it was a case asserting
+        the whole outcome rather than the count alone.  The third is the
+        card's cash back (step#1038), split out of ``deposited_count``: a card
+        with no rule files its cash back and nothing else, which would
+        otherwise report filing nothing.
         """
         return (
             self.outcome.recorded_count
             + self.outcome.refunded_count
             + self.outcome.deposited_count
+            + self.outcome.redeemed_count
         )
 
     @property
     def filed_total(self) -> Decimal:
-        """Return what the bank moved on the lines a rule filed, signed.
+        """Return what the bank moved on every line this pass filed, signed.
 
         Derived from the acts that LANDED rather than tallied beside them,
         which is the rule :attr:`~._outcome.BatchOutcome.moved_nothing` states
@@ -228,11 +232,43 @@ class RuleFiling:
         on a pass whose filed swipes and filed deposits happen to cancel: a
         receipt reading the figure must say what it is rather than assume it is
         spending.
+
+        **Over everything the pass filed, the card's cash back included**,
+        the figure beside :attr:`filed_count`; the receipt names its two parts
+        apart (:attr:`rules_total`, :attr:`redeemed_total`).
         """
         return sum(
             (item.amount for item in self.outcome.applied),
             Decimal("0.00"),
         )
+
+    @property
+    def redeemed_total(self) -> Decimal:
+        """Return what the card's cash back this pass recorded came to.
+
+        Step#1038, ruling#5675.  Derived from the redemptions that LANDED
+        (:attr:`~._outcome.BatchOutcome.redemptions`), the rule
+        :attr:`filed_total` states.  Positive, the bank's own direction: a
+        redemption is money the card paid in.
+        """
+        return sum(
+            (item.amount for item in self.outcome.redemptions),
+            Decimal("0.00"),
+        )
+
+    @property
+    def rules_total(self) -> Decimal:
+        """Return what the bank moved on the lines the owner's rules filed.
+
+        :attr:`filed_total` less :attr:`redeemed_total`: everything the pass
+        filed but the card's cash back, which no rule files (ruling#5675).
+        **A difference of two sums over one set of applied acts**, so the
+        three figures are one partition read once
+        (:attr:`~._outcome.BatchOutcome.redemptions`) rather than a second
+        spelling of which acts are cash back.  A net, of any sign, for the
+        reason :attr:`filed_total` gives.
+        """
+        return self.filed_total - self.redeemed_total
 
     @property
     def says_nothing(self) -> bool:
@@ -307,7 +343,11 @@ def _fresh_line_ids(account_id: int, import_id: int) -> "frozenset[int]":
 def rule_filed_acts(
     owner_id: int, account_id: int, limit: int = RECEIPT_LIMIT,
 ) -> "list[AcceptedGroup]":
-    """Return the acts a STANDING RULE performed on this account, newest first.
+    """Return the acts an import performed with no press here, newest first.
+
+    A standing rule's, and a card's cash back, which no rule files
+    (step#1038, ruling#5675): both are stored ``applied_by_rule``, the act
+    no press performed (:class:`~._batch.Consent`).
 
     **The receipt ruling R-GH asks for, derived rather than carried** (plan
     step ``bank_import:X-ge``).  What a rule filed is stored -- the purchase,

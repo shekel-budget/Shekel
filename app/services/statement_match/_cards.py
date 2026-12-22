@@ -515,7 +515,7 @@ class CardSection:
             (:class:`Section`), or ``None`` for a tab that has one unnamed
             section.
         cards: The cards, all of one kind: :class:`LineCard` on To explain
-            and Transfers, :class:`ActCard` on Explained and Filed by rules,
+            and Transfers, :class:`ActCard` on Explained and Filed at import,
             :class:`SkipCard` on Skipped.  Which kind is the TAB's fact
             (:class:`CardKind`), so the three are rendered by three partials
             and none ever meets another's type.  *It named Skipped among the

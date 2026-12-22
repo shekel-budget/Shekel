@@ -111,6 +111,16 @@
          sentence -- and this one is a MONEY receipt. #}
       <li>{{ outcome.deposited_count }} bank line(s) recorded as money that arrived and your records did not hold. They have no category yet.</li>
       {% endif %}
+      {# THE CASH BACK LINE (step#1038), its own beside the deposit one for
+         that one's reason: the same door records both, and "they have no
+         category yet" is false of a row of the card's Cash back item, which
+         is filed under whatever the item is.  It names the item, by the name
+         the door wrote the rows under (BatchOutcome.redeemed_under), so the
+         owner knows where the money went.  ONE LINE in the source, the rule
+         its siblings follow. #}
+      {% if outcome.redeemed_count %}
+      <li>{{ outcome.redeemed_count }} bank line(s) recorded as the card's cash back, under its {{ outcome.redeemed_under.item }} item.</li>
+      {% endif %}
       {# THE SKIP LINE (ruling bank_import:R-JG, plan step
          bank_import:X-gj-4b). Its own line beside every count above it, and
          it reports no money movement at all, as does the repeat below it;

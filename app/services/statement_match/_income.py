@@ -112,7 +112,7 @@ from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.account import Account
 from app.models.statement_import import BankStatementLine
-from app.services.card_cash_back import place_redemption
+from app.services.card_cash_back import RedeemedUnder, place_redemption, under
 from app.services.pay_calendar import DerivedPeriod
 from app.services.scenario_resolver import require_baseline_scenario
 from app.services.settle_day import SettleDay
@@ -265,7 +265,7 @@ def _observed(line: BankStatementLine) -> SettleDay:
 def _redeemed(
     line: BankStatementLine, amount: Decimal, period: DerivedPeriod,
     scope: ReviewScope,
-) -> CandidateRow:
+) -> "tuple[CandidateRow, RedeemedUnder]":
     """Record *line* as a redemption under its card's Cash back item.
 
     The redemption arm of :func:`record_income_from_line` (step#1038,
@@ -283,7 +283,10 @@ def _redeemed(
         scope: The pass: whose card, and whose baseline scenario.
 
     Returns:
-        The settled row as a :class:`~._subjects.CandidateRow`.
+        ``(row, redeemed_under)``: the settled row as a
+        :class:`~._subjects.CandidateRow`, and the item it is a row of, read
+        off the row placed (:func:`~app.services.card_cash_back.under`) for
+        :attr:`~._creations.RecordedIncome.redeemed_under`.
 
     Raises:
         ValidationError: From :func:`~app.services.card_cash_back
@@ -294,8 +297,11 @@ def _redeemed(
         on=line.posted_on, amount=amount,
         scenario_id=require_baseline_scenario(scope.owner_id).id,
     )
-    return settled_as_observed(
-        row, posts_on=line.posted_on, signed_amount=amount, scope=scope,
+    return (
+        settled_as_observed(
+            row, posts_on=line.posted_on, signed_amount=amount, scope=scope,
+        ),
+        under(row.template),
     )
 
 
@@ -413,14 +419,15 @@ def record_income_from_line(
     # review screen's own bounds, so this refusal is live rather than
     # theoretical.
     period = scope.period_holding(line.posted_on, "this deposit")
-    pay_period_id = period.period_id
     # The purchase door asks its line the same, on the same terms: the owner
     # has answered for every row this deposit could be, as the row now stands
     # (ruling#5150).
     adds.reject_unreviewed(creation, line)
-    candidate = (
-        _redeemed(line, amount, period, scope) if redeems
-        else mint_uncategorized(
+    if redeems:
+        candidate, redeemed_under = _redeemed(line, amount, period, scope)
+    else:
+        redeemed_under = None
+        candidate = mint_uncategorized(
             MovementToRecord(
                 # What the BANK NAMES the merchant, not the whole line, for the
                 # reason a recorded purchase takes the same label: the app's own
@@ -452,7 +459,6 @@ def record_income_from_line(
             ),
             scope,
         )
-    )
     accepted = record_match(
         scope,
         MatchContent(
@@ -483,7 +489,8 @@ def record_income_from_line(
         # not hold.
         amount=candidate.cash_amount,
         posts_on=line.posted_on,
-        pay_period_id=pay_period_id,
+        pay_period_id=period.period_id,
+        redeemed_under=redeemed_under,
     )
     log_event(
         _logger, logging.INFO, EVT_STATEMENT_INCOME_RECORDED, BUSINESS,
@@ -501,6 +508,6 @@ def record_income_from_line(
         category_id=filed_under,
         redeems_cash_back=redeems,
         posts_on=recorded.posts_on.isoformat(),
-        pay_period_id=pay_period_id,
+        pay_period_id=recorded.pay_period_id,
     )
     return recorded

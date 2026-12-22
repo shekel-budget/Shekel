@@ -150,7 +150,7 @@ def filed_by(seed_user, line, envelope, *, by_rule, adds=None):
 
     **The one fact under test in several places is ``by_rule``** (ruling
     **bank_import:R-GT**): it decides which settled tab holds the act, and it
-    is what the hero's *N filed by rules* counts.  Staged through the real
+    is what the hero's *N filed at import* counts.  Staged through the real
     create door rather than by writing the two rows, so a case cannot pass
     against a shape the door would never produce.
 

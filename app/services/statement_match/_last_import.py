@@ -2,10 +2,11 @@
 
 Plan step ``bank_import:X-gj-1b``.  The locked direction
 (``docs/design/bank_import_audit.md``, "The page") puts one line right of the
-hero's four figures -- *Last import <day> - N lines recorded - N filed by
-rules - receipt* -- so that a routine session reads *import, read the receipt,
-work the inbox, see the difference reach zero*.  This module is the whole of
-what that line states.
+hero's four figures -- *Last import <day> - N lines recorded - N filed at
+import - receipt* (*filed by rules* until step#1038, ruling#5726, when a
+card's cash back, which no rule files, joined the count) -- so that a routine
+session reads *import, read the receipt, work the inbox, see the difference
+reach zero*.  This module is the whole of what that line states.
 
 **It is PROVENANCE and not a figure that answers "am I done"**, which is why
 it is its own value rather than three more fields on
@@ -20,7 +21,7 @@ import WROTE is DERIVED from the sightings since plan step
 sight, read off the one aggregate the statements page's *New* column reads
 (:meth:`~app.models.statement_import.StatementLineSighting.counts_by_import`),
 so the two surfaces cannot report one import two ways.  How many of those
-lines a STANDING RULE filed is a fact about the acts that name them.
+lines the import filed with no press is a fact about the acts that name them.
 Counting the lines rather than the acts is what makes the sentence's halves
 comparable: a rule files one line per act today
 (:func:`~._filing.file_new_swipes` submits one
@@ -94,8 +95,10 @@ class LastImport:
             fact.  It is not the size of the file: a re-import of an
             overlapping span records 0, which is what makes idempotency
             visible rather than merely true.
-        filed_by_rules: How many of those lines a STANDING RULE filed by
-            itself (**R-GH**, **R-GT**).  A SUBSET of *recorded_count* by
+        filed_by_rules: How many of those lines the import filed with no
+            press (**R-GH**, **R-GT**): under a standing rule, or as a card's
+            cash back, which no rule files (step#1038, ruling#5675).  A
+            SUBSET of *recorded_count* by
             construction -- every line it counts was first sighted by that
             import -- so the sentence's two halves can be read against each
             other.
@@ -107,7 +110,7 @@ class LastImport:
 
 
 def _filed_by_rules(owner_id: int, account_id: int, import_id: int) -> int:
-    """Return how many of *import_id*'s lines a standing rule filed.
+    """Return how many of *import_id*'s lines the import filed with no press.
 
     **Joined on the COMPOSITE keys the model states**, so the account equality
     travels IN the join as well as in this reader's own ``WHERE`` -- the
@@ -126,7 +129,8 @@ def _filed_by_rules(owner_id: int, account_id: int, import_id: int) -> int:
             .first_import_of_each_line`, the one spelling of *first*).
 
     Returns:
-        The number of lines of that import which a rule-filed act names.
+        The number of lines of that import which an act filed with no press
+        names.
         ``0`` for an account whose rules have never fired.
 
         **One row per line, with no ``DISTINCT`` to make it so.**

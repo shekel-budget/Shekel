@@ -275,7 +275,12 @@
        in the service: an import performed at 21:00 Eastern is stored on the
        next UTC day, and `local_datetime` is the one place this app converts.
 
-       THE RECEIPT is the statements page's "Filed by your rules" card, which
+       "FILED AT IMPORT", not "filed by rules" (step#1038, ruling#5726): the
+       count is every line the import filed with no press, a card's cash back
+       among them, which no rule files.  The same name as the tab below and
+       the statements page's list.
+
+       THE RECEIPT is the statements page's "Filed at import" card, which
        is what ruling R-GH's receipt IS -- every filed act itemised, with the
        one-click undo.  It is reached by anchor, and the anchor is the card's
        own id there.  On an account whose rules have never fired that card is
@@ -290,7 +295,7 @@
       <span class="font-mono">{{ page.last_import.recorded_count }}</span>
       lines recorded &middot;
       <span class="font-mono">{{ page.last_import.filed_by_rules }}</span>
-      filed by rules &middot;
+      filed at import &middot;
       <a href="{{ url_for('accounts.statements', account_id=account.id, _anchor='filed-by-rules') }}">receipt</a>
     </p>
     {% endif %}
@@ -375,7 +380,7 @@
 
   {# ── The tab bar ───────────────────────────────────────────────────── #}
   {# EVERY TAB, since plan step X-gj-1c.  The route narrowed this to the three
-     it had cards for while Explained and Filed by rules were unbuilt -- a tab
+     it had cards for while Explained and Filed at import were unbuilt -- a tab
      that led nowhere would be the affordance-that-cannot-succeed shape R-HW
      bounds -- and both are built now, so the whole of `page.counts` is the
      bar.  A LINK DROPS `all`: the bound is a fact about how much of ONE tab

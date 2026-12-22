@@ -2,7 +2,7 @@
 
 Plan step ``bank_import:X-gj-1b``.  The locked direction prints one
 provenance line right of the hero's four figures -- *Last import <day> - N
-lines recorded - N filed by rules - receipt* -- and this grades the two
+lines recorded - N filed at import - receipt* -- and this grades the two
 numbers in it and the choice of WHICH import they are about.
 
 **The subject is the three narrowings**, because each one is a way the line
@@ -222,7 +222,7 @@ class TestWhatItSaysWasRecorded:
 
 
 class TestWhatItSaysWasFiledByRules:
-    """*N filed by rules* is about THIS import's lines and a rule's acts.
+    """*N filed at import* is about THIS import's lines and a rule's acts.
 
     Both narrowings are ways the number could be true of something else: the
     account's whole rule history is not what an import just did, and an act a

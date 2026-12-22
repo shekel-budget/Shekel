@@ -40,7 +40,8 @@ commit lists.
 and :mod:`._filing` import this module, and since plan step
 ``bank_import:X-gx`` so do :mod:`._creations` and :mod:`._create` (for
 :class:`FiledMerchant`) and :mod:`._offered_rules` (annotations only); it
-imports nothing from the package -- only ``dataclass`` and ``Decimal``.
+imports nothing from the package -- only ``dataclass`` and ``Decimal``, and
+:class:`~app.services.card_cash_back.RedeemedUnder` for an annotation.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): frozen dataclasses
 out, no Flask import, no query -- every figure on these values arrived on
@@ -51,6 +52,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from decimal import Decimal
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:  # pragma: no cover -- annotations only
+    from app.services.card_cash_back import RedeemedUnder
 
 
 @dataclass(frozen=True)
@@ -121,12 +126,22 @@ class AppliedItem:
             nobody to answer for -- ``None`` in every one of those, which is
             what lets the offer be a filter over the items rather than a
             second census of the batch.
+        redeemed_under: For an act that recorded a card's cash back, the
+            card's Cash back item it was recorded under, as the income door
+            stated it (:attr:`~._creations.RecordedIncome.redeemed_under`);
+            ``None`` for every other act (step#1038).  **Carried on the item
+            for the reason** :attr:`merchant` **is**: what a receipt says of
+            the cash back -- how many lines, what they came to, which item
+            holds them -- is a filter over the items
+            (:attr:`BatchOutcome.redemptions`), so the count and the figure
+            are read off one set and cannot disagree.
     """
 
     line_ids: "tuple[int, ...]"
     summary: str
     amount: Decimal
     merchant: "FiledMerchant | None" = None
+    redeemed_under: "RedeemedUnder | None" = None
 
 
 @dataclass(frozen=True)
@@ -221,15 +236,20 @@ class BatchOutcome:  # pylint: disable=too-many-instance-attributes
             report an envelope this pass created under a count that does not
             contain the line it holds.
         deposited_count: How many bank lines of money COMING IN became an
-            uncategorized income row (ruling **bank_import:R-GW**).  **Its own count and
+            income row that is no redemption (ruling **bank_import:R-GW**).
+            **Its own count and
             not folded into** :attr:`recorded_count`, whose sentence on the
             receipt is *recorded as a purchase your records did not have* --
             false of a deposit.  **A count whose caption is false of half its
             members** is this arc's recurring defect, and the instances are
             NAMED rather than counted (plan step ``bank_import:X-gj-2b-3``):
             ``repriced_count`` split out 2026-08-22, ``deposited_count`` at
-            ruling **R-GW**, ``residual_count`` at **R-FN**, and
-            :attr:`refunded_count` at **R-II**.  Three separate docstrings
+            ruling **R-GW**, ``residual_count`` at **R-FN**,
+            :attr:`refunded_count` at **R-II**, and :attr:`redeemed_count`
+            at step#1038: a card's cash back reaches the same door as a
+            deposit, and this count's captions (*as income*; *they have no
+            category yet*) are false of a row of the card's Cash back item.
+            Three separate docstrings
             carried a running tally of these, all reading *three times* or
             *twice*, and none was incremented when the fourth landed -- which
             is what a counter written as prose does.  **No
@@ -327,6 +347,55 @@ class BatchOutcome:  # pylint: disable=too-many-instance-attributes
         return len(self.refused)
 
     @property
+    def redemptions(self) -> "tuple[AppliedItem, ...]":
+        """Return the acts that recorded a card's cash back, in applied order.
+
+        The one filter every reading of the cash back goes through
+        (step#1038): :attr:`redeemed_count`, :attr:`redeemed_under` and the
+        import's figure for it
+        (:attr:`~._filing.RuleFiling.redeemed_total`).  Read off the items
+        rather than tallied beside them, because each item already says
+        whether it is one (:attr:`AppliedItem.redeemed_under`), and a count
+        kept beside the items would be a second home for that fact.
+        """
+        return tuple(
+            item for item in self.applied if item.redeemed_under is not None
+        )
+
+    @property
+    def redeemed_count(self) -> int:
+        """Return how many bank lines became a redemption of the card's cash back.
+
+        Step#1038, ruling#5675.  **Its own count beside**
+        :attr:`deposited_count` **and never folded into it**: the income
+        door records both, and *recorded as money that arrived and your
+        records did not hold; they have no category yet* is false of a row
+        filed under the card's Cash back item, which is the defect that
+        count's own docstring names.  Derived from :attr:`redemptions`, as
+        :attr:`applied_count` is from :attr:`applied`.
+        """
+        return len(self.redemptions)
+
+    @property
+    def redeemed_under(self) -> "RedeemedUnder | None":
+        """Return the Cash back item this pass's redemptions were recorded under.
+
+        **One item for the whole pass**: a pass is over one account (its
+        :class:`~._scope.ReviewScope`), every redemption on it is a row of
+        that card's one Cash back item (``uq_card_cash_back_items_card_account
+        _id``), and the item cannot be renamed inside the request that records
+        them -- so every redemption here names the same item, and the first
+        one's is the pass's.
+
+        Returns:
+            The :class:`~app.services.card_cash_back.RedeemedUnder` the
+            income door stated, or ``None`` for a pass that recorded no cash
+            back.
+        """
+        first = next(iter(self.redemptions), None)
+        return None if first is None else first.redeemed_under
+
+    @property
     def moved_nothing(self) -> bool:
         """Return whether every act that LANDED did nothing but confirm.
 
@@ -367,6 +436,11 @@ class BatchOutcome:  # pylint: disable=too-many-instance-attributes
             # test has to name every effect, which is why the class is stated
             # rather than left to whoever adds the next count.
             or self.deposited_count
+            # **Recording a card's CASH BACK moves money too** (step#1038):
+            # it is a credit on the card, lowering what it owes, and it is
+            # its own count beside ``deposited_count``, so this test names it
+            # for that one's reason.
+            or self.redeemed_count
             # **A skip changes a RECORD, which is what this predicate asks**
             # -- and it is not a money effect (plan step
             # ``bank_import:X-gj-4b``).  ``budget.statement_line_skips`` holds

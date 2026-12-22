@@ -583,7 +583,13 @@ def _apply_incomes(tally, batch: ReviewedBatch, adds: AddPass) -> None:
         )
         if deposited is None:
             continue
-        tally.deposited += 1
+        # **A redemption is counted by the item it is ON, never here**
+        # (step#1038): the door says which it recorded
+        # (``RecordedIncome.redeemed_under``), and the outcome reads the
+        # redemptions off the applied items below, so this count holds only
+        # the deposits its captions are true of.
+        if deposited.redeemed_under is None:
+            tally.deposited += 1
         tally.applied.append(AppliedItem(
             line_ids=line_ids, summary=income_summary(deposited),
             # **Already the BANK's own direction.**  An income row's cash
@@ -592,6 +598,7 @@ def _apply_incomes(tally, batch: ReviewedBatch, adds: AddPass) -> None:
             # the purchase arm above there is no sign to flip -- and flipping
             # one here would report a deposit as a withdrawal.
             amount=deposited.amount,
+            redeemed_under=deposited.redeemed_under,
         ))
 
 

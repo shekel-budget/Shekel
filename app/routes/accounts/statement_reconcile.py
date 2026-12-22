@@ -53,7 +53,7 @@ unexplained row where the fragment reaches one pay period is argued once, in
 :mod:`app.services.statement_match._opened`.
 
 **It serves every tab the service builds** (plan step ``bank_import:X-gj-1c``).
-The two whose cards are ACTS already applied -- Explained and Filed by rules --
+The two whose cards are ACTS already applied -- Explained and Filed at import --
 arrived with that step, and with them the ``_TABS_SERVED`` tuple that had 404'd
 them: a subset constant equal to the whole enum guards nothing.  The THREE
 kinds of card are three values in the service and three partials here -- plan
@@ -828,8 +828,8 @@ def release_from_reconcile(account_id):
 
     **It comes back to the VIEW, not merely to the page.**  Which tab is open
     and whether the settled bound is lifted are both read here through the
-    page's own two readers, so an undo pressed on Filed by rules while showing
-    every act answers with Filed by rules showing every act.  Redirecting to
+    page's own two readers, so an undo pressed on Filed at import while showing
+    every act answers with Filed at import showing every act.  Redirecting to
     the bare URL would drop the reader onto the inbox, which is the defect that
     made ``release_and_return`` take a target at all.
 

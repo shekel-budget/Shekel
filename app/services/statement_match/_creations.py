@@ -43,6 +43,7 @@ from ._subjects import CandidateRow, RowKind
 from ._outcome import FiledMerchant
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
+    from app.services.card_cash_back import RedeemedUnder
     from app.services.pay_calendar import DerivedPeriod
 
     from ._submission import ReviewedLine, ReviewedRow
@@ -649,6 +650,14 @@ class RecordedIncome:
             holding :attr:`posts_on`.  Carried out rather than re-derived,
             because it was resolved once BEFORE the write and a second
             derivation is how two answers to one question get made.
+        redeemed_under: For a redemption, the card's Cash back item the row
+            is a row of, read off the row the door wrote
+            (:func:`~app.services.card_cash_back.under`); ``None`` for a
+            deposit that is no redemption (step#1038).  **The door states it
+            and nothing re-derives it**: the batch counts a redemption apart
+            from a deposit by it, and the receipts name the item from it, so
+            a redemption is never counted under a caption false of it
+            (:attr:`~._outcome.BatchOutcome.redeemed_count`).
     """
 
     transaction_id: int
@@ -657,3 +666,4 @@ class RecordedIncome:
     amount: Decimal
     posts_on: date
     pay_period_id: int
+    redeemed_under: "RedeemedUnder | None"

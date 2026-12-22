@@ -619,17 +619,22 @@ EVT_STATEMENT_BATCH_APPLIED = _register(
 
 EVT_STATEMENT_RULES_FILED = _register(
     "statement_rules_filed", BUSINESS,
-    "An import filed NEW swipe lines as purchases under the owner's own "
-    "standing merchant rules, with no press (ruling R-GH, plan step "
-    "bank_import:X-ge).  It MOVES MONEY, and it is the only door in the app "
-    "that does so without an act in the same request: the consent was given "
-    "when the rule was stated.  Its own event beside statement_imported, "
+    "An import filed NEW lines with no press: what the owner's own standing "
+    "merchant rules answer for (ruling R-GH, plan step bank_import:X-ge), and "
+    "a card's cash back, which no rule files (step#1038, ruling#5675).  "
+    "``filed_count`` and ``filed_total`` are everything it filed, and "
+    "``redeemed_count`` and ``redeemed_total`` the card's cash back among "
+    "them.  It MOVES MONEY, and it is the only door in the app that does so "
+    "without an act in the same request: the consent was given when the rule "
+    "was stated, and for cash back by the ruling.  Its own event beside "
+    "statement_imported, "
     "because recording what the bank said and filing it into the budget are "
     "different acts with different consequences -- the first moves no figure "
     "and this one does.  ``withheld_count`` is the half a count of what "
-    "landed cannot report: lines a rule ANSWERS FOR that this pass refused to "
-    "file, because it could not finish searching for a counterpart or because "
-    "the destination is one the same statement already explains whole.",
+    "landed cannot report: lines a rule answers for, or cash back, that this "
+    "pass held back, because it could not finish searching for a counterpart, "
+    "because the books may already hold the money, or because the destination "
+    "is one the same statement already explains whole.",
 )
 
 EVT_MERCHANT_RULE_STATED = _register(

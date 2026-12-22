@@ -31,6 +31,9 @@ _REPOSITORY = "throwaway"
 # The line Josh adds to this host's pacman.conf, so an upgrade leaves the homelab's packages alone.
 _IGNORING = "IgnorePkg = homelab-*\n"
 
+# The setting by which a throwaway machine's repository serves only signed packages.
+_SIGNED = "SigLevel = Required DatabaseOptional\n"
+
 # The environment of the packaging tools the tests run themselves.
 _ENVIRONMENT = {"PATH": "/usr/bin", "LC_ALL": "C"}
 
@@ -175,7 +178,7 @@ def new_machine(folder: Path) -> Machine:
     configuration = folder / "pacman.conf"
     configuration.write_text(f"[options]\n{_IGNORING}LocalFileSigLevel = Optional\n"
                              f"HookDir = {hooks}/\nGPGDir = {keyring}/\nCacheDir = {cache}/\n"
-                             f"[{_REPOSITORY}]\nSigLevel = Required DatabaseOptional\n"
+                             f"[{_REPOSITORY}]\n{_SIGNED}"
                              f"Server = file://{repository}\n", encoding="utf-8")
     # Its repository, which holds no package until a test puts one in it (``in_repository``).
     _no_packages(database / "sync" / f"{_REPOSITORY}.db")
@@ -189,14 +192,20 @@ def new_machine(folder: Path) -> Machine:
         (os.getuid(), os.getgid()), list)
 
 
-def in_repository(machine: Machine, built: list[Built]) -> None:
+def in_repository(machine: Machine, built: list[Built], signed: bool = True) -> None:
     """Have the throwaway ``machine``'s repository hold ``built``, and nothing else, each signed
-    by a key its pacman trusts, as Arch's repositories hold their packages."""
+    by a key its pacman trusts, as Arch's repositories hold their packages; or, unless ``signed``,
+    none of them signed, in a repository its pacman takes unsigned packages from."""
     folder = machine.root.parent
     database = folder / "repository" / f"{_REPOSITORY}.db.tar.gz"
     _no_packages(database)
     held = [Path(shutil.copy(package.path, database.parent)) for package in built]
-    _sign(folder / "keyring", held)
+    if signed:
+        _sign(folder / "keyring", held)
+    else:
+        configuration = folder / "pacman.conf"
+        configuration.write_text(configuration.read_text(encoding="utf-8").replace(
+            _SIGNED, "SigLevel = Optional\n"), encoding="utf-8")
     subprocess.run(["/usr/bin/repo-add", "--quiet", str(database), *(str(path) for path in held)],
                    check=True, capture_output=True, env=_ENVIRONMENT)
     shutil.copyfile(database, folder / "pacman" / "sync" / f"{_REPOSITORY}.db")
@@ -241,10 +250,10 @@ def _no_packages(database: Path) -> None:
                    check=True)
 
 
-def from_repository(machine: Machine, built: list[Built]) -> None:
+def from_repository(machine: Machine, built: list[Built], signed: bool = True) -> None:
     """Install ``built`` on the throwaway ``machine`` from its repository, as pacman installs
-    Arch's packages on this host."""
-    in_repository(machine, built)
+    Arch's packages on this host; or, unless ``signed``, from one that signs none."""
+    in_repository(machine, built, signed)
     subprocess.run([*machine.commands.pacman, "-S", "--noconfirm", "--",
                     *(package.name for package in built)], check=True, capture_output=True,
                    env=_ENVIRONMENT, stdin=subprocess.DEVNULL)
@@ -267,8 +276,10 @@ def _sign(keyring: Path, packages: list[Path]) -> None:
                 "never")
             for package in packages:
                 gpg(home, "--yes", "--detach-sign", str(package))
-            gpg(keyring, "--import", given=gpg(home, "--export"))
-            gpg(keyring, "--import-ownertrust", given=gpg(home, "--export-ownertrust"))
+            # Its public keys need no agent, which would run on after the test.
+            gpg(keyring, "--no-autostart", "--import", given=gpg(home, "--export"))
+            gpg(keyring, "--no-autostart", "--import-ownertrust",
+                given=gpg(home, "--export-ownertrust"))
         finally:
             subprocess.run(["/usr/bin/gpgconf", "--homedir", str(home), "--kill", "all"],
                            check=True, env=_ENVIRONMENT)

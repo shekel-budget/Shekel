@@ -281,6 +281,18 @@ def test_a_package_nobody_signed_is_followed_though_a_repository_holds_its_name(
     assert check(alpha) == found
 
 
+def test_a_package_its_repository_does_not_sign_is_followed(
+        alpha: Machine, packages: list[Built]) -> None:
+    """alpha is installed from a repository that signs nothing, so pacman checked only its sum:
+    what its script names is followed."""
+    from_repository(alpha, packages, signed=False)
+    assert "Validated By    : SHA-256 Sum\n" in subprocess.run(
+        [*alpha.commands.pacman, "-Qi", "alpha"], check=True, capture_output=True, text=True,
+        env={"PATH": "/usr/bin", "LC_ALL": "C"}).stdout
+    make(alpha, _NAMED, "named\n", 0o666)
+    assert check(alpha) == [f"script {_RUN}: {_NAMED}: {_NAMED} {_OPEN}"]
+
+
 def test_a_signed_package_is_trusted_once_no_repository_holds_it(
         alpha: Machine, packages: list[Built]) -> None:
     """alpha was installed signed, and the machine's repository has since dropped it: what its

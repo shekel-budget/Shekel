@@ -71,9 +71,12 @@ class Machine:
         return set(self._output(ran, "say the installed packages").splitlines())
 
     def signed(self) -> set[str]:
-        """The names of the installed packages that a key pacman trusts had signed, as pacman
-        recorded when it installed each: Arch's, on this host, never the homelab's own, which
-        nobody signs.
+        """The names of the installed packages whose signature pacman accepted when it installed
+        each, as it recorded then: Arch's, on this host, never the homelab's own, which nobody
+        signs.
+
+        Whose signature it accepts is its repository's ``SigLevel``: on this host, by default,
+        only a trusted key's.
 
         Raises Refusal when pacman cannot say, or its answer cannot be read.
         """

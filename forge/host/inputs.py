@@ -17,9 +17,9 @@
 - **Scripts:** every absolute path a script among the programs names, and the same of each
   script among those, in turn.
 
-What Arch installs is trusted (ruling#5526): a file of a package that a key pacman trusts had
-signed when pacman installed it, which ``pacman -Qkk`` finds unchanged, is itself listed, but what
-it names is not followed.  So a unit whose file and drop-ins are all Arch's, a hook file of Arch's
+What Arch installs is trusted (ruling#5526): a file of a package whose signature pacman accepted
+when it installed it, which ``pacman -Qkk`` finds unchanged, is itself listed, but what it names is
+not followed.  So a unit whose file and drop-ins are all Arch's, a hook file of Arch's
 and a script of Arch's are listed, and their commands, settings and the paths they name are not.
 Everything else is followed: a file no package holds, a package nobody signed, as the homelab's
 own and one built on this host are, whatever name it has, and an Arch unit the homelab changes

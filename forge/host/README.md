@@ -93,7 +93,8 @@ pacman-conf IgnorePkg
 The second command prints `homelab-*`. `homelab-apply` refuses to run without the line, and
 `root-inputs-check` finds it missing each night, as when a `pacman.conf.pacnew` is taken whole. It
 changes nothing for a package of any other name. An upgrade offered one of these says so in one
-line, `ignoring package upgrade`, and goes on.
+line, `ignoring package upgrade`, and goes on. Were a repository's package ever to need a newer
+version of one, pacman would ask whether to leave that package out.
 
 ## Installing it the first time
 
@@ -171,9 +172,11 @@ newest.
 Of each path, every folder above it and each link on the way, it asserts that it is root's, that no
 group or other account can write it by its mode or an ACL, and that a write tried as each other
 account is refused; and of each program, that it is a package's file `pacman -Qkk` finds unchanged.
-What Arch installed, unchanged, is trusted and not followed (ruling#5526): a file of a package that
-a key pacman trusts had signed when it was installed, as `pacman -Qi` says (`Validated By`). A
-package nobody signed is followed, whatever its name: the homelab's own, and one built on this host.
+What Arch installed, unchanged, is trusted and not followed (ruling#5526): a file of a package whose
+signature pacman accepted when it installed it, as `pacman -Qi` says (`Validated By`). `pacman.conf`
+says whose it accepts, and this host's takes only a trusted key's; a repository added with
+`SigLevel = TrustAll` would be trusted as Arch is. A package nobody signed is followed, whatever its
+name: the homelab's own, and one built on this host.
 
 It finds too that `/etc/pacman.conf` lacks the line that has an upgrade leave the homelab's packages
 alone (above).

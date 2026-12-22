@@ -12,7 +12,6 @@ from app.models.ref import Status, TransactionType
 from app import ref_cache
 from app.enums import MovementFigureSourceEnum, StatusEnum
 from app.services import status_seam
-from app.utils.error_fragments import DESIGNED_FRAGMENT_HEADER
 from app.services.pay_calendar import calendar_for
 
 from tests._test_helpers import generate_row_of, make_expense_template, resolved_amount
@@ -49,38 +48,6 @@ class TestTransactionCRUD(_TestTransactionCRUDMembers):
 
             assert "This occurrence stays deleted" in html
             assert "This cannot be undone." not in html
-
-    def test_the_card_withholds_the_delete_from_a_CC_payback(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
-        """A payback is half of a credit assertion, so it does not leave alone.
-
-        The card renders the SERVICE's sentence
-        (``transaction_service.deletion_refusal``) and the route re-asks the
-        same function, so what the screen withholds and what the door refuses
-        cannot drift.
-        """
-        with app.app_context():
-            txn = self._create_test_txn(seed_user, seed_periods_today)
-            plant_old_credit(txn)
-            db.session.commit()
-            payback = (
-                db.session.query(Transaction)
-                .filter_by(credit_payback_for_id=txn.id, is_deleted=False)
-                .one()
-            )
-
-            html = auth_client.get(
-                f"/transactions/{payback.id}/full-edit",
-            ).data.decode()
-            assert "Delete this row" not in html
-            assert "Undo CC" in html
-
-            refused = auth_client.delete(f"/transactions/{payback.id}")
-
-            assert refused.status_code == 400
-            assert refused.headers.get(DESIGNED_FRAGMENT_HEADER) == "1"
-            assert db.session.get(Transaction, payback.id) is not None
 
     def test_mark_done_without_a_correction_records_the_derived_figure(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -175,64 +142,6 @@ class TestTransactionCRUD(_TestTransactionCRUDMembers):
                 Transaction.pay_period_id == seed_periods_today[1].id,
             ).first()
             assert payback is None
-
-    def test_hard_delete_credit_source_deletes_payback(
-        self, app, auth_client, seed_user, seed_periods_today
-    ):
-        """DELETE on a one-off Credit source removes the live payback too.
-
-        Without the delete-side cleanup the ``SET NULL`` FK keeps the
-        payback alive with its link nulled, silently inflating the next
-        period's projected expenses with no offsetting credit row.
-        """
-        with app.app_context():
-            txn = self._create_test_txn(seed_user, seed_periods_today)
-            txn_id = txn.id
-            plant_old_credit(txn)
-            db.session.commit()
-            payback = db.session.query(Transaction).filter_by(
-                credit_payback_for_id=txn_id, is_deleted=False,
-            ).one()
-            payback_id = payback.id
-
-            response = auth_client.delete(f"/transactions/{txn_id}")
-            assert response.status_code == 200
-
-            # Source hard-deleted (a one-off does not recur) and the payback with it.
-            assert db.session.get(Transaction, txn_id) is None
-            assert db.session.get(Transaction, payback_id) is None
-
-    def test_soft_delete_credit_source_deletes_payback(
-        self, app, auth_client, seed_user, seed_periods_today
-    ):
-        """DELETE on a template-linked Credit source removes the payback.
-
-        The source itself only soft-deletes (the recurrence engine needs
-        the row), but the payback is an ad-hoc projected expense that
-        must not survive its now-invisible source.
-        """
-        with app.app_context():
-            template = make_expense_template(
-                db.session, seed_user, amount="123.45", name="Template",
-                category_key="Groceries",
-            )
-            txn = generate_row_of(template, seed_periods_today[0])
-            db.session.commit()
-
-            plant_old_credit(txn)
-            db.session.commit()
-            payback = db.session.query(Transaction).filter_by(
-                credit_payback_for_id=txn.id, is_deleted=False,
-            ).one()
-            payback_id = payback.id
-
-            response = auth_client.delete(f"/transactions/{txn.id}")
-            assert response.status_code == 200
-
-            # Source soft-deleted, payback hard-deleted.
-            db.session.refresh(txn)
-            assert txn.is_deleted is True
-            assert db.session.get(Transaction, payback_id) is None
 
     def test_create_transaction_full_form(self, app, auth_client, seed_user, seed_periods_today):
         """POST /transactions with all fields creates a complete transaction."""

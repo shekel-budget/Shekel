@@ -473,45 +473,6 @@ class TestDeleteReversesPostings:
             ) == Decimal("1000.00")
             _assert_reconciles(scenario_id, checking)
 
-    def test_recursive_payback_chain_reverses_on_source_delete(
-        self, app, auth_client, seed_user, seed_periods,
-    ):
-        """Deleting a source takes off a settled payback DEEP in the credit chain.
-
-        source -> payback1 -> payback2, with payback2 settled (posted -100 /
-        +100 on CC Payback).  Deleting the source recurses through the chain, and
-        the CC Payback ledger nets to zero.
-        """
-        with app.app_context():
-            checking = seed_user["account"]
-            scenario_id = seed_user["scenario"].id
-            source = add_txn(
-                db.session, seed_user, seed_periods[0], "Chain", "100.00",
-                category_key="Groceries",
-            )
-            db.session.commit()
-            source_id = source.id
-
-            payback1 = plant_old_credit(db.session.get(Transaction, source_id))
-            db.session.commit()
-            payback2 = plant_old_credit(payback1)
-            db.session.commit()
-            payback2_id = payback2.id
-            auth_client.post(f"/transactions/{payback2_id}/mark-done")
-            cc_ledger = _cc_payback_chart_key(seed_user)
-            assert _ledger_total(seed_user, cc_ledger) == Decimal("100.00")
-
-            resp = auth_client.delete(f"/transactions/{source_id}")
-            assert resp.status_code == 200
-
-            # Whole chain gone; the CC Payback account back to zero.
-            assert db.session.get(Transaction, payback2_id) is None
-            assert _ledger_total(seed_user, cc_ledger) == Decimal("0.00")
-            assert account_net(
-                db.session, checking.id, scenario_id,
-            ) == Decimal("1000.00")
-            _assert_reconciles(scenario_id, checking)
-
 
 # ---------------------------------------------------------------------------
 # Carry-forward: each envelope source it settles books its confirmed effect

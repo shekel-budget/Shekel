@@ -11,11 +11,9 @@ from werkzeug.datastructures import MultiDict
 
 from app.enums import SettledDayBasisEnum, StatusEnum
 from app.models.statement_match import StatementMatch
-from app.services import pay_calendar, transaction_service
+from app.services import pay_calendar
 from app.services.row_valuation import settled_figure
-from app.services.settle_day import SettleDay
 from tests.test_routes._statement_forms import controls_inside_the_trigger, reconcile_form_fields
-from tests._test_helpers import payback_row_of
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
     a_later_period,
@@ -139,7 +137,13 @@ class TestThePaneTagsARowTheBankNeverShowsAloneOnItsOwn:
     grouping it against the line that does carry its money as a parked card
     payment's one remaining arm.
 
-    **These two cases are here because plan step ``bank_import:X-gi-2`` deleted
+    **Its tagging case went with the paybacks** at step#1034's task#5693
+    (ruling#5552): a CC payback was the one such row the pane listed, and
+    whether any row reaches the caveat now is finding#5716, which either
+    grades its words on that row or deletes the caveat.  The discriminating
+    case below stays, so a caveat drawn on every row still fails.
+
+    **These cases are here because plan step ``bank_import:X-gi-2`` deleted
     the pair that graded the render.**  They lived on the hand-build workbench
     (``test_statement_workbench.TestTheNeverShowedPanel``), which was the only
     other surface that listed candidate rows; ``tests/test_services
@@ -152,7 +156,7 @@ class TestThePaneTagsARowTheBankNeverShowsAloneOnItsOwn:
     deleted pair kept for the same reason: this page renders many badges, and a
     body-wide search would be graded by whatever else says the same words.
 
-    **Both cases pin the row into the CANDIDATE loop by its rendered ``id``,
+    **The case pins its row into the CANDIDATE loop by its rendered ``id``,
     and that is a correctness fix rather than thoroughness.**  The pane has TWO
     row lists -- a tier's PROPOSAL (``id="proposed-<line>-..."``) and the
     candidate list this caveat is rendered in (``id="row-<line>-..."``) -- and
@@ -180,57 +184,6 @@ class TestThePaneTagsARowTheBankNeverShowsAloneOnItsOwn:
             description=description,
         )
 
-    def test_the_pane_TAGS_a_payback_and_still_offers_it(
-        self, auth_client, db, seed_user,
-    ):
-        """A CC payback is listed, tickable, AND tagged.
-
-        All three halves matter together: X-gc's plan text said the panel
-        should "stop listing rows the bank could never show", and taken
-        literally that removes the paybacks -- the only thing a parked card
-        payment can be grouped against.  So the row is listed, its token is
-        rendered, and only the CLAIM is withdrawn.
-        """
-        bank_day = seed_user["bootstrap_period"].start_date
-        line = self._a_card_payment_line(
-            seed_user, db, "ACH DEBIT CAPITAL ONE      MOBILE PMT",
-        )
-        envelope = a_transaction(
-            seed_user, name="Groceries", amount="100.00", is_envelope=True,
-        )
-        a_later_period(seed_user)
-        # The payback through its own producer (plan step balance:X-bi-7c),
-        # then settled on the bank's day as the owner would settle it.
-        payback = payback_row_of(
-            db.session, seed_user, envelope, Decimal("60.00"), bank_day,
-        )
-        transaction_service.settle_transaction(
-            payback,
-            settle_day=SettleDay(day=bank_day, basis=SettledDayBasisEnum.ENTERED),
-        )
-        db.session.commit()
-
-        pane = auth_client.post(
-            _match_url(seed_user["account"].id, line.id),
-            data={"csrf_token": "x"},
-        ).get_data(as_text=True)
-
-        assert "CC Payback: Groceries" in pane, (
-            "the payback was not offered at all, so the tag assertions below "
-            "would be quantified over a pane that lists nothing"
-        )
-        # A settled row renders as its PAYMENT (plan step
-        # ``credit_card:CC-5-4a-1``, ruling **R-CC43**): the candidate's id
-        # carries the covering movement's kind and id, where through
-        # ``CC-5-3`` it carried ``transaction-<row id>``.
-        (payment,) = payback.covering_movements
-        assert f'id="row-{line.id}-settlement-{payment.id}"' in pane, (
-            "the payback did not render in the CANDIDATE list, so this case "
-            "is not exercising the block that carries the caveat"
-        )
-        assert "not a line of its own" in pane
-        assert "never shows it as a line by itself" in pane
-
     def test_the_pane_does_NOT_tag_a_row_the_bank_would_have_shown(
         self, auth_client, db, seed_user,
     ):
@@ -238,9 +191,9 @@ class TestThePaneTagsARowTheBankNeverShowsAloneOnItsOwn:
 
         A tag on every row would withdraw the alarm from the payments the bank
         really did fail to make, which is the half of ruling **R-FP** this
-        list exists for.  The two cases have DISJOINT expectations on the same
-        two strings, so a render that tagged unconditionally fails here and a
-        render that tagged nothing fails above.
+        list exists for.  A render that tagged unconditionally fails here;
+        the case that failed a render tagging nothing went with the paybacks
+        (the class docstring).
         """
         bank_day = seed_user["bootstrap_period"].start_date
         line = self._a_card_payment_line(

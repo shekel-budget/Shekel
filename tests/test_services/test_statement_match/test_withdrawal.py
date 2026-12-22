@@ -20,9 +20,10 @@ because every fixture it needs -- an account, an import, a line, an accepted
 act -- is :mod:`._builders`, and the SUBJECT under test is what a match means
 once its subject has gone.
 
-**Five presses are exercised here**: the delete verb, the purchase delete,
-Undo CC's payback teardown, a Credit source's delete taking its payback chain
-down, and the transfer delete -- each reaching the rule through the ONE act
+**Four presses are exercised here**: the delete verb, the purchase delete,
+Undo CC's payback teardown and the transfer delete (a Credit source's delete
+taking its payback chain down was a fifth until step#1034's task#5693) -- each
+reaching the rule through the ONE act
 that takes a movement off the books since plan step ``credit_card:CC-5-4a-3``
 (``movement_removal``).  Most assert that the LINE is unclaimed, which since
 plan step ``credit_card:CC-5-4a-4`` is true ONLY if the act ran: the reader
@@ -74,6 +75,7 @@ from ._builders import (
     a_later_period,
     a_purchase,
     a_purchase_in_a_minted_envelope,
+    a_rule,
     a_scope,
     a_submission,
     a_transaction,
@@ -399,26 +401,6 @@ class TestEveryDoorThatRemovesARowWithdrawsItsMatches:
 
         assert line.id not in _matched_line_ids(seed_user)
 
-    def test_deleting_a_credit_source_frees_its_paybacks_line(
-        self, app, db, seed_user,
-    ):
-        """The payback goes down with its source, and its match with it."""
-        statement = an_import(seed_user)
-        source = a_transaction(
-            seed_user, name="Rogue Equipment", amount="200.00", template=False,
-        )
-        db.session.flush()
-        a_later_period(seed_user)
-        plant_old_credit(source)
-        db.session.flush()
-        payback = credit_workflow.get_active_payback(source.id)
-        line = a_bank_line(seed_user, statement, amount="-200.00")
-        _submit(seed_user, lines=[line], transactions=[payback])
-
-        _delete(seed_user, source)
-
-        assert line.id not in _matched_line_ids(seed_user)
-
     def test_deleting_a_transfer_frees_the_line_its_side_matched(
         self, app, db, seed_user,
     ):
@@ -547,51 +529,6 @@ class TestAnActIsWITHDRAWNONLYWhenItLosesItsLastRow:
         assert db.session.query(TransactionEntry).filter_by(
             transaction_id=txn.id,
         ).count() == 0, "the tombstone holds nothing"
-
-
-class TestTheDialogCoversEVERYTHINGThePressRemoves:
-    """One derivation over one row set, measured rather than asserted in prose.
-
-    A first build read the ROW alone while the press also tore down its live CC
-    payback chain: an adversarial review measured a `$200.00` card payment
-    silently un-explained, over a dialog naming no bank line at all and a log
-    line reading ``matches_withdrawn=0``.
-    """
-
-    def test_the_preview_covers_a_matched_payback_the_press_takes(
-        self, app, db, seed_user, auth_client,
-    ):
-        """Deleting a Credit source takes its payback -- and its payback's match."""
-        statement = an_import(seed_user)
-        source = a_transaction(
-            seed_user, name="Rogue Equipment", amount="200.00", template=False,
-        )
-        db.session.flush()
-        a_later_period(seed_user)
-        plant_old_credit(source)
-        db.session.flush()
-        payback = credit_workflow.get_active_payback(source.id)
-        line = a_bank_line(seed_user, statement, amount="-200.00")
-        _submit(seed_user, lines=[line], transactions=[payback])
-        db.session.commit()
-
-        preview = transaction_service.preview_deletion(source)
-
-        assert preview.paybacks == (payback.name,)
-        assert preview.withdrawn.matches == 1
-        assert [freed.line_id for freed in preview.withdrawn.lines] == [line.id]
-
-        html = auth_client.get(
-            f"/transactions/{source.id}/full-edit",
-        ).data.decode()
-        assert "unexplained again" in html
-        assert payback.name in html
-
-        performed = _delete(seed_user, source)
-
-        assert performed.withdrawn == preview.withdrawn
-        assert performed.paybacks == preview.paybacks
-        assert line.id not in _matched_line_ids(seed_user)
 
 
 class TestKeptRowsCountsWhatSURVIVES:
@@ -841,15 +778,17 @@ class TestReleasingAnActDoesNotWithdrawTwice:
         )
 
 
-class TestARowThatIsHalfOfSomethingElseRefusesTheDelete:
-    """A CC payback may not be deleted on its own, and the screen asks first.
+class TestARefusedDeleteWritesNothing:
+    """A delete ``deletion_refusal`` refuses leaves the database exactly as it was.
 
     ``deletion_refusal`` returns the sentence rather than raising, because the
     action card renders the delete control exactly when it is ``None`` -- the
-    same layering ``entry_service.closed_purchases_refusal`` has one table over.  It
-    graded a second shape, a transfer's shadow row, until plan step
-    ``balance:X-bi-6-4d-2`` (ruling **R-BAL300**), where no shadow can be
-    stored.
+    same layering ``entry_service.closed_purchases_refusal`` has one table
+    over -- and the verb raises it before it writes anything.  The row it
+    refuses is a one-off's last row whose definition a standing merchant rule
+    files spending into (plan step ``balance:X-bi-7b``, ruling **R-BAL23**).
+    This class graded two other rows, each refused as half of something else:
+    a transfer's shadow row, and a CC payback.
     """
 
     # ``test_a_transfer_shadow_is_refused_and_says_where_to_go`` stood here
@@ -865,35 +804,11 @@ class TestARowThatIsHalfOfSomethingElseRefusesTheDelete:
     # That arm was reachable by no row, and it went at that step.  A
     # transfer's own delete is ``test_deleting_a_transfer_frees_the_line_its_side_matched`` in
     # :class:`TestEveryDoorThatRemovesARowWithdrawsItsMatches`.
-
-    def test_a_CC_payback_is_refused_and_names_Undo_CC(
-        self, app, db, seed_user,
-    ):
-        """Deleting it alone leaves the spending it repays with nothing paying it.
-
-        Its source stays Credit, and Credit is
-        ``excludes_from_balance``: the `$200.00` would leave the books with no
-        refusal and no trace, which is the shape ruling **N-252** refuses one
-        column over for a payback's FIGURE.
-        """
-        source = a_transaction(
-            seed_user, name="Rogue Equipment", amount="200.00", template=False,
-        )
-        db.session.flush()
-        a_later_period(seed_user)
-        plant_old_credit(source)
-        db.session.flush()
-        payback = credit_workflow.get_active_payback(source.id)
-
-        refusal = transaction_service.deletion_refusal(payback)
-
-        assert refusal is not None
-        assert "Undo CC" in refusal
-        with pytest.raises(ValidationError, match="Undo CC"):
-            transaction_service.delete_transaction(
-                payback, seed_user["user"].id,
-            )
-        db.session.rollback()
+    #
+    # ``test_a_CC_payback_is_refused_and_names_Undo_CC`` stood here until
+    # step#1034's task#5693 (ruling#5552): the cutover's migration converts
+    # every payback into the card's history and no door writes one, so the
+    # payback arm went with them.
 
     def test_the_refusal_fires_before_anything_is_written(
         self, app, db, seed_user,
@@ -901,26 +816,26 @@ class TestARowThatIsHalfOfSomethingElseRefusesTheDelete:
         """A refused delete leaves the database exactly as it was.
 
         The withdrawal runs FIRST in the verb, so a refusal ordered after it
-        would free a bank line for a delete that never happened.
+        would free a bank line for a delete that never happened.  The press
+        posts back the line its dialog names (``_delete``), as the door does,
+        so the removal act would free it: a press naming none would be
+        refused by the act itself (ruling **R-CC127**) and keep the line
+        whatever the order.  The refused row was a CC payback until
+        task#5693.
         """
         statement = an_import(seed_user)
-        source = a_transaction(
+        row = a_transaction(
             seed_user, name="Rogue Equipment", amount="200.00", template=False,
         )
-        db.session.flush()
-        a_later_period(seed_user)
-        plant_old_credit(source)
-        db.session.flush()
-        payback = credit_workflow.get_active_payback(source.id)
+        a_rule(seed_user, "Rogue Equipment", template_id=row.template_id)
         line = a_bank_line(seed_user, statement, amount="-200.00")
-        _submit(seed_user, lines=[line], transactions=[payback])
+        _submit(seed_user, lines=[line], transactions=[row])
 
-        with pytest.raises(ValidationError):
-            transaction_service.delete_transaction(
-                payback, seed_user["user"].id,
-            )
+        with pytest.raises(ValidationError, match="bank spending goes"):
+            _delete(seed_user, row)
 
         assert line.id in _matched_line_ids(seed_user), (
             "the refusal must fire before the withdrawal"
         )
-        assert source.status_id == ref_cache.status_id(StatusEnum.CREDIT)
+        assert db.session.get(Transaction, row.id) is not None
+        assert row.is_deleted is False

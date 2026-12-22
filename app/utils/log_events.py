@@ -356,10 +356,6 @@ EVT_CREDIT_UNMARKED = _register(
     "Credit undone: an old Credit row's payback deleted, or a row's payment "
     "taken off the card onto its own account.",
 )
-EVT_PAYBACK_DELETED_WITH_SOURCE = _register(
-    "payback_deleted_with_source", BUSINESS,
-    "Live CC Payback deleted because its source transaction was deleted.",
-)
 
 
 # ── Business events: transaction entries ───────────────────────────

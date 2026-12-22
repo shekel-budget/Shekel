@@ -8,10 +8,9 @@ from decimal import Decimal
 import pytest
 
 from app import ref_cache
-from app.enums import MovementFigureSourceEnum, SettledDayBasisEnum, StatusEnum, TxnTypeEnum
+from app.enums import MovementFigureSourceEnum, SettledDayBasisEnum, StatusEnum
 from app.exceptions import ValidationError
 from app.extensions import db
-from app.models.transaction import Transaction
 from app.services import entry_service, status_seam, transaction_service
 from app.services.row_valuation import settled_figure
 
@@ -24,7 +23,6 @@ from tests.test_services.test_statement_match._builders import (
     an_import,
 )
 from app.services.settle_day import SettleDay
-from app.models.amount_ownership import AmountOwnership
 
 from ._helpers import _posted_cash_by_day, _submit
 
@@ -279,47 +277,6 @@ class TestWhatAOneToOneMatchSTILLRefuses:
             _submit(seed_user, lines=[line], transactions=[envelope])
 
         assert envelope.settled_on is None
-
-    def test_a_CC_PAYBACK_is_refused(self, app, db, seed_user):
-        """Finding **N-252**'s class, and the one a first draft MISSED.
-
-        A payback's figure is a fact about the row it repays, and
-        ``entry_credit_workflow.sync_entry_payback`` re-stated it on every entry
-        mutation until step#1034 -- so a ``corrected`` record written here was
-        silently reverted by the next sibling write.  The transaction door's own backstop refuses
-        only the ENVELOPE half of this class (the payback is refused at the
-        PATCH route instead), so without this clause the correction reaches the
-        column.
-        """
-        statement = an_import(seed_user)
-        bank_day = seed_user["bootstrap_period"].start_date
-        envelope = a_transaction(
-            seed_user, name="Groceries", amount="100.00", is_envelope=True,
-        )
-        payback = Transaction(
-            account_id=seed_user["account"].id,
-            user_id=seed_user['bootstrap_period'].user_id,
-            pay_period_id=seed_user["bootstrap_period"].id,
-            scenario_id=seed_user["scenario"].id,
-            status_id=ref_cache.status_id(StatusEnum.PROJECTED),
-            name="CC Payback: Groceries",
-            category_id=seed_user["categories"]["Groceries"].id,
-            transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
-            amount_ownership=AmountOwnership.own(Decimal("60.00")),
-            credit_payback_for_id=envelope.id,
-        )
-        db.session.add(payback)
-        db.session.flush()
-        line = a_bank_line(
-            seed_user, statement, amount="-55.00", posted_on=bank_day,
-        )
-
-        with pytest.raises(ValidationError, match="no figure of its own"):
-            _submit(seed_user, lines=[line], transactions=[payback])
-
-        assert payback.settled_on is None
-        assert status_seam.recorded_settlement(payback) is None
-
 
 class TestASettledPurchaseTakesTheBanksFigure:
     """Ruling **R-GE** (2026-08-22): a match re-prices a purchase on a paid envelope.

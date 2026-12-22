@@ -85,19 +85,6 @@
 {% set tender_picker = tender_accounts is defined and tender_accounts|length > 1
    and correctable and not put_on_the_card
    and (txn.status_id == STATUS_PROJECTED or (txn.status and txn.status.is_settled)) %}
-{# **The ESTIMATE is withdrawn on a CC PAYBACK.**  A payback is worth the
-   card spend of the row it repays, so a figure typed here is not a
-   correction the app can honour -- on an entry-backed payback it is
-   written and then silently overwritten by the next purchase edit on the
-   source (finding N-252, $58.40 live on payback 2590), and on a row-backed
-   one it sticks and quietly stops matching the card spend.
-   ``budget_correctable`` is ``not transaction_service.repays_card_spend``,
-   resolved in the route -- the template displays it, it does not compute
-   it.  The default keeps legacy render sites without the context
-   permissive, exactly as ``amount_correctable`` above does.  Set up here
-   because two things read it: the Estimated box and its $0.00 caption's
-   predicate below. #}
-{% set budget_editable = budget_correctable if budget_correctable is defined else true %}
 {#- **The card's four payment captions, each predicate stated ONCE** (plan
     step credit_card:CC-5-4a-5, rulings R-CC56 / R-CC46 / R-CC127 /
     R-CC129).  Every caption names the lines `payment_withdraws` frees -- the
@@ -121,7 +108,7 @@
 {% set paid_caption = withdraws_a_line and txn.status_id == STATUS_PROJECTED
    and (not correctable or paid_records_nothing) %}
 {% set estimate_caption = withdraws_a_line and txn.status_id == STATUS_PROJECTED
-   and correctable and budget_editable and retained[txn.id] is none
+   and correctable and retained[txn.id] is none
    and not carried_in[txn.id] %}
 {% set zero_caption = withdraws_a_line and txn.status and txn.status.is_settled
    and correctable and not put_on_the_card %}
@@ -400,11 +387,9 @@
     {# Amounts side by side -- the everyday edit stays one glance tall.
        The Actual box renders only when the settle verb would HONOUR one:
        ``correctable``, set once at the top of this card. #}
-    {% set from_purchases = budget_from_purchases if budget_from_purchases is defined else true %}
     <div class="row g-1 mb-2">
       <div class="col">
         <label class="form-label mb-0 small">Estimated</label>
-        {% if budget_editable %}
         {#- The row's OWN budget, and what is carried in on top of it said under
             the box (ruling#3978): a figure typed here never states the
             carried money, which moves with the envelope it came from.  The
@@ -456,24 +441,6 @@
           Saving this as {{ 'Received' if txn.is_income else 'Paid' }} at $0.00 {{ frees_lines(payment_withdraws) }}.
         </div>
         {%- endif %}
-        {% else %}
-        <div class="form-control form-control-sm bg-body-secondary">{{ money(budgets[txn.id]) }}</div>
-        {# The repair DIFFERS by payback kind and naming the wrong one is a
-           dead end: a row-backed payback's source has no purchases to send
-           anyone to. ``budget_from_purchases`` is
-           ``transaction_service.repays_tracked_purchases``, resolved in the
-           route. #}
-        <div class="form-text small">
-          {% if from_purchases %}
-          This is what went on the card. Change the purchases it repays, not
-          this figure.
-          {% else %}
-          This is what went on the card. To change it, press <strong>Undo
-          CC</strong> on the row it repays, correct that row, then mark it
-          Credit again.
-          {% endif %}
-        </div>
-        {% endif %}
       </div>
       {# **The ACTUAL: what the bank really took** (developer ruling,
          2026-08-17).  The estimate beside it and this are two DIFFERENT facts

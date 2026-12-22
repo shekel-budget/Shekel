@@ -44,7 +44,6 @@ from tests._test_helpers import (
     create_transfer,
     generate_row_of,
     last_covered_day,
-    payback_row_of,
 )
 
 
@@ -85,10 +84,12 @@ class TestEachRowSaysWhetherItsFigureIsItsOwn:
     constructor states it and both read it -- which means the census is graded
     HERE, once, rather than only through the door's four sentences.
 
-    **The two members are load-bearing and one of them was missed once**:
-    ``transaction_service`` publishes ``settles_from_entries`` AND
-    ``repays_card_spend``, and the transaction door's own backstop refuses only
-    the first.
+    **It had two members, and one of them was missed once**:
+    ``transaction_service`` published ``settles_from_entries`` AND
+    ``repays_card_spend``, and the transaction door's own backstop refused only
+    the first.  The second, a CC payback, went with the paybacks at
+    step#1034's task#5693 (ruling#5552), and its case with it; whether the
+    first still reaches a candidate is finding#5716.
     """
 
     def test_an_ORDINARY_bill_states_its_own_figure(self, app, db, seed_user):
@@ -111,8 +112,8 @@ class TestEachRowSaysWhetherItsFigureIsItsOwn:
         own (``states_own_figure is False``); under ruling **R-BAL81** a row
         that settles from its purchases is worth ``0`` to the offer and
         ``transaction_candidate`` drops it, its purchases being the
-        candidates.  The census's remaining subject is the CC payback
-        (``test_a_CC_PAYBACK_does_not`` below).
+        candidates.  The census's other subject was the CC payback, whose
+        case went with it at task#5693 (finding#5716 asks what is left).
 
         **Both halves of ``settles_from_entries`` matter**: an envelope with
         NO entries derives nothing and keeps its own figure, which the case
@@ -144,30 +145,6 @@ class TestEachRowSaysWhetherItsFigureIsItsOwn:
 
         assert row.states_own_figure is True
 
-    def test_a_CC_PAYBACK_does_not(self, app, db, seed_user):
-        """The member a first draft of the census MISSED.
-
-        A payback's figure is a fact about the row it repays, and
-        ``entry_credit_workflow.sync_entry_payback`` re-stated it on every
-        entry mutation until step#1034 deleted it.
-        """
-        envelope = a_transaction(
-            seed_user, name="Groceries", amount="100.00", is_envelope=True,
-        )
-        a_later_period(seed_user)
-        # Through the app's own producer: a payback carries the payback link
-        # as its ONE pricing link (``ck_transactions_one_pricing_link``) and
-        # is priced by the row it repays, in the paycheck after it.
-        payback = payback_row_of(
-            db.session, seed_user, envelope, Decimal("60.00"),
-            seed_user["bootstrap_period"].start_date,
-        )
-
-        row = _candidate(seed_user, payback.id, RowKind.TRANSACTION)
-
-        assert row.states_own_figure is False
-        assert row.figure_is_correctable is False
-
     def test_a_PURCHASE_states_its_own_figure(self, app, db, seed_user):
         """A purchase is what the derived rows are made OF."""
         envelope = a_transaction(
@@ -189,9 +166,10 @@ class TestWhichRowsTheBankNeverShowsByThemselves:
     headed *Rows you recorded and the bank never showed* asserts that each of
     its rows is *a payment your records claim happened and your bank did not
     make*.  That inference needs the row's money to have been a bank line of
-    its OWN, and for two shapes it never is: a CC payback leaves inside one
-    lump payment to the card, and an envelope holding purchases is what the
-    bank showed the purchases of.
+    its OWN, and for two shapes it never was: a CC payback left inside one
+    lump payment to the card (until step#1034's task#5693 deleted the
+    paybacks, and the case of one here), and an envelope holding purchases
+    is what the bank showed the purchases of.
 
     **The rows stay in the panel and only the CLAIM is withdrawn**, which
     ``test_statement_reconcile.test_the_match_pane
@@ -207,31 +185,6 @@ class TestWhichRowsTheBankNeverShowsByThemselves:
     caveat is derived from it and from nothing else, so the two cannot drift.
     """
 
-    def test_a_CC_PAYBACK_carries_the_caveat(self, app, db, seed_user):
-        """18 of the developer's own 67 panel rows, measured 2026-08-25."""
-        envelope = a_transaction(
-            seed_user, name="Groceries", amount="100.00", is_envelope=True,
-        )
-        a_later_period(seed_user)
-        payback = payback_row_of(
-            db.session, seed_user, envelope, Decimal("60.00"),
-            seed_user["bootstrap_period"].start_date,
-        )
-
-        row = _candidate(seed_user, payback.id, RowKind.TRANSACTION)
-
-        assert row.not_shown_alone is not None
-        assert row.not_shown_alone.label == "not a line of its own"
-        assert "never shows it as a line by itself" in (
-            row.not_shown_alone.sentence
-        )
-        # It ends in the ACT, not the diagnosis: this row is what a parked
-        # Capital One line is grouped against, and the panel is where that
-        # group is built.
-        assert "Tick it here together with the line" in (
-            row.not_shown_alone.sentence
-        )
-
     def test_an_ENVELOPE_HOLDING_PURCHASES_is_not_offered_at_all(
         self, app, db, seed_user,
     ):
@@ -243,9 +196,10 @@ class TestWhichRowsTheBankNeverShowsByThemselves:
         left to the payback case because the two reached it through
         DIFFERENT published predicates (``settles_from_entries`` and
         ``repays_card_spend``).  Under ruling **R-BAL81** such a row is worth
-        ``0`` to the offer and is dropped, so the caveat has ONE live subject,
-        the payback above; this case pins the drop, and that the purchase
-        inside the row is what is offered instead.
+        ``0`` to the offer and is dropped, so the caveat's one live subject
+        was the payback, until task#5693 deleted it (finding#5716 asks what
+        reaches the caveat now); this case pins the drop, and that the
+        purchase inside the row is what is offered instead.
         """
         envelope = a_transaction(
             seed_user, name="Groceries", amount="100.00", is_envelope=True,

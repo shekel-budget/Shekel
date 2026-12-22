@@ -171,10 +171,10 @@ def purchase_candidate(
         cash_amount=cash_ledger.movement_cash_leg(entry.transaction, entry),
         settled_on=entry.settled_on,
         is_settled=entry.settled_on is not None,
-        # **A purchase always states its own figure.**  The two shapes whose
-        # amount is a fact about another row are both TRANSACTIONS -- an
-        # envelope worth its purchases and a payback worth the spend it repays
-        # -- and a purchase is what those rows are made OF.  One under a paid
+        # **A purchase always states its own figure.**  The shape whose
+        # amount is a fact about other rows is a TRANSACTION -- an envelope
+        # worth its purchases (a CC payback was the second until task#5693)
+        # -- and a purchase is what that row is made OF.  One under a paid
         # envelope is corrected like any other (rulings **R-GE**,
         # **ruling#4901**), so nothing here narrows it.  See
         # :attr:`~._subjects.CandidateRow.figure_is_correctable`.
@@ -211,47 +211,40 @@ def purchase_candidate(
 def _states_own_figure(txn: Transaction) -> bool:
     """Return whether *txn*'s figure is its own to state.
 
-    **The not-its-own-figure census, stated ONCE and here, because both
-    members are load-bearing and one of them was missed** (plan step
+    **The not-its-own-figure census, stated ONCE and here** (plan step
     ``bank_import:X-f6d-1``) -- and read by two constructors since plan step
     ``credit_card:CC-5-4a-1``, a row's own candidate and its payment's, so
-    it is a function rather than an expression each spells.
-    ``transaction_service`` publishes exactly two predicates for *this figure
-    is not this row's to state* and they are siblings by that module's own
-    docstring: an ENVELOPE derives its figure from the purchases recorded
-    against it, and a CC PAYBACK from the card spend of the row it names.
-    Correcting either writes a number the next sibling write silently
-    reverts (finding **N-252**), and the transaction door's own backstop
-    (``_correction_for_status``) refuses only the FIRST -- a payback is
-    refused at the PATCH route instead -- so a door reaching it from here
-    would have written a ``corrected`` record onto a figure that is a fact
-    about another row.  Measured by the batch suite's own stale-price case,
-    which booked `-60.00` against a payback re-derived to `50.00`.
+    it is a function rather than an expression each spells.  Its member is
+    the row ``transaction_service.settles_from_entries`` answers for: an
+    ENVELOPE derives its figure from the purchases recorded against it, so
+    correcting it writes a number the next purchase write silently reverts
+    (finding **N-252**'s shape).
 
-    One side of a TRANSFER is the third member of that class and is NOT
-    folded in: the candidate's ``transfer_id`` already states it, and what
-    the owner must do about one is different (change the transfer, not a
-    purchase), which is why the accept door gives it its own sentence.  It
-    never reaches this function: a transfer's side is offered as its LEG or
-    its leg's payment (leaf ``balance:X-bi-6-4c-1``), whose constructors
-    state their own answer.
+    **A CC PAYBACK was its second member until step#1034's task#5693**
+    (``transaction_service.repays_card_spend``, whose figure was the card
+    spend of the row it named): the cutover's migration converted every
+    payback into the card's history and no door writes one (ruling#5552),
+    so the predicate went with them.
+
+    One side of a TRANSFER is not folded in: the candidate's ``transfer_id``
+    already states it, and what the owner must do about one is different
+    (change the transfer, not a purchase), which is why the accept door
+    gives it its own sentence.  It never reaches this function: a
+    transfer's side is offered as its LEG or its leg's payment (leaf
+    ``balance:X-bi-6-4c-1``), whose constructors state their own answer.
     :attr:`~._subjects.CandidateRow.figure_is_correctable` is where the two
     facts are read together.
 
-    Neither predicate costs a query: both offer arms eager load ``entries``
-    and ``template``, which are all ``settles_from_entries`` reads, and
-    ``repays_card_spend`` is a plain column.
+    It costs no query: both offer arms eager load ``entries``, which is all
+    ``settles_from_entries`` reads.
 
     Args:
         txn: The row, with ``entries`` loaded.
 
     Returns:
-        ``False`` for an envelope worth its purchases and for a CC payback.
+        ``False`` for an envelope worth its purchases.
     """
-    return not (
-        transaction_service.repays_card_spend(txn)
-        or transaction_service.settles_from_entries(txn)
-    )
+    return not transaction_service.settles_from_entries(txn)
 
 
 def transaction_candidate(

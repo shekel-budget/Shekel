@@ -8,8 +8,8 @@ a finalised-field lock or an FK error and the row is left untouched on
 rejection.  They share one error exit, which is what keeps the handler inside
 pylint's return-count limit as the arc adds refusals to it.
 
-**It holds TWO of the chain's three guards, and says which and why rather
-than claiming the set.**  The third, ``_helpers._finalised_edit_response``,
+**It holds THREE of the chain's four guards, and says which and why rather
+than claiming the set.**  The fourth, ``_helpers._finalised_edit_response``,
 stays where it is: it was shared with ``._shadow_mutations`` until leaf
 ``balance:X-bi-6-1`` deleted that module, and moving it here now would be a
 change with no caller asking for it.  A first draft of this docstring said
@@ -38,7 +38,6 @@ import logging
 from app.exceptions import ValidationError
 from app.services.card_today import a_save_may_date
 from app.services.transaction_service import (
-    repays_card_spend,
     requested_status_id,
     verify_requested_status,
 )
@@ -136,11 +135,11 @@ def _reject_generated_due_date_edit(txn, data):
     date as text and names where the edit belongs), so this is the
     crafted-request and stale-form backstop this module exists to be.
 
-    **Keyed on PRESENCE rather than on emptiness**, for the reason the payback
-    gate states one function down: what a generated row may not accept is the
-    FIELD.  Moving the date is refused as well as clearing it -- a moved date
-    re-prices the row against a different point in its definition's series,
-    silently, and on a row carrying no hold the next regeneration puts it back.
+    **Keyed on PRESENCE rather than on emptiness**: what a generated row may
+    not accept is the FIELD.  Moving the date is refused as well as clearing
+    it -- a moved date re-prices the row against a different point in its
+    definition's series, silently, and on a row carrying no hold the next
+    regeneration puts it back.
 
     **The exception is a repeating row a move re-dated on a card**
     (**ruling#2991**): its date box opens, so a real charge date can be typed
@@ -206,57 +205,6 @@ def _reject_generated_due_date_edit(txn, data):
             "resolved on that day.",
         )
     return None
-
-
-def _reject_typed_payback_figure(txn, data):
-    """Reject a hand-typed figure on a CC PAYBACK.
-
-    **A payback's figure is not its own to state** (finding **N-252**): it
-    repays the card spend of the row it names, so the figure is a fact about
-    THAT row.  ``transaction_service.repays_card_spend``'s docstring carries
-    the rule and what it cost -- ``$58.40`` on production payback 2590, edited
-    to ``$123.18`` against ``$181.58`` of credit purchases and settled there,
-    with no screen reporting the difference.
-
-    Both render sites now withdraw the input (``budget_correctable`` on the
-    full-edit popover and the inline quick-edit), so this is the
-    crafted-request and stale-form BACKSTOP, which is what every guard in this
-    module is.
-
-    **It belongs HERE rather than beside the field writes, and an adversarial
-    review moved it**: it reads ``credit_payback_for_id``, a stored column
-    ``TransactionUpdateSchema`` cannot change, so nothing about it needs the
-    post-loop row -- exactly the property ``_reject_tracking_on_income`` states
-    for reading the stored type.  A first draft ran it after the ``setattr``
-    loop and relied on ``_error_transaction_response``'s rollback to unstage
-    the write; running it as a gate means the write is never staged at all.
-
-    **Keyed on PRESENCE, not on the value.**  That reads stricter than the
-    settled-actual refusal one module over (``data.get(...) is not None``) and
-    resolves to the same set today: ``estimated_amount`` is not ``allow_none``,
-    so ``_normalize_empty_inputs`` DROPS an empty submit instead of loading
-    ``None``, and the key is present exactly when a figure was typed.  Written
-    as a presence test anyway, because what this row may not accept is the
-    FIELD -- a value test would start admitting ``None`` the day the schema
-    gains ``allow_none``, and ``None`` on a source-less row is the state
-    ``ck_transactions_amount_ownership`` forbids.
-
-    Args:
-        txn: The Transaction being edited.
-        data: The schema-loaded PATCH payload.
-
-    Returns:
-        A designed 400 response tuple, or ``None`` when the edit may proceed.
-    """
-    if "estimated_amount" not in data or not repays_card_spend(txn):
-        return None
-    return _error_transaction_response(
-        txn.id,
-        "This row repays what went on the card, so its figure has to stay "
-        "equal to the card spend it repays. Change that instead -- a figure "
-        "typed here would either be overwritten the next time the spend "
-        "changes, or stay behind and stop matching the card.",
-    )
 
 
 def _reject_tracking_on_income(txn, data):

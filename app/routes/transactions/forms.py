@@ -100,17 +100,6 @@ def get_quick_edit(txn_id):
         # exists to delete, so it may not survive on the edit doors.
         own_budgets=own.own,
         carried_in=own.carried,
-        # **The SECOND render site of an Estimated box**, and it needs the same
-        # withdrawal the full-edit popover got (plan step X-au-j).  An
-        # adversarial review found this one ungated: nothing in
-        # ``app/templates`` or ``app/static/js`` links here any more
-        # (``grid_edit.js`` keeps tier-1 inline editing only for the
-        # empty-cell quick-create), but the route is live behind the login
-        # gate and ``@require_owner``, so an owner reaching it by URL
-        # was offered a control the PATCH door now always rejects. The census
-        # in ``repays_card_spend``'s docstring said "two surfaces"; it was
-        # three.
-        budget_correctable=not transaction_service.repays_card_spend(txn),
     )
 
 
@@ -368,22 +357,6 @@ def render_full_edit(txn, *, page_refusal):
         # branch.  An envelope carrying purchases settles at ``sum(entries)``,
         # so an Actual box beside it would take a figure the settle discards.
         amount_correctable=not transaction_service.settles_from_entries(txn),
-        # **A CC payback's ESTIMATE is not its own to state either**, which is
-        # the same sentence one box over: a payback is worth the card spend of
-        # the row it repays, so you change it by changing what went on the
-        # card.  The box rendered and took a figure until now, and the next
-        # entry mutation on the source silently overwrote it -- finding
-        # **N-252**, ``$58.40`` live on the developer's own payback 2590.
-        # ``transaction_service.repays_card_spend``'s docstring carries the
-        # whole rule, including why a ROW-backed payback needs it for the
-        # opposite reason (nothing overwrites it, so the lie sticks).
-        budget_correctable=not transaction_service.repays_card_spend(txn),
-        # WHICH repair the withdrawn box should name.  The two payback kinds
-        # are corrected by different acts and only one of them involves
-        # purchases -- ``transaction_service.repays_tracked_purchases``'s
-        # docstring carries the fork.  Resolved here rather than in the
-        # template, which displays a decision and never takes one.
-        budget_from_purchases=transaction_service.repays_tracked_purchases(txn),
         # **Why this row may NOT be deleted, or ``None``** (plan step
         # ``bank_import:X-gb``).  The card renders the delete control exactly
         # when this is ``None`` and prints the sentence when it is not, and
@@ -395,17 +368,17 @@ def render_full_edit(txn, *, page_refusal):
             txn, last_row_of_definition=last_row_of_definition,
         ),
         # **What deleting it would take back besides the row itself**
-        # (:class:`~app.services.transaction_service.RowDeletion`): the CC
-        # payback rows that go down with it, and the bank lines whose matches
-        # it would empty.  The dialog NAMES them rather than counting them,
-        # because the control destroys records and *"1 bank line"* over a
-        # `$793.23` ACH payment is the *"Nothing moved."* sentence this arc has
-        # already shipped once.
+        # (:class:`~app.services.transaction_service.RowDeletion`): the bank
+        # lines whose matches it would empty.  The dialog NAMES them rather
+        # than counting them, because the control destroys records and *"1
+        # bank line"* over a `$793.23` ACH payment is the *"Nothing moved."*
+        # sentence this arc has already shipped once.
         #
         # It is the SAME function the door's own verb calls over the SAME row
-        # set -- a draft read the row alone while the press also tore down its
-        # payback chain, and an adversarial review measured a `$200.00` card
-        # payment silently un-explained over a dialog naming no line at all.
+        # -- a draft read the row alone while the press also tore down its
+        # payback chain (until task#5693), and an adversarial review measured
+        # a `$200.00` card payment silently un-explained over a dialog naming
+        # no line at all.
         delete_preview=transaction_service.preview_deletion(
             txn, last_row_of_definition=last_row_of_definition,
         ),

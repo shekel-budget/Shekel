@@ -50,7 +50,6 @@ from app.routes.transactions._field_updates import (
 from app.routes.transactions._gates import (
     _reject_tracking_on_income,
     _reject_generated_due_date_edit,
-    _reject_typed_payback_figure,
     _resolve_status_change,
     _stale_form_conflict,
 )
@@ -85,7 +84,7 @@ logger = logging.getLogger(__name__)
 def _apply_regular_update(txn, txn_id, data, *, target_period, posted):
     """Apply a PATCH update to a transaction (the inline edit save).
 
-    Runs the three pre-mutation gates, writes the submitted fields
+    Runs the four pre-mutation gates, writes the submitted fields
     (:func:`_apply_field_updates`) and applies the requested status through
     ``transaction_service.apply_requested_status`` -- the status FIRST where
     it lifts a finalised row's lock, the fields first otherwise (*unlock,
@@ -129,7 +128,7 @@ def _apply_regular_update(txn, txn_id, data, *, target_period, posted):
         purchase-tracking guard, an amount the settle would discard, or a bad
         FK.
     """
-    # The three pre-mutation gates share ONE error exit, the shape
+    # The four pre-mutation gates share ONE error exit, the shape
     # ``transfers.update_transfer`` already uses, so each refusal this arc adds
     # does not push the handler past pylint's too-many-returns threshold.
     # ``or`` preserves the precedence the guards depend on: an illegal status
@@ -142,14 +141,14 @@ def _apply_regular_update(txn, txn_id, data, *, target_period, posted):
     # Credit/Cancelled row's money/period/category/due-date fields cannot be
     # rewritten unless this same request reverts it to Projected.
     # Gate 3, purchase tracking is expense-only.
+    # (A CC payback's typed figure was refused between gates 3 and 4 until
+    # step#1034's task#5693 deleted the paybacks, ruling#5552.)
     # The refusal this request answers with: the gates' here, the fields' below.
     refusal = (
         _resolve_status_change(txn, data)
         or _finalised_edit_response(txn, data)
         or _reject_tracking_on_income(txn, data)
-        # A payback's figure is not its own to state (N-252); see the gate.
-        or _reject_typed_payback_figure(txn, data)
-        # Gate 5: a generated row's due date is its definition's, and since
+        # Gate 4: a generated row's due date is its definition's, and since
         # plan step X-au-e it is also what prices the row (balance:X-au-e).
         or _reject_generated_due_date_edit(txn, data)
     )
@@ -543,8 +542,7 @@ def delete_transaction(txn_id):
     """Remove a transaction from the books, soft or hard.
 
     **The HTTP shape only.**  What a delete MEANS -- which matches it
-    withdraws, which payback it takes down and whether the row
-    leaves the table at all -- is
+    withdraws and whether the row leaves the table at all -- is
     :func:`transaction_service.delete_transaction`, the verb this route and
     ``statement_match``'s undo now share (plan step ``bank_import:X-gb``).
     The sequence was spelled here and again there, and each of its four steps

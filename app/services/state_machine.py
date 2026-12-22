@@ -57,9 +57,9 @@ dropdown).  The conjunction is the defect, and each half alone is not:
 
 * an absorbing state a row can ENTER is a trapdoor.  It removes the owner's
   ability to CORRECT the row while leaving their ability to DESTROY it --
-  ``transaction_service.deletion_refusal`` names a transfer shadow and a CC
-  payback and no status at all, so the delete control on the same card removed
-  an archived row and reversed its postings.  A lock whose only permitted
+  ``transaction_service.deletion_refusal`` named a transfer shadow and a CC
+  payback then, and no status at all, so the delete control on the same card
+  removed an archived row and reversed its postings.  A lock whose only permitted
   mutation is deletion protects nothing;
 * an absorbing state NOTHING can enter is a RETIRED VOCABULARY ITEM, and that
   is a legitimate shape this project has already ruled for.  ``credit_card``

@@ -51,8 +51,9 @@ EIGHT leaves, cut by what each DECIDES rather than by size:
 * :mod:`._status_rules` -- which settled status a row's TYPE takes, what a
   dropdown may therefore offer, and what a status it posts back means;
 * :mod:`._row_rules` -- what SHAPE a row is and what that shape FORBIDS: the
-  two predicates a screen reads before rendering an amount box, and the guard
-  every settle door shares.  Split off at plan step X-au-j, when the CC-payback
+  predicate a screen reads before rendering an Actual box, the refusal it
+  reads before rendering a delete control, and the guard every settle door
+  shares.  Split off at plan step X-au-j, when the CC-payback
   refusal pushed ``_settle`` past the cap and this docstring's own sentence
   about headroom decided how;
 * :mod:`._settle` -- what settling a row means: the amount and the verb.  The
@@ -74,9 +75,9 @@ EIGHT leaves, cut by what each DECIDES rather than by size:
 * :mod:`._card_day` -- the day money put on a CARD is dated, by Credit or by
   a Paid whose payment lands on the card (task#3234,
   ruling#3225): one leaf both read, since ``._credit`` enters the settle verb;
-* :mod:`._delete` -- what REMOVING a row means: the four-step sequence and its
-  order, which existed twice until plan step ``bank_import:X-gb`` gave the
-  delete route and ``statement_match``'s undo one verb to share.
+* :mod:`._delete` -- what REMOVING a row means: the sequence and its order,
+  which existed twice until plan step ``bank_import:X-gb`` gave the delete
+  route and ``statement_match``'s undo one verb to share.
 
 **The public surface is this module and ``__all__`` is it.**
 """
@@ -106,8 +107,6 @@ from app.services.transaction_service._envelope_close import settle_from_entries
 from app.services.transaction_service._row_rules import (
     deletion_refusal,
     reject_unsettleable,
-    repays_card_spend,
-    repays_tracked_purchases,
     settles_from_entries,
 )
 from app.services.transaction_service._settle import (
@@ -157,8 +156,6 @@ __all__ = [
     "settle_transaction",
     "settled_status_id",
     "settled_status_member",
-    "repays_card_spend",
-    "repays_tracked_purchases",
     "settles_from_entries",
     "undo_credit",
     "undo_credit_leaves_in_credit",

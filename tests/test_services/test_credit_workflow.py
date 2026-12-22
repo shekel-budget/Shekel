@@ -20,11 +20,10 @@ from app.services import (
     pay_period_write,
     transaction_service,
 )
-from tests._legacy_credit import plant_old_credit, sync_old_payback
+from tests._legacy_credit import plant_old_credit
 from app.exceptions import NotFoundError, ValidationError
 from tests._test_helpers import (
     cover_bare_settled_row,
-    figure_source_columns,
     generate_row_of,
     make_expense_template,
     one_off_row_of,
@@ -141,148 +140,6 @@ class TestCreditWorkflow:
         with app.app_context():
             with pytest.raises(NotFoundError):
                 credit_workflow.unmark_credit(999999, seed_user["user"].id)
-
-    def test_delete_payback_on_source_delete_removes_live_payback(
-        self, app, db, seed_user, seed_periods
-    ):
-        """The helper hard-deletes the live payback of a Credit source.
-
-        The deletion-side invariant: when the source goes, its live
-        payback must go in the same transaction -- otherwise the
-        payback survives via the SET NULL FK and inflates the next
-        period with no offsetting credit row.
-        """
-        with app.app_context():
-            txn = self._create_expense(seed_user, seed_periods)
-            payback = plant_old_credit(txn)
-            db.session.flush()
-            payback_id = payback.id
-
-            credit_workflow.delete_payback_on_source_delete(
-                txn, seed_user["user"].id,
-            )
-            db.session.flush()
-
-            assert db.session.get(Transaction, payback_id) is None
-
-    def test_delete_payback_on_source_delete_noop_without_payback(
-        self, app, db, seed_user, seed_periods
-    ):
-        """No live payback -> the helper is a silent no-op.
-
-        This is the hot path for every ordinary delete; it must not
-        raise or delete anything.
-        """
-        with app.app_context():
-            txn = self._create_expense(seed_user, seed_periods)
-            before = db.session.query(Transaction).count()
-
-            credit_workflow.delete_payback_on_source_delete(
-                txn, seed_user["user"].id,
-            )
-            db.session.flush()
-
-            assert db.session.query(Transaction).count() == before
-
-    def test_delete_payback_on_source_delete_preserves_soft_deleted(
-        self, app, db, seed_user, seed_periods
-    ):
-        """A soft-deleted prior payback stays for the audit trail.
-
-        Mirrors the ``get_active_payback`` contract pinned for
-        ``unmark_credit`` (#58): only the LIVE payback dies with the
-        source; a previously soft-deleted payback row is untouched.
-        """
-        with app.app_context():
-            txn = self._create_expense(seed_user, seed_periods)
-            payback = plant_old_credit(txn)
-            db.session.flush()
-            payback_id = payback.id
-
-            payback.is_deleted = True
-            db.session.flush()
-
-            credit_workflow.delete_payback_on_source_delete(
-                txn, seed_user["user"].id,
-            )
-            db.session.flush()
-
-            survived = db.session.get(Transaction, payback_id)
-            assert survived is not None
-            assert survived.is_deleted is True
-
-    def test_delete_payback_on_source_delete_clears_entry_links(
-        self, app, db, seed_user, seed_periods
-    ):
-        """Entry-level credit source: payback deleted, entry links severed.
-
-        An entry-tracking source's own status is NOT Credit, so a
-        status-based guard would miss it -- the helper keys on
-        ``get_active_payback`` instead.  An entry a direct call leaves in
-        place must not point at the vanished payback: the delete verb
-        takes every entry off first (plan step ``credit_card:CC-5-4a-4``,
-        ruling R-CC75), and for this direct call the link's ``ON DELETE
-        SET NULL`` severs it.
-        """
-        with app.app_context():
-            from app.models.transaction_entry import TransactionEntry
-
-            txn = self._create_expense(seed_user, seed_periods, is_envelope=True)
-            assert txn.tracks_purchases is True
-            entry = TransactionEntry(
-                **figure_source_columns(),
-                transaction_id=txn.id, account_id=txn.account_id, owner_id=txn.user_id,
-                user_id=seed_user["user"].id,
-                amount=Decimal("40.00"),
-                description="Card purchase",
-                is_credit=True,
-            )
-            db.session.add(entry)
-            db.session.flush()
-
-            payback = sync_old_payback(txn)
-            db.session.flush()
-            payback_id = payback.id
-            assert entry.credit_payback_id == payback_id
-
-            credit_workflow.delete_payback_on_source_delete(
-                txn, seed_user["user"].id,
-            )
-            db.session.flush()
-
-            # Payback gone; the source stays Projected throughout.
-            assert db.session.get(Transaction, payback_id) is None
-            assert txn.status.name == "Projected"
-
-            # The entry survives with its payback link severed.
-            db.session.refresh(entry)
-            assert entry.credit_payback_id is None
-
-    def test_delete_payback_on_source_delete_takes_chain_down(
-        self, app, db, seed_user, seed_periods
-    ):
-        """A payback that was itself marked Credit dies with its own payback.
-
-        A payback is an ordinary projected expense, so it can be
-        marked Credit and grow a payback of its own.  Deleting the
-        chain's root must take the whole live chain down -- a
-        surviving grandchild payback would be the same orphan one
-        level deeper.
-        """
-        with app.app_context():
-            user_id = seed_user["user"].id
-            txn = self._create_expense(seed_user, seed_periods)
-            payback = plant_old_credit(txn)
-            db.session.flush()
-            grandchild = plant_old_credit(payback)
-            db.session.flush()
-            payback_id, grandchild_id = payback.id, grandchild.id
-
-            credit_workflow.delete_payback_on_source_delete(txn, user_id)
-            db.session.flush()
-
-            assert db.session.get(Transaction, payback_id) is None
-            assert db.session.get(Transaction, grandchild_id) is None
 
 
 class TestCarryForward:

@@ -323,3 +323,36 @@ take that checker's verdict, and wiring stays while anything it runs stays.
 | A-62, a match that does not add up (5) | too high | step#5908; a card payback's figure, step#1034 |
 | A-62, a payment between the owner's own accounts (2) | too high | step#5909 |
 | A-62, the other 69 of today's 129 | not a fence | the database refuses the same thing, the page asks for an answer and the row would be legal without it, or the name matched and nothing is refused |
+| T-04 | fence | step#5922: a disable that hides a real defect hides it just as well with a reason |
+| T-09, the wiring in `.pylintrc` | wiring | it loads pylint's own `docparams` and our checkers; it stays for the model that teaches pylint what a SQLAlchemy hybrid is |
+| T-09, the `--fail-on` lists | fence | step#3657: one list, copied into CI, pre-commit and a command |
+| T-11, the tests of W9901, W9902, W9904, W9907, W9909, W9903 | fence | each goes with its checker: step#1052, step#1050, step#1050, step#1204, step#1060 then step#1059, step#5922; W9910's go with T-08 |
+| T-11, the tests of the hybrid model | not a fence | they run pylint on code and read what it reports; the model refuses nothing |
+| T-12 | wiring | it runs pylint on the edited file; its copy of the list ends at step#3657 |
+| T-18 | too high | step#5920: `uv add` never passes it, and it fires after the edit is made |
+| T-19 | wiring | it runs pylint's stock rules over the whole tree; the sentinel file is its switch |
+| T-20 | fence | step#5922: nobody reads what it prints, and pylint's stock rules already refuse a TODO and a broad `except` |
+| T-21 | not a fence | it prints the session's context and always exits 0 |
+| T-23 | wiring | it stays for the session's context and the context meter, which check nothing of ours |
+| T-24 | wiring | it runs stock pylint and the checkers' tests; the hook that runs W9901 alone over `tests/` ends with it, at step#1052 |
+| T-27 | wiring | it runs stock pylint and the tools' own tests |
+| T-31 | wiring | it runs the suite, stock linters and Docker's own parse of the compose files |
+| T-32 | not a fence | it prints what the audit triggers cost and asserts nothing about it |
+| T-36 | fence | step#5918: it holds our rule SHK01 in place, and djlint's own H021 now refuses the same |
+| T-50, the tests that run the split | not a fence | they split a made-up suite and count what each shard got |
+| T-50, the tests that read the workflow files | fence | step#5919: the verdict counts what each shard ran |
+| T-55 | not a fence | every merge waits for it, and it reads how each job ended; its list of jobs is a copy of `needs`, which ends at step#5919 |
+| T-57 | fence | step#5922: a third-party import there fails the job that lacks the package, so it shows red |
+| T-58, the tests that run a step | not a fence | they run the build's gate and the check's hand-over and look at what each did |
+| T-58, the tests that read the workflow files | fence | step#5919: the verdict reads the record each grader leaves; a stock linter's rule covers some of the rest |
+| T-97 | fence | step#1073: a shipped revision imports the app's trigger builders, so what it installs grows with them |
+| T-102 | not a fence | stock tools running their own rules; SHK01, the one rule of ours among them, is T-62b |
+| T-103 | not a fence | pylint's own rules; the 1,000-line limit is its default, and the file no longer sets one |
+| T-213 | fence | step#1072: it holds the enum, the reseed list and the migration's seed equal |
+| T-215 | fence | step#5922: eleven tests of shipped revisions, which do not change; none reads the next one |
+| T-217 | not a fence | settings of pytest and its plugins; the time limit stops a hung test, whoever wrote it |
+| T-218 | not a fence | settings of the update bot; the version copies it moves together are held equal by tests of the deploy files, T-200's |
+| T-219, `biome.jsonc`'s list of shared names | fence | step#5921: four of its names are a copy of what our own scripts define |
+| T-219, the rest | not a fence | each is a setting, or lets something past a stock rule, and refuses nothing itself |
+| T-220 | gone | the plan server holds these rules now; step#4282 deletes the copy left here, which only quill's old GitHub client loads |
+| T-221 | not a fence | Jinja's own parser, run over every template |

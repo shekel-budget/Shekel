@@ -6,8 +6,9 @@ chip and the "Where this paycheck goes" card's footer say it, the card's on
 every step, and the "Lines this paycheck" card lists the line under its own
 heading with its own bar (``sal-ded-bar--imputed_income``, which
 ``salary.css`` styles: :mod:`tests.test_arch.test_every_line_kind_has_a_bar_style`).
-The projection ledger's row adds up without it, and its Gross is the money
-paid.
+The projection ledger's row adds up without it, its Gross is the money paid,
+and a row whose paycheck carries the line states it beneath that Gross in the
+same words (task#5495).
 
 Every case prices under :data:`~tests._test_helpers.NO_TAX_LAW`, so no tax is
 withheld and the deposit is the gross, 2,884.62 ($75,000.00 a year / 26, the
@@ -22,7 +23,9 @@ from html import unescape
 
 from app.enums import PaycheckLineKindEnum
 from app.extensions import db
-from tests._test_helpers import NO_TAX_LAW, make_flat_paycheck_line
+from tests._test_helpers import (
+    NO_TAX_LAW, make_flat_paycheck_line, make_line_cadence_rule,
+)
 
 from ._helpers import _create_profile
 
@@ -143,32 +146,70 @@ class TestTheCockpit:
             assert "taxed, not paid" not in html
 
 
-class TestTheProjectionLedger:
-    """The ledger's row adds up without the amount, and its Gross is the money paid."""
+def _a_profile_with_the_line_twice_a_month(seed_user):
+    """The seeded owner's profile with a flat 4.14 line taken at most twice a month.
 
-    def test_the_row_is_the_money_paid_and_adds_up(
+    The cadence of the owner's own stubs, which leave the line off a month's
+    third paycheck: of :func:`seed_periods`' paydays from 2026-01-02 every
+    14 days, it skips 2026-01-30 (``seed_periods[2]``), January's third.
+    """
+    profile = _create_profile(seed_user)
+    line = make_flat_paycheck_line(
+        profile, "Imputed Income", "4.14", PaycheckLineKindEnum.IMPUTED_INCOME,
+    )
+    make_line_cadence_rule(db.session, line, 24)
+    db.session.commit()
+    return profile
+
+
+def _ledger_row_cells(html, period):
+    """Return the visible text of *period*'s ledger row's figure cells.
+
+    Annual salary, Gross, Pre-Tax, Taxes, Post-Tax, After-Tax and Net, in
+    that order: each ``text-end`` cell of the row whose label links to
+    *period*.
+    """
+    row = re.search(rf'period={period.id}".*?</tr>', html, re.DOTALL).group(0)
+    cells = re.findall(r'<td class="text-end[^"]*">\s*(.*?)\s*</td>', row, re.DOTALL)
+    return [_visible(cell) for cell in cells]
+
+
+class TestTheProjectionLedger:
+    """A ledger row adds up without the amount, and states it beside its Gross, the money paid."""
+
+    def test_a_row_with_the_line_states_it_beside_its_gross(
         self, app, auth_client, seed_user, seed_periods, tax_law,
     ):
-        """Gross 2,884.62 and net 2,884.62: no tax under this law, and the 4.14 in neither.
+        """2026-01-16 carries the line: Gross 2,884.62 with "+ $4.14 taxed, not paid".
 
+        The Gross is the money paid and the row adds up without the 4.14:
         Gross - pre-tax - taxes - post-tax + after-tax = net:
-        2,884.62 - 0 - 0.00 - 0 + 0 = 2,884.62.  The ledger states no amount
-        beside its gross; each period's label links to the cockpit's card,
-        which does.
+        2,884.62 - 0 - 0.00 - 0 + 0 = 2,884.62 (no tax under this law).
         """
         tax_law(NO_TAX_LAW)
         with app.app_context():
-            profile = _a_profile_with_the_line(seed_user)
+            profile = _a_profile_with_the_line_twice_a_month(seed_user)
             resp = auth_client.get(f"/salary/{profile.id}/projection")
             assert resp.status_code == 200
-            html = resp.data.decode()
-            row = re.search(
-                rf'period={seed_periods[5].id}".*?</tr>', html, re.DOTALL,
-            ).group(0)
-            cells = re.findall(r'<td class="text-end[^"]*">\s*(.*?)\s*</td>', row, re.DOTALL)
 
-            # Annual salary, Gross, Pre-Tax, Taxes, Post-Tax, After-Tax, Net.
-            assert [_visible(cell) for cell in cells] == [
+            assert _ledger_row_cells(resp.data.decode(), seed_periods[1]) == [
+                "$75,000.12", f"$2,884.62 {_BESIDE}", "--", "-$0.00", "--", "--",
+                "$2,884.62",
+            ]
+
+    def test_a_row_without_the_line_states_nothing(
+        self, app, auth_client, seed_user, seed_periods, tax_law,
+    ):
+        """2026-01-30, January's third paycheck, skips the line: its Gross stands alone.
+
+        The same ledger as the row that carries it, so each row reads its own
+        paycheck: 2,884.62 - 0 - 0.00 - 0 + 0 = 2,884.62.
+        """
+        tax_law(NO_TAX_LAW)
+        with app.app_context():
+            profile = _a_profile_with_the_line_twice_a_month(seed_user)
+            html = auth_client.get(f"/salary/{profile.id}/projection").data.decode()
+
+            assert _ledger_row_cells(html, seed_periods[2]) == [
                 "$75,000.12", "$2,884.62", "--", "-$0.00", "--", "--", "$2,884.62",
             ]
-            assert "taxed, not paid" not in html

@@ -3,6 +3,7 @@
 {% from "_nav_macros.html" import back_link %}
 {% from "salary/_chip_macros.html" import next_raise_chip %}
 {% from "_tax_rules_macros.html" import rules_sentence %}
+{% from "salary/_gross_macros.html" import taxed_not_paid %}
 {% block title %}Projection Ledger -- {{ profile.name }} -- Shekel{% endblock title %}
 
 {# The salary section's forward ledger (locked Gate A ruling 2,
@@ -70,9 +71,11 @@
            salary:R18-b), so the row adds up only with them shown; a taxable
            earning is already inside Gross.  An amount taxed but never paid
            (step#2638) joins neither Gross nor Net, only the tax charged on it
-           joins Taxes, so the row adds up without a column for it; the
-           cockpit's card, which each period's label links to, states it
-           beside the gross (ruling#5262). #}
+           joins Taxes, so the row adds up without a column for it.  The Gross
+           cell states it on a line under the gross, as the cockpit's Gross
+           chip does (ruling#5262:
+           "Gross stays $3,631.70, with '+ $4.14 taxed, not paid' beside it so
+           you can match it to the stub"). #}
         <th scope="col" class="text-end">After-Tax Earn.</th>
         <th scope="col" class="text-end">Net</th>
         <th scope="col">3rd</th>
@@ -102,7 +105,18 @@
           <span class="sal-badge-raise">{{ banner.increases.text }}</span>
           {% endif %}
         </td>
-        <td class="text-end font-mono">{{ money(bd.earnings.gross_biweekly) }}</td>
+        {# The Gross is the money paid; a paycheck carrying an amount taxed
+           and never paid states it beneath, in the cockpit's words, so a row
+           matches its stub's Gross Pay (step#2638, ruling#5262).  A caption is
+           data, so secondary ink (``.cell-caption``), and only the amount is
+           mono.  Read once: the property sums the paycheck's lines. #}
+        {% set not_paid = bd.earnings.total_not_paid %}
+        <td class="text-end">
+          <span class="font-mono">{{ money(bd.earnings.gross_biweekly) }}</span>
+          {% if not_paid > 0 %}
+          <small class="cell-caption d-block">{{ taxed_not_paid(not_paid) }}</small>
+          {% endif %}
+        </td>
         <td class="text-end font-mono text-danger">
           {% if bd.deductions.total_pre_tax > 0 %}-{{ money(bd.deductions.total_pre_tax) }}{% else %}--{% endif %}
         </td>

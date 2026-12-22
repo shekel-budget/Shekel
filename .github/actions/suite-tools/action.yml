@@ -4,9 +4,9 @@
 # secret check, which runs gitleaks (task#4444), and fails rather than skips
 # without one on PATH.  So every job that runs the suite takes the build the
 # forge runs, pinned by sha256 in forge/ci-inputs/tools.txt, from here: ci.yml's
-# test job, whichever shard draws those tests, and the calendar sweep, which
-# runs the whole suite at each date.  The sweep once ran it without, and every
-# date failed on those tests (finding#5643).  tools/ci/test_ci_workflow.py
+# test job and the calendar sweep's, whichever shard draws those tests.  The
+# sweep once ran the suite without, and every date failed on those tests
+# (finding#5643).  tools/ci/test_ci_workflow.py
 # holds every job that runs the suite to calling this action first.
 
 name: The suite's tools

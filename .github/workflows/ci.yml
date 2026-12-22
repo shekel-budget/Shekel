@@ -619,7 +619,7 @@ jobs:
   # and no psycopg-c are each refused.
   image:
     runs-on: ubuntu-26.04
-    timeout-minutes: 10  # longest: 3.72 min (GitHub), 3.15 (the copy)
+    timeout-minutes: 10  # longest: 3.72 min (GitHub, before this built main's release), 3.15 (the copy)
     env:
       # The local name the build loads the image under; it is never pushed.
       IMAGE: shekel:ci
@@ -798,15 +798,21 @@ jobs:
       # no internet, could not fetch it (finding#4897).  So no pull request
       # proves the published image can be pulled with no credential.  The
       # commit is the one the checkout's history names main's, resolved here
-      # once: the build and the deploys take it from this step.  Its tree is
-      # a worktree outside the workspace, so the build reads main's files
-      # alone and the checkout the deploys run from stays where it was.
+      # once: the build and the deploys take it from this step.  On a push to
+      # main, main already holds the commit under test, and the release before
+      # it is that commit's first parent, so no run upgrades a release to
+      # itself, nor one made again after main moved on to an older one.  Its
+      # tree is a worktree outside the workspace, so the build reads main's
+      # files alone and the checkout the deploys run from stays where it was.
       - name: Main's commit, beside the checkout
         id: main
         shell: bash
         run: |
           set -euo pipefail
           commit="$(git rev-parse --verify 'refs/remotes/origin/main^{commit}')"
+          if git merge-base --is-ancestor HEAD "${commit}"; then
+              commit="$(git rev-parse --verify 'HEAD^1^{commit}')"
+          fi
           folder="${RUNNER_TEMP}/main"
           git worktree add --quiet --detach "${folder}" "${commit}"
           echo "Main's release is built from ${commit}."

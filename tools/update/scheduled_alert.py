@@ -21,8 +21,10 @@ of a weekly check's runs end between two of this command's daily runs.
 **What it tells** (ruling#5417): a run in which a job's conclusion is ``failure``
 (:data:`FAILED`), as the check's teller at its place (:data:`tools.update.alert.FAILURES`): the
 run's page and each job's name and conclusion, by :func:`tools.update.alert.inputs`.  A run whose
-jobs were cancelled, by hand or at a job's own limit, tells nothing: each step of the two checks
-has a limit of its own, so a hang fails its job (task#5147).  The plan files a card for the first
+jobs were cancelled tells nothing: by hand, at a job's own limit, or by Gitea where no runner took
+a job for a day (its ``ABANDONED_JOB_TIMEOUT``, read in 28.4.0's source).  Each step of the two
+checks has a limit of its own, so a hang fails its job (task#5147), and a slot that gives up alerts
+by itself (``forge/ci-runner/README.md``, "The slots").  The plan files a card for the first
 failure, and nothing while that card is open (ruling#4319).
 
 **Each run is read once.**  The newest run read of each check is kept in :data:`STATE`, in the

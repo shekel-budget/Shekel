@@ -33,8 +33,8 @@ ExecStart=/usr/bin/python3 -S -m tools.update.scheduled_alert
 # that run's jobs page by page to the first empty one), each waiting at most 30 s to connect and
 # for each part of the answer (tools/update/gitea_access.py, TIMEOUT_SECONDS), and one
 # `quill alert` for a failure, at most 300 s (tools/update/host_teller.py, ALERT_SECONDS):
-# 2 x (3 x 30 + 300) = 780 s with every step hung. 15 minutes, which test_install.py holds to that
-# sum.
+# 2 x (3 x 30 + 300) = 780 s with every step hung. 15 minutes, which test_scheduled_checks.py holds
+# above that sum.
 TimeoutStartSec=15min
 StandardOutput=journal
 StandardError=journal

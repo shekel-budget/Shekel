@@ -63,7 +63,7 @@ Deferred or corrected:
   container on request instead). `pytest.ini` sets `addopts = ... -n 12`, so **every** local run
   fans out across 12 pytest-xdist workers.
 - Most tests are pure Python / static config assertions. **Eight classes across six files** touch
-  the docker daemon (all gated by `_docker_available()`, all now `@pytest.mark.docker`). Of those:
+  the docker daemon, each marked `@pytest.mark.docker` and gated by the guard. Of those:
   - **Three actually spawn containers.**
     `test_proxy_trust_and_headers/test_shared_nginx_runtime.py::TestSharedNginxRuntimeHeaders`
     (network + stub + nginx; the main source of churn) and
@@ -101,7 +101,7 @@ correct; they just have nowhere isolated to run locally.
 | Images pulled onto the daemon | `NGINX_TEST_IMAGE` = the compose's bundled nginx tag, read by `tests/test_deploy/_compose.py`; the stub upstream runs the Dockerfile's Python base image (`tests/test_deploy/_dockerfile.py`) |
 | Publishes port, curls host loopback | `-p 0:443` (:193) → `docker port` (:209) → `curl https://localhost:<port>` (:231, :265) |
 | Teardown = `docker rm -f` (→ exit 137) | `test_proxy_trust_and_headers/test_shared_nginx_runtime.py:250-252` (`finally`) |
-| Skips when docker absent (`docker info`) | `_docker_available()` (`test_proxy_trust_and_headers/_helpers.py:106`, and `test_container_hardening.py:60`) |
+| Skips when the guard refuses the daemon, and on nothing else | `tests/test_deploy/conftest.py`, by `scripts/private_cluster.py`'s `daemon()` |
 
 **Two facts drive the whole solution:**
 
@@ -344,8 +344,8 @@ actually keeps test containers off the production daemon (and out of cadvisor/al
 
 - Spawning fixture:
   `tests/test_deploy/test_proxy_trust_and_headers/test_shared_nginx_runtime.py:103-252`
-- Docker helper / gate: `…/test_shared_nginx_runtime.py:133` (`_docker`), `…/_helpers.py:106`
-  (`_docker_available`)
+- Docker helper: `…/test_shared_nginx_runtime.py` (`_docker`); the gate:
+  `tests/test_deploy/conftest.py`
 - Test config: `pytest.ini` (`addopts … -n 12`, `markers =` :47)
 - Entrypoint: `scripts/test.sh`
 - CI (already isolated): `.github/workflows/ci.yml`, the `test` job (`runs-on: ubuntu-26.04`) and

@@ -41,8 +41,8 @@
 # files in the plan tracker from Gitea's record of the run
 # (tools/update/scheduled_alert.py; ruling#5416).  This file holds no alert
 # job: on Gitea any job is handed every secret, the tracker's alerts' key with
-# them.  On Gitea a run cancelled, by hand or at a job's own time limit,
-# files no card (ruling#5417).
+# them.  On Gitea a run cancelled files no card (ruling#5417): by hand, at a
+# job's own time limit, or by Gitea where no runner took a job for a day.
 #
 # THE TIME LIMITS (ruling#5417).  So every step carries a limit of its own,
 # whose cut fails the step, and the job's is all its steps' together, the

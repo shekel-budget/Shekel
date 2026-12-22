@@ -28,8 +28,8 @@
 #     R-SAL87 put it on every page;
 #   * on GitHub the failure email goes to whoever last edited the cron line
 #     below, subject to that account's notification settings;
-#   * on Gitea a run cancelled, by hand or at a job's own time limit, files
-#     no card (ruling#5417).
+#   * on Gitea a run cancelled files no card (ruling#5417): by hand, at a
+#     job's own time limit, or by Gitea where no runner took a job for a day.
 #
 # It reads the REAL clock (scripts/check_tax_law.py docstring): it is not
 # part of the suite, so the calendar sweep's faked date cannot reach it.

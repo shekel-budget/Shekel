@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import os
 import socket
+import sys
 import tempfile
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -165,3 +166,20 @@ def test_a_run_that_selected_no_docker_test_asks_no_daemon(
 
     assert not asked
     assert not plain_test.added
+
+
+def test_the_guard_runs_once_the_marker_expression_and_the_shard_have_narrowed_the_run(
+    pytestconfig: pytest.Config,
+) -> None:
+    """In this very run, pytest calls the guard's hook after its own marks' (``-m``) and after
+    ``tests/conftest.py``'s, the CI shard's: called before either, it would ask a daemon for
+    ``docker``-marked tests the run does not hold.  pluggy keeps a hook's implementations last
+    called first.
+    """
+    held = pytestconfig.hook.pytest_collection_modifyitems.get_hookimpls()
+    called = [implementation.plugin for implementation in reversed(held)]
+    marks = pytestconfig.pluginmanager.get_plugin("mark")
+    shard = sys.modules["tests.conftest"]
+
+    assert called.index(guard) > called.index(marks)
+    assert called.index(guard) > called.index(shard)

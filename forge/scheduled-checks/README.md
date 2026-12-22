@@ -12,8 +12,8 @@ Two daily services, installed together:
   way.
 
 For a failed run, the plan files a High priority card the first time and nothing more while that
-card is open. A sweep or watch run cancelled, by hand or at a job's own time limit, tells nothing
-(ruling#5417).
+card is open. A sweep or watch run cancelled tells nothing (ruling#5417): by hand, at a job's own
+time limit, or by Gitea where no runner took a job for a day.
 
 The alerts' key never enters Gitea, which hands every repository secret to every job of every branch
 (measured 2026-12-21, task#5144), so neither workflow has an alert job. GitHub emails its own runs'
@@ -149,8 +149,10 @@ audited, each finding and the plan's answer to each check it told. zizmor's line
 The alert was installed so on this host at 1b652d1b3, 2026-12-21: every installed file equalled the
 commit's, and the timer was on. A run by hand took under a second: it read both checks on the copy,
 where no scheduled run had ended yet, told nothing, exited 0 and kept `{}`, its folder and file
-josh's. Gitea recorded the token's use at the run's second. Not run here yet: a failed run told to
-the plan (task#5147 proves it), a run the timer started, and `install.sh remove`.
+josh's. Gitea recorded the token's use at the run's second. The timer's first run was on 2026-12-22,
+9:02 AM EST. The same day a scheduled run of the tax-law watch, made to fail on the copy, was told
+to the plan by a start of the service by hand: it filed a High priority card and kept the run's
+number (task#5759). Not run here yet: `install.sh remove`.
 
 The audit was installed so on this host at 7c578cd21, 2026-12-21: every installed file and unit
 equalled the commit's. GitHub's `dev` held no audit until step#4378 landed, so the audit's timer was

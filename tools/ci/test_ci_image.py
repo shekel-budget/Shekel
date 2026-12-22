@@ -315,17 +315,19 @@ class TestTheImageIsBuiltAndCheckedBeforeAMerge:
 
     def test_main_s_commit_is_checked_out_beside_the_checkout_and_named_once(self, tmp_path):
         """The step before main's build, RUN in a repository of the test's whose history names
-        an older commit main's: that commit's tree in a folder of the job's temporary one,
-        outside the checkout, which stays where it was, and the commit and the folder handed on
-        as the step's outputs, which the build and the deploys read.  A history that names no
-        main fails it, making nothing."""
+        an older commit main's, further back than the checkout's parent, as a pull request into
+        dev has it: that commit's tree in a folder of the job's temporary one, outside the
+        checkout, which stays where it was, and the commit and the folder handed on as the
+        step's outputs, which the build and the deploys read.  A history that names no main
+        fails it, making nothing."""
         step = _steps("image")[self.MAIN_COMMIT]
         assert set(step) == {"name", "id", "shell", "run"}
         assert (step["id"], step["shell"]) == ("main", "bash")
         repo = scratch.repository(tmp_path)
         main = scratch.commit_files(repo, scratch.commit(repo, "base"), "main",
                                     {"Dockerfile": "main's\n"})
-        head = scratch.commit_files(repo, main, "head", {"Dockerfile": "the head's\n"})
+        dev = scratch.commit_files(repo, main, "dev", {"Dockerfile": "dev's\n"})
+        head = scratch.commit_files(repo, dev, "head", {"Dockerfile": "the head's\n"})
         temp, output = tmp_path / "temp", tmp_path / "github_output"
         temp.mkdir()
         env = {"HOME": str(tmp_path), "RUNNER_TEMP": str(temp), "GITHUB_OUTPUT": str(output)}
@@ -342,6 +344,29 @@ class TestTheImageIsBuiltAndCheckedBeforeAMerge:
         assert scratch.run(temp / "main", "rev-parse", "HEAD") == main
         assert scratch.run(repo, "rev-parse", "HEAD") == head
         assert (repo / "Dockerfile").read_text(encoding="utf-8") == "the head's\n"
+
+    def test_a_commit_main_holds_is_upgraded_from_the_release_before_it(self, tmp_path):
+        """The same step on a push to main, RUN where the commit under test is a release merged
+        into main: the release built is that merge's first parent, what main was before it,
+        whether main is still at the commit or has moved on since, as when a run is made
+        again."""
+        step = _steps("image")[self.MAIN_COMMIT]
+        repo = scratch.repository(tmp_path)
+        before = scratch.commit(repo, "the release before")
+        released = scratch.commit(repo, "the release", parents=(
+            before, scratch.commit(repo, "dev's cut", parents=(before,))))
+        after = scratch.commit(repo, "the release after", parents=(released,))
+        scratch.run(repo, "checkout", "--quiet", "--detach", released)
+        for name, main in (("still there", released), ("moved on", after)):
+            temp, output = tmp_path / name, tmp_path / f"{name} output"
+            temp.mkdir()
+            scratch.point_main(repo, main)
+            ran = _run_step(step["run"], {"HOME": str(tmp_path), "RUNNER_TEMP": str(temp),
+                                          "GITHUB_OUTPUT": str(output)}, cwd=repo)
+            assert ran.returncode == 0, ran.stderr
+            assert output.read_text(encoding="utf-8") == (
+                f"commit={before}\nfolder={temp / 'main'}\n")
+            assert scratch.run(temp / "main", "rev-parse", "HEAD") == before
 
     def test_the_deploys_are_of_the_images_the_job_built(self, tmp_path):
         """The deploys' step, RUN: the tool, by the job's own Python, on the image the build

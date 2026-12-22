@@ -1,8 +1,10 @@
-# O7's fence census (balance:R-BAL263) and the record of the fences ruled KEEP (R-BAL268)
+# O7's fence census (balance:R-BAL263), its KEEP list overturned (ruling#5824)
 
-A LIVE record, outcome O7's (a milestone in the tracker). No step deletes a fence on its
-KEEP list unless its row names the step that may (`balance:R-BAL268`): a step that would delete one
-asks the developer first.
+A LIVE record, outcome O7's (a milestone in the tracker). `balance:R-BAL268` kept the fences listed
+KEEP below, and ruling#5824 (2026-12-22) overturns it: no fence is kept, each stands only until the
+structural fix that makes its defect unrepresentable and goes with it (CLAUDE.md rule 14).
+step#5826 takes each fence still listed here to its structural fix, or shows by a trace that it is
+no fence but the structure itself, and rewrites these lists to the result.
 
 ## How the census was taken
 
@@ -18,9 +20,10 @@ needed the steps the census minted, 18 re-ask a constraint PostgreSQL enforces, 
 duplicate, 7 are kept by rulings and 3 are replaced rather than deleted. The census's working tables
 were kept outside the repository, with that day's session records; this file is the record.
 
-## The KEEP list (83)
+## The KEEP list R-BAL268 kept, overturned by ruling#5824 (83)
 
-A fence is KEEP when it is a genuine boundary rather than scaffolding around a defect. The kinds and
+The census classed a fence KEEP when it read it as a genuine boundary rather than scaffolding around
+a defect; ruling#5824 keeps none, and step#5826 sorts each again. The kinds and
 their counts are the synthesis's, as the developer confirmed them; where the synthesis named no kind
 for a fence, the kind is this record's reading.
 
@@ -169,10 +172,9 @@ for a fence, the kind is this record's reading.
 
 ## The fences kept by a ruling (7)
 
-Each stands because a developer ruling put it there, and a question step puts the reopening to the
-developer with worked numbers (`balance:R-BAL267`); the step that builds on a reopened ruling waits
-for the answer. On a yes the deletion is filed as its own step; on a no the fence moves to the KEEP
-list above with that ruling as its reason. The posted-ledger family is ruled by `R-DM`, `R-DU`,
+Each stood because a developer ruling put it there, and a question step put the reopening to the
+developer with worked numbers (`balance:R-BAL267`). Ruling#5824 keeps none: step#5826 takes each
+still standing to its structural fix with the rest. The posted-ledger family is ruled by `R-DM`, `R-DU`,
 `R-DV`, `R-BAL98`, `R-BAL102` and `R-BAL122`, against rule 14's own (`R-JA`, `R-IY`).
 
 | id | where | what it guards | ruled by | question |

@@ -21,35 +21,49 @@ reviewer remembers it. A gate is a floor: rules 2, 3, 6, 8, 10 and 13 are judgme
    stop; never ship the workaround silently.
 2. **Read before you write.** Read the whole file before changing it; never rely on memory or on a
    planning document's line numbers.
-3. **No guessing.** If uncertain, read the code or ask; never assume what a function returns, what
-   columns a table has or what state an object is in. Ask first on ambiguous financial logic.
+3. **No guessing.** If uncertain, read the code and Josh's records (copies of production's data, his
+   statements and exports); never assume what a function returns, what columns a table has or what
+   state an object is in. Ask him only for a fact they cannot show (rule 8's first kind).
 4. **Never ignore a problem.** A failing test, bug, lint error or logic flaw you find, whether you
    caused it or not, is either fixed or stopped on and reported in full. Never dismiss one as
    pre-existing, and never call one unrelated without investigating and reporting it.
 5. **Never modify a test to make it pass.** If a test fails after your change, your code is wrong:
-   its financial assertions were computed by hand. The one exception is the developer confirming the
-   expected behavior has changed.
-6. **Stay in scope.** Change only code the task needs. Report out-of-scope issues, as cards, but do
-   not fix them without approval: unscoped changes are unreviewed changes.
+   its financial assertions were computed by hand. An expected value changes only when the expected
+   behaviour has: where Josh's real balances or payments come out differently, by his ruling (rule
+   8's first kind); anywhere else, by a Decision (rule 8) recorded before any test is edited, each
+   new value worked by hand in it and graded by the card's adversarial review. A grade changed after
+   it fails is a test edited to pass.
+6. **Stay in scope.** Change only code the task needs. File out-of-scope issues as cards, and fix
+   them there: unscoped changes are unreviewed changes.
 7. **Trace impact before changing an interface.** Before changing a function signature, return
    value, model property or column, grep the whole codebase for its callers, consumers and template
    references, and update every one.
-8. **Ask before a design decision.** Where several approaches are valid, map the full option space
-   and recommend the most-correct from-scratch design firmly; a financial fork gets a worked numeric
-   example per option before the question. Correctness outranks time and effort: never propose an
-   option because it is quicker. A card's fix is a proposal, and the root cause decides. An
-   unanswered design question is a stop, never a fork to take alone.
+8. **Decide, record, and ask only four kinds.** The lane holding a step decides each design choice
+   by the root cause and the best from-scratch design, to the standard `/design-forks` holds: the
+   full option space, and the most correct design chosen, never the quickest. A card's fix is a
+   proposal, and the root cause decides. What Josh cannot see yet, an unreleased screen or an edge
+   case, is decided the same way, its words to him plain (R-BAL207). A coordinator or planner
+   session never decides design (R-BAL335). Each decision is a comment on its card headed "Decision"
+   (the problem, the options, the choice, why), posted before the work that rests on it, and the
+   card's adversarial review grades it. Only four kinds of question reach Josh (ruling#5774): (1)
+   facts only he has: his bank, accounts and documents, what his money means, and where his real
+   balances or payments come out differently; (2) a change to a screen he uses today; (3) risk and
+   cost: release timing, production data and config, a package outside his policy, loosening
+   security, spending beyond a goal's estimate; (4) a goal's scope. One of these that a fresh
+   subagent's research cannot settle is asked by the lane holding its step, in the `/design-forks`
+   shape, and is a stop for that step alone.
 9. **Show your work.** Show the actual terminal output of tests and lint, not a summary, so the
    developer can verify every claim.
 10. **Understand before you change.** Before changing a function over 20 lines, be able to say what
-    it does and why; if you cannot, ask. Never rewrite a function from scratch unless asked.
+    it does and why; if you cannot, trace it until you can. Never rewrite a function from scratch
+    unless its card's spec or a recorded Decision calls for it.
 11. **Debug, do not abandon.** Read the full traceback and fix the specific bug; never throw away a
     correct approach because its first implementation had a bug.
 12. **Write complete code.** No placeholder comments ("repeat for the remaining cases"): every line,
     every branch, every mapping entry.
-13. **No gold-plating.** Build exactly what was asked: no speculative abstraction, no flexibility
-    nobody asked for, no handling of impossible cases. Propose a simpler approach before building
-    the complex one. If 200 lines could be 50, rewrite it.
+13. **No gold-plating.** Build exactly what the card needs: no speculative abstraction, no
+    flexibility nobody asked for, no handling of impossible cases. Where a simpler approach is as
+    correct as the complex one, build the simpler. If 200 lines could be 50, rewrite it.
 14. **One source of truth for any value.** A value is derived or stored, and each kind has one home.
     Derived: one walk, one producer, and every caller reaches it. Two spellings that agree today are
     still two spellings (a fifth spelling of one interest expression agreed over 200,000 random
@@ -60,14 +74,15 @@ reviewer remembers it. A gate is a floor: rules 2, 3, 6, 8, 10 and 13 are judgme
     one value with two homes and a maintenance contract, and the remedy is to delete a home rather
     than keep them in step. An invariant that cannot be violated because there is nothing to violate
     is worth more than one a reconciler enforces. So the goal of every arc is a defect made
-    unrepresentable and its fence (a checker, an allowlist, a reconciler) deleted; the fences ruled
-    kept are in `docs/audits/fence_census_2026-10-11.md`, and deleting one is the developer's call.
+    unrepresentable and its fence (a checker, an allowlist, a reconciler) deleted. No fence is kept:
+    each stands only until the structural fix that makes its defect unrepresentable, and goes with
+    it (ruling#5824, overturning R-BAL268's KEEP list in `docs/audits/fence_census_2026-10-11.md`).
 
 ## Multi-session operation
 
 Several sessions work this repo at once, each in its own worktree (`~/projects/shekel-*`), and none
-coordinates the others. Begin implementation work with `/charter`, present a design decision with
-`/design-forks`, and stop at a boundary with `/handoff`.
+coordinates the others. Begin implementation work with `/charter`, decide a design choice or ask one
+of rule 8's four kinds with `/design-forks`, and stop at a boundary with `/handoff`.
 
 - **The tracker says what to do next.** All live work is cards in the plan server, Shekel's tracker
   on this machine, read and written only through its client, the installed `quill` (Commands), and

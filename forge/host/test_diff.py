@@ -19,7 +19,9 @@ from fetch import fetch
 from machine import Machine
 from refusal import Refusal
 from sources import Source
-from throwaway import BOTH, Build, Repository, directly, in_repository, install, pkgbuild
+# ``units`` is ``running`` here, since the cases name the units folder they install into so.
+from throwaway import (BOTH, Build, Repository, directly, in_repository, install, pkgbuild,
+                       service, units as running)
 
 def alpha(body: str, files: dict[str, str] | None = None) -> dict[str, str]:
     """A commit's files holding the package alpha, whose ``package()`` runs ``body``, and
@@ -181,8 +183,9 @@ pacman adds no other package"""
 
 def test_a_changed_packages_units_are_listed_with_their_state(
         built: Build, machine: Machine) -> None:
-    """Its files in the units folder named as a unit are its units; journald is running on this
-    host.  A README there, or a link in a folder below it that enables a unit, is no unit."""
+    """Its files in the units folder named as a unit are its units; journald is running on the
+    machine.  A README there, or a link in a folder below it that enables a unit, is no unit."""
+    running(machine, {"systemd-journald.service": service()})
     units = "$pkgdir/usr/lib/systemd/system"
     changes = diff(built(alpha(
         f'install -Dm644 /dev/null "{units}/systemd-journald.service"\n'
@@ -196,8 +199,10 @@ def test_a_changed_packages_units_are_listed_with_their_state(
 def test_a_changed_packages_enabled_units_are_listed_with_their_state(
         built: Build, machine: Machine) -> None:
     """Each link in a unit's ``.wants``, ``.requires`` or ``.upholds`` folder enables the unit it
-    is named, a template's instance by its own name, each once; journald is running on this host.
-    A file there, a link in a folder below one, or in a folder of another name, enables nothing."""
+    is named, a template's instance by its own name, each once; journald is running on the
+    machine.  A file there, a link in a folder below one, or in a folder of another name, enables
+    nothing."""
+    running(machine, {"systemd-journald.service": service()})
     units = "$pkgdir/usr/lib/systemd/system"
     changes = diff(built(alpha(
         f'install -d "{units}/multi-user.target.wants" "{units}/graphical.target.wants" '
@@ -221,6 +226,19 @@ def test_a_changed_packages_enabled_units_are_listed_with_their_state(
         "  the units it enables, started if not running: alpha.socket (now inactive), "
         "alpha@one.service (now inactive), systemd-journald.service (now active)")
     assert changes.started() == ["alpha.socket", "alpha@one.service", "systemd-journald.service"]
+
+
+def test_a_template_among_a_changed_packages_units_is_refused(
+        built: Build, machine: Machine) -> None:
+    """systemctl cannot say a template's state, and answers for alpha.service, before it, alone:
+    the diff is refused, before Josh is asked, rather than show a state for either."""
+    units = "$pkgdir/usr/lib/systemd/system"
+    with pytest.raises(Refusal, match="^" + re.escape(
+            "systemctl cannot say the state of alpha.service, alpha@.service: Failed to retrieve "
+            "unit state: Unit name alpha@.service is neither a valid invocation ID nor unit "
+            "name.") + "$"):
+        diff(built(alpha(f'install -Dm644 /dev/null "{units}/alpha.service"\n'
+                         f'install -Dm644 /dev/null "{units}/alpha@.service"')), machine)
 
 
 def test_a_unit_two_packages_enable_is_started_once(built: Build, machine: Machine) -> None:

@@ -6,6 +6,7 @@ the Net Worth Cockpit's per-card cell, the investment / retirement hero and the
 cash detail hero -- and its Cancel has always drawn each screen's own display.
 Its SAVE did not: it answered with the grid's cell whichever screen opened it,
 until ``balanceChanged`` re-rendered the screen's region one round trip later.
+A sixth screen joined them at step#1035: a credit card's own page's hero.
 Since plan step credit_card:CC-5-5c the cockpit tile shows what a debt OWES,
 so a card owing $1,200.00 saved from /savings showed ``-$1,200.00`` -- the
 grid's held figure -- for that round trip.

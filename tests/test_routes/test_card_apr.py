@@ -122,7 +122,7 @@ class TestTheSetDoor:
         response = _set(auth_client, card.id, apr_days.past, "24.99")
 
         assert response.status_code == 302
-        assert response.headers["Location"].endswith(f"/accounts/{card.id}/details")
+        assert response.headers["Location"].endswith(f"/accounts/{card.id}/card")
         assert _rows_of(card) == [(apr_days.past, Decimal("0.24990"))]
 
     def test_the_same_date_again_rewrites_the_rate(self, apr_days, auth_client, seed_user):
@@ -215,7 +215,7 @@ class TestTheRemoveDoor:
         response = _remove(auth_client, card.id, doomed)
 
         assert response.status_code == 302
-        assert response.headers["Location"].endswith(f"/accounts/{card.id}/details")
+        assert response.headers["Location"].endswith(f"/accounts/{card.id}/card")
         assert _rows_of(card) == [(apr_days.past, Decimal("0.24990"))]
 
     def test_an_unknown_row_is_404(self, auth_client, seed_user):
@@ -298,7 +298,7 @@ class TestThePageShowsTheApr:
         """Terms first: no section, no form, no door named."""
         card = _card(seed_user)
 
-        response = auth_client.get(f"/accounts/{card.id}/details")
+        response = auth_client.get(f"/accounts/{card.id}/card")
 
         assert response.status_code == 200
         assert b"Card terms" in response.data
@@ -311,7 +311,7 @@ class TestThePageShowsTheApr:
         """The section, its two empty states, and the set form's door."""
         card = _configured_card(seed_user)
 
-        response = auth_client.get(f"/accounts/{card.id}/details")
+        response = auth_client.get(f"/accounts/{card.id}/card")
 
         assert response.status_code == 200
         assert b"No APR in effect today." in response.data
@@ -330,7 +330,7 @@ class TestThePageShowsTheApr:
         past = _row(card, apr_days.past, "0.2499")
         future = _row(card, apr_days.future, "0.2999")
 
-        response = auth_client.get(f"/accounts/{card.id}/details")
+        response = auth_client.get(f"/accounts/{card.id}/card")
 
         assert response.status_code == 200
         page = response.data.decode()

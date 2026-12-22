@@ -1,12 +1,11 @@
 {% from "_money_macros.html" import money %}
 {# The card's terms (plan step credit_card:CC-2; developer ruling R-CC25,
-   2026-09-18): the parameters card a revolving account shows below its
-   balance band on the cash detail page, exactly where an interest-bearing
-   account shows its APY card.  Blank until the owner saves the card's terms,
-   filled after from the version in force on the page's day; until then the
-   card is a DORMANT plain liability (design 3.4: no auto-create) and no card
-   feature is offered.  The cockpit plan step CC-11 builds replaces this page
-   for a card and carries this form on.
+   2026-09-18): the parameters card a card's own page (card/dashboard.html,
+   step#1035) shows below its band, as the cash detail page showed it until
+   then, where an interest-bearing account shows its APY card.  Blank until
+   the owner saves the card's terms, filled after from the version in force
+   on the page's day; until then the card is a DORMANT plain liability
+   (design 3.4: no auto-create) and no card feature is offered.
 
    The terms are a DATED SERIES (step#2331, developer ruling#2333,
    2026-11-02).  The form is accounts/_card_terms_form.html, here starting
@@ -38,8 +37,8 @@
    first; empty for a dormant card),
    card_apr_today (the fraction in effect on the page's day, or None).
 
-   Its width is the column cash_detail.html draws it in, beside the Payment
-   card on a wide screen and full width on a phone (ruling#4641), so it
+   Its width is the column card/dashboard.html draws it in, beside the
+   Payment card on a wide screen and full width on a phone (ruling#4641), so it
    carries none of its own; its fields and the APR's sit two across. #}
 <div class="card" id="card-terms">
   <div class="card-header">

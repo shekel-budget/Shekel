@@ -41,7 +41,7 @@ from app.routes.card._page import card_page_context
 from app.services.account_projection import is_revolving
 from app.services.balance_at import BalanceContext, StatementShortfall
 from app.services.card_page import CardStatementFigures, DayPath, card_page_figures
-from app.services.liability_sign import worded_owed
+from app.services.liability_sign import WordedBalance, worded_owed
 from app.utils.auth_helpers import require_owner
 
 _ONE_DAY = timedelta(days=1)
@@ -58,6 +58,9 @@ class StatementOnBand:
     Attributes:
         figures: The figures the card's terms decide
             (:class:`~app.services.card_page.CardStatementFigures`).
+        balance: Its balance in the page's words (ruling#5542): what it owed,
+            or the credit it held, never a minus sign
+            (:func:`~app.services.liability_sign.worded_owed`).
         left_to_pay: What is left to pay of its balance by its due date, as
             the plan stands (the statement balance's
             :attr:`~app.services.balance_at.StatementToFallDue.still_to_pay`).
@@ -66,6 +69,7 @@ class StatementOnBand:
     """
 
     figures: CardStatementFigures
+    balance: WordedBalance
     left_to_pay: Decimal
     minimum_left: Decimal
     minimum_met: bool
@@ -83,6 +87,7 @@ def _statement_on_band(figures: CardStatementFigures) -> StatementOnBand:
     latest = figures.latest
     return StatementOnBand(
         figures=figures,
+        balance=worded_owed(latest.balance),
         left_to_pay=latest.still_to_pay[CardPaymentModeEnum.STATEMENT_BALANCE],
         minimum_left=latest.still_to_pay[CardPaymentModeEnum.MINIMUM_PAYMENT],
         minimum_met=latest.shortfall is not StatementShortfall.BELOW_THE_MINIMUM,

@@ -19,7 +19,8 @@
    _acct_macros.html, shared with the account detail pages so the icon
    glyph and the detail-page target cannot drift apart across screens.
    detail_endpoint now resolves EVERY cash type (checking, interest, plain
-   Savings / Credit Card / custom) to accounts.cash_detail, so every cell
+   Savings / custom) to accounts.cash_detail and a credit card to its own
+   page, card.dashboard (step#1035), so every cell
    has a Details destination (account_detail_audit.md, decision 2). #}
 
 {# Display microcopy keyed on the producer's id-based category keys (grouping

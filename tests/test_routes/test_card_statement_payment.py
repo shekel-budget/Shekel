@@ -90,7 +90,7 @@ def _unpaid(seed_user, seed_periods):
 
 def _page(auth_client, card):
     """The card's page, as text."""
-    page = auth_client.get(f"/accounts/{card.id}/details")
+    page = auth_client.get(f"/accounts/{card.id}/card")
     assert page.status_code == 200
     return page.get_data(as_text=True)
 
@@ -343,7 +343,7 @@ class TestTheWarning:
                 _form(page, card.id),
             )
             assert plain.status_code == 302
-            assert plain.headers["Location"].endswith(f"/accounts/{card.id}/details")
+            assert plain.headers["Location"].endswith(f"/accounts/{card.id}/card")
 
 
 class TestEachChoicePlansAPayment:
@@ -375,7 +375,7 @@ class TestEachChoicePlansAPayment:
             resp = _press(auth_client, card, _page(auth_client, card), choice, amount)
 
             assert resp.status_code == 302
-            assert resp.headers["Location"].endswith(f"/accounts/{card.id}/details")
+            assert resp.headers["Location"].endswith(f"/accounts/{card.id}/card")
             assert _flashes(auth_client) == [
                 f"Planned ${planned} from Checking to Visa, due Jan 27, 2026.",
             ]

@@ -1,0 +1,616 @@
+"""
+Shekel Budget App -- a credit card's own page, its band, and the doors around it
+
+Step#1035's task#5550 (rulings #5541, #5542, #5543, #5671 and #5673): the card's
+page at its own address (``card.dashboard``, ``/accounts/<id>/card``), the
+loan dashboard's shape.  Its band draws what the card owes, the payday that
+pays it and the latest statement's five chips beside it, over the day-by-day
+path from that statement to a due date; the band redraws from a fragment of
+its own, and the hero the anchor editor reverts to is the card page's.  Below
+the band sit the boxes the cash page showed a card until then, each redrawn on
+``balanceChanged``.  Every figure is the producer's
+(:func:`app.services.card_page.card_page_figures`, graded field by field in
+``tests/test_services/test_card_page_figures.py``); this module grades that the
+page draws each where and as the rulings say, in the page's words (owed, never
+a minus sign).
+
+**The calendar** is ``seed_periods``': paychecks every 14 days from Fri Jan 2
+2026, so the Jan 2 paycheck covers Jan 2-15, Jan 16's Jan 16-29 and Jan 30's
+Jan 30-Feb 12.  **The card** opens owing $0.00 on Jan 2 and closes on the 5th,
+falling due on the 27th, its minimum 2% of the balance with a $25.00 floor,
+no credit limit unless a test states one.  **Today is held at Thu Jan 8**,
+inside the Jan 2 paycheck, unless a class holds another day.
+
+**The common example** (:func:`_paid_by_payoff`): $800 bought Jan 3 and $100
+Jan 12, and the card's payoff rows each payday from Checking.  The Jan 5
+statement is $800.00 (the end of Jan 4), its minimum 2% of $800 = $16.00, so
+the $25.00 floor.  The card owes $800 + $100 = $900.00 at the end of Jan 15,
+the paycheck's last day, which the Jan 16 payoff row pays, by the Jan 27 due
+date: nothing is left of the statement and grace is kept, as planned.
+"""
+
+import html as html_lib
+import json
+import re
+from datetime import date
+from decimal import Decimal
+
+import pytest
+
+from app.extensions import db
+from tests._test_helpers import freeze_today
+from tests.test_routes.test_a_terms_change_moves_the_payments import _row_on
+from tests.test_routes.test_anchor_save_answers_its_surface import _open_editor
+from tests.test_routes.test_the_card_payment_door import _card, _with_its_payoff
+from tests.test_services.test_card_page_figures import _terms_from
+from tests.test_services.test_card_payment_follows_what_is_owed import (
+    _cancel,
+    _scheduled,
+    _true_up,
+)
+from tests.test_services.test_card_payment_price import (
+    _dormant_card,
+    _one_off,
+    _spend,
+)
+from tests.test_services.test_due_date_repeat_read_pass import _TERMS_FROM
+
+_JAN_3 = date(2026, 1, 3)
+_JAN_4 = date(2026, 1, 4)
+_JAN_8 = date(2026, 1, 8)
+_JAN_12 = date(2026, 1, 12)
+_JAN_15 = date(2026, 1, 15)
+_JAN_16 = date(2026, 1, 16)
+_JAN_30 = date(2026, 1, 30)
+
+#: What an htmx request carries; the fragments redirect without it.
+_HX = {"HX-Request": "true"}
+
+
+@pytest.fixture(name="frozen_on")
+def _frozen_on():
+    """The day the module holds today at; a class needing another overrides it."""
+    return _JAN_8
+
+
+@pytest.fixture(autouse=True)
+def _frozen(monkeypatch, frozen_on):
+    """Hold every clock the page and its passes read at *frozen_on*, before sign-in."""
+    freeze_today(monkeypatch, frozen_on)
+
+
+def _paid_by_payoff(seed_user, seed_periods):
+    """The common example: the card, its payoff rows, $800 Jan 3 and $100 Jan 12.
+
+    Returns:
+        ``(card, the payoff's definition)``.
+    """
+    card = _card(seed_user)
+    template = _with_its_payoff(seed_user, seed_periods, card)
+    _spend(seed_user, card, seed_periods[0], "100.00", _JAN_12)
+    return card, template
+
+
+def _get(client, path, **headers):
+    """GET *path*, asserting it rendered, and return its text."""
+    response = client.get(path, headers=headers)
+    assert response.status_code == 200, response.data[:400]
+    return response.get_data(as_text=True)
+
+
+def _page(client, card):
+    """The card's own page, as text."""
+    return _get(client, f"/accounts/{card.id}/card")
+
+
+def _words(text):
+    """*text* as one line, tags dropped and entities decoded."""
+    text = re.sub(r"<[^>]+>", " ", text)
+    return re.sub(r"\s+([,.:)%])", r"\1", " ".join(html_lib.unescape(text).split()))
+
+
+def _element(page, element_id):
+    """The element whose id is *element_id*, up to its first closing ``</div>``."""
+    match = re.search(rf'<div[^>]* id="{element_id}"[^>]*>.*?</div>', page, re.DOTALL)
+    assert match is not None, f"no #{element_id} on the page"
+    return match.group(0)
+
+
+def _chip(page, chip_id):
+    """One of the band's chips: its classes, and its label, value and sub as words.
+
+    A chip is three ``div`` s in one, so it ends at the first closing tag
+    followed by another: the sub's, then the chip's.
+    """
+    match = re.search(
+        rf'<div class="([^"]*)" id="{chip_id}">(.*?)</div>\s*</div>', page, re.DOTALL,
+    )
+    assert match is not None, f"no #{chip_id} on the page"
+    return match.group(1).split(), _words(match.group(2))
+
+
+def _chart(page):
+    """The day path's ``data-chart`` JSON, its numbers read as Decimals."""
+    match = re.search(r"id=\"card-day-path-canvas\" data-chart='([^']*)'", page)
+    assert match is not None, "no day path on the page"
+    return json.loads(html_lib.unescape(match.group(1)), parse_float=Decimal)
+
+
+class TestThePage:
+    """The page at its own address, and the regions it hosts, in order."""
+
+    def test_its_regions_in_order_each_redrawn_on_balance_changed(
+        self, auth_client, seed_user, seed_periods,
+    ):
+        """Warnings, band, terms and payment, then the three anchored-cash cards.
+
+        Each region whose figures move with the card's balance names its own
+        fragment and redraws on ``balanceChanged`` (the reconcile panel's sits
+        on its card body); the terms and payment row is never swapped.
+        """
+        card, _template = _paid_by_payoff(seed_user, seed_periods)
+
+        page = _page(auth_client, card)
+
+        assert f"<title>{card.name} -- Credit Card -- Shekel</title>" in page
+        refreshed = [
+            ('id="card-statements-due"', f"/accounts/{card.id}/card/statements-due"),
+            ('id="card-band-region"', f"/accounts/{card.id}/card/band"),
+            ("Outstanding purchases", f"/accounts/{card.id}/reconcile"),
+            (f'id="outstanding-difference-{card.id}"',
+             f"/accounts/{card.id}/outstanding-difference"),
+            (f'id="balance-history-{card.id}"', f"/accounts/{card.id}/balance-history"),
+        ]
+        for marker, fragment in refreshed:
+            assert page.count(marker) == 1, marker
+            after = page[page.index(marker) - 400:page.index(marker) + 400]
+            assert f'hx-get="{fragment}"' in after, marker
+            assert 'hx-trigger="balanceChanged from:body"' in after, marker
+        order = [
+            'id="card-statements-due"', 'id="card-band-region"',
+            '<div class="card" id="card-terms">', '<div class="card" id="card-payment">',
+            "Outstanding purchases", f'id="outstanding-difference-{card.id}"',
+            f'id="balance-history-{card.id}"',
+        ]
+        positions = [page.index(marker) for marker in order]
+        assert positions == sorted(positions)
+        for script in ("chart_theme.js", "card_page.js", "card_statement_warning.js"):
+            assert f"/static/js/{script}" in page, script
+
+    def test_it_is_not_the_cash_page(self, auth_client, seed_user, seed_periods):
+        """No cash band, hero or horizon chart: the card's band replaces them (ruling#5543)."""
+        card, _template = _paid_by_payoff(seed_user, seed_periods)
+
+        page = _page(auth_client, card)
+
+        for cash in ('id="cash-band-region"', 'id="cash-balance-hero"', "account_detail.js"):
+            assert cash not in page, cash
+
+
+class TestTheHero:
+    """What the card owes, the word at half size, its day and the payday that pays it."""
+
+    def test_what_it_owes_and_the_payday_that_pays_it(
+        self, auth_client, seed_user, seed_periods,
+    ):
+        """$900.00 owed as of Thu Jan 15, the paycheck's last day; Jan 16 pays it.
+
+        $800 (Jan 3) + $100 (Jan 12) = $900.00 at the end of Jan 15.  The Jan
+        16 payoff row pays what the card owes at the end of Jan 15: $900.00.
+        """
+        card, _template = _paid_by_payoff(seed_user, seed_periods)
+
+        page = _page(auth_client, card)
+
+        assert '<div class="pulse-hero__label">Owed</div>' in page
+        hero = _element(page, "card-balance-hero")
+        assert _words(hero) == "$900.00 owed"
+        # The word at half size beside the figure (ruling#5673), never negative ink.
+        assert '$900.00<span class="cardp-hero__word">owed</span>' in hero
+        assert "nw-hero__num--neg" not in hero
+        caption = re.search(r'<div class="nw-hero__cap">(.*?)</div>', page, re.DOTALL)
+        assert _words(caption.group(1)) == "as of Thu, Jan 15, the end of this paycheck"
+        assert _words(_element(page, "card-next-payment")) == (
+            f"Your Jan 16 payday pays $900.00 from {seed_user['account'].name}"
+        )
+
+    def test_a_payment_with_the_card_company_names_its_day(
+        self, auth_client, seed_user, seed_periods,
+    ):
+        """The statement balance on each due date: the Jan 27 payment pays $800.00.
+
+        $800 bought Jan 3 is the Jan 5 statement's balance, which the payment
+        dated its Jan 27 due date pays.  It falls on a due date, not a payday.
+        """
+        card = _card(seed_user)
+        _scheduled(seed_user, card)
+        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+
+        page = _page(auth_client, card)
+
+        assert _words(_element(page, "card-next-payment")) == (
+            f"Your payment on Jan 27 pays $800.00 from {seed_user['account'].name}"
+        )
+
+    def test_no_payment_draws_no_payment_line(
+        self, auth_client, seed_user, seed_periods,
+    ):
+        """A card no payment names: the hero and its caption, and no payment line."""
+        card = _card(seed_user)
+        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+
+        page = _page(auth_client, card)
+
+        assert _words(_element(page, "card-balance-hero")) == "$800.00 owed"
+        assert 'id="card-next-payment"' not in page
+
+    def test_it_opens_the_editor_whose_cancel_draws_it_back(
+        self, auth_client, seed_user, seed_periods,
+    ):
+        """The hero opens the anchor editor for the ``card`` surface; Cancel redraws it.
+
+        The editor's Cancel GETs the card page's hero (``card.balance_hero``),
+        which draws the page's own hero byte for byte.  A save answering with
+        that draw is graded in ``test_anchor_save_answers_its_surface``.
+        """
+        card, _template = _paid_by_payoff(seed_user, seed_periods)
+        hero = _element(_page(auth_client, card), "card-balance-hero")
+        assert f'hx-get="/accounts/{card.id}/anchor-form?revert=card"' in hero
+
+        editor = _open_editor(auth_client, card.id, "card")
+
+        assert editor.cancel_url == f"/accounts/{card.id}/card/balance-hero"
+        assert _element(_get(auth_client, editor.cancel_url, **_HX), "card-balance-hero") == hero
+
+    def test_its_fragment_without_htmx_goes_to_the_page(
+        self, auth_client, seed_user, seed_periods,
+    ):
+        """A plain GET of the hero is sent to the page it belongs to."""
+        card, _template = _paid_by_payoff(seed_user, seed_periods)
+
+        response = auth_client.get(f"/accounts/{card.id}/card/balance-hero")
+
+        assert response.status_code == 302
+        assert response.headers["Location"].endswith(f"/accounts/{card.id}/card")
+
+
+class TestTheHeroOnThePaychecksLastDay:
+    """Read on the paycheck's last day, the figure is as of today."""
+
+    @pytest.fixture(name="frozen_on")
+    def _frozen_on(self):
+        """Thu Jan 15, the Jan 2 paycheck's last day."""
+        return _JAN_15
+
+    def test_the_caption_says_today(self, auth_client, seed_user, seed_periods):
+        """$900.00 owed "as of today, Thu, Jan 15": the day the figure is as of is today's."""
+        card, _template = _paid_by_payoff(seed_user, seed_periods)
+
+        page = _page(auth_client, card)
+
+        assert _words(_element(page, "card-balance-hero")) == "$900.00 owed"
+        caption = re.search(r'<div class="nw-hero__cap">(.*?)</div>', page, re.DOTALL)
+        assert _words(caption.group(1)) == "as of today, Thu, Jan 15"
+
+
+class TestTheChipsBeforeTheDueDate:
+    """Before the due date the minimum and grace are the plan's answer, said so."""
+
+    def test_a_plan_that_pays_it_in_full(self, auth_client, seed_user, seed_periods):
+        """The Jan 5 statement: $800.00 owed, due Tue Jan 27, nothing left, minimum met, grace kept.
+
+        The Jan 16 payoff row pays $900.00, not below the $800.00 balance, by
+        Jan 27: $0.00 left; the $25.00 minimum met; grace kept.  All as planned.
+        """
+        card, _template = _paid_by_payoff(seed_user, seed_periods)
+
+        page = _page(auth_client, card)
+
+        assert _chip(page, "card-chip-statement") == (
+            ["pulse-chip"], "Jan 5 statement $800.00 owed closed Jan 5",
+        )
+        assert _chip(page, "card-chip-due") == (
+            ["pulse-chip"], "Due Tue, Jan 27 $0.00 left to pay",
+        )
+        assert _chip(page, "card-chip-minimum") == (
+            ["pulse-chip"], "Minimum $25.00 met, as planned",
+        )
+        assert _chip(page, "card-chip-grace") == (
+            ["pulse-chip"], "Grace period Kept as planned",
+        )
+        # No limit stated: no credit used chip.
+        assert 'id="card-chip-credit"' not in page
+
+    def test_a_plan_short_of_the_minimum(self, auth_client, seed_user, seed_periods):
+        """Jan 16's payoff row cancelled: $25.00 of the minimum and all $800.00 left, grace lost.
+
+        Nothing pays the statement by Jan 27 (the Jan 30 row is after it), so
+        the $25.00 minimum and the $800.00 balance are still to pay, and the
+        plan loses grace.  The next payment is the Jan 30 row: what the card
+        owes at the end of Jan 29, $800 + $100 = $900.00.
+        """
+        card, template = _paid_by_payoff(seed_user, seed_periods)
+        _cancel(_row_on(template, _JAN_16))
+
+        page = _page(auth_client, card)
+
+        assert _chip(page, "card-chip-due") == (
+            ["pulse-chip"], "Due Tue, Jan 27 $800.00 left to pay",
+        )
+        assert _chip(page, "card-chip-minimum") == (
+            ["pulse-chip", "pulse-chip--warning"], "Minimum $25.00 $25.00 still to pay",
+        )
+        assert _chip(page, "card-chip-grace") == (
+            ["pulse-chip", "pulse-chip--warning"], "Grace period Lost as planned",
+        )
+        assert _words(_element(page, "card-next-payment")) == (
+            f"Your Jan 30 payday pays $900.00 from {seed_user['account'].name}"
+        )
+
+
+class TestTheChipsAfterTheDueDate:
+    """Read Fri Jan 30, after the Jan 27 due date: what was paid by then."""
+
+    @pytest.fixture(name="frozen_on")
+    def _frozen_on(self):
+        """Fri Jan 30, the Jan 30 paycheck's first day."""
+        return _JAN_30
+
+    def test_nothing_paid_misses_the_minimum(self, auth_client, seed_user, seed_periods):
+        """$800 bought Jan 3 and nothing paid: the minimum missed, grace lost, $800.00 left.
+
+        The latest statement is still the Jan 5 one: the next closes Feb 5.
+        """
+        card = _card(seed_user)
+        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+
+        page = _page(auth_client, card)
+
+        assert _chip(page, "card-chip-statement") == (
+            ["pulse-chip"], "Jan 5 statement $800.00 owed closed Jan 5",
+        )
+        assert _chip(page, "card-chip-due") == (
+            ["pulse-chip"], "Due Tue, Jan 27 $800.00 left to pay",
+        )
+        assert _chip(page, "card-chip-minimum") == (
+            ["pulse-chip", "pulse-chip--danger"], "Minimum $25.00 missed",
+        )
+        assert _chip(page, "card-chip-grace") == (
+            ["pulse-chip", "pulse-chip--warning"],
+            "Grace period Lost not paid in full by Jan 27",
+        )
+
+    def test_part_paid_meets_the_minimum_and_loses_grace(
+        self, auth_client, seed_user, seed_periods,
+    ):
+        """$300 by Jan 27 and $200 Jan 29: the minimum met, grace lost, $300.00 left.
+
+        $800 - $300 - $200 = $300.00 left, the late payment counted; the $25.00
+        minimum was met by Jan 20's $300; $300 by the due date is below $800,
+        so grace is lost.  "met" alone: the due date has passed.
+        """
+        card = _card(seed_user)
+        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        _one_off(seed_user, card, seed_periods[1], "300.00", date(2026, 1, 20))
+        _one_off(seed_user, card, seed_periods[1], "200.00", date(2026, 1, 29))
+
+        page = _page(auth_client, card)
+
+        assert _chip(page, "card-chip-due") == (
+            ["pulse-chip"], "Due Tue, Jan 27 $300.00 left to pay",
+        )
+        assert _chip(page, "card-chip-minimum") == (["pulse-chip"], "Minimum $25.00 met")
+        assert _chip(page, "card-chip-grace") == (
+            ["pulse-chip", "pulse-chip--warning"],
+            "Grace period Lost not paid in full by Jan 27",
+        )
+
+
+class TestTheCreditUsedChip:
+    """What is owed against the limit in force on the day the figure is as of."""
+
+    def _limited(self, seed_user, seed_periods, limit):
+        """A card with a *limit* credit limit, $800 Jan 3 and $100 Jan 12 on it."""
+        card = _dormant_card(seed_user)
+        _terms_from(card, _TERMS_FROM, 5, 27, credit_limit=Decimal(limit))
+        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        _spend(seed_user, card, seed_periods[0], "100.00", _JAN_12)
+        return card
+
+    def test_within_the_limit(self, auth_client, seed_user, seed_periods):
+        """$900.00 of a $5,000.00 limit: 900 / 5,000 = 18% used, $4,100.00 left."""
+        card = self._limited(seed_user, seed_periods, "5000.00")
+
+        assert _chip(_page(auth_client, card), "card-chip-credit") == (
+            ["pulse-chip"], "Credit used 18% $4,100.00 of $5,000.00 left",
+        )
+
+    def test_over_the_limit(self, auth_client, seed_user, seed_periods):
+        """$900.00 of a $500.00 limit: 100% used, $400.00 over it, a warning."""
+        card = self._limited(seed_user, seed_periods, "500.00")
+
+        assert _chip(_page(auth_client, card), "card-chip-credit") == (
+            ["pulse-chip", "pulse-chip--warning"],
+            "Credit used 100% $400.00 over the $500.00 limit",
+        )
+
+
+class TestACardInCredit:
+    """Every figure in the page's words: a credit says so, never with a minus sign."""
+
+    def test_the_hero_the_statement_and_the_path_say_credit(
+        self, auth_client, seed_user, seed_periods,
+    ):
+        """Trued up to a $50.00 credit Jan 4: the Jan 5 statement is "$50.00 credit".
+
+        The statement's balance is the end of Jan 4, the true-up's $50.00
+        credit (``-50.00`` owed), and nothing moves after it, so the hero and
+        every point of the path read a $50.00 credit too.  Its minimum is
+        $0.00 and nothing is left to pay.
+        """
+        card = _card(seed_user)
+        _true_up(card, "-50.00", _JAN_4)
+
+        page = _page(auth_client, card)
+
+        assert '<div class="pulse-hero__label">Credit</div>' in page
+        assert _words(_element(page, "card-balance-hero")) == "$50.00 credit"
+        assert _chip(page, "card-chip-statement") == (
+            ["pulse-chip"], "Jan 5 statement $50.00 credit closed Jan 5",
+        )
+        assert _chip(page, "card-chip-minimum") == (
+            ["pulse-chip"], "Minimum $0.00 met, as planned",
+        )
+        band = page.split('id="card-band-region"', 1)[1].split('id="card-terms"', 1)[0]
+        assert "-$" not in _words(band)
+        chart = _chart(page)
+        assert set(chart["words"]) == {"credit"}
+        assert set(chart["figures"]) == {Decimal("50.00")}
+        assert set(chart["owed"]) == {Decimal("-50.00")}
+
+
+class TestTheDayPath:
+    """The chart's data: what the card owes each day, its landmarks, today."""
+
+    def test_from_the_statement_to_its_due_date(
+        self, auth_client, seed_user, seed_periods,
+    ):
+        """Jan 4 to Jan 27: $800.00, then $900.00 from Jan 12, then $0.00 from Jan 16.
+
+        The path starts at the end of Jan 4, the Jan 5 statement's balance, and
+        ends on its Jan 27 due date: 24 days.  The Jan 5 close is marked on Jan
+        4's point (index 0), which holds its balance; the due date on its own
+        (index 23); today, Jan 8, is index 4, where the line turns dashed.
+        """
+        card, _template = _paid_by_payoff(seed_user, seed_periods)
+
+        page = _page(auth_client, card)
+        chart = _chart(page)
+
+        assert chart["labels"] == [f"Jan {day}" for day in range(4, 28)]
+        owed = (
+            [Decimal("800.00")] * 8 + [Decimal("900.00")] * 4 + [Decimal("0.00")] * 12
+        )
+        assert chart["owed"] == owed
+        assert chart["figures"] == owed
+        assert chart["words"] == ["owed"] * 24
+        assert chart["today_index"] == 4
+        assert chart["closes"] == [{"at": 0, "on": "Jan 5"}]
+        assert chart["due_dates"] == [{"at": 23, "on": "Jan 27"}]
+        caption = re.search(r'<div class="acctd-chart-cap">(.*?)</div>', page, re.DOTALL)
+        assert _words(caption.group(1)) == (
+            "What the card owes at the end of each day, from the Jan 5 statement "
+            "to the Jan 27 due date. Solid up to today, dashed ahead."
+        )
+
+    def test_a_dormant_card_has_no_statement(self, auth_client, seed_user, seed_periods):
+        """No terms: the hero, and in place of the chips and the path, where to save them."""
+        card = _dormant_card(seed_user)
+        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+
+        page = _page(auth_client, card)
+
+        assert _words(_element(page, "card-balance-hero")) == "$800.00 owed"
+        assert 'id="card-chip-statement"' not in page
+        assert 'id="card-day-path-canvas"' not in page
+        assert _words(_element(page, "card-no-statement")) == (
+            "No statements yet. Save the card's terms below to see its statement, "
+            "due date and minimum. Card terms"
+        )
+        assert '<a href="#card-terms">Card terms</a>' in page
+
+
+class TestTheBandFragment:
+    """The band's refresh: the page's own band, from the page's own builder."""
+
+    def test_it_draws_the_pages_band(self, auth_client, seed_user, seed_periods):
+        """The fragment is a partial, and the band the page draws inside its region."""
+        card, _template = _paid_by_payoff(seed_user, seed_periods)
+
+        fragment = _get(auth_client, f"/accounts/{card.id}/card/band", **_HX)
+
+        assert "<html" not in fragment
+        assert 'id="card-chip-statement"' in fragment
+        assert fragment.strip() in _page(auth_client, card)
+
+    def test_without_htmx_it_goes_to_the_page(self, auth_client, seed_user, seed_periods):
+        """A plain GET of the band is sent to the page it belongs to."""
+        card, _template = _paid_by_payoff(seed_user, seed_periods)
+
+        response = auth_client.get(f"/accounts/{card.id}/card/band")
+
+        assert response.status_code == 302
+        assert response.headers["Location"].endswith(f"/accounts/{card.id}/card")
+
+
+class TestTheGates:
+    """404 for not-found, not-yours and not-a-card alike; each paired with a card that routes."""
+
+    @pytest.mark.parametrize("path", ["card", "card/band", "card/balance-hero"])
+    def test_another_owners_card(
+        self, auth_client, seed_user, seed_periods, second_user, path,
+    ):
+        """The victim's card is 404 to the attacker, whose own card is 200."""
+        own = _card(seed_user)
+        victim = _card(second_user)
+        db.session.commit()
+
+        refused = auth_client.get(f"/accounts/{victim.id}/{path}", headers=_HX)
+        served = auth_client.get(f"/accounts/{own.id}/{path}", headers=_HX)
+
+        assert refused.status_code == 404
+        assert served.status_code == 200
+
+    @pytest.mark.parametrize("path", ["card", "card/band", "card/balance-hero"])
+    def test_a_checking_account(self, auth_client, seed_user, seed_periods, path):
+        """Checking has no card page: 404, where a card's is 200."""
+        card = _card(seed_user)
+        db.session.commit()
+
+        refused = auth_client.get(f"/accounts/{seed_user['account'].id}/{path}", headers=_HX)
+        served = auth_client.get(f"/accounts/{card.id}/{path}", headers=_HX)
+
+        assert refused.status_code == 404
+        assert served.status_code == 200
+
+
+class TestTheLinksThatNamedTheCashPage:
+    """Every link that named the cash page for a card names the card's page."""
+
+    @pytest.mark.parametrize("statements_page", [
+        "statements", "statements/reconcile", "statements/merchants",
+    ])
+    def test_the_statements_pages_go_back_to_the_cards_page(
+        self, auth_client, seed_user, seed_periods, statements_page,
+    ):
+        """Each statements page's Back to Account goes to the card's page; checking's to its own."""
+        card = _card(seed_user)
+        db.session.commit()
+        checking = seed_user["account"]
+
+        on_card = _get(auth_client, f"/accounts/{card.id}/{statements_page}")
+        on_checking = _get(auth_client, f"/accounts/{checking.id}/{statements_page}")
+
+        back = '" class="btn btn-outline-secondary btn-sm">'
+        assert f'<a href="/accounts/{card.id}/card{back}' in on_card
+        assert f"/accounts/{card.id}/details" not in on_card
+        assert f'<a href="/accounts/{checking.id}/details{back}' in on_checking
+
+    def test_the_terms_edit_offers_todays_terms_on_the_cards_page(
+        self, auth_client, seed_user, seed_periods,
+    ):
+        """Editing a version, "Start from today's terms instead" opens the card's page form."""
+        card = _card(seed_user)
+        db.session.commit()
+        version = re.search(
+            rf"/accounts/{card.id}/card/terms/(\d+)/edit", _page(auth_client, card),
+        ).group(1)
+
+        fragment = _get(
+            auth_client, f"/accounts/{card.id}/card/terms/{version}/edit", **_HX,
+        )
+
+        assert (
+            f'<a href="/accounts/{card.id}/card#card-terms-form">'
+            "Start from today's terms instead</a>"
+        ) in fragment

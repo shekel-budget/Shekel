@@ -29,17 +29,19 @@ _HORIZON = re.compile(
 )
 
 
-def _caption(html, account):
-    """The *account* tile's last horizon and figure, read from the savings page.
+def _caption(html, page):
+    """The tile linking *page*, its last horizon and figure, read from the savings page.
 
     Args:
         html: The page.
-        account: The account whose tile to read.
+        page: The address the tile links, its account's own page: a card's is
+            ``/accounts/<id>/card`` (step#1035), checking's
+            ``/accounts/<id>/details``.
 
     Returns:
         ``(label, figure)`` as drawn.
     """
-    start = html.index(f'href="/accounts/{account.id}/details"')
+    start = html.index(f'href="{page}"')
     cap = html.index('<div class="acct-cell__cap">', start)
     found = _HORIZON.search(html, cap, html.index("</div>", cap))
     return found.group(1), found.group(2)
@@ -77,5 +79,7 @@ def test_checking_and_the_card_a_year_on_read_the_payoffs_price(
 
         assert response.status_code == 200
         html = response.get_data(as_text=True)
-        assert _caption(html, seed_user["account"]) == ("1 year", "$500")
-        assert _caption(html, card) == ("1 year", "$0")
+        assert _caption(
+            html, f"/accounts/{seed_user['account'].id}/details",
+        ) == ("1 year", "$500")
+        assert _caption(html, f"/accounts/{card.id}/card") == ("1 year", "$0")

@@ -97,10 +97,14 @@ def _get(client, path, **headers):
     return response.get_data(as_text=True)
 
 
-def _hero(page):
-    """The balance hero's element on *page*, whitespace made single spaces."""
-    match = re.search(r'<div id="cash-balance-hero".*?</div>', page, re.DOTALL)
-    assert match is not None, "no balance hero on the page"
+def _hero(page, hero_id):
+    """The balance hero *hero_id*'s element on *page*, whitespace made single spaces.
+
+    A card's is ``card-balance-hero``, on its own page since step#1035;
+    checking's ``cash-balance-hero``.
+    """
+    match = re.search(rf'<div id="{hero_id}".*?</div>', page, re.DOTALL)
+    assert match is not None, f"no {hero_id} on the page"
     return " ".join(match.group(0).split())
 
 
@@ -124,21 +128,43 @@ def _opening_cell(card_html):
 
 
 class TestTheBalanceHero:
-    """The page's headline figure, and the cell the editor's Cancel draws back."""
+    """The page's headline figure, and the cell the editor's Cancel draws back.
 
-    @pytest.mark.parametrize(("account", "shown", "aria", "held"), [
-        (_OWING, "$1,000.00 owed", "balance: $1,000 owed.", "-1000.00"),
-        (_IN_CREDIT, "$60.00 credit", "balance: $60 credit.", "60.00"),
-        (_CHECKING, "$440.00", "balance: $440.", "440.00"),
-    ], ids=["owing", "in_credit", "checking"])
-    def test_the_page_and_the_revert_state_it_alike(
-        self, auth_client, seed_user, seed_periods, account, shown, aria, held,
+    A card's hero is its own page's since step#1035 (``card.dashboard`` and
+    ``card.balance_hero``), the word at half size beside the figure
+    (ruling#5673); checking's is the cash detail page's, as it was.
+    """
+
+    @pytest.mark.parametrize(("account", "shown", "aria"), [
+        (_OWING, "$1,000.00 owed", "Credit Card stated: $1,000.00 owed."),
+        (_IN_CREDIT, "$60.00 credit", "Credit Card stated: $60.00 credit."),
+    ], ids=["owing", "in_credit"])
+    def test_a_cards_page_and_its_revert_state_it_alike(
+        self, auth_client, seed_user, seed_periods, account, shown, aria,
     ):
-        """Both draws read the figure in the page's words; the hook keeps the held one.
+        """Both draws read the figure in the page's words, with no negative ink.
 
-        No negative ink on either card: owing is not negative in the words it is shown in.
+        Owing is not negative in the words it is shown in.
         """
         stated = _account(seed_user, seed_periods, *account)
+
+        for page in (
+            _get(auth_client, f"/accounts/{stated.id}/card"),
+            _get(
+                auth_client, f"/accounts/{stated.id}/card/balance-hero",
+                **{"HX-Request": "true"},
+            ),
+        ):
+            hero = _hero(page, "card-balance-hero")
+            assert _words(hero) == shown
+            assert aria in hero
+            assert "nw-hero__num--neg" not in hero
+
+    def test_checking_states_its_balance_as_it_did(
+        self, auth_client, seed_user, seed_periods,
+    ):
+        """Checking's page and its revert read "$440.00"; the hook keeps the held one."""
+        stated = _account(seed_user, seed_periods, *_CHECKING)
 
         for page in (
             _get(auth_client, f"/accounts/{stated.id}/details"),
@@ -147,10 +173,10 @@ class TestTheBalanceHero:
                 **{"HX-Request": "true"},
             ),
         ):
-            hero = _hero(page)
-            assert _words(hero) == shown
-            assert aria in hero
-            assert f'data-current-balance="{held}"' in hero
+            hero = _hero(page, "cash-balance-hero")
+            assert _words(hero) == "$440.00"
+            assert "balance: $440." in hero
+            assert 'data-current-balance="440.00"' in hero
             assert "nw-hero__num--neg" not in hero
 
     def test_a_card_owing_nothing_says_so(self, auth_client, seed_user, seed_periods):
@@ -160,7 +186,7 @@ class TestTheBalanceHero:
         )
         db.session.commit()
 
-        hero = _hero(_get(auth_client, f"/accounts/{card.id}/details"))
+        hero = _hero(_get(auth_client, f"/accounts/{card.id}/card"), "card-balance-hero")
 
         assert _words(hero) == "$0.00 owed"
 
@@ -168,23 +194,30 @@ class TestTheBalanceHero:
 class TestTheBalanceHistory:
     """Recorded, ledger, correction and opening, and the footer that reads them."""
 
-    @pytest.mark.parametrize(("account", "row", "opening", "footer", "other"), [
-        (_OWING, ["$1,000.00 owed", "$990.00 owed", "$10.00"], "$900.00 owed",
-         _CARD_FOOTER, _CHECKING_FOOTER),
-        (_IN_CREDIT, ["$60.00 credit", "$50.00 credit", "-$10.00"], "$80.00 credit",
-         _CARD_FOOTER, _CHECKING_FOOTER),
-        (_CHECKING, ["$440.00", "$450.00", "-$10.00"], "$500.00",
-         _CHECKING_FOOTER, _CARD_FOOTER),
-    ], ids=["owing", "in_credit", "checking"])
+    @pytest.mark.parametrize(
+        ("account", "page", "row", "opening", "footer", "other"), [
+            (_OWING, "card", ["$1,000.00 owed", "$990.00 owed", "$10.00"],
+             "$900.00 owed", _CARD_FOOTER, _CHECKING_FOOTER),
+            (_IN_CREDIT, "card", ["$60.00 credit", "$50.00 credit", "-$10.00"],
+             "$80.00 credit", _CARD_FOOTER, _CHECKING_FOOTER),
+            (_CHECKING, "details", ["$440.00", "$450.00", "-$10.00"], "$500.00",
+             _CHECKING_FOOTER, _CARD_FOOTER),
+        ], ids=["owing", "in_credit", "checking"],
+    )
     def test_each_figure_reads_in_the_pages_words(
-        self, auth_client, seed_user, seed_periods, account, row, opening, footer, other,
+        self, auth_client, seed_user, seed_periods,
+        account, page, row, opening, footer, other,
     ):
-        """The Jan 20 row, the opening and the footer, on the card and on the page."""
+        """The Jan 20 row, the opening and the footer, on the card and on the page.
+
+        The page is the account's own: a card's since step#1035, checking's
+        the cash detail page.
+        """
         stated = _account(seed_user, seed_periods, *account)
 
         for card_html in (
             _get(auth_client, f"/accounts/{stated.id}/balance-history"),
-            _get(auth_client, f"/accounts/{stated.id}/details"),
+            _get(auth_client, f"/accounts/{stated.id}/{page}"),
         ):
             assert _jan_20_row(card_html) == row
             assert _opening_cell(card_html) == opening

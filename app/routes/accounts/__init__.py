@@ -109,7 +109,8 @@ Module map:
 * :mod:`app.routes.accounts.detail` -- Per-account detail pages.  The
   Fable 5 overhaul merged the former checking / interest pages into one
   ``cash_detail`` page serving every cash account kind (checking,
-  ``has_interest`` types, and plain Savings / Credit Card / custom);
+  ``has_interest`` types, and plain Savings / custom) but a credit card,
+  which it sends to its own page (``card.dashboard``, step#1035);
   ``checking_detail`` / ``interest_detail`` remain as redirect stubs.
   Also hosts ``update_interest_params`` and the ``property_detail`` /
   ``update_appreciation_params`` pair.  Balances route through the

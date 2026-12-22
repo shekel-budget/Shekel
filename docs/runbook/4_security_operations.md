@@ -10,8 +10,8 @@ Section 4 of the runbook, whose contents and quick reference are
 The secrets, which service holds each, and where each is kept are `docs/runbook_secrets.md`'s Secret
 Inventory, their one home: the session key, the TOTP keys, and the three database passwords (the
 superuser's, which never leaves the database container; the owner's, the deploy's; the web login's,
-the app's). Production keeps each in a file under `/opt/docker/shekel/secrets/`, and `.env` holds a
-placeholder for it.
+the app's). Production keeps each in a file under `/etc/shekel/secrets/`, a folder only root opens,
+and `.env` holds a placeholder for it.
 
 ### 4.2 Rotating SECRET_KEY
 
@@ -34,8 +34,8 @@ superuser's, set by hand in that container.
 **When:** A user has lost their TOTP device and exhausted all backup codes.
 
 ```bash
-# SSH into the Proxmox host.  The reset asks y/N before it changes anything.
-cd /opt/docker/shekel && docker compose run --rm --no-deps --pull never app \
+# SSH into the host.  The reset asks y/N before it changes anything.
+cd /etc/shekel && sudo docker compose run --rm --no-deps --pull never app \
     python scripts/reset_mfa.py admin@shekel.local
 ```
 
@@ -79,21 +79,21 @@ the migrate service. The cleanup runs there, as the database owner: the web logi
 audit row.
 
 ```bash
-cd /opt/docker/shekel
+cd /etc/shekel
 
 # Preview what would be deleted.
-docker compose run --rm --no-deps --pull never migrate python scripts/audit_cleanup.py --dry-run
+sudo docker compose run --rm --no-deps --pull never migrate python scripts/audit_cleanup.py --dry-run
 
 # Manual cleanup with a custom retention period.
-docker compose run --rm --no-deps --pull never migrate python scripts/audit_cleanup.py --days 90
+sudo docker compose run --rm --no-deps --pull never migrate python scripts/audit_cleanup.py --days 90
 ```
 
 ### 4.8 Backing Up the Secrets
 
-In production `.env` holds placeholders, and each secret is a file under
-`/opt/docker/shekel/secrets/`; a bundled install keeps them in `.env`. Back up whichever holds them,
-encrypted, by `docs/runbook_secrets.md`, "Recommendation: Back Up the secrets store", and keep a
-password-manager copy (Bitwarden, 1Password) as a separate recovery path.
+In production `.env` holds placeholders, and each secret is a file under `/etc/shekel/secrets/`; a
+bundled install keeps them in `.env`. Back up whichever holds them, encrypted, by
+`docs/runbook_secrets.md`, "Recommendation: Back Up the secrets store", and keep a password-manager
+copy (Bitwarden, 1Password) as a separate recovery path.
 
 ### 4.9 HSTS Preload Decision
 
@@ -266,7 +266,7 @@ Field-by-field rationale:
    containers:
 
    ```bash
-   cd /opt/docker/shekel
+   cd /etc/shekel
    sudo docker compose up -d --force-recreate
    ```
 
@@ -293,15 +293,16 @@ have a cert generated. Audit finding F-154.
 README Quick Start) intentionally skip this section and continue running plaintext within the
 internal-only `backend` Docker bridge.
 
-**File path.** `deploy/postgres/server.crt` and `deploy/postgres/server.key` on the operator's host.
-Both files are gitignored; the directory is committed empty (apart from a `README.md`) so the
+**File path.** `deploy/postgres/server.crt` and `deploy/postgres/server.key` in the directory that
+holds the compose files: production's `/etc/shekel`, another host's checkout. Both files are
+gitignored and in no package; the directory is committed empty (apart from a `README.md`) so the
 bind-mount source path resolves on a fresh clone.
 
 #### 4.12.1 Generating the certificate (one-time, before first up)
 
 ```bash
-cd /opt/shekel
-sudo ./scripts/generate_pg_cert.sh
+sudo /etc/shekel/scripts/generate_pg_cert.sh             # production
+cd /opt/shekel && sudo ./scripts/generate_pg_cert.sh     # another host, from its checkout
 ```
 
 Sudo is required because `server.key` is root's, in group 70 (the `postgres` user's inside
@@ -322,6 +323,9 @@ Defaults: 825 days, CN `shekel-prod-db`. Pass `--days N`, `--cn HOSTNAME`, or `-
 override; `--help` lists every flag.
 
 #### 4.12.2 Bringing Postgres up with TLS
+
+In production, `cd /etc/shekel && sudo docker compose up -d`: the override is installed as
+`docker-compose.override.yml`, which compose reads without being told. From a checkout:
 
 ```bash
 cd /opt/shekel
@@ -384,15 +388,11 @@ The script's not-after date is the rotation trigger. Rotate well before expiry t
 when libssl rejects an expired cert:
 
 ```bash
-cd /opt/shekel
-sudo ./scripts/generate_pg_cert.sh --force
-docker compose \
-    -f docker-compose.yml \
-    -f deploy/docker-compose.prod.yml \
-    restart db
+sudo /etc/shekel/scripts/generate_pg_cert.sh --force     # another host: its checkout's script
+docker restart shekel-prod-db
 ```
 
-A `restart db` is enough; the postgres process re-reads `ssl_cert_file` / `ssl_key_file` on every
+A restart is enough; the postgres process re-reads `ssl_cert_file` / `ssl_key_file` on every
 startup. The app does NOT need to be restarted -- the restart closes the app's pooled connections,
 `ProdConfig`'s `pool_pre_ping` replaces each closed one at its next checkout, and the brief 1-2s
 outage is well under the app's healthcheck `start_period`.
@@ -404,29 +404,30 @@ connection). No user-visible downtime beyond the restart window.
 #### 4.12.5 Cleartext fallback (emergency only)
 
 If the cert is corrupted or the operator needs to rule out TLS as a cause of an outage, fall back to
-cleartext by removing the override's TLS environment from a fresh shell:
+cleartext by removing the override's TLS lines. In production:
 
 ```bash
 # Comment out (or delete) the db.command, db.volumes TLS mount lines,
 # and the DB_SSLMODE and PGSSLMODE entries of app.environment and
-# migrate.environment in deploy/docker-compose.prod.yml on the host
-# (NOT the repo copy -- this is an emergency-only override).
-docker compose \
-    -f docker-compose.yml \
-    -f deploy/docker-compose.prod.yml \
-    up -d --force-recreate db app
+# migrate.environment in the host's copy of the override
+# (NOT the repo's -- this is an emergency-only override).
+cd /etc/shekel
+sudoedit docker-compose.override.yml
+sudo docker compose up -d --force-recreate db app
 ```
 
-Restore the override from the repo copy as soon as the underlying issue is resolved:
+While that edit stands the deploy refuses, naming the changed file. Put the override back as soon as
+the underlying issue is resolved, by installing the version that is installed again (2.5):
 
 ```bash
-cd /opt/shekel
-git checkout dev -- deploy/docker-compose.prod.yml
-docker compose \
-    -f docker-compose.yml \
-    -f deploy/docker-compose.prod.yml \
-    up -d --force-recreate db app
+pacman -Q shekel-prod          # prints: shekel-prod r<count>.<commit>-1
+sudo shekel-install <that commit>
+cd /etc/shekel && sudo docker compose up -d --force-recreate db app
 ```
+
+On another host the override is the checkout's `deploy/docker-compose.prod.yml`: edit it there, put
+it back with `git checkout -- deploy/docker-compose.prod.yml`, and run each `up` with
+`-f docker-compose.yml -f deploy/docker-compose.prod.yml`.
 
 ### 4.13 Migration to Per-Service Hardening (Commit C-35)
 
@@ -490,7 +491,7 @@ PGDATA volume above.
 **3. Bring up the stack and watch for healthy state.**
 
 ```bash
-cd /opt/docker/shekel
+cd /etc/shekel
 sudo docker compose up -d --force-recreate
 sudo docker compose ps
 ```

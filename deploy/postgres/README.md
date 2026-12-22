@@ -27,7 +27,8 @@ Run the helper script as root, since only root can make the key root's and give 
 group:
 
 ```bash
-sudo ./scripts/generate_pg_cert.sh
+sudo ./scripts/generate_pg_cert.sh                     # from a checkout
+sudo /etc/shekel/scripts/generate_pg_cert.sh           # production
 ```
 
 The defaults match the shared-mode topology:
@@ -37,7 +38,7 @@ The defaults match the shared-mode topology:
 - Key owner and group: `root`, `70` (the `postgres` user's group inside `postgres:18-alpine`), mode
   `0640`: Postgres reads a root-owned key through its group, and production's deploy refuses a file
   in its stack's folder owned by any account but root
-- Output directory: this directory
+- Output directory: this directory, or production's, `/etc/shekel/deploy/postgres`
 
 See `scripts/generate_pg_cert.sh --help` for the full flag list and rotation guidance.
 
@@ -68,14 +69,14 @@ declared in `deploy/docker-compose.prod.yml`):
 Verify the channel encryption:
 
 ```bash
-cd /opt/docker/shekel
+cd /etc/shekel      # another host: the directory that holds the compose files, with no sudo
 
 # Each service's own connection, by the URL its entrypoint builds, in a one-shot
 # container of it: the owner's in the migrate service, the web login's in the app.
 # The single quotes keep the URL the container's, never the host shell's.
-docker compose run --rm --no-deps --pull never migrate sh -c \
+sudo docker compose run --rm --no-deps --pull never migrate sh -c \
     'psql "$DATABASE_URL" -Atc "SELECT current_user, ssl, version, cipher FROM pg_stat_ssl WHERE pid = pg_backend_pid()"'
-docker compose run --rm --no-deps --pull never app sh -c \
+sudo docker compose run --rm --no-deps --pull never app sh -c \
     'psql "$DATABASE_URL_APP" -Atc "SELECT current_user, ssl, version, cipher FROM pg_stat_ssl WHERE pid = pg_backend_pid()"'
 ```
 
@@ -91,18 +92,15 @@ The certificate's not-after date is logged at the end of every `scripts/generate
 Rotate well before expiry:
 
 ```bash
-sudo ./scripts/generate_pg_cert.sh --force --days 825
-docker compose \
-    -f docker-compose.yml \
-    -f deploy/docker-compose.prod.yml \
-    restart db
+sudo /etc/shekel/scripts/generate_pg_cert.sh --force --days 825   # or a checkout's script
+docker restart shekel-prod-db
 ```
 
-The Postgres process re-reads `ssl_cert_file` / `ssl_key_file` on restart, so a `restart db` is
-enough -- no full container recreate is required. The app does NOT need to be restarted as part of
-cert rotation: the db restart closes the app's pooled connections, and `ProdConfig`'s
-`pool_pre_ping` tests each one at checkout and replaces a closed one, so the first request after the
-restart reconnects under the new cert.
+The Postgres process re-reads `ssl_cert_file` / `ssl_key_file` on restart, so a restart is enough --
+no full container recreate is required. The app does NOT need to be restarted as part of cert
+rotation: the db restart closes the app's pooled connections, and `ProdConfig`'s `pool_pre_ping`
+tests each one at checkout and replaces a closed one, so the first request after the restart
+reconnects under the new cert.
 
 See `docs/runbook/4_security_operations.md` §4.12.4 for the full rotation procedure including the
 failure-mode walkthrough.

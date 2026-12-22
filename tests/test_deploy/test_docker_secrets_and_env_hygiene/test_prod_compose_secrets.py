@@ -343,9 +343,9 @@ class TestRunbookDocumentsDockerSecretsPosture:
         # directory path.  A drift between this path and the compose
         # file's secret declarations would silently break operators
         # following the runbook.
-        assert "/opt/docker/shekel/secrets" in runbook_text, (
+        assert "/etc/shekel/secrets" in runbook_text, (
             "runbook migration procedure does not reference "
-            "/opt/docker/shekel/secrets/; operators following the "
+            "/etc/shekel/secrets/; operators following the "
             "runbook would not know where to put the secret files."
         )
 

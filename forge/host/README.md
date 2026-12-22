@@ -22,9 +22,10 @@ his phone (step#5226).
 1. It refuses unless it runs as root and from a terminal, and while another apply, or production's
    deploy, holds its lock.
 2. It fetches the commit into root's own mirror of the source holding it, never from a checkout. The
-   sources are `sources.toml`, beside the program (`sources.py`). Today it names one: Shekel's
-   `dev`, whose rule takes a commit `dev` holds, so only what landed past CI is installed, and which
-   may install `homelab-apply` alone.
+   sources are `sources.toml`, beside the program (`sources.py`). Today it names one, Shekel, with
+   two branches, each of which takes a commit it holds, so only what landed past CI is installed:
+   `dev`, which may install `homelab-apply` alone, and `main`, which may install production's
+   package, `shekel-prod`, alone.
 3. Of the packages the commit holds (`packages/NAME/PKGBUILD`, `convention.py`), it builds those the
    branch taking the commit names, and says why it leaves out each other. Every chosen package is
    built and installed at every apply, so the machine matches the commit, not only where the commit

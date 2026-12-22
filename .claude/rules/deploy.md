@@ -47,7 +47,9 @@ Production's copy of the shared-mode override `deploy/docker-compose.prod.yml` i
 `/etc/shekel/docker-compose.override.yml`, root's, installed with the base file by
 production's package (`packages/shekel-prod`) from the commit its image was built
 from. The deploy refuses while the installed files are another commit's or have
-changed, so the copy is never edited or synced by hand. The
+changed, so the copy is never edited or synced by hand, but for the retired key's
+mount during a TOTP key rotation (`docs/runbook_secrets.md`), which a second
+install of the same commit undoes. The
 `deploy/nginx-shared/nginx.conf` has historically drifted behind the on-host file;
 before any repo->host sync, diff the host file and back-port any host-only
 hardening the repo is missing.

@@ -7,80 +7,114 @@ Section 2 of the runbook, whose contents and quick reference are
 
 ### 2.1 Deploying a New Version
 
-Production deploys with `shekel-deploy`, which pins the image by its full reference,
-`SHEKEL_IMAGE=<address>@sha256:<digest>` in `/opt/docker/shekel/.env`, cosign-verified, on the
-hardened stack at `/opt/docker/shekel`. A self-hosted install runs the image CI builds and signs,
-and updates by 2.2. Development is `docker-compose.dev.yml`.
+Production runs from root's own folders (ruling#5292): `/etc/shekel` holds its compose files, its
+deploy, `.env` and `secrets/`, and `/var/lib/shekel` its dumps and the record of checked versions.
+Two commands change what runs there, and every release is both, in this order (ruling#5433):
 
 ```bash
-shekel-deploy                  # pull :latest, deploy if the digest is new
-shekel-deploy sha256:abc...    # deploy one specific digest
-shekel-deploy --rollback <address>@sha256:abc...
-                               # return to an image this machine holds (2.3)
-shekel-deploy --dry-run        # resolve, verify, report the pre-flight, change nothing
-shekel-deploy --dump-only      # step 4's dump alone, its path printed last; nothing else
+sudo shekel-install <commit>   # production's files, from that commit of main
+sudo shekel-deploy             # pull :latest, deploy if the image is new
 ```
 
-`--rollback` takes the full reference of an image the machine's docker holds, and refuses one it
-does not hold before anything is touched. It runs that copy: it pulls nothing and checks no
-signature (step 2), as the automatic rollback (step 7) does: the image's address may serve it no
-longer, and after a move its signature names the repository's earlier home, which step 2 refuses.
-The rest is a deploy's: the pre-flight, the dump, the rewrite, the health wait and step 7. It takes
-`--dry-run`, and no digest.
+The commit is the one the image was built from, the release's merge into `main`. A deploy started
+before its install refuses and prints the install to run. An account in the group `shekel-deployers`
+runs both with no password until step#5229 removes the rule (ruling#5828), and a session runs them
+only on the developer's word (ruling#5295).
 
-`--dump-only` takes no other argument (`-h` aside). Beyond the daemon check, the database's
-running-check, the dump and its readback it makes no call: no pull, no pre-flight, no pin written,
-and no container started, stopped or recreated. It names its dump
-`shekel_prod_dump_<current pin>_<ts>.dump`, never `predeploy`, so a release rehearsal's same-day
-dump is never mistaken for a deploy's restore point.
+A self-hosted install runs the image CI builds and signs, and updates by 2.2. Development is
+`docker-compose.dev.yml`.
+
+**The install** puts production's package, `packages/shekel-prod`, in place: the compose files, the
+deploy and restore, `deploy/valkey/` and the other files its `PKGBUILD` lists. It takes only a
+commit `main` holds, which root fetches itself, asks for nothing, and prints each file it changes.
+Exit 0 is installed, and so is exit 1 with `is installed, but:`, which lists what a step after the
+install found (`forge/host/README.md`, "shekel-install: production's package"). It starts and
+restarts no container: 2.5 says when each file reaches the running stack.
+
+**The deploy** pins the image by its full reference, `SHEKEL_IMAGE=<address>@sha256:<digest>` in
+`/etc/shekel/.env`. Its other forms:
+
+```bash
+sudo shekel-deploy sha256:abc...   # deploy one specific digest
+sudo shekel-deploy --rollback <address>@sha256:abc...
+                                   # return to a version root's record holds (2.3)
+sudo shekel-deploy --dry-run       # resolve, verify, report the pre-flight, change nothing
+sudo shekel-deploy --dump-only     # step 5's dump alone, its path printed last; nothing else
+```
+
+- **How it runs.** Each run is a unit of root's service manager, `shekel-deploy`, so nothing of the
+  caller's environment reaches it, and a terminal that closes does not stop it:
+  `journalctl -u shekel-deploy` holds every run's output. One run goes at a time, and a run and an
+  install each refuse while the other goes. Its settings are the installed copy's own, and it
+  refuses to start when a file it reads, or a folder above one, is one another account could write.
+- **`--rollback`** takes the full reference of a version in root's record of checked versions,
+  `/var/lib/shekel/checked-versions`, that the machine's docker holds, and refuses any other before
+  anything is touched. It runs that copy: it pulls nothing and checks no signature again, as the
+  automatic rollback (step 8) does, since the image's address may serve it no longer, and after a
+  move its signature names the repository's earlier home, which step 2 refuses. Files of another
+  commit are a warning (2.3). The rest is a deploy's: the pre-flight, the dump, the rewrite, the
+  health wait and step 8. It takes `--dry-run`, and no digest.
+- **`--dump-only`** takes no other argument (`-h` aside). Beyond the daemon check, the database's
+  running-check, the dump and its readback it makes no call: no pull, no pre-flight, no pin written,
+  and no container started, stopped or recreated. It names its dump
+  `shekel_prod_dump_<current pin>_<ts>.dump`, never `predeploy`, so a release rehearsal's same-day
+  dump is never mistaken for a deploy's restore point.
 
 **What it does (in order):**
 
 1. Resolves the target's full reference (pulls `:latest` from the repository's address, or an
-   explicit `sha256:...` at that address; `--rollback`'s is its argument, held on the machine).
-   No-ops if it already matches the current pin, address and digest.
+   explicit `sha256:...` at that address; `--rollback`'s is its argument, held on the machine). A
+   target the pin already names is nothing to deploy: it asks step 3 of it, adds it to the record if
+   it is not there and passes step 2, and stops.
 2. `cosign verify` against the keyless OIDC identity of `.github/workflows/docker-publish.yml`.
-   Aborts if `cosign` is missing; `--no-verify` is for emergencies only. Not for `--rollback`.
-3. **Migration pre-flight.** Lists `migrations/versions` in *both* images, reads the database's
+   Aborts if `cosign` is missing. No argument skips it. Not for `--rollback`.
+3. **The installed files.** Refuses unless production's package was built from the image's own
+   commit, its `org.opencontainers.image.revision` label, and none of its files has changed since
+   (`pacman -Q` and `-Qkk`), naming the install that puts them right.
+4. **Migration pre-flight.** Lists `migrations/versions` in *both* images, reads the database's
    Alembic stamp, and refuses up front a target that cannot resolve it (an image older than the
    database). It reports the revisions the target adds: a **migration-bearing** release. Then it
-   asks the compose files in place for the migrate service, which runs the deploy, and refuses files
-   that hold none: they are from before card step#2166, and the release's host steps (2.6) bring its
-   own. It also asks both images for `scripts/owner_entrypoint.sh`, which that service runs: an
-   image built before the card has none, so it cannot run under these compose files. A target
-   without it is refused up front; where the previous image is the one without it, a failure is not
-   rolled back by a re-pin (2.3). `--dry-run` reports all of this without deploying, and is refused
-   where a deploy would be.
-4. **`pg_dump -Fc` of the whole database** into `~/shekel-backups/` (override with
-   `SHEKEL_BACKUP_DIR`), written to a `.part` file and renamed only after `pg_restore -f /dev/null`
-   decodes every data block of it (a table-of-contents read passes a truncated archive).
-   **No dump, no deploy** -- a dump failure aborts *before* the pin is touched.
-5. Rewrites `SHEKEL_IMAGE` in `/opt/docker/shekel/.env` and `docker compose up -d app`, which pulls
-   nothing it holds (`pull_policy: missing`, `deploy/README.md` "Image Digest Pinning"). Compose
-   runs the one-shot migrate service first, from the same image, and starts the app only once it
-   exits 0. The deploy runs there: its step 3 runs the migrations, the reference seed and the
-   audit-trigger check in ONE transaction, committed together or not at all. A deploy that fails
-   fails the `up`, with the app's new container created and not started.
-6. Polls the app container's healthcheck for up to 4 minutes; ntfy ping either way.
-7. **On failure**, stops the migrate container if it is still running the deploy, and the new app
+   asks whether each image can run under the compose files in place, whose migrate service runs
+   `scripts/owner_entrypoint.sh`: an image built before card step#2166 holds none, so as a target it
+   is refused up front, and where it is the previous image a failure is not rolled back by a re-pin
+   (2.3). Nor is it where the previous version is not in the record. `--dry-run` reports all of this
+   without deploying, and is refused where a deploy would be.
+5. **`pg_dump -Fc` of the whole database** into `/var/lib/shekel/dumps/`, root's and readable by the
+   group `shekel-dumps` alone (ruling#5487), written to a `.part` file and renamed only after
+   `pg_restore -f /dev/null` decodes every data block of it (a table-of-contents read passes a
+   truncated archive). **No dump, no deploy** -- a dump failure aborts *before* the pin is touched.
+6. Rewrites `SHEKEL_IMAGE` in `/etc/shekel/.env` and runs `docker compose up -d app` there, which
+   pulls nothing it holds (`pull_policy: missing`, `deploy/README.md` "Image Digest Pinning").
+   Compose runs the one-shot migrate service first, from the same image, and starts the app only
+   once it exits 0. The deploy runs there: its step 3 runs the migrations, the reference seed and
+   the audit-trigger check in ONE transaction, committed together or not at all. A deploy that fails
+   fails the `up`, with the app's new container created and not started. Containers running another
+   image than the target are a failure too.
+7. Polls the app container's healthcheck for up to 4 minutes, adds the version to root's record once
+   it is healthy, and alerts by ntfy either way.
+8. **On failure**, stops the migrate container if it is still running the deploy, and the new app
    container, re-reads the stamp, and either re-pins the previous image, the copy the machine holds,
    or refuses (2.3).
 
-After a deploy, `deploy/verify_prod_deploy.sh <the deploy's start time>`, run from this checkout,
-checks production read-only: health, the login gate's redirects, that gunicorn holds no superuser or
-owner password in its environment or its secret files (names only, no value printed), and the log
-since the deploy. Its header names its checks, and the one false failure it knows (BAL-628, after an
-in-place restart).
+**The emergency command** is `sudo shekel-deploy-unchecked`, which takes the deploy's own arguments
+and asks for a password. It is the same deploy, but it checks no signature and consults no record,
+says `UNCHECKED` in its first line and its alert, and is for a day the check itself cannot run. The
+version it leaves running is not in the record, so **the next deploy has no automatic rollback**: a
+failure is refused, naming the emergency command's `--rollback`.
+`sudo shekel-deploy sha256:<the running digest>` ends that where CI signed the image: it checks the
+running version and adds it to the record.
 
-**The canonical copy is `deploy/shekel-deploy.sh` in this repo**, and
-`/opt/docker/scripts/shekel-deploy.sh` is a symlink to it. That means
-**the checked-out working tree is what rolls production** -- check out the revision you intend to
-deploy from before running it. Install or repair the link with:
+After a deploy, `~/projects/Shekel/deploy/verify_prod_deploy.sh <the deploy's start time>`, from the
+main checkout at the release's commit, checks production read-only: health, the login gate's
+redirects, that gunicorn holds no superuser or owner password in its environment or its secret files
+(names only, no value printed), and the log since the deploy. Its header names its checks, and the
+one false failure it knows (BAL-628, after an in-place restart).
 
-```bash
-sudo ln -sfn /home/josh/projects/Shekel/deploy/shekel-deploy.sh \
-             /opt/docker/scripts/shekel-deploy.sh
-```
+**The code is `deploy/` in this repository**, but no checkout's copy ever rolls production: what
+runs is the package's, `/etc/shekel/deploy`, reached by the links `shekel-deploy`,
+`shekel-deploy-unchecked` and `shekel-restore` in `/usr/local/bin`. A change to `deploy/` reaches
+production by a release's install. Installing the machine's first package is
+`forge/host/README.md`'s.
 
 ### 2.2 Updating a Self-Hosted Install
 
@@ -95,10 +129,11 @@ signature; `deploy/README.md`'s `cosign verify` command does.
 **In production, `shekel-deploy`'s re-read stamp decides.**
 
 When the new image fails (compose rejects it, as it does when the deploy fails in the migrate
-service; its app container reports unhealthy; or it is not healthy within 4 minutes),
-`shekel-deploy` first stops the migrate container if it is still running the deploy, so step 3 can
-commit nothing more, and stops the new app container, so a failed release is not left serving. Then
-it re-reads the database's Alembic stamp. That stamp, not the release, decides what happens:
+service; its containers run another image; its app container reports unhealthy; or it is not healthy
+within 4 minutes), `shekel-deploy` first stops the migrate container if it is still running the
+deploy, so step 3 can commit nothing more, and stops the new app container, so a failed release is
+not left serving. Then it re-reads the database's Alembic stamp. That stamp, not the release,
+decides what happens:
 
 - **The previous image can resolve the stamp.** The release migrated nothing, or the deploy's step 3
   failed and rolled back: since plan step `X-cv` the migrations, the reference seed and the
@@ -114,10 +149,10 @@ it re-reads the database's Alembic stamp. That stamp, not the release, decides w
   `CommandError: Can't locate revision identified by ...` (finding F-8) -- so the script
   **refuses**, leaves the pin at the new image, saves the logs, and names the ways out:
   1. **Start the new pin again**, offered when the new image resolves the stamp (it wrote it):
-     `cd /opt/docker/shekel && docker compose up -d app`, which runs the deploy again first and then
+     `cd /etc/shekel && sudo docker compose up -d app`, which runs the deploy again first and then
      starts the app. Nothing is restored and nothing is lost. The right first move when the log
      shows a transient failure, such as a release that was only slower than the health window.
-  2. **Re-pin the previous image and restore the pre-deploy dump**, in that order (below). This
+  2. **Restore the pre-deploy dump and return to the previous image**, one command (below). This
      discards everything written since the dump.
 - **The stamp could not be re-read** (the database container did not answer). The script claims
   nothing about a commit and leaves the pin. Once the database answers, roll back by hand (below)
@@ -130,20 +165,36 @@ it re-reads the database's Alembic stamp. That stamp, not the release, decides w
   may still be serving the new image.
 - **The previous image cannot run under the compose files in place.** An image built before card
   step#2166 has no `scripts/owner_entrypoint.sh`, which the migrate service runs, so re-pinning it
-  would bring nothing up; the first release of that card is this case. The pre-flight asks, and
-  `--dry-run` says so. On a failure the script refuses and leaves the pin at the new image, and the
-  way back it names is the compose files that image ran under as well as its reference, with what
-  the re-read stamp shows: whether that image resolves it or the dump must be restored first.
+  would bring nothing up. The pre-flight asks, and `--dry-run` says so. On a failure the script
+  refuses and leaves the pin at the new image, and the way back it names is the compose files that
+  image ran under as well as its reference, with what the re-read stamp shows: whether that image
+  resolves it or the dump must be restored first.
+- **The previous version is not in root's record of checked versions**, as after the emergency
+  command (2.1). The pre-flight says so. On a failure the script refuses and leaves the pin at the
+  new image, naming the way back:
+  `sudo shekel-deploy-unchecked --rollback <previous full reference>`, whose pre-flight reads the
+  stamp.
 
-**A rollback by hand** is `shekel-deploy --rollback <previous full reference>`: the reference whole,
-`<address>@sha256:<digest>`, as those refusals print it, or as the deploy printed its
+**A rollback by hand** is `sudo shekel-deploy --rollback <previous full reference>`: the reference
+whole, `<address>@sha256:<digest>`, as those refusals print it, or as the deploy printed its
 `current pin:`. It does what the automatic rollback does: it runs the copy on this machine, pulls
-nothing and checks no signature, so it works where the image's address serves it no longer, as the
-old address after a move; a reference the daemon does not hold is refused before anything is
-touched. It keeps the rest of a deploy: the pre-flight, which refuses up front if the previous image
-cannot resolve the stamp (the restore below is then the way back) or cannot run under the compose
-files in place (the compose files it ran under go back with it), the dump, the rewrite, the health
-wait, and the automatic rollback of its own failure to the pin it found.
+nothing and checks no signature again, so it works where the image's address serves it no longer, as
+the old address after a move. A reference root's record does not hold
+(`/var/lib/shekel/checked-versions`, one a line), or the daemon does not, is refused before anything
+is touched. It keeps the rest of a deploy: the pre-flight, which refuses up front if the previous
+image cannot resolve the stamp (the restore below is then the way back) or cannot run under the
+compose files in place (the compose files it ran under go back with it), the dump, the rewrite, the
+health wait, and the automatic rollback of its own failure to the pin it found.
+
+**A rollback changes the image alone**, so the previous version runs under the failed release's
+files until its own are installed. Each kind of rollback, the restore too, warns of that and prints
+the install that ends it. Run it, then make the stack's containers again under those files, since
+compose does not see that a mounted file's text changed:
+
+```bash
+sudo shekel-install <the previous version's commit, as the warning printed it>
+cd /etc/shekel && sudo docker compose up -d --force-recreate --wait; echo "exit=$?"
+```
 
 **Read the saved log first** (the path is in the output and the ntfy alert). The migrate container's
 log comes first and names the deploy step that failed; the app's follows. Together they say whether
@@ -152,10 +203,10 @@ a restart can clear it.
 **When the re-pinned previous image does not come up either.** After a health failure the script
 then ends `rollback container also unhealthy; manual intervention required`. It prints the same line
 when the re-pin's own `compose up` failed and usually nothing started (finding BAL-540); after a
-compose failure it prints `WARN: revert compose up also failed; container state unknown.` instead.
-The re-pin's `up` runs the previous image's deploy in the migrate service first, so a fault both
-images meet in the deploy fails that `up` as well, with the app created and not started:
-`docker compose ps -a` shows `shekel-prod-migrate` exited with a nonzero code, and
+compose failure it prints `WARN: the revert's compose up failed, or its containers do not run`
+instead, and the version. The re-pin's `up` runs the previous image's deploy in the migrate service
+first, so a fault both images meet in the deploy fails that `up` as well, with the app created and
+not started: `docker ps -a` shows `shekel-prod-migrate` exited with a nonzero code, and
 `docker logs shekel-prod-migrate` names the step. The previous image knows the stamp's revision, so
 the migration level is not the cause; something both images meet is: schema drift the stamp does not
 record, the data, or the environment. Whether the dump can help turns on step 3: if the saved log
@@ -167,17 +218,18 @@ restoring the dump (below) is a candidate.
 
 An app whose deploy passed but whose own start fails crash-loops under `restart: unless-stopped`,
 each pass restarting gunicorn alone: since card step#2166 the app's start runs no deploy. Docker
-waits between passes, from a tenth of a second up to about a minute, so `docker compose ps` may show
-it `Up` for seconds at a time with `(health: starting)` during a pass or `Restarting` during a wait.
-The tell is `docker inspect shekel-prod-app --format '{{.State.Status}} {{.RestartCount}}'`: a state
-of `restarting`, or a restart count that grows between two readings two minutes apart. Stop it
-before repairing and start it after, with an `up` that runs the deploy again first:
+waits between passes, from a tenth of a second up to about a minute, so `docker ps` may show it `Up`
+for seconds at a time with `(health: starting)` during a pass or `Restarting` during a wait. The
+tell is `docker inspect shekel-prod-app --format '{{.State.Status}} {{.RestartCount}}'`: a state of
+`restarting`, or a restart count that grows between two readings two minutes apart. Stop it before
+repairing and start it after, with an `up` that runs the deploy again first. `.env` is root's, so
+compose takes `sudo` there:
 
 ```bash
-cd /opt/docker/shekel
-docker compose stop app      # a crash-looping app retries on its own under `restart: unless-stopped`
+cd /etc/shekel
+sudo docker compose stop app      # a crash-looping app retries on its own under `restart: unless-stopped`
 # ... repair what the saved log names ...
-docker compose up -d app     # the deploy, in the migrate service, then the app
+sudo docker compose up -d app     # the deploy, in the migrate service, then the app
 ```
 
 A missing audit trigger is the case the X-cv rehearsal measured: every image since C-13 counts them
@@ -218,47 +270,33 @@ trigger identical to the dropped one and no table changed.)
 
 **Restoring discards everything written since the dump was taken** -- minutes of real entries in a
 budgeting app. The restore keeps the failed state first, as a safety dump beside the dump, and names
-it, so that window stays recoverable. The restore is `scripts/restore.sh` of the checkout
-`shekel-deploy` runs from, the command its refusal prints; with production's settings it is the
-third below:
+it, so that window stays recoverable. It is one command (ruling#5486), whose two arguments the
+refusal and its alert print, and it asks for a password:
 
 ```bash
-cd /opt/docker/shekel
-
-# 1. STOP THE APP FIRST.  A live app writes during the restore, and under
-#    `restart: unless-stopped` a crash-looping one comes back up until it
-#    is stopped.  The restore stops it only after its safety dump.
-docker compose stop app
-
-# 2. Put the pin back BEFORE the restore: the previous image's full
-#    reference, as the refusal printed it.  The restore ends by starting the
-#    app with docker compose, which runs the image .env pins: the failed
-#    release's image must never start on the restored database.  A sed, not
-#    `shekel-deploy --rollback`, whose pre-flight refuses a stamp the previous
-#    image cannot resolve, as this one is until the restore.
-sed -i 's|^SHEKEL_IMAGE=.*|SHEKEL_IMAGE=<previous full reference>|' /opt/docker/shekel/.env
-
-# 3. Restore the dump shekel-deploy named in its output.  It asks before it
-#    changes anything; answer y.
-BACKUP_LOCAL_DIR=/home/josh/shekel-backups ~/projects/Shekel/scripts/restore.sh \
-    '/home/josh/shekel-backups/shekel_prod_predeploy_<digest>_<ts>.dump'; echo "exit=$?"
+sudo shekel-restore <previous full reference> \
+    /var/lib/shekel/dumps/shekel_prod_predeploy_<digest>_<ts>.dump; echo "exit=$?"
 ```
 
-The script checks that the dump decodes end to end before it changes anything, then takes the safety
-dump and stops the app. It restores the dump in ONE transaction that first drops the app's schemas,
-so a table the failed release's migration added goes with them (`pg_restore --clean` alone drops
-only what the dump holds, and refused on such a table: finding#3674), and a restore that fails part
-way changes nothing. It then hands every object to the owner login, `shekel_owner`, with the
-database container's provisioning script, as a dump from before the cutover names the superuser as
-each one's owner; and starts the app the way docker compose made it, read from the app container's
-own labels, so the previous image's deploy runs in the migrate service before its app serves. Exit 0
-with `Application container is healthy` ends the rollback; exit 0 with
-`did not become ready within 60s` means the app is still starting or failing, and
-`docker logs shekel-prod-app` says which. Any other exit prints the state it left and what to run
+It asks nothing before it starts, since the command typed is the answer. First it refuses, with
+nothing changed, a version root's record or the machine's docker does not hold, a dump outside
+`/var/lib/shekel/dumps` or one that does not decode end to end, and a version that cannot resolve
+the stamp the dump holds or cannot run under the compose files in place. Then, in this order:
+
+1. It stops the app, so nothing is written between the safety dump and the restore.
+2. It puts the pin back on the previous version, so the failed release never starts on the restored
+   database.
+3. It runs the installed `scripts/restore.sh`, which takes the safety dump and restores the dump in
+   ONE transaction that first drops the app's schemas, so a table the failed release's migration
+   added goes with them (`pg_restore --clean` alone drops only what the dump holds, and refused on
+   such a table: finding#3674), and a restore that fails part way changes nothing. It then hands
+   every object to the owner login, `shekel_owner`, with the database container's provisioning
+   script, as a dump from before the cutover names the superuser as each one's owner; and starts the
+   app, so the previous image's deploy runs in the migrate service before its app serves.
+4. It waits up to 4 minutes for both containers to run the version healthy, and alerts either way.
+
+`restore OK:` and `exit=0` end the rollback. Any other end prints the state it left and what to run
 next: after a transaction that rolled back, the same command again once its error is put right.
-`BACKUP_LOCAL_DIR` names where the safety dump goes; the script's own default,
-`/var/backups/shekel`, is root's, and a directory it cannot write is refused by name before it asks
-(finding#4251).
 
 **After any rollback**, automatic, by hand or by the restore, the image production runs is graded by
 the check it passed at its own release: `deploy/verify_prod_deploy.sh` at the commit the image was
@@ -280,148 +318,153 @@ A new install follows the README's Quick Start. The backup scripts (`backup.sh`,
 `backup_retention.sh`, `verify_backup.sh`; `docs/backup_runbook.md` 3.1 schedules them) are neither
 among the files it downloads nor in the image, so they run from a checkout of this repository.
 
-### 2.5 Shared-mode Deployment and Config Sync
+### 2.5 Production's Files and How a Change Reaches Them
 
 The maintainer's homelab runs Shekel in **shared mode**: the bundled `shekel-prod-nginx` service is
 parked in the `disabled` profile and a separately-managed Nginx at `/opt/docker/nginx/` proxies
 traffic from the dedicated `shekel-frontend` Docker bridge to `shekel-prod-app:8000`. The Shekel app
 is NOT on the wider `homelab` network: that network hosts unrelated co-tenants (Jellyfin, Immich,
 UniFi) and would expose Gunicorn directly to any of their compromise paths (audit findings
-F-020/F-129 closed in Commit C-33). The version-controlled copies of the runtime configs live under
-`deploy/`:
+F-020/F-129 closed in Commit C-33).
 
-| Repo path | Runtime path on the host |
-|-----------|--------------------------|
-| `docker-compose.yml` | `/opt/docker/shekel/docker-compose.yml` |
-| `deploy/docker-compose.prod.yml` | `/opt/docker/shekel/docker-compose.override.yml` |
-| `deploy/valkey/` (`users.acl`, `start.sh`) | `/opt/docker/shekel/deploy/valkey/` |
-| `deploy/postgres/provision_roles.sh` (0755) | `/opt/docker/shekel/deploy/postgres/provision_roles.sh` |
-| `deploy/nginx-shared/nginx.conf` | `/opt/docker/nginx/nginx.conf` |
-| `deploy/nginx-shared/conf.d/shekel.conf` | `/opt/docker/nginx/conf.d/shekel.conf` |
+The repository is the source of truth for every file below, and the host's copy matches it byte for
+byte; drift between them is a deployment-integrity bug (security-2026-04-15 finding F-021).
 
-The repo is the source of truth. The on-host copies must match byte-for-byte; drift between them is
-a deployment-integrity bug (security-2026-04-15 finding F-021). `shekel-deploy` copies none of them:
-a release that changes one runs its host steps (2.6).
+| Repo path | Runtime path on the host | Put there by |
+|-----------|--------------------------|--------------|
+| `docker-compose.yml` | `/etc/shekel/docker-compose.yml` | `shekel-install` |
+| `deploy/docker-compose.prod.yml` | `/etc/shekel/docker-compose.override.yml` | `shekel-install` |
+| `deploy/valkey/` (`users.acl`, `start.sh`) | `/etc/shekel/deploy/valkey/` | `shekel-install` |
+| `deploy/postgres/provision_roles.sh` (0755) | `/etc/shekel/deploy/postgres/provision_roles.sh` | `shekel-install` |
+| `deploy/nginx-shared/nginx.conf` | `/opt/docker/nginx/nginx.conf` | a copy by hand |
+| `deploy/nginx-shared/conf.d/shekel.conf` | `/opt/docker/nginx/conf.d/shekel.conf` | a copy by hand |
 
-#### Bringing up shared mode (first-time)
+`shekel-install` puts more in place than the stack reads, the deploy and the nightly audit cleanup
+among it: `packages/shekel-prod/PKGBUILD` lists every file. What no package holds is the host's own,
+root's, in `/etc/shekel`: `.env`, `secrets/` (`docs/runbook_secrets.md`), and postgres's certificate
+and key in `deploy/postgres/` (4.12).
 
-```bash
-# On the host:
-cd /opt/shekel
-git checkout dev && git pull --ff-only
+#### A change to the stack's files
 
-# Ensure the dedicated shekel-frontend network exists.  The subnet
-# is pinned so Gunicorn's FORWARDED_ALLOW_IPS literal matches it.
-# Audit finding F-015 + F-020 (Commit C-33).
-docker network ls --filter name=shekel-frontend
-# If missing:
-docker network create shekel-frontend \
-    --driver bridge \
-    --subnet 172.32.0.0/24
+A change to a file `shekel-install` puts in place lands in `dev` as any other change does and
+reaches production by a release, which installs the files of the image's own commit before it
+deploys the image (2.1). Never edit an installed file: the deploy refuses while one has changed.
+Undoing the edit by hand does not end that, since pacman compares each file's time too (measured
+2026-12-22, pacman 7.1.0); installing again does, `sudo shekel-install <the installed commit>`,
+which `pacman -Q shekel-prod` names.
 
-# Edit /opt/docker/docker-compose.yml so the shared nginx service
-# attaches to shekel-frontend in addition to the networks it already
-# joins.  cloudflared does not: it reaches nginx over its own
-# edge-tunnel bridge (ruling#3942).  Apply with:
-#   cd /opt/docker && docker compose up -d nginx
+An install restarts no container. When the new text reaches the running stack:
 
-# Edit /opt/docker/cloudflared/config.yml so the shekel ingress rule
-# points to ``http://nginx:80`` instead of straight at
-# ``http://shekel-prod-app:8000``.  Restart cloudflared after the
-# edit:
-#   cd /opt/docker && docker compose up -d cloudflared
+- **A compose file:** at the deploy, whose `up` makes the app's containers again, and the database's
+  or Valkey's where the file changed that service.
+- **`deploy/valkey/`:** once Valkey restarts, `docker restart shekel-prod-valkey` after the deploy,
+  since compose does not see that a mounted file's text changed. Limited requests fail closed for
+  the seconds it is down.
+- **`provision_roles.sh`:** once the database's container restarts, `docker restart shekel-prod-db`.
+  It runs at a cluster's first boot, in a restore and by hand, each with the old text until then.
 
-# The runtime override location is /opt/docker/shekel/.  Either:
-#  (a) keep that directory as a thin wrapper that copies the files
-#      from the repo on each pull, or
-#  (b) invoke compose against the repo files directly.
-docker compose \
-  -f /opt/shekel/docker-compose.yml \
-  -f /opt/shekel/deploy/docker-compose.prod.yml \
-  up -d
-```
+A change that needs more than its files (a renamed `.env` variable, a new file under `secrets/`, a
+restart above) carries host steps of its own, in 2.6.
 
-#### Editing the shared-Nginx configuration
+#### A change to the shared Nginx's files
+
+They are the homelab's stack's, in no package of this repository, so a release that changes one
+carries the copy as a host step (2.6), from the main checkout once it is at the release's commit:
 
 ```bash
-# 1. Edit and commit on the dev branch.
-#    (work happens in the repo, NOT on the runtime files)
-$EDITOR deploy/nginx-shared/nginx.conf
-$EDITOR deploy/nginx-shared/conf.d/shekel.conf
-git add deploy/nginx-shared/
-git commit -m "deploy(nginx): <what changed>"
-git push
+# 1. Copy each changed file into place.
+cp ~/projects/Shekel/deploy/nginx-shared/nginx.conf         /opt/docker/nginx/nginx.conf
+cp ~/projects/Shekel/deploy/nginx-shared/conf.d/shekel.conf /opt/docker/nginx/conf.d/shekel.conf
 
-# 2. On the host, pull and copy into place.
-cd /opt/shekel
-git pull --ff-only
-sudo cp deploy/nginx-shared/nginx.conf            /opt/docker/nginx/nginx.conf
-sudo cp deploy/nginx-shared/conf.d/shekel.conf    /opt/docker/nginx/conf.d/shekel.conf
+# 2. Validate before reload.
+docker exec nginx nginx -t
 
-# 3. Validate before reload.
-sudo docker exec nginx nginx -t
+# 3. Reload without dropping connections.
+docker exec nginx nginx -s reload
 
-# 4. Reload without dropping connections.
-sudo docker exec nginx nginx -s reload
-
-# 5. Confirm the change is live.
+# 4. Confirm the change is live.
 curl -sSI https://shekel.saltyreformed.com | head
 ```
 
-If `nginx -t` reports an error in step 3, do not reload. Restore the previous file with
-`git restore` on the host or `git checkout HEAD~1 -- deploy/nginx-shared/...`, copy it back into
-place, and rerun `nginx -t`.
-
-#### Editing the shared-mode compose override
+If `nginx -t` reports an error in step 2, do not reload. Write the previous text back, which the
+homelab's repository holds, and rerun `nginx -t`:
 
 ```bash
-# 1. Edit and commit on the dev branch.
-$EDITOR deploy/docker-compose.prod.yml
-git add deploy/docker-compose.prod.yml
-git commit -m "deploy(compose): <what changed>"
-git push
-
-# 2. On the host, pull and copy into place.
-cd /opt/shekel
-git pull --ff-only
-sudo cp deploy/docker-compose.prod.yml /opt/docker/shekel/docker-compose.override.yml
-
-# 3. Validate the merged compose.
-cd /opt/docker/shekel
-docker compose config >/dev/null
-
-# 4. Recreate affected services.
-docker compose up -d
+git -C /opt/docker show HEAD:nginx/nginx.conf > /opt/docker/nginx/nginx.conf
 ```
+
+`cp` and `>` write into the file that is there. The container mounts `nginx.conf` as one file, so a
+`git checkout` or an `mv`, each of which puts a new file in its place, never reaches the running
+Nginx.
 
 #### Verifying the host matches the repo
 
-A drift-check helper is reserved at `scripts/config_audit.py` (implemented in remediation commit
-C-49). Until that lands, verify manually:
+The package's files are checked against what its install wrote, and its version names the commit
+they are from; the Nginx's two against the main checkout, at that commit:
 
 ```bash
-diff -u /opt/shekel/deploy/nginx-shared/nginx.conf            /opt/docker/nginx/nginx.conf
-diff -u /opt/shekel/deploy/nginx-shared/conf.d/shekel.conf    /opt/docker/nginx/conf.d/shekel.conf
-diff -u /opt/shekel/docker-compose.yml                        /opt/docker/shekel/docker-compose.yml
-diff -u /opt/shekel/deploy/docker-compose.prod.yml            /opt/docker/shekel/docker-compose.override.yml
-diff -ru /opt/shekel/deploy/valkey                            /opt/docker/shekel/deploy/valkey
-diff -u /opt/shekel/deploy/postgres/provision_roles.sh        /opt/docker/shekel/deploy/postgres/provision_roles.sh
+pacman -Q shekel-prod
+sudo pacman -Qkk shekel-prod; echo "exit=$?"
+diff -u ~/projects/Shekel/deploy/nginx-shared/nginx.conf         /opt/docker/nginx/nginx.conf
+diff -u ~/projects/Shekel/deploy/nginx-shared/conf.d/shekel.conf /opt/docker/nginx/conf.d/shekel.conf
 ```
 
-Any non-empty diff is an incident: investigate before re-syncing, because the host change may carry
-an undocumented production fix that must be brought into the repo first.
+`0 altered files`, `exit=0` and two empty diffs are a match. Anything else is an incident:
+investigate before installing or copying again, because the host change may carry an undocumented
+production fix that must be brought into the repo first. Every deploy makes the package's check
+itself and refuses on a difference.
+
+#### Bringing up shared mode on a new machine
+
+The homelab's `RESTORE.md` and `bootstrap.sh` rebuild this host, from its backups; these are
+Shekel's parts of it.
+
+1. Install `homelab-apply`, then production's package, `sudo shekel-install <commit>`, each by
+   `forge/host/README.md`. The commit is the one the image to run was built from.
+
+2. Put back what no package holds: `.env`, and `secrets/` with each file's group and mode
+   (`docs/runbook_secrets.md`, "Disaster Recovery"). Make postgres's certificate and key if the
+   backup does not hold them (4.12.1).
+
+3. Make the `shekel-frontend` network. The subnet is pinned so Gunicorn's `FORWARDED_ALLOW_IPS`
+   literal matches it (audit findings F-015 and F-020, Commit C-33):
+
+   ```bash
+   docker network ls --filter name=shekel-frontend
+   # If missing:
+   docker network create shekel-frontend \
+       --driver bridge \
+       --subnet 172.32.0.0/24
+   ```
+
+4. In `/opt/docker/docker-compose.yml`, attach the shared nginx service to `shekel-frontend` in
+   addition to the networks it already joins (`docker compose up -d nginx` there applies it).
+   cloudflared does not join it: it reaches nginx over its own `edge-tunnel` bridge (ruling#3942),
+   and the Shekel ingress rule in `/opt/docker/cloudflared/config.yml` goes through nginx, never
+   straight at `http://shekel-prod-app:8000` (`deploy/README.md`, "Shared Mode").
+
+5. Start the stack, whose first boot on an empty database volume makes the three logins, then
+   restore the newest dump into it (3.2):
+
+   ```bash
+   cd /etc/shekel && sudo docker compose up -d --wait; echo "exit=$?"
+   ```
 
 ### 2.6 Host Steps a Release Carries
 
-`shekel-deploy` changes one thing in production, the image pin, and its automatic rollback re-pins
-the previous image onto whatever host files are in place, or refuses when that image cannot run
-under them (2.3). It copies none of 2.5's host copies and writes nothing under
-`/opt/docker/shekel/secrets/`. A card whose change needs the host changed too writes the steps here,
-one subsection naming the card, each with its rollback and what was measured; `/release` runs them
-at its step 11 for each card the release carries, after the developer's "Logged out, deploy now",
-from `~/projects/Shekel` at `main`. A step marked as coming before the merge into `main` runs at
-`/release` step 5 instead, and one marked as coming before the dry run at step 9. Once production
-runs a card, its subsection is history, and the next change to this section deletes it.
+A release is two commands (2.1): `shekel-install` puts the files of production's package in place,
+and `shekel-deploy` changes the image pin, its automatic rollback re-pinning the previous image onto
+whatever files are in place, or refusing when that image cannot run under them (2.3). Neither writes
+what no package holds (`.env`, `secrets/`, postgres's certificate and key, the shared Nginx's
+files), and neither restarts a container because a mounted file's text changed (2.5). A card whose
+change needs one of those writes the steps here, one subsection naming the card, each with its
+rollback and what was measured; `/release` runs them at its step 11 for each card the release
+carries, after the developer's "Logged out, deploy now", from `~/projects/Shekel` at `main`. A step
+that needs root is the developer's to run, since the `sudo` rule names those two commands alone. A
+step marked as coming before the merge into `main` runs at `/release` step 5 instead, and one marked
+as coming before the dry run at step 9. Where a subsection says how its release runs, `/release`
+reads that before its step 1, and it wins over the skill's own words. Once production runs a card,
+its subsection is history, and the next change to this section deletes it.
 
 #### Production moves to `/etc/shekel` and `/var/lib/shekel` (step#5223)
 
@@ -452,9 +495,15 @@ To go back, run the ways back of the steps done, the last one first.
 
 **How this release runs.** It is `/release`, but for these:
 
-- **The command is today's**, `shekel-deploy` with no `sudo`, wherever `/release` runs a dump, a dry
-  run or the deploy before step 2 below: a link into `~/projects/Shekel`, whose script writes its
-  dumps to `~/shekel-backups/` and the pin to `/opt/docker/shekel/.env`.
+- **The command is today's**, `shekel-deploy` with no `sudo`, wherever `/release` says
+  `sudo shekel-deploy` before step 2 below (its steps 4, 9 and 11): a link into `~/projects/Shekel`,
+  whose script writes its dumps to `~/shekel-backups/`, where they stay, and the pin to
+  `/opt/docker/shekel/.env`. What it does, and every way back from it, is 2.1 and 2.3 as they stood
+  at production's commit, never this file's: `git show "$BASE":docs/runbook/2_deployment.md`.
+- **`/release` step 1 reads the container's name** from `~/projects/Shekel/deploy/shekel-deploy.sh`,
+  since `/etc/shekel` is not there yet.
+- **`/release` step 9 installs nothing**, step 2 below being this release's install, and "Not now"
+  at its step 10 leaves no file to put back.
 - **`~/projects/Shekel` stays at production's commit until step 12**, so `/release` step 8's
   fast-forward of it waits, and its `uv sync` with it; the resync of `dev` does not. At `C` that
   script looks for production in `/etc/shekel` and refuses, `/etc/shekel/.env not readable`, with
@@ -728,7 +777,9 @@ cp ~/projects/Shekel/deploy/nginx-shared/nginx.conf /opt/docker/nginx/nginx.conf
     && docker exec nginx nginx -t; echo "exit=$?"
 ```
 
-It prints `exit=0`. The way back is `git -C /opt/docker checkout -- nginx/nginx.conf`.
+It prints `exit=0`. The way back writes the old text into the file nginx holds open, which a
+`git checkout` would replace with another:
+`git -C /opt/docker show HEAD:nginx/nginx.conf > /opt/docker/nginx/nginx.conf`.
 
 **13. Today's folder goes** (the developer's), once every step above has held. What production reads
 in it was copied at step 3. The rest is older copies of the compose files and `.env`, the audit
@@ -755,7 +806,8 @@ settled before it. Root's record holds no earlier version, so from here a rollba
 refused, and the emergency command, `sudo shekel-deploy-unchecked --rollback <its full reference>`,
 is the way to it while that version resolves the database's stamp. Where it does not, because this
 release added a migration, the way back is a restore, which takes only a version in the record; with
-today's folder in place it is step 4's way back and then 2.3's restore.
+today's folder in place it is step 4's way back and then the restore of 2.3 as it stood at the
+commit this release replaced ("How this release runs" says how to read it).
 
 Last, the developer logs out of the desktop and in again, which gives every session step 7's groups.
 

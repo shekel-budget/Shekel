@@ -50,7 +50,10 @@ also `docs/runbook_secrets.md`.
 [PostgreSQL :5432]         -- Docker container, multi-schema, audit triggers
 ```
 
-### Key Paths on the Proxmox Host
+### Key Paths on the Host
+
+A self-hosted install keeps its files in one directory, `/opt/shekel` in this runbook. Production's
+are root's, in two (2.5): everything it runs in `/etc/shekel`, and its dumps in `/var/lib/shekel`.
 
 | Path | Purpose |
 |------|---------|
@@ -61,12 +64,16 @@ also `docs/runbook_secrets.md`.
 | `/opt/shekel/deploy/nginx-bundled/nginx.conf` | Bundled-Nginx config (committed copy) |
 | `/opt/shekel/deploy/nginx-shared/nginx.conf` | Shared-Nginx main config (committed copy) |
 | `/opt/shekel/deploy/nginx-shared/conf.d/shekel.conf` | Shared-Nginx vhost (committed copy) |
-| `/opt/docker/shekel/docker-compose.override.yml` | Runtime shared-mode override; mirrors `deploy/docker-compose.prod.yml` |
+| `/etc/shekel/docker-compose.yml`, `docker-compose.override.yml` | Production's compose files: the base file and `deploy/docker-compose.prod.yml`, installed by `shekel-install` |
+| `/etc/shekel/deploy/`, `/etc/shekel/scripts/` | Production's deploy, restore and certificate scripts, and the files its containers mount, installed the same way |
+| `/etc/shekel/.env` | Production's settings, the image pin among them |
+| `/etc/shekel/secrets/` | Production's secrets, one file each (`docs/runbook_secrets.md`) |
+| `/var/lib/shekel/checked-versions` | The versions a rollback or a restore may return to (2.1) |
+| `/var/lib/shekel/dumps/` | Production's dumps: the nightly `shekel-<stamp>.dump`, the newest three (Schedule, below), and the deploy's `shekel_prod_*.dump`. The group `shekel-dumps` reads them |
 | `/opt/docker/nginx/nginx.conf` | Runtime shared-Nginx main config; mirrors `deploy/nginx-shared/nginx.conf` |
 | `/opt/docker/nginx/conf.d/shekel.conf` | Runtime shared-Nginx vhost; mirrors `deploy/nginx-shared/conf.d/shekel.conf` |
 | `/etc/cloudflared/config.yml` | Cloudflare Tunnel configuration |
 | `/root/.cloudflared/` | Tunnel credentials (cert.pem, tunnel JSON) |
-| `/opt/docker/shekel/backups/` | The nightly dumps, `shekel-<stamp>.dump`, the newest three (Schedule, below) |
 
 ### Container Inventory
 
@@ -82,9 +89,11 @@ Measured against the running maintainer host 2026-08-08. The nginx row differs b
 
 ### Script Inventory
 
-Each Python script runs from `/opt/docker/shekel` in a one-shot container of the service that holds
-the login it needs, and only that one: `docker compose run --rm --no-deps --pull never <service>`.
-The migrate service logs in as the database owner, `shekel_owner`; the app service as the web login,
+Each Python script runs in a one-shot container of the service that holds the login it needs, and
+only that one: `docker compose run --rm --no-deps --pull never <service>`, from the directory that
+holds the compose files. In production that is `/etc/shekel`, whose `.env` only root reads, so
+`docker compose` takes `sudo` there: `cd /etc/shekel && sudo docker compose run ...`. The migrate
+service logs in as the database owner, `shekel_owner`; the app service as the web login,
 `shekel_app`, which reads and writes data and cannot delete an audit row or change the schema.
 `--no-deps` runs no deploy first, and `--pull never` keeps the run off the registry (the app
 service's `pull_policy: always` would otherwise pull). `docker exec shekel-prod-app` reaches neither
@@ -93,10 +102,13 @@ the secrets the entrypoint loaded.
 
 | Script | Purpose | Usage |
 |--------|---------|-------|
-| `shekel-deploy` | **Production deploy** (digest-pinned GHCR image + cosign) | `shekel-deploy [sha256:... ] [--dry-run] [--no-verify]`, `shekel-deploy --rollback <address>@sha256:... [--dry-run]`, or `shekel-deploy --dump-only` |
+| `shekel-install` | **Production's files**: installs its package from a commit of `main` (2.1) | `sudo shekel-install <commit>` |
+| `shekel-deploy` | **Production deploy** (digest-pinned GHCR image + cosign, 2.1) | `sudo shekel-deploy [sha256:...] [--dry-run]`, `sudo shekel-deploy --rollback <address>@sha256:... [--dry-run]`, or `sudo shekel-deploy --dump-only` |
+| `shekel-deploy-unchecked` | The emergency deploy: the same, with no signature check and no record (2.1) | `sudo shekel-deploy-unchecked`, with `shekel-deploy`'s arguments |
+| `shekel-restore` | Production's way back past a migration: the previous version and the dump, in one command (2.3) | `sudo shekel-restore <address>@sha256:... /var/lib/shekel/dumps/<dump>.dump` |
 | `deploy/verify_prod_deploy.sh` | Read-only check of production after a deploy | `deploy/verify_prod_deploy.sh [SINCE]` |
 | `scripts/backup.sh` | Create database backup | `./scripts/backup.sh [--no-nas] [--local-dir DIR]` |
-| `scripts/restore.sh` | Restore the database from a nightly backup or a pre-deploy dump (`.dump`) | `BACKUP_LOCAL_DIR=/home/josh/shekel-backups ./scripts/restore.sh <backup_file>`, the directory its safety dump goes in |
+| `scripts/restore.sh` | Restore the database from a nightly backup or a `pg_dump -Fc` dump (`.dump`), under the version that is running | `BACKUP_LOCAL_DIR=<directory> ./scripts/restore.sh <backup_file>`, the directory its safety dump goes in; in production 3.2's form |
 | `scripts/verify_backup.sh` | Verify backup integrity | `./scripts/verify_backup.sh <backup_file>` |
 | `scripts/backup_retention.sh` | Prune old backups | `./scripts/backup_retention.sh [--dry-run]` |
 | `scripts/integrity_check.py` | Validate database integrity (reads only) | `docker compose run --rm --no-deps --pull never app python scripts/integrity_check.py [--verbose] [--category CAT]` |
@@ -115,16 +127,15 @@ naming the setting that service lacks (`DATABASE_URL`, `TOTP_ENCRYPTION_KEY`).
 
 ### Schedule
 
-Measured on the host 2026-12-21. It has no cron: each scheduled job is a systemd timer, installed
-under `/etc/systemd/system/`, whose log is `journalctl -u <its name>.service`. Times are the host's,
-Eastern, and each timer starts at random up to the delay shown after its time.
-`systemctl list-timers` says when each last ran and runs next.
+The times were measured on the host 2026-12-21, and the folders are those production moved to since
+(step#5223, 2.6). It has no cron: each scheduled job is a systemd timer, whose log is
+`journalctl -u <its name>.service`. Times are the host's, Eastern, and each timer starts at random
+up to the delay shown after its time. `systemctl list-timers` says when each last ran and runs next.
 
 | Daily at | Timer | What it does for Shekel |
 |----------|-------|-------------------------|
-| 02:00, up to 15 min late | `restic-snapshot.timer` | Dumps the production database (`pg_dump -Fc`) to `/opt/docker/shekel/backups/shekel-<stamp>.dump`, keeping the newest three, then takes the host's local snapshot of `/opt/docker`, the dump with it |
-| 02:45, up to 10 min late | `restic-offsite.timer` | Takes the host's offsite snapshot of `/opt/docker`, the night's dump with it |
-| 03:00, up to 5 min late | `docker-backup.timer` | Copies `/opt/docker/shekel/docker-compose.yml`, among the host's compose files |
+| 02:00, up to 15 min late | `restic-snapshot.timer` | Dumps the production database (`pg_dump -Fc`) to `/var/lib/shekel/dumps/shekel-<stamp>.dump`, keeping the newest three, then takes the host's local snapshot, which holds `/etc` and `/var/lib/shekel`: production's files, its secrets and its dumps |
+| 02:45, up to 10 min late | `restic-offsite.timer` | Takes the host's offsite snapshot, which holds the same two folders |
 | 03:30, up to 5 min late | `shekel-audit-cleanup.timer` | Deletes audit-log rows older than `AUDIT_RETENTION_DAYS` (365), below |
 | 05:00, up to 5 min late | `shekel-image-scan.timer` | Scans the production image for known vulnerabilities |
 
@@ -135,11 +146,12 @@ the nightly dump. Nothing here runs `scripts/backup.sh` or `scripts/backup_reten
 nightly dump is the host's own, and `docs/backup_runbook.md` 3.1 says how to schedule those scripts
 on a host that uses them.
 
-The audit cleanup's units are `shekel-audit-cleanup.service` and its `shekel-audit-cleanup.timer`.
-Its 03:30 is after the night's dump and both snapshots, which ended by 03:00 every night of the week
-to 2026-12-21, so a row it deletes is in that night's backup; only the clock orders them, no unit.
-The installed copies are under `/etc/systemd/system/`, and reference copies beside the compose files
-in `/opt/docker/shekel/`. The service runs, from `/opt/docker/shekel`:
+The first two are the homelab's own scripts. The audit cleanup's units are production's package's,
+`shekel-audit-cleanup.service` and `shekel-audit-cleanup.timer` in `/usr/lib/systemd/system/`. Its
+03:30 is after the night's dump and both snapshots, which ended by 03:00 every night of the week to
+2026-12-21, so a row it deletes is in that night's backup; only the clock orders them, no unit. The
+timer reads `static` in `systemctl list-unit-files`, since the package enables it with a link of its
+own. The service runs as root, from `/etc/shekel`:
 
 ```bash
 /usr/bin/docker compose run --rm --no-deps --pull never migrate python scripts/audit_cleanup.py

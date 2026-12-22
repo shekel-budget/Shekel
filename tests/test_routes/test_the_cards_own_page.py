@@ -304,7 +304,7 @@ class TestTheChipsBeforeTheDueDate:
     """Before the due date the minimum and grace are the plan's answer, said so."""
 
     def test_a_plan_that_pays_it_in_full(self, auth_client, seed_user, seed_periods):
-        """The Jan 5 statement: $800.00 owed, due Tue Jan 27, nothing left, minimum met, grace kept.
+        """The Jan 5 statement: $800.00 owed, due Tue Jan 27, none left, minimum met, grace kept.
 
         The Jan 16 payoff row pays $900.00, not below the $800.00 balance, by
         Jan 27: $0.00 left; the $25.00 minimum met; grace kept.  All as planned.
@@ -445,9 +445,8 @@ class TestTheCreditUsedChip:
 class TestACardInCredit:
     """Every figure in the page's words: a credit says so, never with a minus sign."""
 
-    def test_the_hero_the_statement_and_the_path_say_credit(
-        self, auth_client, seed_user, seed_periods,
-    ):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_hero_the_statement_and_the_path_say_credit(self, auth_client, seed_user):
         """Trued up to a $50.00 credit Jan 4: the Jan 5 statement is "$50.00 credit".
 
         The statement's balance is the end of Jan 4, the true-up's $50.00
@@ -484,10 +483,10 @@ class TestTheDayPath:
     ):
         """Jan 4 to Jan 27: $800.00, then $900.00 from Jan 12, then $0.00 from Jan 16.
 
-        The path starts at the end of Jan 4, the Jan 5 statement's balance, and
-        ends on its Jan 27 due date: 24 days.  The Jan 5 close is marked on Jan
-        4's point (index 0), which holds its balance; the due date on its own
-        (index 23); today, Jan 8, is index 4, where the line turns dashed.
+        The path starts at the end of Jan 4, the last day the Jan 5 statement
+        covers, and ends on its Jan 27 due date: 24 days.  The Jan 5 close is
+        marked on Jan 4's point (index 0); the due date on its own (index 23);
+        today, Jan 8, is index 4, where the line turns dashed.
         """
         card, _template = _paid_by_payoff(seed_user, seed_periods)
 
@@ -506,9 +505,41 @@ class TestTheDayPath:
         assert chart["due_dates"] == [{"at": 23, "on": "Jan 27"}]
         caption = re.search(r'<div class="acctd-chart-cap">(.*?)</div>', page, re.DOTALL)
         assert _words(caption.group(1)) == (
-            "What the card owes at the end of each day, from the Jan 5 statement "
-            "to the Jan 27 due date. Solid up to today, dashed ahead."
+            "What the card owes at the end of each day, from Jan 4, the last day "
+            "the Jan 5 statement covers, to the Jan 27 due date. Solid up to "
+            "today, dashed ahead."
         )
+        assert (
+            f'aria-label="What {card.name} owes at the end of each day, from Jan '
+            f'4, the last day the Jan 5 statement covers, to the Jan 27 due date"'
+        ) in page
+
+    def test_money_still_to_reach_the_card_parts_its_line_from_the_statement(
+        self, auth_client, seed_user, seed_periods,
+    ):
+        """$800 bought Jan 3 and $300 sent Jan 4, not marked paid: the statement is $500.00.
+
+        The Jan 5 statement counts the $300 by its date: $800 - $300 = $500.00
+        owed, which its chip states.  The card holds the $300 from the day it
+        reaches the card, tomorrow (Jan 9, ruling R-G), so the line reads
+        $800.00 from Jan 4 through today (five points) and $500.00 from Jan 9
+        to Jan 27 (19).  The chart marks the close by its date alone
+        (task#5728), so it states no statement figure for its line to
+        contradict: the script labelled the close with Jan 4's point,
+        "Jan 5 statement $800.00 owed", until then.
+        """
+        card = _card(seed_user)
+        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        _one_off(seed_user, card, seed_periods[0], "300.00", _JAN_4)
+
+        page = _page(auth_client, card)
+        chart = _chart(page)
+
+        assert _chip(page, "card-chip-statement") == (
+            ["pulse-chip"], "Jan 5 statement $500.00 owed closed Jan 5",
+        )
+        assert chart["owed"] == [Decimal("800.00")] * 5 + [Decimal("500.00")] * 19
+        assert chart["closes"] == [{"at": 0, "on": "Jan 5"}]
 
     def test_a_dormant_card_has_no_statement(self, auth_client, seed_user, seed_periods):
         """No terms: the hero, and in place of the chips and the path, where to save them."""
@@ -553,12 +584,11 @@ class TestTheBandFragment:
 class TestTheGates:
     """404 for not-found, not-yours and not-a-card alike; each paired with a card that routes."""
 
+    @pytest.mark.usefixtures("seed_periods")
     @pytest.mark.parametrize(
         "path", ["card", "card/band", "card/purchases", "card/balance-hero"],
     )
-    def test_another_owners_card(
-        self, auth_client, seed_user, seed_periods, second_user, path,
-    ):
+    def test_another_owners_card(self, auth_client, seed_user, second_user, path):
         """The victim's card is 404 to the attacker, whose own card is 200."""
         own = _card(seed_user)
         victim = _card(second_user)
@@ -570,10 +600,11 @@ class TestTheGates:
         assert refused.status_code == 404
         assert served.status_code == 200
 
+    @pytest.mark.usefixtures("seed_periods")
     @pytest.mark.parametrize(
         "path", ["card", "card/band", "card/purchases", "card/balance-hero"],
     )
-    def test_a_checking_account(self, auth_client, seed_user, seed_periods, path):
+    def test_a_checking_account(self, auth_client, seed_user, path):
         """Checking has no card page: 404, where a card's is 200."""
         card = _card(seed_user)
         db.session.commit()
@@ -588,13 +619,14 @@ class TestTheGates:
 class TestTheLinksThatNamedTheCashPage:
     """Every link that named the cash page for a card names the card's page."""
 
+    @pytest.mark.usefixtures("seed_periods")
     @pytest.mark.parametrize("statements_page", [
         "statements", "statements/reconcile", "statements/merchants",
     ])
     def test_the_statements_pages_go_back_to_the_cards_page(
-        self, auth_client, seed_user, seed_periods, statements_page,
+        self, auth_client, seed_user, statements_page,
     ):
-        """Each statements page's Back to Account goes to the card's page; checking's to its own."""
+        """Each statements page's Back to Account opens the card's page; checking's its own."""
         card = _card(seed_user)
         db.session.commit()
         checking = seed_user["account"]
@@ -607,8 +639,9 @@ class TestTheLinksThatNamedTheCashPage:
         assert f"/accounts/{card.id}/details" not in on_card
         assert f'<a href="/accounts/{checking.id}/details{back}' in on_checking
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_the_terms_edit_offers_todays_terms_on_the_cards_page(
-        self, auth_client, seed_user, seed_periods,
+        self, auth_client, seed_user,
     ):
         """Editing a version, "Start from today's terms instead" opens the card's page form."""
         card = _card(seed_user)

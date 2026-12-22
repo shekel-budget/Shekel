@@ -1,8 +1,11 @@
 {% from "_money_macros.html" import money, worded %}
 {# A card page's band (step#1035; rulings #5541, #5543, #5671 and #5673): what
    the card owes and the payment that pays it, the latest statement's figures
-   as chips beside it, and what the card owes at the end of each day from that
-   statement to a due date.  The checking page's band grammar (.pulse-canvas /
+   as chips beside it, and what the card owes at the end of each day from the
+   last day that statement covers to a due date.  The chart marks each
+   statement by its close alone: its balance is the chip's, which counts money
+   into the card by its date, where the chart's line holds it from the day it
+   reaches the card (task#5728).  The checking page's band grammar (.pulse-canvas /
    .nw-sky / .nw-hero* / .pulse-chip* / .pulse-chart), its additions in
    card.css.
 
@@ -103,15 +106,17 @@
   </div>
 
   {% if statement is not none %}
+  {% set path_start = statement.figures.day_path.owed_by_day[0][0] %}
   {% set path_end = statement.figures.day_path.owed_by_day[-1][0] %}
   <div class="pulse-chart">
     <canvas id="card-day-path-canvas" data-chart='{{ chart_json }}'
             role="img"
-            aria-label="What {{ account.name }} owes at the end of each day, from the {{ latest.closes.strftime('%b %-d') }} statement to the {{ path_end.strftime('%b %-d') }} due date"></canvas>
+            aria-label="What {{ account.name }} owes at the end of each day, from {{ path_start.strftime('%b %-d') }}, the last day the {{ latest.closes.strftime('%b %-d') }} statement covers, to the {{ path_end.strftime('%b %-d') }} due date"></canvas>
   </div>
   <div class="acctd-chart-cap">
-    What the card owes at the end of each day, from the {{ latest.closes.strftime('%b %-d') }} statement
-    to the {{ path_end.strftime('%b %-d') }} due date. Solid up to today, dashed ahead.
+    What the card owes at the end of each day, from {{ path_start.strftime('%b %-d') }}, the last day
+    the {{ latest.closes.strftime('%b %-d') }} statement covers, to the {{ path_end.strftime('%b %-d') }} due date.
+    Solid up to today, dashed ahead.
   </div>
   {% else %}
   <div class="acctd-empty" id="card-no-statement">

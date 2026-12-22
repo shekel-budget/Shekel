@@ -104,9 +104,12 @@ def _day_path_chart(path: DayPath, today: date) -> str:
     ruling#5542), so the tooltip reads "$50.00 credit" for a card in credit
     and the script states no sign rule.  ``today_index`` is the pass's day's
     position, where the solid line turns dashed.  Each close is marked on the
-    point of the day before it, which holds its statement's balance (the cycle
+    point of the day before it, the last day its statement covers (the cycle
     is closed-open), and each due date on its own day; a close whose day
-    before falls before the path's first day is marked on that first day.
+    before falls before the path's first day is marked on that first day.  A
+    close is marked by its date alone (task#5728): the point under it is what
+    the card held, not its statement's balance, which the band's chip states
+    (:class:`StatementOnBand`).
 
     Args:
         path: The card's :class:`~app.services.card_page.DayPath`, which holds

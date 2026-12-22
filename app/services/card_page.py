@@ -34,9 +34,10 @@ cannot disagree:
 * **Credit used** is :func:`app.services.card_figures.credit_used` of what it
   owes, on the day that is as of.
 * **The day path** is what the card owes at the end of each day
-  (:func:`app.services.balance_at.cash_daily_balance_series`), from the latest
-  statement's balance to the next due date, with every close and due date in
-  that span marked.
+  (:func:`app.services.balance_at.cash_daily_balance_series`), from the last
+  day the latest statement covers to the next due date, with every close and
+  due date in that span marked.  Its points are what the card held, which is
+  not always a statement's balance (:class:`DayPath`).
 
 Every figure is OWED (ruling#5542): positive when the owner owes, negative for
 a card holding a credit, through the one flip
@@ -93,16 +94,28 @@ _ONE_DAY = timedelta(days=1)
 class DayPath:
     """What the card owes at the end of each day, from its latest statement to a due date.
 
+    Each point is what the card holds at the end of its day, and money into
+    the card is held from the day it reaches it: a payment dated in the past
+    and not marked paid no earlier than tomorrow (ruling R-G), unless a
+    balance typed since holds it (ruling#2963).  A statement's balance counts
+    money into the card by its date (ruling#2910,
+    :func:`app.services.balance_at.statement_closed_on`), so the point of the
+    day before a close is its statement's balance only while no money dated
+    by then is still to reach the card.  Close 5, $800 bought Jan 3 and $300
+    sent Jan 4, unmarked, read Jan 8: the Jan 5 statement is $500.00, and Jan
+    4's point is $800.00, as is every point until the $300 reaches the card
+    Jan 9.
+
     Attributes:
-        owed_by_day: ``(day, owed at its end)`` for every day from the end of
-            the day before the latest statement's close, whose figure is that
-            statement's balance (the cycle is closed-open,
+        owed_by_day: ``(day, owed at its end)`` for every day from the day
+            before the latest statement's close, the last day that statement
+            covers (the cycle is closed-open,
             :attr:`~app.services.card_statement.CycleWindow.valuation_date`),
             through the latest statement's due date, or the next due date once
             that has passed, ascending (:func:`_day_path`).
         closes: Every close date inside that span, ascending: each ends the
-            cycle before it, so its statement's balance is the point of the
-            day before it.  The latest statement's close is the first.
+            cycle before it, whose last day is the day before it.  The latest
+            statement's close is the first.
         due_dates: Every due date inside that span, ascending; the span's last
             day is the last.
     """
@@ -177,7 +190,7 @@ def _day_path(
     versions: "list[CreditCardParams]",
     latest: StatementToFallDue,
 ) -> DayPath:
-    """Return what *card* owes each day from *latest*'s balance to a due date.
+    """Return what *card* owes each day from the last day *latest* covers to a due date.
 
     The path ends on *latest*'s own due date, the one its figures are asked
     of, until that has passed, and then on the next due date, the first on or

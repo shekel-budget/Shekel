@@ -382,14 +382,14 @@ class TestCreditUsed:
 
 
 class TestTheDayPath:
-    """What is owed each day, from the latest statement's balance to a due date."""
+    """What is owed each day, from the last day the latest statement covers to a due date."""
 
     def test_from_the_close_to_its_due_date(self, seed_user, seed_periods):
         """Read Jan 8: Jan 4 to Jan 27, the Jan 5 close and the Jan 27 due date marked.
 
         $800 from Jan 3, $900 from Jan 12, and Jan 16's payoff row pays the
-        $900, so $0.00 from Jan 16.  Jan 4's point is the Jan 5 statement's
-        balance.
+        $900, so $0.00 from Jan 16.  Jan 4 is the last day the Jan 5
+        statement covers.
         """
         card = _card(seed_user)
         _bought(seed_user, card, seed_periods)

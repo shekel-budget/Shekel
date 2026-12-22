@@ -12,7 +12,7 @@
  *   figures     each day's figure as the page states it, never negative
  *   words       each day's word, "owed" or "credit"
  *   today_index the pass's day: solid through it, dashed after
- *   closes      [{at, on}] each close, on the point holding its balance
+ *   closes      [{at, on}] each close, on the last day its statement covers
  *   due_dates   [{at, on}] each due date
  *
  * Floats exist only at that serialization boundary, and the words are the
@@ -21,8 +21,13 @@
  *
  * The line is stepped: a day's figure is a balance held through that day,
  * so it is drawn flat to the next day's tick.  The landmarks are each
- * statement (a muted dashed line labelled with its balance), each due date,
- * and Today in the accent.
+ * statement (a muted dashed line labelled with its close), each due date,
+ * and Today in the accent.  A statement's landmark states no figure
+ * (task#5728): its balance is the band's statement chip's, which counts money
+ * into the card by its date, and the point under the landmark is what the
+ * card held, which counts it from the day it lands, so the two part while a
+ * payment dated before the close has not reached the card.  Every figure this
+ * chart states is its own line's.
  */
 
 (function () {
@@ -73,7 +78,7 @@
     data.closes.forEach(function (close) {
       list.push({
         at: close.at,
-        label: narrow ? close.on : close.on + " statement " + worded(data, close.at),
+        label: narrow ? close.on : close.on + " statement",
         color: tones.muted,
         align: close.at === last ? "right" : "left",
         row: 0

@@ -181,9 +181,18 @@ invariants 4 and 5.
 **Reference tables: IDs for logic, strings for display only.** Never compare against string `name`
 columns in Python or Jinja; the rule and its gates are in `.claude/rules/coding.md`.
 
-**No new package without approval.** Dependencies are declared in `pyproject.toml` and locked in
-`uv.lock`. Ask before `uv add` or `uv lock`: the edit hook flags a change to either file only after
-the edit is made, and never sees a `uv` command.
+**A new package follows Josh's policy** (ruling#5823). Dependencies are declared in `pyproject.toml`
+and locked in `uv.lock`. A session adds a package, a test, lint or build tool too, without asking,
+recorded as a Decision on its card (rule 8), when all of these hold: it is needed (neither the
+standard library nor a package the lock holds does the job as correctly, and a security check comes
+from a maintained library, never written by hand); it is maintained (a release in the last 12
+months, an open-source licence, a maintainer or organisation behind it); it is small (it brings at
+most 2 other packages into the lock, and caps no package the lock holds below the version the lock
+holds); it is pinned like the rest (a range in `pyproject.toml`, every file by its hash in
+`uv.lock`); and, if the image installs it, it makes no network call while the app runs and needs no
+new service, secret or system package. Anything else is asked (rule 8's third kind). Check the
+policy before `uv add` or `uv lock`: the edit hook flags a change to either file only after the edit
+is made, and never sees a `uv` command.
 
 **Production is Docker (Gunicorn, Nginx, Cloudflare Tunnel) on bare-metal Arch Linux**: no Ubuntu
 packages, no exposed ports, no systemd, in any file that builds or runs it.

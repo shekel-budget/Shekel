@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # PostToolUse (Write|Edit|MultiEdit): block when a dependency file is modified.
-# New dependencies require developer approval (CLAUDE.md: "No new package without
-# approval. Dependencies are declared in `pyproject.toml` and locked in `uv.lock`").
-# Reads the edited path from the stdin JSON payload (see _hooklib.sh). Exit 2
-# surfaces the change to Claude so it pauses and confirms rather than proceeding
-# silently.
+# A new package follows Josh's policy (CLAUDE.md, "A new package follows Josh's
+# policy", ruling#5823): one that meets it is added and recorded as a Decision on
+# the card, and anything else is asked. Reads the edited path from the stdin JSON
+# payload (see _hooklib.sh). Exit 2 surfaces the change to Claude so it checks the
+# change against the policy rather than proceeding silently.
 #
 # Matches both files (ruling balance:R-BAL294): pyproject.toml declares every
 # package, the dev tools CI and the local venv install included, and uv.lock
@@ -23,9 +23,9 @@ esac
 
 {
     echo "=== DEPENDENCY CHANGE: $FILE modified ==="
-    echo "New dependencies require developer approval (runtime AND dev: CI and the"
-    echo "local venv install the dev group too). Confirm this package (or version bump)"
-    echo "was discussed before proceeding."
+    echo "A new package (runtime AND dev: CI and the local venv install the dev group"
+    echo "too) must meet the package policy in CLAUDE.md and be recorded as a Decision on"
+    echo "the card; anything outside the policy is asked of Josh before proceeding."
     echo ""
     # hook_repo_root forks git, but its exit status is printf's and its own
     # || absorbs a git failure, so it

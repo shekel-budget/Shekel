@@ -107,9 +107,7 @@ def _set_status(txn, status_enum):
     are display only.  The suites this moved from queried
     ``Status.filter_by(name=...)`` directly, and this assigned ``status_id``
     past the seam; :func:`~app.services.status_seam.apply_status_change`
-    reaches the status the cases below need (Cancelled; the legacy Credit
-    case writes its status as a column, since no door enters Credit after
-    task#3057).
+    reaches the status the cases below need (Cancelled).
     """
     status_seam.apply_status_change(txn, ref_cache.status_id(status_enum))
 
@@ -146,21 +144,23 @@ class TestOnlyProjectedRowsContribute:
     plan LOADER narrows on in SQL
     (:func:`~app.services.cash_ledger.planned_cash_rows`) and the entries-aware
     reservation re-applies -- so the loader and the door cannot disagree
-    about which rows are in the plan.  A row that has settled, been cancelled,
-    or carries the legacy Credit status is money that is no longer a
+    about which rows are in the plan.  A row that has settled or been
+    cancelled is money that is no longer a
     RESERVATION: either it already moved (and the walk counts it) or it never
     will.
 
     **Only the SETTLED case has a firing control, and that is stated rather
     than left to be discovered.**  Measured: deleting the ``is_projected`` gate
-    fails the settled test alone.  A Cancelled or Credit row is
+    fails the settled test alone.  A Cancelled row is
     OVER-DETERMINED -- ``Transaction.effective_amount`` independently returns
     ``0`` for a status flagged ``excludes_from_balance``, so the gate and the
     valuation both zero it and no mutation of one can be seen through the
-    other.  Those two tests pin a real user-visible property (a cancelled bill
-    must not reduce a projected balance) with defence in depth behind it; they
-    are NOT evidence that the gate works, and reading them as such is the N-69
-    mistake.  They were equally over-determined in the suite they moved from.
+    other.  Its test pins a real user-visible property (a cancelled bill
+    must not reduce a projected balance) with defence in depth behind it; it
+    is NOT evidence that the gate works, and reading it as such is the N-69
+    mistake.  It was equally over-determined in the suite it moved from, as
+    was the legacy Credit status's case, which went at step#1034 with the
+    last row stored in Credit (ruling#5552).
     """
 
     def test_a_settled_row_contributes_nothing(
@@ -199,27 +199,6 @@ class TestOnlyProjectedRowsContribute:
             )
             _add_outstanding_purchases(db.session, seed_user, txn, [("200.00", False)])
             _set_status(txn, StatusEnum.CANCELLED)
-            db.session.commit()
-
-            assert planned_deltas([txn], _unreconciled(txn)) == {txn: _ZERO}
-
-    def test_a_credit_status_row_contributes_nothing(
-        self, app, db, seed_user, seed_periods,
-    ):
-        """The legacy Credit status is excluded from the reduction.
-
-        An entry-capable row should never reach Credit (OQ-10); this pins the
-        legacy edge rather than endorsing it.  Figure: 0.00 (reduction: (0.00, 0.00)).
-        (Was: the balance stayed at 5000.00.)  The status is written as a
-        column: no door enters Credit since task#3057, and
-        production holds no Credit row that tracks purchases (2026-11-09).
-        """
-        with app.app_context():
-            txn = create_envelope_txn(
-                seed_user, db.session, seed_periods[1], "Groceries", Decimal("500.00"),
-            )
-            _add_outstanding_purchases(db.session, seed_user, txn, [("300.00", True)])
-            txn.status_id = ref_cache.status_id(StatusEnum.CREDIT)
             db.session.commit()
 
             assert planned_deltas([txn], _unreconciled(txn)) == {txn: _ZERO}

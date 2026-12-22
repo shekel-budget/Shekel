@@ -45,7 +45,6 @@ from tests._test_helpers import (
 )
 
 from ._helpers import _TODAY, _budgeted, _read
-from tests._legacy_credit import plant_old_credit
 
 
 def _true_ups_of(lines, account):
@@ -99,17 +98,6 @@ def _revert(txn):
     transaction_service.apply_requested_status(
         txn, ref_cache.status_id(StatusEnum.PROJECTED),
     )
-
-
-def _revert_then_credit(txn):
-    """Revert *txn*, then put it in the old Credit shape, which leaves the plan.
-
-    Planted (``tests._legacy_credit``): since task#2929 the press
-    settles a row on its card, so it no longer takes a row out of the plan.
-    """
-    _revert(txn)
-    _db.session.flush()
-    plant_old_credit(txn)
 
 
 def _revert_then_cancel(txn):
@@ -172,8 +160,8 @@ class TestASourceThatLeftHasNoLine:
 
     @pytest.mark.parametrize(
         "leave",
-        [_revert, _revert_then_credit, _revert_then_cancel, _delete],
-        ids=["revert", "revert-then-credit", "revert-then-cancel", "delete"],
+        [_revert, _revert_then_cancel, _delete],
+        ids=["revert", "revert-then-cancel", "delete"],
     )
     def test_a_bill_that_left_reads_as_if_it_never_settled(
         self, app, db, seed_user, seed_periods, leave,
@@ -187,10 +175,12 @@ class TestASourceThatLeftHasNoLine:
         balance for a later day, absorbs it: the true-up becomes ``5,000.00
         - (1,000.00 - 148.32) = 4,148.32`` (the controls: the source entered
         the movement lines AND moved a correction).  Each exit takes the
-        movement out of the dated set -- a revert un-dates it, Credit and
-        Cancel follow a revert, a delete removes the row with its movements
-        -- and the whole read, the true-up back at 4,000.00 included, is then
-        the read from before the settle.
+        movement out of the dated set -- a revert un-dates it, Cancel follows
+        a revert, a delete removes the row with its movements -- and the
+        whole read, the true-up back at 4,000.00 included, is then the read
+        from before the settle.  An old Credit after a revert was an exit
+        until step#1034: no row stores Credit since (ruling#5552), and a
+        Credit press settles the row on its card.
         """
         with app.app_context():
             checking = seed_user["account"]

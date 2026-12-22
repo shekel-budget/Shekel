@@ -1,5 +1,6 @@
 """Rows the engine writes: a projected transaction, the one row a template or transfer definition
-generates in a period, a one-off's row, and a bare settled row's covering movement.
+generates in a period, a one-off's row, a bare settled row's covering movement, and the
+statuses a row stores.
 """
 
 from decimal import Decimal
@@ -528,3 +529,20 @@ def _the_one_row_the_engine_writes(engine, template, period):
             "already claims it (0), or it fires more than once there (2+)"
         )
     return created[0]
+
+
+def stored_statuses():
+    """Return every status a row stores, in the enum's order: each but Credit.
+
+    Credit is the status a row on a card is DRAWN as
+    (``status_seam.drawn_status_id``), never one a row stores: step#1034's
+    migration put every row stored in it on the card (ruling#5552).  Read by
+    the tests that store a row, or a transfer, in each status in turn, so a
+    status added to the enum is stored by them the day it is added.
+
+    Returns:
+        A tuple of :class:`~app.enums.StatusEnum` members.
+    """
+    # pylint: disable=import-outside-toplevel  -- the module convention.
+    from app.enums import StatusEnum
+    return tuple(member for member in StatusEnum if member is not StatusEnum.CREDIT)

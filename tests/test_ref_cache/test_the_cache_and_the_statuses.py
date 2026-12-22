@@ -219,11 +219,14 @@ class TestEffectiveAmount:
     def test_effective_amount_returns_zero_for_excluded_status(
         self, app, db, seed_user, seed_periods
     ):
-        """effective_amount returns Decimal('0') for Credit status
+        """effective_amount returns Decimal('0') for Cancelled status
         (excludes_from_balance=True).
+
+        Asked of a Credit row until step#1034: no row stores Credit since
+        (ruling#5552), and Cancelled is the stored status carrying the flag.
         """
         with app.app_context():
-            credit_id = ref_cache.status_id(StatusEnum.CREDIT)
+            cancelled_id = ref_cache.status_id(StatusEnum.CANCELLED)
             expense_type = (
                 db.session.query(TransactionType)
                 .filter_by(name="Expense").one()
@@ -231,7 +234,7 @@ class TestEffectiveAmount:
 
             txn = one_off_row_of(
                 seed_periods[0],
-                name="Credited Expense",
+                name="Cancelled Expense",
                 amount=Decimal("250.00"),
                 user_id=seed_periods[0].user_id,
                 account_id=seed_user["account"].id,
@@ -239,7 +242,7 @@ class TestEffectiveAmount:
                 transaction_type_id=expense_type.id,
                 category_id=seed_user["categories"]["Groceries"].id,
             )
-            txn.status_id = credit_id
+            txn.status_id = cancelled_id
             db.session.flush()
 
             assert settled_contribution(txn) == Decimal("0")

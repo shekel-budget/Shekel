@@ -8,9 +8,10 @@ conditional) plus two identically-bodied helpers under different names.
 ``ref_cache``-backed source. This file pins the predicate's behavior at
 the boundaries that matter:
 
-- Every status's contribution decision under the seeded
+- Every stored status's contribution decision under the seeded
   ``excludes_from_balance`` matrix (``Projected``, ``Paid``,
-  ``Received``, ``Credit``, ``Cancelled``, ``Settled``).
+  ``Received``, ``Cancelled``; no row stores ``Credit``, which a row on
+  a card is drawn as, since step#1034).
 - Soft-deleted rows always exclude regardless of status.
 - The SQLAlchemy clause and the Python predicate classify a mixed-status
   seeded set identically -- the load-bearing parity test that prevents
@@ -52,7 +53,7 @@ from app.utils.balance_predicates import (
     is_projected_clause,
     settled_status_ids,
 )
-from tests._test_helpers import one_off_row_of
+from tests._test_helpers import one_off_row_of, stored_statuses
 
 
 def _make_txn(db, seed_user, seed_periods, status_member, *, is_deleted=False):
@@ -103,24 +104,13 @@ class TestIsBalanceContributing:
             txn = _make_txn(db, seed_user, seed_periods, StatusEnum.PROJECTED)
             assert is_balance_contributing(txn) is True
 
-    def test_credit_excluded(self, app, db, seed_user, seed_periods):
-        """C2-2: a Credit txn does not contribute to the balance.
-
-        ``Credit`` is one of the two seed rows with
-        ``excludes_from_balance=True`` (settled elsewhere via credit
-        card, so the projected checking balance must not subtract it).
-        """
-        with app.app_context():
-            txn = _make_txn(db, seed_user, seed_periods, StatusEnum.CREDIT)
-            assert is_balance_contributing(txn) is False
-
     def test_cancelled_excluded(self, app, db, seed_user, seed_periods):
         """C2-3: a Cancelled txn does not contribute to the balance.
 
-        ``Cancelled`` is the second seed row with
-        ``excludes_from_balance=True``. Pinning ``Credit`` and
-        ``Cancelled`` separately documents that the predicate honors
-        the whole exclusion set, not just one row.
+        ``Cancelled`` is the status a row stores that carries
+        ``excludes_from_balance=True``.  ``Credit``, the other seed row
+        carrying it, was pinned beside it until step#1034: no row stores
+        Credit since (ruling#5552).
         """
         with app.app_context():
             txn = _make_txn(db, seed_user, seed_periods, StatusEnum.CANCELLED)
@@ -184,24 +174,22 @@ class TestPredicateClauseParity:
     def test_clause_matches_predicate(self, app, db, seed_user, seed_periods):
         """C2-6: clause-filtered IDs == Python-filtered IDs on a realistic mix.
 
-        Seeded mix: one txn per StatusEnum member (6 rows) plus a
-        second Projected txn marked ``is_deleted=True`` (7 rows total).
+        Seeded mix: one txn per status a row stores (4 rows) plus a
+        second Projected txn marked ``is_deleted=True`` (5 rows total).
         Expected classification:
 
         - Projected (live): contributing
         - Paid:             contributing
         - Received:         contributing
-        - Credit:           excluded (excludes_from_balance)
         - Cancelled:        excluded (excludes_from_balance)
-        - Settled:          contributing
         - Projected (soft-deleted): excluded (is_deleted)
 
-        Both paths must return exactly the four contributing IDs.
+        Both paths must return exactly the three contributing IDs.
         """
         with app.app_context():
             txns_by_status = {
                 member: _make_txn(db, seed_user, seed_periods, member)
-                for member in StatusEnum
+                for member in stored_statuses()
             }
             deleted_projected = _make_txn(
                 db, seed_user, seed_periods,
@@ -486,12 +474,12 @@ class TestIsProjected:
     ):
         """A txn with any other status returns ``False``.
 
-        Iterates every non-Projected ``StatusEnum`` member so a future
-        new status added to the enum cannot silently be classified as
-        Projected by omission.
+        Iterates every non-Projected status a row stores
+        (``stored_statuses``) so a future new status added to the enum
+        cannot silently be classified as Projected by omission.
         """
         with app.app_context():
-            for member in StatusEnum:
+            for member in stored_statuses():
                 if member is StatusEnum.PROJECTED:
                     continue
                 txn = _make_txn(db, seed_user, seed_periods, member)
@@ -526,9 +514,10 @@ class TestIsCancelled:
     in ``app/routes/grid/`` (skip-cancelled row-key collection,
     mirroring the templates' ``!= STATUS_CANCELLED`` guards) and
     ``entry_service.create_entry`` (block entries on
-    cancelled-status transactions). Narrower than
-    ``is_balance_contributing``: ``Credit`` is excluded from balance
-    but is NOT cancelled, and the grid still renders the Credit row.
+    cancelled-status transactions).  It was graded narrower than
+    ``is_balance_contributing`` on a row stored in Credit, excluded from
+    balance but not cancelled, until step#1034: no row stores Credit since
+    (ruling#5552).
     """
 
     def test_is_cancelled_true_for_cancelled_txn(
@@ -544,37 +533,15 @@ class TestIsCancelled:
     def test_is_cancelled_false_for_non_cancelled_txn(
         self, app, db, seed_user, seed_periods,
     ):
-        """A txn with any other status returns ``False`` -- including
-        ``Credit`` (which shares ``excludes_from_balance=True`` with
-        Cancelled but is rendered with strike-through, not omitted).
-        """
+        """A txn in any other status a row stores returns ``False``."""
         with app.app_context():
-            for member in StatusEnum:
+            for member in stored_statuses():
                 if member is StatusEnum.CANCELLED:
                     continue
                 txn = _make_txn(db, seed_user, seed_periods, member)
                 assert is_cancelled(txn) is False, (
                     f"is_cancelled returned True for {member.name}"
                 )
-
-    def test_is_cancelled_narrower_than_balance_contributing(
-        self, app, db, seed_user, seed_periods,
-    ):
-        """A ``Credit`` txn is NOT cancelled, but IS excluded from
-        balance.
-
-        Pins the documented contract: ``is_cancelled`` and
-        ``is_balance_contributing`` are independent predicates with
-        different membership sets. The grid uses ``is_cancelled`` to
-        omit only Cancelled rows; ``is_balance_contributing`` excludes
-        both Cancelled AND Credit from numeric balance contribution.
-        """
-        with app.app_context():
-            credit_txn = _make_txn(
-                db, seed_user, seed_periods, StatusEnum.CREDIT,
-            )
-            assert is_cancelled(credit_txn) is False
-            assert is_balance_contributing(credit_txn) is False
 
 
 class TestIsDone:
@@ -602,14 +569,14 @@ class TestIsDone:
     def test_is_done_false_for_non_paid_txn(
         self, app, db, seed_user, seed_periods,
     ):
-        """A txn with any other status returns ``False``.
+        """A txn in any other status a row stores returns ``False``.
 
-        Includes ``Settled``, which is also ``is_settled=True`` but
+        Includes ``Received``, which is also ``is_settled=True`` but
         a distinct ref-table row; ``is_done`` is narrow status
         equality and must not collapse the two.
         """
         with app.app_context():
-            for member in StatusEnum:
+            for member in stored_statuses():
                 if member is StatusEnum.DONE:
                     continue
                 txn = _make_txn(db, seed_user, seed_periods, member)
@@ -637,14 +604,14 @@ class TestIsProjectedClause:
         ``is_projected_clause(Transaction)`` returns only the
         Projected IDs.
 
-        Seeded matrix: one transaction per StatusEnum member (6
+        Seeded matrix: one transaction per status a row stores (4
         rows). Expected: the clause selects exactly the Projected
         row.
         """
         with app.app_context():
             txns_by_status = {
                 member: _make_txn(db, seed_user, seed_periods, member)
-                for member in StatusEnum
+                for member in stored_statuses()
             }
             seeded_ids = {t.id for t in txns_by_status.values()}
 
@@ -681,7 +648,7 @@ class TestIsProjectedClause:
         with app.app_context():
             txns = [
                 _make_txn(db, seed_user, seed_periods, member)
-                for member in StatusEnum
+                for member in stored_statuses()
             ]
             seeded_ids = {t.id for t in txns}
 

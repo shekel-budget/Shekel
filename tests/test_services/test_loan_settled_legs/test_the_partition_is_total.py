@@ -7,7 +7,7 @@ that split claims of itself:
 * :class:`TestEveryStatusLandsOnce` -- the two halves together are every live,
   non-excluded transfer into the loan, once.  That is a claim about
   ``ref.statuses``, not about this code, so it is asserted over a loan
-  carrying one transfer in EVERY status rather than assumed.
+  carrying one transfer in EVERY status a row stores rather than assumed.
 * :class:`TestThePartitionReadsNoPricingTable` -- the partition loads no
   pricing input: the amount model's tables are not read.
 * :class:`TestThePartitionIsTotal` -- a transfer the partition cannot place
@@ -50,6 +50,7 @@ from tests._test_helpers import (
     generate_transfer_of,
     make_transfer_template,
     on_both_sides,
+    stored_statuses,
 )
 
 
@@ -232,10 +233,11 @@ class TestEveryStatusLandsOnce:
         exhaust the band the balance-excluded statuses leave standing.  That
         is a claim about the ``ref.statuses`` seed -- exactly the kind of set
         defined by subtraction that nobody re-censuses -- so a transfer is
-        created in EVERY status and the two are compared directly.  Seeding a
-        sixth status that is neither projected nor settled nor
-        balance-excluded would fail here rather than silently dropping its
-        payments from every loan schedule.
+        created in EVERY status a row stores (``stored_statuses``: each but
+        Credit, which no row stores since step#1034, ruling#5552) and the two
+        are compared directly.  Seeding a status that is neither projected
+        nor settled nor balance-excluded would fail here rather than silently
+        dropping its payments from every loan schedule.
 
         **Re-expressed at plan step balance:X-bi-6-4b** (developer approval
         under rule 5, 2026-09-24).  It compared the feed against
@@ -251,7 +253,7 @@ class TestEveryStatusLandsOnce:
         with app.app_context():
             loan = _make_loan(seed_user)
             db.session.commit()
-            for index, status in enumerate(StatusEnum):
+            for index, status in enumerate(stored_statuses()):
                 _transfer_to_loan(
                     seed_user, loan, seed_periods[index], Decimal("1500.00"),
                     status_enum=status,
@@ -276,7 +278,7 @@ class TestEveryStatusLandsOnce:
                 for transfer in db.session.query(Transfer).filter(
                     Transfer.to_account_id == loan.id,
                 )
-            ) == sorted(ref_cache.status_id(status) for status in StatusEnum)
+            ) == sorted(ref_cache.status_id(status) for status in stored_statuses())
 
             queried = sorted(
                 transfer.id
@@ -297,7 +299,7 @@ class TestEveryStatusLandsOnce:
             # Non-vacuous in both directions: the query must have kept some
             # transfers and dropped some, or "the two agree" says nothing.
             assert queried, "no transfer into the loan survived to partition"
-            assert len(queried) < len(list(StatusEnum)), (
+            assert len(queried) < len(stored_statuses()), (
                 "no status was excluded -- this case would pass over a "
                 "producer that simply read every transfer"
             )

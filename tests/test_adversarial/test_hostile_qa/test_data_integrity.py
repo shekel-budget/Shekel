@@ -28,7 +28,6 @@ from app.services import (
     transaction_service,
 )
 from tests._cards import add_card
-from tests._legacy_credit import plant_old_credit
 
 from ._helpers import _make_transaction, _make_savings_account
 
@@ -225,7 +224,13 @@ class TestCreditWorkflowEdgeCases:
 
 
 class TestCarryForwardEdgeCases:
-    """Probe carry_forward_service for source==target and credit handling."""
+    """Probe carry_forward_service where the source is the target.
+
+    ``test_carry_forward_preserves_credit_transactions`` stood here until
+    step#1034: a row stored in Credit stayed in its paycheck.  No row stores
+    Credit now (ruling#5552); a row on the card is stored Paid, and a Paid
+    row stays (``test_what_carries``).
+    """
 
     def test_carry_forward_source_equals_target(self, app, auth_client, seed_user, seed_periods):
         """Carry forward with source == target period returns 0 without modification.
@@ -255,43 +260,6 @@ class TestCarryForwardEdgeCases:
             db.session.refresh(txn)
             assert txn.pay_period_id == period_id
             assert txn.is_override is False  # Not modified by the guard
-
-    def test_carry_forward_preserves_credit_transactions(self, app, auth_client, seed_user, seed_periods):
-        """Carry forward should NOT move credit-status transactions.
-
-        Credit transactions are settled via their payback mechanism.
-        carry_forward_unpaid only moves 'projected' status items, so
-        credit-status items are correctly excluded.
-        """
-        with app.app_context():
-            # A transaction in the old Credit shape (status Credit, a payback).
-            txn = _make_transaction(seed_user, seed_periods, period_index=0)
-            db.session.commit()
-            plant_old_credit(txn)
-            db.session.commit()
-
-            # Also create a projected transaction in the same period.
-            projected_txn = _make_transaction(
-                seed_user, seed_periods, period_index=0, name="Groceries",
-                category_key="Groceries",
-            )
-            db.session.commit()
-
-            # Carry forward from period 0 to period 2.
-            count = carry_forward_service.carry_forward_unpaid(
-                seed_periods[0].id, seed_periods[2].id, seed_user["scenario"].id,
-                balance_ctx=BalanceContext.build(seed_user["user"].id),
-            )
-            db.session.commit()
-
-            # Only the projected transaction should be moved.
-            assert count == 1
-            db.session.refresh(projected_txn)
-            assert projected_txn.pay_period_id == seed_periods[2].id
-
-            # Credit transaction stays in its original period.
-            db.session.refresh(txn)
-            assert txn.pay_period_id == seed_periods[0].id
 
 
 # ══════════════════════════════════════════════════════════════════════

@@ -251,19 +251,6 @@ class TestTransactionEffectiveAmount:
             txn = self._make_txn(seed_user, seed_periods, "Paid", Decimal("150.00"))
             assert settled_contribution(txn) == Decimal("150.00")
 
-    def test_credit_status_returns_zero(self, app, db, seed_user, seed_periods):
-        """Credit-status transaction contributes Decimal('0').
-
-        Credit transactions are excluded from checking balance calculations
-        because the charge is on a credit card, not the checking account.
-        Expected: the contribution == Decimal('0') regardless of estimated_amount.
-        """
-        with app.app_context():
-            txn = self._make_txn(
-                seed_user, seed_periods, "Credit", Decimal("250.00"),
-            )
-            assert settled_contribution(txn) == Decimal("0")
-
     def test_cancelled_status_returns_zero(self, app, db, seed_user, seed_periods):
         """Cancelled transaction contributes Decimal('0').
 

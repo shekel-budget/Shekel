@@ -32,7 +32,6 @@ from tests._test_helpers import (
     settlement_if_settling,
 )
 from tests.test_services.test_card_payment_price import _card, _works_out
-from tests._legacy_credit import plant_old_credit
 
 from ._helpers import (
     _OLD_PRICE,
@@ -305,51 +304,45 @@ class TestTheDeclarationDecides:
     Until plan step X-au-c2 the OWN arm was inferred from ``is_override`` and
     from having left Projected -- neither of which
     ``ck_transactions_amount_ownership`` can see -- so four live doors could
-    write a row the schema admits and the resolver refuses.  Each of the four is
-    reached here on a DECLARED row (Credit's planted, no door since task#3057)
-    and shown to resolve through its relation
-    rather than falling into OWN and raising.
+    write a row the schema admits and the resolver refuses.  Each of the four
+    is reached here on a DECLARED row but Credit's, which no door enters since
+    task#3057 and no row stores since step#1034 (ruling#5552), and shown to
+    resolve through its relation rather than falling into OWN and raising.
     """
 
     @pytest.mark.parametrize("status", [
-        StatusEnum.DONE, StatusEnum.RECEIVED, StatusEnum.CREDIT,
-        StatusEnum.CANCELLED,
+        StatusEnum.DONE, StatusEnum.RECEIVED, StatusEnum.CANCELLED,
     ])
     def test_leaving_projected_does_not_take_a_declared_row_back(
         self, app, db, seed_user, seed_periods, status,
     ):
         """A declared row keeps its relation in every status a row can be in.
 
-        Credit and Cancelled are the unsettled half and they are why this is a
-        parametrize rather than a settled-only case (Credit an old row's alone
-        since task#3057, planted): both leave Projected WITHOUT
-        entering the settled band, so no freeze fires and no figure is written
-        back.  Under the inference such a row took the OWN arm and
-        ``_own_figure`` raised on its empty column -- and production carries 7
-        Cancelled and 2 Credit template-linked rows against a grid route that
-        loads every row in the window with no status predicate
+        Cancelled is the unsettled member and it is why this is a parametrize
+        rather than a settled-only case: it leaves Projected WITHOUT entering
+        the settled band, so no freeze fires and no figure is written back.
+        Under the inference such a row took the OWN arm and ``_own_figure``
+        raised on its empty column -- and production carried 7 Cancelled and
+        2 Credit template-linked rows against a grid route that loads every
+        row in the window with no status predicate
         (``routes/grid/_items.py``'s ``load_grid_items``), so the first
-        bucket to derive would have taken out the whole screen.
+        bucket to derive would have taken out the whole screen.  An old
+        Credit row was the other unsettled member until step#1034 put every
+        such row on the card, stored Paid (ruling#5552).
         """
         template = _priced_template(seed_user)
         txn = _template_row(seed_periods[0], template)
         status_id = ref_cache.status_id(status)
-        if status is StatusEnum.CREDIT:
-            # An OLD Credit row, the shape the 2 production rows have: no door
-            # enters Credit since task#3057, so it is planted as the
-            # deleted writer left it.
-            plant_old_credit(txn)
-        else:
-            # Through the seam, and the two settling arms record a figure no
-            # rule may answer: a resolver that read the settlement record
-            # instead of the series would answer 999.99 here rather than the
-            # old price.
-            status_seam.apply_status_change(
-                txn, status_id,
-                settlement=settlement_if_settling(
-                    txn, status_id, submitted=Decimal(_NOT_AN_ANSWER),
-                ),
-            )
+        # Through the seam, and the two settling arms record a figure no
+        # rule may answer: a resolver that read the settlement record
+        # instead of the series would answer 999.99 here rather than the
+        # old price.
+        status_seam.apply_status_change(
+            txn, status_id,
+            settlement=settlement_if_settling(
+                txn, status_id, submitted=Decimal(_NOT_AN_ANSWER),
+            ),
+        )
         db.session.flush()
         assert amount_rule(txn) is AmountRule.TEMPLATE
         assert _resolve(seed_user, txn) == _OLD_PRICE
@@ -459,14 +452,14 @@ class TestPricingReadsNoSTATUS:
     Finding **N-262**'s rule one tier down: status says whether a row COUNTS,
     never what prices it.  ``routes/grid/page.py`` prices every loaded row with
     no status predicate, and ``test_which_rule_prices_a_row.py`` records that
-    production carries 7
-    Cancelled and 2 Credit template-linked rows, so the arm is reachable the day
-    a cutover declares that bucket derived.
+    production carried 7 Cancelled and 2 Credit template-linked rows (step#1034
+    puts the Credit ones on the card, stored Paid), so the arm is reachable the
+    day a cutover declares that bucket derived.
     """
 
     @pytest.mark.parametrize(
         "status_enum",
-        [StatusEnum.CANCELLED, StatusEnum.CREDIT, StatusEnum.RECEIVED],
+        [StatusEnum.CANCELLED, StatusEnum.RECEIVED],
     )
     def test_a_paycheck_prices_the_same_whatever_its_status(
         self, app, db, seed_user, seed_periods, status_enum,
@@ -493,7 +486,7 @@ class TestPricingReadsNoSTATUS:
         )
 
     @pytest.mark.parametrize(
-        "status_enum", [StatusEnum.CANCELLED, StatusEnum.CREDIT],
+        "status_enum", [StatusEnum.CANCELLED],
     )
     def test_a_loan_payment_prices_the_same_whatever_its_status(
         self, app, db, seed_user, seed_periods, status_enum,
@@ -514,10 +507,10 @@ class TestPricingReadsNoSTATUS:
         balance:X-bi-6-4d-2** (ruling **R-BAL167** class 1): the status is the
         transfer's, its price is ``_resolve_transfer_amount``'s and the leg's
         contribution is ``_contribution_of``'s, where all three were the
-        checking-side shadow's.  No door moves a transfer to Credit -- the
-        state machine's transfer workflow has no Credit edge -- so, as on the
-        shadow, the status is written directly; the database holds it, since
-        no CHECK constrains a transfer's status.
+        checking-side shadow's.  The status is written directly, as on the
+        shadow.  A Credit case stood beside Cancelled until step#1034: no door
+        moves a transfer to Credit (the transfer workflow has no Credit edge),
+        and no row stores Credit since (ruling#5552).
 
         **Both are asked of a set door since step#4093**
         (ruling#4123: pricing one row is the amount model's own; a caller prices

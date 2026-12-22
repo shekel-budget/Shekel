@@ -28,7 +28,6 @@ from app.models.transaction import Transaction
 from app.services import status_seam, transaction_service
 from app.utils.dates import display_today
 from tests._cards import add_card, add_savings
-from tests._legacy_credit import plant_old_credit
 from tests._test_helpers import add_txn
 from tests.test_routes._statement_forms import ReconcileFormReader
 
@@ -156,14 +155,6 @@ class TestWhatTheRowIsDrawnAs:
         assert status_seam.covering_movement_of(refund).account_id == card.id
         assert status_seam.settled_on_a_card(refund) is False
         assert status_seam.drawn_status_id(refund) == _status(StatusEnum.RECEIVED)
-
-    def test_an_old_credit_row_is_drawn_as_credit(self, seed_user, seed_periods_today):
-        """Stored Credit holding its payback: drawn as stored, Credit."""
-        row = _groceries(seed_user, seed_periods_today)
-        plant_old_credit(row)
-        db.session.commit()
-
-        assert status_seam.drawn_status_id(_fresh(row.id)) == _status(StatusEnum.CREDIT)
 
 
 class TestWhatTheDropdownOffersAndReadsBack:

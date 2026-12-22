@@ -223,7 +223,7 @@ class TestCarryForwardEdgeCases:
     def test_carry_forward_skips_non_projected_transactions(
         self, app, db, seed_user, seed_periods,
     ):
-        """Only 'projected' transactions move; done/cancelled/credit stay.
+        """Only 'projected' transactions move; done/cancelled stay.
 
         Creates mixed-status transactions in the source period and verifies
         that only projected items are carried forward.
@@ -232,16 +232,16 @@ class TestCarryForwardEdgeCases:
             projected = db.session.query(Status).filter_by(name="Projected").one()
             done = db.session.query(Status).filter_by(name="Paid").one()
             cancelled = db.session.query(Status).filter_by(name="Cancelled").one()
-            credit = db.session.query(Status).filter_by(name="Credit").one()
             expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
 
-            # 2 projected (should move), 1 done, 1 cancelled, 1 credit (should stay).
+            # 2 projected (should move), 1 done, 1 cancelled (should stay).  A
+            # row stored in Credit stood here until step#1034: no row stores
+            # Credit since (ruling#5552).
             status_names = [
                 ("Move1", Decimal("100.00"), projected),
                 ("Move2", Decimal("200.00"), projected),
                 ("Paid", Decimal("300.00"), done),
                 ("Dropped", Decimal("50.00"), cancelled),
-                ("OnCard", Decimal("75.00"), credit),
             ]
             for name, amount, status in status_names:
                 txn = one_off_row_of(
@@ -273,12 +273,12 @@ class TestCarryForwardEdgeCases:
             assert len(target_txns) == 2
             assert {t.name for t in target_txns} == {"Move1", "Move2"}
 
-            # Source period still has 3 non-projected transactions.
+            # Source period still has 2 non-projected transactions.
             source_txns = db.session.query(Transaction).filter_by(
                 pay_period_id=seed_periods[0].id,
             ).filter(Transaction.is_deleted.is_(False)).all()
-            assert len(source_txns) == 3
-            assert {t.name for t in source_txns} == {"Paid", "Dropped", "OnCard"}
+            assert len(source_txns) == 2
+            assert {t.name for t in source_txns} == {"Paid", "Dropped"}
 
     def test_carry_forward_empty_source_period(self, app, db, seed_user, seed_periods):
         """Carry forward from a period with no projected transactions is a no-op.

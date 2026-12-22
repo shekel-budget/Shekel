@@ -11,7 +11,10 @@ bounding balance sheets, with no reconciliation code).
 leaf, task#2771): every :class:`~app.services.ledger_lines.LedgerLine`
 of the owner's baseline (:func:`app.services.ledger_lines.worked_out_lines`),
 each an amount on a chart account, dated by a civil day and carrying the
-paycheck its record names.  The stored journal (``budget.journal_entries``
+paycheck its record names.  **Both statements stop at the read pass's day**
+(ruling#4580, :func:`read_statement_ledger`): the ledger holds a card's
+plan items on their dates, past or future, and a statement says what has
+happened.  The stored journal (``budget.journal_entries``
 and its postings) was written no more after task#3133 deleted its
 writers, and X-ew's third leaf (step#2915) dropped its tables.
 
@@ -27,9 +30,10 @@ writers, and X-ew's third leaf (step#2915) dropped its tables.
   :meth:`~app.services.ledger_lines.LedgerLine.filed_period_id`): a
   movement's its parent's paycheck, a loan payment split's its payment's, an
   opening's or true-up's by its day on the owner's calendar as the window
-  asks (ruling#2519).  Only that window asks a calendar
-  (finding#2875), so the balance sheet reads an owner whose calendar could file
-  nothing.
+  asks (ruling#2519).  Only that window asks a calendar to file a line
+  (finding#2875), so the balance sheet reads an owner whose calendar
+  could file nothing, unless they hold a card: its books are its fold's,
+  which places its plan on the calendar (task#4583).
 * **A calendar window and an as-of date take the lines by their day** (C-3):
   a movement's ``settled_on``, which IS the owner's civil day (the decided L9
   rule -- an 8:05pm-Eastern Dec-31 settle attributes to Dec 31, not the Jan 1
@@ -59,6 +63,7 @@ from app.enums import LedgerAccountClassEnum
 from app.extensions import db
 from app.models.account import Account
 from app.models.category import Category
+from app.services.balance_at import BalanceContext
 from app.services.ledger_lines import (
     ChartKey,
     LedgerLine,
@@ -66,7 +71,6 @@ from app.services.ledger_lines import (
     chart_record_type,
     worked_out_lines,
 )
-from app.services.scenario_resolver import require_baseline_scenario
 
 from ._types import StatementLine, StatementSection
 
@@ -79,7 +83,7 @@ class StatementLedger:
 
     Attributes:
         lines: Every :class:`~app.services.ledger_lines.LedgerLine` of the
-            owner's baseline scenario.
+            owner's baseline scenario dated on or before the pass's day.
         labels: Each chart key a line is booked on, mapped to the label a
             statement shows for it, from its live record.
     """
@@ -88,16 +92,28 @@ class StatementLedger:
     labels: dict[ChartKey, str]
 
 
-def read_statement_ledger(user_id: int) -> StatementLedger:
-    """Return *user_id*'s worked-out baseline ledger and its chart's labels.
+def read_statement_ledger(ctx: BalanceContext) -> StatementLedger:
+    """Return the pass's owner's worked-out baseline ledger through its day, labelled.
 
     The one read both statements make: the baseline scenario's lines
-    (:func:`app.services.ledger_lines.worked_out_lines`), then one load of the
-    accounts and one of the categories their keys name, each scoped to the
-    owner, to label them (:func:`_chart_labels`).
+    (:func:`app.services.ledger_lines.worked_out_lines`) dated on or before the
+    pass's day, then one load of the accounts and one of the categories their
+    keys name, each scoped to the owner, to label them (:func:`_chart_labels`).
+
+    **Each statement stops at today, and this is where** (ruling#4580,
+    task#4583).  The ledger holds a card's plan items on their dates whatever
+    the day, so a statement reading it whole would count a card bill dated next
+    week as spent: $60.00 on the Visa dated Dec 20 is in no statement read on
+    Dec 15, and in December's read on Dec 21.  Stated once, here, so neither
+    statement can read past the day, nor a statement added later.  A booking's
+    lines share one day, so the cut takes each booking whole and the tie-out
+    stays closed.  The balance sheet's as-of date is clamped to the same day by
+    its route.
 
     Args:
-        user_id: The owner whose ledger to read.
+        ctx: The read pass the route built on the owner's civil day
+            (``display_today()``, ruling R-M), pinning the owner, the baseline
+            and today.
 
     Returns:
         The :class:`StatementLedger`.
@@ -105,13 +121,12 @@ def read_statement_ledger(user_id: int) -> StatementLedger:
     Raises:
         BaselineMissingError: The owner has no baseline scenario, so there is
             no ledger to read (from
-            :func:`app.services.scenario_resolver.require_baseline_scenario`).
+            :attr:`~app.services.balance_at.BalanceContext.scenario_id`).
     """
-    scenario = require_baseline_scenario(user_id)
-    lines = worked_out_lines(user_id, scenario.id)
+    lines = [line for line in worked_out_lines(ctx) if line.entry_date <= ctx.as_of]
     return StatementLedger(
         lines=lines,
-        labels=_chart_labels(user_id, {line.key for line in lines}),
+        labels=_chart_labels(ctx.user_id, {line.key for line in lines}),
     )
 
 

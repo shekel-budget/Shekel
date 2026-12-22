@@ -21,9 +21,11 @@ session holds pending, as every query in the session does.
 
 from __future__ import annotations
 
-from sqlalchemy import ColumnElement
+from sqlalchemy import ColumnElement, and_, or_
 from sqlalchemy.orm import contains_eager
 
+from app import ref_cache
+from app.enums import SettledDayBasisEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
@@ -57,6 +59,102 @@ def _on_account(account_id: int) -> ColumnElement[bool]:
         The clause over ``TransactionEntry``.
     """
     return TransactionEntry.account_id == account_id
+
+
+def _moves_cash() -> ColumnElement[bool]:
+    """Return the clause leaving out a purchase the old CC flag marks.
+
+    A flagged purchase never touches the account it is filed on: it leaves
+    later through its own CC Payback sibling (the card arc retires the flag
+    at CC-7, when a card purchase is a movement on the card).
+
+    Returns:
+        The clause over ``TransactionEntry``.
+    """
+    return TransactionEntry.is_credit.is_(False)
+
+
+def _dated() -> ColumnElement[bool]:
+    """Return the SETTLED tier's narrowing: the bank was seen to take the money.
+
+    The trigger itself (ruling R-FM as refined by **R-FR**).  Whether a
+    STATEMENT was recorded as showing it is
+    :class:`~._clearing.StatementCoverage`'s separate question.
+
+    Returns:
+        The clause over ``TransactionEntry``.
+    """
+    return TransactionEntry.settled_on.isnot(None)
+
+
+def _in_flight() -> ColumnElement[bool]:
+    """Return the IN-FLIGHT tier's narrowing: a purchase the bank has not been seen to take.
+
+    Un-dated, and not a row's own covering movement: one kept un-dated across
+    a revert (ruling **R-BAL61**) is a retained RECORD and not a purchase on
+    its way out, the ``purchases`` reading of ruling **R-BAL68**
+    (:func:`~._events.in_flight_movements`).
+
+    Returns:
+        The clause over ``TransactionEntry``.
+    """
+    return and_(
+        TransactionEntry.settled_on.is_(None),
+        TransactionEntry.covers_settlement.is_(False),
+    )
+
+
+def on_the_owners_word(entry: TransactionEntry, parent: PlanItem) -> bool:
+    """Return whether only its owner says *entry*'s money moved on its account, and when.
+
+    A purchase, or a row's own payment on another account than the row is planned
+    on (a row Credit put on a card, or a refund planned on checking and Received
+    into it), dated by the owner (``entered``) and not by a bank line
+    (``observed``).  On a card its tick says which balance typed for the card holds
+    it (**ruling#5060** and **ruling#5061**;
+    ``balance_at._assertions._true_up_holding``); a bank line's own day outranks
+    the tick.  A bill paid on the account it lives on is not one of these
+    (**ruling#2926**), nor is a transfer's side, whose leg is on its record's own
+    account.
+
+    True off a card too, for a bill planned on Savings and paid from checking,
+    where nothing reads it: only the fold may say which account is a card
+    (ruling **R-J**).
+
+    Args:
+        entry: A dated movement.
+        parent: Its plan row, or the transfer leg whose record it is.
+
+    Returns:
+        ``True`` for such a movement, ticked or not.
+    """
+    return (
+        (not entry.covers_settlement or entry.account_id != parent.account_id)
+        and entry.settled_day_basis_id
+        == ref_cache.settled_day_basis_id(SettledDayBasisEnum.ENTERED)
+    )
+
+
+def rows_moving_money_on(account_id: int) -> ColumnElement[bool]:
+    """Return the clause selecting the plan rows with money on *account_id*.
+
+    A row with at least one movement the fold of *account_id* reads, dated or
+    in flight, by the clauses :func:`_movements_of` and its two tiers narrow
+    by, WHATEVER account the row is filed on: a Savings bill marked Paid from
+    checking has its money on checking.  The analytics calendar loads such a
+    row though it is on no member of the set (ruling#4938), so a figure
+    its totals count always has a line.  The scenario and the contributing
+    gate are the loader's own (``cash_flow_set._scoped``).
+
+    Args:
+        account_id: The account the money moved on.
+
+    Returns:
+        A SQLAlchemy boolean clause over :class:`Transaction`.
+    """
+    return Transaction.entries.any(
+        and_(_on_account(account_id), _moves_cash(), or_(_dated(), _in_flight())),
+    )
 
 
 def _movements_of(
@@ -124,7 +222,7 @@ def _movements_of(
             scope,
             Transaction.scenario_id == scenario_id,
             balance_contributing_clause(),
-            TransactionEntry.is_credit.is_(False),
+            _moves_cash(),
             *narrowing,
         )
         .all()
@@ -152,14 +250,10 @@ def _dated_arms(
     **Three narrowings, each load-bearing** (:func:`_movements_of` holds the
     scope, scenario and contributing gate):
 
-    * ``settled_on IS NOT NULL`` -- the trigger itself (ruling R-FM as
-      refined by **R-FR**): the day the bank was seen to take the money.
-      Whether a STATEMENT was recorded as showing it is
-      :class:`~._clearing.StatementCoverage`'s separate question.
-    * ``is_credit IS FALSE`` -- a card purchase never touches this account;
-      it leaves later through its own CC Payback sibling (the card arc
-      retires the flag at CC-7, when a card purchase is a movement on the
-      card).
+    * ``settled_on IS NOT NULL`` -- the day the bank was seen to take the
+      money (:func:`_dated`).
+    * ``is_credit IS FALSE`` -- a purchase the old CC flag marks never
+      touches this account (:func:`_moves_cash`).
     * the parent is BALANCE-CONTRIBUTING -- a soft-deleted or Credit /
       Cancelled parent's movements are worth nothing, as they post nothing.
 
@@ -177,12 +271,12 @@ def _dated_arms(
         order, each leg holding its movement as its record.
     """
     return (
-        _movements_of(scope, scenario_id, TransactionEntry.settled_on.isnot(None)),
+        _movements_of(scope, scenario_id, _dated()),
         recorded_transfer_legs(
             scope,
             Transfer.scenario_id == scenario_id,
-            TransactionEntry.is_credit.is_(False),
-            TransactionEntry.settled_on.isnot(None),
+            _moves_cash(),
+            _dated(),
         ),
     )
 

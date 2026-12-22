@@ -31,7 +31,9 @@ defer and the import is stated at the top like any other.*
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
+from decimal import Decimal
 from typing import TYPE_CHECKING
 
 from app.services.loan_ledger import LoanCalendars
@@ -114,16 +116,30 @@ class AmountBasis:
             read-time repair that needed the question asked scenario-wide; the
             amount model reads the refinement off the parent transfer it was
             handed, per row.
+        card_payments: What a card's worked-out payment is priced at, given its
+            transfer, or ``None`` for a basis held by no read pass.  **Injected
+            because the answer is a balance's** (plan step
+            ``credit_card:CC-6``): the card rule prices a row off the card's
+            running total, a fold this package never imports
+            (``balance_at._card_payment``), so the pass hands the amount model a
+            function and the arrow stays one way.  ``None`` REFUSES such a row
+            rather than guessing (:func:`._rule_answers._card_payment_answer`).
     """
 
     user_id: int
     scenario_id: int
     salary: "SalaryPricing" = field(compare=False, repr=False)
     loans: LoanPricing = field(compare=False, repr=False)
+    card_payments: Callable[[object], Decimal] | None = field(
+        default=None, compare=False, repr=False,
+    )
 
 
 def amount_basis(
-    paychecks: "PaycheckPricing", scenario_id, loan_calendars: LoanCalendars,
+    paychecks: "PaycheckPricing",
+    scenario_id,
+    loan_calendars: LoanCalendars,
+    card_payments: Callable[[object], Decimal] | None = None,
 ) -> AmountBasis:
     """Return the read pass's :class:`AmountBasis` over its pricer and scenario.
 
@@ -203,6 +219,9 @@ def amount_basis(
         loan_calendars: The read pass's
             :class:`~app.services.loan_ledger.LoanCalendars` -- the memo its
             loan walk reads too, or a fresh one for a caller holding no pass.
+        card_payments: The read pass's price of a card's worked-out payment
+            (:attr:`AmountBasis.card_payments`), or ``None`` for a caller
+            holding no pass.
 
     Returns:
         The unresolved :class:`AmountBasis` for that owner and scenario.
@@ -220,6 +239,7 @@ def amount_basis(
         scenario_id=scenario_id,
         salary=salary_row_pricing.salary_pricing(scenario_id, paychecks),
         loans=loan_pricing(loan_calendars, scenario_id),
+        card_payments=card_payments,
     )
 
 
@@ -227,14 +247,15 @@ def derived_amount_basis(user_id: int, scenario_id: int) -> AmountBasis:
     """Return an :class:`AmountBasis` for a producer that holds NO read pass.
 
     **The interim that goes when every producer holds its pass, and its name
-    is that census.**  Eleven call sites reach here because no
-    :class:`~app.services.balance_at.BalanceContext` is in reach -- the two
-    settle doors, the status seam's refusal of a spent carry's revert, the row
-    re-render helpers (two), the credit workflow, the spending report, the
-    profile archive, and the companion, reconcile and
-    statement-match scopes through :func:`baseline_amount_basis` -- and the
-    pricer it is built over derives
-    the owner's calendar on the first paycheck priced
+    is that census.**  Four call sites reach here, after task#2859 moved every
+    door that can price a card's worked-out payment onto a pass (a basis from
+    here refuses one), step#4093 priced the conflict choosers against their
+    pass, and the credit workflow stopped pricing a row: the row settle door,
+    the status seam's refusal of a spent carry's revert, the profile archive,
+    and the companion through :func:`baseline_amount_basis`.
+    Each prices a :class:`~app.models.transaction.Transaction`, never a
+    transfer.  The pricer it is built over derives the owner's calendar on the
+    first paycheck priced
     (:func:`~app.services.income_service.derived_paycheck_pricing`), which is
     exactly what :func:`amount_basis` itself did for every caller until plan
     step salary:C12.  So this costs what that cost and refuses what that
@@ -267,20 +288,18 @@ def derived_amount_basis(user_id: int, scenario_id: int) -> AmountBasis:
 def baseline_amount_basis(user_id: int) -> AmountBasis:
     """Return the BASELINE scenario's :class:`AmountBasis` for *user_id*.
 
-    **One statement of the Phase-1 scenario pin, because three surfaces make
-    it** (plan step X-au-j): the reconcile panel, the statement-match review
-    pass and the companion card each price rows the app does not filter by
-    ``scenario_id``, so each must say WHICH scenario it prices under.  Spelled
-    per site -- as it was until an adversarial review counted three -- that is
-    three edits when what-if scenarios land, on a pin whose whole failure mode
-    is two surfaces pricing under DIFFERENT scenarios, which is exactly what
-    :func:`_resolve_transaction_amount` refuses a row for.
+    **The Phase-1 scenario pin for a surface holding no read pass** (plan step
+    X-au-j): the companion card prices rows the app does not filter by
+    ``scenario_id``, so it must say WHICH scenario it prices under.  The
+    reconcile panel and the statement-match review pass made the same pin
+    here until task#2859 moved each onto its read pass, which holds the same
+    baseline, so two surfaces still cannot price under DIFFERENT scenarios,
+    which is exactly what :func:`_resolve_transaction_amount` refuses a row for.
 
     Phase 1 is baseline-only: the only two scenario writers
     (``registration_service.register_user``, ``baseline_service``) both write a
     baseline under ``uq_scenarios_one_baseline``, so an account fully isolates
-    a row set today.  When that changes, every caller of this and every scope
-    it prices take the same operating scenario in ONE edit.
+    a row set today.
 
     It RAISES rather than answering ``None`` (ruling **R-BW**): a pass that
     cannot name its scenario has no honest figure to publish, and the

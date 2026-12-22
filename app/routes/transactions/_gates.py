@@ -28,16 +28,20 @@ door, before ``_apply_regular_update`` -- and answers a 409 rather than a
 is this module's whole membership test.
 
 Boundary discipline: these read the request's already-schema-loaded ``data`` and
-the loaded row, and write nothing.
+the loaded row, and write nothing to the row.  Two rewrite the payload: the
+stale-form check pops its pins, and the status gate reads the posted status as
+the stored one it asks for (task#3054).
 """
 
 import logging
 
-from app import ref_cache
-from app.enums import StatusEnum
 from app.exceptions import ValidationError
-from app.services.state_machine import verify_transition
-from app.services.transaction_service import repays_card_spend
+from app.services.card_today import a_save_may_date
+from app.services.transaction_service import (
+    repays_card_spend,
+    requested_status_id,
+    verify_requested_status,
+)
 
 from app.routes._render_helpers import render_transaction_cell
 from app.routes.transactions._helpers import _error_transaction_response
@@ -48,21 +52,43 @@ logger = logging.getLogger(__name__)
 def _resolve_status_change(txn, data):
     """Validate a PATCH status transition early, before any column is mutated.
 
-    Runs the status-dependent guards for a regular (non-shadow)
-    :func:`update_transaction` before the ``setattr`` loop dirties the session:
-    verifies the requested transition through the state machine (F-161 / C-21)
-    and blocks the Credit status on purchase-tracking transactions (credit is
-    per-entry, scope doc 5.2).  Doing it here gives the precise 400 precedence
-    (an illegal transition reports before a finalised-field lock or an FK error)
-    and leaves the row untouched on rejection.  ``settled_on`` is NOT decided here:
-    the status seam (:func:`status_seam.apply_status_change`, invoked
-    once the field is applied) owns the stamp/clear and re-runs this same
-    verification as the single source of truth -- this early call exists purely
-    for error precedence.
+    Runs the status guard for a regular (non-shadow) :func:`update_transaction`
+    before the ``setattr`` loop dirties the session: the requested transition,
+    verified through the state machine (F-161 / C-21).  Doing it here gives the
+    precise 400 precedence (an illegal transition reports before a
+    finalised-field lock or an FK error) and leaves the row untouched on
+    rejection.  ``settled_on`` is NOT decided here: the status seam
+    (:func:`status_seam.apply_status_change`, invoked once the field is
+    applied) owns the stamp/clear and re-runs this same verification as the
+    single source of truth -- this early call exists purely for error
+    precedence.
+
+    **It first reads the posted status as the stored one**
+    (task#3054, ``transaction_service.requested_status_id``), then verifies it
+    (``transaction_service.verify_requested_status``): the Status dropdown
+    speaks the status a row is DRAWN as, so on a row put on the card it
+    selects Credit and an untouched Save posts Credit, which means the row's
+    stored Paid, and a refusal is said in the drawn status
+    (task#3057).  Written back into *data* here because this gate
+    is the chain's first reader of it: the finalised-field lock, the
+    Credit-revert test, the lock-lifting order and the status verb all read
+    the stored status after it.
+
+    **It no longer has a Credit-on-tracked guard of its own**
+    (task#3057): no row enters the Credit status, so the state machine
+    refuses every such move first, for every row, and
+    ``verify_requested_status`` says so in a sentence for a row tracking its
+    purchases.  What the deleted guard alone reached was a Save posting
+    Credit for an OLD Credit row whose item tracks purchases -- Credit to
+    Credit, nothing moving -- which it refused.  A browser never posted one:
+    the dropdown drew that selected option disabled, and a disabled option
+    is not submitted, so such a Save carried no status at all.  The dropdown
+    now offers it there as on any old Credit row, and the Save passes.
 
     Args:
         txn: The Transaction being edited.
-        data: The schema-loaded PATCH payload.
+        data: The schema-loaded PATCH payload; its ``status_id``, when
+            present, is replaced by the stored status it asks for.
 
     Returns:
         ``None`` when the status change is allowed (or absent), or a Flask
@@ -71,26 +97,15 @@ def _resolve_status_change(txn, data):
     """
     if "status_id" not in data:
         return None
-
     # Verify the transition BEFORE any other status-dependent work.  An illegal
-    # transition -- for example settled -> projected -- short-circuits the
-    # request with a 400 and leaves the row untouched.  Audit reference: F-161 /
-    # commit C-21 of the 2026-04-15 security remediation plan.
+    # transition -- for example Cancelled -> Paid -- short-circuits the request
+    # with a 400 and leaves the row untouched.  Audit reference: F-161 / commit
+    # C-21 of the 2026-04-15 security remediation plan.
+    data["status_id"] = requested_status_id(txn, data["status_id"])
     try:
-        verify_transition(txn, data["status_id"])
+        verify_requested_status(txn, data["status_id"])
     except ValidationError as exc:
         return _error_transaction_response(txn.id, str(exc))
-
-    # Block Credit status on entry-capable transactions -- credit
-    # handling is per-entry, not per-transaction (scope doc section 5.2).
-    credit_id = ref_cache.status_id(StatusEnum.CREDIT)
-    if data["status_id"] == credit_id and txn.tracks_purchases:
-        return _error_transaction_response(
-            txn.id,
-            "Cannot set Credit status on transactions with individual "
-            "purchase tracking. Use entry-level credit instead.",
-        )
-
     return None
 
 
@@ -101,8 +116,10 @@ def _reject_generated_due_date_edit(txn, data):
     balance:X-au-e, developer 2026-09-03).  ``due_date`` is a member of
     ``recurrence_engine._amounts.DerivedRowFields``: generation computes it
     from the rule and the period, and the maintain splat rewrites it on every
-    regeneration -- so an edit here never survived a later template save even
-    before this step.  What X-au-e added is that the same date now resolves the
+    regeneration that reaches the row -- so an edit here never survived a later
+    template save even before this step, on a row carrying no hold.  (A held row
+    is routed away from that write, ``classify_maintain_work``, and keeps its date
+    until "use" hands it back.)  What X-au-e added is that the same date now resolves the
     row's PRICE through amount rule 3, so the field has gone from an edit that
     did not last to one that can leave a row no rule is able to price.
 
@@ -123,7 +140,15 @@ def _reject_generated_due_date_edit(txn, data):
     gate states one function down: what a generated row may not accept is the
     FIELD.  Moving the date is refused as well as clearing it -- a moved date
     re-prices the row against a different point in its definition's series,
-    silently, and the next regeneration puts it back.
+    silently, and on a row carrying no hold the next regeneration puts it back.
+
+    **The exception is a repeating row a move re-dated on a card**
+    (**ruling#2991**): its date box opens, so a real charge date can be typed
+    (:func:`~app.services.card_today.date_left_by_a_move`), and a date beside a
+    move is the owner's too.  A row typed over and never moved stays refused until
+    an edit of its rule's funding moves its paycheck out from under it, and the date
+    may move but not clear, as a placed row's may not.  The price follows
+    it, which the ruling names as a cost.
 
     **Which rows it refuses is keyed on ``Transaction.recurs`` since plan
     step ``balance:X-bi-7a``, not on the link**, and the three shapes get
@@ -132,7 +157,8 @@ def _reject_generated_due_date_edit(txn, data):
     owns its figure or is priced through its parent, so amount rule 1 or 5
     answers it and nothing reads its date; the form still offers it,
     clearable.  A RULE-LESS DEFINITION's row: the date is the OWNER's to
-    state (ruling **R-BAL22** -- due on its placed paycheck's start unless
+    state (ruling **R-BAL22** -- due on its placed paycheck's start, or on a
+    card today once that paycheck has started, **ruling#2965**, unless
     the owner says otherwise), no cadence derives it and no regeneration puts
     it back, so MOVING it is allowed.  **The price follows the date**: the
     row is priced by its definition's series AS OF that day (amount rule 3),
@@ -162,7 +188,10 @@ def _reject_generated_due_date_edit(txn, data):
     """
     if "due_date" not in data:
         return None
-    if txn.recurs:
+    date_box_open = txn.recurs and a_save_may_date(
+        txn, data.get("pay_period_id", txn.pay_period_id),
+    )
+    if txn.recurs and not date_box_open:
         return _error_transaction_response(
             txn.id,
             "This instance's due date comes from its recurring transaction, "
@@ -170,7 +199,7 @@ def _reject_generated_due_date_edit(txn, data):
             "transaction to move every instance, or type an amount here to make "
             "this month's figure its own.",
         )
-    if txn.is_placed and data["due_date"] is None:
+    if (txn.is_placed or date_box_open) and data["due_date"] is None:
         return _error_transaction_response(
             txn.id,
             "This item's due date can be moved but not cleared: its price is "

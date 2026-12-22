@@ -18,7 +18,7 @@ the split's adversarial review measured a hole in each:
 What this test enforces
 -----------------------
 
-1. The modules defining ``BalanceContext`` and its bases are EXACTLY the two
+1. The modules defining ``BalanceContext`` and its bases are EXACTLY the three
    below, written out literally, so a new base module fails here and the
    message names the fence entry it needs.
 2. Every ``self.<name>`` a base class reads is an attribute ``BalanceContext``
@@ -40,6 +40,7 @@ from app.services.balance_at import BalanceContext
 #: that constant would empty this pin with it.
 _FENCED_CONTEXT_MODULES = frozenset({
     "app.services.balance_at._context",
+    "app.services.balance_at._loan_memos",
     "app.services.balance_at._recurrence_memos",
 })
 

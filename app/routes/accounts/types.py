@@ -26,6 +26,7 @@ from app.models.ref import AccountType
 from app.routes.accounts._bp import accounts_bp
 from app.services.account_params import ensure_type_params
 from app.services.account_projection import classify_account
+from app.services.balance_at import BalanceContext
 from app.utils.account_validation import (
     _owned_account_type,
     _type_create_schema,
@@ -33,6 +34,7 @@ from app.utils.account_validation import (
     _validate_account_type_boundary_edit,
 )
 from app.utils.auth_helpers import require_owner
+from app.utils.dates import display_today
 
 logger = logging.getLogger(__name__)
 
@@ -140,7 +142,10 @@ def update_account_type(type_id):
     # worked-out ledger -- the second crossing vector (C4 adversarial review
     # M2), with no ``account_type_id`` change for the account-update guard to
     # see.
-    failure = _validate_account_type_boundary_edit(account_type, data)
+    failure = _validate_account_type_boundary_edit(
+        account_type, data,
+        BalanceContext.build(current_user.id, as_of=display_today()),
+    )
     if failure is not None:
         flash(failure[0], failure[1])
         return redirect(url_for("settings.show", section="account-types"))

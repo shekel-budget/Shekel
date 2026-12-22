@@ -15,9 +15,11 @@ see :func:`is_payroll_deduction_funded` for the replacement).  Since plan
 step credit_card:CC-1 it also holds :func:`is_revolving`, the ONE predicate
 every credit-card feature gates on: a schema flag on the account's type,
 which is the shape the payroll-funding comment below asks for rather than a
-copy of its enum tuple.
+copy of its enum tuple, and since task#3530 :func:`pays_a_card`,
+that predicate asked of the account a transfer or its definition pays into.
 
-Pure functions over Account / AccountType / int.  No Flask imports
+Pure functions over Account / AccountType / Transfer / TransferTemplate /
+int.  No Flask imports
 (the service-boundary rule from ``CLAUDE.md``).  Caller-supplied
 ``ref_cache_module`` keeps this module free of circular import
 worries with :mod:`app.ref_cache` while preserving the IDs-for-logic
@@ -39,6 +41,8 @@ before D1b, and :func:`classify_account` takes a live
 from enum import Enum
 
 from app.enums import AcctTypeEnum
+from app.models.transfer import Transfer
+from app.models.transfer_template import TransferTemplate
 
 
 class AccountProjectionKind(Enum):
@@ -142,8 +146,11 @@ def is_revolving(account) -> bool:
 
     **It is NOT a projection kind, and :func:`classify_account` never reads it.**
     A card's balance is ``opening + SUM(movements)``, the cash fold every
-    non-loan account already rides, so a card classifies PLAIN and nothing in
-    the balance seam dispatches on this flag.  The 2026-07-19 plan's sixth
+    non-loan account already rides, so a card classifies PLAIN.  The balance seam
+    asks this flag only of what a card alone has: the day a plan row counts from
+    (``balance_at._cash_plan``, ruling#2926), a repeat on its due dates
+    (``balance_at._definition_due_dates``) and its unmarked rows
+    (``balance_at._cash_flow``).  The 2026-07-19 plan's sixth
     kind (``REVOLVING``) existed to send the card to a fold of its own, which
     ruling R-CC14 dissolved; ``ck_account_types_revolving_is_plain`` makes a
     type that is revolving AND amortizing / interest / appreciating /
@@ -160,10 +167,58 @@ def is_revolving(account) -> bool:
         (degenerate / partially loaded -- the same PLAIN default the classifier
         takes, so a half-loaded account is never mistaken for a card).
     """
-    acct_type = account.account_type
+    return is_revolving_type(account.account_type)
+
+
+def is_revolving_type(acct_type) -> bool:
+    """Return True iff *acct_type* makes its accounts revolving credit lines.
+
+    :func:`is_revolving` asked of a TYPE, for a door that holds the type before
+    the account exists: account creation settles a new card's payment before
+    the card's own row is written (``card_payoff.plan_payoff``, task#2933).
+    :func:`is_revolving` delegates here, so the flag is read off a loaded type
+    in one place; the queries that select an owner's cards filter on its column.
+
+    Args:
+        acct_type: An :class:`~app.models.ref.AccountType`, or ``None``.
+
+    Returns:
+        True when the type carries ``has_revolving_credit``; False for every
+        other type and for ``None``.
+    """
     if acct_type is None:
         return False
     return acct_type.has_revolving_credit
+
+
+def pays_a_card(transfer: Transfer | TransferTemplate) -> bool:
+    """Return True iff *transfer*'s money goes INTO a credit card.
+
+    The ONE test of "this transfer pays a card's bills off rather than moving
+    money anywhere else", asked of a transfer and of the definition that makes
+    its rows alike, since both name the account the money goes to
+    (``to_account``).  Three readers leave such a payment out of a total because
+    the card's bills are already in it, so counting the payment too counted
+    one purchase twice: the Spending report, of a settled leg
+    (``spending_analysis._pays_a_card``, task#2932,
+    ruling#2926), the Recurring page, of a definition
+    (``recurring_view``, task#3530, ruling#3527), and the
+    emergency-fund floor on ``/savings``, which counts instead the bills of
+    each card whose one payment leaves checking
+    (``savings_dashboard_service._metrics._committed_expense_floor``,
+    ruling#3896).  A fixed amount sent to the card is such a payment too, which
+    is the cost ruling#3527 states.
+
+    Args:
+        transfer: A :class:`~app.models.transfer.Transfer` or a
+            :class:`~app.models.transfer_template.TransferTemplate`, its
+            ``to_account`` and that account's type loaded or loadable.
+
+    Returns:
+        True when the account the money goes to is revolving
+        (:func:`is_revolving`).
+    """
+    return is_revolving(transfer.to_account)
 
 
 # Payroll-deduction-funded account types.  The schema does not

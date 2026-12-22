@@ -23,7 +23,10 @@
    reconcile panel already publishes ``account`` and ``panel_id`` and splatting
    a second builder's keys over it would re-root that panel's POST target.
    ``is_card`` and ``card_terms`` (plan step credit_card:CC-2) gate and fill
-   the Card terms card a revolving account shows in the Parameters slot. #}
+   the Card terms card a revolving account shows in the Parameters slot, and
+   ``card_payment`` (task#2679) its Payment card beside it;
+   ``card_statements_due`` and ``card_plan_from`` (task#4119) its
+   statement warnings above the band. #}
 
 {% block content %}
 <div class="d-flex justify-content-between align-items-center gap-2 mb-3 flex-wrap">
@@ -57,6 +60,21 @@
 </div>
 {% endif %}
 
+{# ── A card's statements paid short by their due dates (task#4119):
+   above the band, because a minimum about to be missed is a late fee, the one
+   real signal on this page that has a deadline.  Redrawn on balanceChanged for
+   the reason the band below is: a true-up from the balance hero moves what is
+   still to pay of each statement, and a form showing old figures is one the
+   door refuses.  The partial draws nothing when no statement is short. #}
+{% if is_card %}
+<div id="card-statements-due"
+     hx-get="{{ url_for('card.statements_due', account_id=account.id) }}"
+     hx-trigger="balanceChanged from:body"
+     hx-swap="innerHTML">
+  {% include "accounts/_card_statements_due.html" %}
+</div>
+{% endif %}
+
 {# ── Hero band: balance + horizon chips + trend (accounts/_cash_band.html).
    The region re-renders the whole band after an anchor save through the
    hero's click-to-edit editor (D14 port): the editor's success response
@@ -74,7 +92,9 @@
    section is what makes dismissing it lossless: a purchase whose posting day
    is never recorded keeps its whole envelope budget held back, so leaving the
    list unattended reads the projection LOW rather than wrong in the dangerous
-   direction -- but it still wants somewhere to be resolved.
+   direction -- but it still wants somewhere to be resolved.  On a card it
+   holds no budget back: it counts on top of the balance typed, so a posted
+   one left unticked is owed twice (ruling#5060), the same direction.
 
    It self-refreshes on ``balanceChanged`` for the same reason the band above
    does: a true-up moves the boundary the list is computed against, so a stale
@@ -176,9 +196,29 @@
    credit_card:CC-2, ruling R-CC25).  Gated by the ONE card predicate the
    route evaluates (``is_revolving``); a card and an interest-bearing type
    are mutually exclusive by CHECK (CC-1), so at most one Parameters card
-   renders.  The partial handles the no-row (dormant) state itself. #}
+   renders.  The partial handles the no-row (dormant) state itself.
+
+   Beside it, the card's payment (task#2679): payoff rows or a payment
+   scheduled with the card company, and the one door that switches them.  The
+   partial says why a dormant card offers payoff rows alone.
+
+   The two sit side by side on a wide screen and stack full width on a phone
+   (ruling#4641), so the grid's columns are their measure: neither box
+   takes ``acctd-params``, whose one job is the single Parameters card's
+   26.25rem.  Each keeps its own height (``align-items-start``): the terms
+   box grows with its versions and APRs, and the payment box need not stretch
+   to it.  The only partial swap on either box is the terms form inside the
+   terms box, so the row is never swapped.  step#1035 designs the card's page;
+   this is the layout until then. #}
 {% if is_card %}
-{% include "accounts/_card_terms.html" %}
+<div class="row g-3 align-items-start">
+  <div class="col-12 col-lg-6">
+    {% include "accounts/_card_terms.html" %}
+  </div>
+  <div class="col-12 col-lg-6">
+    {% include "accounts/_card_payment.html" %}
+  </div>
+</div>
 {% endif %}
 {% endblock content %}
 
@@ -186,4 +226,7 @@
 <script src="{{ url_for('static', filename='vendor/chart-js/chart.umd.min.js') }}"></script>
 <script src="{{ url_for('static', filename='js/chart_theme.js') }}"></script>
 <script src="{{ url_for('static', filename='js/account_detail.js') }}"></script>
+{% if is_card %}
+<script src="{{ url_for('static', filename='js/card_statement_warning.js') }}"></script>
+{% endif %}
 {% endblock scripts %}

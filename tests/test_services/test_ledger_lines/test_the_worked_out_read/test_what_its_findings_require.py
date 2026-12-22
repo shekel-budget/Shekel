@@ -22,7 +22,7 @@ from app.extensions import db as _db
 from app.models.account import AccountAnchorHistory
 from app.models.loan_params import LoanParams
 from app.models.transaction_entry import TransactionEntry
-from app.services import credit_workflow, entry_service, transaction_service, transfer_service
+from app.services import entry_service, transaction_service, transfer_service
 from app.services.cash_ledger import account_opening_fact, settled_cash_facts
 from app.services.ledger_lines import (
     LedgerLine,
@@ -45,6 +45,7 @@ from tests._test_helpers import (
 )
 
 from ._helpers import _TODAY, _budgeted, _read
+from tests._legacy_credit import plant_old_credit, plant_old_flagged_purchase
 
 
 def _true_ups_of(lines, account):
@@ -80,15 +81,19 @@ def _envelope(seed_user, period, amount):
 
 
 def _purchase(seed_user, txn, amount, *, is_credit=False, posted_on=_TODAY):
-    """Record a purchase of *amount* on *txn*, made and posted on *posted_on*."""
-    return entry_service.create_entry(
+    """Record a purchase of *amount* on *txn*, made and posted on *posted_on*.
+
+    *is_credit* plants an old flagged line as the add door wrote it until
+    task#2930, which files a ticked purchase on the card instead.
+    """
+    record = plant_old_flagged_purchase if is_credit else entry_service.create_entry
+    return record(
         transaction_id=txn.id,
         user_id=seed_user["user"].id,
         details=entry_service.EntryDetails(
             figure=typed(Decimal(amount)),
             description="Market",
             purchased_on=posted_on,
-            is_credit=is_credit,
             settle_day=an_entered_day(posted_on),
         ),
     )
@@ -102,10 +107,14 @@ def _revert(txn):
 
 
 def _revert_then_credit(txn):
-    """Revert *txn*, then mark it Credit through its door."""
+    """Revert *txn*, then put it in the old Credit shape, which leaves the plan.
+
+    Planted (``tests._legacy_credit``): since task#2929 the press
+    settles a row on its card, so it no longer takes a row out of the plan.
+    """
     _revert(txn)
     _db.session.flush()
-    credit_workflow.mark_as_credit(txn.id, txn.user_id)
+    plant_old_credit(txn)
 
 
 def _revert_then_cancel(txn):

@@ -11,7 +11,9 @@ drop the occurrence it answers: the rule stops naming it, and the maintain
 pass retires a row its rule no longer names (plan step R10-a) whenever a pass
 reaches that row's paycheck -- the save's own regeneration for a paycheck
 ending on or after the edit's effective date (today unless the owner types an
-earlier one), a later pass for an older one.  A row holding the owner's
+earlier one), a later pass for an older one.  (A pass keeps a row left over
+from a paycheck that ended before that pass's own date, **ruling#4960**,
+so an edit door asks of one only where it sits.)  A row holding the owner's
 records is retained with a notice instead; a record-free one is deleted and
 the forecast rises by its amount without a word.  The owner decides instead --
 marked paid it becomes a movement, cancelled it holds nothing -- and the doors
@@ -98,11 +100,17 @@ refused for the pass that would delete it, never as sitting inside them.
 
 **An OVERRIDDEN row is refused over too.**  The pass keeps a row the owner
 re-priced as a conflict rather than retiring it, but the conflict chooser's
-"use" hands it back to its definition, and the next pass that reaches it then
-retires it like any other.  A row that answers NO occurrence (``occurs_on``
-``NULL``) is asked neither question here: no walk names it with or without
-the books, and ruling **R-PC96** judges it at the unarchive alone, leaving
-the books move allowed (finding REC-516 retains it either way).
+"use" hands it back to its definition, and the save's own pass then retires it
+like any other.  An Apply is asked after its answers, so a row handed back is
+judged as that pass would leave it.
+A row that answers NO occurrence (``occurs_on`` ``NULL``) is asked neither
+question here: no walk names it with or without the books, and ruling
+**R-PC96** judges it at the unarchive alone, leaving the books move allowed
+(finding REC-516 retains it either way).
+
+**A save that CLEARS a repeat is asked too** (task#5092): its pass keeps a row
+left over from an ended paycheck and sends it wherever the save sends its definition,
+so with no walk left to drop anything, where each row it leaves sits still refuses.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): plain data and ORM
 reads in, a row or a sentence out; no Flask symbol, no writes, no clock.
@@ -123,11 +131,15 @@ from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
 from app.services.balance_at import (
     BalanceContext,
+    CardRowMemo,
     definition_books,
+    definition_card_days,
+    definition_due_dates,
     definition_money_accounts,
     money_account_columns,
     resolved_with_books,
 )
+from app.services.card_row_dates import RowDating
 from app.services.definition_unarchive import (
     UnarchiveScope,
     books_named,
@@ -145,151 +157,14 @@ from app.services.recurrence import (
     RecurrenceGenerationError,
     RecurrenceResolutionError,
     ResolvedRecurrence,
+    RowsComeOn,
     recurrence_spec,
 )
 from app.services.recurring_definition import resolved_rule_of
+from app.services.stranded_row import BooksHolding, StrandedRow
 from app.utils.balance_predicates import is_projected_clause, reverts_to_projected
 
 logger = logging.getLogger(__name__)
-
-
-class BooksHolding(NamedTuple):
-    """Which books a stranded row is compared with (ruling R-PC99).
-
-    Attributes:
-        opened_on: Those books' opening day.
-        holder: What they are read off, for :meth:`StrandedRow.books`: the
-            ROW when the books of the account it sits on hold its own day --
-            as an edit's regeneration rewrites it, where it does -- else its
-            definition, whose walk drops it.
-        sits_inside: Whether it sits on those books: ``False`` for a row its
-            schedule would drop although it sits on another account -- one
-            its definition left behind by an account move -- which is
-            refused for the pass that would delete it, never described as
-            sitting inside them.
-    """
-
-    opened_on: date
-    holder: object
-    sits_inside: bool
-
-
-@dataclass(frozen=True)
-class StrandedRow:
-    """A still-projected recurring row a save would leave below the books.
-
-    Attributes:
-        name: What the refusal calls it: the row's own name for a live row,
-            its DEFINITION's name for a hidden one (*is_hidden*), which the
-            owner finds on the archived list and nowhere else.
-        books_day: The day the books are compared with, for the placement
-            the walk gives the row
-            (:meth:`~app.services.recurrence.ResolvedRecurrence.books_day`).
-        is_envelope: Whether *books_day* is the row's paycheck's last day
-            (an envelope) rather than its due day, which is what the refusal
-            has to say to be true.
-        is_hidden: Whether the row is hidden by its definition's archive --
-            one its unarchive would bring back (ruling **R-PC93**) -- which
-            the owner cannot see, let alone mark paid, until they unarchive.
-        holding: The books it is compared with (:class:`BooksHolding`), or
-            ``None`` where no sentence names them -- read as sitting inside.
-        dropped: Whether its schedule's walk drops its occurrence, so a
-            later maintain pass would retire it: the "stop being planned"
-            half of the refusal.
-    """
-
-    name: str
-    books_day: date
-    is_envelope: bool
-    is_hidden: bool = False
-    holding: BooksHolding | None = None
-    dropped: bool = True
-
-    def described(self) -> str:
-        """Return the row as the refusals name it: its name and the day compared.
-
-        Returns:
-            ``"Rent" is still projected and due 2026-01-01`` for a bill, or
-            ``"Groceries" is still projected in the paycheck ending
-            2026-09-23`` for an envelope -- the day the owner has to move
-            the row past, in the words ruling **R-PC91** gave it.  A hidden
-            row reads ``"Rent" is archived and still holds an unpaid item due
-            2026-01-01 that unarchiving would bring back``, R-PC93's words.
-        """
-        where = (
-            f"in the paycheck ending {self.books_day.isoformat()}"
-            if self.is_envelope
-            else f"due {self.books_day.isoformat()}"
-        )
-        if self.is_hidden:
-            return (
-                f'"{self.name}" is archived and still holds an unpaid item '
-                f"{where} that unarchiving would bring back"
-            )
-        if not self.is_envelope:
-            where = f"and {where}"
-        return f'"{self.name}" is still projected {where}'
-
-    def remedy(self) -> str:
-        """Return what the owner does first, the clause every refusal ends on.
-
-        Returns:
-            ``Mark it paid or cancel it first`` for a live row; for a hidden
-            one, ``Unarchive "Rent", mark that item paid or cancel it`` --
-            the one door that reaches a row the owner cannot see (ruling
-            **R-PC93**), naming the definition so the sentence cannot be read
-            as unarchiving the opening or the row.  Both are true for every
-            row these refusals name (developer, 2026-09-23, round 9's M1):
-            R-PC88's "or move it later" could never work, since every such
-            row was made by a recurring schedule -- its due day is the
-            schedule's, which the form refuses to change, and a move to a
-            later paycheck keeps it, so the refusal came back unchanged -- and
-            R-PC93's "or delete "Rent" for good" is refused for any definition
-            with payment history (round 8's M-1).
-        """
-        if self.is_hidden:
-            return f'Unarchive "{self.name}", mark that item paid or cancel it'
-        return "Mark it paid or cancel it first"
-
-    def consequence(self) -> str:
-        """Return what the save would do to the row, the refusals' middle sentence.
-
-        Returns:
-            ``An opening is the balance at the END of its day, so that unpaid
-            item would sit inside it`` -- ending ``and stop being planned``
-            when its schedule drops it too -- for a row inside the books it
-            sits on; for a row its schedule drops while it sits on another
-            account (ruling **R-PC99**), ``Its schedule would stop producing
-            that unpaid item, so the next pass to reach it would delete it
-            without a word`` -- the developer's reason such a row still
-            blocks the move; that pass is the save's own regeneration for a
-            row in its paycheck window, a later one for a row before it.  No
-            pass reaches a HIDDEN row (the round-7 review's L1): its sentence
-            stops at its schedule.
-        """
-        if self.holding is not None and not self.holding.sits_inside:
-            then = "" if self.is_hidden else (
-                ", so the next pass to reach it would delete it without a word"
-            )
-            return f"Its schedule would stop producing that unpaid item{then}."
-        tail = " and stop being planned" if self.dropped else ""
-        return (
-            "An opening is the balance at the END of its day, so that unpaid "
-            f"item would sit inside it{tail}."
-        )
-
-    def books(self) -> str:
-        """Return the accounts whose books it is compared with, in the possessive.
-
-        Read only when a sentence names them
-        (:func:`~app.services.definition_unarchive.books_named`), off
-        :attr:`holding`'s holder: the accounts the row sits on, or its
-        definition's.
-
-        Returns:
-            ``Checking's``, or ``Src's and Dst's``.
-        """
-        return books_named(self.holding.holder, self.holding.opened_on)
 
 
 @dataclass(frozen=True)
@@ -302,7 +177,8 @@ class DefinitionWalk:
             reaches only through the rows it left ON the account (ruling
             **R-PC99**): its walk is bounded by books the restatement does
             not move, so only where its rows sit is asked (the round-7
-            review's L2; an archived one's scope still walks its rule).
+            review's L2; an archived one's scope still walks its rule) --
+            and for one whose repeat the save clears, which has no walk.
         definition: The
             :class:`~app.models.transaction_template.TransactionTemplate` or
             :class:`~app.models.transfer_template.TransferTemplate` itself --
@@ -318,12 +194,17 @@ class DefinitionWalk:
             to the definition's rows
             (:class:`~app.services.recurrence_engine.RegenerationPreview`);
             ``None`` where it regenerates nothing, every row asked as stored.
+        arriving_on: At an edit door whose save moves the definition onto a
+            card, the day its rows come onto it, today
+            (:attr:`~app.services.card_row_dates.RowDating.today`); ``None``
+            elsewhere.
     """
 
     resolved: ResolvedRecurrence | None
     definition: TransactionTemplate | TransferTemplate
     restorable: UnarchiveScope | None
     save_pass: object | None = None
+    arriving_on: date | None = None
 
 
 class SaveRegeneration(NamedTuple):
@@ -335,10 +216,20 @@ class SaveRegeneration(NamedTuple):
     Attributes:
         preview_fn: The engine's ``preview_regeneration_for_template``.
         effective_from: The date the save's regeneration maintains from.
+        comes_on: What the save says of the rows it adds to a card
+            (:func:`~app.services.recurring_definition.rows_an_edit_adds`),
+            which the regeneration is handed too.
+        moves: Whether the save sends the definition's money to another
+            account: a bill's, or a transfer's destination.
+        clears_repeat: Whether the save ends the repeat the definition had, so
+            that its regeneration runs with no rule.
     """
 
     preview_fn: object
     effective_from: date
+    comes_on: RowsComeOn | None = None
+    moves: bool = False
+    clears_repeat: bool = False
 
 
 def first_row_below_the_books(
@@ -413,6 +304,9 @@ def first_row_below_the_books(
         is_hidden=first.is_hidden,
         holding=first.holding,
         dropped=first.dropped,
+        # No books open after today, so where the EARLIEST day compared is the
+        # day the move brings its rows on, every stranded row's is.
+        clears_tomorrow=first.books_day == first.walk.arriving_on,
     )
 
 
@@ -454,18 +348,23 @@ def _stranded_by(
         the definition's own accounts.  At an edit door the second question
         asks each row as the save LEAVES it (the round-7 review's M1): one
         its regeneration rewrites as rewritten, one it deletes not at all
-        (the first question still asks that one: R-PC90's loss).
+        (the first question still asks that one: R-PC90's loss).  The first asks
+        nothing of a row that regeneration KEEPS though its schedule drops it,
+        one left over from an ended paycheck (**ruling#4960**): this save
+        does not delete it, and a later one whose typed date reaches its
+        paycheck is graded itself, so only where it sits can refuse this one.
     """
     table_order, model, template_fk = rows_of(walk.definition)
     planned = _planned_rows(model, template_fk, walk)
-    dropped = (
-        {} if walk.resolved is None
-        else _dropped_rows(calendar, walk, model, planned)
-    )
     rewrites, retires = (
         ({}, frozenset()) if walk.save_pass is None
         else (walk.save_pass.rewrites, walk.save_pass.retires)
     )
+    dropped = {} if walk.resolved is None else {
+        row_id: found
+        for row_id, found in _dropped_rows(calendar, walk, model, planned).items()
+        if row_id not in rewrites
+    }
     held = rows_held_where_they_sit(
         walk.definition,
         (
@@ -653,7 +552,11 @@ def first_row_an_opening_strands(
     start days of the definition's OTHER accounts' books
     (:func:`~app.services.balance_at.definition_books`, the candidate
     standing in for this account's own), composed by the ONE composition
-    (:func:`~app.services.balance_at.resolved_with_books`).  That walk is
+    (:func:`~app.services.balance_at.resolved_with_books`) -- with, for a
+    repeat on each statement's due date, its card's due dates
+    (:func:`~app.services.balance_at.definition_due_dates`), and on a card
+    the days its rows came onto it
+    (:func:`~app.services.balance_at.definition_card_days`).  That walk is
     asked after the definition's OWN rows, wherever they sit.  And every row
     SITTING ON the account is asked whether the candidate books hold its own
     day (ruling **R-PC99**), a definition that moved off it included: its
@@ -683,16 +586,19 @@ def first_row_an_opening_strands(
     # ONE memo for every definition and every row, holding the candidate:
     # the other accounts are read once each, as they stand, and this one as
     # it would.  A second holds every account as it stands, for the rows an
-    # archived definition's unarchive would restore.
+    # archived definition's unarchive would restore.  A card's due dates do
+    # not move with any books, and its rows are read by opening day, so one
+    # memo of each serves both.
     memo = {account_id: opened_on}
     standing_memo: dict = {}
+    due_dates: dict = {}
+    card_rows = CardRowMemo()
     walks = []
     for definition, moves_money_in in _recurring_definitions_bounding(account_id):
         resolved = None
         if moves_money_in:
-            resolved = resolved_with_books(
-                recurrence_spec(definition.recurrence_rule), calendar,
-                definition_books(definition, memo),
+            resolved = _resolved_over(
+                definition, calendar, memo, due_dates, card_rows,
             )
             if resolved is None:
                 continue
@@ -702,9 +608,8 @@ def first_row_an_opening_strands(
                 definition,
                 lambda held=definition: unarchive_scope(
                     held,
-                    resolved_with_books(
-                        recurrence_spec(held.recurrence_rule), calendar,
-                        definition_books(held, standing_memo),
+                    _resolved_over(
+                        held, calendar, standing_memo, due_dates, card_rows,
                     ),
                     calendar,
                 ),
@@ -712,6 +617,49 @@ def first_row_an_opening_strands(
         walks.append(DefinitionWalk(resolved, definition, restorable))
     return first_row_below_the_books(
         calendar, walks, books_memo=memo, sitting_on=account_id,
+    )
+
+
+def _resolved_over(
+    definition, calendar: PayCalendar, books_memo: dict, due_dates: dict,
+    card_rows: CardRowMemo,
+) -> ResolvedRecurrence | None:
+    """Return *definition*'s stored rule resolved over the books *books_memo* holds.
+
+    The ONE composition (:func:`~app.services.balance_at.resolved_with_books`)
+    of the rule's spec, read once, with the definition's books
+    (:func:`~app.services.balance_at.definition_books`), for a repeat on
+    each statement's due date its card's due dates
+    (:func:`~app.services.balance_at.definition_due_dates`), and on a card the
+    days its rows came onto it
+    (:func:`~app.services.balance_at.definition_card_days`).  The restatement
+    asks it of the candidate books and, for an archived definition's scope,
+    of the books as they stand -- the two memos it is handed -- and the revert
+    (:func:`_revert_refusal`) of the books as they stand.
+
+    Args:
+        definition: The transaction or transfer template, carrying a rule.
+        calendar: The owner's pay calendar.
+        books_memo: The ``account_id -> opened_on`` memo the books are read
+            through.
+        due_dates: The ``card account id -> schedule`` memo the due dates
+            are read through.
+        card_rows: The :class:`~app.services.balance_at.CardRowMemo` the card
+            days are read through.
+
+    Returns:
+        The resolved value, or ``None`` when the owner has no pay periods.
+
+    Raises:
+        RecurrenceResolutionError: The stored rule cannot be resolved, or it
+            repeats on a card's due dates and pays no configured card.
+    """
+    spec = recurrence_spec(definition.recurrence_rule)
+    books = definition_books(definition, books_memo)
+    return resolved_with_books(
+        spec, calendar, books,
+        definition_due_dates(spec, definition, due_dates),
+        definition_card_days(definition, books.opened_on, card_rows),
     )
 
 
@@ -783,9 +731,8 @@ def reject_revert_below_the_books(row, new_status_id: int) -> None:
     (:func:`~app.services.definition_unarchive.books_reading`), a row
     matched to its occurrence by ``occurs_on`` -- over the walk as it
     stands, composed by the ONE composition the opening door takes
-    (:func:`~app.services.balance_at.resolved_with_books` over
-    :func:`~app.services.balance_at.definition_books`).  The refusal names
-    the books that hold it: the account it sits on, or its definition's.
+    (:func:`_resolved_over`).  The refusal names the books that hold it: the
+    account it sits on, or its definition's.
 
     **Its known cost, stated rather than rounded off**: a settled row's
     LOCKED fields -- its amount, paycheck, category and due date
@@ -796,7 +743,12 @@ def reject_revert_below_the_books(row, new_status_id: int) -> None:
     and is untouched: a transaction's actual figure and the account it was
     paid from, ``transaction_service._door._correction_for_status``, and a
     transfer's settle day per side, an identity pass through
-    ``transfer_service._status.apply_status_to_all_three``.)  Production
+    ``transfer_service._status.apply_status_to_all_three``.  But a row put
+    on the card from another account: its way off the card is Undo CC, a
+    revert (task#3289, ``status_seam.tender_for_status``), so
+    while this refuses that revert the row stays on the card until the
+    books are restated, as a locked field waits.  Production held no card
+    on 2026-11-10, so no row there can be in that state yet.)  Production
     held SIX such recurring rows on 2026-09-23, measured by this refusal
     itself over every settled templated row: four transactions (one of them
     CANCELLED, so it cannot be reactivated) and two transfers, every one
@@ -863,9 +815,7 @@ def _revert_refusal(row) -> str | None:
     if books.opened_on is None:
         return None
     try:
-        resolved = resolved_with_books(
-            recurrence_spec(definition.recurrence_rule), calendar, books,
-        )
+        resolved = _resolved_over(definition, calendar, {}, {}, CardRowMemo())
         reading = books_reading(resolved, calendar)
     except (RecurrenceResolutionError, RecurrenceGenerationError):
         logger.warning(
@@ -945,7 +895,9 @@ def definition_edit_refusal(
     the SAME composition the walk takes (the pass's memoised resolution,
     :func:`~app.services.recurring_definition.resolved_rule_of`, reading the
     rule's columns and the definition's accounts and ``is_envelope`` off the
-    edited objects).
+    edited objects) -- with what the save says of the rows it adds, so this
+    walk and the regeneration's are one value (task#4849).  No refusal
+    turns on it: a refusal names a row, and a row answers with its own day.
 
     Args:
         template: The edited
@@ -953,38 +905,39 @@ def definition_edit_refusal(
             :class:`~app.models.transfer_template.TransferTemplate`, its new
             field values and rule applied, not yet committed.
         ctx: A read pass for the owner built after the door's writes, as
-            the regeneration builds its own (for a definition with a rule,
-            nothing is written between them): the state the save leaves.
+            the regeneration builds its own (nothing is written between
+            them): the state the save leaves.
         restorable: :func:`restorable_before_the_edit`'s answer, asked
             before the edit was applied; ``None`` for an active definition.
         regeneration: How the save regenerates (:class:`SaveRegeneration`),
-            previewed only once the definition has a rule to walk.
+            previewed where it does: the definition repeats, or did until
+            this save.
 
     Returns:
         The refusal's sentence, or ``None`` when the save strands nothing --
-        including a definition with no rule, whose rows no walk names, and an
-        owner with no pay periods, who has no rows.
+        including a definition that never repeated, which no save
+        regenerates, and an owner with no pay periods, who has no rows.
     """
-    resolved = resolved_rule_of(template, ctx)
-    if resolved is None:
+    resolved = resolved_rule_of(template, ctx, regeneration.comes_on)
+    if resolved is None and not regeneration.clears_repeat:
         return None
     save_pass = None
     if ctx.scenario is not None:
         save_pass = regeneration.preview_fn(
-            template, GenerationSchedule.for_pass(ctx), ctx.scenario_id,
-            effective_from=regeneration.effective_from,
+            template,
+            GenerationSchedule.for_pass(ctx, comes_on=regeneration.comes_on),
+            ctx.scenario_id, effective_from=regeneration.effective_from,
         )
-    row = first_row_below_the_books(
-        ctx.calendar(),
-        (DefinitionWalk(resolved, template, restorable, save_pass=save_pass),),
-    )
+    row = first_row_below_the_books(ctx.calendar(), (DefinitionWalk(
+        resolved, template, restorable, save_pass=save_pass,
+        arriving_on=RowDating.of(template).today if regeneration.moves else None,
+    ),))
     if row is None:
         return None
     return (
         f"This change cannot be saved: {row.described()}, and {row.books()} "
         f"books open {row.holding.opened_on.isoformat()}.  "
-        f"{row.consequence()}  "
-        f"{row.remedy()}, then make the change."
+        f"{row.consequence()}  {row.edit_remedy()}"
     )
 
 

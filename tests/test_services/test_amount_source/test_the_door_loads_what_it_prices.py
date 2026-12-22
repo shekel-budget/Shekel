@@ -682,7 +682,10 @@ class TestTheDoorLoadsOnlyWhatPricingWouldFetch:
         Rule 4's derive arm prices it from the loan, and its definition
         states no price of its own, so its series -- the $1,300.00 stated
         when it was made, dormant in derive mode -- is no input.  The loan
-        is resolved first, as the paycheck projection is above.
+        is resolved first, as the paycheck projection is above.  Both of the
+        definition's settings rows are loaded, the card's (empty) beside the
+        loan's, since the rules ask both of every transfer definition
+        (ruling#5017).
         """
         payment = _loan_payment(seed_user, derive=True)
         db.session.commit()
@@ -695,6 +698,9 @@ class TestTheDoorLoadsOnlyWhatPricingWouldFetch:
             Transfer, [payment.id],
             selectinload(Transfer.template).selectinload(
                 TransferTemplate.settings,
+            ),
+            selectinload(Transfer.template).selectinload(
+                TransferTemplate.card_payment_settings,
             ),
             selectinload(Transfer.pay_period),
         )
@@ -716,19 +722,19 @@ class TestTheDoorLoadsOnlyWhatPricingWouldFetch:
     def test_the_check_reads_no_condition_through_a_definition_found_missing(
         self, app, db, seed_user, seed_periods,
     ):
-        """Two transfers over a definition missing its settings row: the check fetches nothing.
+        """Two transfers over a definition missing its settings rows: the check fetches nothing.
 
         Whether rule 4 prices a transfer -- the question its pay period's
-        node asks -- reads the definition's settings row.  The first
-        transfer's walk finds that row unloaded, so the definition is
-        reported, for its settings row and, counted unasked since the
-        series' condition reads that row, its series; the transfer then
-        counts its period unasked, and the second transfer's walk, reaching
-        the same definition already judged, must too, rather than read the
-        settings row through it, a statement (and a flush) of the check's
-        own.  Both periods are loaded, so neither transfer misses anything
-        of its own: the report is the definition alone, which is where its
-        missing inputs are (ruling#4594).
+        node asks -- reads the definition's settings rows.  The first
+        transfer's walk finds them unloaded, so the definition is reported,
+        for the loan's settings row and the card's (ruling#5017) and,
+        counted unasked since the series' condition reads them, its series;
+        the transfer then counts its period unasked, and the second
+        transfer's walk, reaching the same definition already judged, must
+        too, rather than read the settings rows through it, a statement (and
+        a flush) of the check's own.  Both periods are loaded, so neither
+        transfer misses anything of its own: the report is the definition
+        alone, which is where its missing inputs are (ruling#4594).
         """
         template = _priced_transfer_template(seed_user)
         first = _template_transfer(seed_periods[0], template)
@@ -747,7 +753,10 @@ class TestTheDoorLoadsOnlyWhatPricingWouldFetch:
         assert statements == [], _tables(statements)
         assert [
             (miss.obj, [node.key for node in miss.inputs]) for miss in missing
-        ] == [(rows[0].template, ["settings", "amount_versions"])]
+        ] == [(
+            rows[0].template,
+            ["settings", "card_payment_settings", "amount_versions"],
+        )]
         assert rows[1].template is rows[0].template
 
 

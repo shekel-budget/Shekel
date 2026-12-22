@@ -12,18 +12,19 @@ Closes audit finding F-008.  Three load-bearing layers are exercised:
    **R-CC106**) the request's owner write lock
    (:mod:`app.db_transaction`) makes two concurrent requests wait for
    each other: every command transaction a signed-in request opens
-   takes it before it reads any of the owner's data, so the second Mark
-   Credit or credit purchase reads the first's committed payback.
+   takes it before it reads any of the owner's data, so the second Credit
+   press or CC-ticked purchase reads the first's committed write.  Since
+   task#2929 that write is the row's money put on the card, never a payback.
    *Until that step* ``credit_workflow.mark_as_credit`` *and*
    ``entry_credit_workflow.sync_entry_payback`` *each wrapped their
    read-then-insert in* ``SELECT ... FOR NO KEY UPDATE`` *on the source
    row, and two tests here searched the SQL for that clause; they were
    deleted with it (the developer's rule-5 answer, 2026-09-29).*
-3. **Route-level idempotency** -- for a writer that holds no request,
-   and so no owner lock, the partial index converts the duplicate
-   INSERT into an ``IntegrityError`` that the route layer catches and
-   converts into the same 200 response the user would have seen from a
-   serialised request.
+3. **The route's IntegrityError arm** -- the Credit route answers one
+   with the designed 400.  It turned the partial index's refusal into
+   the 200 a serialised request would have seen until task#2929, when the
+   press stopped writing a payback; the index stays the backstop for
+   ``sync_entry_payback``, which an edit of an old flagged line reaches.
 
 Concurrent-thread tests use ``threading.Barrier`` -- the same
 pattern as ``tests/test_concurrent/test_race_conditions.py`` -- so

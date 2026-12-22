@@ -56,21 +56,30 @@ tried as a value.
 
 The directory is `0700`, owned by the operating user (the uid that runs `docker compose`). Compose
 outside Swarm ignores a secret's `uid`, `gid` and `mode`, so each container reads the host file's
-own owner and mode, and each file's mode follows the users that read it:
+own owner, group and mode, and each file's group and mode follow the users that read it
+(ruling#5384). Every file is the operating user's:
 
-| File | Read by | Mode |
-|------|---------|------|
-| `secret_key` | app | `0600` |
-| `totp_encryption_key` | app | `0600` |
-| `app_role_password` | app (logs in with it), db (sets it) | `0644` |
-| `owner_role_password` | migrate (logs in with it), db (sets it) | `0644` |
-| `postgres_password` | db alone | `0644` |
-| `valkey_password` | app, valkey | `0640` |
+| File | Read by | Group | Mode |
+|------|---------|-------|------|
+| `secret_key` | app | `65520` | `0640` |
+| `totp_encryption_key` | app | `65520` | `0640` |
+| `app_role_password` | app (logs in with it), db (sets it) | the operating user's | `0644` |
+| `owner_role_password` | migrate (logs in with it), db (sets it) | the operating user's | `0644` |
+| `postgres_password` | db alone | the operating user's | `0644` |
+| `valkey_password` | app, valkey | the operating user's | `0644` |
 
-The app and the migrate service run as uid 1000, the files' owner; the database container runs as
-uid 70 (postgres), which reads through the "other" bits, and the 0700 directory contains them;
-Valkey runs as uid 999 gid 1000, the operating user's group. `totp_encryption_key_old` exists only
-during a TOTP key rotation ("Rotating TOTP_ENCRYPTION_KEY" below).
+The app and the migrate service run as uid and gid 65520, the image's own user (ruling#5382), and
+the app service is also given group 65520 by `docker-compose.yml` (its `group_add`, ruling#5385),
+whatever image it runs. So the app reads its two files through their group, and every other file
+through the "other" bits, as the database container, uid 70 (postgres), does. Valkey, uid 999 gid
+1000, reads `valkey_password` through the group bits where the operating user's group is 1000, as on
+the production host, and through the "other" bits elsewhere. The 0700 directory contains them all.
+An image from before ruling#5382 runs as uid 1000, the operating user on the production host, and
+reads every file as its owner, so a rollback to one reads them too. The operating user is not in
+group 65520, so giving a file that group takes `sudo` (`sudo chgrp 65520 <file>`), and `cp -p` by
+that user makes a copy in the user's own group instead (measured 2026-12-21, GNU coreutils 9.12).
+`totp_encryption_key_old` exists only during a TOTP key rotation ("Rotating TOTP_ENCRYPTION_KEY"
+below).
 
 Trade-off: `docker inspect` shows only the placeholder values; the real values live only in the
 operator-controlled secrets directory.
@@ -80,11 +89,12 @@ operator-controlled secrets directory.
 `scripts/reconcile_prod_to_canonical.sh` (`docs/runbook/2_deployment.md` 2.5) moves a shared-mode
 host to Posture 2 and keeps it there. It writes each file from `.env`'s value when the file is
 missing or empty, refusing a value that is absent or a placeholder, since it must be the one in use;
-makes `owner_role_password`, a new one when `.env` holds no real value; sets every file's mode from
-the table above on every run, a file already there included; and rewrites `.env` with the
-placeholders, keeping the old one as `.env.bak.<timestamp>`. Its closing text prints the recreate,
-the database first, its provisioning script, then the rest of the stack; or, when the pinned image
-cannot run under the files it copied, no recreate and the runbook section to go on in.
+makes `owner_role_password`, a new one when `.env` holds no real value; sets every file's group and
+mode from the table above on every run, a file already there included, by `sudo` for a group a file
+is not in yet; and rewrites `.env` with the placeholders, keeping the old one as
+`.env.bak.<timestamp>`. Its closing text prints the recreate, the database first, its provisioning
+script, then the rest of the stack; or, when the pinned image cannot run under the files it copied,
+no recreate, and `shekel-deploy` to pin an image that can.
 
 Then confirm the files are what each container reads:
 
@@ -137,9 +147,9 @@ Rotation Procedures).
          > /opt/docker/shekel/secrets/secret_key
      ```
 
-     `>` rewrites the file that is there, so it keeps its owner and its mode (0600). Leave the
-     placeholder in `.env` unchanged. Never put a key on a `sudo` command line: sudo writes each
-     command's arguments to the journal.
+     `>` rewrites the file that is there, so it keeps its owner, its group and its mode (group
+     65520, 0640). Leave the placeholder in `.env` unchanged. Never put a key on a `sudo` command
+     line: sudo writes each command's arguments to the journal.
 
 3. Bring the app up on the new key:
 
@@ -265,17 +275,23 @@ The full rotation has four steps and one optional cleanup deploy:
      ```bash
      # As the operating user, the values never printed.
      cd /opt/docker/shekel/secrets
-     # Copy the current primary to the retired-key file, then write a new primary over it.
+     # Copy the current primary to the retired-key file, give the copy the app's
+     # group, then write a new primary over the current one.
      [ ! -e totp_encryption_key_old ] \
          && cp -p totp_encryption_key totp_encryption_key_old \
+         && sudo chgrp 65520 totp_encryption_key_old \
          && python3 -I -c 'import base64, os; print(base64.urlsafe_b64encode(os.urandom(32)).decode(), end="")' \
              > totp_encryption_key; echo "exit=$?"
      ```
 
-     The copy and the rewrite keep the owner and the mode (0600) the app's user reads by. The new
-     primary is never made with `sudo tee`: that file is root's, and the app crash-loops on
-     `exists but is not readable` (finding#4709). `exit=1` is a retired key already there, an
-     earlier rotation still in progress: the paragraph on one, below.
+     The rewrite keeps the file's owner, group and mode (group 65520, 0640), which the app's user
+     reads it by. The copy keeps the mode but not the group: the operating user is not in group
+     65520, so `cp -p` makes it in the user's own group, which the app cannot read, and `sudo chgrp`
+     gives it the app's. The new primary is never made with `sudo tee`: that file is root's, and the
+     app crash-loops on `exists but is not readable` (finding#4709). `exit=1` with no other message
+     is a retired key already there, an earlier rotation still in progress: the paragraph on one,
+     below. After a message from `sudo`, the copy is made and the primary is unchanged: remove the
+     copy (`rm totp_encryption_key_old`) and run the block again.
 
      The `totp_encryption_key_old` file is NOT declared in the `secrets:` block of
      `deploy/docker-compose.prod.yml` (because compose requires every declared secret file to
@@ -555,8 +571,10 @@ If the Proxmox host is lost and must be rebuilt from scratch (the whole sequence
      - All other variables have defaults or are non-sensitive.
 
    - **Posture 2 (file-backed):** restore `/opt/docker/shekel/secrets/` from your encrypted backup
-     tarball. If the backup is lost too, put new values in `.env` as for Posture 1, and the
-     reconcile script ("Migrating to Docker secrets") writes each to its file.
+     tarball, extracting it as root (`sudo tar -xzf -`) so each file keeps its owner and group (the
+     app's two are group 65520); the reconcile script ("Migrating to Docker secrets") sets any group
+     or mode it did not keep. If the backup is lost too, put new values in `.env` as for Posture 1,
+     and the reconcile script writes each to its file.
 
 2. **Start the application** on its empty database volume, whose first boot makes the three logins:
 

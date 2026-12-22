@@ -1,8 +1,8 @@
 """The machine an apply installs onto: what homelab-apply and root-inputs-check read of it (its
 files, the packages pacman holds, which of them were signed, their files and whether one changed,
-what a transaction would add, pacman's hook folders, systemd's units and their state, its fonts
-and its accounts), and what homelab-apply does to it (the install, and the restart and start of
-its units).
+what a transaction would add, which packages an upgrade leaves alone, pacman's hook folders,
+systemd's units and their state, its fonts and its accounts), and what homelab-apply does to it
+(the install, and the restart and start of its units).
 
 ``THIS`` is this host.  A test's machine is a throwaway folder with a pacman database of its own,
 whose files the test's account owns, a systemctl that only notes what it is told, and a busctl
@@ -199,11 +199,25 @@ class Machine:
 
         Raises Refusal when pacman-conf cannot say.
         """
-        ran = subprocess.run([*self.commands.pacman_conf, "HookDir"], check=False,
+        return [SYSTEM_HOOKS, *(folder.rstrip("/") for folder in self._configured("HookDir"))]
+
+    def ignored(self) -> list[str]:
+        """The names, each a shell's pattern, of the packages an upgrade leaves alone: pacman's,
+        and yay's, which reads the same setting.
+
+        Raises Refusal when pacman-conf cannot say.
+        """
+        return self._configured("IgnorePkg")
+
+    def _configured(self, setting: str) -> list[str]:
+        """Each value pacman's configuration gives ``setting``: none when it does not name it.
+
+        Raises Refusal when pacman-conf cannot say.
+        """
+        ran = subprocess.run([*self.commands.pacman_conf, setting], check=False,
                              capture_output=True, text=True, encoding="utf-8",
                              errors="surrogateescape", env=_ENVIRONMENT, stdin=subprocess.DEVNULL)
-        configured = self._output(ran, "say its hook folders").splitlines()
-        return [SYSTEM_HOOKS, *(folder.rstrip("/") for folder in configured)]
+        return self._output(ran, f"say its {setting}").splitlines()
 
     def font_files(self) -> list[str]:
         """The files of the fonts the machine's programs, the login screen among them, may draw

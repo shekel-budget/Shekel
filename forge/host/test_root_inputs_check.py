@@ -24,7 +24,7 @@ from machine import Machine
 from refusal import Refusal
 from root_inputs_check import check, main
 from throwaway import (Build, fonts, from_repository, in_repository, install, make, make_folder,
-                       pkgbuild, service, units)
+                       not_ignoring, pkgbuild, service, units)
 
 # alpha's script, which root runs, the file it names, and alpha's unit.
 _RUN = "/usr/lib/alpha/run"
@@ -320,6 +320,14 @@ def test_an_answer_without_how_a_package_was_validated_is_refused(alpha: Machine
                                       r"not its name and how it was validated$"):
         check(dataclasses.replace(alpha, commands=dataclasses.replace(
             alpha.commands, pacman=("/usr/bin/printf", "Name            : a\n\n"))))
+
+
+def test_an_upgrade_that_would_replace_a_homelab_package(alpha: Machine) -> None:
+    """pacman.conf lacks the line that has an upgrade leave the homelab's packages alone."""
+    not_ignoring(alpha)
+    assert check(alpha) == [
+        "/etc/pacman.conf has no line IgnorePkg = homelab-* under [options]: yay would replace a "
+        "homelab package with one of its name that anyone publishes in the AUR"]
 
 
 def test_a_walk_stops_at_the_kernels_folders(alpha: Machine) -> None:

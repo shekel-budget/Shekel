@@ -76,7 +76,8 @@ def test_a_wrong_prefix_installs_nothing(
                                           f"{commit}: nothing is installed$"):
             apply(commit, host(tmp_path, sources, machine, path))
     assert capsys.readouterr().out.endswith(
-        "homelab-alpha:\n  /etc: a new folder, mode 0755\n  /etc/alpha.conf: a new file, mode 0644\n"
-        "    @@ -0,0 +1 @@\n    +alpha = 1\npacman adds no other package\n")
+        "homelab-alpha:\n  /etc: a new folder, mode 0755\n"
+        "  /etc/alpha.conf: a new file, mode 0644\n    @@ -0,0 +1 @@\n    +alpha = 1\n"
+        "pacman adds no other package\n")
     assert not machine.installed()
     assert not list(machine.root.iterdir())

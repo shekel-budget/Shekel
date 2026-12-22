@@ -3,12 +3,14 @@ would push to a source, packages to commit, a build run as the test's own accoun
 machine to install onto, and a terminal at which Josh types."""
 
 import dataclasses
+import io
 import json
 import os
 import select
 import shlex
 import shutil
 import subprocess
+import tarfile
 import tempfile
 import termios
 import threading
@@ -25,6 +27,9 @@ Build = Callable[..., list[Built]]
 
 # The name of a throwaway machine's repository.
 _REPOSITORY = "throwaway"
+
+# The line Josh adds to this host's pacman.conf, so an upgrade leaves the homelab's packages alone.
+_IGNORING = "IgnorePkg = homelab-*\n"
 
 # The environment of the packaging tools the tests run themselves.
 _ENVIRONMENT = {"PATH": "/usr/bin", "LC_ALL": "C"}
@@ -168,9 +173,9 @@ def new_machine(folder: Path) -> Machine:
     # is, whatever the umask of the account running the test.
     root.chmod(0o755)
     configuration = folder / "pacman.conf"
-    configuration.write_text(f"[options]\nLocalFileSigLevel = Optional\nHookDir = {hooks}/\n"
-                             f"GPGDir = {keyring}/\nCacheDir = {cache}/\n[{_REPOSITORY}]\n"
-                             f"SigLevel = Required DatabaseOptional\n"
+    configuration.write_text(f"[options]\n{_IGNORING}LocalFileSigLevel = Optional\n"
+                             f"HookDir = {hooks}/\nGPGDir = {keyring}/\nCacheDir = {cache}/\n"
+                             f"[{_REPOSITORY}]\nSigLevel = Required DatabaseOptional\n"
                              f"Server = file://{repository}\n", encoding="utf-8")
     # Its repository, which holds no package until a test puts one in it (``in_repository``).
     _no_packages(database / "sync" / f"{_REPOSITORY}.db")
@@ -195,6 +200,39 @@ def in_repository(machine: Machine, built: list[Built]) -> None:
     subprocess.run(["/usr/bin/repo-add", "--quiet", str(database), *(str(path) for path in held)],
                    check=True, capture_output=True, env=_ENVIRONMENT)
     shutil.copyfile(database, folder / "pacman" / "sync" / f"{_REPOSITORY}.db")
+
+
+def not_ignoring(machine: Machine) -> None:
+    """Take the line that has an upgrade leave the homelab's packages alone out of the throwaway
+    ``machine``'s pacman.conf."""
+    configuration = machine.root.parent / "pacman.conf"
+    text = configuration.read_text(encoding="utf-8")
+    assert _IGNORING in text
+    configuration.write_text(text.replace(_IGNORING, ""), encoding="utf-8")
+
+
+def stranger(folder: Path, name: str, version: str, *fields: str) -> Built:
+    """A package no commit builds, made in ``folder``, as a repository may hold: ``name`` at
+    ``version``, whose .PKGINFO gives ``fields`` too, and which installs nothing."""
+    path = folder / f"{name}-{version}.pkg.tar"
+    lines = [f"pkgname = {name}", f"pkgbase = {name}", f"pkgver = {version}", "arch = any",
+             "size = 0", *fields]
+    text = "".join(f"{line}\n" for line in lines).encode()
+    with tarfile.open(path, "w") as archive:
+        info = tarfile.TarInfo(".PKGINFO")
+        info.size = len(text)
+        archive.addfile(info, io.BytesIO(text))
+    return Built(name, path, {})
+
+
+def upgrade(machine: Machine) -> dict[str, str]:
+    """Upgrade the throwaway ``machine`` from its repository, as ``pacman -Syu`` does this host,
+    whether or not pacman refuses; then each package installed, to its version."""
+    subprocess.run([*machine.commands.pacman, "-Su", "--noconfirm"], check=False,
+                   capture_output=True, env=_ENVIRONMENT, stdin=subprocess.DEVNULL)
+    listed = subprocess.run([*machine.commands.pacman, "-Q"], check=True, capture_output=True,
+                            text=True, env=_ENVIRONMENT).stdout
+    return dict(line.split(" ") for line in listed.splitlines())
 
 
 def _no_packages(database: Path) -> None:

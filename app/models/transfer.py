@@ -148,35 +148,41 @@ class Transfer(
         # generate pass answered it a second time: 8 rows, $1,482.93, measured
         # on a production clone 2026-08-28.
         #
-        # TWO indexes rather than one, because ``occurs_on`` is NULLABLE and
-        # PostgreSQL treats NULLs as distinct -- a single index over it would
-        # let a template hold unlimited undated rows in one paycheck, which is
-        # the "one row per template per paycheck" rule this table has always
-        # had.  A row that answers NO occurrence therefore keeps the OLD key,
+        # An UNDATED row has an index of its own, because ``occurs_on`` is
+        # NULLABLE and PostgreSQL treats NULLs as distinct -- an index over it
+        # would let a template hold unlimited undated rows in one paycheck,
+        # which is the "one row per template per paycheck" rule this table has
+        # always had.  A row that answers NO occurrence therefore keeps the OLD key,
         # and that split is the same rule
         # ``_occurrence_claims.OccurrenceClaims`` applies in Python: identity is
         # the occurrence where it is known, and the paycheck where it is not.
         # Letting an undated row claim nothing was measured at 41 phantom
         # transfers / $20,500 at the unarchive door.
         #
-        # **The two predicates DIVERGED at plan step X-au-h**, exactly as the
-        # transaction twin did -- see ``models/_transaction_table_args.py`` and
-        # migration ``e7c3a1f9b482`` for the full
-        # argument, the measurement, and why the UNDATED index below keeps the
-        # exemption this one drops.  In one line: the exemption guarded a
-        # PAYCHECK-keyed collision, R17 re-keyed this index onto ``occurs_on``,
-        # a move does not change a row's occurrence, and X-au-h made a
-        # RE-PRICE raise the flag -- so keeping it here would have dropped
-        # re-priced rows out of a guarantee they never used to lose.
-        # Ruling **R-JR**, developer 2026-09-03.
+        # **The place key names no ``is_override``; the undated key below exempts
+        # the rows that carry it.**  The exemption guards a PAYCHECK-keyed
+        # collision: a move does not change a row's occurrence, and plan step
+        # X-au-h made a RE-PRICE raise the flag, so exempting flagged rows from
+        # the occurrence's key would drop re-priced ones out of its guarantee
+        # (ruling **R-JR**, developer 2026-09-03; migration ``e7c3a1f9b482`` and
+        # the transaction twin carry the full argument and the measurement).
         #
-        # **A transfer with a place is keyed by its place since step#5216**,
-        # and the date key stays for a dated transfer with no place, narrowed:
-        # the twins of the transaction indexes in
-        # ``models/_transaction_table_args.py``, which carry the argument
-        # (migration ``6b51949c2c1b``).  Here the dated transfers with no place
-        # are the one-time branch's and a cleared cadence's survivors, whose
-        # identity is their date (ruling **R-BAL94**).
+        # **A transfer with a place is keyed by its place since step#5216**:
+        # the twin of the transaction index in
+        # ``models/_transaction_table_args.py``, which carries the argument
+        # (migration ``6b51949c2c1b``).
+        #
+        # **A dated transfer with NO place is keyed by nothing** (ruling#5996),
+        # where the transaction table keeps its date key.  Those here are a
+        # one-time transfer, the only one of its definition, and the transfers
+        # a cleared schedule leaves (``transfer_service.take_the_places_away``).
+        # Two of the latter can fall on one date, each a real payment: a change
+        # of the schedule's dates moves an unpaid one onto the day of one paid
+        # early.  Nothing generates for a definition with no schedule, so no
+        # second write is left for a date key to refuse; one stood here until
+        # task#5915 and answered "Does not repeat" with a database error.  No
+        # door clears a bill's schedule (ruling **R-BAL23**), and its
+        # definition can hold several one-off rows, so its key stays.
         db.Index(
             "idx_transfers_template_scenario_place",
             "transfer_template_id", "scenario_id", "place_in_line",
@@ -184,17 +190,6 @@ class Transfer(
             postgresql_where=db.text(
                 "transfer_template_id IS NOT NULL "
                 "AND place_in_line IS NOT NULL "
-                "AND is_deleted = FALSE"
-            ),
-        ),
-        db.Index(
-            "idx_transfers_template_scenario_occurrence",
-            "transfer_template_id", "scenario_id", "occurs_on",
-            unique=True,
-            postgresql_where=db.text(
-                "transfer_template_id IS NOT NULL "
-                "AND occurs_on IS NOT NULL "
-                "AND place_in_line IS NULL "
                 "AND is_deleted = FALSE"
             ),
         ),

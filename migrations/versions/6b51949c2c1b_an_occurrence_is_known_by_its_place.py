@@ -19,6 +19,10 @@ and a one-off definition's rows keep the date key, narrowed rather than
 dropped.  Offered beside it and not picked: giving those three rows the line's
 first three places.  Destructive under the migration rules (a unique index
 dropped and re-created narrower on each table), and approved as such.
+Review: Josh, 2026-12-22 -- APPROVED (ruling#5996, 3:26 PM EST): the transfers'
+date key is dropped, not narrowed; the bills' stays narrowed.  It narrowed both
+until task#5915 found that clearing a transfer's schedule can leave two real
+payments on one date, which the narrowed key refuses.
 
 What it does
 ------------
@@ -31,9 +35,12 @@ What it does
 2. ``budget.transactions.place_in_line`` and ``budget.transfers.place_in_line``:
    which place each row answers, backfilled below.
 3. Per table, ``idx_<table>_template_scenario_place``, unique on
-   ``(template, scenario, place)`` over live rows with a place, and the date
-   key ``idx_<table>_template_scenario_occurrence`` narrowed to dated rows with
-   NO place.  The undated key is unchanged.
+   ``(template, scenario, place)`` over live rows with a place.  The date key
+   ``idx_transactions_template_scenario_occurrence`` is narrowed to dated rows
+   with NO place, and its transfer twin is dropped (ruling#5996): once a
+   transfer's schedule is cleared its transfers hold no place, and a re-dating
+   can have left two of them on one date, each a real payment.  No door clears
+   a bill's schedule (ruling **R-BAL23**).  The undated key is unchanged.
 4. The CHECKs: a place is at least 1, and only a dated row of a definition has
    one; a starting place is at least 1.
 
@@ -63,8 +70,9 @@ date one place.  Every kind, with what the 2026-12-22 production dump held
   row on another day of its month and none on its own.
 * **Every row of a definition with no rule takes none**: a one-off, a one-time
   transfer, a cleared cadence's survivor.  Its identity is its date (ruling
-  **R-BAL25**, **R-BAL94**), which the narrowed date key keeps to one live row.
-  125 dated live rows (8 of their definitions hold 2 to 8), 2 undated.
+  **R-BAL25**, **R-BAL94**), which the narrowed date key keeps to one live row
+  on ``transactions``.  125 dated live rows (8 of their definitions hold 2 to
+  8), 2 undated.
 
 **Counted before any bound**: a row past an end date or a count, or on a date a
 loan's payoff stops, takes the place the line numbers it, so a later change of
@@ -708,6 +716,11 @@ def _backfill(conn) -> None:
         )
 
 
+#: The one table whose rows with no place stay unique by their date
+#: (ruling#5996).
+_KEEPS_A_DATE_KEY = "transactions"
+
+
 def _date_key(table: str, column: str, *, narrowed: bool) -> None:
     """Create the date key on *table*, over placeless rows when *narrowed*.
 
@@ -772,7 +785,8 @@ def upgrade():
             f"idx_{table}_template_scenario_occurrence",
             table_name=table, schema="budget",
         )
-        _date_key(table, column, narrowed=True)
+        if table == _KEEPS_A_DATE_KEY:
+            _date_key(table, column, narrowed=True)
 
 
 #: The downgrade's refusal predicate: live rows of one definition and scenario
@@ -790,8 +804,9 @@ def downgrade():
 
     Raises:
         RuntimeError: When two live rows of one definition share a date, which
-            a re-dating can leave and the restored key cannot hold.  The
-            operator resolves each pair (deletes one) and runs it again.
+            a re-dating can leave, or a transfer dated by hand once its schedule
+            is cleared, and the restored key cannot hold.  The operator resolves
+            each pair (deletes one) and runs it again.
     """
     conn = op.get_bind()
     for table, column, _templates in _TABLES:
@@ -802,14 +817,15 @@ def downgrade():
             raise RuntimeError(
                 f"budget.{table}: {shared} date(s) hold more than one live row "
                 f"of one definition, which the date key below 6b51949c2c1b "
-                f"refuses.  They answer different places of one schedule's "
-                f"line; delete one of each pair before downgrading."
+                f"refuses.  Each is a payment of its own; delete one of each "
+                f"pair before downgrading."
             )
     for table, column, _templates in _TABLES:
-        op.drop_index(
-            f"idx_{table}_template_scenario_occurrence",
-            table_name=table, schema="budget",
-        )
+        if table == _KEEPS_A_DATE_KEY:
+            op.drop_index(
+                f"idx_{table}_template_scenario_occurrence",
+                table_name=table, schema="budget",
+            )
         _date_key(table, column, narrowed=False)
         op.drop_index(
             f"idx_{table}_template_scenario_place",

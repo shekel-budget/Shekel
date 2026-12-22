@@ -185,9 +185,74 @@ class TestTheDowngrade:
         assert _places("transactions", [first.id, third.id]) == {first.id: 1, third.id: 3}
 
 
+    def test_two_transfers_with_no_place_on_one_date_are_refused_too(
+        self, seed_user, seed_periods,
+    ):
+        """A cleared schedule's two transfers on Jan 2: storable now, refused going down.
+
+        The upgrade leaves the transfer table no date key (ruling#5996), and the downgrade
+        restores one.
+        """
+        savings = create_savings_account(
+            seed_user, db.session, "Place Savings", Decimal("0.00"),
+        )
+        standing = make_transfer_template(db.session, seed_user, savings)
+        pair = [generate_transfer_of(standing, seed_periods[k]).id for k in (0, 1)]
+        for row_id in pair:
+            _set(
+                "transfers", row_id, place_in_line=None,
+                occurs_on=seed_periods[0].start_date,
+            )
+        db.session.commit()
+
+        with pytest.raises(
+            RuntimeError, match="budget.transfers: 1 date\\(s\\) hold more than one live row",
+        ):
+            run_migration_callable(PLACES.downgrade, db.session)
+        db.session.rollback()
+
+        assert _has_place_column()
+        assert _places("transfers", pair) == dict.fromkeys(pair)
+
+
 @pytest.mark.usefixtures("app")
 class TestTheKeysAndChecks:
-    """What the place key and the five CHECKs refuse, each on the table it names."""
+    """What the place and date keys and the five CHECKs refuse, each on the table it names."""
+
+    def test_each_table_keeps_the_date_keys_its_rows_need(self):
+        """Down and up again: only ``transactions`` keeps a date key, over rows with no place."""
+        def _date_keys():
+            return dict(db.session.execute(sqlalchemy.text(
+                "SELECT tablename, indexdef LIKE '%place_in_line IS NULL%' FROM pg_indexes "
+                "WHERE schemaname = 'budget' "
+                "AND indexname LIKE '%\\_template\\_scenario\\_occurrence'"
+            )).all())
+
+        assert _date_keys() == {"transactions": True}
+        run_migration_callable(PLACES.downgrade, db.session)
+        assert _date_keys() == {"transactions": False, "transfers": False}
+        run_migration_callable(PLACES.upgrade, db.session)
+        assert _date_keys() == {"transactions": True}
+
+    def test_two_live_bills_with_no_place_cannot_share_a_date(
+        self, seed_user, seed_periods,
+    ):
+        """The transaction table's date key, which the transfer table does not have."""
+        expense = make_expense_template(db.session, seed_user)
+        held = generate_row_of(expense, seed_periods[0])
+        other = generate_row_of(expense, seed_periods[1])
+        _set("transactions", held.id, place_in_line=None)
+        db.session.flush()
+
+        with pytest.raises(IntegrityError) as refused:
+            _set(
+                "transactions", other.id, place_in_line=None,
+                occurs_on=seed_periods[0].start_date,
+            )
+        assert constraint_name_from(refused.value) == (
+            "idx_transactions_template_scenario_occurrence"
+        )
+        db.session.rollback()
 
     def test_two_live_rows_cannot_hold_one_place(self, seed_user, seed_periods):
         """A second live row at a held place is refused; a deleted one may sit beside it."""

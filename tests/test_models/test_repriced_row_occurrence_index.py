@@ -2,8 +2,10 @@
 
 Migration ``e7c3a1f9b482`` dropped ``is_override = FALSE`` from the
 occurrence-keyed unique index on both row tables and kept it on the
-paycheck-keyed undated one.  Three things need grading and only the first is
-visible in a schema dump:
+paycheck-keyed undated one.  Since step#5216 a row's occurrence is keyed by its place in
+its schedule's line, on both tables, and by its date only on ``transactions``, for a row
+with no place (ruling#5996); every one of those keys covers a re-priced row.  Three things
+need grading and only the first is visible in a schema dump:
 
 * the predicates actually differ, in the right direction, on both tables;
 * the guarantee the ruling BOUGHT -- a second live row for an occurrence is
@@ -57,7 +59,12 @@ def _migration_module():
     return module
 
 
-_DATED = "idx_{t}_template_scenario_occurrence"
+#: Every key an occurrence is held by, and the column it is held on.
+_OCCURRENCE_KEYS = {
+    "idx_transactions_template_scenario_place": "place_in_line",
+    "idx_transactions_template_scenario_occurrence": "occurs_on",
+    "idx_transfers_template_scenario_place": "place_in_line",
+}
 _UNDATED = "idx_{t}_template_scenario_undated"
 
 
@@ -72,12 +79,12 @@ def _predicate(name):
     ).scalar()
 
 
-@pytest.mark.parametrize("table", ["transactions", "transfers"])
 class TestThePredicatesDiverged:
-    """The dated index dropped the exemption; the undated one kept it."""
+    """The occurrence's keys dropped the exemption; the undated one kept it."""
 
-    def test_the_dated_index_covers_override_rows(self, app, table):
-        """A re-priced row is INSIDE the occurrence-keyed index.
+    @pytest.mark.parametrize(("index", "column"), _OCCURRENCE_KEYS.items())
+    def test_an_occurrences_key_covers_override_rows(self, app, index, column):
+        """A re-priced row is INSIDE every key its occurrence is held by.
 
         This is the whole of what the migration bought: X-au-h raises
         ``is_override`` on a re-price, and before the change that dropped the
@@ -85,11 +92,12 @@ class TestThePredicatesDiverged:
         exactly one occurrence.
         """
         with app.app_context():
-            definition = _predicate(_DATED.format(t=table))
-            assert definition is not None, "the dated index exists"
+            definition = _predicate(index)
+            assert definition is not None, f"{index} exists"
             assert "is_override" not in definition, definition
-            assert "occurs_on IS NOT NULL" in definition, definition
+            assert f"{column} IS NOT NULL" in definition, definition
 
+    @pytest.mark.parametrize("table", ["transactions", "transfers"])
     def test_the_undated_index_keeps_the_exemption(self, app, table):
         """The paycheck-keyed index still exempts overrides, and must.
 
@@ -200,7 +208,7 @@ class TestTheMigrationsPreFlight:
         """
         with app.app_context():
             template = make_expense_template(db.session, seed_user)
-            own = repriced_by_the_owner(
+            repriced_by_the_owner(
                 generate_row_of(template, seed_periods_today[0]), "10.00",
             )
 

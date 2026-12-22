@@ -190,11 +190,15 @@ await_job() {
 judge_job() {
     local job_runner left deadline=$((SECONDS + 60))
     # The machine powers off once its runner has reported the job, and the unit
-    # then deletes its jail and tap.
-    while systemctl is-active --quiet "${unit}" && ((SECONDS < deadline)); do
-        sleep 1
-    done
+    # then deletes its jail and tap, deactivating while it does: so the wait is
+    # for a state the unit rests in.  Waiting while it was active alone read
+    # it deactivating, its tap not yet deleted (measured 2026-12-21: the clean
+    # step took 150 ms after Firecracker exited).
     left="$(systemctl show -p ActiveState --value "${unit}")"
+    while [[ ${left} != inactive && ${left} != failed ]] && ((SECONDS < deadline)); do
+        sleep 1
+        left="$(systemctl show -p ActiveState --value "${unit}")"
+    done
     job_runner="$(sed -n '1s/(version:.*//p' <<<"${log}")"
     echo
     echo "the job, run ${run} of ${REPOSITORY}:"

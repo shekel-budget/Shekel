@@ -39,8 +39,8 @@ anything it runs stays.
    a database rule makes the wrong row unstorable (ruling#2081).
 5. It is a refusal at run time. If the next of its kind (a route, an adapter, any writer, a bulk
    UPDATE included) could skip it and let the wrong outcome through, **too high**: its step moves
-   the rule to the database, or to the one door all of them pass, and the check stays only for its
-   words. Otherwise **not a fence**.
+   the rule to the database, or, where no database rule could hold it, to the one door all of them
+   pass, and the check stays only for its words. Otherwise **not a fence**.
 
 ## The result
 
@@ -49,8 +49,9 @@ row says "by part" and a row for each part follows. A `file:line` in the second 
 committed at `1e1c7003a`, the census's tree; one in the last column, and a count dated 2026-12-22,
 is `dev`'s on that day (`ea2394808` to `6cdea74a7`).
 
-Every step named here was open on 2026-12-22 and says in its own text which fence it ends. Whether
-it has shipped since is the tracker's to say (`quill show step#N`), not this table's.
+Every step named here was open on 2026-12-22 and says in its own text which fence it ends. Some had
+to be widened to end their row, and their text says by what. Whether a step has shipped since is the
+tracker's to say (`quill show step#N`), not this table's.
 
 | id | what it is, and what it guards | verdict | its step, commit or reason |
 |---|---|---|---|
@@ -72,7 +73,7 @@ it has shipped since is the tracker's to say (`quill show step#N`), not this tab
 | A-59 | `CSRFProtect` (`app/extensions.py`), the `limiter.limit` sites and the last-activity stamp (`app/__init__.py:743`), 10 in all: a forged post, brute force, an idle session | by part | the 2 rows below |
 | part of A-59 | a wrong two-factor code's count | too high | step#5896: the two doors that take a code count it by hand |
 | part of A-59 | CSRF, the rate limits, the last-activity stamp | not a fence | every request passes the first, the default limits and the last; a stricter limit is a setting of its door, and the count that stops password guessing is inside the password check |
-| A-60 | the schema validators in `app/schemas/` (44 at the census, 58 functions on 2026-12-22), e.g. `validation/transfers.py:110`, `validation/salary.py:679`: bad form input | by part | the 12 rows below |
+| A-60 | the schema validators in `app/schemas/` (44 at the census, 58 functions on 2026-12-22), e.g. `validation/transfers.py:110`, `validation/salary.py:679`: bad form input | by part | the 13 rows below |
 | part of A-60 | purchase tracking on an income item (4) | too high | step#5902 |
 | part of A-60 | which repeats an item may have (4) | too high | step#5901; a due-date repeat's interval is step#4604's |
 | part of A-60 | a monthly ceiling on a due-date repeat (1) | too high | step#4604 |
@@ -84,18 +85,20 @@ it has shipped since is the tracker's to say (`quill show step#N`), not this tab
 | part of A-60 | a percentage over 100% (1) | too high | step#2273 |
 | part of A-60 | an account paid by an earning (1) | too high | step#2275 |
 | part of A-60 | a goal's fields against its mode (3) | too high | step#1080 |
-| part of A-60 | the other 35 of today's 58 functions | not a fence | the database refuses the same thing (16), the form is what is wrong and not a stored row (14), the hash refuses it for every writer (4), or every reader refuses it (1, a state with no tax law, ruling#626) |
+| part of A-60 | a repeating item saved with no repeat (2) | too high | step#5968: with no line either, the item defines nothing and no page lists it |
+| part of A-60 | the other 33 of today's 58 functions | not a fence | the database refuses the same thing (16), the form is what is wrong and not a stored row (12), the hash refuses it for every writer (4), or every reader refuses it (1, a state with no tax law: the law is in the code, ruling#626, so no database rule could hold it) |
 | A-61 | the refusals in `app/services/statement_import/` (8 at the census, 12 functions on 2026-12-22), e.g. `_integrity.py:68`, `_secu_csv.py:379`: a bank file that contradicts itself or another | by part | the 4 rows below |
 | part of A-61 | a file read whole, in order, agreeing with itself and with what is recorded (5) | too high | step#5906 |
 | part of A-61 | whose bank account and which kind (2) | too high | step#5907 |
 | part of A-61 | a line outside its file's days (1) | too high | step#2243 |
 | part of A-61 | the other 4 of today's 12 | not a fence | three are keys the database holds; one is a limit on a file's size |
-| A-62 | the `reject_*` and `_refuse_*` functions in `app/` (about 120 at the census, 129 on 2026-12-22), e.g. `app/services/entry_service/_refusals.py`, `app/services/status_seam/_refusals.py`: an act the domain forbids, refused with words | by part | the 27 rows below |
+| A-62 | the `reject_*` and `_refuse_*` functions in `app/` (about 120 at the census, 129 on 2026-12-22), e.g. `app/services/entry_service/_refusals.py`, `app/services/status_seam/_refusals.py`: an act the domain forbids, refused with words | by part | the 28 rows below |
 | part of A-62 | a day later than the day it is entered (5) | too high | step#5900 |
 | part of A-62 | a scheduled item's due date moved (2) | too high | step#1172 |
 | part of A-62 | a paid day on an unpaid item (1) | too high | step#1178 |
 | part of A-62 | Paid on income, Received on an expense (1) | too high | step#1206 |
 | part of A-62 | a payment of $0.00 (2) | too high | step#1041, then step#1178 for an item that is not a transfer |
+| part of A-62 | a deleted item marked paid (2) | too high | step#1178, and step#1041 for a transfer: the database refuses the payment and not the status, and un-archiving never brings such an item back |
 | part of A-62 | a bill's payment record, and a figure beside purchases (3) | too high | step#2024 |
 | part of A-62 | the old card shape (2) | too high | step#1034 |
 | part of A-62 | purchase tracking on an income item (1) | too high | step#5902 |
@@ -117,9 +120,9 @@ it has shipped since is the tracker's to say (`quill show step#N`), not this tab
 | part of A-62 | a match with an empty side (1) | too high | step#1102 |
 | part of A-62 | a match that does not add up (5) | too high | step#5908; a card payback's figure, step#1034 |
 | part of A-62 | a payment between the owner's own accounts (2) | too high | step#5909 |
-| part of A-62 | the other 69 of today's 129 | not a fence | the database refuses the same thing, the page asks for an answer and the row would be legal without it, or the name matched and nothing is refused |
+| part of A-62 | the other 67 of today's 129 | not a fence | the database refuses the same thing, the page asks for an answer and the row would be legal without it, or the name matched and nothing is refused |
 | A-63 | the `version_id_col` lines in `app/models` (25 at the census) and the stale-page responses, e.g. `app/routes/transactions/_helpers.py:419`, `app/services/transaction_service/_delete.py:290`: a write made from an out-of-date page | by part | the 2 rows below |
-| part of A-63 | the counter | too high | step#2234, by its trigger: four bulk writes change a row and leave its version as it was |
+| part of A-63 | the counter | too high | step#2234, by its trigger on the twelve tables that carry one: four bulk writes change a row and leave its version as it was |
 | part of A-63 | the stale-page compare | too high | step#1083: each route writes the compare by hand, and a form that sends no version passes |
 | A-64 | the `ck_*` constraints in `app/models` (164 of 171 at the census, 153 on 2026-12-22), e.g. `ck_transfers_positive_amount`: the domain rule itself | by part | the 9 rows below |
 | part of A-64 | `ck_transactions_amount_ownership`, `ck_transfers_amount_ownership` | fence | step#1196: the amount's source is the pricing link the row already carries |
@@ -130,7 +133,7 @@ it has shipped since is the tracker's to say (`quill show step#N`), not this tab
 | part of A-64 | `ck_escrow_component_versions_tombstone_zero_amount` | fence | step#2317: the $0.00 on a removal only repeats the removal's flag |
 | part of A-64 | `ck_account_types_revolving_is_plain` | fence | step#2254: it keeps in step four flags that one stored kind replaces |
 | part of A-64 | `ck_transaction_entries_side_link_is_a_record` | fence | step#2024: on a transfer's side the mark only repeats the link |
-| part of A-64 | the other 141 of today's 153 | not a fence | each states a rule of one fact, or of facts none of which the others give; `unit_has_day_of_month`, in three of them, is a copy its foreign key holds |
+| part of A-64 | the other 141 of today's 153 | not a fence | each states a rule of one fact, or of facts none of which the others give; `unit_has_day_of_month`, in three of them, is a copy its foreign key holds; `ck_recurrence_rules_weekday_reading` names an enum's two values to say which dates each allows, where a bare list of them would be a copy |
 | A-65 | the trigger families (8 at the census, 10 on 2026-12-22), e.g. `app/append_only_infrastructure.py:210`: a write the rule forbids, and what the audit log records | by part | the 3 rows below |
 | part of A-65 | the side-record band (`app/side_band_infrastructure.py`) | fence | step#2024: "settled" is held by a transfer's status, its figure and its records' days |
 | part of A-65 | append-only, deleted rows, levels, openings, pay stubs, card payments, pay entries | not a fence | each refuses, for every writer, a state no other stored value rules out |
@@ -167,18 +170,18 @@ it has shipped since is the tracker's to say (`quill show step#N`), not this tab
 | part of T-09 | the wiring in `.pylintrc` | wiring | it loads pylint's own `docparams` and our checkers; it stays for the model that teaches pylint what a SQLAlchemy hybrid is |
 | part of T-09 | the `--fail-on` lists | fence | step#3657: one list, copied into CI, pre-commit and a command |
 | T-11 | `tools/pylint/tests/test_shekel_checkers/`: the checkers' own behaviour | by part | the 2 rows below |
-| part of T-11 | the tests of W9901, W9902, W9904, W9907, W9909, W9903 | fence | each goes with its checker: step#1052, step#1050, step#1050, step#1204, step#1060 then step#1059, step#5922; W9910's go with T-08 |
+| part of T-11 | the tests of W9901, W9902, W9904, W9907, W9909, W9903 | fence | each goes with its checker: step#1052, step#1050, step#1050, step#1204, step#1060 then step#1059, step#5922; W9910's go with T-08. The design of step#1052 and step#1050 is settled first (ruling#2081) |
 | part of T-11 | the tests of the hybrid model | not a fence | they run pylint on code and read what it reports; the model refuses nothing |
 | T-12 | `scripts/hooks/post-edit-python.sh`: E, F and the shekel messages on every edit | wiring | it runs pylint on the edited file; its copy of the list ends at step#3657 |
 | T-15 | `scripts/hooks/post-edit-template.sh:61`: the `safe` filter on user data | fence | step#5932: the app's templates have no `safe` filter to write |
 | T-17 | `scripts/hooks/post-edit-template.sh:94`: an inline `style=` the content security policy drops | fence | step#5918: djlint's own H021 refuses the same |
-| T-18 | `scripts/hooks/post-edit-deps.sh`: a `pyproject.toml` or `uv.lock` edit nobody approved (it asks) | too high | step#5920: `uv add` never passes it, and it fires after the edit is made |
+| T-18 | `scripts/hooks/post-edit-deps.sh`: a package added outside Josh's policy, or with no record of why (ruling#5823) | too high | step#5920: `uv add` never passes it, and it fires after the edit is made; the landing check asks for the record |
 | T-19 | `scripts/hooks/stop-check.sh`, `scripts/hooks/ENFORCE_PYLINT_FLOOR`: the 10.00 floor and cross-file duplicate code at turn end | wiring | it runs pylint's stock rules over the whole tree; the sentinel file is its switch |
 | T-20 | `scripts/hooks/stop-check.sh` (informational greps): TODO markers, new disables, `except Exception` | fence | step#5922: nobody reads what it prints, and pylint's stock rules already refuse a TODO and a broad `except` |
 | T-21 | `scripts/hooks/session-start.sh`: nothing; it prints the session's context | not a fence | it prints the session's context and always exits 0 |
 | T-22 | `scripts/hooks/guard-pr-actions.sh`: a pull request opened or merged outside the coordinator (it asks) | gone | `6c073b1b8`; each session queues its own pull request |
 | T-23 | `.claude/settings.json` (hooks block): which hook runs when | wiring | it stays for the session's context and the context meter, which check nothing of ours |
-| T-24 | `.pre-commit-config.yaml` (the pylint, duplicate-code, manual-harness and checker-test ids): the pylint floors and checker tests at commit | wiring | it runs stock pylint and the checkers' tests; the hook that runs W9901 alone over `tests/` ends with it, at step#1052 |
+| T-24 | `.pre-commit-config.yaml` (the pylint, duplicate-code, manual-harness and checker-test ids): the pylint floors and checker tests at commit | wiring | it runs stock pylint and the checkers' tests; the hook that runs W9901 alone over `tests/` ends with it, at step#1052, whose design is settled first (ruling#2081) |
 | T-27 | `.pre-commit-config.yaml` (`pylint-quill`, `quill-tests`, `pylint-ci`, `ci-tests`): the floor and tests of `tools/quill` and `tools/ci` | wiring | it runs stock pylint and the tools' own tests |
 | T-28 | `.github/workflows/ci.yml:338`, `docker-publish.yml:95-135`, `tax-law.yml:63`: a release with next year's tax law not yet transcribed | not a fence | it holds the law we carry against the calendar, a fact from outside; every pull request and every release image passes it |
 | T-31 | `.github/workflows/ci.yml` (lint, six test shards, the verdict, compose `config`): the merge gate | wiring | it runs the suite, stock linters and Docker's own parse of the compose files |
@@ -267,19 +270,21 @@ it has shipped since is the tracker's to say (`quill show step#N`), not this tab
 ## Fences outside the 90 that another check was to replace
 
 The census planned to replace these rather than delete them. What is still true of that on
-2026-12-22; the rest of the list has shipped. A check that takes a fence's place and reads our own
-text is a fence too, so ruling#5824 ends it as well.
+2026-12-22; the rest of the list has shipped, but for what is left of T-51 and T-53 in quill's old
+GitHub client, which step#4282 deletes. A check that takes a fence's place and reads our own text is
+a fence too, so ruling#5824 ends it as well.
 
 - T-40, the count of read passes per render: step#1125 puts a rule over the service modules in its
   place, and that rule stands only until a pass can be built nowhere but where a request begins.
 - T-01, T-02, T-03, T-13 and T-74, checkers and scans for money built from a float, money rounded
-  by hand and a status compared by its name: step#1052 and step#1050, by values that refuse at run
-  time.
+  by hand and a status compared by its name: step#1052 and step#1050, planned as values that
+  refuse at run time. ruling#2081 does not count that as a structural fix, so each step settles its
+  design first.
 - T-29, T-30 and T-80, three detectors of a read of the server's clock: step#1068, and step#1181
   for the last. The checker step#1048 grows for them stands only until step#1068 settles what ends
   it.
 - T-91's second list, the form fields that are not a row's id: step#1069 grades it and step#1070
   deletes it.
-- A-39, the reconcile panel's own refusal of $0.00: step#1041, by the one refusal at the status
-  seam.
+- A-39, the reconcile panel's own refusal of $0.00, and the part of A-16 that reads a $0.00 close in
+  the loan walk: step#1041, by the one refusal at the status seam.
 - T-60, two answers to whether a docker daemon is safe to start a container on: step#1063, by one.

@@ -41,9 +41,12 @@ once from its FROM side** (developer ruling ``credit_card:R-CC38``,
 2026-09-20, which amends ``R-CC23``; finding#1525, task#5546).  A
 checking -> card B payment seen from card A's line is drawn as checking's
 expense leg, money leaving the paycheck, as card B's own bills are drawn on
-A's grid; card B's income leg would put the owner's own transfer in A's Total
-Income.  It drew nowhere until task#5546, and R-CC23's refusal above
-("hides a real planned act") is why that was a gap rather than the rule.
+A's grid: the ruling picked that side over card B's income leg.  Its "the
+subtotal counts it once" has had no object since ruling#2926 (below): A's
+totals are what moves on A, and neither leg does, so they count the payment
+``0.00`` whichever side is drawn.  It drew nowhere until task#5546, and
+R-CC23's refusal above ("hides a real planned act") is why that was a gap
+rather than the rule.
 
 **The set decides which ROWS a screen draws, not what its totals count**
 (developer ruling#2926, 2026-11-05, which amends ``R-CC16`` and

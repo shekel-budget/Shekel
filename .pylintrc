@@ -6,8 +6,13 @@
 # no-op there). Anchored to the working directory, which is the repo root for
 # every pylint invocation in this project: CI, the Claude Code hooks,
 # pre-commit, and the /standards command all run pylint from the root.
-# init-hook runs before load-plugins for exactly this.
-init-hook='import sys, os; sys.path.insert(0, os.path.abspath("tools/pylint")); sys.path.insert(0, os.path.abspath("."))'
+# init-hook runs before load-plugins for exactly this.  homelab-apply's
+# modules, forge/host, go on the end of the path, so production's package's
+# test (packages/shekel-prod), which builds the package through
+# homelab-apply's build, imports them by their flat names (`import build`) as
+# its conftest.py puts them on pytest's path.  At the end, a name they share
+# with any other module, such as the root's conftest.py, is that module's.
+init-hook='import sys, os; sys.path.insert(0, os.path.abspath("tools/pylint")); sys.path.insert(0, os.path.abspath(".")); sys.path.append(os.path.abspath("forge/host"))'
 # Load the docparams extension (param/return description enforcement) plus the
 # project's own checkers in tools/pylint/shekel_checkers/:
 # shekel-decimal-from-float, shekel-refname-compare, shekel-bare-money-quantize,

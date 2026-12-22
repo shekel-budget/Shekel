@@ -1,27 +1,38 @@
-"""Production's package, ``packages/shekel-prod`` (step#5223, task#5418): built as homelab-apply
-builds a package, what it installs and as what.
+"""Production's package, ``packages/shekel-prod`` (step#5223, task#5418, task#5459): built by
+homelab-apply's own build, what it installs and as what.
 
-homelab-apply's build (step#5337) unpacks the commit's whole tree into a folder of its own and
-runs ``makepkg`` in the package's folder, with the commit's version in ``HOMELAB_APPLY_PKGVER``,
-PATH and a home folder of the build's own, and nothing else.  Here the tree is this checkout's
-files as a commit of them would hold them, written as ``git archive`` writes a commit: each file
-git tracks or would add, a link as a link, and a file 0775 or 0664 by its owner's execute bit.  It
-is unpacked under each umask a build might run with, and makepkg runs as the test's own account.
+The package is built as ``shekel-install`` builds one (step#5337, ruling#5413): this checkout's
+tree, as a commit of it would hold it, is committed to a throwaway Shekel's ``main``, as a release
+puts a commit there; it is fetched with homelab-apply's own sources file, chosen by its
+convention (``convention.select``), and built and re-packed by its build (``build.build``), with
+homelab-apply's own test doubles (``throwaway.py``): makepkg runs as the test's own account, not
+as a throwaway one.  The build refuses what the convention refuses of any package: an install
+script, a ``backup=`` file, a member not root's or writable by another account.  This test grades
+what production asks of its own: each file, link and mode, the version and name the deploy reads,
+and the layout the deploy's behaviour tests run.
 
-It needs Arch's ``makepkg``, which CI's Ubuntu machines lack.
+The build unpacks the commit under the umask it runs with, so the package is built under each a
+build might run with.  It needs Arch's ``makepkg``, which CI's tools job installs.
 """
 
+import dataclasses
 import hashlib
-import io
 import os
 import re
+import shutil
 import stat
 import subprocess
 import tarfile
-from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
 import pytest
+
+from build import FILE, FOLDER, LINK, Built, Entry, Sandbox, build
+from convention import select
+from fetch import Fetched, fetch
+from homelab_apply import SOURCES
+from sources import read_sources
+from throwaway import Repository, directly
 
 from tests.test_deploy.installed_tree import TREE_FILES, TREE_LINKS
 
@@ -30,15 +41,6 @@ ROOT = HERE.parents[1]
 
 #: The package's name, its folder's by homelab-apply's convention.
 NAME = HERE.name
-
-#: The variable homelab-apply hands a build the commit's version in, which the PKGBUILD's pkgver
-#: requires (step#5337's ``packages.VERSION_VARIABLE``).
-VERSION_VARIABLE = "HOMELAB_APPLY_PKGVER"
-
-#: The commit the test's builds stand for, and the version homelab-apply gives a package built
-#: from it, ``rCOUNT.COMMIT``, the commit whole (ruling#5434).
-COMMIT = "0123456789abcdef0123456789abcdef01234567"
-VERSION = f"r8641.{COMMIT}"
 
 #: Production's stack, below the root folder (ruling#5292).
 STACK = "etc/shekel"
@@ -78,29 +80,18 @@ COMMANDS = {
     "usr/local/bin/shekel-restore": f"/{STACK}/deploy/shekel-deploy-launcher.sh",
 }
 
-FILE, FOLDER, LINK = "file", "folder", "link"
+#: An entry as the test compares it: its kind, its mode in octal, and a file's sha256 or a link's
+#: target, so that a difference reads in a line rather than as a whole file's bytes.
+Seen = tuple[str, str, str]
 
 
-@dataclass(frozen=True)
-class Entry:
-    """What a package installs at one path.
+@dataclasses.dataclass(frozen=True)
+class Released:
+    """This checkout's tree as a commit of a throwaway Shekel's ``main``, fetched as
+    shekel-install fetches one, and the number of commits in its history."""
 
-    ``content`` is a file's sha256, or a link's target; a folder has none.
-    """
-
-    kind: str
-    mode: int
-    content: str
-
-
-@dataclass(frozen=True)
-class Package:
-    """A package makepkg built: what it installs, by its path below the root folder; its own
-    files, which pacman reads and does not install, by name; and the owner of every member."""
-
-    entries: dict[str, Entry]
-    metadata: dict[str, bytes]
-    owners: set[tuple[int, int, str, str]]
+    fetched: Fetched
+    count: int
 
 
 def _listed() -> list[str]:
@@ -117,129 +108,117 @@ def _executable(path: Path) -> bool:
     return bool(path.stat().st_mode & stat.S_IXUSR)
 
 
-def _export(names: list[str]) -> bytes:
-    """The tar archive ``git archive`` writes of a commit holding ``names`` as the checkout
-    holds them."""
-    written = io.BytesIO()
-    with tarfile.open(fileobj=written, mode="w", format=tarfile.PAX_FORMAT) as archive:
-        for name in names:
-            path = ROOT / name
-            info = tarfile.TarInfo(name)
-            if path.is_symlink():
-                info.type, info.mode, info.linkname = tarfile.SYMTYPE, 0o777, os.readlink(path)
-                archive.addfile(info)
-            else:
-                content = path.read_bytes()
-                info.mode = 0o775 if _executable(path) else 0o664
-                info.size = len(content)
-                archive.addfile(info, io.BytesIO(content))
-    return written.getvalue()
+def _seen(entry: Entry) -> Seen:
+    """``entry``, a package's, as the test compares it."""
+    if entry.kind == LINK:
+        return entry.kind, oct(entry.mode), entry.content.decode("utf-8")
+    return entry.kind, oct(entry.mode), hashlib.sha256(entry.content).hexdigest()
 
 
-def _read(path: Path) -> Package:
-    """The package archive at ``path``."""
-    entries: dict[str, Entry] = {}
-    metadata: dict[str, bytes] = {}
-    owners: set[tuple[int, int, str, str]] = set()
-    with tarfile.open(path) as archive:
-        for member in archive:
-            owners.add((member.uid, member.gid, member.uname, member.gname))
-            read = archive.extractfile(member) if member.isreg() else None
-            content = read.read() if read else b""
-            if member.name.startswith("."):
-                metadata[member.name] = content
-            elif member.issym():
-                entries[member.name] = Entry(LINK, member.mode, member.linkname)
-            elif member.isdir():
-                entries[member.name] = Entry(FOLDER, member.mode, "")
-            else:
-                assert member.isreg(), (f"{path} holds {member.name}, which is not a file, "
-                                        f"a folder or a link")
-                entries[member.name] = Entry(FILE, member.mode,
-                                             hashlib.sha256(content).hexdigest())
-    return Package(entries, metadata, owners)
-
-
-def _as_held(path: Path) -> Entry:
+def _as_held(path: Path) -> Seen:
     """The file or link at ``path`` in the tree, as a package must install it: a link as a link,
     and a file with the mode git records for it, 0755 or 0644."""
     if path.is_symlink():
-        return Entry(LINK, 0o777, os.readlink(path))
-    return Entry(FILE, 0o755 if _executable(path) else 0o644,
-                 hashlib.sha256(path.read_bytes()).hexdigest())
+        return _seen(Entry(LINK, 0o777, os.readlink(path).encode("utf-8")))
+    return _seen(Entry(FILE, 0o755 if _executable(path) else 0o644, path.read_bytes()))
 
 
-def _fields(pkginfo: bytes) -> dict[str, list[str]]:
-    """The fields of a ``.PKGINFO``, each a list of its values in order."""
+def _fields(package: Built) -> dict[str, list[str]]:
+    """The fields of the ``.PKGINFO`` of the archive pacman installs, ``package``'s, each a list
+    of its values in order."""
+    with tarfile.open(package.path) as archive:
+        read = archive.extractfile(".PKGINFO")
+        assert read is not None, f"{package.path} holds no .PKGINFO file"
+        pkginfo = read.read().decode("utf-8")
     fields: dict[str, list[str]] = {}
-    for line in pkginfo.decode("utf-8").splitlines():
+    for line in pkginfo.splitlines():
         if line and not line.startswith("#"):
             key, _, value = line.partition(" = ")
             fields.setdefault(key, []).append(value)
     return fields
 
 
+def _under(umask: int) -> Sandbox:
+    """The build run as the test's own account (``throwaway.directly``), under ``umask``."""
+    def sandbox(command: list[str], environment: dict[str, str]) -> list[str]:
+        """The command line that runs a build's ``command``, with ``environment`` alone, under
+        the umask."""
+        return ["/bin/sh", "-c", f'umask {umask:03o} && exec "$@"', "sh",
+                *directly(command, environment)]
+    return sandbox
+
+
+@pytest.fixture(name="released", scope="module")
+def _released(tmp_path_factory: pytest.TempPathFactory) -> Released:
+    """This checkout's tree, committed to a throwaway Shekel's ``main`` and fetched with this
+    tree's sources file: ``main`` takes the commit, and ``dev``, made before it, does not."""
+    folder = tmp_path_factory.mktemp("released")
+    shekel = Repository(folder / "remote" / "shekel", "main")
+    # dev, which the sources file names too, before the commit: main alone takes it.
+    shekel.git("branch", "dev")
+    for name in _listed():
+        original, copy = ROOT / name, shekel.path / name
+        copy.parent.mkdir(parents=True, exist_ok=True)
+        if original.is_symlink():
+            copy.symlink_to(os.readlink(original))
+        else:
+            shutil.copy(original, copy)
+    # --force: a file git tracks may match the tree's own .gitignore.
+    shekel.git("add", "--all", "--force")
+    shekel.git("commit", "--quiet", "--message", "this checkout's tree")
+    commit = shekel.git("rev-parse", "HEAD").strip()
+    # This tree's sources file, but fetching from the throwaway repository.
+    sources = [dataclasses.replace(source, url=str(shekel.path))
+               for source in read_sources(SOURCES)]
+    fetched = fetch(sources, commit, folder / "mirrors")
+    assert select(fetched).chosen == [NAME]
+    return Released(fetched, int(shekel.git("rev-list", "--count", commit)))
+
+
 @pytest.fixture(name="built", scope="module", params=[0o022, 0o077],
                 ids=["unpacked-umask-022", "unpacked-umask-077"])
-def _built(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory) -> Package:
-    """The package makepkg builds from this checkout's tree, unpacked under the umask the test's
-    id names, as homelab-apply builds one."""
-    work = tmp_path_factory.mktemp("build")
-    tree, made = work / "tree", work / "made"
-    tree.mkdir()
-    made.mkdir()
-    subprocess.run(["/usr/bin/tar", "-x", "-f", "-", "-C", str(tree)], input=_export(_listed()),
-                   umask=request.param, check=True)
-    ran = subprocess.run(
-        ["/usr/bin/makepkg", "--nodeps", "--noconfirm", "--nocolor", "--noprogressbar"],
-        cwd=tree / "packages" / NAME, capture_output=True, text=True, check=False,
-        env={"PATH": "/usr/bin", "HOME": str(work), "PKGDEST": str(made), "PKGEXT": ".pkg.tar",
-             VERSION_VARIABLE: VERSION})
-    assert ran.returncode == 0, f"makepkg exited {ran.returncode}:\n{ran.stdout}{ran.stderr}"
-    packages = list(made.iterdir())
-    assert len(packages) == 1, f"makepkg made {packages}, where homelab-apply takes one package"
-    return _read(packages[0])
+def _built(request: pytest.FixtureRequest, released: Released,
+           tmp_path_factory: pytest.TempPathFactory) -> Built:
+    """The package homelab-apply builds from the commit and re-packs, the build run under the
+    umask the test's id names."""
+    folder = tmp_path_factory.mktemp("built")
+    return build(released.fetched, [NAME], folder, _under(request.param))[0]
 
 
-def test_it_installs_production_files_as_the_tree_holds_them(built: Package) -> None:
+def test_it_installs_production_files_as_the_tree_holds_them(built: Built) -> None:
     """Each file is the tree's, with the mode git records for it, whatever umask the tree was
     unpacked under; each link is the tree's or a command's; each folder above them is 0755; and
     nothing else is installed."""
-    names = _listed()
-    sources = FROM_THE_TREE | {f"{STACK}/{name}": name for name in names
+    sources = FROM_THE_TREE | {f"{STACK}/{name}": name for name in _listed()
                                if name.startswith(f"{VALKEY}/")}
     expected = {path: _as_held(ROOT / source) for path, source in sources.items()}
-    expected |= {path: Entry(LINK, 0o777, target) for path, target in COMMANDS.items()}
+    expected |= {path: _seen(Entry(LINK, 0o777, target.encode("utf-8")))
+                 for path, target in COMMANDS.items()}
     for path in list(expected):
         for folder in PurePosixPath(path).parents[:-1]:
-            expected[folder.as_posix()] = Entry(FOLDER, 0o755, "")
-    assert built.entries == expected
+            expected[folder.as_posix()] = _seen(Entry(FOLDER, 0o755, b""))
+    assert {path: _seen(entry) for path, entry in built.entries.items()} == expected
 
 
-def test_it_is_the_package_the_deploy_checks_at_the_commits_version(built: Package) -> None:
+def test_it_is_the_package_the_deploy_checks_at_the_commits_version(
+        built: Built, released: Released) -> None:
     """Its name is its folder's and the one the deploy asks pacman about, and its version is
-    the commit's, which the deploy compares with the image's commit."""
+    ``rCOUNT.COMMIT``, the commit whole, which the deploy compares with the image's commit."""
     script = (ROOT / "deploy" / "shekel-deploy.sh").read_text(encoding="utf-8")
     named = re.findall(r'^PRODUCTION_PACKAGE="([^"]*)"$', script, re.MULTILINE)
-    fields = _fields(built.metadata[".PKGINFO"])
-    assert fields["pkgname"] == [NAME] == named
-    assert fields["pkgver"] == [f"{VERSION}-1"]
+    fields = _fields(built)
+    assert fields["pkgname"] == [built.name] == [NAME] == named
+    assert fields["pkgver"] == [f"r{released.count}.{released.fetched.commit}-1"]
 
 
-def test_homelab_apply_refuses_none_of_it(built: Package) -> None:
-    """No install script, no ``backup=`` file and every member root's: what homelab-apply
-    refuses of a package's own (step#5337).  Its refusals of a mode are the first test's."""
-    assert ".INSTALL" not in built.metadata
-    assert "backup" not in _fields(built.metadata[".PKGINFO"])
-    assert built.owners == {(0, 0, "root", "root")}
-
-
-def test_the_deploys_behaviour_tests_run_the_layout_it_installs(built: Package) -> None:
+def test_the_deploys_behaviour_tests_run_the_layout_it_installs(built: Built) -> None:
     """The tree the deploy's behaviour tests run each deploy from is the deploy as the package
     installs it: each of its files and links at the same place below ``/etc/shekel``, the
     same."""
     tested = {f"{STACK}/{relative.as_posix()}": _as_held(source)
               for relative, source in TREE_FILES.items()}
-    tested |= {f"{STACK}/{relative.as_posix()}": Entry(LINK, 0o777, target.as_posix())
+    tested |= {f"{STACK}/{relative.as_posix()}": _seen(Entry(LINK, 0o777,
+                                                             target.as_posix().encode("utf-8")))
                for relative, target in TREE_LINKS.items()}
-    assert {path: built.entries.get(path) for path in tested} == tested
+    installed = {path: _seen(entry) for path, entry in built.entries.items()}
+    assert {path: installed.get(path) for path in tested} == tested

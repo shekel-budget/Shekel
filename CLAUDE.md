@@ -49,9 +49,10 @@ reviewer remembers it. A gate is a floor: rules 2, 3, 6, 8, 10 and 13 are judgme
    facts only he has: his bank, accounts and documents, what his money means, and where his real
    balances or payments come out differently; (2) a change to a screen he uses today; (3) risk and
    cost: release timing, production data and config, a package outside his policy, loosening
-   security, spending beyond a goal's estimate; (4) a goal's scope. One of these that a fresh
-   subagent's research cannot settle is asked by the lane holding its step, in the `/design-forks`
-   shape, and is a stop for that step alone.
+   security, spending beyond a goal's estimate; (4) a goal's scope. A ruling of his binds until he
+   changes it only where it answered one of these; a Decision may depart from any other, naming it
+   (ruling#5832). One of these that a fresh subagent's research cannot settle is asked by the lane
+   holding its step, in the `/design-forks` shape, and is a stop for that step alone.
 9. **Show your work.** Show the actual terminal output of tests and lint, not a summary, so the
    developer can verify every claim.
 10. **Understand before you change.** Before changing a function over 20 lines, be able to say what

@@ -28,27 +28,29 @@ session has not. Then hold the work to this brief:
 1. **Trace before you build.** Read and trace every code path you will change. Do NOT guess and do
    NOT assume: if you cannot cite the file and line, you cannot claim it.
 2. **Verify the plan, then its fix.** Check the step's specification against the code as committed
-   before building it; planning documents lag the code. If the plan and the code disagree, stop and
-   report the disagreement rather than building either version. Then, before any build task is
-   filed (`quill claim` files only the finishing tasks), check the card's fix against the root
-   cause: a card's fix is a proposal, and the root cause decides (ruling#3643). State the
+   before building it; planning documents lag the code, and where the plan and the code disagree,
+   the check below settles what is built and its record names the disagreement. Then, before any
+   build task is filed (`quill claim` files only the finishing tasks), check the card's fix against
+   the root cause: a card's fix is a proposal, and the root cause decides (ruling#3643). State the
    card's problem in one sentence without its fix, trace its root cause in the code, and write the
    fix you would build if nothing existed. Hand a fresh subagent the problem statement and the
-   code, never the card's fix, and have it do the same. Record the check on the card before you
-   file a build task or ask Josh: a comment (`quill comment step#N --body-file TEXT`) headed
-   "Root-cause check", holding the problem statement, the root cause, your fix, the subagent's fix
-   and the verdict (the three agree, or how they differ), so a session that resumes reads that it
-   ran (item 0). Any difference among your fix, the subagent's and the card's is a STOP, even when
-   a different fix is bigger than the card or outside it: ask Josh in the `/design-forks` shape
-   before filing any build task. The session that read the card's fix never overrules the
-   independent read alone, so your fix and the subagent's differing is a STOP whichever you think
-   right. If all three agree, tell Josh so in one line naming the root cause the card's fix
-   reaches, then file the build tasks.
+   code, never the card's fix, and have it do the same. Settle each difference among your fix, the
+   subagent's and the card's, even when a different fix is bigger than the card or outside it: a
+   difference of fact by measuring it; a difference of design by a third fresh subagent, handed the
+   problem, the code and the differing fixes unlabeled, which decides by the root cause and rule
+   14, its verdict the decision. The session that read the card's fix never overrules the
+   independent read alone. Record the check on the card before you file a build task: a comment
+   (`quill comment step#N --body-file TEXT`) headed "Root-cause check", holding the problem
+   statement, the root cause, your fix, the subagent's fix and the verdict (the three agree, or
+   each difference and how it was settled, any dissent kept), so a session that resumes reads that
+   it ran (item 0). A difference that turns on one of CLAUDE.md rule 8's four kinds is a STOP:
+   ask it in the `/design-forks` shape before filing the build tasks it decides. Then file the
+   build tasks.
 3. **Improve or surface.** Where the work exposes a chance to make the code more DRY, SOLID,
    normalized, robust, maintainable, future-proof, or financially correct: take it if in scope,
    and file it as a card if not. A fix that reaches the root cause of the card's own problem is
-   never one of these: before the build it is item 2's question, and found mid-build it is a STOP
-   then, asked in the `/design-forks` shape before the build goes on. Name the fences the right
+   never one of these: before the build it is item 2's check, and found mid-build it is item 2's
+   check run then, its record on the card before the build goes on. Name the fences the right
    design would delete. A finding fixed inside a step's pull request ships in it (ruling#1777): the
    step owns it, its `owner:` link, and writes its done file `plan/ships/F` in the commit that
    fixes it (`quill finding-file finding#F`), or hands it to the step that fixes it
@@ -84,10 +86,13 @@ session has not. Then hold the work to this brief:
    itself hardest. Findings are fixed or filed, never waved through. A card's spec is its body in
    the tracker, and an edit to it counts the moment it is saved (R-BAL174), so the review also reads
    every edit since the work started: `quill spec-history step#N --since-claim` is handed to the
-   reviewer, and a spec change the code does not answer is a finding. The
-   review is the card's task "Adversarial review", and it grades a "Release kit" done before it as
-   that task's text says (ruling#3201): each finding to fix in this pull request is filed as a
-   task, which `quill file task` places above "Full suite and pull request".
+   reviewer, and a spec change the code does not answer is a finding. The reviewer is handed the
+   card's comments headed "Decision" too and grades each (CLAUDE.md rule 8): a decision that was
+   one of rule 8's four kinds is a finding, asked of Josh, and one less correct than another option
+   is a finding, decided again. The review is the card's task "Adversarial review", and it grades
+   a "Release kit" done before it as that task's text says (ruling#3201): each finding to fix in
+   this pull request is filed as a task, which `quill file task` places above "Full suite and pull
+   request".
 6. **Land your own work.** The card's pull request is yours to open into `dev` and queue once its
    review is done and the full suite is green: `quill pr step#N --title TITLE --body-file TEXT`
    opens it, adding to its text the line that links the card's page on the board, and
@@ -105,8 +110,10 @@ session has not. Then hold the work to this brief:
    question, never a detour (CLAUDE.md, Multi-session operation). Pushing a branch to back up work
    is fine. Suite runs need no slot -- each gets its own cluster -- but the wrapper names any peer
    run it can see, and a gating run of yours slows theirs.
-7. **Ask.** An unanswered design question is a STOP, not a fork to take unilaterally. Ask questions
-   if anything is unclear.
+7. **Decide, or ask one of the four kinds.** A design choice is decided and recorded by CLAUDE.md
+   rule 8, to the `/design-forks` standard. A question of rule 8's four kinds that research cannot
+   settle is a STOP for its step alone, asked and held as `/design-forks` says; never a fork taken
+   alone, and never a question no step holds.
 8. **Read and answer Josh's comments.** He leaves a comment on a card for the session working it.
    Who wrote a comment is the door it came through, which its heading in `quill show` names: his
    come through the web door, the board he signs in to (`(web door)`), and a session's through

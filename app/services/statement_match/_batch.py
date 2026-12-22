@@ -154,6 +154,17 @@ class Consent(enum.Enum):
     two things and never a mixture: a person read a screen and ticked, or a
     rule the owner stated earlier fired on lines an import had just recorded.
 
+    **A card's cash back is the second kind with no rule of the owner's**
+    (step#1038, ruling#5675, Josh 2026-12-21: "A: at import").  A line the
+    card's statement calls cash back is a redemption under its Cash back item
+    whatever was answered, so the import records it with no press: the ruling
+    is the consent for a redemption, as the owner's rule is for a rule-filed
+    line, and :attr:`STANDING_RULE` is the act no press performed.  It is
+    still a CREATE from a new bank line and modifies nothing the owner made
+    by hand, so :meth:`ReviewedBatch.__post_init__`'s boundary holds for it
+    unchanged, and :meth:`~._adding.AddPass.reject_unreviewed` still refuses
+    it where the app suggests a row for the line or the books may hold it.
+
     **It is an enum rather than the boolean the column holds**, and the reason
     is that the two are not the same fact at the same grain.
     ``budget.statement_matches.applied_by_rule`` records what performed ONE

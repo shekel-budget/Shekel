@@ -810,7 +810,9 @@ def _inflows_with_what_is_held(
     )
 
 
-def review_set(scope: ReviewScope) -> ReviewSet:
+def review_set(
+    scope: ReviewScope, answers: "MerchantAnswers | None" = None,
+) -> ReviewSet:
     """Return everything the review screen shows for one account.
 
     ONE assembly, so the proposals, the leftovers and the bounds are all
@@ -826,6 +828,15 @@ def review_set(scope: ReviewScope) -> ReviewSet:
 
     Args:
         scope: The pass's derived offer set (:class:`~._scope.ReviewScope`).
+        answers: What the owner has said about this account's merchants, where
+            the caller read it for *scope*'s account in this same transaction
+            and has written nothing since: the import's filing
+            (:func:`~._filing.file_new_swipes`), which asks it whether there is
+            work before deriving the pass (step#1038).  ``None`` to read it
+            here, which every page and door does: the comment below says why a
+            pass reads its own.  The shape :meth:`~._bars.CreationBars.build`
+            takes its rules in, for its reason: one request that has the
+            answers must not ask for them twice.
 
     Returns:
         Its :class:`ReviewSet`.
@@ -845,8 +856,10 @@ def review_set(scope: ReviewScope) -> ReviewSet:
     # the same answers at the same instant.  Two reads of ``merchant_rules`` in
     # one request is this project's DRY violation, and the walk and the split
     # answering from two instants could park a line under an answer this pass
-    # had just replaced.
-    answers = MerchantAnswers.build(scope.accounts)
+    # had just replaced.  A caller that has already read them for this pass
+    # hands them in, for the same reason (step#1038).
+    if answers is None:
+        answers = MerchantAnswers.build(scope.accounts)
     # **ONE statement of what the inbox IS**, which the grid's badge counts and
     # this pass is built from (:func:`~._undisposed.inbox_partition`).  It
     # applies both day bounds and takes the holding states out, so the

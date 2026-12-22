@@ -1,7 +1,18 @@
-"""What a standing rule files by itself, for the lines ONE import just recorded.
+"""What ONE import files by itself, for the lines it just recorded.
 
 Ruling **R-GH**, plan step ``bank_import:X-ge``.  **It MOVES MONEY, and it is
-the only door in the app that moves money without a press.**
+the only door in the app that moves money without a press.**  What it files is
+what a standing rule answers for, and a card's cash back.
+
+**A card's cash back needs no rule** (step#1038, ruling#5675, Josh
+2026-12-21: "A: at import").  A line the card's own statement calls cash back
+is a redemption under the card's Cash back item whatever was answered
+(:meth:`~._bars.CreationBars.redeems_cash_back`), so there is no answer left
+for the owner to state and nothing for a tick to decide: the ruling is the
+consent for a redemption, as the owner's rule is for a rule-filed line.  It is
+filed under the narrowings below that hold a rule-filed deposit back
+(:func:`_inflow_filings`), and a line one of them holds back waits on
+Reconcile with its reason.
 
 **Why it exists, in the developer's own words (2026-08-24):** "In a perfect
 world the app would hold every real transaction the bank saw and automatically
@@ -78,23 +89,25 @@ from dataclasses import dataclass
 from decimal import Decimal
 
 from app.extensions import db
-from app.models.merchant_rule import MerchantRule
-from app.models.statement_import import StatementLineSighting
+from app.models.statement_import import BankStatementLine, StatementLineSighting
 from app.models.statement_match import StatementMatch
 
 from ._accepted_view import AcceptedGroup, accepted_groups
+from ._bars import CreationBars, MerchantAnswers
 from ._batch import Consent, ReviewedBatch, apply_reviewed
 from ._creations import IncomeCreation, PurchaseCreation
+from ._leftovers import RecordableInflow
 from ._offers import BankLine
 from ._outcome import BatchOutcome
 from ._reads import ReviewSet, review_set
+from ._rules import RuleAnswer, RuleView
 from ._scope import ReviewScope
 from ._verdict import CHECK_FIRST
 
 
 @dataclass(frozen=True)
 class WithheldLine:
-    """One line a rule reaches and this pass declined to file, with the reason.
+    """One line this pass would file and declined to, with the reason.
 
     **A bound that says nothing about what it dropped reads as a clean sweep**
     -- the sentence :class:`~._propose.ProposedMatches` and
@@ -103,7 +116,8 @@ class WithheldLine:
     your rules"* over a fourth the rules would have filed and did not tells the
     owner their rules ran when they partly did not.
 
-    **It carries only lines a rule REACHES.**  A line whose merchant has no
+    **It carries only lines a rule REACHES, and a card's cash back**
+    (ruling#5675), which is filed with no rule.  A line whose merchant has no
     rule, or an *ask me every time* one, is not withheld -- it is unanswered,
     which is the exception queue's ordinary content and not a fact about this
     pass.
@@ -123,7 +137,7 @@ class WithheldLine:
 
 @dataclass(frozen=True)
 class RuleFiling:
-    """What one import's standing rules came to.
+    """What one import's standing rules, and its card's cash back, came to.
 
     Attributes:
         outcome: What :func:`~._batch.apply_reviewed` did
@@ -132,8 +146,8 @@ class RuleFiling:
             pass with nothing to file still produces one, because *your rules
             filed nothing* and *your rules were not consulted* are different
             sentences and only the second is an absence.
-        withheld: The lines a rule reaches that this pass would not file, with
-            the reason each (:class:`WithheldLine`).
+        withheld: The lines a rule reaches, and the cash back, that this pass
+            would not file, with the reason each (:class:`WithheldLine`).
         unavailable: Why the rules could not be consulted AT ALL, or ``None``
             when they were.  **The import still landed**, which is the whole
             point of it being a value: recording what the bank said does not
@@ -339,18 +353,25 @@ def rule_filed_acts(
     return accepted_groups(owner_id, account_id, {row[0] for row in ids})
 
 
-def _has_a_filing_rule(owner_id: int, account_id: int) -> bool:
+#: The answers whose placement is an act this door performs: a container for a
+#: merchant's spending (:meth:`~._placement.Placement.creation_for`) and a
+#: category for its deposits (:meth:`~._placement.InflowPlacement
+#: .creation_for`).  *Never a purchase* bars and *ask me every time* places
+#: nothing, so neither files or withholds anything.
+_FILING_ANSWERS = frozenset({
+    RuleAnswer.TEMPLATE, RuleAnswer.NEW_ENVELOPE, RuleAnswer.INCOME_CATEGORY,
+})
+
+
+def _has_a_filing_rule(view: RuleView) -> bool:
     """Return whether this account carries any rule this door could ACT on.
 
-    **A pre-check, and it is exact rather than a heuristic**: only
-    :attr:`~._rules.RuleAnswer.TEMPLATE` and
-    :attr:`~._rules.RuleAnswer.NEW_ENVELOPE` produce a
-    :meth:`~._placement.Placement.creation_for`, and only
-    :attr:`~._rules.RuleAnswer.INCOME_CATEGORY` produces a
-    :meth:`~._placement.InflowPlacement.creation_for` -- so an account with
-    none of the three files nothing and withholds nothing, whatever its
-    statement holds.  Its answer therefore says the same thing the whole
-    derivation would, for one indexed read.
+    **The rule half of** :func:`file_new_swipes`' **pre-check, and it is exact
+    for that half**: only :data:`_FILING_ANSWERS` produce an act, so an account
+    with none of them files nothing and withholds nothing BY A RULE, whatever
+    its statement holds.  What such an account can still file is its card's
+    cash back (ruling#5675), which is the other half's question
+    (:func:`_redeems_on_a_fresh_line`).
 
     **The income arm had to be added here as well as downstream, and forgetting
     it would have been a SILENT no-op** (plan step ``bank_import:X-gj-2a``).
@@ -360,35 +381,63 @@ def _has_a_filing_rule(owner_id: int, account_id: int) -> bool:
     because a door that returned early has nothing to report.  A test asserting
     the income arm files would have passed on an account that also held a
     spending rule and failed on one that did not, which is the shape that hides
-    until a real owner has exactly the second.
+    until a real owner has exactly the second.  The cash-back half is the same
+    hazard a second time (step#1038), and its own case is a card holding no
+    rule at all.
 
-    **It is a COUNT and not a second read of the rules themselves**, which is
-    the distinction that keeps it from being the redundant producer call this
-    project treats as a defect: :func:`~._rules.rules_for` answers *what has
-    the owner said*, and this answers *is there any work* -- a different
-    question, asked once, whose answer nothing downstream reuses.
+    **It reads the answers the pass is then derived from, not a second query
+    of its own.**  It was a COUNT over ``merchant_rules`` until step#1038,
+    argued as a different question from :func:`~._rules.rules_for`'s; the
+    cash-back half needs the pass's :class:`~._bars.CreationBars`, which read
+    the rules too, so :func:`file_new_swipes` reads the answers once and hands
+    them to the pass, and a count beside them would be a second read of the
+    same table in one request.
 
     Args:
-        owner_id: The user the caller proved owns the account.
-        account_id: The account being imported into.
+        view: What the owner has said about this account's merchants, read
+            once for the pass.
 
     Returns:
         Whether at least one rule on it names a template, a new envelope or an
         income category.
     """
-    return db.session.query(
-        db.session.query(MerchantRule)
-        .filter(
-            MerchantRule.user_id == owner_id,
-            MerchantRule.account_id == account_id,
-            db.or_(
-                MerchantRule.template_id.isnot(None),
-                MerchantRule.envelope_name.isnot(None),
-                MerchantRule.income_category_id.isnot(None),
-            ),
-        )
-        .exists()
-    ).scalar()
+    return any(rule.answer in _FILING_ANSWERS for rule in view.rules.values())
+
+
+def _redeems_on_a_fresh_line(
+    bars: CreationBars, fresh: "frozenset[int]",
+) -> bool:
+    """Return whether a line this import first recorded is its card's cash back.
+
+    The cash-back half of :func:`file_new_swipes`' pre-check (step#1038,
+    ruling#5675): a redemption is filed with no rule, so a card holding no rule
+    at all still has work wherever one of its fresh lines redeems.  Asked
+    through :meth:`~._bars.CreationBars.redeems_cash_back`, the one statement
+    of which lines those are, so the pre-check and the pass cannot disagree
+    about it.
+
+    **It asks the MERCHANT, not the direction**, as
+    :meth:`~._bars.CreationBars.redeems_cash_back` does: a cash-back line going
+    OUT is no redemption (:func:`~._bars.line_pipeline`), so it derives a pass
+    that files nothing.  That costs one derivation in a case no real file holds
+    (none of the 17 cash-back lines in the owner's three card files goes out,
+    measured 2026-12-21), and skips no line the pass would file.
+
+    Args:
+        bars: The pass's bars, from the answers it is then derived from.
+        fresh: The ids of the lines this import was the first to record, all
+            on the account being imported into (:func:`_fresh_line_ids`).
+
+    Returns:
+        Whether one of them is from a merchant the card calls cash back.
+    """
+    merchants = (
+        db.session.query(BankStatementLine.merchant_id)
+        .filter(BankStatementLine.id.in_(fresh))
+        .distinct()
+        .all()
+    )
+    return any(bars.redeems_cash_back(row[0]) for row in merchants)
 
 
 def _rule_filings(
@@ -440,42 +489,103 @@ def _rule_filings(
     return creations, withheld
 
 
+#: How a withheld deposit's sentence opens where the owner's rule would have
+#: filed it.
+_A_RULE_SAYS = "Your rule says this is income"
+
+#: How a withheld redemption's sentence opens (step#1038, ruling#5675): no rule
+#: is asked of one, so the sentence names what is.
+_THE_CARD_SAYS = "This card's statement calls this cash back"
+
+
+def _held_back(
+    inflow: RecordableInflow, review: ReviewSet, says: str,
+) -> "str | None":
+    """Return why the door's guards keep *inflow* from being filed, or ``None``.
+
+    The guards every inflow filed with no press answers to, whether a rule
+    files it or it is the card's cash back (ruling#5675: "under the same three
+    guards a rule-filed line gets"), stated once for both.  Asked in this
+    order:
+
+    * **The DOOR's own refusals**: a day the calendar does not reach and a day
+      that has not happened yet are reasons no answer can lift, and the pass
+      has already composed the sentence for each
+      (:attr:`~._leftovers.RecordableInflow.withheld`).
+    * **The pass did not finish LOOKING**, which is ruling **R-GH**'s own
+      narrowing and the one :func:`~._verdict.ruled` asks FIRST on the outflow
+      side: a line nothing finished searching for has not been shown to
+      collide with anything.
+    * **The books may ALREADY HOLD this money**
+      (:attr:`~._leftovers.RecordableInflow.already_held`).  Under a human tick
+      the card renders that warning and the person decides.  **There is no
+      person here**, so this withholds wherever the card would have warned.
+
+    **Neither of the last two can stand in for the other, and assuming one
+    could is what made the omission a MONEY defect** (adversarial code review
+    2026-08-31, which measured a deposit filed with no press that the pass had
+    declined to conclude about).  The gap says a search did not finish and
+    names no row, so a row the pass could not price is one the double-count
+    guard never sees; the second names rows, and says nothing of the ones the
+    pass could not price.  A door holding one of them holds neither's whole
+    property.
+
+    Args:
+        inflow: The fresh deposit or redemption this pass would file.
+        review: The pass, whose search gaps the second guard reads.
+        says: How the sentence opens: what would have filed the line
+            (:data:`_A_RULE_SAYS` or :data:`_THE_CARD_SAYS`).
+
+    Returns:
+        One sentence for the owner, or ``None`` where every guard clears it.
+    """
+    if inflow.withheld is not None:
+        return inflow.withheld
+    gap = review.search_gap_for(inflow.line)
+    if gap is not None:
+        return (
+            f"{says}, and this pass did not finish looking for a row you "
+            f"already hold that could be the same money: {gap}.  It is left "
+            f"for you to check."
+        )
+    held = inflow.already_held
+    if held is not None:
+        # **The CLAUSE is the value's own** (plan step
+        # ``bank_import:X-gj-2b``): the refund half composes the same
+        # withholding, and a second spelling of it here drifted at once --
+        # this printed a bare ``Decimal`` where the card beside it printed
+        # ``$2,473.38``.  The ADVICE is ``_verdict.CHECK_FIRST``, so the
+        # receipt and the screen send the owner to the same place.
+        return f"{says}, and {held.why_it_could_double_count}.  {CHECK_FIRST}"
+    return None
+
+
 def _inflow_filings(
     review: ReviewSet, fresh: "frozenset[int]",
 ) -> "tuple[list[IncomeCreation], list[WithheldLine]]":
-    """Split the DEPOSITS a rule answers into what it files and what it holds.
+    """Split the fresh DEPOSITS this pass would file into what it files and holds.
 
-    Ruling **R-HT(a)**, plan step ``bank_import:X-gj-2a``.
+    Ruling **R-HT(a)**, plan step ``bank_import:X-gj-2a``, and ruling#5675.
     :func:`_rule_filings`' twin for the other direction, restated here against
     the facts an inflow has rather than shared, because the outflow half reads
     a :class:`~._placement.Placement` and this reads a
     :class:`~._placement.InflowPlacement` and they are different types for a
     reason (one names a container, the other a classification).
 
-    **TWO withholdings, and a first version of this function had only the
-    second** (adversarial code review 2026-08-31, which measured a deposit
-    filed with no press that the pass had declined to conclude about).
+    **Two arms decide WHETHER a deposit would be filed, and one helper says
+    whether it is** (:func:`_held_back`):
 
-    * **The pass did not finish LOOKING**, which is ruling **R-GH**'s own
-      narrowing and the one :func:`~._verdict.ruled` asks FIRST on the outflow
-      side.  It applies unchanged here: a line nothing finished searching for
-      has not been shown to collide with anything.
-    * **The books may ALREADY HOLD this deposit**, which is the hazard the
-      outflow side has too.
-      :attr:`~._leftovers.RecordableInflow.already_held` answers it, and under
-      a human tick the card renders that warning and the person decides.
-      **There is no person here**, so a rule withholds wherever the card would
-      have warned.
-
-    **Neither can stand in for the other, and assuming one could is what made
-    the omission a MONEY defect.**  The gap says a search did not finish and
-    names no row; the second names rows, and says nothing of the ones the pass
-    could not price.  A door holding one of them holds neither's whole
-    property.
+    * **A redemption** (step#1038, ruling#5675): a line the card's statement
+      calls cash back (:attr:`~._leftovers.RecordableInflow.redeemed_under`)
+      is recorded under the card's Cash back item whatever was answered, so
+      no placement is read for one and no rule is needed.
+    * **A deposit a rule answers** (ruling **R-HT(a)**): its placement names
+      the income category the owner stated, or says why it cannot be used.
 
     Args:
         review: What this pass offers, whose recordable inflows carry the
-            placement a stated rule comes to for each.
+            placement a stated rule comes to for each, or the item a
+            redemption is recorded under.
         fresh: The ids of the lines this import was the first to record.
 
     Returns:
@@ -484,79 +594,42 @@ def _inflow_filings(
     incomes: "list[IncomeCreation]" = []
     withheld: "list[WithheldLine]" = []
     for inflow in review.recordable_inflows:
-        if inflow.line.line_id not in fresh:
+        line_id = inflow.line.line_id
+        if line_id not in fresh:
             continue
-        placement = inflow.placement
-        # A rule that reaches nothing here is the owner having said nothing,
-        # or *ask me every time*, or a SPENDING answer whose refund arm is
-        # ``bank_import:X-gj-2b``'s -- and only the last of those is this pass
-        # withholding anything, which is why only it carries a reason.
-        if placement is None:
-            continue
-        if placement.unresolved_reason is not None:
-            withheld.append(WithheldLine(
-                line=inflow.line, reason=placement.unresolved_reason,
-            ))
-            continue
-        # **The DOOR's own refusals, asked before the rule's**: a day the
-        # calendar does not reach and a day that has not happened yet are
-        # reasons no answer can lift, and the pass has already composed the
-        # sentence for each.
-        if inflow.withheld is not None:
-            withheld.append(WithheldLine(
-                line=inflow.line, reason=inflow.withheld,
-            ))
-            continue
-        # **THE PASS DID NOT FINISH LOOKING**, which is ruling **R-GH**'s own
-        # narrowing and the one this function was missing (adversarial code
-        # review 2026-08-31).  ``_verdict.ruled`` asks it FIRST on the outflow
-        # side -- *a line the pass never finished looking at has not been shown
-        # to collide with anything* -- and the same is true of a deposit.
-        #
-        # **The double-count guard below cannot stand in for it**: a row the
-        # pass could not price is one that guard never sees, so a deposit the
-        # pass explicitly declined to conclude about was being filed with no
-        # press.
-        gap = review.search_gap_for(inflow.line)
-        if gap is not None:
-            withheld.append(WithheldLine(
-                line=inflow.line,
-                reason=(
-                    f"Your rule says this is income, and this pass did not "
-                    f"finish looking for a row you already hold that could be "
-                    f"the same money: {gap}.  It is left for you to check."
-                ),
-            ))
-            continue
-        held = inflow.already_held
-        if held is not None:
-            withheld.append(WithheldLine(
-                line=inflow.line,
-                # **The CLAUSE is the value's own** (plan step
-                # ``bank_import:X-gj-2b``): the refund half composes the same
-                # withholding, and a second spelling of it here drifted at
-                # once -- this printed a bare ``Decimal`` where the card beside
-                # it printed ``$2,473.38``.  The ADVICE is
-                # ``_verdict.CHECK_FIRST``, so the receipt and the screen
-                # send the owner to the same place.
-                reason=(
-                    f"Your rule says this is income, and "
-                    f"{held.why_it_could_double_count}.  {CHECK_FIRST}"
-                ),
-            ))
-            continue
-        creation = placement.creation_for(inflow.line.line_id)
-        if creation is not None:
+        if inflow.redeemed_under is not None:
+            says, creation = _THE_CARD_SAYS, IncomeCreation(line_id=line_id)
+        else:
+            placement = inflow.placement
+            # No placement is the owner having said nothing about this
+            # merchant, or giving an answer that names no income category:
+            # neither is this pass withholding anything.  A placement that
+            # cannot be used (a category they have since archived) is, which
+            # is why only it carries a reason.
+            if placement is None:
+                continue
+            if placement.unresolved_reason is not None:
+                withheld.append(WithheldLine(
+                    line=inflow.line, reason=placement.unresolved_reason,
+                ))
+                continue
+            says, creation = _A_RULE_SAYS, placement.creation_for(line_id)
+        reason = _held_back(inflow, review, says)
+        if reason is not None:
+            withheld.append(WithheldLine(line=inflow.line, reason=reason))
+        elif creation is not None:
             incomes.append(creation)
     return incomes, withheld
 
 
 def file_new_swipes(scope: ReviewScope, import_id: int) -> RuleFiling:
-    """File the lines *import_id* recorded that a standing rule answers for.
+    """File the lines *import_id* recorded that a rule answers for, and cash back.
 
     Ruling **R-GH**, plan step ``bank_import:X-ge``.  **It MOVES MONEY**: every
-    line it files becomes a purchase the app did not have, in the destination
-    the owner's own rule names, dated the day the bank posted it.
+    line it files becomes a row the app did not have, dated the day the bank
+    posted it: a purchase or a deposit where the owner's own rule names it,
+    and a redemption under the card's Cash back item where the card's
+    statement calls a line cash back (step#1038, ruling#5675).
 
     Does NOT commit -- the route owns the unit of work, exactly as
     :func:`~._batch.apply_reviewed` beneath it does.  So an import whose filing
@@ -606,24 +679,41 @@ def file_new_swipes(scope: ReviewScope, import_id: int) -> RuleFiling:
     Returns:
         The :class:`RuleFiling`.
     """
-    # **TWO exact short-circuits, before the pass is derived at all.**  A
-    # re-import of an overlapping span records no fresh line, and an account
-    # with no container answer has nothing a rule could place -- and in both
-    # states the whole derivation returns exactly this.  It is worth naming
-    # rather than leaving to the general path because that derivation is not
-    # free on the WRITE door: measured on the developer's own account
-    # 2026-08-26, ``ReviewScope.build`` plus ``review_set`` is 0.59-0.75 s and
-    # 202 queries.  **The second half of that reason has been retired**: it
-    # read "and the accepted-matches half of it grows with every act the
-    # account accumulates", which plan step ``bank_import:X-gf-2`` made false
-    # by taking the accepted acts out of ``review_set`` altogether.  What
-    # survives is the candidate derivation, which grows with the account's ROWS
-    # and is the bulk of that figure.  These two cover every import that has
-    # nothing to do, which is every re-import the owner performs.
+    # **TWO short-circuits, before the pass is derived at all, and neither
+    # skips a line the pass would file or withhold.**  A re-import of an
+    # overlapping span records no fresh line, so it returns before anything
+    # else is read.  Past that, the pass has work only where a rule places
+    # something (:func:`_has_a_filing_rule`, exact for that half) or a fresh
+    # line is the card's cash back, which ruling#5675 files with no rule
+    # (:func:`_redeems_on_a_fresh_line`, which derives the pass for a cash-back
+    # line going out too and files nothing for it).  It is worth naming rather
+    # than leaving to the general path because that derivation is not free on
+    # the WRITE door: measured on the developer's own account 2026-08-26,
+    # ``ReviewScope.build`` plus ``review_set`` is 0.59-0.75 s and 202
+    # queries.  **The second half of that reason has been retired**: it read
+    # "and the accepted-matches half of it grows with every act the account
+    # accumulates", which plan step ``bank_import:X-gf-2`` made false by
+    # taking the accepted acts out of ``review_set`` altogether.  What survives
+    # is the candidate derivation, which grows with the account's ROWS and is
+    # the bulk of that figure.
+    #
+    # **The answers both halves read are the pass's own, read once and handed
+    # to it** (step#1038): the cash-back half asks the pass's
+    # :class:`~._bars.CreationBars`, and reading them here and again inside
+    # ``review_set`` would be two reads of one table in one request.  Reading
+    # them costs a few small indexed reads (``MerchantAnswers.build``, 2.54 ms
+    # on the developer's Checking, measured 2026-09-05 and recorded at
+    # :func:`~._bars.is_a_holding_state`), on an import that has fresh lines.
     fresh = _fresh_line_ids(scope.account_id, import_id)
-    if not fresh or not _has_a_filing_rule(scope.owner_id, scope.account_id):
+    if not fresh:
         return RuleFiling(outcome=BatchOutcome.nothing(), withheld=())
-    review = review_set(scope)
+    answers = MerchantAnswers.build(scope.accounts)
+    if not (
+        _has_a_filing_rule(answers.view)
+        or _redeems_on_a_fresh_line(answers.bars, fresh)
+    ):
+        return RuleFiling(outcome=BatchOutcome.nothing(), withheld=())
+    review = review_set(scope, answers)
     creations, withheld = _rule_filings(review, fresh)
     incomes, inflow_withheld = _inflow_filings(review, fresh)
     outcome = apply_reviewed(
@@ -656,7 +746,8 @@ def file_new_swipes(scope: ReviewScope, import_id: int) -> RuleFiling:
             # **A rule is the consent** (**R-GH**), which is what
             # ``ReviewedBatch.__post_init__`` holds the empty match tuple above
             # to: the acts a rule may not perform are exactly the acts that
-            # reach ``accept_match``.
+            # reach ``accept_match``.  For a redemption the consent is
+            # ruling#5675's, and the act is the same class (``Consent``).
             consent=Consent.STANDING_RULE,
         ),
         scope,

@@ -306,11 +306,10 @@ from app.services.recurrence._reading import (
     stored_cadence,
 )
 from app.services.recurrence._resolution import (
-    FIRST_PLACE_IN_LINE,
     ResolvedRecurrence,
     resolve,
 )
-from app.services.recurrence._spec import RecurrenceSpec
+from app.services.recurrence._spec import FIRST_PLACE_IN_LINE, RecurrenceSpec
 from app.services.recurrence._row_date import compute_due_date, period_of_occurrence
 from app.services.recurrence._submission import (
     UNSET,

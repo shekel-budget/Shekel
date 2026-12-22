@@ -136,6 +136,7 @@ from app.services.recurrence._offer import (
 from app.services.recurrence._card_days import CardDays, day_on_a_card
 from app.services.recurrence._row_day import date_row
 from app.services.recurrence._spec import (
+    FIRST_PLACE_IN_LINE,
     RecurrenceSpec,
     _require_month_ceiling_pair,
 )
@@ -147,13 +148,6 @@ from app.utils.dates import CALENDAR_DATE_MAX, CALENDAR_DATE_MIN
 #: fires spelled as a cadence, which is the ``Once`` shape plan step R2e-3
 #: deleted; "no ceiling" is ``NULL`` and nothing else.
 _MAX_PER_MONTH_MIN = 1
-
-#: The place in its schedule's line that a line's first occurrence holds
-#: (ruling#5682): the line is counted 1st, 2nd, 3rd... from it, and a count
-#: bound of N holds places ``FIRST_PLACE_IN_LINE`` through N.  Every rule's
-#: current dates start here until a re-dating keeps earlier places where they
-#: were (ruling#5685), which the starting place on the rule will record.
-FIRST_PLACE_IN_LINE = 1
 
 #: The window ``ck_recurrence_rules_starts_on_range`` bounds its column to, and
 #: the one both template schemas bound their ``starts_on`` field with.  Read
@@ -243,8 +237,8 @@ class ResolvedRecurrence:  # pylint: disable=too-many-instance-attributes
             at a place on the same numbering, so "after 12 times" re-dated
             from the 6th place walks 7 more.  At least
             :data:`FIRST_PLACE_IN_LINE`.
-            :func:`resolve` answers :data:`FIRST_PLACE_IN_LINE` for every
-            rule until the rule stores it.
+            The rule stores it (``budget.recurrence_rules.starts_at_place``)
+            and :func:`resolve` carries the spec's across verbatim.
         placement: How an occurrence DATE maps onto the pay period a row lives
             in.  The axis today's Monthly and Monthly First patterns differ on.
         shift: Weekend / holiday adjustment for the occurrence date.  Always
@@ -888,11 +882,11 @@ def resolve(spec: RecurrenceSpec, calendar: PayCalendar) -> ResolvedRecurrence:
         interval_n=cadence.interval_n,
         unit=cadence.unit,
         starts_on=starts_on,
-        # Every rule's dates start at its line's first place until the rule
-        # stores where a re-dating started them (ruling#5685, the migration
-        # task of step#5216), so a rule with no re-dating numbers its
-        # occurrences from 1.
-        starts_at_place=FIRST_PLACE_IN_LINE,
+        # VERBATIM: where the line's current dates start is the rule's own
+        # stored fact (ruling#5685), read back by ``recurrence_spec`` and
+        # written by the one write door from this value, so resolving derives
+        # nothing from it and a rule never re-dated starts at its first place.
+        starts_at_place=spec.starts_at_place,
         placement=spec.placement,
         shift=BusinessDayShiftEnum.NONE,
         # The AUTHORED half only: this function is pure, and deciding whether

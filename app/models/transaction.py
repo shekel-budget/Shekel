@@ -454,6 +454,24 @@ class Transaction(
     # $26,000 where the correct answer is 11 / $5,500, at the unarchive
     # door on the developer's own data.
     occurs_on = db.Column(db.Date, nullable=True)
+    # WHICH PLACE IN ITS SCHEDULE'S LINE this row answers (step#5216,
+    # ruling#5682): the 1st, 2nd, 3rd... occurrence of its definition's
+    # schedule, numbered as the walk numbers it
+    # (``recurrence._occurrence._numbered``, from the rule's
+    # ``starts_at_place``).  A change of when the bills fall due re-dates the
+    # line, so the date an occurrence falls due on can move while its place
+    # does not, and what the owner did to it (paid it, deleted it, gave it its
+    # own price) stays with it.  It is the unique key of a row that has one
+    # (``idx_transactions_template_scenario_place``).
+    #
+    # **NULL where the row answers no place**, which ``occurs_on`` alone
+    # decided when the migration gave each existing row its place
+    # (``6b51949c2c1b``, whose docstring lists every kind): an undated row,
+    # every row of a definition with no schedule (a one-off, whose identity is
+    # its date, ruling **R-BAL25**), and a row on a date its schedule does not
+    # name.  Each keeps the key it had: its date, or its paycheck when it has
+    # no date.
+    place_in_line = db.Column(db.Integer, nullable=True)
     # The day a REPEATING row came onto the card it is on (**ruling#4836**).  A card
     # counts a row from its date, so such a row is due the later of this day and the one
     # its rule gives it (``recurrence.day_on_a_card``), and each regeneration works that

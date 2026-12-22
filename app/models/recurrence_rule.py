@@ -8,8 +8,10 @@ future pay periods (every_period, monthly, annual, etc.).
 statement of any of them.**  ``interval_n`` / ``unit_id`` / ``placement_id`` /
 ``shift_id`` / ``starts_on`` / ``nominal_day`` / ``weekday_reading`` /
 ``max_per_month`` are what a caller AUTHORS and what every reader takes;
-beside them sit only the closing bound's exclusive arc and one carried flag
-(below).  ``due_day_of_month`` -- a servicer's date for a bill the cadence
+beside them sit only the closing bound's exclusive arc, one carried flag
+(below), and ``starts_at_place``, where the schedule's current dates start in
+its line (step#5216: a record of the schedule's re-datings, never a second
+statement of when it fires).  ``due_day_of_month`` -- a servicer's date for a bill the cadence
 scheduled elsewhere -- was dropped at plan step
 recurrence:R5-a (ruling **R-R96**, migration ``1c569c51b449``): a rule's own day
 IS the day its rows are due, and a recurring due day that differs from the day
@@ -356,6 +358,16 @@ class RecurrenceRule(CreatedAtMixin, db.Model):
             "starts_on BETWEEN DATE '2000-01-01' AND DATE '2100-12-31'",
             name="ck_recurrence_rules_starts_on_range",
         ),
+        # A line is counted from its first place (ruling#5682,
+        # ``recurrence.FIRST_PLACE_IN_LINE``), so a schedule's current dates
+        # start there or later; a starting place below it would number
+        # occurrences no line holds and admit a count bound's occurrences past
+        # its count.  ``recurrence.ResolvedRecurrence`` refuses the value
+        # first; this backs a writer that never builds one.
+        db.CheckConstraint(
+            "starts_at_place >= 1",
+            name="ck_recurrence_rules_positive_starts_at_place",
+        ),
         # The carried flag IS its unit's (step#2302), onto
         # ``uq_recurrence_units_id_has_day_of_month``.  ``ON DELETE RESTRICT``
         # matches ``fk_recurrence_rules_unit_id``, which stays beside it as
@@ -489,6 +501,25 @@ class RecurrenceRule(CreatedAtMixin, db.Model):
     # migration's SQL backfill is proven against.  ``NOT NULL`` from R7c-b,
     # which is the leaf that made every reader take it.
     starts_on = db.Column(db.Date, nullable=False)
+    # WHERE THE SCHEDULE'S CURRENT DATES START IN ITS LINE (step#5216,
+    # ruling#5685): the place ``starts_on``'s occurrence holds.  A schedule's
+    # line is its occurrences in order, 1st, 2nd, 3rd... (ruling#5682), and an
+    # occurrence is known by its place rather than its date, so what the owner
+    # did to one (paid it, deleted it, gave it its own price) stays with it
+    # when its date changes.  A re-dating keeps every earlier place where it
+    # was and starts the new dates at a later place; this column is that
+    # record, and the walk numbers its occurrences from it
+    # (``recurrence._occurrence._numbered``), so a count bound stops at a
+    # place rather than at the Nth date the current dates name.
+    #
+    # ``server_default`` 1 because a new schedule's dates start at its line's
+    # first place, which is every rule's state until a re-dating moves it
+    # (migration ``6b51949c2c1b`` gave every existing rule 1: see its
+    # docstring).  The one write door states it on every write all the same
+    # (``recurrence._authoring._author``), from the value it read back.
+    starts_at_place = db.Column(
+        db.Integer, nullable=False, server_default=db.text("1"),
+    )
     # The day the rule MEANS when ``starts_on``'s own month was too short to
     # hold it -- April has no 31st, so a day-31 rule first occurring there
     # carries ``starts_on = 2026-04-30`` and ``nominal_day = 31``.  NULL when

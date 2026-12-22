@@ -1,0 +1,831 @@
+"""an occurrence is known by its place in its schedule's line
+
+Revision ID: 6b51949c2c1b
+Revises: 21ee71039006
+Create Date: 2026-12-22
+
+Step#5216, task#5687 (ruling#5682, ruling#5685).  A recurring definition's
+occurrence is known by its PLACE in its schedule's line (the 1st, 2nd, 3rd...),
+not by its date, so a change of when the bills fall due re-dates the same bills:
+none is owed twice and none is lost.  Keyed on the date, a day change left the
+old row answering a date nobody asked about (finding#1565, finding#5196).
+
+Review: Josh, 2026-12-22 -- APPROVED (8:25 AM EST, in step#5216's session):
+presented as the place key replacing the date key on both row tables, with two
+corrections to the card's plan measured on that morning's production copy --
+the three paid rows dated before their schedule's start take no place (the
+count of an "ends after N" bill still starts at its start, as it does today),
+and a one-off definition's rows keep the date key, narrowed rather than
+dropped.  Offered beside it and not picked: giving those three rows the line's
+first three places.  Destructive under the migration rules (a unique index
+dropped and re-created narrower on each table), and approved as such.
+
+What it does
+------------
+
+1. ``budget.recurrence_rules.starts_at_place``: where the schedule's current
+   dates start in its line.  ``NOT NULL``, 1 for every rule (the database
+   default, which a new schedule's line takes too): no rule has been re-dated
+   under the place model yet, and nothing is inferred for one re-dated before
+   it (below).
+2. ``budget.transactions.place_in_line`` and ``budget.transfers.place_in_line``:
+   which place each row answers, backfilled below.
+3. Per table, ``idx_<table>_template_scenario_place``, unique on
+   ``(template, scenario, place)`` over live rows with a place, and the date
+   key ``idx_<table>_template_scenario_occurrence`` narrowed to dated rows with
+   NO place.  The undated key is unchanged.
+4. The CHECKs: a place is at least 1, and only a dated row of a definition has
+   one; a starting place is at least 1.
+
+Which place each row takes
+--------------------------
+
+**A row's place is the place the walk gives its own date** (``occurs_on``), and
+nothing else decides it, so this translates today's identity exactly: a row
+that answers an occurrence today answers that occurrence's place, and one that
+answers none answers no place.  No figure moves, and two live rows cannot take
+one place: the date key held one live row per date, and the walk gives each
+date one place.  Every kind, with what the 2026-12-22 production dump held
+(every row of every definition, live or deleted, any scenario):
+
+* **A row on a date its schedule's walk names takes that date's place.**  807
+  live rows: every one of them.
+* **An undated row takes none**, and keeps the paycheck key it had.  12 live, 51
+  deleted (the deleted ones all of one archived definition).
+* **A row on a date the walk does not name takes none**, and keeps the date key
+  it had.  4 live, all of one monthly rule and all dated before its start: the
+  rule's day moved from the 7th to the 12th, leaving three paid months on the
+  7th and a cancelled 7th beside the paid 12th in the month of the change.
+  Placing the three paid months as the line's earlier places would guess the
+  line's old rhythm from its current one; the schedule's older versions are
+  step#5218's, and the owner ruled they take none.  No row on an unnamed date
+  sits after its rule's start, so no occurrence the walk names is left with a
+  row on another day of its month and none on its own.
+* **Every row of a definition with no rule takes none**: a one-off, a one-time
+  transfer, a cleared cadence's survivor.  Its identity is its date (ruling
+  **R-BAL25**, **R-BAL94**), which the narrowed date key keeps to one live row.
+  125 dated live rows (8 of their definitions hold 2 to 8), 2 undated.
+
+**Counted before any bound**: a row past an end date or a count, or on a date a
+loan's payoff stops, takes the place the line numbers it, so a later change of
+the bound cannot strand it.  The per-month ceiling is applied first, as the
+walk applies it: an occurrence it drops takes no place in the line.
+
+The walk, frozen
+----------------
+
+The backfill reads raw SQL and walks THIS module's copy of the walk's date
+arithmetic as it stands at this revision (``app/services/recurrence/
+_occurrence.py`` at step#5216's task#5686), never the live walk: an import here
+would change this migration's meaning the day the walk changes, and replaying a
+dump stamped before this revision would then compute different places or fail
+outright, the defect ``48e2c7ee593d`` records.  Every unit is walked:
+
+* **month and year**: one date per stepped month from ``starts_on``'s month,
+  the stride its unit's ``months_per_unit`` times ``interval_n``, each month's
+  date its day clamped, its nth weekday or its last weekday;
+* **week**: ``starts_on`` and every ``7 * interval_n`` days;
+* **every paycheck**: the owner's saved paydays from the paycheck holding
+  ``starts_on`` (the first one, below the schedule's opening), every
+  ``interval_n``-th by position;
+* **a card's due dates**: each statement's due date on or after ``starts_on``,
+  from the card's dated terms.
+
+A per-month ceiling admits a month's first N of the rule's own occurrences, or
+for a paycheck rule its first N paydays of the month on the owner's calendar.
+
+**One shape is refused rather than guessed**: a paycheck rule whose start falls
+after its owner's last saved payday without being one, holding a row dated on
+that payday.  Whether its line starts at that payday or at the next projected
+one depends on where the last saved paycheck ends, which the schedule's era
+grid decides and this module does not copy.  None on the 2026-12-22 dump; the
+refusal names the rule.  A due-date repeat whose card has no terms, holding a
+dated row, is refused for the same reason: the live walk refuses it too.
+
+Downgrade
+---------
+
+Restores the date key over every dated live row, after refusing when two live
+rows of one definition share a date (a re-dating can now leave them, and the
+old key cannot hold them), and drops the columns.  Value-lossy and harmlessly
+so: the places are this revision's reading of the dates, and a starting place
+other than 1 records a re-dating the older code has no reading for.
+"""
+import calendar
+import heapq
+from collections import defaultdict
+from datetime import date, timedelta
+
+import sqlalchemy as sa
+from alembic import op
+
+# revision identifiers, used by Alembic.
+revision = "6b51949c2c1b"
+down_revision = "21ee71039006"
+branch_labels = None
+depends_on = None
+
+#: The place a line's first occurrence holds (``recurrence.FIRST_PLACE_IN_LINE``
+#: at this revision).
+_FIRST_PLACE = 1
+_DAYS_PER_WEEK = 7
+_MONTHS_PER_YEAR = 12
+_ONE_DAY = timedelta(days=1)
+#: ``card_statement._LONGEST_DUE_AFTER_CLOSE`` at this revision: no statement
+#: falls due more than 31 days after it closes.
+_LONGEST_DUE_AFTER_CLOSE = timedelta(days=31)
+#: ``utils.dates.CALENDAR_DATE_MAX`` at this revision, where every walk stops.
+_CALENDAR_DATE_MAX = date(2100, 12, 31)
+
+# (table, its template column, the template table)
+_TABLES = (
+    ("transactions", "template_id", "transaction_templates"),
+    ("transfers", "transfer_template_id", "transfer_templates"),
+)
+
+
+class _Rule:  # pylint: disable=too-few-public-methods,too-many-instance-attributes
+    """One recurrence rule's columns, as this revision stores them.
+
+    Pylint: ``too-few-public-methods`` (0/2), ``too-many-instance-attributes``
+    (10/7) -- a record of one SELECT's row, read flat by the walks below.
+    """
+
+    def __init__(self, row: sa.Row) -> None:
+        """Take one row of :func:`_read_rules`' SELECT.
+
+        Args:
+            row: The row.
+        """
+        self.rule_id = row.id
+        self.table = (
+            "transactions" if row.transaction_template_id is not None
+            else "transfers"
+        )
+        self.template_id = (
+            row.transaction_template_id if self.table == "transactions"
+            else row.transfer_template_id
+        )
+        self.user_id = row.user_id
+        self.unit = row.unit_name
+        self.months_per_unit = row.months_per_unit
+        self.interval_n = row.interval_n
+        self.starts_on = row.starts_on
+        self.nominal_day = row.nominal_day
+        self.weekday_reading = row.weekday_reading
+        self.max_per_month = row.max_per_month
+        self.card_id = row.to_account_id
+
+
+# ---- the calendar arithmetic, as ``app.utils.dates`` states it here ----------
+
+def _month_ordinal(day: date) -> int:
+    """Return *day*'s absolute month ordinal (``utils.dates.month_ordinal``).
+
+    Args:
+        day: The date.
+
+    Returns:
+        ``year * 12 + month - 1``.
+    """
+    return day.year * _MONTHS_PER_YEAR + (day.month - 1)
+
+
+def _year_month(ordinal: int) -> tuple[int, int]:
+    """Return the ``(year, month)`` an ordinal names (``month_of_ordinal``).
+
+    Args:
+        ordinal: A month ordinal.
+
+    Returns:
+        The year and the 1-based month.
+    """
+    return ordinal // _MONTHS_PER_YEAR, ordinal % _MONTHS_PER_YEAR + 1
+
+
+def _clamped_day(ordinal: int, nominal_day: int) -> date:
+    """Return *nominal_day* in the ordinal's month, clamped to its length.
+
+    Args:
+        ordinal: A month ordinal.
+        nominal_day: The day meant, 1-31.
+
+    Returns:
+        The date (``utils.dates.clamped_day``).
+    """
+    year, month = _year_month(ordinal)
+    return date(year, month, min(nominal_day, calendar.monthrange(year, month)[1]))
+
+
+def _grid_month_after(day: date, nominal_day: int) -> int:
+    """Return the first month whose clamped *nominal_day* falls after *day*.
+
+    ``utils.dates.grid_month_after``: the month on or before *day*'s grid day,
+    plus one.
+
+    Args:
+        day: The date to place.
+        nominal_day: The day the grid means, 1-31.
+
+    Returns:
+        A month ordinal.
+    """
+    ordinal = _month_ordinal(day)
+    if _clamped_day(ordinal, nominal_day) > day:
+        ordinal -= 1
+    return ordinal + 1
+
+
+# ---- each unit's walk: the dates it names, in order, before any bound --------
+
+def _month_day_in(rule: _Rule):
+    """Return the function giving the rule's date in a month ordinal.
+
+    ``recurrence._month_coordinate.month_coordinate`` at this revision: the
+    day of the month (``nominal_day`` where the first month clamped it), the
+    nth weekday counted from the month's start, or the month's last such
+    weekday, each read off ``starts_on``.
+
+    Args:
+        rule: A month-measured rule.
+
+    Returns:
+        ``ordinal -> date``.
+
+    Raises:
+        RuntimeError: When the weekday reading is one this revision does not
+            store (``ck_recurrence_rules_weekday_reading`` refuses it).
+    """
+    start = rule.starts_on
+    if rule.weekday_reading is None:
+        day = start.day if rule.nominal_day is None else rule.nominal_day
+        return lambda ordinal: _clamped_day(ordinal, day)
+    weekday = start.weekday()
+    if rule.weekday_reading == "from_start":
+        nth = (start.day - 1) // _DAYS_PER_WEEK + 1
+
+        def nth_weekday(ordinal: int) -> date:
+            year, month = _year_month(ordinal)
+            opens = date(year, month, 1)
+            lead = (weekday - opens.weekday()) % _DAYS_PER_WEEK
+            return opens + timedelta(days=lead + _DAYS_PER_WEEK * (nth - 1))
+        return nth_weekday
+    if rule.weekday_reading == "from_end":
+        def last_weekday(ordinal: int) -> date:
+            year, month = _year_month(ordinal)
+            closes = date(year, month, calendar.monthrange(year, month)[1])
+            return closes - timedelta(
+                days=(closes.weekday() - weekday) % _DAYS_PER_WEEK,
+            )
+        return last_weekday
+    raise RuntimeError(
+        f"recurrence rule {rule.rule_id} reads its first occurrence as "
+        f"{rule.weekday_reading!r}, which this revision does not store "
+        f"(ck_recurrence_rules_weekday_reading admits 'from_start' and "
+        f"'from_end'): its occurrences cannot be numbered."
+    )
+
+
+def _month_walk(rule: _Rule):
+    """Yield a month-measured rule's dates from ``starts_on``, one per stride.
+
+    Args:
+        rule: A rule whose unit has ``months_per_unit``.
+
+    Yields:
+        Its dates, ascending, through the calendar's last day.
+    """
+    day_in = _month_day_in(rule)
+    stride = rule.months_per_unit * rule.interval_n
+    ordinal = _month_ordinal(rule.starts_on)
+    while True:
+        day = day_in(ordinal)
+        if day > _CALENDAR_DATE_MAX:
+            return
+        yield day
+        ordinal += stride
+
+
+def _week_walk(rule: _Rule):
+    """Yield ``starts_on`` and every ``7 * interval_n`` days after it.
+
+    Args:
+        rule: A weekly rule.
+
+    Yields:
+        Its dates, ascending, through the calendar's last day.
+    """
+    step = timedelta(days=_DAYS_PER_WEEK * rule.interval_n)
+    day = rule.starts_on
+    while day <= _CALENDAR_DATE_MAX:
+        yield day
+        day += step
+
+
+class _Refused(Exception):
+    """A rule whose places this module cannot work out; the message names it."""
+
+
+def _paycheck_walk(rule: _Rule, paydays: list[date], held: set[date]):
+    """Yield a paycheck rule's paydays: the first from its start, then every Nth.
+
+    ``recurrence._occurrence._period_walk`` over the SAVED paydays, which are
+    the only ones a row can sit on.  Its first payday is that of the paycheck
+    holding ``max(starts_on, opening payday)``
+    (``_resolution._first_occurrence``), and a paycheck runs to the day before
+    the next payday (``pay_calendar._derive``).
+
+    Args:
+        rule: A paycheck rule.
+        paydays: Its owner's saved paydays, ascending.
+        held: The dates the rule's rows hold.
+
+    Yields:
+        Its paydays, ascending, every ``interval_n``-th by position.
+
+    Raises:
+        _Refused: When the start falls after the last saved payday without
+            being one and a row holds that payday: the last paycheck's end is
+            the era grid's, which this module does not copy.
+    """
+    if not paydays:
+        return
+    anchor = max(rule.starts_on, paydays[0])
+    first = None
+    for position, payday in enumerate(paydays):
+        if payday > anchor:
+            break
+        first = position
+    if paydays[first] != anchor and first == len(paydays) - 1:
+        if paydays[first] in held:
+            raise _Refused(
+                f"recurrence rule {rule.rule_id} starts {rule.starts_on}, after "
+                f"its owner's last saved payday {paydays[first]} without being "
+                f"one, and a row of it answers that payday.  Whether its line "
+                f"starts on that payday or on the next one depends on where the "
+                f"last saved paycheck ends, which the pay schedule's grid "
+                f"decides and this migration does not copy.  Save the next "
+                f"paycheck (or re-save the rule's start onto a payday) and run "
+                f"the upgrade again."
+            )
+        return
+    yield from paydays[first::rule.interval_n]
+
+
+def _terms_in_force(terms: list[tuple], day: date) -> tuple[tuple, date | None]:
+    """Return the terms version governing *day*, and the day its span ends.
+
+    ``card_statement._in_force``: the latest version effective on or before
+    *day*, the earliest for a day before every version; its span ends where
+    the next version starts.
+
+    Args:
+        terms: ``(effective_date, close_day, due_day)``, earliest first.
+        day: The day asked about.
+
+    Returns:
+        The version and its span's end, ``None`` for the latest.
+    """
+    chosen = 0
+    for index, version in enumerate(terms):
+        if version[0] <= day:
+            chosen = index
+    end = terms[chosen + 1][0] if chosen + 1 < len(terms) else None
+    return terms[chosen], end
+
+
+def _first_close_after(terms: list[tuple], day: date) -> date:
+    """Return the card's first close strictly after *day* (``_first_close_after``).
+
+    Args:
+        terms: The card's versions, earliest first.
+        day: The day to search after.
+
+    Returns:
+        The close date.
+    """
+    while True:
+        version, end = _terms_in_force(terms, day + _ONE_DAY)
+        close_day = version[1]
+        close = _clamped_day(_grid_month_after(day, close_day), close_day)
+        if end is None or close < end:
+            return close
+        day = end - _ONE_DAY
+
+
+def _due_date_for(terms: list[tuple], closes: date) -> date:
+    """Return the due date of the statement closing on *closes* (``due_date_for``).
+
+    Args:
+        terms: The card's versions, earliest first.
+        closes: The close date.
+
+    Returns:
+        The first due day strictly after the close, under the version in
+        force at the close.
+    """
+    due_day = _terms_in_force(terms, closes)[0][2]
+    return _clamped_day(_grid_month_after(closes, due_day), due_day)
+
+
+def _due_date_walk(rule: _Rule, terms: list[tuple]):
+    """Yield the card's due dates on or after ``starts_on``, each once.
+
+    ``card_statement.DueDateSchedule.on_or_after``: statements walked in close
+    order, each due date held until no later statement can fall due before it.
+
+    Args:
+        rule: A due-date repeat.
+        terms: Its card's versions, earliest first; at least one.
+
+    Yields:
+        The due dates, ascending, none repeated.
+    """
+    start = rule.starts_on
+    held: list[date] = []
+    last = None
+    closes = _first_close_after(terms, start - _LONGEST_DUE_AFTER_CLOSE - _ONE_DAY)
+    while closes <= _CALENDAR_DATE_MAX:
+        heapq.heappush(held, _due_date_for(terms, closes))
+        while held and held[0] <= closes:
+            due = heapq.heappop(held)
+            if due >= start and due != last:
+                last = due
+                yield due
+        closes = _first_close_after(terms, closes)
+    while held and held[0] <= _CALENDAR_DATE_MAX:
+        due = heapq.heappop(held)
+        if due >= start and due != last:
+            last = due
+            yield due
+
+
+def _ceilinged(rule: _Rule, walk, paydays: list[date]):
+    """Drop every date past the Nth in its month (``_occurrence._ceilinged``).
+
+    A paycheck rule's date is admitted while it is among its month's first N
+    paydays on the owner's calendar; any other unit's while it is among the
+    rule's own first N dates of the month.
+
+    Args:
+        rule: The rule.
+        walk: Its dates, ascending.
+        paydays: Its owner's saved paydays, ascending.
+
+    Yields:
+        The admitted dates, ascending.
+    """
+    ceiling = rule.max_per_month
+    if ceiling is None:
+        yield from walk
+        return
+    if rule.unit == "period":
+        for day in walk:
+            in_month = sum(
+                1 for payday in paydays
+                if (payday.year, payday.month) == (day.year, day.month)
+                and payday <= day
+            )
+            if in_month <= ceiling:
+                yield day
+        return
+    month = None
+    admitted = 0
+    for day in walk:
+        if (day.year, day.month) != month:
+            month = (day.year, day.month)
+            admitted = 0
+        if admitted < ceiling:
+            admitted += 1
+            yield day
+
+
+def _walk(rule: _Rule, paydays: list[date], terms: list[tuple], held: set[date]):
+    """Return the rule's dates, ascending, before any bound and after its ceiling.
+
+    Args:
+        rule: The rule.
+        paydays: Its owner's saved paydays, ascending.
+        terms: Its card's versions, for a due-date repeat.
+        held: The dates its rows hold.
+
+    Returns:
+        An iterator of its dates.
+
+    Raises:
+        _Refused: See :func:`_paycheck_walk`, or a due-date repeat whose card
+            has no terms.
+        RuntimeError: A unit this revision does not walk.
+    """
+    if rule.unit == "period":
+        raw = _paycheck_walk(rule, paydays, held)
+    elif rule.unit == "week":
+        raw = _week_walk(rule)
+    elif rule.unit == "due_date":
+        if not terms:
+            raise _Refused(
+                f"recurrence rule {rule.rule_id} repeats on each statement's "
+                f"due date of account {rule.card_id}, which holds no card "
+                f"terms, and a row of it is dated.  Its due dates are worked "
+                f"out from the terms, so its occurrences cannot be numbered; "
+                f"state the card's terms and run the upgrade again."
+            )
+        raw = _due_date_walk(rule, terms)
+    elif rule.months_per_unit is not None:
+        raw = _month_walk(rule)
+    else:
+        raise RuntimeError(
+            f"recurrence rule {rule.rule_id} names unit {rule.unit!r}, which "
+            f"this revision does not walk: its occurrences cannot be numbered."
+        )
+    return _ceilinged(rule, raw, paydays)
+
+
+def places_of(rule: _Rule, paydays: list[date], terms: list[tuple],
+              held: set[date]) -> dict[date, int]:
+    """Return the place the rule's line gives each of *held* that it names.
+
+    Every rule starts at :data:`_FIRST_PLACE` here, so the walk's first date is
+    place 1 and each after it the next.  A date of *held* the walk does not
+    name is absent: its rows take no place.
+
+    Args:
+        rule: The rule.
+        paydays: Its owner's saved paydays, ascending.
+        terms: Its card's versions, earliest first (due-date repeats only).
+        held: The dates its rows hold.
+
+    Returns:
+        ``{date: place}`` for the dates of *held* the walk names.
+
+    Raises:
+        _Refused: See :func:`_walk`.
+    """
+    if not held:
+        return {}
+    last = max(held)
+    found = {}
+    for place, day in enumerate(_walk(rule, paydays, terms, held), start=_FIRST_PLACE):
+        if day > last:
+            break
+        if day in held:
+            found[day] = place
+    return found
+
+
+# ---- reading and writing ------------------------------------------------------
+
+def _read_rules(conn) -> list[_Rule]:
+    """Read every rule a transaction or transfer definition owns.
+
+    Args:
+        conn: The migration's connection.
+
+    Returns:
+        One :class:`_Rule` each; a payroll line's rule owns no row and is left
+        out.
+    """
+    rows = conn.execute(sa.text(
+        "SELECT r.id, r.transaction_template_id, r.transfer_template_id, "
+        "r.interval_n, r.starts_on, r.nominal_day, r.weekday_reading, "
+        "r.max_per_month, u.name AS unit_name, u.months_per_unit, "
+        "COALESCE(tt.user_id, xt.user_id) AS user_id, xt.to_account_id "
+        "FROM budget.recurrence_rules r "
+        "JOIN ref.recurrence_units u ON u.id = r.unit_id "
+        "LEFT JOIN budget.transaction_templates tt "
+        "  ON tt.id = r.transaction_template_id "
+        "LEFT JOIN budget.transfer_templates xt "
+        "  ON xt.id = r.transfer_template_id "
+        "WHERE r.paycheck_line_id IS NULL "
+        "ORDER BY r.id"
+    )).fetchall()
+    return [_Rule(row) for row in rows]
+
+
+def _held_dates(conn) -> dict[tuple[str, int], set[date]]:
+    """Read the dates each definition's rows hold, every row counted.
+
+    Args:
+        conn: The migration's connection.
+
+    Returns:
+        ``{(table, template id): dates}``: live and deleted rows, any scenario.
+    """
+    held: dict[tuple[str, int], set[date]] = defaultdict(set)
+    for table, column, _templates in _TABLES:
+        for template_id, day in conn.execute(sa.text(
+            f"SELECT DISTINCT {column}, occurs_on FROM budget.{table} "
+            f"WHERE {column} IS NOT NULL AND occurs_on IS NOT NULL"
+        )):
+            held[(table, template_id)].add(day)
+    return held
+
+
+def _paydays(conn) -> dict[int, list[date]]:
+    """Read every owner's saved paydays, ascending.
+
+    Args:
+        conn: The migration's connection.
+
+    Returns:
+        ``{user id: paydays}``.
+    """
+    paydays: dict[int, list[date]] = defaultdict(list)
+    for user_id, payday in conn.execute(sa.text(
+        "SELECT user_id, start_date FROM budget.pay_periods "
+        "ORDER BY user_id, start_date"
+    )):
+        paydays[user_id].append(payday)
+    return paydays
+
+
+def _card_terms(conn) -> dict[int, list[tuple]]:
+    """Read every card's terms versions, earliest first.
+
+    Args:
+        conn: The migration's connection.
+
+    Returns:
+        ``{account id: [(effective_date, close_day, due_day)]}``.
+    """
+    terms: dict[int, list[tuple]] = defaultdict(list)
+    for account_id, effective, close_day, due_day in conn.execute(sa.text(
+        "SELECT account_id, effective_date, statement_close_day, "
+        "payment_due_day FROM budget.credit_card_params "
+        "ORDER BY account_id, effective_date"
+    )):
+        terms[account_id].append((effective, close_day, due_day))
+    return terms
+
+
+def _backfill(conn) -> None:
+    """Give every row on a date its rule's walk names that date's place.
+
+    Raises:
+        RuntimeError: Naming every rule :func:`places_of` refused, after
+            trying them all, so one run lists every one to put right.
+    """
+    held = _held_dates(conn)
+    paydays = _paydays(conn)
+    terms = _card_terms(conn)
+    placed: dict[str, list[tuple[int, date, int]]] = defaultdict(list)
+    refused = []
+    for rule in _read_rules(conn):
+        dates = held.get((rule.table, rule.template_id), set())
+        try:
+            found = places_of(
+                rule, paydays.get(rule.user_id, []),
+                terms.get(rule.card_id, []), dates,
+            )
+        except _Refused as refusal:
+            refused.append(str(refusal))
+            continue
+        placed[rule.table].extend(
+            (rule.template_id, day, place) for day, place in found.items()
+        )
+    if refused:
+        raise RuntimeError(
+            "budget rows whose place in their schedule's line cannot be worked "
+            "out; nothing was changed:\n" + "\n".join(refused)
+        )
+    for table, column, _templates in _TABLES:
+        rows = placed[table]
+        if not rows:
+            continue
+        conn.execute(
+            sa.text(
+                f"UPDATE budget.{table} AS t SET place_in_line = v.place "
+                f"FROM unnest(CAST(:template_ids AS integer[]), "
+                f"CAST(:days AS date[]), CAST(:places AS integer[])) "
+                f"AS v(template_id, day, place) "
+                f"WHERE t.{column} = v.template_id AND t.occurs_on = v.day"
+            ),
+            {
+                "template_ids": [row[0] for row in rows],
+                "days": [row[1] for row in rows],
+                "places": [row[2] for row in rows],
+            },
+        )
+
+
+def _date_key(table: str, column: str, *, narrowed: bool) -> None:
+    """Create the date key on *table*, over placeless rows when *narrowed*.
+
+    Args:
+        table: ``transactions`` or ``transfers``.
+        column: Its template column.
+        narrowed: Whether rows with a place are left out.
+    """
+    op.create_index(
+        f"idx_{table}_template_scenario_occurrence", table,
+        [column, "scenario_id", "occurs_on"],
+        unique=True, schema="budget",
+        postgresql_where=(
+            f"{column} IS NOT NULL AND occurs_on IS NOT NULL "
+            + ("AND place_in_line IS NULL " if narrowed else "")
+            + "AND is_deleted = FALSE"
+        ),
+    )
+
+
+def upgrade():
+    """Store each schedule's starting place and each row's place; key by place."""
+    op.add_column(
+        "recurrence_rules",
+        sa.Column(
+            "starts_at_place", sa.Integer(), nullable=False,
+            server_default=sa.text("1"),
+        ),
+        schema="budget",
+    )
+    op.create_check_constraint(
+        "ck_recurrence_rules_positive_starts_at_place", "recurrence_rules",
+        "starts_at_place >= 1", schema="budget",
+    )
+    for table, _column, _templates in _TABLES:
+        op.add_column(
+            table, sa.Column("place_in_line", sa.Integer(), nullable=True),
+            schema="budget",
+        )
+    _backfill(op.get_bind())
+    for table, column, _templates in _TABLES:
+        op.create_check_constraint(
+            f"ck_{table}_positive_place_in_line", table,
+            "place_in_line >= 1", schema="budget",
+        )
+        op.create_check_constraint(
+            f"ck_{table}_place_is_a_dated_occurrence", table,
+            f"place_in_line IS NULL "
+            f"OR ({column} IS NOT NULL AND occurs_on IS NOT NULL)",
+            schema="budget",
+        )
+        op.create_index(
+            f"idx_{table}_template_scenario_place", table,
+            [column, "scenario_id", "place_in_line"],
+            unique=True, schema="budget",
+            postgresql_where=(
+                f"{column} IS NOT NULL AND place_in_line IS NOT NULL "
+                "AND is_deleted = FALSE"
+            ),
+        )
+        op.drop_index(
+            f"idx_{table}_template_scenario_occurrence",
+            table_name=table, schema="budget",
+        )
+        _date_key(table, column, narrowed=True)
+
+
+#: The downgrade's refusal predicate: live rows of one definition and scenario
+#: sharing a date, which the restored date key cannot hold.
+SHARED_DATES_SQL = (
+    "SELECT count(*) FROM (SELECT 1 FROM budget.{table} "
+    "WHERE {column} IS NOT NULL AND occurs_on IS NOT NULL "
+    "AND is_deleted = FALSE "
+    "GROUP BY {column}, scenario_id, occurs_on HAVING count(*) > 1) AS shared"
+)
+
+
+def downgrade():
+    """Restore the date key over every dated live row and drop the places.
+
+    Raises:
+        RuntimeError: When two live rows of one definition share a date, which
+            a re-dating can leave and the restored key cannot hold.  The
+            operator resolves each pair (deletes one) and runs it again.
+    """
+    conn = op.get_bind()
+    for table, column, _templates in _TABLES:
+        shared = conn.execute(sa.text(
+            SHARED_DATES_SQL.format(table=table, column=column),
+        )).scalar()
+        if shared:
+            raise RuntimeError(
+                f"budget.{table}: {shared} date(s) hold more than one live row "
+                f"of one definition, which the date key below 6b51949c2c1b "
+                f"refuses.  They answer different places of one schedule's "
+                f"line; delete one of each pair before downgrading."
+            )
+    for table, column, _templates in _TABLES:
+        op.drop_index(
+            f"idx_{table}_template_scenario_occurrence",
+            table_name=table, schema="budget",
+        )
+        _date_key(table, column, narrowed=False)
+        op.drop_index(
+            f"idx_{table}_template_scenario_place",
+            table_name=table, schema="budget",
+        )
+        op.drop_constraint(
+            f"ck_{table}_place_is_a_dated_occurrence", table,
+            schema="budget", type_="check",
+        )
+        op.drop_constraint(
+            f"ck_{table}_positive_place_in_line", table,
+            schema="budget", type_="check",
+        )
+        op.drop_column(table, "place_in_line", schema="budget")
+    op.drop_constraint(
+        "ck_recurrence_rules_positive_starts_at_place", "recurrence_rules",
+        schema="budget", type_="check",
+    )
+    op.drop_column("recurrence_rules", "starts_at_place", schema="budget")

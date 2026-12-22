@@ -110,6 +110,33 @@ transaction_table_args = (
     # it would have dropped merely-re-priced rows out of a guarantee they
     # never used to lose.  Migration ``e7c3a1f9b482`` carries the full
     # argument, the measurement and why the undated index differs.
+    #
+    # **A ROW WITH A PLACE IS KEYED BY ITS PLACE since step#5216**
+    # (ruling#5682, migration ``6b51949c2c1b``): an occurrence is known by its place
+    # in its schedule's line, so a change of when the bills fall due re-dates
+    # the line and a re-dated occurrence keeps its row.  Keyed on the date, a
+    # day change left the old row answering a date nobody asked about and the
+    # new date was owed again (finding#1565, finding#5196).  Same predicate as
+    # the date key it took over from, ``is_override`` included, for the reason
+    # R-JR gives above: a re-priced row keeps its guarantee.
+    #
+    # **The date key stays for a dated row with NO place**, narrowed rather
+    # than dropped: a definition with no schedule has no line, and its row's
+    # identity is its date (ruling **R-BAL25**), which this keeps one live row
+    # to (``one_off.another_row_answers`` is the question its writers ask
+    # first).  The migration found 125 such rows on the 2026-12-22 dump, 8 of
+    # their definitions holding 2 to 8 rows.  A row the migration found on a
+    # date its schedule does not name sits here too, as it did.
+    db.Index(
+        "idx_transactions_template_scenario_place",
+        "template_id", "scenario_id", "place_in_line",
+        unique=True,
+        postgresql_where=db.text(
+            "template_id IS NOT NULL "
+            "AND place_in_line IS NOT NULL "
+            "AND is_deleted = FALSE"
+        ),
+    ),
     db.Index(
         "idx_transactions_template_scenario_occurrence",
         "template_id", "scenario_id", "occurs_on",
@@ -117,6 +144,7 @@ transaction_table_args = (
         postgresql_where=db.text(
             "template_id IS NOT NULL "
             "AND occurs_on IS NOT NULL "
+            "AND place_in_line IS NULL "
             "AND is_deleted = FALSE"
         ),
     ),
@@ -130,6 +158,20 @@ transaction_table_args = (
             "AND is_deleted = FALSE "
             "AND is_override = FALSE"
         ),
+    ),
+    # A line is counted from its first place (``recurrence.FIRST_PLACE_IN_LINE``,
+    # ruling#5682), and a place is an occurrence of a DEFINITION'S schedule,
+    # which falls due on a date: a placed row with no definition would escape
+    # ``idx_transactions_template_scenario_place``, whose predicate names one,
+    # and one with no date would answer an occurrence that falls due on no day.
+    db.CheckConstraint(
+        "place_in_line >= 1",
+        name="ck_transactions_positive_place_in_line",
+    ),
+    db.CheckConstraint(
+        "place_in_line IS NULL "
+        "OR (template_id IS NOT NULL AND occurs_on IS NOT NULL)",
+        name="ck_transactions_place_is_a_dated_occurrence",
     ),
     db.CheckConstraint(
         "estimated_amount >= 0",

@@ -168,6 +168,24 @@ class Transfer(
         # RE-PRICE raise the flag -- so keeping it here would have dropped
         # re-priced rows out of a guarantee they never used to lose.
         # Ruling **R-JR**, developer 2026-09-03.
+        #
+        # **A transfer with a place is keyed by its place since step#5216**,
+        # and the date key stays for a dated transfer with no place, narrowed:
+        # the twins of the transaction indexes in
+        # ``models/_transaction_table_args.py``, which carry the argument
+        # (migration ``6b51949c2c1b``).  Here the dated transfers with no place
+        # are the one-time branch's and a cleared cadence's survivors, whose
+        # identity is their date (ruling **R-BAL94**).
+        db.Index(
+            "idx_transfers_template_scenario_place",
+            "transfer_template_id", "scenario_id", "place_in_line",
+            unique=True,
+            postgresql_where=db.text(
+                "transfer_template_id IS NOT NULL "
+                "AND place_in_line IS NOT NULL "
+                "AND is_deleted = FALSE"
+            ),
+        ),
         db.Index(
             "idx_transfers_template_scenario_occurrence",
             "transfer_template_id", "scenario_id", "occurs_on",
@@ -175,8 +193,20 @@ class Transfer(
             postgresql_where=db.text(
                 "transfer_template_id IS NOT NULL "
                 "AND occurs_on IS NOT NULL "
+                "AND place_in_line IS NULL "
                 "AND is_deleted = FALSE"
             ),
+        ),
+        # The twins of ``ck_transactions_positive_place_in_line`` and
+        # ``ck_transactions_place_is_a_dated_occurrence``, for their reasons.
+        db.CheckConstraint(
+            "place_in_line >= 1",
+            name="ck_transfers_positive_place_in_line",
+        ),
+        db.CheckConstraint(
+            "place_in_line IS NULL "
+            "OR (transfer_template_id IS NOT NULL AND occurs_on IS NOT NULL)",
+            name="ck_transfers_place_is_a_dated_occurrence",
         ),
         db.Index(
             "idx_transfers_template_scenario_undated",
@@ -466,6 +496,14 @@ class Transfer(
     # engine from an occurrence), and no generate pass asked a shadow whether
     # an occurrence had been written.
     occurs_on = db.Column(db.Date, nullable=True)
+    # WHICH PLACE IN ITS SCHEDULE'S LINE this transfer answers (step#5216,
+    # ruling#5682): the parallel of ``Transaction.place_in_line``, which
+    # carries the full statement, and the unique key of a transfer that has one
+    # (``idx_transfers_template_scenario_place``).  NULL where it answers no
+    # place: an undated transfer, every transfer of a definition with no
+    # schedule (the one-time branch's, and a cleared cadence's survivor), an
+    # ad-hoc transfer, and one on a date its schedule does not name.
+    place_in_line = db.Column(db.Integer, nullable=True)
     # The day a repeating transfer came onto the CARD it pays, the parallel of
     # ``Transaction.on_card_from``, which carries the full statement
     # (**ruling#4836**).  NULL into any other account, and on a card's own worked-out

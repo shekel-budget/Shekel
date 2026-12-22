@@ -26,6 +26,19 @@ from app.services.recurrence._month_coordinate import (
 )
 from app.services.recurrence._nominal_day import _require_nominal_day_pair
 
+#: The place in its schedule's line that a line's first occurrence holds
+#: (ruling#5682): the line is counted 1st, 2nd, 3rd... from it, and a count
+#: bound of N holds places ``FIRST_PLACE_IN_LINE`` through N.  A new
+#: schedule's dates start here, and a re-dating keeps every earlier place
+#: where it was and starts the new dates at a later one (ruling#5685), which
+#: ``budget.recurrence_rules.starts_at_place`` records.  Stated in this module
+#: because :class:`RecurrenceSpec` defaults to it and :mod:`._resolution`, which
+#: refuses a value below it, imports this module rather than the reverse.
+#: ``ck_recurrence_rules_positive_starts_at_place`` and
+#: ``ck_transactions_positive_place_in_line`` (and its transfer twin) state the
+#: same floor in the table.
+FIRST_PLACE_IN_LINE = 1
+
 
 def _require_month_ceiling_pair(
     unit: RecurrenceUnitEnum,
@@ -91,7 +104,7 @@ class RecurrenceSpec:  # pylint: disable=too-many-instance-attributes
     production clone, 18 of the 24 live multi-month rules would have fired in
     the wrong months forever under the reading it replaced.
 
-    Pylint: ``too-many-instance-attributes`` (9/7) -- these are the irreducible
+    Pylint: ``too-many-instance-attributes`` (10/7) -- these are the irreducible
     inputs of one authoring request, exactly the fields the recurrence form
     collects, read as a flat unit by the single consumer (:func:`~._resolution.resolve`);
     the eighth, ``max_per_month``, is the cadence's third value since plan
@@ -99,8 +112,11 @@ class RecurrenceSpec:  # pylint: disable=too-many-instance-attributes
     recurrence:R5-a, ruling **R-R96**), and the ninth, ``weekday_reading``,
     is how ``starts_on`` is read since plan step recurrence:R8-c, flat beside
     ``nominal_day`` for the reason :class:`~._resolution.ResolvedRecurrence` gives that
-    pair.  Mirrors the ``TransferSpec`` precedent.  Frozen so a constructed
-    spec is an immutable record of one request.
+    pair.  The tenth, ``starts_at_place`` (step#5216), is the place in the
+    line ``starts_on``'s occurrence holds, carried so that reading a rule back
+    and re-authoring it keeps where its current dates start.  Mirrors the
+    ``TransferSpec`` precedent.  Frozen so a constructed spec is an immutable
+    record of one request.
 
     Attributes:
         user_id: The owning user.
@@ -168,6 +184,17 @@ class RecurrenceSpec:  # pylint: disable=too-many-instance-attributes
             ``ck_recurrence_rules_weekday_reading_unit`` and
             ``ck_recurrence_rules_one_month_reading`` are never what refuses
             one.
+        starts_at_place: The place in the schedule's line that *starts_on*'s
+            occurrence holds (step#5216, ruling#5685): the line is the
+            schedule's occurrences in order, and a re-dating keeps every
+            earlier place where it was and starts the new dates at a later
+            place.  Defaults to :data:`FIRST_PLACE_IN_LINE`, where a new
+            schedule's dates start;
+            :func:`~app.services.recurrence.recurrence_spec` reads a stored
+            rule's own, so re-authoring a rule keeps it.  Below
+            :data:`FIRST_PLACE_IN_LINE` is refused by
+            :class:`~._resolution.ResolvedRecurrence`, the value every reader
+            of a spec resolves it into.
     """
 
     user_id: int
@@ -179,6 +206,7 @@ class RecurrenceSpec:  # pylint: disable=too-many-instance-attributes
     end_bound: EndBound = NEVER_ENDS
     max_per_month: int | None = None
     weekday_reading: WeekdayReading | None = None
+    starts_at_place: int = FIRST_PLACE_IN_LINE
 
     def __post_init__(self) -> None:
         """Refuse a spec whose first occurrence and nominal day disagree.

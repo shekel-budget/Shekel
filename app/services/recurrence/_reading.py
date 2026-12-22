@@ -98,11 +98,10 @@ from app.services.recurrence._month_coordinate import (
 )
 from app.services.recurrence._nominal_day import is_offerable_nominal_day
 from app.services.recurrence._resolution import (
-    FIRST_PLACE_IN_LINE,
     ResolvedRecurrence,
     resolve,
 )
-from app.services.recurrence._spec import RecurrenceSpec
+from app.services.recurrence._spec import FIRST_PLACE_IN_LINE, RecurrenceSpec
 
 @dataclass(frozen=True)
 class RuleReading:
@@ -570,6 +569,11 @@ def recurrence_spec_with_cadence(
                 unit, rule.starts_on,
             ) else None
         ),
+        # CARRIED, whatever cadence is stated: where the line's current dates
+        # start is the rule's record of its re-datings (step#5216,
+        # ruling#5685), not a reading of its cadence, so re-authoring a rule
+        # keeps it unless the caller states a new one.
+        starts_at_place=rule.starts_at_place,
     )
 
 

@@ -241,7 +241,8 @@ def _author(
     # **The WHOLE table since plan step R7c-c**: six columns, every one of them
     # a value a caller states, and no encoding beside them -- seven since plan
     # step salary:R15-a added the per-month ceiling, eight since plan step
-    # recurrence:R8-c added the weekday reading, with the carried unit flag
+    # recurrence:R8-c added the weekday reading, nine since step#5216 added
+    # where the line's current dates start, with the carried unit flag
     # below the one column no caller states since step#2302.  They are written
     # from the ONE ``resolve`` call above, whose cadence has already been
     # through
@@ -278,6 +279,12 @@ def _author(
     # off the resolved value like the two beside it, so the ceiling the walk
     # applies and the ceiling the row holds come from one canonicalisation.
     rule.max_per_month = resolved.max_per_month
+    # Where the line's current dates start (step#5216, ruling#5685): off the
+    # resolved value like the columns above, which carries the spec's
+    # verbatim, so the place the walk numbers ``starts_on`` from and the place
+    # the row holds are one.  A create states the line's first place; a
+    # re-author read back through ``recurrence_spec`` keeps the stored one.
+    rule.starts_at_place = resolved.starts_at_place
     # The closing bound is ONE authored value and TWO columns under an
     # exclusive arc (``ck_recurrence_rules_single_end_bound``), so it is split
     # here and rejoined at the read door -- the only two places the pair is

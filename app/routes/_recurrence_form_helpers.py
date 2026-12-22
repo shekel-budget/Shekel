@@ -90,6 +90,7 @@ from app.models.transfer_template import TransferTemplate
 from app.routes._redirect_target import RedirectTarget
 from app.routes._recurrence_form_refusals import (
     RecurrenceFormContext,
+    refuse_inverted_window,
     refuse_recurrence_update,
 )
 from app.schemas.validation import (
@@ -382,6 +383,27 @@ def resolve_recurrence_rule_for_update(
             return _refuse_empty_window(refused, ctx)
         return None
 
+    return _author_a_first_cadence(template, ctx=ctx, calendar=pass_ctx.calendar())
+
+
+def _author_a_first_cadence(
+    template: RecurrenceOwner, *, ctx: RecurrenceFormContext, calendar: PayCalendar,
+) -> Response | None:
+    """Author, or clear, the rule of an update that re-points none.
+
+    :func:`resolve_recurrence_rule_for_update`'s other branches: a cadence added to a
+    definition that had none, one cleared, and a submission that mentions none.
+
+    Args:
+        template: The definition being edited.  Mutated in place.
+        ctx: The form context: the submission, and where a refusal sends the user.
+        calendar: The owner's pay calendar, off the route's pre-write pass.
+
+    Returns:
+        ``None`` when the caller continues, or a refusal's redirect: no start stated, or
+        an end before it.
+    """
+    submission = ctx.submission
     # **The one UPDATE branch that AUTHORS**, and therefore the one that needs
     # the first occurrence the update schemas stopped requiring.  Adding a
     # cadence to a template that had none builds a fresh rule below, and a rule
@@ -406,13 +428,18 @@ def resolve_recurrence_rule_for_update(
 
     spec = submission.authored(template.user_id)
     if spec is not None:
+        # An edit form's schema leaves the pair to the doors, because the date of a
+        # definition that repeats already is its next one due (ruling#5860).
+        refusal = refuse_inverted_window(spec, ctx=ctx)
+        if refusal is not None:
+            return refusal
         # Authored ONTO the template (plan step R-F6), which is what links it:
         # the rule carries the owning FK now, so there is no ``recurrence_rule_id``
         # left for this branch to assign and no window in which a written rule
         # belongs to nothing.  The same write-door refusal as the re-point
         # branch above, worded the same way.
         try:
-            author_rule(spec, pass_ctx.calendar(), template)
+            author_rule(spec, calendar, template)
         except EmptyAuthoredWindowError as refused:
             return _refuse_empty_window(refused, ctx)
     elif submission.clears_the_recurrence:

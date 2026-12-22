@@ -30,7 +30,7 @@ answers ``None``.
 Route-layer module (leading underscore = route-internal) beside the chooser it
 serves; it consumes no Flask global.
 """
-from collections.abc import Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date
 from typing import NamedTuple
@@ -47,6 +47,7 @@ from app.services.definition_unarchive import (
     books_named,
     rows_held_where_they_sit,
 )
+from app.services.recurrence_engine import RowAsLeft
 from app.services.use_the_template import sits_off_its_definitions_account
 
 
@@ -123,7 +124,7 @@ class AccountQuestion:
 
 def account_question(
     template: TransactionTemplate | TransferTemplate,
-    account_before: int | None, overridden: Sequence[int],
+    account_before: int | None, overridden: Mapping[int, RowAsLeft | None],
     model: type[Transaction] | type[Transfer], ctx: BalanceContext,
 ) -> AccountQuestion | None:
     """Return what a bill's edit asks about its rows' account, or ``None`` when it moved none.
@@ -148,15 +149,22 @@ def account_question(
     no move for it and says why.  The same loader and predicate every other
     door bounding a planned row asks
     (:func:`~app.services.definition_unarchive.rows_held_where_they_sit`),
-    over the row as moved (:class:`RowOnAccount`).
+    over the row as moved (:class:`RowOnAccount`).  **And where the save's own
+    pass leaves it** (ruling#5682): a row whose date the edit moves is due on
+    its new day whichever account it is on.  The page is built after the pass,
+    when the row holds that day; an Apply is read before it, so it hands the
+    day in.  Asked of the day the row still held, the Apply found the new
+    account's books over it and dropped a "Move to" the page had offered.
 
     Args:
         template: The edited definition, its fields applied.
         account_before: The account the definition named before the edit
             (``PreEditTemplateState.account_id``); ``None`` at a transfer
             door, which asks no account question.
-        overridden: The ids the regeneration held back as changed by hand
-            (``RecurrenceConflict.overridden``).
+        overridden: ``{row id: the row as the regeneration leaves it}`` for every
+            row it holds back as changed by hand: its date moved
+            (``RegenerationPreview.rewrites``), or ``None`` where the row reads as
+            the pass leaves it, because the pass has run or does not move it.
         model: The row model the ids name (``RecurrenceConflictKind.model``).
         ctx: The edit's read pass, whose calendar the regeneration resolved
             against.
@@ -176,10 +184,12 @@ def account_question(
     dating = RowDating.of(template)
     moved = {
         row.id: RowOnAccount(
-            template.account_id, dating.of_a_row_put_here(row).due_date,
-            row.pay_period_id,
+            template.account_id,
+            # A moved row's date is the definition's, stated for its new account.
+            dating.of_a_row_put_here(row).due_date if left is None else left.due_date,
+            row.pay_period_id if left is None else left.pay_period_id,
         )
-        for row in rows
+        for row, left in ((row, overridden[row.id]) for row in rows)
     }
     held = rows_held_where_they_sit(
         template, (model.id.in_(list(moved)),), ctx.calendar(), {},

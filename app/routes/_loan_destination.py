@@ -323,6 +323,8 @@ def settle_loan_start(
         submission,
         starts_on=cadence_start.starts_on,
         reading=MonthReading(nominal_day=cadence_start.nominal_day),
+        # The place named for a date the owner typed is not this date's.
+        starts_at_place=UNSET,
     )
 
 

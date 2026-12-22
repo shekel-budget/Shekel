@@ -176,7 +176,9 @@ def _apply_the_answers(
     move_the_rows_asked(
         kind,
         account_question(
-            template, before.account_id, held.overridden_ids, kind.model, ctx,
+            template, before.account_id,
+            {row_id: held.rewrites.get(row_id) for row_id in held.overridden_ids},
+            kind.model, ctx,
         ),
         parse_account_decisions(request.form), ctx,
     )
@@ -386,7 +388,8 @@ def regenerate_or_conflict_chooser(
         # The account half (ruling#3230), asked of the rows the pass
         # held back.  An Apply has its answers, so it asks nothing.
         question = None if decisions is not None else account_question(
-            template, before.account_id, conflict.overridden, kind.model, ctx,
+            template, before.account_id, dict.fromkeys(conflict.overridden),
+            kind.model, ctx,
         )
         # **A conflict is not automatically a QUESTION** (plan step R10-a,
         # adversarial review).  The price question asks one thing -- keep

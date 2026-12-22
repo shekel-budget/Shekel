@@ -57,7 +57,8 @@ class RowsComeOn:
     """What a SAVE of a definition says of the rows it adds: when they come onto a card.
 
     Attributes:
-        day: The "Starts on" day typed in the save, or today where an edit typed none.
+        day: The day typed in the save's date box, or today where an edit typed none
+            ahead (:meth:`~app.services.recurrence.RecurrenceSubmission.rows_come_on`).
         named_before: Every occurrence the definition named BEFORE the save, the ones
             its books dropped included.  Empty for a definition the save creates.
     """

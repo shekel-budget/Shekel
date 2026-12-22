@@ -11,7 +11,6 @@ from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
-from app.services.pay_calendar import calendar_for
 from tests._test_helpers import (
     typed,
     all_periods,
@@ -456,29 +455,26 @@ class TestTemplateUpdate:
             )
             db.session.commit()
             tid = template.id
-            # The cadence the edit posts is what retains the row: every OTHER
-            # paycheck from the NEXT one on, so the rule no longer names the
-            # current period's occurrence and the row holding the purchase is
-            # held back rather than retired (the empty rows the rule drops
-            # retire; the ones it keeps are updated).  FIXTURE RE-EXPRESSED at
-            # plan step ``credit_card:CC-5-2`` under CLAUDE.md rule 5 with the
-            # developer's confirmation (ruling **R-CC36**): through ``CC-5-1``
-            # this moved the template's ACCOUNT instead, which retained a row
-            # holding purchases because the parent-account key dragged them
-            # with it; a moved row now leaves its purchases where their money
-            # moved and is not retained, so that mechanism can no longer
-            # produce the conflict this case is about.  The claim graded here
-            # is unchanged: a retained-only conflict commits and says so.
-            calendar = calendar_for(seed_user["user"].id)
-            next_start = calendar.span_containing(
-                calendar.period_by_id(current.id).end_date + timedelta(days=1),
-            ).start_date
+            # The END the edit posts is what retains the row: the repeat stops
+            # the day before the current paycheck, so the rule no longer names
+            # that paycheck's occurrence and the row holding the purchase is
+            # held back rather than retired (the empty rows after it retire).
+            # FIXTURE RE-EXPRESSED twice, the claim graded unchanged: a
+            # retained-only conflict commits and says so.  Through
+            # ``credit_card:CC-5-1`` the edit moved the template's ACCOUNT,
+            # until a moved row left its purchases where their money moved
+            # (ruling **R-CC36**).  Then it made the repeat every other paycheck
+            # from the NEXT one on, until a next due date typed for a later
+            # paycheck left the ones before it alone (ruling#5860).
+            stops_on = current.start_date - timedelta(days=1)
 
             resp = auth_client.post(f"/templates/{tid}", data={
                 "name": "Groceries",
                 "amount": "650.00",
                 "account_id": str(seed_user["account"].id),
-                **cadence_payload(interval_n=2, starts_on=next_start),
+                **cadence_payload(states_a_start=False),
+                "recurrence_end_mode": "on_date",
+                "end_date": stops_on.isoformat(),
             }, follow_redirects=True)
 
             assert resp.status_code == 200

@@ -80,9 +80,11 @@ from typing import Any
 
 from flask import flash
 
+from app.enums import RecurrenceUnitEnum
 from app.routes._recurrence_form_refusals import bounds_are_the_loans
 from app.schemas.validation import EFFECTIVE_DATE_MAX, EFFECTIVE_DATE_MIN
 from app.services.balance_at import BalanceContext
+from app.services.next_due import has_next_due, next_due_of
 from app.services.recurrence import (
     NEVER_ENDS,
     UNREADABLE_CADENCE_MESSAGE,
@@ -147,6 +149,12 @@ class RecurrenceStart:
             since R7d-f).  A locked control is ``disabled`` and posts nothing,
             and the server refuses a crafted submission that states one anyway
             (:data:`~app.routes._recurrence_form_refusals.LOAN_PAYMENT_BOUND_IS_DERIVED`).
+        is_next_due: Whether the row asks when this is NEXT DUE (**ruling#5860**) rather
+            than when it starts: the edit form of a definition that repeats.  Its box is
+            blank when nothing more is due.
+        next_due_place: The place in the schedule's line *starts_on* is the date of,
+            posted beside it so an unchanged date is known for one; ``None`` on every
+            row that asks for a start, and on a blank one.
     """
 
     starts_on: date | None
@@ -154,6 +162,8 @@ class RecurrenceStart:
     day_choices: tuple[int, ...] = ()
     weekday_choices: dict[str, str] = field(default_factory=dict)
     locked: bool = False
+    is_next_due: bool = False
+    next_due_place: int | None = None
 
 
 @dataclass(frozen=True)
@@ -472,7 +482,11 @@ def edit_form_recurrence_state(
     return RecurrenceFormState(
         picker=picker,
         selected_cadence=cadence,
-        selected_start=edit_form_starts_on(template, locked=locked),
+        selected_start=(
+            _next_due_start(template, ctx)
+            if not locked and has_next_due(template, ctx)
+            else edit_form_starts_on(template, locked=locked)
+        ),
         selected_end=edit_form_end(template, resolved, picker, locked=locked),
     )
 
@@ -543,6 +557,10 @@ def edit_form_cadence(template: Any) -> SelectedCadence | None:
 def edit_form_starts_on(template: Any, *, locked: bool) -> RecurrenceStart:
     """Return what an EDIT form's "Starts on" controls start on.
 
+    Asked where the form keeps "Starts on": a loan's own payment, a definition that
+    does not repeat, and one whose cadence is unreadable.  Every other edit form asks
+    when it is next due (:func:`_next_due_start`, **ruling#5860**).
+
     The OPENING half of :func:`edit_form_end`, and a function rather than a
     Jinja attribute walk for the same reason its sibling is one: both forms
     ask the question and a template that reached through
@@ -590,24 +608,59 @@ def edit_form_starts_on(template: Any, *, locked: bool) -> RecurrenceStart:
     # display (see the docstring), and a ``ref`` id the enum does not name is
     # the same class of state.  It answers no choices, which renders the
     # control hidden above the warning that tells the user to pick a cadence.
-    unit = modelled_unit(rule.unit_id)
     return RecurrenceStart(
         starts_on=rule.starts_on,
         reading=stored_month_reading(rule.nominal_day, rule.weekday_reading),
-        day_choices=(
-            () if unit is None
-            else offerable_nominal_days(unit, rule.starts_on)
-        ),
-        weekday_choices=(
-            {} if unit is None
-            else {
-                MonthReading(weekday_reading=reading).token: label
-                for reading, label in weekday_reading_choices(
-                    unit, rule.starts_on,
-                ).items()
-            }
-        ),
+        **_reading_choices(modelled_unit(rule.unit_id), rule.starts_on),
         locked=locked,
+    )
+
+
+def _reading_choices(
+    unit: RecurrenceUnitEnum | None, day: date,
+) -> dict[str, Any]:
+    """Return which ways of reading *day* the "repeating on" control offers.
+
+    Args:
+        unit: The rule's cadence unit, or ``None`` for one the application does not
+            model, which offers none.
+        day: The date in the box.
+
+    Returns:
+        :class:`RecurrenceStart`'s ``day_choices`` and ``weekday_choices``.
+    """
+    if unit is None:
+        return {"day_choices": (), "weekday_choices": {}}
+    return {
+        "day_choices": offerable_nominal_days(unit, day),
+        "weekday_choices": {
+            MonthReading(weekday_reading=reading).token: label
+            for reading, label in weekday_reading_choices(unit, day).items()
+        },
+    }
+
+
+def _next_due_start(template: Any, ctx: BalanceContext) -> RecurrenceStart:
+    """Return what the "Next due" box of a definition that repeats opens on.
+
+    Args:
+        template: The definition being edited, which
+            :func:`~app.services.next_due.has_next_due` answered ``True`` for.
+        ctx: The read pass the route built.
+
+    Returns:
+        The row: the first occurrence still to be paid, its place, and how the repeat
+        reads its day; or a blank box when nothing more is due.
+    """
+    due = next_due_of(template, ctx, display_today())
+    if due is None:
+        return RecurrenceStart(starts_on=None, is_next_due=True)
+    return RecurrenceStart(
+        starts_on=due.day,
+        reading=due.reading,
+        **_reading_choices(modelled_unit(template.recurrence_rule.unit_id), due.day),
+        is_next_due=True,
+        next_due_place=due.place_in_line,
     )
 
 

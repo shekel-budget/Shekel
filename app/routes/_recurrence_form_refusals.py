@@ -239,6 +239,10 @@ def refuse_inverted_window(
       control, which no reviewer listed and which the schema cannot see at all
       because the bound is not in the payload.
 
+    An edit page's "Next due" box answers both before this is asked (step#5216,
+    :func:`~app.services.next_due.settle_next_due`): a date past the end is refused in
+    that box's words.  This grades what it leaves, a loan's own payment included.
+
     **``ck_recurrence_rules_valid_window`` stands behind both doors since plan
     step R7d-g**, and it is neither door's way of saying no: it refuses an
     inverted STORED pair at the flush as an ``IntegrityError``, which is a 500

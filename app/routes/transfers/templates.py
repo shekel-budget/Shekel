@@ -100,11 +100,10 @@ from app.routes.transfers._instances import (
 )
 from app.routes.transfers._helpers import (
     card_payment_lock,
-    card_payment_repeat_refusal,
     due_date_repeat_refusal,
     named_unit,
+    refused_or_next_due_settled,
     _create_schema,
-    _first_template_fk_refusal,
     _update_schema,
     _user_owns,
 )
@@ -658,18 +657,20 @@ def update_transfer_template(template_id):
     # card's page sets it, and its form renders no recurrence control
     # (task#4046), so a submission stating one is refused as its destination's
     # move is.
-    refused = _first_template_fk_refusal(
-        template, data, submission,
-    ) or card_payment_repeat_refusal(template, submission)
-    if refused is not None:
-        flash(refused, "danger")
-        return edit_form.to_response()
-
+    #
+    # Then what the date typed in "Next due" does to the transfers there are,
+    # settled before anything below reads the submission (ruling#5860).
+    #
     # ONE read pass for the pre-write side (plan step R7d-f): the destination
     # settle's standing-payment identity and the refusals' both read its
     # loan-resolution memo.  Regeneration afterwards builds its own, as a
     # writer must.
     pass_ctx = BalanceContext.build(current_user.id)
+    submission = refused_or_next_due_settled(
+        template, data, submission, pass_ctx=pass_ctx, redirect=edit_form,
+    )
+    if isinstance(submission, Response):
+        return submission
     # The template's before-image, captured BEFORE anything overwrites it
     # (plan step R2e-1).  ``had_recurrence_rule`` is what lets the
     # regeneration below tell "the user just cleared the recurrence" -- which

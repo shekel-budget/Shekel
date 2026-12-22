@@ -366,13 +366,14 @@ class TestTheBooksStillBoundIt:
         )
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_a_bill_of_an_open_paycheck_moved_to_another_date_is_no_leftover(
+    def test_a_bill_before_the_next_due_date_typed_goes_with_its_bill(
         self, auth_client, seed_user,
     ):
-        """ruling#5108: the same edit, and the bill's dates start on Mar 10 as well.
+        """The same edit, and Mar 10 typed as the next due date as well.
 
-        Feb 13's paycheck funded Feb 5's bill and is still open, so the edit replaces it:
-        nothing is left for the new account's opening to hold, and the save goes through.
+        ruling#5860: a date typed for March leaves February's unpaid bill where it is.  Feb
+        13's paycheck funds it, due that day, which is after the new account's books opened
+        on Feb 10, so it goes to that account and the save goes through.
         """
         bill = _bill(seed_user, seed_user["account"], _FEB_5)
         _funded_from(bill, _ON_OR_AFTER)
@@ -383,7 +384,11 @@ class TestTheBooksStillBoundIt:
             recurrence_placement=_placement(_CONTAINING),
         )
 
-        assert _live_dates(bill) == [_MAR_10, date(2026, 4, 10), date(2026, 5, 10)]
+        assert _live_dates(bill) == [
+            _FEB_5, _MAR_10, date(2026, 4, 10), date(2026, 5, 10),
+        ]
+        kept = _row_of(bill, _FEB_5)
+        assert (kept.due_date, kept.account_id) == (date(2026, 2, 13), later.id)
         assert _row_of(bill, _MAR_10).account_id == later.id
 
     def test_an_envelope_the_books_do_not_hold_goes_with_its_bill(

@@ -16,6 +16,7 @@ from app.schemas.validation._helpers import (
     _normalize_empty_inputs,
     _reject_envelope_on_income,
 )
+from app.schemas.validation._next_due import NextDueFieldsMixin
 from app.schemas.validation._recurrence import RecurrenceFormFieldsMixin
 
 
@@ -168,7 +169,7 @@ class TemplateCreateSchema(RecurrenceFormFieldsMixin, BaseSchema):
         )
 
 
-class TemplateUpdateSchema(TemplateCreateSchema):
+class TemplateUpdateSchema(NextDueFieldsMixin, TemplateCreateSchema):
     """Validates PUT data for updating a template.
 
     All fields optional (partial update), plus an effective date for

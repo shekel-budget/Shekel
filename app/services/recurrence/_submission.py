@@ -142,12 +142,22 @@ class RecurrenceSubmission:
         end_bound: When the recurrence stops, as the ONE value the "Ends"
             controls composed, or :data:`UNSET`.  ``NEVER_ENDS`` is a stated
             bound, not the absence of one.
+        starts_at_place: The place in the schedule's line that takes *starts_on*
+            (**ruling#5860**), or :data:`UNSET`.  **No form states it**: an edit's
+            "Next due" date is turned into the pair before anything reads this value
+            (:func:`~app.services.next_due.settle_next_due`), so it too is applied
+            only with a stated start.
+        opened_on: The place an edit form's "Next due" box opened on, or :data:`UNSET`.
+            What tells a date left alone from one typed, read by that function and by
+            nothing after it.
     """
 
     cadence: SubmittedCadence | None | Unset = UNSET
     starts_on: date | Unset = UNSET
     reading: MonthReading | Unset = UNSET
     end_bound: EndBound | Unset = UNSET
+    starts_at_place: int | Unset = UNSET
+    opened_on: int | Unset = UNSET
 
     @property
     def mentions_the_cadence(self) -> bool:
@@ -204,9 +214,14 @@ class RecurrenceSubmission:
         """Return the day the rows this EDIT adds come onto the card they are on.
 
         The start typed in the edit, else *today* (**ruling#4836**).  The form
-        posts its "Starts on" box on every save, so a start equal to the one it was
+        posts its date box on every save, so a start equal to the one it was
         rendered with was not typed.  Read before the save writes the rule, which may
         keep another day: a paycheck's repeat stores the payday hosting the one typed.
+
+        **A past date typed for a definition that repeats already is not one**: its
+        box asks when it is next due, and a date gone by states the day alone
+        (**ruling#5860**), so the rows come on *today*.  One that has no repeat yet is
+        asked when it starts, and a past start is kept (**ruling#4837**).
 
         Args:
             rule: The stored rule, before this save writes it, or ``None`` where the
@@ -214,11 +229,14 @@ class RecurrenceSubmission:
             today: The owner's day.
 
         Returns:
-            The stated start where it differs from *rule*'s, else *today*.
+            The stated start where it differs from *rule*'s, else *today*; never a day
+            before today where *rule* is stored.
         """
-        stored = None if rule is None else rule.starts_on
-        stated = self.starts_on_over(stored)
-        return today if stated is None or stated == stored else stated
+        if rule is None:
+            stated = self.starts_on_over(None)
+            return today if stated is None else stated
+        stated = self.starts_on_over(rule.starts_on)
+        return today if stated == rule.starts_on else max(stated, today)
 
     def end_bound_over(self, stored: EndBound | None) -> EndBound | None:
         """Return the closing bound the definition has once this is applied.
@@ -287,6 +305,7 @@ class RecurrenceSubmission:
                 starts_on=self.starts_on,
                 nominal_day=reading.nominal_day,
                 weekday_reading=reading.weekday_reading,
+                starts_at_place=_over(self.starts_at_place, current.starts_at_place),
             )
         return replace(current, end_bound=self.end_bound_over(current.end_bound))
 

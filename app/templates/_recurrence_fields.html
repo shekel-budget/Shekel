@@ -409,8 +409,17 @@
    R-SAL38 (2), R-SAL30's default kept as the default) and the route deriving
    it; the two template forms always pass a date.  ``open_help`` lets that form
    say what blank means; every other caller keeps the sentence below. #}
+{# An edit form of a definition that repeats asks when it is NEXT DUE (ruling#5860):
+   the same control, under the same name, because the script and the preview read one
+   date whichever question it answers.  The place its box opened on rides beside it,
+   so a save that leaves the date alone re-dates nothing. #}
 <div class="mb-3" id="field-starts-on">
-  <label class="form-label" for="starts_on">Starts on</label>
+  <label class="form-label" for="starts_on">
+    {{- 'Next due' if selected.is_next_due else 'Starts on' -}}
+  </label>
+  {% if selected.next_due_place is not none %}
+  <input type="hidden" name="next_due_place" value="{{ selected.next_due_place }}">
+  {% endif %}
   <div class="row g-2 align-items-center">
     <div class="col-auto">
       {# ``min`` / ``max`` mirror the application's calendar window
@@ -502,12 +511,21 @@
      could read. #}
   {% set starts_on_locked_help =
        "Set from the loan's first payment, and updated when the loan changes." %}
+  {% if selected.is_next_due and selected.starts_on is none %}
+  {% set starts_on_open_help = "Nothing more is due." %}
+  {% elif selected.is_next_due %}
+  {% set starts_on_open_help =
+       "The next one still to be paid. Change the date and that one moves, with the later ones following from it. Any due before the date you choose stay where they are." %}
+  {% else %}
   {% set starts_on_open_help = open_help if open_help is not none else
        "The first time this happens. It repeats from here, and nothing is generated before it." %}
+  {% endif %}
   {# A repeat on each statement's due date (plan step credit_card:CC-6) takes its
      occurrences from the card's terms, so this date is where it starts counting
      and never a day it falls on.  Only the transfer form can offer that unit. #}
   {% set starts_on_due_date_help =
+       "This falls on each statement's due date, so the next one on or after this day is used."
+       if selected.is_next_due else
        "The first day this covers. It first happens on the next statement due date on or after this day." %}
   <div id="starts-on-help" class="form-text"
        {% if swappable %}

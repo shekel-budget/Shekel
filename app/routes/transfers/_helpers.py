@@ -9,14 +9,16 @@ constructed once at import time so every handler reuses the same instance
 
 import logging
 from dataclasses import dataclass
+from typing import Any
 
-from flask import request
+from flask import Response, flash, request
 from flask_login import current_user
 
 from app.extensions import db
 from app.models.account import Account
 from app.models.category import Category
 from app.models.transfer import Transfer
+from app.models.transfer_template import TransferTemplate
 from app.schemas.validation import (
     SAME_ACCOUNT_TRANSFER_MESSAGE,
     ShownLinesSchema,
@@ -27,6 +29,8 @@ from app.schemas.validation import (
 )
 from app.enums import RecurrenceUnitEnum
 from app.routes._mobile_card import RenderTarget, render_mobile_card
+from app.routes._next_due import settle_next_due_for_update
+from app.routes._redirect_target import RedirectTarget
 from app.routes._render_helpers import (
     render_transaction_cell,
     render_transfer_cell,
@@ -386,6 +390,38 @@ class CardPaymentLock:
     destination_reason: str
     repeat: RecurrenceDescription | None
     repeat_reason: str
+
+
+def refused_or_next_due_settled(
+    template: TransferTemplate, data: dict[str, Any],
+    submission: RecurrenceSubmission, *,
+    pass_ctx: BalanceContext, redirect: RedirectTarget,
+) -> RecurrenceSubmission | Response:
+    """Refuse what this edit may not state, else settle the date typed in "Next due".
+
+    The two in the one order they can run in: settling reads the terms of the account the
+    save pays into, so that account is ownership-checked first.
+
+    Args:
+        template: The transfer definition being edited, owner-checked by the route.
+        data: The validated payload.
+        submission: What the edit form stated about the recurrence.
+        pass_ctx: The read pass the route built before any write.
+        redirect: Where a refusal sends the owner (the edit form).
+
+    Returns:
+        The settled submission (:func:`~app.routes._next_due.settle_next_due_for_update`),
+        or the redirect the caller returns verbatim.
+    """
+    refused = _first_template_fk_refusal(
+        template, data, submission,
+    ) or card_payment_repeat_refusal(template, submission)
+    if refused is not None:
+        flash(refused, "danger")
+        return redirect.to_response()
+    return settle_next_due_for_update(
+        template, data, submission, pass_ctx=pass_ctx, redirect=redirect,
+    )
 
 
 def card_payment_lock(

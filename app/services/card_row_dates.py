@@ -231,9 +231,12 @@ class RowDating:
         first = day if row.first_due_on is None else row.first_due_on
         if self.today is None:
             return RowDates(day, None, first)
-        return _dates_since(
-            self.came_on(destination_id(row), row.on_card_from), day, first,
-        )
+        since = self.came_on(destination_id(row), row.on_card_from)
+        if occurrence is not None:
+            # A row set up to come on a later day comes on by its new one: a date typed
+            # is the day it is due (ruling#5860), never held back to the date it left.
+            since = min(since, max(self.today, day))
+        return _dates_since(since, day, first)
 
     def _its_own_day(self, row: Transaction | Transfer) -> date:
         """Return the day of a kept row its rule names no more.

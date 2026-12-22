@@ -56,6 +56,7 @@ from app.routes._amount_version_actions import (
     refuse_a_typed_worked_out_amount,
     withdraw_amount_version,
 )
+from app.routes._next_due import settle_next_due_for_update
 from app.routes._recurrence_preview import recurrence_preview_fragment
 from app.services.recurrence import RowsComeOn, cadences_without_a_card
 from app.services.recurring_definition import rows_an_edit_adds
@@ -410,6 +411,16 @@ def update_template(template_id):
     # The PRE-WRITE pass the before-images and the refusals read (plan step
     # R7d-f); regeneration below builds its own after the write.
     pass_ctx = BalanceContext.build(current_user.id)
+    # What the date typed in "Next due" does to the bills there are, settled before
+    # anything below reads the submission (ruling#5860).
+    submission = settle_next_due_for_update(
+        template, data, submission, pass_ctx=pass_ctx,
+        redirect=RedirectTarget(
+            "templates.edit_template", {"template_id": template_id},
+        ),
+    )
+    if isinstance(submission, Response):
+        return submission
     # The template's before-image, captured BEFORE anything overwrites it
     # (plan step R2e-1).  ``had_recurrence_rule`` is what lets the
     # regeneration below tell "the user just cleared the recurrence" -- which
@@ -458,22 +469,18 @@ def update_template(template_id):
             ),
         ),
         pass_ctx=pass_ctx,
-    )
-    if redirect_response is not None:
-        return redirect_response
-    # pylint: enable=duplicate-code
-
-    # Validate account/category ownership + expense-only tracking on the
-    # resulting state.  Shared with create_template via _validate_template_form.
-    invalid = validate_template_form(
+    ) or validate_template_form(
+        # Then account/category ownership + expense-only tracking on the
+        # resulting state, shared with create_template.
         data,
         on_invalid=RedirectTarget(
             "templates.edit_template", {"template_id": template_id},
         ),
         template=template,
     )
-    if invalid is not None:
-        return invalid
+    if redirect_response is not None:
+        return redirect_response
+    # pylint: enable=duplicate-code
 
     # State the amount through its one write door, the dated series' (plan
     # step X-au-a).  ``effective_from`` is the

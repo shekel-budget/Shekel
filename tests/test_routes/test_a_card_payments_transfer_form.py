@@ -43,6 +43,7 @@ from app.routes.transfers._helpers import (
     CARD_PAYMENT_CANNOT_CHANGE_DESTINATION,
     CARD_PAYMENT_REPEAT_IS_SET_ON_ITS_CARD,
 )
+from app.schemas.validation._next_due import NextDueFieldsMixin
 from app.schemas.validation._recurrence import (
     RecurrenceCadenceFieldsMixin,
     RecurrenceFormFieldsMixin,
@@ -66,7 +67,7 @@ _TODAY = date(2026, 1, 8)
 #: The extra-payment sentence's opening words, as the form renders them.
 _EXTRA_PAYMENT = "A transfer into a card is an extra payment"
 
-#: Every key a template form's recurrence controls post: the fields the two
+#: Every key an edit form's recurrence controls post: the fields the three
 #: recurrence mixins declare, read off the declarations so a control added to
 #: either is in it the moment it exists.  The schema consumes each into the one
 #: submission the update door reads (``consume_recurrence_submission``, plan
@@ -75,7 +76,9 @@ _EXTRA_PAYMENT = "A transfer into a card is an extra payment"
 #: the merge that brought R7e moved the door onto the submission.
 RECURRENCE_FORM_KEYS: frozenset[str] = frozenset(
     name
-    for mixin in (RecurrenceCadenceFieldsMixin, RecurrenceFormFieldsMixin)
+    for mixin in (
+        RecurrenceCadenceFieldsMixin, RecurrenceFormFieldsMixin, NextDueFieldsMixin,
+    )
     for name, declared in vars(mixin).items()
     if isinstance(declared, fields.Field)
 )
@@ -371,6 +374,7 @@ class TestTheKeysTheDoorReads:
                 "recurrence_unit", "interval_n", "recurrence_placement",
                 "max_per_month", "starts_on", "repeats_on",
                 "recurrence_end_mode", "end_date", "max_occurrences",
+                "next_due_place",
             }
 
 

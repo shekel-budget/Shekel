@@ -796,6 +796,11 @@ class RecurrenceFormFieldsMixin(RecurrenceCadenceFieldsMixin):
     #: alone".  See :meth:`validate_recurrence_states_a_start`.
     recurrence_start_is_required: bool = True
 
+    #: Whether THIS form's date is the next one due (**ruling#5860**) rather than the
+    #: first there ever was.  Such a date is graded against the end only once the door
+    #: has settled it: "stop on Jan 31" leaves a box showing Feb 1 as it was.
+    date_box_is_next_due: bool = False
+
     @validates_schema
     def validate_repeats_on_fits_the_start(self, data, **kwargs):
         """Reject a "repeating on" choice the submitted first occurrence does not allow.
@@ -906,7 +911,8 @@ class RecurrenceFormFieldsMixin(RecurrenceCadenceFieldsMixin):
         three controls are composed into one value first
         (:func:`compose_end_bound`, which carries the reasoning) and the
         window rule is checked once the bound is a value rather than three
-        controls (:func:`require_end_bound_after_start`).  Then every
+        controls (:func:`require_end_bound_after_start`), except where the date is
+        the next one due (:attr:`date_box_is_next_due`).  Then every
         recurrence key is CONSUMED into one
         :class:`~app.services.recurrence.RecurrenceSubmission` under
         :data:`~app.schemas.validation._recurrence_submission.RECURRENCE_SUBMISSION_KEY`
@@ -937,7 +943,8 @@ class RecurrenceFormFieldsMixin(RecurrenceCadenceFieldsMixin):
                 :func:`require_end_bound_after_start`.
         """
         composed = compose_end_bound(data)
-        require_end_bound_after_start(composed)
+        if not self.date_box_is_next_due:
+            require_end_bound_after_start(composed)
         composed[RECURRENCE_SUBMISSION_KEY] = consume_recurrence_submission(
             composed,
         )

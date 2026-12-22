@@ -162,7 +162,7 @@ class GenerationSchedule:
             needs, the period itself, already rode in on the placement.
         comes_on: What the owner's save says of the rows this pass ADDS
             (:class:`~app.services.recurrence.RowsComeOn`), where the pass is that
-            save: the "Starts on" day typed in it, or today where an edit typed none,
+            save: the day typed in its date box, or today where an edit typed none ahead,
             and the occurrences the definition named before it.  ``None`` for a pass
             that is no such save (a paycheck recorded, an unarchive, a card's terms
             changed), whose rows come on from their own days.  Read for a row on a

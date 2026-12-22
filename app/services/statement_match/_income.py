@@ -92,6 +92,13 @@ filed under: the item's own category does.  A deposit a rule names an income
 category for, from any other merchant, is not a redemption and stays the
 one-off it was.
 
+**Cash back the card TOOK BACK is this door's too, the one line of money going
+out it takes** (task#5679, finding#5659).  It undoes a redemption: the card
+owes that much more and its cash back holds that much more.  So it is the same
+entry under the same item, above zero, by the same writer, and nothing here
+asks its direction but the words that name it.  As a purchase it would count a
+reward taken back as spending and earn cash back on it.
+
 **What it deliberately does NOT do.**  It does not touch the PARKED lines
 (ruling **R-GJ**): those are outflows whose money the budget already holds in
 another shape, so recording them is the `$7,412.94` double count that ruling
@@ -187,7 +194,8 @@ def _load_line(
     The second refusal IS this door's own, and it is the exact mirror of the
     one :mod:`._create` applies: this door takes the lines
     :func:`~._bars.line_pipeline` routes to :attr:`~._rules.LinePipeline.
-    INCOME` and no others.  **Every line the schema allows is exactly one
+    INCOME` and no others, a card's cash back in both directions among them.
+    **Every line the schema allows is exactly one
     door's by this test**, though a bar may then refuse it there -- a payment
     to this card is refused by both.  The two lists the screen builds are that
     same partition (:func:`~._leftovers._by_pipeline`).
@@ -281,8 +289,8 @@ class _Recorded:
             back.
         transaction_id: The row holding the money
             (:attr:`~._creations.RecordedIncome.transaction_id`).
-        cash_back_item: The name of the item a redemption is recorded under,
-            ``None`` for a deposit.
+        cash_back_item: The name of the item a redemption, or one taken back,
+            is recorded under; ``None`` for a deposit.
     """
 
     candidate: CandidateRow
@@ -299,13 +307,15 @@ def _redeemed(
 
     The redemption arm of :func:`record_income_from_line` (step#1038,
     ruling#5568, ruling#5812): an entry below zero under the item, as a refund
-    is under its envelope, born carrying the day the statement showed it.  **It
+    is under its envelope, or above zero where the card took cash back back
+    (task#5679), born carrying the day the statement showed it.  **It
     counts from the day it POSTED**, whatever day the line says it was made:
     the card credited it then, and a statement holds what posted by its close.
 
     Args:
         line: The cash-back line, already proved this door's.
-        amount: Its figure, positive, as the door read it off the line.
+        amount: Its figure, as the door read it off the line: positive for a
+            redemption, below zero for one taken back.
         period: The paycheck holding its posting day.
         scope: The pass: whose card, and whose baseline scenario.
 
@@ -387,7 +397,8 @@ def record_income_from_line(
     """Record one bank line of money coming in, and match the line to it.
 
     A deposit becomes an income row of its own (:func:`_deposited`); a card's
-    cash back an entry under its Cash back item (:func:`_redeemed`).
+    cash back, or cash back it took back, an entry under its Cash back item
+    (:func:`_redeemed`).
 
     The whole act, in the order its refusals have to happen: the line is
     checked, the paycheck that holds it is resolved -- which can refuse -- what
@@ -451,6 +462,10 @@ def record_income_from_line(
     matched = matched_subjects(scope.account_id)
     line = _load_line(creation, matched, scope, answers)
     amount = Decimal(str(line.amount))
+    # **A redemption whatever was answered** (step#1038): no stored answer is
+    # read for one, so none can file it elsewhere.
+    redeems = answers.bars.redeems_cash_back(line.merchant_id)
+    what = "this cash back" if redeems else "this deposit"
     # **EVERY refusal this act owes fires BEFORE anything is written**, and
     # the second one is here because an adversarial review 2026-08-27 measured
     # it firing AFTER: ``mint_uncategorized`` writes and settles, and the
@@ -471,10 +486,7 @@ def record_income_from_line(
     # writes and settles, and the settle verb refuses the day only after the
     # row exists -- which is the ordering this comment's neighbour above
     # exists because of, one bound over.
-    scope.reject_line_before_books_open(line.posted_on, "this deposit")
-    # **A redemption whatever was answered** (step#1038): no stored answer is
-    # read for one, so none can file it elsewhere.
-    redeems = answers.bars.redeems_cash_back(line.merchant_id)
+    scope.reject_line_before_books_open(line.posted_on, what)
     # **The REFUSALS stay above the READ, and that ordering is the merge's own
     # decision** (``balance:X-f3c-2b-2b`` into ``bank_import:X-gj-2a``,
     # 2026-08-31).  Resolving a refusal BELOW the derivation it guards still
@@ -498,7 +510,7 @@ def record_income_from_line(
     # A line posted past the last SAVED pay period is not split off by the
     # review screen's own bounds, so this refusal is live rather than
     # theoretical.
-    period = scope.period_holding(line.posted_on, "this deposit")
+    period = scope.period_holding(line.posted_on, what)
     # The purchase door asks its line the same, on the same terms: the owner
     # has answered for every row this deposit could be, as the row now stands
     # (ruling#5150).
@@ -563,7 +575,8 @@ def record_income_from_line(
     )
     log_event(
         _logger, logging.INFO, EVT_STATEMENT_INCOME_RECORDED, BUSINESS,
-        "A bank statement line of money coming in was recorded.",
+        "A bank statement line of money coming in, or of a card's cash back, "
+        "was recorded.",
         user_id=scope.owner_id,
         account_id=scope.account_id,
         line_id=line.id,

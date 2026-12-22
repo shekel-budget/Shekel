@@ -211,8 +211,16 @@ def _load_line(
     # exactly the lines the screen renders no create control for, and the two
     # cannot come to disagree.
     # On a CARD the owner's pick on this line is claim enough for a refund, and
-    # what is turned away here is its cash back (task#5052).
+    # what is turned away here is its cash back (task#5052), whichever way it
+    # went: its own sentence, because one taken back is not money coming in
+    # (task#5679).
     if answers.pipeline_of(line) is not LinePipeline.PURCHASE:
+        if answers.bars.redeems_cash_back(line.merchant_id):
+            raise ValidationError(
+                "This card's statement calls that line cash back, so it is "
+                "not a refund or a purchase: it is recorded under the card's "
+                "Cash back item. Nothing was changed."
+            )
         raise ValidationError(
             "That line is money coming IN, and you have not said where this "
             "merchant's spending goes -- so it is not a refund this app can "

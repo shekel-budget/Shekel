@@ -180,7 +180,8 @@ def income_summary(recorded) -> str:
     purchase carries a budget clock of its own; an income row IS the movement,
     so the day the bank credited it is the only day there is.  A deposit has no
     container to name either.  **A card's cash back has one, its Cash back
-    item, and the sentence names it** (step#1038).
+    item, and the sentence names it** (step#1038); cash back the card took back
+    (task#5679) is the one act here whose money the bank TOOK, and it says so.
 
     **It says the category the row is filed under**, as the door read it off
     the row it wrote (:attr:`~._creations.RecordedIncome.filed_under`,
@@ -199,16 +200,20 @@ def income_summary(recorded) -> str:
     item, category = (
         recorded.filed_under.cash_back_item, recorded.filed_under.category,
     )
-    what = (
-        recorded.label if item is None
-        else f"this card's cash back, under its {item} item"
-    )
+    came_in = is_inflow(recorded.amount)
+    if item is None:
+        what = recorded.label
+    elif came_in:
+        what = f"this card's cash back, under its {item} item"
+    else:
+        what = f"cash back this card took back, under its {item} item"
     filed = (
         "with no category yet" if category is None
         else f"filed under {category}"
     )
     return (
-        f"Recorded ${recorded.amount:,.2f} your bank paid in on "
+        f"Recorded ${abs(recorded.amount):,.2f} your bank "
+        f"{'paid in' if came_in else 'took'} on "
         f"{recorded.posts_on} as {what}, {filed}."
     )
 

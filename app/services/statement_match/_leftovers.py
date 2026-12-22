@@ -39,6 +39,7 @@ below the three carries what that class was and what deleting it took:
   (:class:`RecordableInflow`, ruling **bank_import:R-GW**).  On a CREDIT CARD
   that is its cash back, a redemption under the card's Cash back item whatever
   was answered (step#1038, :meth:`~._bars.CreationBars.redeems_cash_back`),
+  and cash back the card took back, the one OUTFLOW this class holds,
   and what a merchant answered with an income category sends: money coming in
   that no answer claims is a refund the owner names an envelope for
   (:attr:`~._bars.CreationBars.unclaimed_money_in`).
@@ -106,7 +107,7 @@ from ._placement import (
     inflow_placement_for,
     placements_for,
 )
-from ._rules import LinePipeline, RuleView
+from ._rules import LinePipeline, RuleView, is_inflow
 from ._scope import ReviewScope, impossible_days_refusal, no_period_refusal
 from ._section import MerchantSection, merchant_section
 
@@ -218,6 +219,10 @@ class CreatableLine:  # pylint: disable=too-many-instance-attributes
 @dataclass(frozen=True)
 class RecordableInflow:
     """One unmatched bank line of money COMING IN, and where it would land.
+
+    **Or of cash back a card TOOK BACK** (task#5679), the one line of money
+    going out here: it is recorded where a redemption is
+    (:attr:`redeemed_under`), and like one it has no container to pick.
 
     Ruling **bank_import:R-GW**, plan step ``bank_import:X-gf-1``.
     :class:`CreatableLine` without its DESTINATIONS, and that absence is still
@@ -517,7 +522,7 @@ def _creatable_lines(
 def _recordable_inflows(
     scope: ReviewScope, unmatched: "list[BankLine]", answers: MerchantAnswers,
 ) -> "tuple[RecordableInflow, ...]":
-    """Return the unmatched lines of money COMING IN, each placed by its day.
+    """Return the lines of money COMING IN, and a card's cash back, by day.
 
     Ruling **bank_import:R-GW**, plan step ``bank_import:X-gf-1``.  It takes the
     lines :func:`~._bars.line_pipeline` routes to
@@ -562,8 +567,7 @@ def _recordable_inflows(
             two different instants.
 
     Returns:
-        One :class:`RecordableInflow` per inflow, in the order the lines were
-        given.
+        One :class:`RecordableInflow` per line, in the order they were given.
     """
     redeems = answers.bars.redeems_cash_back
     under = (
@@ -608,8 +612,9 @@ def _one_inflow(
         Its :class:`RecordableInflow`.
     """
     if day_is_in_the_future(line.posted_on):
+        moving = "arriving" if is_inflow(line.amount) else "leaving"
         withheld = (
-            f"Your bank dates this as arriving on {line.posted_on}, which has "
+            f"Your bank dates this as {moving} on {line.posted_on}, which has "
             f"not happened yet.  A row records the day its money moved, so "
             f"there is nothing to record until then."
         )
@@ -839,8 +844,9 @@ class Leftovers:
             answer says only what the line is not, and a card's payment is
             matched to the transfer that made it.  A line here keeps MATCH.
             *It was ``answered_never`` until task#5052.*
-        recordable_inflows: The unexplained INFLOWS, each with the period
-            that would hold it (ruling **bank_import:R-GW**).
+        recordable_inflows: The unexplained INFLOWS, and cash back a card took
+            back, each with the period that would hold it (ruling
+            **bank_import:R-GW**).
         merchants: The rule control's rows and option list.
     """
 

@@ -47,6 +47,7 @@ from typing import TYPE_CHECKING
 from ._bars import CreationBar
 from ._came_back import aimed_again
 from ._panel import AddAct, AddTab, VerbPanel
+from ._rules import is_inflow
 from ._sentence import NAMED_ROW_LIMIT, Span, choose
 from ._sentence import for_card_payment, for_income_placement
 from ._sentence import for_parked_transfer, for_placement, for_proposal
@@ -742,7 +743,8 @@ def inflow_card(
     tab says the row is a credit on the card rather than income.  **Cash back
     is a redemption** (step#1038, ruling#5568): its tab names the card's Cash
     back item and the item's category, and no rule's, since none is read for
-    it (:attr:`~._leftovers.RecordableInflow.redeemed_under`).
+    it (:attr:`~._leftovers.RecordableInflow.redeemed_under`).  Cash back the
+    card took back gets the same tab, saying it raises what is owed.
 
     **The reason a rule withheld is a NOTE and never a suppressed sentence.**
     An unresolved placement carries one -- an archived category, or a spending
@@ -795,7 +797,10 @@ def inflow_card(
             # would have meant that silently for every future builder too.
             add=(
                 AddTab(
-                    act=AddAct.REDEMPTION,
+                    act=(
+                        AddAct.REDEMPTION if is_inflow(inflow.line.amount)
+                        else AddAct.CASH_BACK_TAKEN_BACK
+                    ),
                     destinations=(), placement=None, records_a_refund=False,
                     income_category=redemption.category,
                     refused=refused, cash_back_item=redemption.item,

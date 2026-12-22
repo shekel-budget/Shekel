@@ -8,7 +8,8 @@ entry under it").
 A redemption is a credit on the card that lowers what it owes, by hand or by
 the issuer's automatic redemption.  It is stored as a refund is, a purchase
 below zero under a spending row (ruling#5812), and told from one by WHICH
-DEFINITION that row belongs to: the one this row names.  So the reader of a
+DEFINITION that row belongs to: the one this row names.  Cash back the card
+took back is an entry above zero there (task#5679).  So the reader of a
 redemption asks an id, never a name or a category (``.claude/rules/coding.md``,
 reference tables), and a redemption recorded by the statement import and one
 added by hand are the same kind of entry.

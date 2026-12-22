@@ -50,6 +50,10 @@ not in production):
   hold $25.00 back again and the card would owe no less.  So the row's status
   is not the owner's to set back (``transaction_service``), and nothing it
   holds needs it to be;
+* **cash back the card TOOK BACK is the same entry above zero** (task#5679):
+  it undoes a redemption, so the card owes that much more, the item's
+  category counts that much back and the cash back holds it again.  Only the
+  statement import records one;
 * **the entry carries the bank's day once a statement shows it.**  A
   redemption the statement brought in is born with it; one recorded by hand
   has none, so it is money in flight, which a card counts from the day it was
@@ -261,11 +265,15 @@ def cash_back_item_for(card: Account, *, priced_from: date) -> TransactionTempla
 class Redemption:
     """One redemption of a card's cash back, as the door recording it states it.
 
+    Or one the card took back (task#5679), which is the same facts with
+    :attr:`paid_out` below zero.
+
     Attributes:
         on: The day it was made, which the card counts it from: the day the
             statement line posted, or the day the owner says they redeemed it.
-        paid_out: What the card paid out, positive, and who wrote the figure:
-            ``observed`` off a statement line, ``typed`` by the owner.
+        paid_out: What the card paid out, positive, or below zero for what it
+            took back, and who wrote the figure: ``observed`` off a statement
+            line, ``typed`` by the owner.
         description: What its entry is called in the item's list.
         posted: The day a bank statement showed it, or ``None`` until one has.
     """
@@ -281,7 +289,8 @@ class PlacedRedemption:
     """What :func:`place_redemption` wrote.
 
     Attributes:
-        entry: The redemption: a purchase below zero on the card.
+        entry: The redemption: a purchase below zero on the card, or above
+            zero for one it took back.
         row: The item's row it is under, for the paycheck holding its day.
         row_placed: Whether this redemption placed that row, being the
             paycheck's first, so an undo of the act that wrote it can take
@@ -341,7 +350,8 @@ def place_redemption(
         user_id=card.user_id,
         details=entry_service.EntryDetails(
             # Money INTO the card, stored in its row's own direction: below
-            # zero under an expense, by the sign rule a refund is stored by.
+            # zero under an expense, by the sign rule a refund is stored by,
+            # and above zero for what the card took back.
             figure=StatedFigure(
                 amount=movement_figure_for(row, redemption.paid_out.amount),
                 source=redemption.paid_out.source,

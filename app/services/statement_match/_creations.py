@@ -707,9 +707,10 @@ class RecordedIncome:
         label: What the movement is called on screen, as the candidate
             constructor renders it -- taken from the priced candidate rather
             than recomposed, so the receipt names what the grid will show.
-        amount: The movement's signed cash effect, POSITIVE -- what the bank paid
-            in.  Already the bank's own direction, so a receipt prints it
-            without a second convention.
+        amount: The movement's signed cash effect, on the bank's own
+            convention: positive for what the bank paid in, below zero for
+            cash back a card took back (task#5679), the one act of this door
+            whose money went out.
         posts_on: The day the bank credited it, which is the money's settle day
             and the day its pay period is resolved from.
         pay_period_id: The period the row is budgeted in, which is the period

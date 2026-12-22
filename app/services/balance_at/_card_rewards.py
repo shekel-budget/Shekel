@@ -24,7 +24,8 @@ is its one producer:
 * **A redemption is an entry under the card's Cash back item** (ruling#5568,
   ruling#5812, :mod:`app.models.card_cash_back_item`): stored as a refund is,
   below zero under an expense row, and told from one by the item its row is
-  of, never by a type or a name.
+  of, never by a type or a name.  Cash back the card TOOK BACK is an entry
+  above zero there (task#5679): it puts that much back, and earns nothing.
 * **Automatic redemptions are worked out, never stored** (ruling#5569):
   :func:`_automatic`.
 
@@ -115,8 +116,10 @@ class _Step(NamedTuple):
         on: The day it moves the cash back.
         amount: By how much: positive earned, negative taken back by a refund
             or redeemed.
-        redeems: Whether it is an entry under the card's Cash back item,
-            which :meth:`CardRewards.short_after` asks the cash back to cover.
+        redeems: Whether it is a redemption, an entry below zero under the
+            card's Cash back item, which :meth:`CardRewards.short_after` asks
+            the cash back to cover; one the card took back only puts cash back
+            back, so it asks for none.
     """
 
     on: date
@@ -539,6 +542,24 @@ def _earned(
     return earned if spent > ZERO else -earned
 
 
+def _redemption_step(on: date, cash: Decimal) -> _Step:
+    """Return the step an entry under the card's Cash back item takes.
+
+    The card and its cash back trade one figure: what a redemption takes off
+    what is owed leaves the cash back, and what the card takes back returns
+    to it (task#5679).
+
+    Args:
+        on: The day the books hold the entry.
+        cash: What it moved the card by: positive for a redemption, below zero
+            for one the card took back.
+
+    Returns:
+        The :class:`_Step`, *cash* the other way.
+    """
+    return _Step(on, -cash, redeems=cash > ZERO)
+
+
 def _recorded(
     walk: CashLedgerWalk,
     versions: "list[CreditCardParams]",
@@ -546,7 +567,8 @@ def _recorded(
 ) -> Iterator[_Step]:
     """Yield the steps the card's recorded movements take: earned, or redeemed.
 
-    An entry under the Cash back item redeems on the day the card credited it,
+    An entry under the Cash back item redeems, or puts back what the card took
+    back (:func:`_redemption_step`), on the day the card posted it,
     asked first because it is stored as a refund is; any other purchase or
     refund (under an expense row) earns on the day it posted, at its purchase
     day's rate.  A payment into the card, income and a movement that moves
@@ -564,7 +586,7 @@ def _recorded(
         if fact.transfer_id is not None or fact.delta == ZERO:
             continue
         if fact.transaction_id in redemptions:
-            yield _Step(fact.settled_on, -fact.delta, redeems=True)
+            yield _redemption_step(fact.settled_on, fact.delta)
         elif not fact.is_income:
             yield _Step(
                 fact.settled_on, _earned(versions, fact.purchased_on, -fact.delta),
@@ -583,7 +605,8 @@ def _planned(
 
     The items counted from their own dates, then those landing by ruling R-G
     (:class:`~._cash_plan._CashPlan`), each at the plan's one price.  An entry in
-    flight under the Cash back item redeems on the day the fold holds it (the
+    flight under the Cash back item redeems, or puts back what the card took
+    back (:func:`_redemption_step`), on the day the fold holds it (the
     item's rows are closed from birth, so a redemption is in the plan only as
     such an entry); any other item under an expense row earns at the rate of the
     day it is dated, and a purchase in flight no earlier than *as_of*'s tomorrow
@@ -609,7 +632,7 @@ def _planned(
             continue
         in_flight = isinstance(item, InFlightMovement)
         if in_flight and item.transaction_id in redemptions:
-            yield _Step(day, -net, redeems=True)
+            yield _redemption_step(day, net)
         elif not item.is_income:
             yield _Step(
                 landing_day(day, as_of) if in_flight else day,

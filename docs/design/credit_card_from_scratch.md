@@ -667,6 +667,13 @@ hold, as when it was entered by hand, waits and is offered as that entry's match
 page's Redeem form takes an amount and the day it was redeemed, and refuses one the cash back that
 day, or on the day of a redemption already recorded after it, does not cover.
 
+**Cash back the card takes back is that entry above zero** (task#5679, decided on step#1038). A line
+the statement calls cash back that takes money out of the card undoes a redemption: `$25.00` taken
+back is `$25.00` more owed, `$25.00` back in the item's category and `$25.00` of cash back held
+again. It is recorded at import as a redemption is, under the same guards, and never offered as a
+purchase, which would count a reward taken back as spending and earn cash back on it. No real file
+holds one (0 of 17 cash-back lines, 2026-12-21).
+
 **Automatic redemptions are worked out, never stored** (ruling#5569):
 
 > "Work out every future one from the plan: exactly the threshold, the day after the balance reaches
@@ -881,8 +888,8 @@ inbox on the card account, and the balance is a level in the held sign, negative
 - **A refund line**, any other money coming in, goes back into the envelope the owner names, or the
   one a merchant rule names. It is a negative purchase on the card, never income.
 - **An interest line** matches the finance-charge row.
-- **A cash-back line** is recorded with no press, as an entry under the card's Cash back item,
-  unless the books may already hold it (3.7, ruling#5675).
+- **A cash-back line**, in or out, is recorded with no press, as an entry under the card's Cash back
+  item, unless the books may already hold it (3.7, ruling#5675).
 
 **Its balance goes on the day the file states** (ruling#5117), and nothing is worked out from the
 lines, because the file states the balance's own moment (`DTASOF`) beside the days it covers. A

@@ -94,7 +94,8 @@ revision below (``b5c8e2d7f914``) can drop the table.  It REFUSES, naming each
 and changing nothing, while any entry under an item matches no bank line (a
 redemption recorded by hand, task#5577), which has no line to take a name
 from, or carries no bank day, which a Received row needs, or is not money back
-(a figure the owner edited above zero), which no income row can state.  It
+(cash back the card took back, task#5679, or a figure the owner edited above
+zero), which no income row can state.  It
 loses the item's own name, and any note on its rows, which the restored shape
 has no place for.
 

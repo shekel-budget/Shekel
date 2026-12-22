@@ -366,8 +366,10 @@ class BatchOutcome:  # pylint: disable=too-many-instance-attributes
 
     @property
     def redeemed_count(self) -> int:
-        """Return how many bank lines became a redemption of the card's cash back.
+        """Return how many bank lines were recorded as the card's cash back.
 
+        Redemptions, and any the card took back (task#5679), whose items'
+        amounts are below zero.
         Step#1038, ruling#5675.  **Its own count beside**
         :attr:`deposited_count` **and never folded into it**: the income
         door records both, and *recorded as money that arrived and your

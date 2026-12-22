@@ -591,10 +591,11 @@ EVT_STATEMENT_INCOME_RECORDED = _register(
     "A bank line of money COMING IN that no app row explained became an "
     "uncategorized income row, or, where a card's statement calls it cash "
     "back, an entry under that card's Cash back item (step#1038, "
-    "``redeems_cash_back`` says which), which MOVES MONEY: the app now records "
-    "money in it did not have (ruling bank_import:R-GW).  Its own event beside "
-    "``statement_line_recorded`` because the two doors record opposite "
-    "DIRECTIONS of movement into different shapes -- a purchase against a "
+    "``redeems_cash_back`` says which, and ``amount`` is below zero for cash "
+    "back the card took back, task#5679), which MOVES MONEY: the app now "
+    "records money it did not have (ruling bank_import:R-GW).  Its own event "
+    "beside ``statement_line_recorded`` because the two doors record "
+    "movements into different shapes -- a purchase against a "
     "container that reserves for it, and a top-level row that reserves "
     "nothing -- so one event covering both would name neither.",
 )

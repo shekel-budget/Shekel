@@ -43,6 +43,12 @@ _REDEMPTION_WORDS = (
     "<strong>Cash back</strong> item, lowering what you owe on it,"
 )
 
+#: The words of the ADD pane for cash back the card took back (task#5679).
+_TAKEN_BACK_WORDS = (
+    "Add records this as cash back the card took back, under this card's "
+    "<strong>Cash back</strong> item, raising what you owe on it,"
+)
+
 
 @pytest.fixture(name="card")
 def _card(app, db, seed_user):  # pylint: disable=unused-argument
@@ -253,6 +259,40 @@ class TestWhatEachKindOfLineIsOffered:
         (row,) = db.session.query(Transaction).all()
         assert row.template_id == held_cash_back_item(card.id).id
         assert row.category_id is None
+
+    def test_cash_back_TAKEN_BACK_raises_what_is_owed_and_picks_no_envelope(
+        self, auth_client, db, seed_user, card,
+    ):
+        """task#5679: the pane says which way it goes, and its bytes record it.
+
+        An envelope stands ready on the card's budget, so a pane that offered
+        this as a purchase would have one to offer.
+        """
+        a_transaction(
+            seed_user, name="Groceries", amount="200.00", is_envelope=True,
+        )
+        line = _money_in(db, seed_user, card, "CASH BACK", "-15.00")
+        page = _rendered(auth_client, _url(card.id))
+        said = _said(page)
+        assert f'{_TAKEN_BACK_WORDS} dated <span class="font-mono">' in said
+        assert _REDEMPTION_WORDS not in said
+        assert "-- choose where this goes --" not in page
+
+        answered = auth_client.post(
+            _url(card.id),
+            data=MultiDict(
+                reconcile_form_fields(page) + [("ok", str(line.id))],
+            ),
+        )
+
+        assert answered.status_code == 200
+        assert (
+            "<li>1 bank line(s) recorded as the card's cash back, under its "
+            "Cash back item.</li>"
+        ) in _said(answered.get_data(as_text=True))
+        (entry,) = db.session.query(TransactionEntry).all()
+        assert entry.transaction.template_id == held_cash_back_item(card.id).id
+        assert entry.amount == Decimal("15.00")
 
     def test_the_pane_says_which_CATEGORY_the_press_files_it_under(
         self, auth_client, db, seed_user,

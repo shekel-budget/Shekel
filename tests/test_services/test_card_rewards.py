@@ -17,14 +17,15 @@ the last saved one May 8**, so the saved schedule ends May 21.
 * :class:`TestTheRateAndTheDay` -- the purchase day's rate, earned on the
   posting day.
 * :class:`TestRedemptions` -- an entry under the Cash back item lowers the cash
-  back, whether a statement has shown it or not; other money into the card
-  moves nothing.
+  back, whether a statement has shown it or not, and one the card took back
+  puts it back (task#5679); other money into the card moves nothing.
 * :class:`TestAutomaticRedemptions` -- exactly the threshold, the day after the
   cash back reaches it, repeating; none by hand; none before the pass's day.
 * :class:`TestTheOpening` and :class:`TestPastTheSavedSchedule`.
 * :class:`TestRedeemingByHand` -- where a redemption by hand would leave the
   cash back short (task#5577): its own day, a later redemption's, never a
-  later refund's; the automatic redemptions worked out again over it.
+  later refund's or a day cash back is taken back; the automatic redemptions
+  worked out again over it.
 """
 
 from datetime import date
@@ -262,6 +263,24 @@ class TestRedemptions:
         assert _read(seed_user, card, _day(1, 21)).balance == Decimal("6.00")
         assert _read(seed_user, card, _day(1, 25)).balance == Decimal("5.00")
 
+    @pytest.mark.parametrize("shown", (True, False))
+    def test_cash_back_taken_back_puts_it_back_and_earns_nothing(
+        self, seed_user, seed_periods, shown,
+    ):
+        """$2.00 redeemed Jan 20 and taken back Jan 23: $4.00, then $6.00 again.
+
+        Jan 22: 3.00 + 3.00 - 2.00 = $4.00.  Jan 25: 4.00 + 2.00 = $6.00.  Read
+        as a purchase of $2.00 it would earn 2.00 x 1.5% = $0.03 and put
+        nothing back, so $4.03.
+        """
+        card = _visa(seed_user)
+        _bought(seed_user, seed_periods, card, ("200.00", _day(1, 6), _day(1, 6)))
+        _redemption(seed_user, card, "2.00", _day(1, 20), shown=True)
+        _redemption(seed_user, card, "-2.00", _day(1, 23), shown=shown)
+
+        assert _read(seed_user, card, _day(1, 22)).balance == Decimal("4.00")
+        assert _read(seed_user, card, _day(1, 25)).balance == Decimal("6.00")
+
     def test_other_money_into_the_card_moves_nothing(self, seed_user, seed_periods):
         """A $15.00 statement credit and a $100.00 payment: still $6.00 on Jan 25.
 
@@ -490,6 +509,29 @@ class TestRedeemingByHand:
         rewards = _read(seed_user, card, _day(1, 28))
 
         assert rewards.balance == Decimal("18.00")
+        assert rewards.short_after(_day(1, 20), Decimal("33.00")) is None
+
+    def test_a_later_day_cash_back_is_taken_back_is_not_asked(
+        self, seed_user, seed_periods,
+    ):
+        """The refund's case above, with $5.00 the card takes back on Jan 26.
+
+        Read Jan 28: 3.00 + 30.00 - 15.00 + 5.00 = $23.00.  All $33.00 redeemed
+        on Jan 20 ends that day at $0.00 and Jan 26 at 0.00 - 15.00 + 5.00 =
+        -$10.00, which is the refund's doing: nothing is redeemed that day, so
+        nothing is short.
+        """
+        card = _visa(seed_user, threshold_from_feb=False)
+        _bought(
+            seed_user, seed_periods, card,
+            ("2000.00", _day(1, 6), _day(1, 6)),
+            ("-1000.00", _day(1, 22), _day(1, 24)),
+        )
+        _redemption(seed_user, card, "-5.00", _day(1, 26), shown=True)
+
+        rewards = _read(seed_user, card, _day(1, 28))
+
+        assert rewards.balance == Decimal("23.00")
         assert rewards.short_after(_day(1, 20), Decimal("33.00")) is None
 
     def test_the_automatic_redemptions_are_worked_out_again_over_it(

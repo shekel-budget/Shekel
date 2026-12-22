@@ -331,6 +331,19 @@ under <strong>{{ add.income_category }}</strong>.
   <input type="hidden" name="destination-{{ card.line.line_id }}" value="income">
   {% if card.already_held %}{{ held_answer(card.line, card.panel.add, card.already_held, card.panel.add.separate_from) }}{% endif %}
 
+  {% elif offer.is_add and card.panel.add.takes_back_cash_back %}
+  {# CASH BACK THE CARD TOOK BACK (task#5679): the redemption arm above the
+     other way, an entry above zero under the same item, so it raises what is
+     owed.  No envelope is offered: a reward taken back is not spending. #}
+  <p class="small mb-2">
+    Add records this as cash back the card took back, under this card's
+    <strong>{{ card.panel.add.cash_back_item }}</strong> item, raising what you
+    owe on it, dated <span class="font-mono">{{ card.line.posted_on }}</span>,
+    {{ filed_under(card.panel.add) }}
+  </p>
+  <input type="hidden" name="destination-{{ card.line.line_id }}" value="income">
+  {% if card.already_held %}{{ held_answer(card.line, card.panel.add, card.already_held, card.panel.add.separate_from) }}{% endif %}
+
   {% elif offer.is_skip %}
   {# THE FOURTH VERB, LIT (plan step bank_import:X-gj-4b, rulings R-JG and
      R-HW).

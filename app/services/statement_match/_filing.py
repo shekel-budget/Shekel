@@ -457,11 +457,8 @@ def _redeems_on_a_fresh_line(
     about it.
 
     **It asks the MERCHANT, not the direction**, as
-    :meth:`~._bars.CreationBars.redeems_cash_back` does: a cash-back line going
-    OUT is no redemption (:func:`~._bars.line_pipeline`), so it derives a pass
-    that files nothing.  That costs one derivation in a case no real file holds
-    (none of the 17 cash-back lines in the owner's three card files goes out,
-    measured 2026-12-21), and skips no line the pass would file.
+    :meth:`~._bars.CreationBars.redeems_cash_back` does: cash back the card
+    took back is filed as cash back coming in is (task#5679).
 
     Args:
         bars: The pass's bars, from the answers it is then derived from.
@@ -615,7 +612,8 @@ def _inflow_filings(
     **Two arms decide WHETHER a deposit would be filed, and one helper says
     whether it is** (:func:`_held_back`):
 
-    * **A redemption** (step#1038, ruling#5675): a line the card's statement
+    * **A redemption, or one the card took back** (step#1038, ruling#5675,
+      task#5679): a line the card's statement
       calls cash back (:attr:`~._leftovers.RecordableInflow.redeemed_under`)
       is recorded under the card's Cash back item whatever was answered, so
       no placement is read for one and no rule is needed.
@@ -725,8 +723,7 @@ def file_new_swipes(scope: ReviewScope, import_id: int) -> RuleFiling:
     # else is read.  Past that, the pass has work only where a rule places
     # something (:func:`_has_a_filing_rule`, exact for that half) or a fresh
     # line is the card's cash back, which ruling#5675 files with no rule
-    # (:func:`_redeems_on_a_fresh_line`, which derives the pass for a cash-back
-    # line going out too and files nothing for it).  It is worth naming rather
+    # (:func:`_redeems_on_a_fresh_line`).  It is worth naming rather
     # than leaving to the general path because that derivation is not free on
     # the WRITE door: measured on the developer's own account 2026-08-26,
     # ``ReviewScope.build`` plus ``review_set`` is 0.59-0.75 s and 202

@@ -456,12 +456,14 @@ class CreationBars:
         return merchant_id in self.filed.payments_received
 
     def redeems_cash_back(self, merchant_id: "int | None") -> bool:
-        """Return whether money coming in from this merchant redeems cash back.
+        """Return whether this merchant's lines are this card's cash back.
 
         step#1038, ruling#5568: a redemption is an entry under the card's one Cash
         back item, so a line the card's own statement calls cash back is one
         **before any answer the owner gave is read**, as a payment to the card
-        is (:func:`line_pipeline`).  It is the ONE statement of which lines
+        is (:func:`line_pipeline`).  **In both directions** (task#5679): money
+        going out under the name is cash back the card took back, an entry
+        above zero under the same item.  It is the ONE statement of which lines
         those are, asked by every reader: the routing, the income door that
         records one under the item (:func:`~._income.record_income_from_line`),
         the rule door that refuses an answer for such a merchant
@@ -472,10 +474,6 @@ class CreationBars:
         only a credit card holds cash back (:mod:`app.card_only_infrastructure`):
         the same words on another account's import name nothing this app can
         hold, so such a line is the ordinary deposit it always was.
-
-        The merchant's fact, as :meth:`pays_this_account` is: whether one LINE
-        is a redemption turns on its direction too, which :func:`line_pipeline`
-        asks.
 
         Args:
             merchant_id: The line's merchant row, or ``None``, which is never
@@ -494,7 +492,7 @@ class CreationBars:
         income and on a card it is not.**  A card owes money, so what comes in
         is a payment, a refund, or cash back, and two of those are told apart
         before this is reached (:func:`line_pipeline`): a payment by its bar,
-        and cash back as a redemption (:meth:`redeems_cash_back`).  What is
+        and cash back by its name (:meth:`redeems_cash_back`).  What is
         left is a refund, which goes back into the envelope the owner names:
         the purchase door's.
 
@@ -766,16 +764,17 @@ def line_pipeline(
     (:func:`~._stating.state_rules`); one stored before the card's words were
     known to mean a payment would otherwise file it as income.
 
-    **Cash back coming in on a card is the INCOME pipeline's whatever was
-    answered** (step#1038, ruling#5568): it is a redemption, which the income
+    **A card's cash back is the INCOME pipeline's whatever was answered**
+    (step#1038, ruling#5568): it is a redemption, which the income
     door records under the card's Cash back item
     (:meth:`CreationBars.redeems_cash_back`).  An answer the owner stored
     before that ruling, an envelope or an income category, would otherwise
     file it as a refund or as income under that category, and the rewards it
-    redeemed would never leave the card's cash back.  **Money going OUT under
-    a cash-back name is not a redemption**, and it routes as it did before:
-    no real file holds one (none of the 17 cash-back lines in the three real
-    card files goes out, 2026-12-21).
+    redeemed would never leave the card's cash back.  **Its direction is not
+    asked** (task#5679): money going OUT under a cash-back name undoes a
+    redemption, so the same door records it under the same item, and as a
+    purchase it would count a reward taken back as spending.  No real file
+    holds one (0 of the 17 cash-back lines in three card files, 2026-12-21).
 
     Args:
         amount: The line's own figure, on the bank's convention.
@@ -790,7 +789,7 @@ def line_pipeline(
     """
     if bars.pays_this_account(merchant_id):
         return LinePipeline.PURCHASE
-    if bars.redeems_cash_back(merchant_id) and is_inflow(amount):
+    if bars.redeems_cash_back(merchant_id):
         return LinePipeline.INCOME
     rule = rules.get(merchant_id)
     return pipeline_for(

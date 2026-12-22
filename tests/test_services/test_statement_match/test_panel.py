@@ -164,7 +164,8 @@ class TestTheADDVerbSaysWHICHActItPerforms:
         without a pane would render NOTHING -- which is why the partition is
         graded here rather than trusted.  *There were two until
         task#5052 gave a credit card's cash back a pane of its own, and three
-        until step#1038 made cash back a redemption with a pane of its own.*
+        until step#1038 made cash back a redemption with a pane of its own,
+        and four until task#5679 gave cash back the card took back one.*
         """
         tab = AddTab(
             act=act, destinations=(), placement=None, records_a_refund=False,
@@ -172,7 +173,7 @@ class TestTheADDVerbSaysWHICHActItPerforms:
         )
         assert [
             tab.records_a_purchase, tab.records_income, tab.credits_this_card,
-            tab.redeems_cash_back,
+            tab.redeems_cash_back, tab.takes_back_cash_back,
         ].count(True) == 1
 
     def test_a_line_ruling_R_GJ_bars_has_no_ADD_ACT_AT_ALL(

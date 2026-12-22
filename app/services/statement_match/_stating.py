@@ -321,8 +321,9 @@ def _reject_spending_answer(
     a budget line nor income, and no answer but *never a purchase* is true of
     it.  Its refusal says to match the line, which the first cannot.
 
-    **And cash back the card gave** (step#1038, ruling#5568): every such line
-    coming in is an entry under the card's Cash back item whatever was answered
+    **And cash back the card gave, or took back** (step#1038, ruling#5568,
+    task#5679): every such line is an entry under the card's Cash back item
+    whatever was answered
     (:meth:`~._bars.CreationBars.redeems_cash_back`), so an envelope or an
     income category stated for its merchant is an answer nothing would ever
     read.  The item is where the owner files it, under a category of their

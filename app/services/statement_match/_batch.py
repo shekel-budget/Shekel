@@ -596,11 +596,11 @@ def _apply_incomes(tally, batch: ReviewedBatch, adds: AddPass) -> None:
             tally.uncategorized += 1 if filed_under.category is None else 0
         tally.applied.append(AppliedItem(
             line_ids=line_ids, summary=income_summary(deposited),
-            # **Already the BANK's own direction.**  An income row's cash
-            # effect is POSITIVE and so is the line it was built from
-            # (``_income._load_line`` refuses anything else by name), so unlike
-            # the purchase arm above there is no sign to flip -- and flipping
-            # one here would report a deposit as a withdrawal.
+            # **Already the BANK's own direction**, the line's own figure as the
+            # door recorded it: positive for a deposit or a redemption, below
+            # zero for cash back the card took back (task#5679).  So unlike the
+            # purchase arm above there is no sign to flip -- and flipping one
+            # here would report a deposit as a withdrawal.
             amount=deposited.amount,
             cash_back_item=filed_under.cash_back_item,
         ))

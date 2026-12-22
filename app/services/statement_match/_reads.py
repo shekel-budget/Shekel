@@ -209,7 +209,8 @@ class ReviewSet:  # pylint: disable=too-many-instance-attributes
             task#5052, ruling#5048), which wait on being matched to
             the transfer that made them.  A SUBSET of ``unmatched`` like the
             two lists above it.
-        recordable_inflows: The unmatched INFLOW lines, each with the period
+        recordable_inflows: The unmatched INFLOW lines, and cash back a card
+            took back (task#5679), each with the period
             that would hold it (:class:`RecordableInflow`, ruling **bank_import:R-GW**).
             The mirror of ``creatable`` on the direction that had no door at
             all until plan step ``bank_import:X-gf-1``: no inflow could be a

@@ -6,9 +6,8 @@ routing WAN ingress through nginx.
 from __future__ import annotations
 
 import pytest
-import yaml
 
-from tests.test_deploy._compose import BASE_COMPOSE
+from tests.test_deploy._compose import BASE_COMPOSE, load_compose
 
 from ._helpers import (
     PROD_COMPOSE_OVERRIDE,
@@ -36,17 +35,11 @@ class TestProdComposeNetworkTopology:
     @pytest.fixture(scope="class")
     @classmethod
     def parsed(cls) -> dict:
-        """Parse the prod compose override into a Python dict.
-
-        ``yaml.safe_load`` is the standard tool here: we never need
-        to construct arbitrary Python objects from this file, just
-        read its mapping/list shape.  PyYAML is in the lock's dev
-        group (``pyproject.toml``), which every suite run installs,
-        so a missing import would surface earlier as a suite-level
-        failure rather than masking a regression here.
+        """Parse the prod compose override into a Python dict, as
+        ``load_compose`` reads a compose file: its mapping/list shape,
+        compose's ``!override`` tag included, and no Python object.
         """
-        with PROD_COMPOSE_OVERRIDE.open(encoding="utf-8") as fh:
-            return yaml.safe_load(fh)
+        return load_compose(PROD_COMPOSE_OVERRIDE)
 
     @pytest.fixture(scope="class")
     @classmethod

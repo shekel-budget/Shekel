@@ -7,9 +7,11 @@ the migrate service logs in as the owner.  So the reconcile script:
 
 * makes ``secrets/owner_role_password``: ``.env``'s ``OWNER_ROLE_PASSWORD``
   when that holds a real value, else a new URL-safe one, never printed;
-* sets each secret file's mode for the container user that reads it, on every
+* sets each secret file's mode for the container users that read it, on every
   run, a file already there included: 0644 for the three the database
-  container reads, 0600 for the two the app alone reads, 0640 for Valkey's;
+  container reads and for Valkey's, and 0640 for the two the app alone reads,
+  which it first gives the group the app service is given (its ``group_add``),
+  by ``sudo`` and only where a file is not in it yet (ruling#5384);
 * never writes the placeholder its step 4 leaves in ``.env`` into a file as
   the secret, and refuses a migrated secret ``.env`` holds no value for;
 * leaves the owner's placeholder in the rewritten ``.env``, which the base
@@ -19,7 +21,7 @@ the migrate service logs in as the owner.  So the reconcile script:
 * asks the pinned image whether it holds the migrate service's entrypoint
   before it says what to run next, and prints no recreate to a host whose
   image does not (task#4771): under the files it just copied, that
-  recreate would leave nothing serving.
+  recreate would leave nothing serving, so it names ``shekel-deploy``.
 
 **The script is never run whole here**: it writes production's
 ``/opt/docker/shekel`` (a hardcoded ``PROD_ROOT``).  Each test runs some of
@@ -27,10 +29,12 @@ its steps, read from its text, with ``PROD_ROOT`` a temporary tree, and
 :func:`_run_steps` refuses a piece of text that sets ``PROD_ROOT`` itself, so
 the script's own value never reaches a test.  Steps 3, 4 and 7 write under
 ``$PROD_ROOT`` alone; a step that spelled production's path outright would
-still reach it, and none does.  Step 7's ``docker`` is a stub's, whose
-``DOCKER_HOST`` names no daemon: its ``docker compose config`` and the pinned
-image's answer.  The expected modes are worked from which container user reads each file
-(``deploy/docker-compose.prod.yml``, DOCKER SECRETS).
+still reach it, and none does.  ``docker`` is a stub's, whose ``DOCKER_HOST``
+names no daemon: step 3's and step 7's ``docker compose config`` and the
+pinned image's answer.  ``sudo`` is a stub's too, which runs nothing: a test
+cannot give a file a group its user is not in, so step 3's call is graded by
+what it asks and when.  The expected modes are worked from which container user
+reads each file (``deploy/docker-compose.prod.yml``, DOCKER SECRETS).
 """
 from __future__ import annotations
 
@@ -50,6 +54,7 @@ import pytest
 from tests.test_deploy._compose import (
     BASE_COMPOSE,
     PROD_COMPOSE_OVERRIDE,
+    RENDER_TIMEOUT_S,
     config,
     production_compose_environment,
     rendered,
@@ -77,15 +82,19 @@ _HELPERS = section_text(
 _STEP_ENDS = {"3": "# ── 4.", "4": "# ── 5.", "7": None}
 
 #: Each file under ``secrets/``, the ``.env`` variable it comes from, and the
-#: mode its readers need.
+#: mode its readers need (ruling#5384).
 _SECRET_FILES = {
-    "secret_key": ("SECRET_KEY", 0o600),
-    "totp_encryption_key": ("TOTP_ENCRYPTION_KEY", 0o600),
+    "secret_key": ("SECRET_KEY", 0o640),
+    "totp_encryption_key": ("TOTP_ENCRYPTION_KEY", 0o640),
     "postgres_password": ("POSTGRES_PASSWORD", 0o644),
     "app_role_password": ("APP_ROLE_PASSWORD", 0o644),
     "owner_role_password": ("OWNER_ROLE_PASSWORD", 0o644),
-    "valkey_password": ("SHEKEL_VALKEY_PASSWORD", 0o640),
+    "valkey_password": ("SHEKEL_VALKEY_PASSWORD", 0o644),
 }
+
+#: The files the app alone reads, which step 3 gives the app's group: the app
+#: service is given none of the others' groups, so it reads them as "other".
+_APP_GROUP_FILES = ("secret_key", "totp_encryption_key")
 
 #: The secrets a ``.env`` must hold a value for, since no new one can be made
 #: in their place, each a value no other contains.  Each is one letter
@@ -110,11 +119,13 @@ _NEW_PASSWORD = re.compile(r"[A-Za-z0-9_-]{43}")
 #: render's environment holds it.
 _PIN = production_compose_environment()["SHEKEL_IMAGE"]
 
-#: The stub's answers to step 7: the merged config, as the three fields its
-#: sanity checks look for; the same config as JSON, the file ``merged.json``
-#: beside the stub; and the pinned image's answer, the status in
-#: ``image.status``.
-_STEP_SEVEN_ARMS = r"""
+#: The stub's answers to steps 3 and 7: step 3's render of the repository's
+#: compose files and step 7's of the copies, as JSON, each the file
+#: ``merged.json`` beside the stub; step 7's merged config as YAML, as the three
+#: fields its sanity checks look for; and the pinned image's answer, the status
+#: in ``image.status``.
+_STUB_ARMS = r"""
+    "compose -f "*" config --no-interpolate --format json") cat "$(dirname "$0")/merged.json" ;;
     "compose config") printf 'services:\n  app:\n    read_only: true\n    networks:\n      shekel-frontend: null\nsecrets:\n' ;;
     "compose config --format json") cat "$(dirname "$0")/merged.json" ;;
     "run "*) exit "$(cat "$(dirname "$0")/image.status")" ;;
@@ -125,6 +136,57 @@ _STEP_SEVEN_ARMS = r"""
 def _production_config() -> str:
     """Production's two compose files as ``docker compose config`` renders them, as JSON."""
     return json.dumps(rendered(BASE_COMPOSE, PROD_COMPOSE_OVERRIDE))
+
+
+def _with_app_groups(groups: list[str] | None) -> str:
+    """Production's render (:func:`_production_config`) with the app service given *groups*
+    beyond its image's own, or given none at all for ``None``.
+
+    Returns:
+        The render, as JSON.
+    """
+    merged = json.loads(_production_config())
+    if groups is None:
+        del merged["services"]["app"]["group_add"]
+    else:
+        merged["services"]["app"]["group_add"] = groups
+    return json.dumps(merged)
+
+
+def _app_group() -> str:
+    """The group production's render gives the app service beyond its image's own: its one
+    ``group_add`` entry (ruling#5385)."""
+    (group,) = json.loads(_production_config())["services"]["app"]["group_add"]
+    return group
+
+
+def _sudo_stub(bin_dir: Path) -> None:
+    """Install a ``sudo`` that runs nothing.
+
+    Each call is appended to ``sudo.log`` beside it, a line each: its words, each in
+    brackets, then ``mode=`` and the mode its last word's file has at that moment, so a test
+    reads what was asked and whether the file was still closed when it was.  It exits the
+    status in ``sudo.status``.
+
+    Args:
+        bin_dir: Directory placed first on ``PATH``, which already exists.
+    """
+    stub = bin_dir / "sudo"
+    stub.write_text(
+        "#!/usr/bin/env bash\n"
+        "{ printf '[%s]' \"$@\"; printf ' mode=%s\\n' \"$(stat -c %a \"${@: -1}\")\"; }"
+        f" >>'{bin_dir}/sudo.log'\n"
+        f"exit \"$(cat '{bin_dir}/sudo.status')\"\n",
+        encoding="utf-8",
+    )
+    stub.chmod(0o755)
+
+
+def _sudo_calls(tmp_path: Path) -> list[str]:
+    """Every call the ``sudo`` stub logged under *tmp_path*, a line each; none when it was
+    never called."""
+    log = tmp_path / "bin" / "sudo.log"
+    return log.read_text(encoding="utf-8").splitlines() if log.exists() else []
 
 
 def _env_text(values: dict[str, str]) -> str:
@@ -165,22 +227,25 @@ def _prod_tree(tmp_path: Path, env: dict[str, str]) -> Path:
 
 def _run_steps(tmp_path: Path, root: Path, *steps: str,
                image_status: int = 0, merged: str | None = None,
-               ) -> subprocess.CompletedProcess:
+               sudo_status: int = 0) -> subprocess.CompletedProcess:
     """Run the script's *steps*, read from its text, in order, against *root*.
 
     The helpers run first, then each step's section, with ``REPO_ROOT`` this
-    checkout and ``PROD_ROOT`` *root*.  ``docker`` is a stub answering step
-    7's questions.
+    checkout and ``PROD_ROOT`` *root*.  ``docker`` is a stub answering steps 3
+    and 7's questions, and ``sudo`` one that runs nothing (:func:`_sudo_stub`),
+    so no test reaches the real one.
 
     Args:
         tmp_path: pytest's per-test temporary directory, which holds *root*
-            and the stub.
+            and the stubs.
         root: The temporary ``PROD_ROOT``.
         steps: The steps' numbers, ``"3"``, ``"4"`` or ``"7"``.
         image_status: What ``docker run`` on the pinned image exits with: 0
             when it holds the program asked of it, 1 when it does not, any
             other when docker could not run it.
-        merged: The merged config as JSON; production's when omitted.
+        merged: The merged config as JSON, which steps 3 and 7 are each
+            given; production's when omitted.
+        sudo_status: What ``sudo`` exits with.
 
     Returns:
         The completed process.
@@ -197,12 +262,13 @@ def _run_steps(tmp_path: Path, root: Path, *steps: str,
     assert root.is_relative_to(tmp_path), root
     bin_dir = tmp_path / "bin"
     if not bin_dir.exists():
-        docker_stub(bin_dir, arms=_STEP_SEVEN_ARMS)
+        docker_stub(bin_dir, arms=_STUB_ARMS)
+        _sudo_stub(bin_dir)
     (bin_dir / "image.status").write_text(str(image_status), encoding="utf-8")
-    if "7" in steps:
-        (bin_dir / "merged.json").write_text(
-            _production_config() if merged is None else merged, encoding="utf-8",
-        )
+    (bin_dir / "sudo.status").write_text(str(sudo_status), encoding="utf-8")
+    (bin_dir / "merged.json").write_text(
+        _production_config() if merged is None else merged, encoding="utf-8",
+    )
     return run_bash(
         'REPO_ROOT="$1"; PROD_ROOT="$2"; shift 2\n'
         'for piece in "$@"; do eval "$piece"; done',
@@ -245,7 +311,8 @@ class TestStepThreeMakesEachFileAtItsReadersMode:
         it (the db's uid 70 cannot), ``postgres_password`` at the old
         runbook's 0644, a ``.env`` holding the placeholder for each of the
         five and no ``OWNER_ROLE_PASSWORD``.  Every value is kept, the web
-        login's file is opened to 0644, and the owner's is new."""
+        login's file is opened to 0644, Valkey's too, the two the app alone
+        reads go to 0640 in the app's group, and the owner's is new."""
         measured = {
             "secret_key": 0o600, "totp_encryption_key": 0o600,
             "postgres_password": 0o644, "app_role_password": 0o600,
@@ -263,6 +330,9 @@ class TestStepThreeMakesEachFileAtItsReadersMode:
             assert path.read_text(encoding="utf-8") == f"kept-{name}-0123456789"
             assert f"{path} already non-empty -- keeping its value" in result.stderr
         assert _mode(root / "secrets" / "app_role_password") == 0o644
+        assert _mode(root / "secrets" / "valkey_password") == 0o644
+        for name in _APP_GROUP_FILES:
+            assert _mode(root / "secrets" / name) == 0o640, name
         owner = root / "secrets" / "owner_role_password"
         assert _NEW_PASSWORD.fullmatch(owner.read_text(encoding="utf-8"))
         assert _mode(owner) == 0o644
@@ -337,6 +407,101 @@ class TestStepThreeMakesEachFileAtItsReadersMode:
             in result.stderr
         ), result.stderr
         assert not target.exists()
+
+
+class TestStepThreeGivesTheAppOnlyFilesTheAppsGroup:
+    """Step 3: ``secret_key`` and ``totp_encryption_key`` in the group compose gives the app.
+
+    The app service is given one group beyond its image's own (its ``group_add``,
+    ruling#5385), whatever image runs, so the two files the app alone reads are of that group
+    at 0640 (ruling#5384): this release's image reads them through it, and one from before
+    ruling#5382, uid 1000, as their owner.  The invoking user is not in that group, so giving
+    it takes ``sudo``.
+    """
+
+    def test_each_is_given_the_apps_group_while_it_is_still_closed(self, tmp_path):
+        """One ``sudo chgrp`` each, of the group production's render gives the app, asked
+        while the file is still at the 0600 it was written at, so it is never open to the
+        invoking user's own group; no other file is asked about.  The run says what it
+        changed, and asked compose for the repository's two files, unrendered."""
+        root = _prod_tree(tmp_path, _MIGRATED)
+        result = _run_steps(tmp_path, root, "3")
+        assert result.returncode == 0, _output(result)
+        group = _app_group()
+        paths = [root / "secrets" / name for name in _APP_GROUP_FILES]
+        assert _sudo_calls(tmp_path) == [
+            f"[chgrp][{group}][{path}] mode=600" for path in paths]
+        for path in paths:
+            assert f"gave {path} group {group} (it was {path.stat().st_gid})" in result.stdout
+        calls = (tmp_path / "bin" / "argv.log").read_text(encoding="utf-8").splitlines()
+        assert (
+            f"[compose][-f][{_REPO_ROOT}/docker-compose.yml]"
+            f"[-f][{_REPO_ROOT}/deploy/docker-compose.prod.yml]"
+            "[config][--no-interpolate][--format][json]"
+        ) in calls, calls
+
+    def test_the_command_it_asks_compose_with_names_the_apps_group(self, tmp_path):
+        """The words step 3 handed the stub, run by the real ``docker compose`` with no
+        variable of ``.env``'s set and from another directory: it renders, and names the
+        group production's render gives the app.  So the group comes from the compose files
+        themselves, and step 3 needs no value step 4 has yet to write."""
+        root = _prod_tree(tmp_path, _MIGRATED)
+        result = _run_steps(tmp_path, root, "3")
+        assert result.returncode == 0, _output(result)
+        calls = (tmp_path / "bin" / "argv.log").read_text(encoding="utf-8").splitlines()
+        (asked,) = [call for call in calls if call.startswith("[compose][-f]")]
+        ran = subprocess.run(
+            ["docker", *re.findall(r"\[([^\]]*)\]", asked)], capture_output=True, text=True,
+            timeout=RENDER_TIMEOUT_S, check=False, cwd=tmp_path,
+            env={"PATH": production_compose_environment()["PATH"]},
+        )
+        assert ran.returncode == 0, ran.stderr
+        assert json.loads(ran.stdout)["services"]["app"]["group_add"] == [_app_group()]
+
+    def test_a_file_already_in_the_apps_group_asks_no_sudo(self, tmp_path):
+        """A run that changes no group asks for no password: with the app's group the one
+        the files are made in, ``sudo`` is never called and each file is still 0640."""
+        root = _prod_tree(tmp_path, _MIGRATED)
+        made_in = str((root / "secrets").stat().st_gid)
+        result = _run_steps(tmp_path, root, "3", merged=_with_app_groups([made_in]))
+        assert result.returncode == 0, _output(result)
+        assert _sudo_calls(tmp_path) == []
+        assert "gave " not in result.stdout
+        for name in _APP_GROUP_FILES:
+            assert _mode(root / "secrets" / name) == 0o640, name
+
+    def test_a_refused_sudo_stops_the_run_with_the_file_still_closed(self, tmp_path):
+        """``sudo`` exits 1 (a wrong password, or no right to run it): the run stops at the
+        first file, naming the command, the file and its group, and the file is left at the
+        0600 it was written at, never opened to the invoking user's group; the next file is
+        not made."""
+        root = _prod_tree(tmp_path, _MIGRATED)
+        result = _run_steps(tmp_path, root, "3", sudo_status=1)
+        assert result.returncode == 1, _output(result)
+        target = root / "secrets" / _APP_GROUP_FILES[0]
+        assert (
+            f"FATAL: sudo chgrp {_app_group()} {target} failed (exit 1): {target} is left"
+            f" in group {target.stat().st_gid} at its mode before this run"
+        ) in result.stderr, result.stderr
+        assert _mode(target) == 0o600
+        assert not (root / "secrets" / _APP_GROUP_FILES[1]).exists()
+
+    @pytest.mark.parametrize("groups", [None, [], "two"], ids=["none", "empty", "two"])
+    def test_compose_files_giving_the_app_no_one_group_stop_the_run_first(
+        self, tmp_path, groups,
+    ):
+        """Compose files that give the app no group, or two, name no group for the files:
+        the run stops before it writes any file, saying where it looked."""
+        root = _prod_tree(tmp_path, _MIGRATED)
+        given = [_app_group()] * 2 if groups == "two" else groups
+        result = _run_steps(tmp_path, root, "3", merged=_with_app_groups(given))
+        assert result.returncode == 1, _output(result)
+        assert (
+            "FATAL: could not read the app service's one added group (its group_add) from"
+            f" the compose files in {_REPO_ROOT}"
+        ) in result.stderr, result.stderr
+        assert not list((root / "secrets").iterdir())
+        assert _sudo_calls(tmp_path) == []
 
 
 def _env_values(text: str) -> dict[str, str]:
@@ -538,15 +703,12 @@ class TestTheClosingTextIsWhatThePinnedImageCanRun:
         assert "    docker compose up -d\n" in ending
         assert "DO NOT RECREATE" not in ending
 
-    def test_an_image_without_it_is_given_no_recreate_and_the_runbook(self, tmp_path):
+    def test_an_image_without_it_is_given_no_recreate_and_shekel_deploy(self, tmp_path):
         """An image from before card step#2166, under files whose migrate
         service it cannot run: the text prints no docker command, says which
-        image lacks which program, and names the runbook's section and the
-        two paths that section's rollback needs.
-
-        The section is history once production runs the card, and whoever
-        deletes it meets this test: the text must then name what replaces it.
-        """
+        image lacks which program, names ``shekel-deploy`` and the runbook's
+        section on it to pin one that holds it, and the two paths that hold
+        what the run replaced, the snapshot first."""
         result, ending, root = self._ending(tmp_path, image_status=1)
         assert result.returncode == 0, _output(result)
         assert "RECONCILIATION COMPLETE -- DO NOT RECREATE THE STACK." in ending
@@ -558,9 +720,13 @@ class TestTheClosingTextIsWhatThePinnedImageCanRun:
         (snapshot,) = root.glob(".reconcile-snapshot-*")
         (backup,) = root.glob(".env.bak.*")
         assert lines.index(str(snapshot)) < lines.index(str(backup)), ending
-        heading = "The deploy moves out of the web container (step#2166)"
-        assert f'docs/runbook/2_deployment.md, 2.6, "{heading}"' in " ".join(lines)
-        assert f"#### {heading}\n" in _DEPLOYMENT_RUNBOOK.read_text(encoding="utf-8")
+        assert (
+            "Then pin an image that holds that program with shekel-deploy"
+            " (docs/runbook/2_deployment.md 2.1)"
+        ) in " ".join(lines), ending
+        runbook = _DEPLOYMENT_RUNBOOK.read_text(encoding="utf-8")
+        (section,) = re.findall(r"^### 2\.1 .*?(?=^### )", runbook, flags=re.S | re.M)
+        assert "scripts/owner_entrypoint.sh" in section, section
 
     @pytest.mark.parametrize("status", [125, 126, 127])
     def test_an_image_docker_cannot_ask_stops_the_run_with_neither(

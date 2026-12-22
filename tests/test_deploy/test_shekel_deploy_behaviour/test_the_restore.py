@@ -166,6 +166,19 @@ class TestARestoreReturnsToTheVersionOnTheDump:
         assert f"does not run {_OLD_SHORT} healthy" in _as_read(result.stderr), (
             _said(result, stack.invocations))
 
+    def test_an_app_that_will_not_stop_ends_it_before_anything_is_changed(self, stack):
+        """docker refuses the stop: no safety dump, no pin written, nothing restored or started.
+        An app still serving would write between the safety dump and the restore, and what it
+        wrote would be in neither."""
+        result = _restore(stack, _dump(stack), stop_rc="1")
+        calls = stack.invocations
+        assert result.returncode == 1, _said(result, calls)
+        assert calls[-1] == "stop probe-app", _said(result, calls)
+        assert ("could not stop probe-app (docker's error is above). Nothing has been changed."
+                in _as_read(result.stderr)), _said(result, calls)
+        assert stack.pin == _NEW, _said(result, calls)
+        assert not list(stack.backup_dir.glob("pre_restore_safety_*")), _said(result, calls)
+
     def test_a_restore_that_stops_part_way_says_so_with_the_pin_moved(self, stack):
         """restore.sh refuses (its safety dump fails): the pin is the version's, nothing is
         restored, and the run says to run it again once what stopped it is put right."""

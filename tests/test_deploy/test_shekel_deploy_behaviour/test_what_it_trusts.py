@@ -107,6 +107,18 @@ class TestAPathOthersCanWriteStopsTheRun:
         result = stack.run(health="healthy", **_NO_MIGRATIONS)
         _refused(stack, result, deep, "is writable by another account")
 
+    def test_a_folder_of_the_stack_that_cannot_be_listed_is_refused(self, stack):
+        """A folder in the stack's the run cannot open: what it could not list it could not
+        check, so it refuses rather than pass over it, naming the stack's folder."""
+        closed = stack.shekel_dir / "secrets"
+        closed.mkdir()
+        closed.chmod(0o000)
+        try:
+            result = stack.run(health="healthy", **_NO_MIGRATIONS)
+        finally:
+            closed.chmod(0o700)
+        _refused(stack, result, stack.shekel_dir, "holds an entry this account cannot list")
+
     def test_the_ntfy_token_s_folder_is_refused_though_the_token_is_absent(self, stack):
         """The token is sent to ntfy, so the folder it would be read from counts before any
         token is there: another account could put a link to any file of root's in it."""

@@ -125,8 +125,10 @@ class _AppContainer:
 
 
 def _restore_stub(bin_dir: Path, *, app: _AppContainer = _AppContainer(),
-                  failing: frozenset[str] = frozenset()) -> Path:
-    """Install the ``docker`` and ``sleep`` stubs the restore meets.
+                  failing: frozenset[str] = frozenset(),
+                  as_root: bool = False) -> Path:
+    """Install the ``docker`` and ``sleep`` stubs the restore meets, and for
+    *as_root* an ``id`` that answers root's number, 0.
 
     The app container is *app*.  Each step named in *failing* exits 1:
     ``hook-check`` (the provisioning script's prerequisite check),
@@ -144,6 +146,7 @@ def _restore_stub(bin_dir: Path, *, app: _AppContainer = _AppContainer(),
         bin_dir: Directory placed first on ``PATH``.
         app: The app container docker reports.
         failing: The steps whose call exits 1.
+        as_root: Whether the script finds itself running as root.
 
     Returns:
         The invocation log's path.
@@ -160,7 +163,7 @@ def _restore_stub(bin_dir: Path, *, app: _AppContainer = _AppContainer(),
         """The stub's exit for *step*'s call."""
         return "exit 1" if step in failing else "exit 0"
 
-    return docker_stub(bin_dir, labels=app.labels, arms=f"""
+    log = docker_stub(bin_dir, labels=app.labels, arms=f"""
         *State.Health.Status*) {health_arm} ;;
         *State.Running*) cat '{bin_dir.parent}/running.out'; exit {app.status} ;;
         "inspect probe-app") {"exit 0" if app.exists else "exit 1"} ;;
@@ -176,6 +179,10 @@ def _restore_stub(bin_dir: Path, *, app: _AppContainer = _AppContainer(),
         "compose "*" config --quiet") {outcome("config")} ;;
         "compose "*" up "*) {outcome("up")} ;;
         """)
+    if as_root:
+        (bin_dir / "id").write_text("#!/usr/bin/env bash\necho 0\n", encoding="utf-8")
+        (bin_dir / "id").chmod(0o755)
+    return log
 
 
 #: The restore's configuration block, read from its text: the probe names a
@@ -183,6 +190,11 @@ def _restore_stub(bin_dir: Path, *, app: _AppContainer = _AppContainer(),
 _RESTORE_CONFIG = section_text(
     _RESTORE, "# ── Configuration", "# ── Functions",
 )
+
+
+#: How the restore is started here, as an operator starts it in its checkout: what it names
+#: itself by.
+_STARTED_AS = "./scripts/restore.sh"
 
 
 def _restore_functions(tmp_path: Path, program: str, *args: str,
@@ -207,7 +219,7 @@ def _restore_functions(tmp_path: Path, program: str, *args: str,
         'source "$1"; DB_CONTAINER=probe-db; APP_CONTAINER=probe-app; '
         'eval "$2"; eval "$3"; shift 3\n' + program,
         str(_BACKUP_LIB), _RESTORE_CONFIG, every_function_text(_RESTORE),
-        *args, path_prefix=tmp_path / "bin",
+        *args, path_prefix=tmp_path / "bin", started_as=_STARTED_AS,
     )
     return result, log.read_text(encoding="utf-8").splitlines()
 

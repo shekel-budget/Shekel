@@ -292,9 +292,10 @@ trusted() {
     # into the folders it names.
     #
     # Where the walk meets nothing it stops, content: nothing is there to
-    # read, and only root or this account could put something there, the
-    # folder holding it having passed.  An entry `stat` cannot read is one
-    # this run cannot read either.
+    # read.  Only root or this account can put something there later, the
+    # folder holding it having passed, unless that folder is a sticky one
+    # open to others, where any account can: no path of production's lies in
+    # one.  An entry `stat` cannot read is one this run cannot read either.
     local path="$1" reached="" rest part entry info uid mode type links=0
     [[ "$path" == /* ]] || _untrusted "$path" "is not an absolute path" "$path"
     entry=/

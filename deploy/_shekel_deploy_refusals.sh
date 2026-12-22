@@ -6,12 +6,13 @@
 # deploy/shekel-deploy.sh loads it from beside itself, as it loads
 # _shekel_deploy_lib.sh, and refuses to start without it.  Each function here
 # is one way a failure is met without the automatic rollback: it names why,
-# what the pin was left at, and the way back, which its output and its alert
-# both give as it is typed in production, alerts, and exits 1.  Moved whole
-# from _shekel_deploy_lib.sh so no file of the deploy passes the 1,000-line
-# rule (ruling#3544).  They read the settings and the run's state from the
-# script's globals, and call the library's helpers, so they mean nothing
-# sourced anywhere else.
+# what the pin was left at, and the way back, alerts, and exits 1.  Its output
+# and its alert both give the way back as the command typed in production,
+# but for `refuse_layout`'s, which no one command makes: it names what going
+# back takes.  Moved whole from _shekel_deploy_lib.sh so no file of the deploy
+# passes the 1,000-line rule (ruling#3544).  They read the settings and the
+# run's state from the script's globals, and call the library's helpers, so
+# they mean nothing sourced anywhere else.
 # shellcheck shell=bash
 
 # shellcheck disable=SC2154 ## old_ref, old_short and new_short are the

@@ -277,7 +277,7 @@ def test_the_sudo_rule_parses_and_lets_its_group_run_the_deploy_and_the_installe
     assert f"g {group} -" in made.splitlines()
     named = set(commands.split(", "))
     assert named == SUDO_COMMANDS
-    # Of the launcher's three links, the package's, the rule names the normal command alone.
+    # Of the launcher's four links, the package's, the rule names the normal command alone.
     assert {f"/{path}" for path in COMMANDS} & named == {"/usr/local/bin/shekel-deploy"}
 
 

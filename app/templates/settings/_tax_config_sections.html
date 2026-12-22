@@ -31,6 +31,7 @@
           <th>Type</th>
           <th>Rate</th>
           <th>Std. Deduction</th>
+          <th>Paychecks Withhold On</th>
         </tr>
       </thead>
       <tbody>
@@ -45,6 +46,24 @@
             {% for status, deduction in state.standard_deduction.items() %}
             <div>{{ status.value|replace('_', ' ')|title }}: {{ money(deduction, cents=false) }}</div>
             {% endfor %}
+          </td>
+          {# An employer withholds on the state's withholding instructions, not
+             its return (ruling#5239, step#2682): North Carolina's NC-30.  The
+             rate is always its own; a deduction is listed only for a status
+             whose withholding figure is not the return's, as the federal
+             card lists Pub 15-T's. #}
+          <td>
+            {% set withholding = state.withholding %}
+            {% if withholding is not none %}
+            <div>Rate: {{ "%.2f"|format((state.withholding_rate|to_percent)) }}%</div>
+            {% for status, deduction in withholding.standard_deduction.items() %}
+            <div>{{ status.value|replace('_', ' ')|title }}: {{ money(deduction, cents=false) }}</div>
+            {% endfor %}
+            <div>Each allowance: {{ money(withholding.allowance, cents=false) }}</div>
+            <div class="text-muted small">No certificate on file: {{ withholding.no_certificate_status.value|replace('_', ' ')|title }}, no allowances</div>
+            {% else %}
+            --
+            {% endif %}
           </td>
         </tr>
         {% endfor %}

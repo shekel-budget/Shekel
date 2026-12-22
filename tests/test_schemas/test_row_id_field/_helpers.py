@@ -342,6 +342,10 @@ _NON_ROW_ID_INTEGERS = frozenset({
     "rolling_target_periods",
     "second_day_of_month",
     "sort_order",
+    # ``state_withholding_allowances`` is a COUNT, NC-4 line 1's allowances (step#2682),
+    # as ``qualifying_children`` is the W-4's: 0..99 here, legitimately 0, and
+    # refused again by ``ck_salary_profiles_nonneg_state_withholding_allowances``.
+    "state_withholding_allowances",
     "statement_close_day",
     "term_months",
     # ``terminal_year`` is a CALENDAR YEAR, not a row: the last year a

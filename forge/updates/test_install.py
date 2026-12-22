@@ -44,7 +44,7 @@ def test_the_alert_runs_from_its_installed_files_alone(tmp_path: Path) -> None:
     client.write_text(f"#!/bin/sh\ncat >'{tmp_path}/told'\necho filed\n", encoding="utf-8")
     client.chmod(0o755)
     done = subprocess.run(
-        [sys.executable, "-S", "-m", "tools.update.host_alert"], cwd=tmp_path,
+        [sys.executable, "-S", "-m", "tools.update.host_alert", "update"], cwd=tmp_path,
         env={"PATH": f"{client.parent}:/usr/bin:/bin", "MONITOR_UNIT": "one.service",
              "MONITOR_INVOCATION_ID": "a1", "MONITOR_SERVICE_RESULT": "exit-code"},
         capture_output=True, text=True, check=False)

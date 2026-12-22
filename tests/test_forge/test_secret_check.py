@@ -12,8 +12,8 @@ so a test can write the list of known findings without touching this tree. What 
 measured on the running Gitea (its hook regeneration, a push over HTTP, a commit made through its
 API, a CI job's push) is the runbook's, in ``forge/gitea/README.md``.
 
-gitleaks is the one on ``PATH``: CI's test job installs the pinned build with
-``forge/ci-inputs/install-tools.sh``, and a run without one fails here rather than skipping.
+gitleaks is the one on ``PATH``: every CI job that runs the suite installs the pinned build
+with ``.github/actions/suite-tools``, and a run without one fails here rather than skipping.
 
 Every secret is made at run time from a seed, so no string shaped like one sits in this file
 for the tree's own gitleaks scan to find.

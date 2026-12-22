@@ -5,8 +5,8 @@ its fonts and its accounts), and what
 homelab-apply does to it (the install, and the restart and start of its units).
 
 ``THIS`` is this host.  A test's machine is a throwaway folder with a pacman database of its own,
-whose files the test's account owns, a systemctl that only notes what it is told, and a busctl
-that answers with the units the test gives it (``throwaway.py``).
+whose files the test's account owns, a systemctl that notes what it is told and changes nothing
+and a busctl, both answering with the units the test gives them (``throwaway.py``).
 """
 
 import grp

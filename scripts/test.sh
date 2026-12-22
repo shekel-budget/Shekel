@@ -165,13 +165,11 @@ fi
 # names itself and the way past it, and this exits 2.
 #
 # Its answer is EXPORTED when it names an endpoint -- ``DOCKER_HOST`` as given,
-# or the rootless socket it found -- so pytest and ``tests/test_deploy``'s
-# conftest see the daemon this run uses.  That conftest treats any non-default
-# endpoint as isolated, which only takes effect for a caller who ALSO asks for
-# those tests with ``PYTEST_MARKER_EXPR=docker``, because this wrapper defaults
-# to ``not docker`` further down and the marker deselects them before the
-# conftest is consulted.  An earlier draft of this comment claimed the export
-# alone un-skipped them; a review measured otherwise.
+# or the rootless socket it found -- so pytest sees the daemon this run uses.
+# ``tests/test_deploy``'s conftest asks the same rule for its container tests
+# (finding#4423), which run only for a caller who ALSO asks for them with
+# ``PYTEST_MARKER_EXPR=docker``, because this wrapper defaults to ``not docker``
+# further down and the marker deselects them before the conftest is consulted.
 _daemon="$("$_PYTHON" "${_REPO_ROOT}/scripts/private_cluster.py" daemon)" || exit 2
 if [ -n "$_daemon" ]; then
     DOCKER_HOST="$_daemon"
@@ -516,9 +514,8 @@ echo "[test.sh] private cluster $_run_container on ${_run_sockdir}" \
 # Local default: skip container-spawning tests (marked ``docker``) so a
 # routine run never touches the production Docker daemon that the homelab
 # stack + wud/cadvisor/alloy share (see docs/test-harness-isolation.md).
-# Opt back in by selecting the marker; DOCKER_HOST is already exported above,
-# so on this host the tests/test_deploy conftest guard sees an isolated
-# endpoint and the full local opt-in is just:
+# Opt back in by selecting the marker; the tests/test_deploy conftest admits
+# them to the rootless daemon chosen above, so the full local opt-in is just:
 #   PYTEST_MARKER_EXPR=docker ./scripts/test.sh tests/test_deploy/...
 # CI's shards pass ``-m ""`` (``.github/workflows/ci.yml``), so CI still runs
 # the full set: an explicit ``-m`` in the caller's arguments takes precedence

@@ -280,11 +280,12 @@ def _planned_credits(plan: _CashPlan, calendar: PayCalendar) -> "list[_Credit]":
     """Return the money the card's plan brings in, its worked-out rows aside.
 
     Listed one item at a time, because the rule reads each credit's own two
-    days, each at the plan's one price for it
-    (:attr:`~._cash_plan._CashPlan.deltas`): an item landing by ruling R-G,
-    and one counted from its own date
-    (:attr:`~._cash_plan._CashPlan.priced_on_their_dates`), which it is held
-    from but for a refund made by the books' opening, held from the day after.
+    days: the day the running total takes it in and its price, the plan's
+    own (:attr:`~._cash_plan._CashPlan.held`): an item landing by ruling R-G
+    on its landing day, and one counted from its own date
+    (:attr:`~._cash_plan._CashPlan.priced_on_their_dates`) from that date but
+    for a refund made by the books' opening, held from the day after; and the
+    day its row is dated (:func:`~._cash_plan.dated_on_a_card`).
 
     Args:
         plan: The card's plan.
@@ -293,23 +294,17 @@ def _planned_credits(plan: _CashPlan, calendar: PayCalendar) -> "list[_Credit]":
     Returns:
         One :class:`_Credit` per planned item worth more than zero.
     """
-    coming = [
-        (item, lands_on, plan.deltas[item])
-        for lands_on, items in plan.by_day.items()
-        for item in items
-    ]
-    coming.extend(
-        (priced.item, priced.day, priced.net)
-        for priced in plan.priced_on_their_dates
-    )
     return [
         _Credit(
-            dated_on=dated_on_a_card(item, calendar),
-            held_from=held_from,
-            amount=net,
-            transfer_id=item.transfer.id if isinstance(item, TransferLeg) else None,
-            is_payment=isinstance(item, TransferLeg),
+            dated_on=dated_on_a_card(held.item, calendar),
+            held_from=held.held_from,
+            amount=held.net,
+            transfer_id=(
+                held.item.transfer.id if isinstance(held.item, TransferLeg)
+                else None
+            ),
+            is_payment=isinstance(held.item, TransferLeg),
         )
-        for item, held_from, net in coming
-        if net > ZERO
+        for held in plan.held
+        if held.net > ZERO
     ]

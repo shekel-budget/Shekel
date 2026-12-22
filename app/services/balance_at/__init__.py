@@ -333,6 +333,7 @@ Both classify asset-vs-liability through the one
 
 from ._assertions import BooksLine, CashAnchorCorrection, assertion_corrections
 from ._asset_contributions import PaydayContribution
+from ._card_charges import CardCharge, card_charges_in
 from ._cash_day_facts import CashDayFacts, CashDaySeries
 from ._cash_estimate import EstimatedFlow
 from ._cash_flow import (
@@ -492,6 +493,7 @@ __all__ = [
     "BooksLine",
     "BooksSpan",
     "CardBooks",
+    "CardCharge",
     "CardRowMemo",
     "CashAnchorCorrection",
     "CashAnchorHistory",
@@ -526,6 +528,7 @@ __all__ = [
     "build_maps",
     "card_books",
     "card_books_open_on",
+    "card_charges_in",
     "cash_anchor_history",
     "cash_balance_at",
     "cash_balance_map",

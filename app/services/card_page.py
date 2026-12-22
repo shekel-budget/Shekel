@@ -26,6 +26,10 @@ cannot disagree:
   kept.
 * **The next close** is the end of the cycle holding the pass's day
   (:func:`app.services.card_statement.cycle_containing`).
+* **This cycle's purchases** are the charges the card's balance takes in
+  during that cycle (:func:`app.services.balance_at.card_charges_in`), each on
+  the day the statement closing it dates it, recorded, planned and
+  estimated past the last saved paycheck.
 * **Credit used** is :func:`app.services.card_figures.credit_used` of what it
   owes, on the day that is as of.
 * **The day path** is what the card owes at the end of each day
@@ -38,7 +42,8 @@ a card holding a credit, through the one flip
 (:func:`app.services.liability_sign.owed`).
 
 **What a card cannot answer is ``None``**: a dormant card (no terms) has no
-statement, close, limit or path (:attr:`CardPageFigures.statement`); terms
+statement, close, limit, path or cycle's purchases
+(:attr:`CardPageFigures.statement`); terms
 with no credit limit have no credit used; and a card with no payment, or with
 none dated from the pass's day on (an owner with no saved paycheck has no row),
 has no next payment.
@@ -56,7 +61,9 @@ from typing import TYPE_CHECKING
 from app.models.account import Account
 from app.services.balance_at import (
     BalanceContext,
+    CardCharge,
     StatementToFallDue,
+    card_charges_in,
     cash_daily_balance_series,
     statement_closed_on,
 )
@@ -117,12 +124,17 @@ class CardStatementFigures:
         credit_used: What is owed against the credit limit, ``None`` for terms
             that state no limit.
         day_path: The :class:`DayPath`.
+        this_cycle: The purchases of the cycle holding the pass's day (design
+            3.9): every charge the card's balance takes in from its opening
+            through the day before :attr:`next_close`, recorded, planned and
+            estimated, by day (:func:`app.services.balance_at.card_charges_in`).
     """
 
     latest: StatementToFallDue
     next_close: date
     credit_used: CreditUsed | None
     day_path: DayPath
+    this_cycle: "tuple[CardCharge, ...]"
 
 
 @dataclass(frozen=True)
@@ -218,6 +230,7 @@ def card_page_figures(card: Account, ctx: BalanceContext) -> CardPageFigures:
             next_close=cycle.closes,
             credit_used=credit_used(versions, owed_now, reading.on),
             day_path=_day_path(card, ctx, versions, latest),
+            this_cycle=tuple(card_charges_in(card, ctx, cycle)),
         )
     return CardPageFigures(
         owed=owed_now,

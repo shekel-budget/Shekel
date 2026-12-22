@@ -5,8 +5,9 @@ Step#1035's task#5548, rulings #5541, #5542 and #5543: what the card owes and
 the day it is as of, its next payment, its latest statement until the next one
 closes (close, balance, due date, minimum, what is left, grace kept, what
 true-ups lowered it by), the next close, the credit used, and the day-by-day
-path from the latest statement to its due date.  Each figure is computed by
-hand in the test that asserts it.
+path from the latest statement to its due date.  And task#5609's purchases of
+the open cycle, each on the day the card's balance takes it in.  Each figure is
+computed by hand in the test that asserts it.
 
 **The calendar** is ``seed_periods``': ten paychecks from Fri Jan 2 2026,
 paydays Jan 2, Jan 16, Jan 30, Feb 13, Feb 27, Mar 13, Mar 27, Apr 10, Apr 24
@@ -17,13 +18,16 @@ a $25.00 floor, unless a test states other terms.
 
 from datetime import date
 from decimal import Decimal
+from typing import NamedTuple
 
 import pytest
 
-from app.enums import CardPaymentModeEnum
+from app.enums import CardPaymentModeEnum, SettledDayBasisEnum, StatusEnum
 from app.extensions import db
+from app.services import entry_service
 from app.services.balance_at import (
     BalanceContext,
+    CardCharge,
     NextCardPayment,
     statement_closed_on,
     statements_to_fall_due,
@@ -31,7 +35,11 @@ from app.services.balance_at import (
 from app.services.card_figures import CardNextPayment, CreditUsed
 from app.services.card_page import card_page_figures
 from app.services.card_terms import set_terms
-from tests._test_helpers import add_txn
+from app.services.settle_day import SettleDay
+from tests._test_helpers import add_txn, generate_row_of, make_expense_template, typed
+from tests.test_services.test_balance_at.test_a_card_payment_past_the_horizon import (
+    _bill_on_the_10th,
+)
 from tests.test_services.test_card_payment_follows_what_is_owed import (
     _payoff,
     _true_up,
@@ -438,6 +446,229 @@ class TestTheDayPath:
         assert path.owed_by_day[-1][0] == date(2026, 2, 15)
         assert path.closes == (date(2026, 1, 20),)
         assert path.due_dates == (_JAN_27, date(2026, 2, 15))
+
+
+class _Item(NamedTuple):
+    """Money out of a card as a test places it: what it is called, its figure, its day."""
+
+    name: str
+    amount: str
+    on: date
+
+
+def _bill(seed_user, card, period, item, **settled):
+    """A row of *item* on *card*, dated its day, committed.
+
+    Projected unless *settled* lays a settled state on it (:func:`add_txn`).
+    """
+    add_txn(
+        db.session, seed_user, period, item.name, Decimal(item.amount),
+        due_date=item.on, account=card, **settled,
+    )
+    db.session.commit()
+
+
+def _swipe(seed_user, envelope, card, item, posted_on=None):
+    """*item*, bought on its day under *envelope*, put on *card* by the add door's CC tick.
+
+    Posted on *posted_on* where given, the day the owner typed the bank took
+    it; else nobody has seen it post.  Committed.
+    """
+    entry_service.create_entry(
+        envelope.id, seed_user["user"].id, entry_service.EntryDetails(
+            figure=typed(Decimal(item.amount)), description=item.name,
+            purchased_on=item.on, on_card=True, card_account_id=card.id,
+            settle_day=(
+                None if posted_on is None
+                else SettleDay(day=posted_on, basis=SettledDayBasisEnum.ENTERED)
+            ),
+        ),
+    )
+    db.session.commit()
+
+
+def _envelope(seed_user, period, amount, account=None):
+    """A Groceries envelope of *amount* in *period*, on *account* or checking, committed."""
+    template = make_expense_template(
+        db.session, seed_user, amount=amount, name="Groceries",
+        category_key="Groceries", is_envelope=True,
+        **({"account": account} if account is not None else {}),
+    )
+    row = generate_row_of(template, period)
+    db.session.commit()
+    return row
+
+
+class TestThisCyclesPurchases:
+    """The charges the card's balance takes in during the open cycle (task#5609).
+
+    A dormant card has none, having no statement (:class:`TestWhatACardCannotAnswer`).
+    """
+
+    def test_recorded_and_planned_by_day_to_the_close(self, seed_user, seed_periods):
+        """Read Jan 8, the cycle is Jan 5 to Feb 4: Gas, Groceries and Books.
+
+        Jan 3's $800 is the Jan 5 statement's, and Feb 5's $30 Dinner, on the
+        close date, the next cycle's.  Gas, $40.00, is recorded as moved Jan 6;
+        Groceries ($100.00, Jan 12) and Books ($20.00, Feb 4, the day before the
+        close) are planned bills the card counts from their dates.  The $15
+        refund Jan 10 is no charge.  The Jan 5 statement is $800.00 and the Feb
+        5 one $800 + $40 + $100 + $20 - $15 = $945.00: the charges listed,
+        $160.00, are what it took in beyond the Jan 5 one, less the refund.
+        """
+        card = _card(seed_user)
+        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        _bill(
+            seed_user, card, seed_periods[0], _Item("Gas", "40.00", date(2026, 1, 6)),
+            status_enum=StatusEnum.DONE, settled_amount=Decimal("40.00"),
+            settled_on=date(2026, 1, 6),
+        )
+        _spend(seed_user, card, seed_periods[0], "100.00", _JAN_12)
+        add_txn(
+            db.session, seed_user, seed_periods[0], "Visa refund",
+            Decimal("15.00"), is_income=True, due_date=date(2026, 1, 10),
+            account=card,
+        )
+        db.session.commit()
+        _bill(seed_user, card, seed_periods[2], _Item("Books", "20.00", date(2026, 2, 4)))
+        _bill(seed_user, card, seed_periods[2], _Item("Dinner", "30.00", date(2026, 2, 5)))
+        ctx = BalanceContext.build(card.user_id, as_of=_JAN_8)
+
+        this_cycle = card_page_figures(card, ctx).statement.this_cycle
+
+        assert this_cycle == (
+            CardCharge(
+                on=date(2026, 1, 6), name="Gas", owed=Decimal("40.00"),
+                recorded=True,
+            ),
+            CardCharge(
+                on=_JAN_12, name="Groceries", owed=Decimal("100.00"),
+                recorded=False,
+            ),
+            CardCharge(
+                on=date(2026, 2, 4), name="Books", owed=Decimal("20.00"),
+                recorded=False,
+            ),
+        )
+        listed = statements_to_fall_due(card, ctx)
+        assert [(statement.closes, statement.balance) for statement in listed[:2]] == [
+            (_JAN_5, Decimal("800.00")), (date(2026, 2, 5), Decimal("945.00")),
+        ]
+        assert sum(charge.owed for charge in this_cycle) == Decimal("160.00")
+
+    def test_a_purchase_is_dated_by_the_day_it_posted(self, seed_user, seed_periods):
+        """Kroger, $55 bought Jan 3 and posted Jan 6, is this cycle's; Shell is on its day.
+
+        Posted after the Jan 5 close, the Kroger purchase is outside the Jan 5
+        statement, $0.00, and inside the Feb 5 one, $55 + $25 = $80.00; it is
+        listed Jan 6, recorded.  Shell, $25 bought Jan 7 and not seen to post,
+        is listed Jan 7, not recorded.
+        """
+        card = _card(seed_user)
+        groceries = _envelope(seed_user, seed_periods[0], "200.00")
+        _swipe(
+            seed_user, groceries, card, _Item("Kroger", "55.00", _JAN_3),
+            posted_on=date(2026, 1, 6),
+        )
+        _swipe(seed_user, groceries, card, _Item("Shell", "25.00", date(2026, 1, 7)))
+        ctx = BalanceContext.build(card.user_id, as_of=_JAN_8)
+
+        statement = card_page_figures(card, ctx).statement
+
+        assert statement.latest.balance == _ZERO
+        assert statements_to_fall_due(card, ctx)[1].balance == Decimal("80.00")
+        assert statement.this_cycle == (
+            CardCharge(
+                on=date(2026, 1, 6), name="Kroger", owed=Decimal("55.00"),
+                recorded=True,
+            ),
+            CardCharge(
+                on=date(2026, 1, 7), name="Shell", owed=Decimal("25.00"),
+                recorded=False,
+            ),
+        )
+
+    def test_an_envelopes_budget_is_where_the_card_takes_it_in(
+        self, seed_user, seed_periods,
+    ):
+        """$800 of Groceries on the card in the Jan 2 paycheck, nothing spent; read Jan 8.
+
+        Its row is dated Jan 2, in the cycle the Jan 5 statement closed, but
+        money not yet spent lands no earlier than tomorrow (ruling R-G), so the
+        card takes it in Jan 9: the Jan 5 statement is $0.00 and the Feb 5 one
+        $800.00.  The list puts it Jan 9, in the cycle that statement ends.
+        """
+        card = _card(seed_user)
+        row = _envelope(seed_user, seed_periods[0], "800.00", account=card)
+        ctx = BalanceContext.build(card.user_id, as_of=_JAN_8)
+
+        statement = card_page_figures(card, ctx).statement
+
+        assert row.due_date == date(2026, 1, 2)
+        assert statement.this_cycle == (
+            CardCharge(
+                on=date(2026, 1, 9), name="Groceries", owed=Decimal("800.00"),
+                recorded=False,
+            ),
+        )
+        assert statement.latest.balance == _ZERO
+        assert [
+            (listed.closes, listed.balance)
+            for listed in statements_to_fall_due(card, ctx)[:2]
+        ] == [(_JAN_5, _ZERO), (date(2026, 2, 5), Decimal("800.00"))]
+
+    def test_the_transitional_cycle(self, seed_user, seed_periods):
+        """Close 5 due 27, then close 20 due 15 from Jan 10; read Jan 12.
+
+        The open cycle is the short one from Jan 5 to Jan 19: Groceries, $100
+        Jan 12, and Books, $20 Jan 19, the day before the Jan 20 close.  Dinner,
+        $30 on Jan 20, is the next cycle's, and Jan 3's $800 the last one's.
+        """
+        card = _card(seed_user)
+        _terms_from(card, date(2026, 1, 10), close_day=20, due_day=15)
+        _bought(seed_user, card, seed_periods)
+        _bill(seed_user, card, seed_periods[1], _Item("Books", "20.00", date(2026, 1, 19)))
+        _bill(seed_user, card, seed_periods[1], _Item("Dinner", "30.00", date(2026, 1, 20)))
+
+        statement = _figures(card, _JAN_12).statement
+
+        assert statement.next_close == date(2026, 1, 20)
+        assert statement.this_cycle == (
+            CardCharge(
+                on=_JAN_12, name="Groceries", owed=Decimal("100.00"),
+                recorded=False,
+            ),
+            CardCharge(
+                on=date(2026, 1, 19), name="Books", owed=Decimal("20.00"),
+                recorded=False,
+            ),
+        )
+
+
+    @pytest.mark.usefixtures("seed_periods")
+    def test_past_the_last_saved_paycheck_the_estimate(self, seed_user):
+        """Close 20 due 15, a $100 Phone bill on the 10th; read May 21, the last saved day.
+
+        The open cycle runs May 20 to Jun 19, past the last saved paycheck (May
+        21), and no row answers Jun 10's Phone yet: it is listed from the
+        estimate, on Jun 10, not recorded.  The day path steps on it too: $500.00
+        owed Jun 9 (the saved Jan 10 to May 10 bills, 5 x $100), $600.00 Jun 10.
+        """
+        card = _card(seed_user, close_day=20, due_day=15)
+        _bill_on_the_10th(seed_user, card)
+
+        statement = _figures(card, date(2026, 5, 21)).statement
+
+        assert statement.this_cycle == (
+            CardCharge(
+                on=date(2026, 6, 10), name="Phone", owed=Decimal("100.00"),
+                recorded=False,
+            ),
+        )
+        owed_by_day = dict(statement.day_path.owed_by_day)
+        assert (owed_by_day[date(2026, 6, 9)], owed_by_day[date(2026, 6, 10)]) == (
+            Decimal("500.00"), Decimal("600.00"),
+        )
 
 
 class TestWhatACardCannotAnswer:

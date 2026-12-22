@@ -40,6 +40,10 @@ refuse_to_repin() {
     #     --rollback, with the previous pin's full reference, whose pre-flight
     #     asks the stamp question again before writing anything.
     #
+    # Each command named is the one that takes the previous version
+    # (`return_commands`): the emergency command's rollback, or the unchecked
+    # restore, when the record does not hold it.
+    #
     # The failed containers' logs are saved first, as on the re-pin paths: the
     # restore below ends in a `compose up` that recreates both containers, and
     # `docker logs` then shows the previous image.
@@ -65,7 +69,7 @@ refuse_to_repin() {
     log ""
     local way_back
     if [ -z "$STAMPED_REVISIONS" ]; then
-        way_back="${RUN_COMMAND} --rollback ${old_ref}"
+        way_back="${ROLLBACK_COMMAND} --rollback ${old_ref}"
         log "  The stamp could not be re-read after the failure, so whether"
         log "  ${new_short}'s step 3, in the migrate service, committed its"
         log "  migrations is UNKNOWN, and re-pinning ${old_short} blind could make a"
@@ -212,7 +216,7 @@ refuse_unstoppable() {
     # place, naming those.  The app container never reaches here: it cannot
     # move the stamp, so a stop of it that fails is a warning
     # (ruling#3539, `stop_failed_container`).
-    local why="$1" way_back="${RUN_COMMAND} --rollback ${old_ref}"
+    local why="$1" way_back="${ROLLBACK_COMMAND} --rollback ${old_ref}"
     log ""
     log "REFUSING to roll back."
     log "  ${why}"
@@ -246,9 +250,12 @@ refuse_unrecorded() {
     # target, whose failed app `stop_failed_container` has stopped, and the
     # way back is named: the emergency command's --rollback, whose pre-flight
     # reads the stamp and asks the layout again before it writes anything.
+    # Reached only once `repin_is_safe` has said the version resolves the
+    # stamp: one that does not is `refuse_to_repin`'s, whose way back is the
+    # restore, so the rollback named here is one that runs.
     # The failed containers' logs are saved first, as on the other refusals,
     # since that rollback recreates both containers.
-    local why="$1" way_back="${EMERGENCY_COMMAND} --rollback ${old_ref}"
+    local why="$1" way_back="${ROLLBACK_COMMAND} --rollback ${old_ref}"
     save_failed_container_log
     local failed_log="${FAILED_LOG_PATH:-not saved; docker logs ${MIGRATE_CONTAINER} and ${CONTAINER_NAME}, or Loki}"
     log ""
@@ -261,8 +268,8 @@ refuse_unrecorded() {
     log ""
     log "  Failed containers' logs: ${failed_log}"
     log ""
-    log "  To return to it unchecked, the emergency command, whose pre-flight"
-    log "  reads the stamp and refuses up front if ${old_short} cannot resolve it:"
+    log "  ${old_short} resolves the database's stamp, so nothing needs restoring."
+    log "  To return to it unchecked, the emergency command:"
     log "    ${way_back}"
     log ""
     log "  Pre-deploy dump:"

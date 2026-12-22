@@ -74,6 +74,7 @@ FROM_THE_TREE = {
     f"{STACK}/deploy/shekel-deploy-launcher.sh": "deploy/shekel-deploy-launcher.sh",
     f"{STACK}/deploy/shekel-deploy-unchecked.sh": "deploy/shekel-deploy-unchecked.sh",
     f"{STACK}/deploy/shekel-restore.sh": "deploy/shekel-restore.sh",
+    f"{STACK}/deploy/shekel-restore-unchecked.sh": "deploy/shekel-restore-unchecked.sh",
     f"{STACK}/deploy/postgres/provision_roles.sh": "deploy/postgres/provision_roles.sh",
     f"{STACK}/scripts/_container_lib.sh": "scripts/_container_lib.sh",
     f"{STACK}/scripts/restore.sh": "scripts/restore.sh",
@@ -90,11 +91,13 @@ FROM_THE_TREE = {
 VALKEY = "deploy/valkey"
 
 #: The commands, each a link to the launcher in the installed tree, which starts the deploy, or
-#: by the second name the emergency command, or by the third the restore.
+#: by the second name the emergency command, by the third the restore, or by the fourth the
+#: restore asking no record.
 COMMANDS = {
     "usr/local/bin/shekel-deploy": f"/{STACK}/deploy/shekel-deploy-launcher.sh",
     "usr/local/bin/shekel-deploy-unchecked": f"/{STACK}/deploy/shekel-deploy-launcher.sh",
     "usr/local/bin/shekel-restore": f"/{STACK}/deploy/shekel-deploy-launcher.sh",
+    "usr/local/bin/shekel-restore-unchecked": f"/{STACK}/deploy/shekel-deploy-launcher.sh",
 }
 
 #: The units the package enables, each by its own link in a target's folder, as homelab-apply's

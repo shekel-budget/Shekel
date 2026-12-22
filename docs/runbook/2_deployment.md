@@ -100,9 +100,9 @@ sudo shekel-deploy --dump-only     # step 5's dump alone, its path printed last;
 and asks for a password. It is the same deploy, but it checks no signature and consults no record,
 says `UNCHECKED` in its first line and its alert, and is for a day the check itself cannot run. The
 version it leaves running is not in the record, so **the next deploy has no automatic rollback**: a
-failure is refused, naming the emergency command's `--rollback`.
-`sudo shekel-deploy sha256:<the running digest>` ends that where CI signed the image: it checks the
-running version and adds it to the record.
+failure is refused, naming the emergency command's `--rollback`, or the unchecked restore where the
+failed release had migrated the database (2.3). `sudo shekel-deploy sha256:<the running digest>`
+ends that where CI signed the image: it checks the running version and adds it to the record.
 
 After a deploy, `~/projects/Shekel/deploy/verify_prod_deploy.sh <the deploy's start time>`, from the
 main checkout at the release's commit, checks production read-only: health, the login gate's
@@ -112,9 +112,9 @@ one false failure it knows (BAL-628, after an in-place restart).
 
 **The code is `deploy/` in this repository**, but no checkout's copy ever rolls production: what
 runs is the package's, `/etc/shekel/deploy`, reached by the links `shekel-deploy`,
-`shekel-deploy-unchecked` and `shekel-restore` in `/usr/local/bin`. A change to `deploy/` reaches
-production by a release's install. Installing the machine's first package is
-`forge/host/README.md`'s.
+`shekel-deploy-unchecked`, `shekel-restore` and `shekel-restore-unchecked` in `/usr/local/bin`. A
+change to `deploy/` reaches production by a release's install. Installing the machine's first
+package is `forge/host/README.md`'s.
 
 ### 2.2 Updating a Self-Hosted Install
 
@@ -171,9 +171,9 @@ decides what happens:
   resolves it or the dump must be restored first.
 - **The previous version is not in root's record of checked versions**, as after the emergency
   command (2.1). The pre-flight says so. On a failure the script refuses and leaves the pin at the
-  new image, naming the way back:
-  `sudo shekel-deploy-unchecked --rollback <previous full reference>`, whose pre-flight reads the
-  stamp.
+  new image, and each way back above is named by its unchecked command. Where the previous image can
+  resolve the stamp, it is `sudo shekel-deploy-unchecked --rollback <previous full reference>`;
+  where it cannot, `sudo shekel-restore-unchecked` with that reference and the dump.
 
 **A rollback by hand** is `sudo shekel-deploy --rollback <previous full reference>`: the reference
 whole, `<address>@sha256:<digest>`, as those refusals print it, or as the deploy printed its
@@ -294,6 +294,10 @@ the stamp the dump holds or cannot run under the compose files in place. Then, i
    script, as a dump from before the cutover names the superuser as each one's owner; and starts the
    app, so the previous image's deploy runs in the migrate service before its app serves.
 4. It waits up to 4 minutes for both containers to run the version healthy, and alerts either way.
+
+`sudo shekel-restore-unchecked` is the same restore, with the same two arguments, for a version the
+record does not hold: it asks no record, says `UNCHECKED` in its first line and its alert, and adds
+nothing to the record. A refusal prints whichever of the two takes the previous version.
 
 `restore OK:` and `exit=0` end the rollback. Any other end prints the state it left and what to run
 next: after a transaction that rolled back, the same command again once its error is put right.
@@ -762,12 +766,14 @@ sudo -k; sudo -n shekel-deploy --dry-run "${D##*@}"; echo "deploy=$?"
 sudo -k; sudo -n shekel-install --help > /dev/null; echo "install=$?"
 sudo -k; sudo -n shekel-deploy-unchecked --help; echo "unchecked=$?"
 sudo -k; sudo -n shekel-restore --help; echo "restore=$?"
+sudo -k; sudo -n shekel-restore-unchecked --help; echo "restore-unchecked=$?"
 exit
 ```
 
 `-k` forgets a password typed before, and `-n` fails rather than ask for one. So it must print
 `already at target; nothing to do.` and `deploy=0`, then `install=0`, then
-`sudo: a password is required` twice, with `unchecked=1` and `restore=1`. The way back is step 7's.
+`sudo: a password is required` three times, with `unchecked=1`, `restore=1` and
+`restore-unchecked=1`. The way back is step 7's.
 
 **12. The checkout** (the session's): `/release` step 8's fast-forward of `~/projects/Shekel` and
 its `uv sync`, which waited for this. Then the shared nginx's file, in which this card changes one
@@ -828,7 +834,8 @@ Last, the developer logs out of the desktop and in again, which gives every sess
   2.3's install and start; a rollback refused for a version outside the record; a failed release
   rolled back by itself; one whose migration had committed refused, then undone by
   `sudo shekel-restore`, which also restored a nightly dump; the emergency command; and a deploy and
-  an install each refused while the other's lock was held.
+  an install each refused while the other's lock was held. `shekel-restore-unchecked` was written
+  after it, so there only its tests have run it.
 - **The start** (step 4), on a throwaway project of the same shape on the rootless daemon: a
   database, a one-shot and an app reading a secret's file, and a cache mounting a folder. From a
   copy of its folder a plain `up -d app` made only the cache again, and once the first folder was

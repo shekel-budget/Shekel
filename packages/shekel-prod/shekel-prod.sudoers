@@ -9,9 +9,9 @@
 # package names no account of a machine's.
 #
 # The rule names the normal command alone.  The emergency command,
-# shekel-deploy-unchecked, and the restore, shekel-restore, are links of other
-# names to the same launcher, and the rule names neither, so both ask for the
-# caller's password.  sudo compares the base name of the command run with the
+# shekel-deploy-unchecked, and the restores, shekel-restore and
+# shekel-restore-unchecked, are links of other names to the same launcher, and
+# the rule names none of them, so each asks for the caller's password.  sudo compares the base name of the command run with the
 # rule's before it compares the files they lead to (its sudoers plugin,
 # match_command.c, command_matches_normal, read 2026-12-22), so a link of
 # another name never matches; the cutover measures it on this host's sudo

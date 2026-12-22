@@ -5,8 +5,8 @@ test holds the package to this layout), and the deploy's behaviour tests copy th
 tree they run (``test_shekel_deploy_behaviour``), so a deploy the behaviour tests pass is one
 that runs from the files the package installs.  The layout is the deploy script's header's
 ("Where it runs"): the script, the five files it loads, the launcher production starts it
-through, the entries of the emergency command and the restore, and the restore the restore
-command runs, ``scripts/restore.sh``, with the library it loads.
+through, the entries of the emergency command and the two restores, and the restore those run,
+``scripts/restore.sh``, with the library it loads.
 """
 from __future__ import annotations
 
@@ -34,9 +34,10 @@ TREE_FILES = {
 }
 
 #: Each link of the tree, by what it points to, as the repository holds it: the emergency
-#: command's entry and the restore's, the deploy started by other names (the script's header,
-#: "The signature check is not an option", and its restore).
+#: command's entry and the two restores', the deploy started by other names (the script's header,
+#: "The signature check is not an option", and its restores).
 TREE_LINKS = {
     pathlib.Path("deploy") / "shekel-deploy-unchecked.sh": pathlib.Path("shekel-deploy.sh"),
     pathlib.Path("deploy") / "shekel-restore.sh": pathlib.Path("shekel-deploy.sh"),
+    pathlib.Path("deploy") / "shekel-restore-unchecked.sh": pathlib.Path("shekel-deploy.sh"),
 }

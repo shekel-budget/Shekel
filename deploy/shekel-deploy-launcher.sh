@@ -5,14 +5,17 @@
 # Usage: the deploy's own (deploy/shekel-deploy.sh's header), which every
 # argument reaches unchanged.  Production's `shekel-deploy`, the command the
 # `sudo` rule names, is a link to this file in root's installed tree, and so
-# are `shekel-deploy-unchecked`, the emergency command, and `shekel-restore`,
-# the restore after a failed release, which it does not name.
+# are `shekel-deploy-unchecked`, the emergency command, `shekel-restore`, the
+# restore after a failed release, and `shekel-restore-unchecked`, that restore
+# asking no record, which it does not name.
 #
 # Which deploy (step#5223, ruling#5486).  Started by the name
 # `shekel-deploy-unchecked`, it runs the emergency command's entry beside it,
 # deploy/shekel-deploy-unchecked.sh, which checks no signature; by the name
-# `shekel-restore`, the restore's, deploy/shekel-restore.sh; and by any other
-# name, the deploy, deploy/shekel-deploy.sh, which checks every new target's.
+# `shekel-restore`, the restore's, deploy/shekel-restore.sh; by the name
+# `shekel-restore-unchecked`, deploy/shekel-restore-unchecked.sh; and by any
+# other name, the deploy, deploy/shekel-deploy.sh, which checks every new
+# target's.
 # So the name the `sudo` rule lets an account run reaches only the deploy that
 # checks: no argument can choose another, since the deploy takes which it is
 # from the path it was started by.
@@ -90,6 +93,7 @@ _self=$(/usr/bin/readlink -f -- "${BASH_SOURCE[0]}")
 case "${BASH_SOURCE[0]##*/}" in
     shekel-deploy-unchecked) _entry=shekel-deploy-unchecked.sh ;;
     shekel-restore) _entry=shekel-restore.sh ;;
+    shekel-restore-unchecked) _entry=shekel-restore-unchecked.sh ;;
     *) _entry=shekel-deploy.sh ;;
 esac
 exec /usr/bin/env -i /usr/bin/systemd-run --unit=shekel-deploy --collect \

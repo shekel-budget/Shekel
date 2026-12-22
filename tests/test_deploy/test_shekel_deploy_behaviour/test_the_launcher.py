@@ -75,7 +75,7 @@ class _Launch:
 
     The layout is production's (``packages/shekel-prod``): the tree, and a link to its launcher
     by the command's name, ``shekel-deploy``, the emergency command ``shekel-deploy-unchecked``
-    or the restore ``shekel-restore``.
+    or a restore, ``shekel-restore`` or ``shekel-restore-unchecked``.
     """
 
     def __init__(self, root: pathlib.Path, name: str = "shekel-deploy") -> None:
@@ -238,13 +238,14 @@ class TestTheLauncher:
 
 class TestTheNameChoosesTheDeploy:
     """The launcher started as ``shekel-deploy-unchecked`` runs the emergency command's entry,
-    started as ``shekel-restore`` the restore's (ruling#5486), and started by any other name the
-    deploy that checks (task#5298): no argument chooses."""
+    started as ``shekel-restore`` or ``shekel-restore-unchecked`` that restore's (ruling#5486),
+    and started by any other name the deploy that checks (task#5298): no argument chooses."""
 
     @pytest.mark.parametrize("name, entry", [
         ("shekel-deploy-unchecked", "shekel-deploy-unchecked.sh"),
         ("shekel-restore", "shekel-restore.sh"),
-    ], ids=["the-emergency-command", "the-restore"])
+        ("shekel-restore-unchecked", "shekel-restore-unchecked.sh"),
+    ], ids=["the-emergency-command", "the-restore", "the-unchecked-restore"])
     def test_a_command_of_its_own_starts_its_entry(self, tmp_path, name, entry):
         """Through its command's name: the entry beside the deploy, not resolved, since the
         deploy takes which it is from that path."""
@@ -257,7 +258,7 @@ class TestTheNameChoosesTheDeploy:
 
     @pytest.mark.parametrize("name", ["shekel-deploy-launcher.sh", "shekel-deploy-unchecked.sh",
                                       "Shekel-Deploy-Unchecked", "shekel-restore.sh",
-                                      "Shekel-Restore"])
+                                      "Shekel-Restore", "shekel-restore-unchecked.sh"])
     def test_any_other_name_starts_the_deploy_that_checks(self, tmp_path, name):
         """The launcher's own file name, the entry's and another spelling: the deploy."""
         launch = _Launch(tmp_path, name=name)
@@ -280,9 +281,9 @@ class TestTheLock:
         assert launch.held.read_text(encoding="utf-8") == "held"
 
     @pytest.mark.parametrize("name", ["shekel-deploy", "shekel-deploy-unchecked",
-                                      "shekel-restore"])
+                                      "shekel-restore", "shekel-restore-unchecked"])
     def test_while_an_install_holds_it_nothing_runs(self, tmp_path, name):
-        """An install holds the lock: the deploy, the emergency command and the restore are each
+        """An install holds the lock: the deploy, the emergency command and the restores are each
         refused, saying so, and their entry never starts."""
         launch = _Launch(tmp_path, name=name)
         with launch.lock.open("w", encoding="utf-8") as held:

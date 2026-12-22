@@ -171,6 +171,8 @@ class _Stack:
         self.unchecked = self.tree / "deploy" / "shekel-deploy-unchecked.sh"
         #: The restore's entry in the tree: the deploy by a third name (ruling#5486).
         self.restore = self.tree / "deploy" / "shekel-restore.sh"
+        #: The unchecked restore's: the restore asking no record.
+        self.restore_unchecked = self.tree / "deploy" / "shekel-restore-unchecked.sh"
         self.env_file = self.shekel_dir / ".env"
         self.env_file.write_text(f"SHEKEL_IMAGE={_OLD}\n", encoding="utf-8")
         self.env_file.chmod(0o600)

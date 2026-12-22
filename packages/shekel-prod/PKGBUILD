@@ -28,8 +28,9 @@
 #   /etc/shekel/deploy/                      the deploy: its script, the four
 #                                            files it loads beside it, its
 #                                            settings file, the launcher, and
-#                                            the emergency command's entry and
-#                                            the restore's, links to the script
+#                                            the entries of the emergency
+#                                            command and the two restores,
+#                                            links to the script
 #   /etc/shekel/deploy/valkey/               valkey's folder, which compose
 #                                            mounts whole
 #   /etc/shekel/deploy/postgres/provision_roles.sh
@@ -45,8 +46,9 @@
 #   /usr/local/bin/shekel-deploy             links to the launcher, which
 #   /usr/local/bin/shekel-deploy-unchecked   starts the deploy, or, started by
 #   /usr/local/bin/shekel-restore            the second name, the emergency
-#                                            command, or by the third, the
-#                                            restore
+#   /usr/local/bin/shekel-restore-unchecked  command, by the third, the restore,
+#                                            or by the fourth, the restore
+#                                            asking no record
 #   /usr/lib/sysusers.d/shekel-prod.conf     the groups shekel-dumps and
 #                                            shekel-deployers, and
 #   /usr/lib/tmpfiles.d/shekel-prod.conf     /var/lib/shekel and its dumps
@@ -103,6 +105,7 @@ package() {
         "${tree}/deploy/shekel-deploy-launcher.sh" \
         "${tree}/deploy/shekel-deploy-unchecked.sh" \
         "${tree}/deploy/shekel-restore.sh" \
+        "${tree}/deploy/shekel-restore-unchecked.sh" \
         "${stack}/deploy/"
     cp --recursive --no-dereference "${tree}/deploy/valkey" "${stack}/deploy/"
     cp --no-dereference "${tree}/deploy/postgres/provision_roles.sh" \
@@ -119,6 +122,8 @@ package() {
     ln -s /etc/shekel/deploy/shekel-deploy-launcher.sh \
         "${pkgdir}/usr/local/bin/shekel-deploy-unchecked"
     ln -s /etc/shekel/deploy/shekel-deploy-launcher.sh "${pkgdir}/usr/local/bin/shekel-restore"
+    ln -s /etc/shekel/deploy/shekel-deploy-launcher.sh \
+        "${pkgdir}/usr/local/bin/shekel-restore-unchecked"
 
     # install sets each mode itself, whatever the umask: the folders 0755 and
     # the files 0644.

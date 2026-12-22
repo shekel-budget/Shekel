@@ -152,8 +152,11 @@ run_deploy() {
     else
         log "${old_short} is NOT in the record of checked versions, ${CHECKED_VERSIONS}:"
         log "  a failure is NOT rolled back by re-pinning it.  This script refuses,"
-        log "  leaves the pin at ${new_short} and names the emergency command's rollback."
+        log "  leaves the pin at ${new_short} and names the way back, an emergency command."
     fi
+    # The commands a refusal of a failure below names, asked here, before
+    # anything is written, as the record is.
+    return_commands "$old_ref"
 
     # ── Dry-run exit ───────────────────────────────────────────────────
     if $dryrun; then
@@ -194,12 +197,12 @@ run_deploy() {
         if ! $OLD_RUNS_HERE; then
             refuse_layout "docker compose up rejected ${new_short}."
         fi
-        if ! $OLD_RECORDED; then
-            refuse_unrecorded "docker compose up rejected ${new_short}."
-        fi
         # shellcheck disable=SC2310 ## boolean predicate, failure is the branch.
         if ! repin_is_safe; then
             refuse_to_repin "docker compose up rejected ${new_short}."
+        fi
+        if ! $OLD_RECORDED; then
+            refuse_unrecorded "docker compose up rejected ${new_short}."
         fi
         log "compose up failed; reverting .env to $old_ref."
         check_installed_files "$old_ref" warn
@@ -249,6 +252,10 @@ run_deploy() {
     # re-pins below.  A migrate container still running the deploy is stopped
     # before the stamp is read, and the read waits for any commit it already sent,
     # so a step 3 still in flight cannot commit behind the read (ruling R-BAL115).
+    # The stamp is asked before the record: a version that cannot run on the
+    # database goes back by the restore and one that can by a rollback, whether
+    # or not the record holds it, and the record decides only which command of
+    # that kind takes it (`return_commands`).
     # shellcheck disable=SC2310 ## boolean predicate, failure is the branch.
     if ! stop_failed_container; then
         refuse_unstoppable "$failure"
@@ -256,12 +263,12 @@ run_deploy() {
     if ! $OLD_RUNS_HERE; then
         refuse_layout "$failure"
     fi
-    if ! $OLD_RECORDED; then
-        refuse_unrecorded "$failure"
-    fi
     # shellcheck disable=SC2310 ## boolean predicate, failure is the branch.
     if ! repin_is_safe; then
         refuse_to_repin "$failure"
+    fi
+    if ! $OLD_RECORDED; then
+        refuse_unrecorded "$failure"
     fi
 
     log "rolling back to $old_ref ..."

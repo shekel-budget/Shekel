@@ -184,6 +184,25 @@ may_return_to() {
     ! $checked || recorded "$1"
 }
 
+# shellcheck disable=SC2034 ## the refusals print both, and this file one.
+return_commands() {
+    # return_commands <reference>: set ROLLBACK_COMMAND and RESTORE_COMMAND to
+    # the two commands that return production to the version, as they are typed
+    # (deploy/shekel-deploy.sh, EMERGENCY_COMMAND): the rollback, for a version
+    # that can run on the database as it stands, and the restore, for one that
+    # cannot.  Each is the one that asks the record when the record holds the
+    # version, and else the one that asks none, since the first would refuse it.
+    # A run that itself asks no record names those too, whatever the record
+    # holds.
+    ROLLBACK_COMMAND="$EMERGENCY_COMMAND"
+    RESTORE_COMMAND="$UNCHECKED_RESTORE_COMMAND"
+    # shellcheck disable=SC2310 ## as in may_return_to.
+    if $checked && recorded "$1"; then
+        ROLLBACK_COMMAND="sudo shekel-deploy"
+        RESTORE_COMMAND="sudo shekel-restore"
+    fi
+}
+
 record_version() {
     # record_version <reference>: add the reference to the record of checked
     # versions, once, after the run that checked its signature saw both its
@@ -535,12 +554,14 @@ preflight_migrations() {
 
     # shellcheck disable=SC2310 ## boolean predicate, failure is the branch.
     if ! image_resolves_revisions "$NEW_MIGRATIONS" "$STAMPED_REVISIONS"; then
+        return_commands "$new"
         die "the TARGET image cannot resolve the revision this database is
    stamped at, so its deploy would die at step 3, in the migrate service,
    exactly as the previous image does in finding F-8.  This is what deploying
    an image OLDER than the database looks like.  A genuine downgrade means
-   restoring a dump taken at or before that revision FIRST, then deploying
-   this target."
+   restoring a dump taken at or before that revision FIRST, then running this
+   target on it.  The restore does both, given a dump taken while it ran:
+     ${RESTORE_COMMAND} ${new} ${BACKUP_DIR}/<dump>"
     fi
 }
 

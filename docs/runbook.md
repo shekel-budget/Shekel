@@ -106,6 +106,7 @@ the secrets the entrypoint loaded.
 | `shekel-deploy` | **Production deploy** (digest-pinned GHCR image + cosign, 2.1) | `sudo shekel-deploy [sha256:...] [--dry-run]`, `sudo shekel-deploy --rollback <address>@sha256:... [--dry-run]`, or `sudo shekel-deploy --dump-only` |
 | `shekel-deploy-unchecked` | The emergency deploy: the same, with no signature check and no record (2.1) | `sudo shekel-deploy-unchecked`, with `shekel-deploy`'s arguments |
 | `shekel-restore` | Production's way back past a migration: the previous version and the dump, in one command (2.3) | `sudo shekel-restore <address>@sha256:... /var/lib/shekel/dumps/<dump>.dump` |
+| `shekel-restore-unchecked` | The same, to a version root's record does not hold (2.3) | `sudo shekel-restore-unchecked`, with `shekel-restore`'s arguments |
 | `deploy/verify_prod_deploy.sh` | Read-only check of production after a deploy | `deploy/verify_prod_deploy.sh [SINCE]` |
 | `scripts/backup.sh` | Create database backup | `./scripts/backup.sh [--no-nas] [--local-dir DIR]` |
 | `scripts/restore.sh` | Restore the database from a nightly backup or a `pg_dump -Fc` dump (`.dump`), under the version that is running | `BACKUP_LOCAL_DIR=<directory> ./scripts/restore.sh <backup_file>`, the directory its safety dump goes in; in production 3.2's form |

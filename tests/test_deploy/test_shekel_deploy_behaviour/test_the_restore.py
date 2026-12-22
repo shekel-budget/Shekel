@@ -60,7 +60,8 @@ def _dump(stack, *, stamp: str = _STAMP, folder: pathlib.Path | None = None,
     return path
 
 
-def _restore(stack, dump: pathlib.Path | str, *, version: str = _OLD, args=None, **run):
+def _restore(stack, dump: pathlib.Path | str, *, version: str = _OLD, args=None, script=None,
+             **run):
     """Run the tree's restore of *dump* to *version*, after a failed release: the pin is the
     failed release's, :data:`_NEW`, which the record holds beside the version.
 
@@ -69,6 +70,7 @@ def _restore(stack, dump: pathlib.Path | str, *, version: str = _OLD, args=None,
         dump: The dump's path, as the command is given it.
         version: The version to return to.
         args: The command's arguments, when not the version and the dump.
+        script: The entry it is run by, when not the restore's own.
         **run: Answers for :meth:`_Stack.run`.
 
     Returns:
@@ -77,7 +79,7 @@ def _restore(stack, dump: pathlib.Path | str, *, version: str = _OLD, args=None,
     stack.env_file.write_text(f"SHEKEL_IMAGE={_NEW}\n", encoding="utf-8")
     answers = {"health": "healthy", "new_migrations": _VERSION_MIGRATIONS,
                "old_migrations": _FAILED_MIGRATIONS, "stamped": "0003", **run}
-    return stack.run(script=stack.restore, restore=version,
+    return stack.run(script=script or stack.restore, restore=version,
                      args=[version, str(dump)] if args is None else args, **answers)
 
 

@@ -54,8 +54,9 @@ sudo sed -n 's/^SHEKEL_IMAGE=//p' /etc/shekel/.env
 sudo shekel-restore <address>@sha256:<digest> /var/lib/shekel/dumps/<dump>.dump; echo "exit=$?"
 ```
 
-Where the version is not in root's record, or the database is too far gone for a safety dump, run
-the installed restore script itself. It restores under the version that is running, and asks first:
+Where the version is not in root's record, the command is `sudo shekel-restore-unchecked`, with the
+same arguments (2.3). Where the database is too far gone for a safety dump, run the installed
+restore script itself. It restores under the version that is running, and asks first:
 
 ```bash
 sudo BACKUP_LOCAL_DIR=/var/lib/shekel/dumps /etc/shekel/scripts/restore.sh \

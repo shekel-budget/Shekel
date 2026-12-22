@@ -15,6 +15,8 @@
 #                                      # restore a dump a deploy took and
 #                                      # return to that version: the restore
 #                                      # after a failed release
+#   shekel-restore-unchecked.sh ...    # the same, to a version the record
+#                                      # does not hold
 #
 # Every run dumps the database before it touches the pin, and refuses to
 # re-pin when the previous image cannot resolve the schema revision the
@@ -74,6 +76,14 @@
 # the version to the pin, restores the dump with the tree's scripts/restore.sh,
 # which starts the app again, and checks that both containers run the version
 # healthy, alerting either way.  It takes no other argument (-h aside).
+#
+# shekel-restore-unchecked.sh, the fourth entry, is that restore asking no
+# record, as the emergency command is the deploy asking none: the way back to a
+# version the emergency command left running, or a failed deploy did, once a
+# later release has migrated the database and failed.  It says UNCHECKED in its
+# output and its alert, adds nothing to the record, and is outside the `sudo`
+# rule as the restore is.  A refusal names whichever of the two takes the
+# version it returns to (`return_commands`).
 
 # ── Where it runs, and what it reads ───────────────────────────────
 # Production runs the copy root installed, in a tree only root writes: this
@@ -220,28 +230,29 @@ unset -v _environ
 umask 0022
 cd /
 
-# Which command this run is: the emergency command or the restore when it was
-# started by its entry's name, else the deploy, which checks (the header's
-# "The signature check is not an option").  Taken from the path it was started
-# by, which the start again above keeps, and never from an argument.  The
-# restore checks as the deploy does: it returns only to a version the record
-# holds.
+# Which command this run is: the emergency command, the restore or the
+# unchecked restore when it was started by its entry's name, else the deploy,
+# which checks (the header's "The signature check is not an option").  Taken
+# from the path it was started by, which the start again above keeps, and never
+# from an argument.  The restore checks as the deploy does: it returns only to
+# a version the record holds.
 EMERGENCY_ENTRY=shekel-deploy-unchecked.sh
 RESTORE_ENTRY=shekel-restore.sh
-# The three as they are typed in production, each through its launcher
-# (deploy/shekel-deploy-launcher.sh), which is how a refusal and its alert name
-# a way back: the entries' own paths run for no account but root.
-# RUN_COMMAND is this run's.
-EMERGENCY_COMMAND="sudo shekel-deploy-unchecked"
-# shellcheck disable=SC2034 ## _shekel_deploy_refusals.sh names it.
-RESTORE_COMMAND="sudo shekel-restore"
-RUN_COMMAND="sudo shekel-deploy"
+UNCHECKED_RESTORE_ENTRY=shekel-restore-unchecked.sh
 checked=true
 restoring=false
 case "${_invoked##*/}" in
-    "$EMERGENCY_ENTRY") checked=false RUN_COMMAND="$EMERGENCY_COMMAND" ;;
+    "$EMERGENCY_ENTRY") checked=false ;;
     "$RESTORE_ENTRY") restoring=true ;;
+    "$UNCHECKED_RESTORE_ENTRY") checked=false restoring=true ;;
 esac
+# The two that ask no record, as they are typed in production, each through its
+# launcher (deploy/shekel-deploy-launcher.sh), which is how a refusal and its
+# alert name a way back: the entries' own paths run for no account but root.
+# The two that ask it are named in `return_commands`, which says which pair
+# returns to a version.
+EMERGENCY_COMMAND="sudo shekel-deploy-unchecked"
+UNCHECKED_RESTORE_COMMAND="sudo shekel-restore-unchecked"
 
 # The file running, resolved once, its tree found from it: `usage` reads its
 # header, and the restore runs the tree's scripts/restore.sh.
@@ -648,14 +659,14 @@ restore_arguments() {
         esac
     done
     if [ "$#" -ne 2 ]; then
-        echo "ERROR: ${RESTORE_ENTRY} takes two arguments, the full reference of the version
+        echo "ERROR: the restore takes two arguments, the full reference of the version
    to return to and the dump to restore (got $#)." >&2
         usage 2
     fi
     restore_ref="$1"
     restore_dump="$2"
     if ! [[ "$restore_ref" =~ $REFERENCE_SHAPE ]]; then
-        echo "ERROR: ${RESTORE_ENTRY} takes the version as <address>@sha256:<64 hex digits>,
+        echo "ERROR: the restore takes the version as <address>@sha256:<64 hex digits>,
    its address in lowercase, as a refusal prints it (got '${restore_ref}')." >&2
         exit 2
     fi
@@ -667,9 +678,12 @@ else
     deploy_arguments "$@"
 fi
 
-# The emergency command says what it is before it touches anything, and its
-# alert below says it again.
-if ! $checked; then
+# A command that asks no record says what it is before it touches anything, and
+# its alert says it again.
+if ! $checked && $restoring; then
+    log "UNCHECKED: ${UNCHECKED_RESTORE_ENTRY}, the emergency restore, does not ask"
+    log "  whether the version it returns to passed the signature check here."
+elif ! $checked; then
     log "UNCHECKED: ${EMERGENCY_ENTRY}, the emergency command, checks no signature."
 fi
 
@@ -690,6 +704,10 @@ OLD_RUNS_HERE=false
 # Whether the automatic rollback may re-pin the previous image
 # (`may_return_to`); false until asked, for the same reason.
 OLD_RECORDED=false
+# The two commands that return to a version, as they are typed
+# (`return_commands`, which the pre-flight asks of the previous image).
+ROLLBACK_COMMAND=""
+RESTORE_COMMAND=""
 # What `installed_files_differ` found of the installed files, and what this
 # run does when they are not those of its target's commit
 # (`check_installed_files`): a rollback warns, and a deploy refuses.

@@ -55,7 +55,7 @@ deploy/
 │                                       /etc/shekel/deploy/valkey/.
 ├── shekel-deploy.sh, _shekel_deploy_*.sh, shekel-deploy.conf
 │                                       Production's deploy, emergency
-│                                       deploy and restore, with
+│                                       deploy and two restores, with
 │                                       shekel-deploy-launcher.sh, which
 │                                       starts each as a unit of root's.
 ├── verify_prod_deploy.sh               The read-only check after a

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # _shekel_deploy_restore.sh -- the restore's run: deploy/shekel-deploy.sh
 # started by its third entry, deploy/shekel-restore.sh, production's restore
-# after a failed release (ruling#5486).
+# after a failed release (ruling#5486), or by its fourth,
+# deploy/shekel-restore-unchecked.sh, the same asking no record.
 # SOURCE this file; do not execute it.
 #
 # deploy/shekel-deploy.sh loads it from beside itself, as it loads
@@ -27,7 +28,8 @@
 # restore is the deploy by a third name: its version is one root's record
 # holds, the pin is written by the deploy's own writer, and the version is
 # asked what a rollback's target is asked before anything is changed, and
-# checked running healthy after.
+# checked running healthy after.  The fourth name differs in the record alone:
+# the version production ran before the failed release need not be in it.
 # shellcheck shell=bash
 
 # shellcheck disable=SC2154 ## restore_dump is the run's argument, set by
@@ -122,15 +124,17 @@ run_restore() {
     log "the dump:    ${restore_dump}"
 
     # ── The version ────────────────────────────────────────────────────
-    # One the record holds, as --rollback's target is (ruling#5291), and one
-    # this machine's docker holds: the restore runs the copy held here, pulls
-    # nothing and checks no signature.
-    # shellcheck disable=SC2310 ## recorded stops the run on a record it cannot
-    # read, so its status here is only its answer.
-    if ! recorded "$version"; then
+    # One the record holds, as --rollback's target is (ruling#5291), unless
+    # this is the unchecked restore, which asks no record (`may_return_to`);
+    # and one this machine's docker holds: the restore runs the copy held here,
+    # pulls nothing and checks no signature.
+    # shellcheck disable=SC2310 ## as in may_return_to.
+    if ! may_return_to "$version"; then
         die "${version} is not in the record of versions that passed the signature
    check here and then ran healthy (${CHECKED_VERSIONS}), and the restore
-   returns only to one of those (ruling#5291).  Nothing has been changed."
+   returns only to one of those (ruling#5291).  Nothing has been changed.  The
+   unchecked restore returns to it:
+     ${UNCHECKED_RESTORE_COMMAND} ${version} '${restore_dump}'"
     fi
     # shellcheck disable=SC2310 ## docker() is one call of DOCKER, whose status
     # is the program's own: errexit being off inside it masks nothing.
@@ -222,7 +226,9 @@ run_restore() {
     # shellcheck disable=SC2310 ## boolean predicates, failure is the branch.
     if runs_release "$version" && wait_healthy; then
         log "restore OK: ${restore_dump} restored, ${old_short} -> ${version_short}"
-        ntfy_notify 4 "Shekel restored" \
+        local title="Shekel restored"
+        $checked || title="Shekel restored UNCHECKED"
+        ntfy_notify 4 "$title" \
             "${restore_dump##*/} restored, and ${version_short} runs healthy (was ${old_short})."
         exit 0
     fi

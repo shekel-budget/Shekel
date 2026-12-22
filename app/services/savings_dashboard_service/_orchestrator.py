@@ -397,7 +397,7 @@ def compute_account_balance_cell(
 
     The narrow producer behind ``savings.cockpit_balance`` -- the GET
     endpoint the cockpit's per-card inline anchor editor reverts to on
-    Cancel / Escape (``accounts._anchor_revert_url`` maps ``revert=accounts``
+    Cancel / Escape (``accounts._anchor_surfaces.revert_url`` maps ``revert=accounts``
     here, mirroring how ``revert=dashboard`` maps to
     ``dashboard.balance_section``).  It re-renders
     ``savings/_cockpit_balance.html`` for a single account.

@@ -6,9 +6,9 @@ Two doors for the card's rows on ``budget.rate_history`` (plan step
 APR for an effective date -- creating the row or rewriting its rate, since the
 form that posts here is the whole row and a same-date resubmit is the
 correction -- and one REMOVES a row, the door a mistyped date needs.  Both are
-redirect-style POST handlers that flash and return to the cash detail page
-hosting the form (developer ruling **R-CC28**: the APR section of the "Card
-terms" card until CC-11's cockpit), gated by
+redirect-style POST handlers that flash and return to the card's page hosting
+the form (``card.dashboard``; developer ruling **R-CC28**: the APR section of
+the "Card terms" card), gated by
 :func:`~app.routes.card._helpers.load_configured_card_or_404` because the
 section renders only once the card's terms exist.
 

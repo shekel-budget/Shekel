@@ -2,8 +2,10 @@
 ``tests/test_routes/test_savings.py``, moved verbatim by ``tools/split``.
 """
 
+import re
 from datetime import date
 from decimal import Decimal
+from html import unescape
 
 from app.extensions import db
 from app.models.savings_goal import SavingsGoal
@@ -93,4 +95,40 @@ def _create_small_loan(seed_user, name="Test Loan",
     return create_loan_account(
         seed_user, db.session, name=name, principal=principal,
         rate=rate, term=term,
+    )
+
+
+# ── A card's tile (step#1035, ruling#5672) ─────────────────────────────
+
+#: A card tile's credit-used meter: its fill's percent, and whether it is drawn
+#: over the limit.
+_METER = re.compile(
+    r'<div class="progress progress-h-8 acct-cell__credit'
+    r'(?P<over> acct-cell__credit--over)?"[^>]*>\s*'
+    r'<div class="progress-bar" data-progress-pct="(?P<pct>[^"]+)">',
+)
+
+
+def _card_tile(html, card_id):
+    """A card's tile on the savings page: its meter and its caption's words.
+
+    Args:
+        html: The savings page.
+        card_id: The card, whose tile links its own page
+            (``/accounts/<id>/card``).
+
+    Returns:
+        ``(meter, caption)``: *meter* is ``(percent as drawn, over the
+        limit)``, or ``None`` with no meter between the figure and the
+        caption; *caption* is every word of the tile's caption, tags dropped
+        and space collapsed.
+    """
+    start = html.index(f'href="/accounts/{card_id}/card"')
+    cap = html.index('<div class="acct-cell__cap">', start)
+    meter = _METER.search(html, start, cap)
+    words = re.sub(r"<[^>]+>", " ", html[cap:html.index("</div>", cap)])
+    return (
+        None if meter is None
+        else (meter.group("pct"), meter.group("over") is not None),
+        " ".join(unescape(words).split()),
     )

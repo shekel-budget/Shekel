@@ -259,20 +259,22 @@ class TestTheGridLoaderDrawsTheSetsSide:
                 [transfer], lambda t: leg_accounts_shown(CashFlowSet.single(elsewhere), t),
             ) == []
 
-    def test_both_endpoints_in_the_set_and_the_balance_line_on_neither_draws_nowhere(
+    def test_both_endpoints_in_the_set_and_the_balance_line_on_neither_draws_the_from_side(
         self, app, db, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
-        """The rule's fourth arm, reproduced: a checking -> B payment seen from A.
+        """The rule's fourth arm: a checking -> B payment seen from A draws checking's leg.
 
         Members ``(checking, A, B)`` with the balance line on A: both
-        endpoints are members and neither is the balance account.  The row
-        rule this replaced (``far_leg_clause``, deleted at leaf X-bi-6-1b)
-        dropped both shadows there, so the payment was drawn NOWHERE on A's
-        grid; the leg rule answers the same.  The first
-        cut answered ``(A,)`` and ``leg_of`` refused it -- a 500 on the grid
-        for every paycheck holding a payment to the other card (found by the
-        leaf's adversarial review).  Whether "nowhere" is what R-CC23 means
-        here is an open question for the developer, recorded at X-bi-6-1.
+        endpoints are members and neither is the balance account.  Ruling
+        R-CC38 (amending R-CC23; task#5546) draws it once, from its FROM
+        side: checking's expense leg, money leaving the paycheck, never B's
+        income leg.  It was drawn NOWHERE until then (this case was named
+        ``..._draws_nowhere``), the row rule's answer before leaf X-bi-6-1b;
+        R-CC38 is the developer's confirmation that the behaviour changed.
+        The leaf's first cut answered ``(A,)``, a side the transfer does not
+        have, and ``leg_of`` refused it -- a 500 on the grid; the loader
+        building the leg below is the control that the from side is one
+        ``leg_of`` takes.
         """
         with app.app_context():
             checking = seed_user["account"]
@@ -287,10 +289,19 @@ class TestTheGridLoaderDrawsTheSetsSide:
                 balance=card_a, members=(checking, card_a, card_b),
             )
 
-            assert leg_accounts_shown(seen_from_a, payment) == ()
-            assert grid_transfer_legs(
+            assert leg_accounts_shown(seen_from_a, payment) == (checking.id,)
+            legs = grid_transfer_legs(
                 [payment], lambda t: leg_accounts_shown(seen_from_a, t),
-            ) == []
+            )
+            # One leg, on checking, the expense side: money leaving it.
+            assert [(leg.account_id, leg.is_income) for leg in legs] == [
+                (checking.id, False),
+            ]
+            # From B's own line the same payment is B's income leg, as before.
+            seen_from_b = CashFlowSet(
+                balance=card_b, members=(checking, card_a, card_b),
+            )
+            assert leg_accounts_shown(seen_from_b, payment) == (card_b.id,)
 
 
 class TestTheLegMapProducers:

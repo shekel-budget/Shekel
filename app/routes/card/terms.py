@@ -12,7 +12,7 @@ and every reward on a day before it, stands (:mod:`app.services.card_statement`
 states where the boundary falls).  A second door REMOVES a version (developer
 **ruling#2587**), the fix a mistyped date needs, and refuses the card's
 only one.  Both are redirect-style POST handlers that flash and return to the
-cash detail page hosting the form (**R-CC25**).  A third, a GET, fills that
+card's page hosting the form (``card.dashboard``).  A third, a GET, fills that
 form from one version, its date included, so a correction states that
 version's own terms rather than the ones in force today (step#2331's review,
 task#2576).

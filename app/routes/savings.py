@@ -461,7 +461,7 @@ def render_cockpit_balance(account_id: int) -> str | None:
 
     The cockpit's DRAW (rulings R-CC74 / R-CC77, finding CC-365): the ONE
     function behind :func:`cockpit_balance` -- the Cancel / Escape revert
-    ``accounts.anchor._anchor_revert_url`` maps ``revert=accounts`` to -- and
+    ``accounts._anchor_surfaces.revert_url`` maps ``revert=accounts`` to -- and
     behind the anchor save opened from a cockpit card, so the saved cell and
     the reverted one cannot differ.  They did: the save answered with the
     grid's HELD cell, so a card owing $1,200.00 showed ``-$1,200.00`` until
@@ -502,7 +502,7 @@ def cockpit_balance(account_id):
     """HTMX partial: re-render one account's cockpit balance cell.
 
     The Cancel / Escape revert target for the cockpit's per-card inline anchor
-    editor: ``accounts._anchor_revert_url`` maps the editor's
+    editor: ``accounts._anchor_surfaces.revert_url`` maps the editor's
     ``revert=accounts`` token here, mirroring how ``revert=dashboard`` maps to
     ``dashboard.balance_section``.  The cell is :func:`render_cockpit_balance`'s
     -- the draw a save opened from that card answers with too.

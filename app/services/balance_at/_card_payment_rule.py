@@ -5,8 +5,9 @@ Plan step ``credit_card:CC-6``, rulings **R-CC22** (the rule) and ruling#2666
 built one way for a worked-out row and for an occurrence past the last saved
 paycheck that no row answers (:func:`_payment_of`, task#4526), or asked
 of a statement's due date (:func:`_asked_of`); the card's terms, read only if
-an amount asks (:class:`_CardTerms`); and what each amount reads, the rule's
-day and A off what was owed on it (:data:`_MODE_RULES`).  The rule itself, and
+an amount asks (:class:`_CardTerms`); what each amount reads, the rule's
+day and A off what was owed on it (:data:`_MODE_RULES`); and what the rule
+answers (:class:`_Answer`, :class:`_PricedPayment`).  The rule itself, and
 why each day is the one it reads, is :mod:`._card_payment`'s module docstring.
 
 **A module of its own since task#4526**, a pure move but for
@@ -25,6 +26,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
 from functools import cached_property
+from typing import NamedTuple
 
 from app import ref_cache
 from app.enums import CardPaymentModeEnum
@@ -40,6 +42,8 @@ from app.services.card_terms import load_card_term_versions
 from app.services.pay_calendar import DerivedPeriod
 from app.services.payoff_row import repeats_on_paydays
 from app.utils.plan_landing import landing_day
+
+from ._card_credits import _Credit
 
 _ONE_DAY = timedelta(days=1)
 
@@ -115,6 +119,36 @@ class _Payment:
     on_paydays: bool
     counts_to: date
     transfer_id: "int | None"
+
+
+class _Answer(NamedTuple):
+    """What the rule asks of one payment, and how far it counted the money that lowers it.
+
+    Attributes:
+        price: ``max(0, min(A - X, B - Y))``, never negative.
+        credits_through: The last day a credit that is no payment can carry
+            and lower :attr:`price`, read off the side of the ``min`` that set
+            it.  A minimum's own side stops at the rule's day (ruling#4258: a
+            redemption after the close is no payment of it), any other
+            amount's at the last day money counts against the payment, and the
+            ceiling's there or at the day before it lands, the later.
+    """
+
+    price: Decimal
+    credits_through: date
+
+
+class _PricedPayment(NamedTuple):
+    """A payment the rule has priced, in its place in the walk.
+
+    Attributes:
+        credit: The money into the card its price makes, which the next
+            payment reads.
+        credits_through: :attr:`_Answer.credits_through`.
+    """
+
+    credit: _Credit
+    credits_through: date
 
 
 def _payment_of(

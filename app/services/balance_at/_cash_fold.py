@@ -148,6 +148,7 @@ from ._cash_estimate import EstimatedCashTier, EstimatedFlow, PricedOccurrence
 from ._cash_plan import _CashPlan, _cash_plan, _planned_day_nets
 from ._memoize import _memoize_once
 from ._fold import sample_cumulative
+from ._lowered_payments import LoweredPayment, payments_lowered_by
 from ._recorded_transfers import RecordedTransferIn, recorded_transfers_in
 
 if TYPE_CHECKING:
@@ -341,6 +342,15 @@ class AssembledCashFold:  # pylint: disable=too-many-instance-attributes
         account but a card with a worked-out payment.
         """
         return CardEstimate(self.card_payments, self.estimate, self.rewards)
+
+    @cached_property
+    def lowered_payments(self) -> "dict[int, LoweredPayment]":
+        """The payments the card's automatic redemptions lower, by transfer id (task#5809).
+
+        Held here so a pass prices them the second time once
+        (:mod:`._lowered_payments`).  Empty on every other account.
+        """
+        return payments_lowered_by(self.rewards.in_the_plan(), self.card_payments)
 
     @property
     def recorded_steps(self) -> "list[tuple[date, Decimal]]":

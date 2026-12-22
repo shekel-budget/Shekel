@@ -1,5 +1,5 @@
 {% from "_money_macros.html" import money, retained_badge %}
-{% from "grid/_grid_row_macros.html" import account_chips %}
+{% from "grid/_grid_row_macros.html" import account_chips, redemption_marker %}
 {# Transaction cell -- displays amount with status badge.
    Clicking opens the inline edit form via HTMX.
 
@@ -39,6 +39,11 @@
                  task#3114): none where Credit is not offered, true where
                  the C key and the palette open the popover, false where they
                  press at once.  REQUIRED, and a MAP, as `due_captions` is.
+     redemption_notes -- `{cell_key(item): the sentence saying why a card
+                 payment asks for less, or none}`, from
+                 `grid_view_service.redemption_notes_by_key` (ruling#5805).
+                 REQUIRED, and a MAP, as `due_captions` is; read for a
+                 transfer's side alone, the only item that can carry one.
    Optional:
      wrap_div -- if true, wraps the cell in a <div id="{{ cell_dom_id(t) }}">.
      wrap_oob -- if true (requires wrap_div), the wrapper div also
@@ -251,6 +256,11 @@
       <span class="badge-credit ms-1" aria-label="Credit card payback" data-bs-toggle="tooltip" data-bs-trigger="click focus" data-bs-title="CC Payback">CC</span>
     {% endif %}
   </span>
+
+  {#- Why a card payment asks for less (ruling#5805).  Beside the opener, not
+      in it, so a tap reads the tip and opens no edit card; on a blank cell
+      too, where it says why there is nothing to pay. -#}
+  {% if is_leg %}{{ redemption_marker(redemption_notes[key]) }}{% endif %}
 
   {# One-click mark-paid (rebuild decision 1, audit A1): revealed on
      cell hover via CSS for projected transactions only -- the exact

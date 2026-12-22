@@ -61,6 +61,10 @@
                                   gets `balance-negative`.  Mirrors
                                   the desktop `_balance_row.html`
                                   pattern.
+     redemption_notes *        -- `{cell_key(item): sentence or None}`, why
+                                  a card payment asks for less
+                                  (ruling#5805), forwarded to
+                                  `render_row_static`.
      account *                 -- the BALANCE LINE's Account (the page's
                                   `ctx.account`; None for the zero-account
                                   owner), forwarded to `render_row_static`
@@ -198,7 +202,7 @@
                       {{ rk.group_name }}
                     </li>
                   {% endif %}
-                  {{ render_row_static(rk, period, plan_matched_by_row_period, budgets, settled, retained, account) }}
+                  {{ render_row_static(rk, period, plan_matched_by_row_period, budgets, settled, retained, redemption_notes, account) }}
                 {% endfor %}
               </ul>
             </div>
@@ -218,7 +222,7 @@
                       {{ rk.group_name }}
                     </li>
                   {% endif %}
-                  {{ render_row_static(rk, period, plan_matched_by_row_period, budgets, settled, retained, account) }}
+                  {{ render_row_static(rk, period, plan_matched_by_row_period, budgets, settled, retained, redemption_notes, account) }}
                 {% endfor %}
               </ul>
             </div>

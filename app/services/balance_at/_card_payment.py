@@ -231,11 +231,13 @@ from ._card_credits import (
 )
 from ._card_payment_rule import (
     _MODE_RULES,
+    _Answer,
     _asked_of,
     _CardTerms,
     _end_of_the_statement,
     _Payment,
     _payment_of,
+    _PricedPayment,
 )
 from ._cash_plan import (
     _CashPlan,
@@ -274,7 +276,8 @@ class CardPayments:
     that are no payment, so the rule reads them as it reads a refund, and the
     fold steps them onto the running total itself.  Held apart from the steps,
     so the payments can be priced again as if the card redeemed nothing by
-    itself (task#5809) by this value with no redemptions.
+    itself by this value with no redemptions (:mod:`._lowered_payments`,
+    task#5809).
 
     Attributes:
         terms: The card's terms, read only if a mode asks, and shared with its
@@ -321,16 +324,18 @@ class CardPayments:
         )
 
     @cached_property
-    def _priced(self) -> "dict[int, _Credit]":
-        """Each worked-out row as the credit its price makes, by transfer id.
-
-        In date order, each row joining what the next one reads.
-        """
+    def priced_rows(self) -> "list[_PricedPayment]":
+        """The plan's worked-out rows priced in date order, each joining what the next reads."""
         return self._rows_priced(self._ordered_rows, [])
+
+    @cached_property
+    def _priced(self) -> "dict[int, _Credit]":
+        """Each worked-out row as the credit its price makes, by transfer id."""
+        return {row.credit.transfer_id: row.credit for row in self.priced_rows}
 
     def _rows_priced(
         self, rows: "list[_WorkedOutRow]", planned: "list[_Credit]",
-    ) -> "dict[int, _Credit]":
+    ) -> "list[_PricedPayment]":
         """Return *rows* priced in date order, each joining what the next one reads.
 
         Args:
@@ -341,18 +346,15 @@ class CardPayments:
                 it stands.
 
         Returns:
-            Each row as the credit its price makes, by transfer id.
+            Each row priced, in *rows*' order.
         """
-        return {
-            credit.transfer_id: credit
-            for credit in self._in_date_order(
-                [
-                    self._row_payment(row.leg.transfer, row.dated_on, row.lands_on)
-                    for row in rows
-                ],
-                planned,
-            )
-        }
+        return self._in_date_order(
+            [
+                self._row_payment(row.leg.transfer, row.dated_on, row.lands_on)
+                for row in rows
+            ],
+            planned,
+        )
 
     def priced_after_the_plan(
         self,
@@ -379,16 +381,18 @@ class CardPayments:
         Returns:
             Each payment as the credit its price makes, in *payments*' order.
         """
-        return self._in_date_order(
-            payments, [*self._priced.values(), *beside], debits,
-        )
+        return [
+            each.credit for each in self._in_date_order(
+                payments, [*self._priced.values(), *beside], debits,
+            )
+        ]
 
     def _in_date_order(
         self,
         payments: "list[_Payment]",
         beside: "list[_Credit]",
         debits: "Sequence[tuple[date, Decimal]]" = (),
-    ) -> "list[_Credit]":
+    ) -> "list[_PricedPayment]":
         """Return *payments* priced in their order, each joining what the next one reads.
 
         The one loop (the module docstring's date order) for the plan's rows
@@ -403,16 +407,22 @@ class CardPayments:
                 each ``(the day it lands, its signed amount)``.
 
         Returns:
-            Each payment as the credit its price makes, in *payments*' order.
+            Each payment priced, in *payments*' order.
         """
-        priced: "list[_Credit]" = []
+        priced: "list[_PricedPayment]" = []
         for payment in payments:
-            priced.append(_Credit(
-                dated_on=payment.dated_on,
-                held_from=payment.lands_on,
-                amount=self._price(payment, [*priced, *beside], debits),
-                transfer_id=payment.transfer_id,
-                is_payment=True,
+            answer = self._answer(
+                payment, [*(each.credit for each in priced), *beside], debits,
+            )
+            priced.append(_PricedPayment(
+                credit=_Credit(
+                    dated_on=payment.dated_on,
+                    held_from=payment.lands_on,
+                    amount=answer.price,
+                    transfer_id=payment.transfer_id,
+                    is_payment=True,
+                ),
+                credits_through=answer.credits_through,
             ))
         return priced
 
@@ -544,12 +554,27 @@ class CardPayments:
             others, day, day,
         )
 
-    def _price(
+    def _price(self, payment: _Payment, priced: "list[_Credit]") -> Decimal:
+        """Return what one payment is priced at in the plan (:meth:`_answer`).
+
+        Args:
+            payment: The payment.
+            priced: As for :meth:`_answer`.
+
+        Returns:
+            The price, never negative.
+
+        Raises:
+            AmountUnresolvable: See :meth:`_answer`.
+        """
+        return self._answer(payment, priced, ()).price
+
+    def _answer(
         self,
         payment: _Payment,
         priced: "list[_Credit]",
-        debits: "Sequence[tuple[date, Decimal]]" = (),
-    ) -> Decimal:
+        debits: "Sequence[tuple[date, Decimal]]",
+    ) -> _Answer:
         """Return ``max(0, min(A - X, B - Y))`` for one payment (the module docstring).
 
         Args:
@@ -562,7 +587,8 @@ class CardPayments:
                 (:meth:`priced_after_the_plan`); none for the plan.
 
         Returns:
-            The price, never negative.
+            The :class:`_Answer`: the price, and how far the side that set it
+            counted the money that is no payment.
 
         Raises:
             AmountUnresolvable: A mode that reads a statement, on a card with
@@ -582,12 +608,16 @@ class CardPayments:
         before_landing = payment.lands_on - _ONE_DAY
         restated_on = self._last_true_up(before_landing)
         left_from = max(valued_on, restated_on)
+        left_through = max(payment.counts_to, before_landing)
         left_now = self._owed_without(
             payment.transfer_id, left_from, priced, debits,
-        ) - _money_coming(
-            others, left_from, max(payment.counts_to, before_landing),
+        ) - _money_coming(others, left_from, left_through)
+        if left_now < asked:
+            return _Answer(max(_ZERO_MONEY, left_now), left_through)
+        return _Answer(
+            max(_ZERO_MONEY, asked),
+            valued_on if rule.payments_only else payment.counts_to,
         )
-        return max(_ZERO_MONEY, min(asked, left_now))
 
     def statements_to_fall_due(
         self, on: date, estimated_after: "Callable[[date], list[_Credit]]",
@@ -772,7 +802,9 @@ class CardPayments:
             )),
             planned,
         )
-        return self._price(asked, [*priced.values(), *planned])
+        return self._price(
+            asked, [*(each.credit for each in priced), *planned],
+        )
 
     def _lowered_between(
         self, valued_on: date, lands_on: date,

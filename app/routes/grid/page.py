@@ -928,6 +928,13 @@ def index():
         entry_lists=entry_maps.entry_lists,
         matched_by_row_period=row_data.matched_by_row_period,
         due_captions=row_data.due_captions,
+        # Why a card's payment asks for less, where the card redeems cash back
+        # by itself (ruling#5805): over every item, because the desktop cells,
+        # the phone cards and the Plan rows, whose window reaches further, all
+        # index it.  Only a card's worked-out payment asks the pass anything.
+        redemption_notes=grid_view_service.redemption_notes_by_key(
+            items, ctx.balance_ctx,
+        ),
         # What the C key and the palette's Credit do on each cell drawn (
         # task#3114, ruling#3112): press at once, or open the
         # popover.  The producer the cell fragment asks too

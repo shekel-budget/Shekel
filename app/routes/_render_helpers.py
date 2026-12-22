@@ -37,7 +37,10 @@ from app.services.movement_account import OwnerAccounts, owner_accounts
 from app.services.entry_service import build_entry_sums_dict
 from app.services.row_valuation import settled_figure
 from app.services.settle_day import SettleDay, is_evidence, recorded_settle_day
-from app.services.grid_view_service import due_captions_by_key
+from app.services.grid_view_service import (
+    due_captions_by_key,
+    redemption_notes_by_key,
+)
 from app.services.transaction_service import (
     credit_opens_the_popover_by_key,
     retained_amount,
@@ -212,7 +215,18 @@ def fragment_basis(item: PlanItem) -> AmountBasis:
     # everything it loaded, which is what findings N-228 / N-268 / N-309 are
     # about; this is the shape those findings do not cover and the cost is one
     # derivation rather than one per row.
-    return BalanceContext.build(parent_of(item).user_id).amounts()
+    return fragment_pass(item).amounts()
+
+
+def fragment_pass(item: PlanItem) -> BalanceContext:
+    """Open the read pass ONE fragment's item is drawn from (:func:`fragment_basis`).
+
+    Asked on its own by a fragment that draws more than the item's amounts: the
+    grid's cell and phone card, whose marker on a card payment is worked out
+    from the prices this pass gave it
+    (:func:`~app.services.grid_view_service.redemption_notes_by_key`).
+    """
+    return BalanceContext.build(parent_of(item).user_id)
 
 
 def amounts_against(item: PlanItem, basis: AmountBasis) -> RenderAmounts:
@@ -887,7 +901,8 @@ def render_transaction_cell(item: PlanItem, **extra: Any) -> str:
             answer (:func:`fragment_amounts`).
         BaselineMissingError: The owner has no baseline scenario (ruling R-BW).
     """
-    amounts = fragment_amounts(item)
+    read_pass = fragment_pass(item)
+    amounts = amounts_against(item, read_pass.amounts())
     cash_flow = fragment_cash_flow(item.user_id)
     return render_template(
         "grid/_transaction_cell.html",
@@ -906,6 +921,7 @@ def render_transaction_cell(item: PlanItem, **extra: Any) -> str:
         due_captions=due_captions_by_key(
             [item], {item.pay_period_id: item.pay_period.start_date},
         ),
+        redemption_notes=redemption_notes_by_key([item], read_pass),
         **extra,
     )
 

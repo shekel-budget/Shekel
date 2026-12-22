@@ -24,7 +24,12 @@ refusal, driven through the test client:
   this job's gross counts, a refusal naming the setting ends in a link to it
   (**R-SAL104**, **R-SAL106**), and both links open a new tab (**R-SAL107**)
   -- changing the setting there leaves the open stub form submittable.  The
-  words are **R-SAL114** to **R-SAL117**'s (the approved list, **R-SAL115**);
+  words are **R-SAL114** to **R-SAL117**'s (the approved list, **R-SAL115**),
+  the gross box's line adding any amounts taxed but not paid to you
+  (ruling#5392, step#2638);
+* an amount taxed but not paid to you (step#2638): the form records one
+  against the Gross Pay that holds it, and words the take-back line entered
+  too under the net box, in **ruling#5392**'s words;
 * a saved stub's page says a one-off can affect its taxes exactly when the
   engine's picker treats it as one that does (**R-SAL123**), in **R-SAL126**'s
   words;

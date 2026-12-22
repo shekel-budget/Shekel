@@ -84,6 +84,13 @@ Rules implemented:
   classification alone, once the last public producer outside the seam was
   itself deleted.
 
+One model is taught rather than checked: :mod:`.sqlalchemy_hybrid` tells astroid,
+which has no model of SQLAlchemy's ``hybrid_property``, that every read of a
+hybrid is unknown rather than a bare method, so pylint no longer reports a SQL
+operator on one (``Transfer.amount_source_id.is_(None)``) as a member a method
+lacks (step#4792, ruling#5564).  :func:`register` installs it beside the
+checkers.
+
 Deliberately NOT implemented as a checker: a blanket ``float()`` ban. The
 codebase's real ``float()`` call sites are all legitimate (config timeouts that
 are genuinely floats, and documented Decimal-to-float boundaries for Chart.js
@@ -91,6 +98,8 @@ JSON serialization). A static rule cannot distinguish a precision-losing
 calculation from an end-of-pipeline serialization boundary without false
 positives, so that judgment lives in the code-reviewer subagent instead.
 """
+
+from astroid import MANAGER
 
 from .balance_seam import (
     ShekelBalanceSeamChecker,
@@ -115,6 +124,7 @@ from .disable_rationale import ShekelDisableRationaleChecker
 from .money import ShekelMoneyChecker
 from .package_privacy import ShekelPackagePrivacyChecker
 from .refname import ShekelRefNameChecker
+from .sqlalchemy_hybrid import register_hybrid_model
 from .status_bypass import _STATUS_SEAM_MODULES, ShekelTransactionStatusBypassChecker
 
 # Re-exported so the plugin's import surface is identical to the pre-split
@@ -149,8 +159,11 @@ def register(linter) -> None:
     """Register the Shekel checkers with the pylint ``linter`` (plugin entry point).
 
     Called by pylint when this package is named in ``.pylintrc``'s
-    ``load-plugins``. ``linter`` is the active PyLinter instance.
+    ``load-plugins``. ``linter`` is the active PyLinter instance.  It also
+    teaches astroid's manager, the one pylint builds every module with, the
+    hybrid model (:mod:`.sqlalchemy_hybrid`).
     """
+    register_hybrid_model(MANAGER)
     linter.register_checker(ShekelMoneyChecker(linter))
     linter.register_checker(ShekelRefNameChecker(linter))
     linter.register_checker(ShekelDisableRationaleChecker(linter))

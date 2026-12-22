@@ -594,8 +594,9 @@ def _form_page(
 ) -> dict[str, Any]:
     """The stub form's page context: the line split, the report, the options.
 
-    ``gross_counts`` words which earnings the printed-gross check adds on this
-    job (ruling **R-SAL102**), the phrase the check's own refusals use.
+    ``gross_counts`` words everything the printed-gross check may add on this
+    job (ruling **R-SAL102**; **ruling#5392**'s amounts taxed but not paid to
+    you), from the phrases the check's own refusals use.
     ``pay_offer`` is a saved stub's pay button, or why there is none
     (:func:`~app.services.stub_pay_offer.offer`, plan step salary:X-av-4),
     read in the pass the report's gap is, so the two read one pricing.

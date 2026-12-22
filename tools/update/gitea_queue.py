@@ -11,6 +11,8 @@ runs, and on ``main``, which becomes 29, the first with a merge queue:
 
 - **The trial merge is made here** (:meth:`_OnGitea.trial`).  28.4.0 hands out none, and one made
   here from the head fetched and ``dev`` as it is now is a merge of that head by construction.
+  So is the merge base a pull request's own change is judged from (:meth:`_OnGitea.made_on`),
+  as the clone holds the history of both, where GitHub's shallow checkout asks GitHub.
 - **The merge queue takes the head judged**: ``POST /pulls/{index}/merge-queue`` with
   ``head_commit_id``, refused with a 409 where the head has moved since.
 - **It takes none that Gitea has not tried to merge for itself**, and answers 405 for one.  Each
@@ -28,7 +30,8 @@ runs, and on ``main``, which becomes 29, the first with a merge queue:
 again from 1, and the plan holds a thing told at a place for good, so a place GitHub's queue used
 would silence this one's.
 
-Usage, at the root of a clone whose ``origin`` is the repository, git able to read it::
+Usage, at the root of a full clone (no depth) whose ``origin`` is the repository, git able to read
+it::
 
     CREDENTIALS_DIRECTORY=<folder> python -m tools.update.gitea_queue \\
         http://127.0.0.1:3000/<owner>/<name>.git
@@ -189,6 +192,11 @@ class _OnGitea(judge.Host[Pull]):
         if merged.returncode:
             raise GitError(f"git merge-tree {onto} {head}: {merged.stderr.strip()}")
         return judge.Trial(onto, merged.stdout.strip())
+
+    def made_on(self, root: Path, pull: Pull, trial: judge.Trial) -> str:
+        """As git finds it in ``root``, whose fetch of both (:meth:`trial`), at no depth in a full
+        clone, holds their history."""
+        return git(root, "merge-base", trial.onto, pull.head).strip()
 
     def trying(self, pull: Pull) -> bool:
         """Whether Gitea had not found that it merges.  Its answer is the same where it has yet to

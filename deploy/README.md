@@ -139,6 +139,7 @@ The shared-mode files in this directory must stay in step with the host. The rep
 truth.
 
 1. Make the change in the repo on the `dev` branch and commit.
+
 2. On the host, pull the change and copy each updated file to its runtime path:
 
    ```bash
@@ -156,6 +157,7 @@ truth.
    and the file the running `db` container mounted, so a changed `provision_roles.sh` is the one its
    next run by hand there uses (`docs/runbook_secrets.md`, "Rotating APP_ROLE_PASSWORD and
    OWNER_ROLE_PASSWORD").
+
 3. Validate the Nginx config before reloading:
 
    ```bash

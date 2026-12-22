@@ -43,26 +43,21 @@ refuse_to_repin() {
     # restore below ends in a `compose up` that recreates both containers, and
     # `docker logs` then shows the previous image.
     #
-    # The restore is scripts/restore.sh of this script's own checkout, which
-    # restores a pre-deploy dump in one transaction that first drops the app's
-    # schemas (ruling#3675): `pg_restore --clean` drops only what the
-    # dump holds, so a table the failed release's migration added made it
-    # refuse (finding#3674).  Its sequence opens with two instructions,
-    # in an order that is not cosmetic.  STOP the app first: a live app
-    # writes, and restore.sh stops the app only after its safety dump, so a
-    # write between the two would be in neither that dump nor the restored
-    # database.  Then put the PIN back: restore.sh ends by starting the app
-    # with a `compose up`, which runs the image .env pins, and the failed
-    # release's image must never start on the restored database; that `up`
-    # runs the previous image's deploy against it before it starts the app.
-    # The app restarting runs no deploy (only an `up` runs the migrate
-    # service, which is `restart: "no"`).  `stop_failed_container` has
+    # The restore is one command, the deploy by a third name (ruling#5486,
+    # deploy/_shekel_deploy_restore.sh), named by its entry in this tree as the
+    # emergency command is (`refuse_unrecorded`), and by its production name in
+    # the alert.  It asks the previous image whether it can run on the
+    # database the dump holds, then stops the app, puts the pin back on it and
+    # restores the dump with scripts/restore.sh, in that order, whose reasons
+    # its file gives.  restore.sh restores a pre-deploy dump in one
+    # transaction that first drops the app's schemas (ruling#3675):
+    # `pg_restore --clean` drops only what the dump holds, so a table the
+    # failed release's migration added made it refuse (finding#3674).  The
+    # stop is the restore's own, unconditional: `stop_failed_container` has
     # usually stopped the app already, but not on every path here -- a daemon
     # that could not be asked leaves both the container and the stamp unread,
-    # and a stop that failed only warned (ruling#3539) -- so the
-    # instruction stays first and unconditional.
+    # and a stop that failed only warned (ruling#3539).
     local why="$1"
-    local restore_script="${_self%/*/*}/scripts/restore.sh"
     save_failed_container_log
     local failed_log="${FAILED_LOG_PATH:-not saved; docker logs ${MIGRATE_CONTAINER} and ${CONTAINER_NAME}, or Loki}"
     log ""
@@ -132,24 +127,19 @@ refuse_to_repin() {
     log "  real entries.  The restore keeps the CURRENT state first, as a safety"
     log "  dump beside the dump, and names it, so the window stays recoverable."
     log ""
-    log "  To restore and return to ${old_short}, in this order:"
-    log "    cd ${SHEKEL_DIR}"
-    log "    docker compose stop ${COMPOSE_SERVICE}   # FIRST: a live app writes during the restore"
-    log "    sed -i 's|^SHEKEL_IMAGE=.*|SHEKEL_IMAGE=${old_ref}|' ${ENV_FILE}"
-    log "    BACKUP_LOCAL_DIR='${BACKUP_DIR}' DB_CONTAINER=${DB_CONTAINER} \\"
-    log "        APP_CONTAINER=${CONTAINER_NAME} PGUSER=${DB_USER} PGDATABASE=${DB_NAME} \\"
-    log "        ${restore_script} '${DUMP_PATH}'"
+    log "  To restore it and return to ${old_short}, the restore, one command:"
+    log "    ${_self%/*}/${RESTORE_ENTRY} ${old_ref} '${DUMP_PATH}'"
     log ""
-    log "  The pin goes back BEFORE the restore: the restore ends by starting the"
-    log "  app with docker compose, which runs the image .env pins, and"
-    log "  ${new_short} must never start on the restored database.  The restore"
-    log "  drops the app's schemas and restores the dump into them in ONE"
-    log "  transaction, so a table the failed migration made goes with them and"
-    log "  a restore that fails part way changes nothing.  It then hands every"
-    log "  object to the owner login and starts ${old_short}, its deploy first."
+    log "  It stops the app first, so nothing is written during the restore, then"
+    log "  puts the pin back on ${old_short}, so ${new_short} never starts on the"
+    log "  restored database.  It drops the app's schemas and restores the dump"
+    log "  into them in ONE transaction, so a table the failed migration made goes"
+    log "  with them and a restore that fails part way changes nothing.  It then"
+    log "  hands every object to the owner login, starts ${old_short}, its deploy"
+    log "  first, and waits for it to run healthy."
 
     ntfy_notify 5 "Shekel deploy FAILED, rollback REFUSED" \
-        "${new_short} did not come up and ${old_short} cannot resolve the schema the database is now at (${stamped_line}), so re-pinning cannot work. Pin left at ${new_short}. Read the failed containers' logs (${failed_log}) first.${restart_hint} Before any restore, run: docker compose stop ${COMPOSE_SERVICE} (a live app writes during the restore), then put the pin back, then run the restore the output names. Dump: ${DUMP_PATH}"
+        "${new_short} did not come up and ${old_short} cannot resolve the schema the database is now at (${stamped_line}), so re-pinning cannot work. Pin left at ${new_short}. Read the failed containers' logs (${failed_log}) first.${restart_hint} To restore and return to ${old_short}, run: shekel-restore ${old_ref} ${DUMP_PATH}"
     exit 1
 }
 

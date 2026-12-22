@@ -18,6 +18,7 @@ from tests.test_deploy._repository import image_address
 
 from ._helpers import (
     _EARLIER_HOME,
+    _refused_before_the_pre_flight,
     _OLD,
     _OLD_DIGEST,
     _NEW,
@@ -83,16 +84,14 @@ class TestTheRunningImageIsNamedByThePin:
         assert stack.env_file.read_text(encoding="utf-8") == env_text, _said(result, calls)
         _never_asked_for_elsewhere(calls, _OLD, result)
 
-    def test_the_restore_a_refusal_prints_puts_back_the_pin_s_own_reference(self, stack):
-        """A release whose step 3 committed: the hand restore's rewrite names the pin's
+    def test_the_restore_a_refusal_prints_returns_to_the_pin_s_own_reference(self, stack):
+        """A release whose step 3 committed: the restore it names returns to the pin's
         reference, not a digest under a variable the override reads no longer."""
         result = stack.run(health="unhealthy", **_MIGRATION_BEARING)
         calls = stack.invocations
         refusal = _refusal(result.stdout + result.stderr)
         assert stack.pin == _NEW, _said(result, calls)
-        assert (
-            f"sed -i 's|^SHEKEL_IMAGE=.*|SHEKEL_IMAGE={_OLD}|' {stack.env_file}" in refusal
-        ), _said(result, calls)
+        assert f"{stack.restore} {_OLD} '{stack.dumps[0]}'" in refusal, _said(result, calls)
 
     def test_the_dry_run_names_both_references(self, stack):
         """What it would deploy, from where, and what it would replace, each whole."""
@@ -137,11 +136,7 @@ class TestTheRunningImageIsNamedByThePin:
             f"the target is not <address>@sha256:<64 hex digits>, its address in lowercase "
             f"(got '{capitalised}@{_NEW_DIGEST}')" in _flat(result.stderr)
         ), _said(result, calls)
-        assert stack.pin == _OLD, _said(result, calls)
-        assert stack.dumps == [], _said(result, calls)
-        assert not [
-            call for call in calls if call.startswith(("run ", "exec ", "compose"))
-        ], _said(result, calls)
+        _refused_before_the_pre_flight(stack, result)
 
 
 #: Each way to run the script, as its arguments: a deploy, a dry run and a dump.

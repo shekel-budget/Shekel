@@ -42,8 +42,9 @@ class _Launch:
     """An installed layout around a tree's launcher, with a stub ``systemd-run``.
 
     The layout is production's: the tree in a folder of its commit, a ``current`` link to it,
-    and a link to the launcher through ``current``, ``shekel-deploy`` or the emergency command
-    ``shekel-deploy-unchecked``, as the installer lays it out (task#5299).
+    and a link to the launcher through ``current``, ``shekel-deploy``, the emergency command
+    ``shekel-deploy-unchecked`` or the restore ``shekel-restore``, as the installer lays it out
+    (task#5299).
     """
 
     def __init__(self, root: pathlib.Path, name: str = "shekel-deploy") -> None:
@@ -171,22 +172,26 @@ class TestTheLauncher:
 
 class TestTheNameChoosesTheDeploy:
     """The launcher started as ``shekel-deploy-unchecked`` runs the emergency command's entry,
-    and started by any other name the deploy that checks (task#5298): no argument chooses."""
+    started as ``shekel-restore`` the restore's (ruling#5486), and started by any other name the
+    deploy that checks (task#5298): no argument chooses."""
 
-    def test_the_emergency_command_starts_its_entry(self, tmp_path):
-        """Through ``shekel-deploy-unchecked``: the entry beside the deploy, not resolved, since
-        the deploy takes which it is from that path."""
-        launch = _Launch(tmp_path, name="shekel-deploy-unchecked")
+    @pytest.mark.parametrize("name, entry", [
+        ("shekel-deploy-unchecked", "shekel-deploy-unchecked.sh"),
+        ("shekel-restore", "shekel-restore.sh"),
+    ], ids=["the-emergency-command", "the-restore"])
+    def test_a_command_of_its_own_starts_its_entry(self, tmp_path, name, entry):
+        """Through its command's name: the entry beside the deploy, not resolved, since the
+        deploy takes which it is from that path."""
+        launch = _Launch(tmp_path, name=name)
         result = launch.run("--dry-run")
         assert result.returncode == _STUB_STATUS, result.stderr
         options, command = _split(launch.argv())
         assert options == _OPTIONS, options
-        assert command == [
-            str(launch.script.resolve().parent / "shekel-deploy-unchecked.sh"), "--dry-run",
-        ], command
+        assert command == [str(launch.script.resolve().parent / entry), "--dry-run"], command
 
     @pytest.mark.parametrize("name", ["shekel-deploy-launcher.sh", "shekel-deploy-unchecked.sh",
-                                      "Shekel-Deploy-Unchecked"])
+                                      "Shekel-Deploy-Unchecked", "shekel-restore.sh",
+                                      "Shekel-Restore"])
     def test_any_other_name_starts_the_deploy_that_checks(self, tmp_path, name):
         """The launcher's own file name, the entry's and another spelling: the deploy."""
         launch = _Launch(tmp_path, name=name)

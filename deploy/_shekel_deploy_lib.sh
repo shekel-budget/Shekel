@@ -544,15 +544,15 @@ preflight_migrations() {
     fi
 }
 
-# shellcheck disable=SC2034 ## OLD_RUNS_HERE is read by
-# deploy/shekel-deploy.sh, where it is declared.
 preflight_layout() {
-    # Whether the compose files in place, the target and the previous image
-    # belong together.  Refuses, with nothing changed, files that hold no
-    # migrate service and a target those files cannot run, and establishes
-    # OLD_RUNS_HERE.  The files are asked first: what is said of either image
-    # below is said of their migrate service.
-    local old="$1" new="$2" services
+    # preflight_layout <target>: whether the compose files in place and the
+    # target belong together.  Refuses, with nothing changed, files that hold
+    # no migrate service and a target those files cannot run.  The files are
+    # asked first: what is said of the target below is said of their migrate
+    # service.  The deploy asks it of its target, and the restore of the
+    # version it returns to; whether the previous image could be re-pinned is
+    # the deploy's own question (`run_deploy`).
+    local target="$1" services
 
     # The image and the compose files reach this host separately (card
     # step#2166): the files of a release by its host steps, the image by this
@@ -578,27 +578,17 @@ preflight_layout() {
     esac
 
     # Whether the target can run under the compose files in place.  --rollback
-    # takes any image this machine holds, one built before card step#2166 among
-    # them: its migrate container could not start, so its `up` would fail once
-    # the app serving now had been replaced.
+    # and the restore take any image the record holds, one built before card
+    # step#2166 among them: its migrate container could not start, so its `up`
+    # would fail once the app serving now had been replaced.
     # shellcheck disable=SC2310 ## boolean predicate; see image_listing_or_die.
-    if ! image_runs_this_layout "$new" "TARGET"; then
+    if ! image_runs_this_layout "$target" "TARGET"; then
         die "the TARGET image cannot run under the compose files in place: their
    migrate service runs ${MIGRATE_ENTRYPOINT}, which it does
    not hold, so its deploy could not start and no app would come up.  An image
    built before card step#2166 is this case, and going back to one takes the
    compose files it ran under as well as its reference; this script changes the
    pin alone.  Nothing has been changed."
-    fi
-
-    # Whether a re-pin of the previous image could bring anything up under
-    # the compose files in place: asked here, before anything is written, so
-    # the dry-run reports it and a failure is never met by a doomed re-pin.
-    # shellcheck disable=SC2310 ## boolean predicate; see image_listing_or_die.
-    if image_runs_this_layout "$old" "CURRENT"; then
-        OLD_RUNS_HERE=true
-    else
-        OLD_RUNS_HERE=false
     fi
 }
 

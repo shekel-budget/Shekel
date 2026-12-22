@@ -11,6 +11,10 @@
 #   shekel-deploy.sh -h | --help
 #   shekel-deploy-unchecked.sh ...     # the same, checking no signature:
 #                                      # the emergency command
+#   shekel-restore.sh <address>@sha256:abc... <dump>
+#                                      # restore a dump a deploy took and
+#                                      # return to that version: the restore
+#                                      # after a failed release
 #
 # Every run dumps the database before it touches the pin, and refuses to
 # re-pin when the previous image cannot resolve the schema revision the
@@ -58,17 +62,32 @@
 # and starts, stops or recreates no container.  The same-day production dump a release rehearsal
 # restores is taken here and nowhere else (card X-cx L9, the coordinator's
 # ruling under R-BAL207).
+#
+# shekel-restore.sh, a third entry and a link to this file, is production's
+# restore after a failed release whose migrations committed (ruling#5486), and
+# the `sudo` rule does not name it, so it asks for its caller's password.  It
+# takes the full reference of a version root's record holds and the full path
+# of a dump a deploy took, a .dump in the folder of dumps, and asks the version
+# what a rollback's pre-flight asks its target, of the database the dump holds:
+# whether it resolves the dump's stamp and can run under the compose files in
+# place.  A no refuses with nothing changed.  Then it stops the app, writes
+# the version to the pin, restores the dump with the tree's scripts/restore.sh,
+# which starts the app again, and checks that both containers run the version
+# healthy, alerting either way.  It takes no other argument (-h aside).
 
 # ── Where it runs, and what it reads ───────────────────────────────
 # Production runs the copy root installed, in a tree only root writes: this
 # file, deploy/_shekel_deploy_lib.sh beside it, which holds the run's helpers
 # but three (where it is loaded says which; ruling#3544),
 # deploy/_shekel_deploy_refusals.sh, which holds the refusals a failed deploy
-# ends with, and deploy/_shekel_deploy_run.sh, which holds the deploy's run
-# from its target to its end; scripts/_container_lib.sh at ../scripts/
-# (ruling R-BAL254); and its settings file, deploy/shekel-deploy.conf beside it
-# (the Settings block below).  A tree without any of the five refuses to start,
-# naming itself and the file it lacks, before it touches anything.  The tree is found through `readlink -f`
+# ends with, deploy/_shekel_deploy_run.sh, which holds the deploy's run from
+# its target to its end, and deploy/_shekel_deploy_restore.sh, which holds the
+# restore's; scripts/_container_lib.sh at ../scripts/ (ruling R-BAL254); and
+# its settings file, deploy/shekel-deploy.conf beside it (the Settings block
+# below).  A tree without any of the six refuses to start, naming itself and
+# the file it lacks, before it touches anything.  The restore runs the tree's
+# scripts/restore.sh and the library it loads, scripts/_backup_lib.sh, and
+# checks both before it runs them.  The tree is found through `readlink -f`
 # of this file, so a link to it runs it in place.  Production starts it as a
 # unit of root's service manager, through deploy/shekel-deploy-launcher.sh
 # beside it, which its `shekel-deploy` links to; that file's header says why.
@@ -201,19 +220,23 @@ unset -v _environ
 umask 0022
 cd /
 
-# Which command this run is: the emergency command when it was started by its
-# entry's name, else the deploy, which checks (the header's "The signature
-# check is not an option").  Taken from the path it was started by, which the
-# start again above keeps, and never from an argument.
+# Which command this run is: the emergency command or the restore when it was
+# started by its entry's name, else the deploy, which checks (the header's
+# "The signature check is not an option").  Taken from the path it was started
+# by, which the start again above keeps, and never from an argument.  The
+# restore checks as the deploy does: it returns only to a version the record
+# holds.
 EMERGENCY_ENTRY=shekel-deploy-unchecked.sh
-if [ "${_invoked##*/}" = "$EMERGENCY_ENTRY" ]; then
-    checked=false
-else
-    checked=true
-fi
+RESTORE_ENTRY=shekel-restore.sh
+checked=true
+restoring=false
+case "${_invoked##*/}" in
+    "$EMERGENCY_ENTRY") checked=false ;;
+    "$RESTORE_ENTRY") restoring=true ;;
+esac
 
 # The file running, resolved once, its tree found from it: `usage` reads its
-# header, and the refusals name the restore beside it.
+# header, and the restore runs the tree's scripts/restore.sh.
 _self=$(readlink -f -- "$_invoked")
 # The account running this, the one beside root that may own what it reads.
 _runner_uid=$(id -u)
@@ -327,7 +350,7 @@ trusted_tree() {
     done
 }
 
-# The path this file was started by, which `_self` resolves; then the five
+# The path this file was started by, which `_self` resolves; then the six
 # files it loads, each before it is loaded, so a tree without one refuses
 # before it touches anything (ruling R-BAL254's words).
 trusted "$_invoked"
@@ -370,6 +393,13 @@ trusted "$_deploy_run"
 source "$_deploy_run" \
     || _cannot_load "$_deploy_run" "the deploy's run, from its target to its end" \
         "_shekel_deploy_run.sh beside it, in deploy/"
+# And the restore's run, beside it, kept out of this file for the same rule.
+_deploy_restore="${_self%/*}/_shekel_deploy_restore.sh"
+trusted "$_deploy_restore"
+# shellcheck source=_shekel_deploy_restore.sh
+source "$_deploy_restore" \
+    || _cannot_load "$_deploy_restore" "the restore's run" \
+        "_shekel_deploy_restore.sh beside it, in deploy/"
 
 # The settings, read here and applied in the Settings block below.
 _settings="${_self%/*}/shekel-deploy.conf"
@@ -497,7 +527,7 @@ COSIGN="${SHEKEL_COSIGN:-/usr/bin/cosign}"
 CURL="${SHEKEL_CURL:-/usr/bin/curl}"
 PACMAN="${SHEKEL_PACMAN:-/usr/bin/pacman}"
 
-# Each `docker` this script and the four files it loaded run, scripts/
+# Each `docker` this script and the five files it loaded run, scripts/
 # _container_lib.sh among them, which the backup scripts share and which runs
 # `docker` by name: a function is found before any program, so every call
 # reaches DOCKER.  A program that runs another by name finds it on PATH and
@@ -532,59 +562,99 @@ explicit_digest=""
 rollback=false
 rollback_ref=""
 rollback_ref_next=false
-for a in "$@"; do
-    if $rollback_ref_next; then
-        rollback_ref="$a"
-        rollback_ref_next=false
-        continue
-    fi
-    case "$a" in
-        -h | --help) usage 0 ;;
-        --dry-run) dryrun=true ;;
-        --dump-only) dumponly=true ;;
-        --rollback)
-            if $rollback; then
-                echo "ERROR: --rollback given more than once." >&2
-                exit 2
-            fi
-            rollback=true
-            rollback_ref_next=true
-            ;;
-        sha256:*)
-            if [ -n "$explicit_digest" ]; then
-                echo "ERROR: more than one digest argument given." >&2
-                exit 2
-            fi
-            explicit_digest="$a"
-            ;;
-        *)
-            echo "ERROR: unknown argument: $a" >&2
-            usage 2
-            ;;
-    esac
-done
-# A dump taken beside a digest or --dry-run would read as a deploy or a plan
-# that never happened.
-if $dumponly && [ "$#" -ne 1 ]; then
-    echo "ERROR: --dump-only takes no other argument." >&2
-    exit 2
-fi
-if $rollback; then
-    if $rollback_ref_next; then
-        echo "ERROR: --rollback takes the full reference of the image to return to." >&2
+# The restore's two arguments (`restore_arguments`).
+restore_ref=""
+restore_dump=""
+
+deploy_arguments() {
+    # deploy_arguments <argument>...: the deploy's and the emergency command's
+    # grammar (the header's Usage), setting the run's flags and its target, or
+    # refusing with status 2 before anything is touched.
+    local a
+    for a in "$@"; do
+        if $rollback_ref_next; then
+            rollback_ref="$a"
+            rollback_ref_next=false
+            continue
+        fi
+        case "$a" in
+            -h | --help) usage 0 ;;
+            --dry-run) dryrun=true ;;
+            --dump-only) dumponly=true ;;
+            --rollback)
+                if $rollback; then
+                    echo "ERROR: --rollback given more than once." >&2
+                    exit 2
+                fi
+                rollback=true
+                rollback_ref_next=true
+                ;;
+            sha256:*)
+                if [ -n "$explicit_digest" ]; then
+                    echo "ERROR: more than one digest argument given." >&2
+                    exit 2
+                fi
+                explicit_digest="$a"
+                ;;
+            *)
+                echo "ERROR: unknown argument: $a" >&2
+                usage 2
+                ;;
+        esac
+    done
+    # A dump taken beside a digest or --dry-run would read as a deploy or a plan
+    # that never happened.
+    if $dumponly && [ "$#" -ne 1 ]; then
+        echo "ERROR: --dump-only takes no other argument." >&2
         exit 2
     fi
-    # One target a run: a digest is pulled from IMAGE_REPO, and a rollback
-    # pulls nothing.
-    if [ -n "$explicit_digest" ]; then
-        echo "ERROR: --rollback names its target whole; a digest argument beside it is a second." >&2
-        exit 2
-    fi
-    if ! [[ "$rollback_ref" =~ $REFERENCE_SHAPE ]]; then
-        echo "ERROR: --rollback takes <address>@sha256:<64 hex digits>, its address in
+    if $rollback; then
+        if $rollback_ref_next; then
+            echo "ERROR: --rollback takes the full reference of the image to return to." >&2
+            exit 2
+        fi
+        # One target a run: a digest is pulled from IMAGE_REPO, and a rollback
+        # pulls nothing.
+        if [ -n "$explicit_digest" ]; then
+            echo "ERROR: --rollback names its target whole; a digest argument beside it is a second." >&2
+            exit 2
+        fi
+        if ! [[ "$rollback_ref" =~ $REFERENCE_SHAPE ]]; then
+            echo "ERROR: --rollback takes <address>@sha256:<64 hex digits>, its address in
    lowercase, as a refusal prints it (got '${rollback_ref}')." >&2
+            exit 2
+        fi
+    fi
+}
+
+restore_arguments() {
+    # restore_arguments <argument>...: the restore's grammar, <version>
+    # <dump> and no flag but -h (ruling#5486), setting restore_ref and
+    # restore_dump, or refusing with status 2 before anything is touched.
+    local a
+    for a in "$@"; do
+        case "$a" in
+            -h | --help) usage 0 ;;
+        esac
+    done
+    if [ "$#" -ne 2 ]; then
+        echo "ERROR: ${RESTORE_ENTRY} takes two arguments, the full reference of the version
+   to return to and the dump to restore (got $#)." >&2
+        usage 2
+    fi
+    restore_ref="$1"
+    restore_dump="$2"
+    if ! [[ "$restore_ref" =~ $REFERENCE_SHAPE ]]; then
+        echo "ERROR: ${RESTORE_ENTRY} takes the version as <address>@sha256:<64 hex digits>,
+   its address in lowercase, as a refusal prints it (got '${restore_ref}')." >&2
         exit 2
     fi
+}
+
+if $restoring; then
+    restore_arguments "$@"
+else
+    deploy_arguments "$@"
 fi
 
 # The emergency command says what it is before it touches anything, and its
@@ -642,9 +712,10 @@ whoami_name=$(id -un)
 # Only a run that writes the pin needs it writable; a dump-only run reads it.
 $dumponly || [ -w "$ENV_FILE" ] || die "$ENV_FILE not writable by ${whoami_name}."
 # Only a run that may add to the record needs its folder writable: a deploy
-# that checks, other than a dry run or a rollback, whose target is in the
-# record already.
-if $checked && ! $rollback && ! $dryrun && ! $dumponly && ! [ -w "${CHECKED_VERSIONS%/*}" ]; then
+# that checks, other than a dry run, a rollback or a restore, whose target is
+# in the record already.
+if $checked && ! $rollback && ! $dryrun && ! $dumponly && ! $restoring \
+    && ! [ -w "${CHECKED_VERSIONS%/*}" ]; then
     die "${CHECKED_VERSIONS%/*}, the folder of the record of checked versions,
    is not writable by ${whoami_name}."
 fi
@@ -701,6 +772,12 @@ if $dumponly; then
     take_dump "dump_${old_short}"
     printf '%s\n' "$DUMP_PATH"
     exit 0
+fi
+
+# ── The restore ────────────────────────────────────────────────────
+# Its run, which ends there (`run_restore`, deploy/_shekel_deploy_restore.sh).
+if $restoring; then
+    run_restore
 fi
 
 # ── The deploy ─────────────────────────────────────────────────────

@@ -25,21 +25,24 @@
 #   /etc/shekel/docker-compose.yml           the stack, docker-compose.yml
 #   /etc/shekel/docker-compose.override.yml  production's override,
 #                                            deploy/docker-compose.prod.yml
-#   /etc/shekel/deploy/                      the deploy: its script, the three
+#   /etc/shekel/deploy/                      the deploy: its script, the four
 #                                            files it loads beside it, its
-#                                            settings file, the launcher and the
-#                                            emergency command's entry, a link
-#                                            to the script
+#                                            settings file, the launcher, and
+#                                            the emergency command's entry and
+#                                            the restore's, links to the script
 #   /etc/shekel/deploy/valkey/               valkey's folder, which compose
 #                                            mounts whole
 #   /etc/shekel/deploy/postgres/provision_roles.sh
 #                                            the database's first-boot hook
-#   /etc/shekel/scripts/_container_lib.sh    the deploy's third library, at
+#   /etc/shekel/scripts/_container_lib.sh    the deploy's library at
 #                                            ../scripts/ from it
+#   /etc/shekel/scripts/restore.sh           the restore the restore command
+#   /etc/shekel/scripts/_backup_lib.sh       runs, and the library it loads
 #   /usr/local/bin/shekel-deploy             links to the launcher, which
 #   /usr/local/bin/shekel-deploy-unchecked   starts the deploy, or, started by
-#                                            the second name, the emergency
-#                                            command
+#   /usr/local/bin/shekel-restore            the second name, the emergency
+#                                            command, or by the third, the
+#                                            restore
 #   /usr/lib/sysusers.d/shekel-prod.conf     the group shekel-dumps, and
 #   /usr/lib/tmpfiles.d/shekel-prod.conf     /var/lib/shekel and its dumps
 #                                            folder, which pacman's hooks make
@@ -72,19 +75,26 @@ package() {
         "${tree}/deploy/_shekel_deploy_lib.sh" \
         "${tree}/deploy/_shekel_deploy_refusals.sh" \
         "${tree}/deploy/_shekel_deploy_run.sh" \
+        "${tree}/deploy/_shekel_deploy_restore.sh" \
         "${tree}/deploy/shekel-deploy.conf" \
         "${tree}/deploy/shekel-deploy-launcher.sh" \
         "${tree}/deploy/shekel-deploy-unchecked.sh" \
+        "${tree}/deploy/shekel-restore.sh" \
         "${stack}/deploy/"
     cp --recursive --no-dereference "${tree}/deploy/valkey" "${stack}/deploy/"
     cp --no-dereference "${tree}/deploy/postgres/provision_roles.sh" \
         "${stack}/deploy/postgres/"
-    cp --no-dereference "${tree}/scripts/_container_lib.sh" "${stack}/scripts/"
+    cp --no-dereference \
+        "${tree}/scripts/_container_lib.sh" \
+        "${tree}/scripts/restore.sh" \
+        "${tree}/scripts/_backup_lib.sh" \
+        "${stack}/scripts/"
     chmod --recursive u=rwX,go=rX "${stack}"
 
     ln -s /etc/shekel/deploy/shekel-deploy-launcher.sh "${pkgdir}/usr/local/bin/shekel-deploy"
     ln -s /etc/shekel/deploy/shekel-deploy-launcher.sh \
         "${pkgdir}/usr/local/bin/shekel-deploy-unchecked"
+    ln -s /etc/shekel/deploy/shekel-deploy-launcher.sh "${pkgdir}/usr/local/bin/shekel-restore"
 
     # install sets each mode itself, whatever the umask: the folders 0755 and
     # the files 0644.

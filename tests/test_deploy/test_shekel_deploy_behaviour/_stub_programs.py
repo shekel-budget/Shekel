@@ -12,6 +12,9 @@ import textwrap
 #: What a readable ``pg_dump -Fc`` archive starts with.  The stub writes it and
 #: the stub's ``pg_restore -l`` requires it, so "the dump is validated before
 #: it is renamed into place" becomes an observable fact rather than a claim.
+#: An archive the stub writes is ``PGDMP-FAKE|<stamp>|payload|ENDOFARCHIVE``:
+#: the revision ``alembic_version`` held when it was dumped, which its
+#: ``pg_restore`` of that table's rows prints (:func:`_fake_dump`).
 _DUMP_MAGIC = "PGDMP-FAKE"
 
 
@@ -46,14 +49,19 @@ def _write_fake_docker(bin_dir: pathlib.Path) -> None:
         . "${{BASH_SOURCE[0]%/*}}/{_FAKE_ANSWERS}"
         # `compose config` reads the compose files and starts nothing, so it is
         # logged apart: a line that begins `compose` can start a container.
-        if [ "$1 ${{2-}}" = "compose config" ]; then
+        # The deploy asks `compose config --services` in the stack's folder;
+        # restore.sh asks `compose --project-name ... config --quiet` of the
+        # project the app's labels name.
+        if [ "$1" = compose ] && [[ " $* " == *" config "* ]]; then
             printf 'files-read: %s\\n' "$*" >>"$FAKE_LOG"
             [ "$FAKE_CONFIG_RC" != "0" ] && {{
                 printf 'fake compose: %s\\n' "$FAKE_CONFIG_ERR" >&2
                 exit "$FAKE_CONFIG_RC"
             }}
             printf 'files-read-in: %s\\n' "$PWD" >>"$FAKE_LOG"
-            printf '%s' "$FAKE_SERVICES"
+            if [[ " $* " == *" --services "* ]]; then
+                printf '%s' "$FAKE_SERVICES"
+            fi
             exit 0
         fi
         printf '%s\\n' "$*" >>"$FAKE_LOG"
@@ -80,6 +88,16 @@ def _write_fake_docker(bin_dir: pathlib.Path) -> None:
         # commit id, unlike its reference and its ID.
         commit_of() {{
             printf 'commit:%s' "$1" | sha256sum | cut -c1-40
+        }}
+        # The revision public.alembic_version holds: FAKE_STAMPED until an
+        # `up` has run, FAKE_STAMPED_AFTER once one has, which is what a
+        # migration at the deploy's step 3 does.
+        stamp() {{
+            if grep -q '^compose' "$FAKE_LOG"; then
+                printf '%s\\n' "$FAKE_STAMPED_AFTER"
+            else
+                printf '%s\\n' "$FAKE_STAMPED"
+            fi
         }}
         # The image a container runs: what the last `up` after the deploy's
         # own started, once one has, written beside this stub; before then
@@ -222,6 +240,14 @@ def _write_fake_docker(bin_dir: pathlib.Path) -> None:
                     exit 0
                     ;;
                 *State.Health*)  printf '%s\\n' "$FAKE_HEALTH";     exit 0 ;;
+                *com.docker.compose.project*)
+                    # restore.sh's read of the compose project that made the
+                    # app's container: its project, folder, files and
+                    # service, one a line.
+                    printf 'probe\\n%s\\n%s/docker-compose.yml\\napp\\n' \\
+                        "$FAKE_STACK_DIR" "$FAKE_STACK_DIR"
+                    exit 0
+                    ;;
                 '{{{{.Image}}}}')
                     image=$(running "${{@: -1}}")
                     [ -z "$image" ] && exit 1
@@ -244,17 +270,26 @@ def _write_fake_docker(bin_dir: pathlib.Path) -> None:
             for arg in "$@"; do
                 case "$arg" in
                 psql)
-                    # public.alembic_version.  The stamp ADVANCES once the
-                    # deploy has run, which is what a migration at the
-                    # deploy's step 3 does and what makes the post-failure
-                    # re-read mean something.  FAKE_STAMP_REREAD_RC models a
-                    # re-read that fails (finding BAL-535).
+                    # restore.sh pipes its SQL in (`exec -i`): read it all,
+                    # as psql does, so its writer never meets a closed pipe.
+                    if [ "$2" = -i ]; then
+                        cat >/dev/null
+                    fi
+                    # restore.sh's verification counts rows; every other
+                    # read is of public.alembic_version.  The stamp ADVANCES
+                    # once the deploy has run (`stamp`), and
+                    # FAKE_STAMP_REREAD_RC models a re-read then that fails
+                    # (finding BAL-535).
+                    case "$*" in
+                    *"COUNT(*)"*)
+                        printf '3\\n'
+                        exit 0
+                        ;;
+                    esac
                     if grep -q '^compose' "$FAKE_LOG"; then
                         [ "$FAKE_STAMP_REREAD_RC" != "0" ] && exit "$FAKE_STAMP_REREAD_RC"
-                        printf '%s\\n' "$FAKE_STAMPED_AFTER"
-                    else
-                        printf '%s\\n' "$FAKE_STAMPED"
                     fi
+                    stamp
                     exit 0
                     ;;
                 pg_dump)
@@ -267,12 +302,13 @@ def _write_fake_docker(bin_dir: pathlib.Path) -> None:
                     # leave a truncated dump wearing a valid name.
                     saw=$(ls -A "$FAKE_BACKUP_DIR")
                     printf 'pg_dump-saw %s\\n' "${{saw//$'\\n'/ }}" >>"$FAKE_LOG"
-                    # A truncated archive keeps the header (so a TOC-only
-                    # read still succeeds) and loses the terminator.
+                    # The archive holds the stamp the database is at.  A
+                    # truncated one keeps the header (so a TOC-only read
+                    # still succeeds) and loses the terminator.
                     if [ "$FAKE_DUMP_TRUNCATED" = "1" ]; then
-                        printf '{_DUMP_MAGIC}|payl'
+                        printf '{_DUMP_MAGIC}|%s|payl' "$(stamp)"
                     else
-                        printf '{_DUMP_MAGIC}|payload|{_DUMP_END}'
+                        printf '{_DUMP_MAGIC}|%s|payload|{_DUMP_END}' "$(stamp)"
                     fi
                     exit 0
                     ;;
@@ -292,9 +328,24 @@ def _write_fake_docker(bin_dir: pathlib.Path) -> None:
                         fi
                     done
                     case "$body" in
-                    *{_DUMP_END}) exit 0 ;;
+                    *{_DUMP_END}) : ;;
                     *) exit 1 ;;
                     esac
+                    # A whole archive.  The restore's read of its stamp gets
+                    # that table's rows as pg_restore writes them out as SQL,
+                    # and restore.sh's restore of it is logged with the
+                    # archive restored.
+                    case "$*" in
+                    *--table=alembic_version*)
+                        IFS='|' read -r _ stamped _ <<<"$body"
+                        printf 'COPY public.alembic_version (version_num) FROM stdin;\\n%s\\n\\\\.\\n' \\
+                            "$stamped"
+                        ;;
+                    *--clean*)
+                        printf 'restored %s\\n' "$body" >>"$FAKE_LOG"
+                        ;;
+                    esac
+                    exit 0
                     ;;
                 esac
             done
@@ -321,12 +372,13 @@ def _write_fake_docker(bin_dir: pathlib.Path) -> None:
             else
                 printf 'compose-saw-NO-dump\\n' >>"$FAKE_LOG"
             fi
-            # The deploy's own `up` exits FAKE_COMPOSE_RC and leaves what
-            # `running` answers first.  A later one, the re-pin's, exits
-            # FAKE_REPIN_COMPOSE_RC and, when it succeeds, starts the image
-            # .env pins, or FAKE_REPIN_IMAGE_ID's when that is set, in both
-            # containers.
-            if [ "$(grep -c '^compose up' "$FAKE_LOG")" -le 1 ]; then
+            # The deploy's own `up`, `compose up` in the stack's folder, exits
+            # FAKE_COMPOSE_RC and leaves what `running` answers first.  A
+            # later one, the re-pin's, and restore.sh's start, an `up` of the
+            # project the app's labels name, exit FAKE_REPIN_COMPOSE_RC and,
+            # when it succeeds, start the image .env pins, or
+            # FAKE_REPIN_IMAGE_ID's when that is set, in both containers.
+            if [ "$2" = up ] && [ "$(grep -c '^compose up' "$FAKE_LOG")" -le 1 ]; then
                 exit "$FAKE_COMPOSE_RC"
             fi
             [ "$FAKE_REPIN_COMPOSE_RC" != "0" ] && exit "$FAKE_REPIN_COMPOSE_RC"

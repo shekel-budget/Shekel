@@ -10,7 +10,7 @@ from tests.test_deploy._repository import image_address, signing_identity
 
 from ._helpers import (
     _EARLIER_HOME, _OLD, _NEW, _NEW_DIGEST, _said, _flat, _NO_MIGRATIONS, _ISSUER, _PAYLOAD,
-    _install_cosign, _verifies,
+    _install_cosign, _verifies, _refused_before_the_pre_flight,
 )
 
 
@@ -122,8 +122,9 @@ class TestOnlyMainsBuildInTheNamedRepositoryVerifies:
     point 1).
 
     Every other test here runs a stub that accepts every signature, or stops before the verify,
-    so these alone read what the verify call is handed.  cosign compares ``--certificate-identity`` with the WHOLE of the
-    certificate's SAN, so the identity handed is the whole claim, and these assert the call's
+    so these alone read what the verify call is handed.  cosign compares
+    ``--certificate-identity`` with the WHOLE of the certificate's SAN, so the identity handed is
+    the whole claim, and these assert the call's
     every argument: no ``--certificate-identity-regexp``, which cosign searches for anywhere in
     the SAN and whose unanchored form once accepted a build of any ref, can ride beside it.
     Real cosign, through the script and through copies of it whose identity was changed on its
@@ -218,8 +219,4 @@ class TestOnlyMainsBuildInTheNamedRepositoryVerifies:
         assert len(_verifies(log)) == 1, _said(result, calls)
         assert f"cosign verify FAILED for {_NEW}" in result.stderr, _said(result, calls)
         assert reason in result.stderr, _said(result, calls)
-        assert stack.pin == _OLD, _said(result, calls)
-        assert stack.dumps == [], _said(result, calls)
-        assert not [
-            call for call in calls if call.startswith(("run ", "exec ", "compose"))
-        ], _said(result, calls)
+        _refused_before_the_pre_flight(stack, result)

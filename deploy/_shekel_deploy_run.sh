@@ -129,8 +129,14 @@ run_deploy() {
     # Still before anything is written, and after the report above, so a dry run
     # that these questions refuse has already said what it found of the stamp and
     # the migrations.
-    preflight_layout "$old_ref" "$new_ref"
-    if $OLD_RUNS_HERE; then
+    preflight_layout "$new_ref"
+    # Whether a re-pin of the previous image could bring anything up under the
+    # compose files in place: asked here, before anything is written, so the
+    # dry run reports it and a failure is never met by a doomed re-pin.
+    # shellcheck disable=SC2310 ## a predicate that stops the run itself on an
+    # answer that is neither yes nor no (`image_runs_this_layout`).
+    if image_runs_this_layout "$old_ref" "CURRENT"; then
+        OLD_RUNS_HERE=true
         log "${old_short} runs under the compose files in place, so the rollback"
         log "applies as usual."
     else

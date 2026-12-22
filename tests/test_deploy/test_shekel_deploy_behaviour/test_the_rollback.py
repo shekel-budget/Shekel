@@ -1,7 +1,7 @@
 """A failed deploy: the stamp is read once no deploy is still running, the failed new app is
 stopped, the previous image is re-pinned only when it resolves that stamp and can run under the
-compose files in place, and a refusal says only what the stamp shows and restores through
-``scripts/restore.sh``.
+compose files in place, and a refusal says only what the stamp shows and names the restore, one
+command (ruling#5486).
 """
 
 from __future__ import annotations
@@ -68,7 +68,7 @@ class TestTheMigrationBearingReleaseIsNotRePinned:
             "the refusal does not name the dump it took, so the operator has "
             "nothing to restore from"
         )
-        assert str(stack.restore_script) in output, "no restore command was given"
+        assert str(stack.restore) in output, "no restore command was given"
         assert "0002_b.py" in output and "0003_c.py" in output, (
             "the refusal does not name the migrations the release added"
         )
@@ -194,7 +194,7 @@ class TestAStep3RefusalRollsBack:
         assert "could not save probe-app's log" in output
         assert "could not save probe-migrate's log" in output
         assert "failed containers' logs: in Loki only" in output
-        assert list(stack.backup_dir.glob("*.failed-container.log")) == []
+        assert not list(stack.backup_dir.glob("*.failed-container.log"))
 
     def test_the_saved_file_holds_the_deploy_s_log_then_the_app_s(self, stack):
         """The migrate container's log, which names the refusal, comes first.
@@ -562,8 +562,8 @@ class TestTheRefusalSaysOnlyWhatTheStampShows:
         restart = f"cd {stack.shekel_dir} && docker compose up -d app"
         assert restart in refusal
         assert "It resolves this stamp, so" in refusal
-        assert str(stack.restore_script) in refusal, output
-        assert refusal.index(restart) < refusal.index(str(stack.restore_script))
+        assert str(stack.restore) in refusal, output
+        assert refusal.index(restart) < refusal.index(str(stack.restore))
 
     def test_a_stamp_neither_image_resolves_names_only_the_restore(self, stack):
         """A stamp the new image cannot resolve either: no commit claimed, no restart offered.
@@ -585,7 +585,7 @@ class TestTheRefusalSaysOnlyWhatTheStampShows:
         )
         assert "It resolves this stamp" not in refusal
         assert f"start {_NEW_SHORT} again" not in refusal
-        assert str(stack.restore_script) in refusal
+        assert str(stack.restore) in refusal
 
     def test_the_refusal_saves_the_failed_log_and_names_it(self, stack):
         """The log is kept beside the dump, since the restore recreates the container."""
@@ -600,40 +600,25 @@ class TestTheRefusalSaysOnlyWhatTheStampShows:
         assert str(saved[0]) in _refusal(output)
 
 
-class TestTheRefusalRestoresThroughTheRestoreScript:
-    """ruling#3675: the refusal names ``scripts/restore.sh``, and types no restore.
+class TestTheRefusalNamesTheRestore:
+    """ruling#5486: the refusal names the restore, one command, and types no restore.
 
-    The typed ``pg_restore --clean`` it replaced drops only what the dump holds, so a
-    table the failed release's committed migration added made it refuse
-    (finding#3674).  The script drops the app's schemas and restores the dump into them in
-    one transaction, and ends by starting the app with docker compose, which runs the
-    image ``.env`` pins: so the app is stopped first, the pin put back second, and the
-    restore run third, never the pin after the restore.
+    The typed ``pg_restore --clean`` once named drops only what the dump holds, so a table
+    the failed release's committed migration added made it refuse (finding#3674), and the
+    three hand steps that replaced it (stop the app, put the pin back, run
+    ``scripts/restore.sh``) let a typo start the wrong version on the restored database.  The
+    restore takes them in that order itself (``test_the_restore``).
     """
 
-    def test_it_stops_the_app_then_puts_the_pin_back_then_runs_the_restore(
-        self, stack,
-    ):
-        """The three instructions, in that order, each naming this run's own stack:
-        its compose service, its ``.env``, its containers, its dump and the backup
-        directory the restore's safety dump goes beside it in."""
+    def test_it_names_the_restore_of_its_dump_to_the_previous_version(self, stack):
+        """The tree's own restore, the previous pin's full reference and the dump it took,
+        and none of the hand steps."""
         result = stack.run(health="unhealthy", **_MIGRATION_BEARING)
         refusal = _as_read(_refusal(result.stdout + result.stderr))
-        stop = "docker compose stop app"
-        repin = (
-            f"sed -i 's|^SHEKEL_IMAGE=.*|SHEKEL_IMAGE={_OLD}|' "
-            f"{stack.shekel_dir}/.env"
-        )
-        restore = (
-            f"BACKUP_LOCAL_DIR='{stack.backup_dir}' DB_CONTAINER=probe-db \\ "
-            "APP_CONTAINER=probe-app PGUSER=shekel_user PGDATABASE=shekel \\ "
-            f"{stack.restore_script} '{stack.dumps[0]}'"
-        )
-        for instruction in (stop, repin, restore):
-            assert instruction in refusal, refusal
-        assert (
-            refusal.index(stop) < refusal.index(repin) < refusal.index(restore)
-        ), refusal
+        assert f"{stack.restore} {_OLD} '{stack.dumps[0]}'" in refusal, refusal
+        assert "docker compose stop" not in refusal, refusal
+        assert "sed -i" not in refusal, refusal
+        assert "scripts/restore.sh" not in refusal, refusal
 
     def test_it_types_no_restore_of_its_own(self, stack):
         """No ``pg_restore`` and no leftover-table check: the script does both jobs."""

@@ -5,14 +5,16 @@
 # Usage: the deploy's own (deploy/shekel-deploy.sh's header), which every
 # argument reaches unchanged.  Production's `shekel-deploy`, the command the
 # `sudo` rule names, is a link to this file in root's installed tree, and so
-# is `shekel-deploy-unchecked`, the emergency command, which it does not name.
+# are `shekel-deploy-unchecked`, the emergency command, and `shekel-restore`,
+# the restore after a failed release, which it does not name.
 #
-# Which deploy (step#5223).  Started by the name `shekel-deploy-unchecked`, it
-# runs the emergency command's entry beside it, deploy/
-# shekel-deploy-unchecked.sh, which checks no signature; started by any other
+# Which deploy (step#5223, ruling#5486).  Started by the name
+# `shekel-deploy-unchecked`, it runs the emergency command's entry beside it,
+# deploy/shekel-deploy-unchecked.sh, which checks no signature; by the name
+# `shekel-restore`, the restore's, deploy/shekel-restore.sh; and by any other
 # name, the deploy, deploy/shekel-deploy.sh, which checks every new target's.
 # So the name the `sudo` rule lets an account run reaches only the deploy that
-# checks: no argument can choose the other, since the deploy takes which it is
+# checks: no argument can choose another, since the deploy takes which it is
 # from the path it was started by.
 #
 # Why a unit (step#5223).  Started by `systemd-run`, the deploy is a child of
@@ -36,8 +38,9 @@
 # reader killed the deploy still ran to its end.
 #
 # The flags, each measured the same day:
-#   --unit=shekel-deploy  one deploy at a time: a start while a run is still
-#                         going is refused, before anything runs.
+#   --unit=shekel-deploy  one run at a time, a deploy's or a restore's: a
+#                         start while a run is still going is refused, before
+#                         anything runs.
 #   --collect             unloads the unit after a failed run, whose name
 #                         would otherwise refuse every later start until
 #                         `systemctl reset-failed`.
@@ -59,11 +62,11 @@
 set -euo pipefail
 
 _self=$(/usr/bin/readlink -f -- "${BASH_SOURCE[0]}")
-if [ "${BASH_SOURCE[0]##*/}" = shekel-deploy-unchecked ]; then
-    _entry=shekel-deploy-unchecked.sh
-else
-    _entry=shekel-deploy.sh
-fi
+case "${BASH_SOURCE[0]##*/}" in
+    shekel-deploy-unchecked) _entry=shekel-deploy-unchecked.sh ;;
+    shekel-restore) _entry=shekel-restore.sh ;;
+    *) _entry=shekel-deploy.sh ;;
+esac
 exec /usr/bin/env -i /usr/bin/systemd-run --unit=shekel-deploy --collect \
     --expand-environment=no --wait --verbose --quiet --output=cat \
     -- "${_self%/*}/${_entry}" "$@"

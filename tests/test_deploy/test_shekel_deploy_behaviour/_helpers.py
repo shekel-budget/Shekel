@@ -169,7 +169,8 @@ class _Stack:
         self.script = _write_tree(self.tree)
         #: The emergency command's entry in the tree: the deploy, checking no signature.
         self.unchecked = self.tree / "deploy" / "shekel-deploy-unchecked.sh"
-        self.restore_script = self.tree / "scripts" / "restore.sh"
+        #: The restore's entry in the tree: the deploy by a third name (ruling#5486).
+        self.restore = self.tree / "deploy" / "shekel-restore.sh"
         self.env_file = self.shekel_dir / ".env"
         self.env_file.write_text(f"SHEKEL_IMAGE={_OLD}\n", encoding="utf-8")
         self.env_file.chmod(0o600)
@@ -312,6 +313,7 @@ class _Stack:
             served: list[str] | None = None,
             held: list[str] | None = None,
             rollback: str | None = None,
+            restore: str | None = None,
             recorded: list[str] | None = None,
             image_inspect_rc: str = "0",
             db_inspect_rc: str = "0",
@@ -370,10 +372,10 @@ class _Stack:
                 of files changed since their install, which then exits 1;
                 ``""`` for none.
             repin_compose_rc: Exit status for every later ``docker compose
-                up``, a re-pin's.
+                up``, a re-pin's, and for restore.sh's start.
             repin_image_id: The image ID both containers run after a later
-                ``up`` that succeeds; defaults to that of the reference
-                ``.env`` then pins.
+                ``up`` that succeeds, or restore.sh's start; defaults to that
+                of the reference ``.env`` then pins.
             stop_rc: Exit status for ``docker stop``.
             stamp_reread_rc: Exit status for every stamp read once the deploy
                 has run (non-zero: the re-read fails).
@@ -391,10 +393,13 @@ class _Stack:
             rollback: A full reference to return to, the target in place of
                 *target*: passed as ``--rollback`` (then ``--dry-run`` per
                 *dry_run*) when *args* is absent.
+            restore: The version a restore returns to, the target in place of
+                *target*, held and recorded as a *rollback* target is; the run
+                is then given *args* and *script*, the restore's entry.
             recorded: The references the record of checked versions holds
                 when the run starts; defaults to the stack's pin, and the
-                *rollback* target beside it, as production's record holds the
-                version it runs; ``[]`` for an empty one.
+                *rollback* or *restore* target beside it, as production's
+                record holds the version it runs; ``[]`` for an empty one.
             image_inspect_rc: Exit status for that inspect.
             db_inspect_rc: Exit status for the database container's
                 running-check (non-zero: docker cannot find it).
@@ -435,23 +440,26 @@ class _Stack:
         old_listing.write_text(old_migrations, encoding="utf-8")
         new_listing.write_text(new_migrations, encoding="utf-8")
         address = (settings or {}).get("SHEKEL_IMAGE_REPO", image_address())
-        target_reference = f"{address}@{target}" if rollback is None else rollback
+        returning_to = rollback or restore
+        target_reference = f"{address}@{target}" if returning_to is None else returning_to
         digests = self.root / "repo_digests.txt"
         digests.write_text(
             f"{target_reference}\n" if repo_digests is None else repo_digests,
             encoding="utf-8",
         )
         pin = self._pin_line()
+        # Production holds, and its record names, the version it runs and any it returns to.
+        in_place = [reference for reference in (pin, returning_to) if reference is not None]
         if held is None:
-            held = ([] if pin is None else [pin]) + ([] if rollback is None else [rollback])
+            held = in_place
         if recorded is None:
-            recorded = ([] if pin is None else [pin]) + ([] if rollback is None else [rollback])
+            recorded = in_place
         self.record_file.write_text(
             "".join(f"{reference}\n" for reference in recorded), encoding="utf-8")
         holding = self.root / "held.txt"
         holding.write_text("".join(f"{reference}\n" for reference in held), encoding="utf-8")
         if served is None:
-            served = [] if rollback is not None else [target_reference, f"{address}:latest"]
+            served = [] if returning_to is not None else [target_reference, f"{address}:latest"]
         serving = self.root / "served.txt"
         serving.write_text(
             "".join(f"{reference}\n" for reference in served), encoding="utf-8",
@@ -465,6 +473,7 @@ class _Stack:
             "FAKE_LOG": str(self.log),
             "FAKE_ENV_FILE": str(self.env_file),
             "FAKE_BACKUP_DIR": str(self.backup_dir),
+            "FAKE_STACK_DIR": str(self.shekel_dir),
             "FAKE_REPO_DIGESTS_FILE": str(digests),
             "FAKE_HELD_FILE": str(holding),
             "FAKE_SERVED_FILE": str(serving),
@@ -589,6 +598,21 @@ def _said(result: subprocess.CompletedProcess, calls: list[str]) -> str:
         f"The script exited {result.returncode} and said:\n"
         f"{result.stdout}{result.stderr}\nInvocations: {calls}"
     )
+
+
+def _refused_before_the_pre_flight(stack, result: subprocess.CompletedProcess) -> None:
+    """Assert a refused run touched nothing: the pin is the stack's own, no dump was taken, and
+    no container was run, entered or started.
+
+    Args:
+        stack: The stack that ran.
+        result: The completed run, rendered in a failure's message.
+    """
+    calls = stack.invocations
+    assert stack.pin == _OLD, _said(result, calls)
+    assert stack.dumps == [], _said(result, calls)
+    assert not [call for call in calls if call.startswith(("run ", "exec ", "compose"))], (
+        _said(result, calls))
 
 
 def _position(

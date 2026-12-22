@@ -52,11 +52,15 @@ FROM_THE_TREE = {
     f"{STACK}/deploy/_shekel_deploy_lib.sh": "deploy/_shekel_deploy_lib.sh",
     f"{STACK}/deploy/_shekel_deploy_refusals.sh": "deploy/_shekel_deploy_refusals.sh",
     f"{STACK}/deploy/_shekel_deploy_run.sh": "deploy/_shekel_deploy_run.sh",
+    f"{STACK}/deploy/_shekel_deploy_restore.sh": "deploy/_shekel_deploy_restore.sh",
     f"{STACK}/deploy/shekel-deploy.conf": "deploy/shekel-deploy.conf",
     f"{STACK}/deploy/shekel-deploy-launcher.sh": "deploy/shekel-deploy-launcher.sh",
     f"{STACK}/deploy/shekel-deploy-unchecked.sh": "deploy/shekel-deploy-unchecked.sh",
+    f"{STACK}/deploy/shekel-restore.sh": "deploy/shekel-restore.sh",
     f"{STACK}/deploy/postgres/provision_roles.sh": "deploy/postgres/provision_roles.sh",
     f"{STACK}/scripts/_container_lib.sh": "scripts/_container_lib.sh",
+    f"{STACK}/scripts/restore.sh": "scripts/restore.sh",
+    f"{STACK}/scripts/_backup_lib.sh": "scripts/_backup_lib.sh",
     f"usr/lib/sysusers.d/{NAME}.conf": f"packages/{NAME}/{NAME}.sysusers",
     f"usr/lib/tmpfiles.d/{NAME}.conf": f"packages/{NAME}/{NAME}.tmpfiles",
 }
@@ -66,10 +70,11 @@ FROM_THE_TREE = {
 VALKEY = "deploy/valkey"
 
 #: The commands, each a link to the launcher in the installed tree, which starts the deploy, or
-#: by the second name the emergency command.
+#: by the second name the emergency command, or by the third the restore.
 COMMANDS = {
     "usr/local/bin/shekel-deploy": f"/{STACK}/deploy/shekel-deploy-launcher.sh",
     "usr/local/bin/shekel-deploy-unchecked": f"/{STACK}/deploy/shekel-deploy-launcher.sh",
+    "usr/local/bin/shekel-restore": f"/{STACK}/deploy/shekel-deploy-launcher.sh",
 }
 
 FILE, FOLDER, LINK = "file", "folder", "link"

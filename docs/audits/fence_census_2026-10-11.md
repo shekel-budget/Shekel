@@ -212,3 +212,40 @@ keys `salary.paycheck_lines`, the table DC-09 reads, or DC-09 stays.
 - A-39 and A-16's `$0.00` arm, the reconcile panel's and the loan walk's, by `X-db`'s one refusal at
   the status seam.
 - T-60's two producers of whether a docker daemon is safe, by `X-bt`'s one predicate.
+
+## The result (step#5826)
+
+What became of each of the 90 fences the two lists above kept, each traced again in the code after
+ruling#5824. One row for each fence; a group row is split where its members differ. A step named
+here is where the fence ends, and whether that step has shipped is the tracker's to say.
+
+A fence is sorted by the first of these that fits, a group member by member. A checker's own tests
+take that checker's verdict, and wiring stays while anything it runs stays.
+
+1. It is deleted already, or the second copy it watches for is deleted and the value has one
+   producer: **gone**, with the commit, or the step that deletes what is left of it.
+2. It refuses and checks nothing, or it is a general tool's stock rule, or it starts the app's own
+   feature and checks what came out: **not a fence**.
+3. It reads text this project wrote, or compares or repairs two copies: **fence**. Its step ends it
+   one of three ways: the database refuses the wrong row, the value gets one producer, or no wrong
+   row, answer or setting can be named and it is deleted.
+4. It is a database rule. Blank each value it names: if one can be filled back from other stored
+   values, and no declared key ties it to its source, **fence**; otherwise **not a fence**, since a
+   database rule makes the wrong row unstorable (ruling#2081).
+5. It is a refusal at run time. If the next of its kind (a route, an adapter, any writer, a bulk
+   UPDATE included) could skip it and let the wrong outcome through, **too high**: its step moves
+   the rule to the database, or to the one door all of them pass, and the check stays only for its
+   words. Otherwise **not a fence**.
+
+| id | verdict | its step, commit or reason |
+|---|---|---|
+| A-18 | gone | `3de5d9463`, with the stored ledger it re-booked |
+| A-19 | gone | `3de5d9463`, with the stored ledger it re-reconciled |
+| A-22 | gone | `34cc5c50e`, with the stored ledger it checked |
+| A-23 | gone | `3de5d9463`, with the stored ledger it read |
+| A-25 | gone | `e0be0c0f2`; no booked total is stored for a removal to move |
+| T-22 | gone | `6c073b1b8`; each session queues its own pull request |
+| T-39 | gone | `74472a069`; PostgreSQL refuses a connection to a seed, so no test can write to one |
+| T-54 | gone | `e79ea1087`; every pull request runs every grader |
+| T-56 | gone | `e79ea1087` and `f56f0e174`; the done file `plan/ships/N` replaced the trailer |
+| T-96 | gone | `2d9197da3`, with the replay it guarded |

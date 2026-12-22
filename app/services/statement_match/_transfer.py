@@ -25,9 +25,12 @@ nobody named.
 **The amount, the day and the direction are the LOCKED line's.**  Money
 leaving this account went TO the other one; money arriving came FROM it
 (:func:`~._rules.is_inflow`, the package's one statement of the bank's sign).
-The transfer is due on the bank's day, and placed in the paycheck holding
-it.  **That is the paying account's paycheck when the press is on the
-paying account's line** (ruling#5260).  A press on the other account's line
+The transfer is placed in the paycheck holding the bank's day, and due on
+that day, save a payment into a loan the owner said pays a month: that one
+is due on the month's installment, the date that says which month a loan
+payment pays (ruling#5265, :mod:`._loan_month`).  **The paycheck is the
+paying account's when the press is on the paying account's line**
+(ruling#5260).  A press on the other account's line
 can only use that line's day, and matching the paying account's line later
 moves the transfer there, unless the owner moved it (:mod:`._paying_day`).
 
@@ -51,12 +54,15 @@ whole Apply.  So the door asks, in order: the line (this account's, not
 already answered); the other account (the owner's, live, not this one);
 the source (``transfer_service.reject_unmodeled_source``: never out of a
 card or a loan); the day (not in the future, inside both accounts' books);
-the paycheck holding it; and last, ADD's question: whether the app
+the paycheck holding it; then ADD's question: whether the app
 suggests a row for the line, or the books hold a row it could be that the
 owner has not answered for, a transfer with the other account among them
 (:func:`~._held_transfers.reject_unanswered`, ruling#5258, ruling#5461),
-asked of the review the pass read once its matches landed.  ``transfer_service`` asks
-most of the others again at the write, as the backstop.
+asked of the review the pass read once its matches landed; and last, into a
+loan, which month it pays (:func:`~._loan_month.loan_due_date`), after ADD's
+question because a payment the books already plan is asked about first.
+``transfer_service`` asks most of the others again at the write, as the
+backstop.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): plain data in, a
 frozen dataclass out, no Flask import, no clock read.  It MUTATES and does
@@ -96,6 +102,7 @@ from ._accept import MatchContent, record_match
 from ._candidates import matched_subjects
 from ._creations import CreatedSubject, MadeTransfer, TransferCreation
 from ._held_transfers import reject_unanswered
+from ._loan_month import loan_due_date, loan_month_question
 from ._reads import ReviewSet
 from ._resolve import load_lines
 from ._rules import is_inflow
@@ -166,8 +173,11 @@ def _reject_before_the_other_books(
     (``_container._reject_before_the_envelopes_books``).
 
     For a configured loan the books start is its origination (ruling#3954),
-    so this is also ruling **R-C**'s refusal of a payment on or before it:
-    the transfer is due on the line's day, which is the installment it pays
+    so this is also ruling **R-C**'s refusal of a payment on or before it.
+    The transfer is due on the line's day, which this keeps after the
+    origination, or on the installment the owner says it pays
+    (:mod:`._loan_month`), and every installment falls after it; the due
+    date is what says which installment a payment pays
     (``loan_loaders.installment_for``).
 
     Args:
@@ -199,7 +209,8 @@ class _Movement:
 
     Read once, after every refusal has fired, so the writes take exactly what
     was graded: the day the refusals asked of is the day the settle writes,
-    and the paycheck they resolved is the one the transfer is placed in.
+    the paycheck they resolved is the one the transfer is placed in, and the
+    due date they answered is the one it is made with.
 
     Attributes:
         line: The locked bank line.
@@ -207,6 +218,11 @@ class _Movement:
         destination: The account it arrived in.
         day: The line's posting day, OBSERVED: the bank showed it.
         period: The paycheck holding that day.
+        due_on: The transfer's due date: the line's posting day, or into a
+            loan the installment the owner said it pays.
+        scenario_id: The BASELINE scenario, resolved once for the question
+            and the write, for the envelope door's reason (``_container``):
+            a bank line records money that moved, never a what-if.
     """
 
     line: BankStatementLine
@@ -214,6 +230,8 @@ class _Movement:
     destination: Account
     day: SettleDay
     period: DerivedPeriod
+    due_on: date
+    scenario_id: int
 
 
 def _made(
@@ -222,7 +240,8 @@ def _made(
     """Make and settle the transfer a line is, returning it and what the match names.
 
     The writes, every refusal having fired: the one-time definition and its
-    transfer, due on the line's day in the paycheck holding it; then the
+    transfer, due on the graded due date in the paycheck holding the line's
+    day; then the
     settle, this side on the bank's day OBSERVED and the other side
     borrowing it; then the flush, so the transfer's revision and this side's
     payment are read as the act left them.
@@ -260,12 +279,9 @@ def _made(
             category_id=None,
         ),
         movement.period,
-        # **The BASELINE scenario**, for the envelope door's reason
-        # (``_container``): a bank line records money that moved, never a
-        # what-if.
-        scenario_id=require_baseline_scenario(scope.owner_id).id,
+        scenario_id=movement.scenario_id,
         today=made_on,
-        due_date=line.posted_on,
+        due_date=movement.due_on,
     )
     transfer_service.settle_transfer(
         transfer.id, scope.owner_id,
@@ -295,8 +311,8 @@ def _graded(
 
     In the module docstring's order, and none after a write: the line under
     its lock, the other account, the source, the day against today and
-    against both accounts' books, the paycheck, then the rows the line could
-    already be.
+    against both accounts' books, the paycheck, the rows the line could
+    already be, then the month a payment into a loan pays.
 
     Args:
         creation: What the owner submitted.
@@ -330,9 +346,14 @@ def _graded(
     # A line past the last SAVED paycheck reaches a door, so this can refuse.
     period = scope.period_holding(line.posted_on, _SUBJECT)
     reject_unanswered(review, creation, line, other)
+    scenario_id = require_baseline_scenario(scope.owner_id).id
+    due_on = loan_due_date(
+        loan_month_question(destination, line.posted_on, scenario_id),
+        destination, line.posted_on, creation.loan_month,
+    )
     return _Movement(
         line=line, source=source, destination=destination, day=day,
-        period=period,
+        period=period, due_on=due_on, scenario_id=scenario_id,
     )
 
 
@@ -409,6 +430,7 @@ def make_transfer_from_line(
         match_id=made.match_id,
         amount=str(made.amount),
         posts_on=made.posts_on.isoformat(),
+        due_on=transfer.due_date.isoformat(),
         pay_period_id=made.pay_period_id,
     )
     return made

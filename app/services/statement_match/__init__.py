@@ -165,8 +165,10 @@ The public surface, and what each piece is for:
   :class:`AcceptedMatch`, :class:`AcceptedGroup`, :class:`AcceptedRow`,
   :class:`ReviewedBatch`, :class:`BatchOutcome`, :class:`ReviewSet`, and
   ruling **bank_import:R-GW**'s :class:`IncomeCreation`, :class:`RecordedIncome` and
-  :class:`RecordableInflow`, and step#5047's :class:`TransferCreation` and
-  :class:`MadeTransfer`.
+  :class:`RecordableInflow`, and step#5047's :class:`TransferCreation`,
+  :class:`LoanMonthAnswer` and :class:`MadeTransfer`, with
+  :func:`loan_month_question`'s :class:`LoanMonthQuestion`, which month a
+  payment into a loan pays.
 
 **Three rules this package is built on, each of them the developer's ruling of
 2026-08-17 rather than an implementation choice:**
@@ -220,6 +222,7 @@ from ._creations import (
     RECORD_AS_INCOME,
     CreatedPurchase,
     IncomeCreation,
+    LoanMonthAnswer,
     NewEnvelope,
     PlaceIn,
     PurchaseCreation,
@@ -232,6 +235,7 @@ from ._creations import (
 )
 from ._destinations import current_destinations, destinations_for
 from ._income import record_income_from_line
+from ._loan_month import LoanMonthQuestion, loan_month_question
 from ._transfer import make_transfer_from_line
 from ._leftovers import CreatableLine, RecordableInflow
 from ._offers import (
@@ -387,6 +391,8 @@ __all__ = [
     "PurchaseCreation",
     "RecordedIncome",
     "MadeTransfer",
+    "LoanMonthAnswer",
+    "LoanMonthQuestion",
     "TransferCreation",
     "PurchaseDestination",
     "ReleasedMatch",
@@ -434,6 +440,7 @@ __all__ = [
     "create_purchase_from_line",
     "record_income_from_line",
     "make_transfer_from_line",
+    "loan_month_question",
     "current_destinations",
     "destinations_for",
     "parse_place_token",

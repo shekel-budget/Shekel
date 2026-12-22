@@ -21,7 +21,12 @@ account's day, and worse where that day is its paycheck's start:
 ``transfer_service``'s move re-places a date sitting on the old paycheck's
 start onto the new one's start (ruling **R-BAL93**), a day neither bank
 showed.  So the move states both, in the same call that dates the paying
-side.  Where the two lines share a paycheck only the due day moves.
+side.  Where the two lines share a paycheck only the due day moves.  A
+payment into a loan the owner said pays a month is due on that month's
+installment instead (ruling#5265, :mod:`._loan_month`), and it never moves
+here: a loan holds no statement (``statement_import``'s adapters take no
+debt's file), so its payment is always pressed on the paying account's own
+line.
 
 **Only a transfer the BUTTON made moves.**  What the button made is what its
 act records (``budget.statement_match_creations``, task#5267), read once per

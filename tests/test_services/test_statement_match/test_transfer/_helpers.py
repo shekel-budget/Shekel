@@ -78,7 +78,7 @@ def a_line(
 
 def make(
     seed_user, line, other, *, account=None, made_on=None,
-    separate_from=frozenset(),
+    separate_from=frozenset(), loan_month=None,
 ):
     """Press TRANSFER on *line*, naming *other*, through the door itself.
 
@@ -95,6 +95,8 @@ def make(
         made_on: The day of the press; the app's today by default.
         separate_from: The transfers the owner said the line is not, each
             as the page showed it (``as_reviewed``); none by default.
+        loan_month: Which month a payment into a loan pays
+            (``LoanMonthAnswer``); none by default.
 
     Returns:
         The :class:`~app.services.statement_match.MadeTransfer`.
@@ -105,7 +107,7 @@ def make(
         TransferCreation(
             line_id=line.id, other_account_id=other_id,
             made_on=made_on or display_today(),
-            separate_from=separate_from,
+            separate_from=separate_from, loan_month=loan_month,
         ),
         scope,
         review_set(scope),

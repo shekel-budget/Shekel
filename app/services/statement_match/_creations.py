@@ -666,6 +666,26 @@ class RecordedIncome:
 
 
 @dataclass(frozen=True)
+class LoanMonthAnswer:
+    """Which month a payment into a loan pays, as the owner answered (ruling#5265).
+
+    A value of its own, rather than a bare date on :class:`TransferCreation`,
+    because the question has three answers there and a date has two states:
+    not asked (the transfer is into no loan), the month, or extra toward
+    principal.  ``None`` in its place on the creation is the first; this
+    value, the other two.  What each writes is
+    :func:`~._loan_month.loan_due_date`'s.
+
+    Attributes:
+        installment: The due date of the month the owner said it pays, as
+            the page showed it (:attr:`~._loan_month.LoanMonthQuestion.unpaid`),
+            or ``None`` for extra toward principal.
+    """
+
+    installment: date | None
+
+
+@dataclass(frozen=True)
 class TransferCreation:
     """What the owner submitted to make one bank line the transfer the books lack.
 
@@ -700,12 +720,17 @@ class TransferCreation:
             showed it, its figure and its revision, so a row edited since is
             asked about again.  See :attr:`PurchaseCreation.separate_from`.
             Empty where they answered nothing.
+        loan_month: Which month the payment pays, where the money went into
+            a loan (ruling#5265, :mod:`._loan_month`), or ``None`` where no
+            month was asked: a loan requires an answer, and an account that
+            is no loan refuses one.
     """
 
     line_id: int
     other_account_id: int
     made_on: date
     separate_from: "frozenset[ReviewedRow]" = frozenset()
+    loan_month: LoanMonthAnswer | None = None
 
 
 @dataclass(frozen=True)

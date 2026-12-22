@@ -16,22 +16,29 @@ class PaycheckLineKindEnum(enum.Enum):
     lines, and a line's kind is where it sits between base pay and net pay::
 
         base pay
-        + TAXABLE_EARNING       -> gross (withholding annualises it)
+        + TAXABLE_EARNING       -> gross (the money paid before anything leaves it)
+        + IMPUTED_INCOME        -> taxed gross (withholding annualises it)
         - PRE_FICA_DEDUCTION    -> Social Security and Medicare wages
         - PRE_TAX_DEDUCTION     -> taxable income (the income-tax base)
         - withholding
         - POST_TAX_DEDUCTION
-        + AFTER_TAX_EARNING     -> net pay (the deposit)
+        + AFTER_TAX_EARNING     -> net pay (the deposit, from the gross)
 
     Sign and stage DERIVE from the kind, so a position no payroll has (a
     post-tax line that skips Social Security) is not storable.  The two
     pre-tax kinds are plan step **salary:S11-e** (**ruling#2639**,
     **SAL-566**): "Pre-tax, all payroll taxes" (a Section 125 premium, a
     flexible spending account) and "Pre-tax, income tax only" (a retirement
-    deferral, the one kind before it).  ``DeductionTimingEnum`` until R18-a.
+    deferral, the one kind before it).  "Taxed, not paid to you" is plan
+    step step#2638 (**ruling#5261**, **ruling#5264**): an amount the
+    employer adds to the taxed wages and never pays out, such as the imputed
+    cost of group-term life insurance, so it raises all four taxes and never
+    reaches the deposit; the gross stays the money paid (**ruling#5262**).
+    ``DeductionTimingEnum`` until R18-a.
     """
 
     TAXABLE_EARNING = "taxable_earning"
+    IMPUTED_INCOME = "imputed_income"
     PRE_FICA_DEDUCTION = "pre_fica_deduction"
     PRE_TAX_DEDUCTION = "pre_tax_deduction"
     POST_TAX_DEDUCTION = "post_tax_deduction"

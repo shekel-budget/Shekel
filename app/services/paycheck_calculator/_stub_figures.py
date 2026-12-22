@@ -14,10 +14,12 @@ step's year-to-date count took it past the 1,000-line ceiling.
 **balance:R-BAL207**, the developer's standing rule that behaviour he cannot
 see is decided by the best from-scratch design): a stub has the paycheck's
 lines when the TAXED lines it records at a NON-ZERO amount -- its taxable
-earnings and pre-tax deductions, each by the kind the stub records it under
-(:data:`TAXED_KINDS`) -- are exactly the ones the engine prices at a non-zero
-amount that payday, and it records no one-off of those kinds carrying money
-(:func:`_has_the_lines`, through ONE filter, :func:`_taxed`, on all three).
+earnings, its amounts taxed and not paid, and its pre-tax deductions, each by
+the kind the stub records it under
+(:data:`~app.services.paycheck_line_kinds.TAXED_KINDS`) -- are exactly the ones
+the engine prices at a non-zero amount that payday, and it records
+no one-off of those kinds carrying money (:func:`_has_the_lines`, through ONE
+filter, :func:`_taxed`, on all three).
 The one-off half is ruling **R-SAL123** ("Only tax-changing one-offs",
 amending R-SAL42 fork 8b and R-SAL54's reading, :func:`one_offs_change_taxes`):
 a one-off of a taxed kind still makes a stub one of other lines, and one that
@@ -34,12 +36,13 @@ line its annual cap has used up at ``$0.00`` where no stub prints it, so
 comparing the recorded keys alone would pass over a correct same-lines stub
 for one of other lines at exactly the paycheck a cap runs out.
 
-**One producer of what a stub adds up to.**  :func:`stub_totals` sums a
-stub's figures by the kind each records and runs the waterfall the engine's
-paycheck runs (:func:`~._breakdown.waterfall_gross`,
-:func:`~._breakdown.waterfall_net`); the entry door's checks
-(:func:`app.services.pay_stub_service.totals_of`) read it too, so the gross
-the door checked is the gross the formulas price.  It lives here because the
+**One function adds up a stub and a paycheck** (**ruling#5263**,
+step#2638): :func:`~._breakdown.pay_totals`, each figure under the kind it
+carries.  :func:`stub_totals` hands its answer to the entry door's checks
+(:func:`app.services.pay_stub_service.totals_of`) with the stub's taxes and
+net beside it, and the engine prices the stub's side of the difference from
+it (:meth:`~._stubs.YearToDate.stub_facts`), so the gross the door checked is
+the gross the formulas price.  :func:`stub_totals` lives here because the
 door's module imports the engine and the engine may not import it back.
 
 **Which stubs the year's count starts from, and what each prints for the
@@ -60,56 +63,53 @@ from datetime import date
 from decimal import Decimal
 
 from app import ref_cache
-from app.enums import PaycheckLineKindEnum, WithholdingKindEnum
-from app.services.paycheck_line_kinds import PRE_TAX_KINDS
+from app.enums import WithholdingKindEnum
+from app.services.paycheck_line_kinds import TAXED_KINDS
 from app.utils.money import ZERO
 
-from ._breakdown import totals_by_kind, waterfall_gross, waterfall_net
+from ._breakdown import PayTotals, pay_totals
 
-
-#: The kinds whose lines a tax formula reads -- the gross holds the taxable
-#: earnings, the Social Security and Medicare wages are the gross less the
-#: all-payroll-taxes deductions, and the taxable wage is the gross less both
-#: pre-tax kinds -- and so the kinds "the same lines" compares (the module
-#: docstring).  A post-tax deduction and an after-tax earning move no tax.
-TAXED_KINDS = (PaycheckLineKindEnum.TAXABLE_EARNING, *PRE_TAX_KINDS)
 
 
 @dataclass(frozen=True)
 class StubTotals:
     """What a stub's figures ADD UP to -- derived, never stored.
 
+    The stub's base pay and lines added up the way a priced paycheck's are
+    (:func:`~._breakdown.pay_totals`, **ruling#5263**), and its own four
+    taxes.  Each figure of the pay is read off :attr:`pay` and never copied
+    here, so a stub's totals and a paycheck's have one arithmetic and one
+    home; they were copied, field by field, until task#5277 (step#2638)
+    added the taxed gross to them.
+
     Attributes:
-        gross: Base pay plus the taxable earnings.
-        pre_tax: The pre-tax deductions, both pre-tax kinds.
-        pre_fica: The "Pre-tax, all payroll taxes" deductions alone: what
-            leaves the Social Security and Medicare wages (plan step
-            salary:S11-e).
+        pay: The base pay and lines added up: the gross, the money paid
+            (**ruling#5262**); the taxed gross, which adds the "Taxed, not
+            paid to you" lines and is what the stub counts in the Gross Pay
+            it prints; both pre-tax totals; the post-tax deductions; and the
+            after-tax earnings.
         taxes: The four taxes.
-        post_tax: The post-tax deductions.
-        after_tax: The after-tax earnings.
-        net: :func:`~._breakdown.waterfall_net` of the five above, the rule a
-            priced paycheck's net uses too.
     """
-    gross: Decimal
-    pre_tax: Decimal
-    pre_fica: Decimal
+    pay: PayTotals
     taxes: Decimal
-    post_tax: Decimal
-    after_tax: Decimal
-    net: Decimal
+
+    @property
+    def net(self) -> Decimal:
+        """Return the net the figures make: :meth:`~._breakdown.PayTotals.net` of the taxes.
+
+        The rule a priced paycheck's net uses too, and the figure the entry
+        door checks a stub's printed net against.
+        """
+        return self.pay.net(self.taxes)
 
 
 def stub_totals(base_pay: Decimal, kinded: Iterable, taxes: Iterable[Decimal]) -> StubTotals:
     """Return what a stub's figures add up to, each by the kind the STUB prints it under.
 
     Ruling **R-SAL58**: a stub line and a one-off each carry their own kind,
-    so nothing here reads a paycheck line.  The ONE producer of a stub's
-    totals: the entry door checks a form's figures with it and the engine
-    prices a saved stub's paycheck with it.  The figures are summed by
-    :func:`~._breakdown.totals_by_kind`, the summation a priced paycheck's
-    all-payroll-taxes total reads too (plan step salary:S11-e), so the two
-    sides of the stub's difference total that kind by one rule.
+    so nothing here reads a paycheck line.  The arithmetic is
+    :func:`~._breakdown.pay_totals`', the one a priced paycheck reads; this
+    adds the stub's own taxes.
 
     Args:
         base_pay: The base pay the stub prints.
@@ -121,18 +121,7 @@ def stub_totals(base_pay: Decimal, kinded: Iterable, taxes: Iterable[Decimal]) -
     Returns:
         The :class:`StubTotals`.
     """
-    by_kind = totals_by_kind(kinded)
-    gross = waterfall_gross(base_pay, by_kind[PaycheckLineKindEnum.TAXABLE_EARNING])
-    total_taxes = sum(taxes, ZERO)
-    pre_fica = by_kind[PaycheckLineKindEnum.PRE_FICA_DEDUCTION]
-    pre_tax = sum((by_kind[kind] for kind in PRE_TAX_KINDS), ZERO)
-    post_tax = by_kind[PaycheckLineKindEnum.POST_TAX_DEDUCTION]
-    after_tax = by_kind[PaycheckLineKindEnum.AFTER_TAX_EARNING]
-    return StubTotals(
-        gross=gross, pre_tax=pre_tax, pre_fica=pre_fica, taxes=total_taxes,
-        post_tax=post_tax, after_tax=after_tax,
-        net=waterfall_net(gross, pre_tax, total_taxes, post_tax, after_tax),
-    )
+    return StubTotals(pay=pay_totals(base_pay, kinded), taxes=sum(taxes, ZERO))
 
 
 @dataclass(frozen=True)
@@ -141,19 +130,20 @@ class Pay:
 
     Attributes:
         payday: The day it is paid, which fixes its year-to-date and rhythm.
-        gross: Base pay plus the taxable earnings.
-        pre_tax: The pre-tax deductions' total, both pre-tax kinds.
-        pre_fica: The all-payroll-taxes deductions' total (plan step
-            salary:S11-e): what leaves the Social Security and Medicare wages.
+        totals: What its base pay and lines add up to
+            (:func:`~._breakdown.pay_totals`, **ruling#5263**): the taxed
+            gross and pre-tax deductions federal withholding reads, the
+            income-tax wage state withholding reads, and the Social Security
+            and Medicare wages the year's count charges.
     """
     payday: date
-    gross: Decimal
-    pre_tax: Decimal
-    pre_fica: Decimal
+    totals: PayTotals
 
 
 def _taxed(rows) -> list:
-    """Return the *rows* of a :data:`TAXED_KINDS` kind carrying money.
+    """Return the *rows* carrying money under a kind a tax formula reads.
+
+    The kinds are :data:`~app.services.paycheck_line_kinds.TAXED_KINDS`.
 
     The ONE filter "the same lines" reads (the module docstring), on every
     row it compares: a priced paycheck's lines by the kind the engine priced
@@ -177,12 +167,12 @@ def _taxed(rows) -> list:
 def one_offs_change_taxes(one_offs) -> bool:
     """Whether a stub's *one_offs* make it a stub of other lines (ruling **R-SAL123**).
 
-    "Only tax-changing one-offs": a one-off of a :data:`TAXED_KINDS` kind
-    carrying money changes the stub's taxes, so the stub prices a paycheck
-    only when no SWITCHED-ON stub of that paycheck's own lines is on or
-    before it (a third paycheck that skips a twice-a-month line, say, has
-    lines a normal one does not); an
-    after-tax or post-tax one-off, or one worth ``$0.00``, does not.  The
+    "Only tax-changing one-offs": a one-off of a
+    :data:`~app.services.paycheck_line_kinds.TAXED_KINDS` kind carrying money
+    changes the stub's taxes, so the stub prices a paycheck only when no
+    SWITCHED-ON stub of that paycheck's own lines is on or before it (a third
+    paycheck that skips a twice-a-month line, say, has lines a normal one does
+    not); an after-tax or post-tax one-off, or one worth ``$0.00``, does not.  The
     picker's rule (:func:`_has_the_lines`) and the stub page's sentence
     (:attr:`app.services.pay_stub_service.StubReport.one_off_changes_taxes`)
     both read it, so the page cannot say what the picker does not do.
@@ -312,10 +302,10 @@ def _pricing_stub(stubs, payday: date, lines: frozenset):
 def _has_the_lines(stub, lines: frozenset) -> bool:
     """Whether *stub* has the paycheck's lines: the module docstring's rule, whole.
 
-    Its paycheck lines carrying money under a :data:`TAXED_KINDS` kind -- the
-    kind the STUB records each under (R-SAL58) -- are exactly *lines*, and no
-    one-off of it changes its taxes (:func:`one_offs_change_taxes`, ruling
-    R-SAL123).
+    Its paycheck lines carrying money under a
+    :data:`~app.services.paycheck_line_kinds.TAXED_KINDS` kind -- the kind the
+    STUB records each under (R-SAL58) -- are exactly *lines*, and no one-off of
+    it changes its taxes (:func:`one_offs_change_taxes`, ruling R-SAL123).
 
     Args:
         stub: A candidate stub.

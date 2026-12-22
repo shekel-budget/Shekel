@@ -90,11 +90,13 @@ class TestTheSetting:
     def test_the_new_form_offers_no_first_and_chooses_it(self, auth_client):
         """Two options, "no" chosen, under their label and help line.
 
-        The words are R-SAL114's (the approved list, R-SAL115).
+        The words are R-SAL114's (the approved list, R-SAL115); the first
+        option names the amounts taxed but not paid to you, which a stub's
+        Gross Pay holds either way (ruling#5392, which changed its words).
         """
         page = auth_client.get("/salary/new").data.decode()
         assert _options(page) == [
-            ("false", "Base pay and taxable earnings", True),
+            ("false", "Base pay, taxable earnings and amounts taxed but not paid to you", True),
             ("true", "Also untaxed pay, such as a mileage reimbursement", False),
         ]
         assert (

@@ -146,8 +146,11 @@
             prints it.
           </p>
           <dl class="row mb-0 small">
-            <dt class="col-7 fw-normal">Gross</dt>
-            <dd class="col-5 text-end mb-1 font-mono">{{ money(side.figures.gross) }}</dd>
+            {# The stub's year-to-date Gross Pay, never the money paid: it
+               counts an amount taxed but not paid to you (imputed income),
+               and it is the year's wages (step#2638, task#5279). #}
+            <dt class="col-7 fw-normal">Gross Pay</dt>
+            <dd class="col-5 text-end mb-1 font-mono">{{ money(side.figures.wages) }}</dd>
             <dt class="col-7 fw-normal">Federal</dt>
             <dd class="col-5 text-end mb-1 font-mono">{{ money(side.figures.federal) }}</dd>
             <dt class="col-7 fw-normal">State</dt>
@@ -279,8 +282,8 @@
       <table class="table table-sm mb-0 tax-ledger">
         <tbody>
           <tr>
-            <td>Wages <small class="text-muted">(measured + modeled gross)</small></td>
-            <td class="text-end font-mono">{{ money(report.withholding.total.gross) }}</td>
+            <td>Wages <small class="text-muted">(measured + modeled, with any amount taxed but not paid to you)</small></td>
+            <td class="text-end font-mono">{{ money(report.withholding.total.wages) }}</td>
           </tr>
           <tr>
             <td>Less pre-tax deductions <small class="text-muted">(modeled)</small></td>

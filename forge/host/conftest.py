@@ -1,12 +1,16 @@
-"""The sources homelab-apply's tests fetch from, and a sources file to name them in."""
+"""The sources homelab-apply's tests fetch from, a sources file to name them in, the builds of
+their commits, and a throwaway machine to install onto."""
 
 from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
+from build import Built, Sandbox, build
+from fetch import fetch
+from machine import Machine
 from sources import DESCENDS, REACHABLE, Source
-from throwaway import Repository
+from throwaway import Build, Repository, directly, new_machine
 
 
 @pytest.fixture(name="shekel")
@@ -37,3 +41,21 @@ def _write_sources(tmp_path: Path) -> Callable[[str], Path]:
         path.write_text(text, encoding="utf-8")
         return path
     return write
+
+
+@pytest.fixture(name="built")
+def _built(sources: list[Source], shekel: Repository, tmp_path: Path) -> Build:
+    """Builds a commit of ``files`` on Shekel's dev, run by ``sandbox``; its packages."""
+    def built(files: dict[str, str], sandbox: Sandbox = directly) -> list[Built]:
+        """Commit ``files``, fetch the commit and build it; its packages."""
+        commit = shekel.commit("packages", files)
+        folder = tmp_path / "built" / commit
+        folder.mkdir(parents=True)
+        return build(fetch(sources, commit, tmp_path / "mirrors"), folder, sandbox)
+    return built
+
+
+@pytest.fixture(name="machine")
+def _machine(tmp_path: Path) -> Machine:
+    """A throwaway machine, with nothing installed."""
+    return new_machine(tmp_path / "machine")

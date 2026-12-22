@@ -9,49 +9,16 @@ import hashlib
 import io
 import subprocess
 import tarfile
-from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
-from build import FILE, FOLDER, LINK, Built, Entry, Sandbox, build
+from build import FILE, FOLDER, LINK, Entry
 from fetch import fetch
 from packages import VERSION_VARIABLE, version
 from refusal import Refusal
 from sources import Source
-from throwaway import Repository, directly
-
-Build = Callable[..., list[Built]]
-
-
-def pkgbuild(name: str, body: str, more: str = "") -> str:
-    """A PKGBUILD of the convention for the package ``name``, whose ``package()`` runs ``body``."""
-    return (f'pkgname={name}\npkgver="${{HOMELAB_APPLY_PKGVER:?homelab-apply builds this '
-            f'package}}"\npkgrel=1\npkgdesc="a test"\narch=(any)\n{more}\n'
-            f'package() {{\n{body}\n}}\n')
-
-
-# alpha: a program, a link to it and its unit; beta: a config file.
-ALPHA = pkgbuild("alpha", 'install -Dm755 "$startdir/run" "$pkgdir/usr/lib/alpha/run"\n'
-                          'ln -s run "$pkgdir/usr/lib/alpha/link"\n'
-                          'install -Dm644 "$startdir/alpha.service" '
-                          '"$pkgdir/usr/lib/systemd/system/alpha.service"')
-BETA = pkgbuild("beta", 'install -Dm644 "$startdir/beta.conf" "$pkgdir/etc/beta.conf"')
-BOTH = {"packages/alpha/PKGBUILD": ALPHA, "packages/alpha/run": "echo alpha\n",
-        "packages/alpha/alpha.service": "[Service]\n", "packages/beta/PKGBUILD": BETA,
-        "packages/beta/beta.conf": "beta = 1\n"}
-
-
-@pytest.fixture(name="built")
-def _built(sources: list[Source], shekel: Repository, tmp_path: Path) -> Build:
-    """Builds a commit of ``files`` on Shekel's dev, run by ``sandbox``; its packages."""
-    def built(files: dict[str, str], sandbox: Sandbox = directly) -> list[Built]:
-        """Commit ``files``, fetch the commit and build it; its packages."""
-        commit = shekel.commit("packages", files)
-        folder = tmp_path / "built" / commit
-        folder.mkdir(parents=True)
-        return build(fetch(sources, commit, tmp_path / "mirrors"), folder, sandbox)
-    return built
+from throwaway import BOTH, Build, Repository, pkgbuild
 
 
 def _pacman(*arguments: str) -> str:

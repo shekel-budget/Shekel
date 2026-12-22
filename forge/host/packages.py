@@ -8,17 +8,18 @@ Every piece root runs is a local Arch package (ruling#5333), built from the comm
   commits in the commit's history, ID its whole id, so the installed version names the commit
   exactly (ruling#5434).  A commit's history holds every commit its parents' does, and itself, so
   a commit that descends from another always makes the greater version, and pacman ranks its
-  package newer.  makepkg is given it in its environment, as
-  ``VERSION_VARIABLE``, so a ``PKGBUILD`` begins::
+  package newer.  makepkg is given it in its environment, as ``VERSION_VARIABLE``, so a
+  ``PKGBUILD`` begins::
 
       pkgver="${HOMELAB_APPLY_PKGVER:?homelab-apply builds this package}"
       pkgrel=1
 
 - **Config files and units** are files the ``PKGBUILD``'s ``package()`` installs, like any other:
-  units in ``usr/lib/systemd/system``, config files under ``etc``.  None is listed in
-  ``backup=``.  pacman keeps a ``backup=`` file someone changed, writes the approved one beside it
-  as ``.pacnew``, and ``pacman -Qkk`` does not count it altered, so the machine would drift from
-  the repository unseen.  A file made by hand on this host, such as a secret, is in no package.
+  units in ``UNITS``, config files under ``etc``.  An apply restarts the running units of each
+  package it changes (``diff.py``).  None is listed in ``backup=``.  pacman keeps a ``backup=``
+  file someone changed, writes the approved one beside it as ``.pacnew``, and ``pacman -Qkk``
+  does not count it altered, so the machine would drift from the repository unseen.  A file made
+  by hand on this host, such as a secret, is in no package.
 """
 
 import re
@@ -28,6 +29,7 @@ from refusal import Refusal
 
 FOLDER = "packages"
 VERSION_VARIABLE = "HOMELAB_APPLY_PKGVER"
+UNITS = "usr/lib/systemd/system"
 
 _PKGBUILD = re.compile(rf"{FOLDER}/([^/]+)/PKGBUILD")
 

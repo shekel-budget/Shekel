@@ -196,7 +196,7 @@ monitoring/
 # production, so never in its image.
 forge/
 
-# ── The host's local Arch packages (forge/host/packages.py) ────────
+# ── The host's local Arch packages (forge/host/convention.py) ──────
 # What homelab-apply builds and installs on the host, root's files
 # outside any container: no part of the image.
 packages/

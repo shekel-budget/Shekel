@@ -18,7 +18,9 @@
    another account can write is a failure, and so is a check that cannot run.
 
 Once the install is done, each step after it runs, though one before it failed, and their failures
-are reported together (``Unfinished``).
+are reported together (``Unfinished``).  The restart alone waits on what comes before it, the
+reload: when systemd cannot read its units again, no unit is restarted on the definitions the
+install replaced.
 """
 
 from collections.abc import Callable

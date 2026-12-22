@@ -12,17 +12,25 @@ the commit changed.
    version, and writes the packages it made to its standard output, as a tar archive.  Root reads
    nothing else the build made.
 2. **The re-pack.**  Root reads each package and writes it again: each entry's path, kind, mode
-   and content, root's, with the ``.MTREE`` that ``bsdtar`` writes for them, as makepkg writes its
-   own.  pacman installs that archive, so it installs exactly what root read.  Were it to install
-   the build's own archive, a build could craft one that Python, here, and libarchive, in pacman,
-   read as two packages, or give a file an extended attribute, an ACL or a file capability, which
-   pacman would set and no diff of modes and contents would show.
+   and content, root's; a ``.PKGINFO`` of its own, from the fields of the build's that it checked
+   (``_PKGINFO``); and the ``.MTREE`` that ``bsdtar`` writes for them, as makepkg writes its own.
+   The build's ``.BUILDINFO``, which pacman reads nothing of at an install, is dropped.  pacman
+   installs that archive, so it installs exactly what root read.  Were it to install the build's
+   own archive, a build could craft one that Python, here, and libarchive, in pacman, read as two
+   packages, or give a file an extended attribute, an ACL or a file capability, which pacman would
+   set and no diff of modes and contents would show.  Were it to install the build's own
+   ``.PKGINFO``, a key holding a NUL, which libalpm reads only up to the NUL, would give pacman a
+   name, a version or a ``backup=`` file root never saw (measured on pacman 7.1).
 
 A package is refused when:
 
 - its name or version is not its folder's and the commit's;
 - it has an install script, which pacman would run as root, out of the diff's sight;
 - it lists a ``backup=`` file (``convention.py`` says why);
+- its ``.PKGINFO`` holds a line that is neither a comment nor ``KEY = VALUE`` in printable ASCII,
+  gives a field root writes once more than once, or gives a field root neither writes again nor
+  drops: pacman acts on some, such as ``conflict``, ``provides`` and ``replaces``, out of the
+  diff's sight;
 - it holds an entry that is not a file, a folder or a link, or whose path is not plain and
   relative;
 - an entry is not root's, can be written by another account, or is setuid, setgid or sticky.
@@ -30,6 +38,7 @@ A package is refused when:
 
 import gzip
 import io
+import re
 import subprocess
 import tarfile
 from collections.abc import Callable, Iterator
@@ -65,8 +74,25 @@ _MTREE_OPTIONS = "!all,use-set,type,uid,gid,mode,time,size,sha256,link"
 
 FILE, FOLDER, LINK = "file", "folder", "link"
 
-# A package's own files, which pacman reads and does not install.  Root writes ``.MTREE`` itself.
+# A package's own files, which pacman reads and does not install.  Root writes ``.PKGINFO`` and
+# ``.MTREE`` itself, and drops ``.BUILDINFO``.
 _METADATA = (".PKGINFO", ".BUILDINFO", ".MTREE")
+
+# A line of a ``.PKGINFO`` that is not a comment: ``KEY = VALUE``, in printable ASCII.  libalpm
+# ends a line at a newline alone, skips one that is empty or begins ``#``, and takes the key up to
+# the first space, which here is the one before `` = ``, so it reads each such line as root does.
+_PKGINFO_LINE = re.compile(rb"([a-z]+) = ([ -~]*)")
+
+# The fields of the build's ``.PKGINFO`` that root writes again as they were (PKGBUILD(5),
+# makepkg's ``write_pkginfo``), each with whether it may be given more than once.  Root writes
+# ``pkgname``, ``pkgbase`` and ``pkgver`` itself, once it has checked them, and ``builddate`` and
+# ``size`` from what it re-packs.
+_PKGINFO = {"pkgdesc": False, "url": False, "arch": False, "license": True, "depend": True}
+
+# The fields makepkg 7.1 writes that root reads and drops: pacman acts on none of them at an
+# install.  Any field neither here, in ``_PKGINFO`` nor root's own is refused.
+_DROPPED = frozenset({"builddate", "packager", "size", "xdata", "optdepend", "makedepend",
+                      "checkdepend"})
 
 # The mode bits no entry may have: writable by its group or by others, setuid, setgid, sticky.
 _REFUSED_MODE = 0o7022
@@ -187,11 +213,12 @@ def _repack(name: str, pkgver: str, archive: bytes, folder: Path) -> Built:
             entries[path] = _entry(where, member, content)
     if ".PKGINFO" not in metadata:
         raise Refusal(f"{where} has no .PKGINFO")
-    pkginfo, text = metadata[".PKGINFO"]
-    _check_pkginfo(where, name, pkgver, text)
+    member, text = metadata[".PKGINFO"]
+    # The build's date, which root gives the .PKGINFO it writes and every entry of the archive.
+    date = int(member.mtime)
+    pkginfo = _pkginfo(name, pkgver, _fields(where, name, pkgver, text), entries, date)
     written = folder / f"{name}.pkg.tar"
-    contents = {path: content for path, (_, content) in metadata.items()}
-    written.write_bytes(_written(contents, entries, pkginfo.mtime))
+    written.write_bytes(_written(pkginfo, entries, date))
     return Built(name, written, entries)
 
 
@@ -232,31 +259,64 @@ def _entry(where: str, member: tarfile.TarInfo, content: bytes) -> Entry:
     return Entry(FILE, member.mode, content)
 
 
-def _check_pkginfo(where: str, name: str, pkgver: str, pkginfo: bytes) -> None:
-    """Raise Refusal unless ``pkginfo`` names ``name`` at ``pkgver``, and no backup file."""
+def _fields(where: str, name: str, pkgver: str, pkginfo: bytes) -> dict[str, list[str]]:
+    """The fields of the build's ``.PKGINFO``, ``pkginfo``, by key, each value in order.
+
+    Raises Refusal unless each line is a comment or ``KEY = VALUE`` in printable ASCII, it names
+    ``name`` at ``pkgver``, lists no backup file, and gives no field root neither writes again
+    nor drops, nor one it writes once more than once.
+    """
     fields: dict[str, list[str]] = {}
-    for line in pkginfo.decode("utf-8", "replace").splitlines():
-        if line and not line.startswith("#"):
-            key, _, value = line.partition(" = ")
-            fields.setdefault(key, []).append(value)
+    for line in pkginfo.split(b"\n"):
+        if not line or line.startswith(b"#"):
+            continue
+        if not (matched := _PKGINFO_LINE.fullmatch(line)):
+            raise Refusal(f"{where}'s .PKGINFO holds the line {line!r}, which is neither a "
+                          f"comment nor KEY = VALUE in printable ASCII: pacman could read it "
+                          f"otherwise than root")
+        fields.setdefault(matched[1].decode("ascii"), []).append(matched[2].decode("ascii"))
     if fields.get("pkgname") != [name]:
         raise Refusal(f"{where} is named {fields.get('pkgname')}, not {name}: a package is named "
                       f"by its folder")
+    if fields.get("pkgbase", [name]) != [name]:
+        raise Refusal(f"{where} has the base {fields['pkgbase']}, not {name}: a package is its "
+                      f"own base, named by its folder")
     if fields.get("pkgver") != [f"{pkgver}-1"]:
         raise Refusal(f"{where} has the version {fields.get('pkgver')}, not {pkgver}-1: a "
                       f"PKGBUILD's pkgver is ${convention.VERSION_VARIABLE}, and its pkgrel 1")
     if "backup" in fields:
         raise Refusal(f"{where} lists backup= files, {fields['backup']}: pacman would keep a "
                       f"changed one and install the approved one beside it")
+    for key, values in fields.items():
+        if key in ("pkgname", "pkgbase", "pkgver") or key in _DROPPED:
+            continue
+        if key not in _PKGINFO:
+            raise Refusal(f"{where}'s .PKGINFO gives {key}: root writes again only "
+                          f"{', '.join(_PKGINFO)}, since pacman acts on some other fields, such "
+                          f"as conflict, provides and replaces, out of the diff's sight")
+        if len(values) > 1 and not _PKGINFO[key]:
+            raise Refusal(f"{where}'s .PKGINFO gives {key} more than once")
+    return fields
 
 
-def _written(contents: dict[str, bytes], entries: dict[str, Entry], mtime: int) -> bytes:
-    """The package archive of the metadata ``contents`` and ``entries``, each dated ``mtime``.
+def _pkginfo(name: str, pkgver: str, fields: dict[str, list[str]], entries: dict[str, Entry],
+             builddate: int) -> bytes:
+    """The ``.PKGINFO`` root writes for the package ``name`` at ``pkgver``, built at
+    ``builddate``, which installs ``entries``: its name and version, the build's ``fields`` root
+    writes again, and its size, the bytes of its files."""
+    size = sum(len(entry.content) for entry in entries.values() if entry.kind == FILE)
+    lines = [f"pkgname = {name}", f"pkgbase = {name}", f"pkgver = {pkgver}-1",
+             f"builddate = {builddate}", f"size = {size}"]
+    lines += [f"{key} = {value}" for key in _PKGINFO for value in fields.get(key, [])]
+    return "".join(f"{line}\n" for line in lines).encode("ascii")
+
+
+def _written(pkginfo: bytes, entries: dict[str, Entry], mtime: int) -> bytes:
+    """The package archive of root's ``pkginfo`` and ``entries``, each dated ``mtime``.
 
     Its ``.MTREE`` is the one ``bsdtar`` writes for the rest, as makepkg's is.
     """
-    members = {name: Entry(FILE, 0o644, content) for name, content in contents.items()
-               if name != ".MTREE"} | entries
+    members = {".PKGINFO": Entry(FILE, 0o644, pkginfo)} | entries
     ran = subprocess.run(["/usr/bin/bsdtar", "-cf", "-", "--format=mtree",
                           f"--options={_MTREE_OPTIONS}", "@-"],
                          input=_tar(members, mtime), capture_output=True, check=False,

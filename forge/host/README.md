@@ -24,9 +24,10 @@ and gives Josh the commit to apply.
    branch taking the commit names, and says why it leaves out each other. Every chosen package is
    built and installed at every apply, so the machine matches the commit, not only where the commit
    changed. The build runs as an account made for it alone (`systemd-run`, `DynamicUser=`), with no
-   network, for at most 10 minutes. Root then reads each package and writes it again itself, and
-   refuses one with an install script, a `backup=` file, or a file another account could write
-   (`build.py`).
+   network, for at most 10 minutes. Root then reads each package and writes it again itself, its
+   `.PKGINFO` too, from the fields it checked. It refuses one with an install script, a `backup=`
+   file, a field pacman would act on out of the diff's sight, such as `conflicts`, or a file another
+   account could write (`build.py`).
 4. It shows the diff: each file and link the install adds, changes or removes, a text file line by
    line, the units it restarts if they are running, the units it starts if they are not, and any
    package pacman would add from Arch's repositories (`diff.py`). A character a terminal would act
@@ -38,9 +39,10 @@ and gives Josh the commit to apply.
    it listed that are running, starts each unit a changed package enables that is not running, moves
    a branch root keeps to the commit, and runs the check (`install.py`). A unit a package enables is
    one its link in a `.wants/`, `.requires/` or `.upholds/` folder names; systemd would start it
-   only at the next boot. Once pacman succeeds each of these runs, though one before it fails. A
-   failure among them ends it, exit 1, with `homelab-apply: COMMIT is installed, but:` and each
-   failure.
+   only at the next boot. Once pacman succeeds each of these runs, though one before it fails, but
+   for the restart, which waits on the reload: when systemd cannot read its units again, no unit is
+   restarted on the definitions the install replaced. A failure among them ends it, exit 1, with
+   `homelab-apply: COMMIT is installed, but:` and each failure.
 
 ## Files
 

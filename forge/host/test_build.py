@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from build import FILE, FOLDER, LINK, Entry
+from build import FILE, FOLDER, LINK, Entry, Sandbox
 from convention import VERSION_VARIABLE, version
 from fetch import fetch
 from machine import Machine
@@ -117,6 +117,12 @@ def test_a_failed_build_is_refused_with_its_log(built: Build) -> None:
         "alpha", 'install -Dm644 /dev/null "$pkgdir/etc/alpha.conf"\n'
                  'chown 1000:1000 "$pkgdir/etc/alpha.conf"')},
      r"makes etc/alpha.conf belong to .*\(1000:1000\): a package's files are root's"),
+    ({"packages/alpha/PKGBUILD": pkgbuild("alpha", "true", "conflicts=(gamma)")},
+     r"packages/alpha's \.PKGINFO gives conflict: root writes again only"),
+    ({"packages/alpha/PKGBUILD": pkgbuild("alpha", "true", "provides=(gamma)")},
+     r"packages/alpha's \.PKGINFO gives provides: root writes again only"),
+    ({"packages/alpha/PKGBUILD": pkgbuild("alpha", "true", "replaces=(gamma)")},
+     r"packages/alpha's \.PKGINFO gives replaces: root writes again only"),
     ({"packages/alpha/PKGBUILD": pkgbuild(
         "alpha", 'install -d "$pkgdir/etc"\nmkfifo "$pkgdir/etc/alpha"')},
      "holds etc/alpha, which is not a file, a folder or a link"),
@@ -127,8 +133,9 @@ def test_a_failed_build_is_refused_with_its_log(built: Build) -> None:
 ])
 def test_a_package_breaking_the_convention_is_refused(
         built: Build, files: dict[str, str], refused: str) -> None:
-    """A package misnamed or misversioned, with an install script or a backup= file, an entry
-    not root's, or one neither file, folder nor link, is refused."""
+    """A package misnamed or misversioned, with an install script, a backup= file or a field
+    pacman acts on out of the diff's sight, an entry not root's, or one neither file, folder nor
+    link, is refused."""
     with pytest.raises(Refusal, match=refused):
         built(files)
 
@@ -206,6 +213,76 @@ def test_a_build_output_root_did_not_ask_for_is_refused(
         return ["/usr/bin/cat", str(crafted)]
     with pytest.raises(Refusal, match=refused):
         built({"packages/alpha/PKGBUILD": pkgbuild("alpha", "true")}, crafting)
+
+
+def _sending(crafted: Path, fields: bytes) -> Sandbox:
+    """A build that sends back, whatever it is asked, a package of alpha at the commit's version
+    whose .PKGINFO gives ``fields`` too, written to ``crafted``."""
+    def crafting(command: list[str], environment: dict[str, str]) -> list[str]:
+        """Write the package to ``crafted``; the command that sends it back."""
+        del command
+        pkginfo = f"pkgname = alpha\npkgver = {environment[VERSION_VARIABLE]}-1\n".encode()
+        package = _tar([(_info(".PKGINFO"), pkginfo + fields), (_info("etc/alpha"), b"")])
+        crafted.write_bytes(_output({"alpha/alpha.pkg.tar": package}))
+        return ["/usr/bin/cat", str(crafted)]
+    return crafting
+
+
+@pytest.mark.parametrize(("fields", "refused"), [
+    # libalpm reads a key up to a NUL: pacman would install this package as zeta 999-1.
+    (b"pkgname\0x = zeta\npkgver\0 = 999-1\n",
+     r"holds the line b'pkgname\\x00x = zeta', which is neither a comment nor KEY = VALUE"),
+    (b"backup\0 = etc/alpha\n", r"holds the line b'backup\\x00 = etc/alpha'"),
+    (b"pkgdesc = \xe2\x9c\x93\n", r"holds the line b'pkgdesc = \\xe2\\x9c\\x93'"),
+    (b"pkgdesc = a\r\n", r"holds the line b'pkgdesc = a\\r'"),
+    (b"pkgdesc=a\n", r"holds the line b'pkgdesc=a'"),
+    (b"color = red\n", r"\.PKGINFO gives color: root writes again only pkgdesc, url, arch, "
+                       r"license, depend"),
+    (b"arch = any\narch = x86_64\n", r"\.PKGINFO gives arch more than once"),
+    (b"pkgbase = beta\n", r"has the base \['beta'\], not alpha"),
+])
+def test_a_pkginfo_pacman_could_read_otherwise_is_refused(
+        built: Build, tmp_path: Path, fields: bytes, refused: str) -> None:
+    """A .PKGINFO line that is not KEY = VALUE in printable ASCII, a field root does not write
+    again, one given twice that pacman keeps once, or another base, is refused."""
+    with pytest.raises(Refusal, match=refused):
+        built({"packages/alpha/PKGBUILD": pkgbuild("alpha", "true")},
+              _sending(tmp_path / "output", fields))
+
+
+def test_pacman_reads_the_pkginfo_root_wrote(built: Build, machine: Machine) -> None:
+    """The .PKGINFO pacman installs is root's: the package's name, version, description,
+    licence, dependencies and the bytes of its files, and nothing else of the build's; its
+    .BUILDINFO is dropped."""
+    alpha = built({"packages/alpha/PKGBUILD": pkgbuild(
+        "alpha", 'install -d "$pkgdir/etc"\nhead -c 3000 /dev/zero > "$pkgdir/etc/alpha"',
+        "url=https://example.invalid\nlicense=(MIT)\ndepends=(gamma 'delta>=2')\n"
+        "optdepends=('epsilon: a test')")})[0]
+    with tarfile.open(alpha.path) as archive:
+        assert ".BUILDINFO" not in archive.getnames()
+        date = archive.getmember(".PKGINFO").mtime
+    pkgver = _pacman(machine, "-Qp", str(alpha.path)).split()[1]
+    assert _member(alpha.path, ".PKGINFO").decode() == (
+        f"pkgname = alpha\npkgbase = alpha\npkgver = {pkgver}\nbuilddate = {date}\nsize = 3000\n"
+        f"pkgdesc = a test\nurl = https://example.invalid\narch = any\nlicense = MIT\n"
+        f"depend = gamma\ndepend = delta>=2\n")
+    read = _pacman(machine, "-Qip", str(alpha.path)).splitlines()
+    assert "Depends On      : gamma  delta>=2" in read
+    assert "Optional Deps   : None" in read
+    assert "Installed Size  : 2.93 KiB" in read
+
+
+def test_root_writes_the_size_and_date_itself(built: Build, tmp_path: Path) -> None:
+    """Whatever size, build date and packager the build's .PKGINFO gives, root's says the bytes
+    of the package's files and the date the archive's entries carry, and names no packager."""
+    alpha = built({"packages/alpha/PKGBUILD": pkgbuild("alpha", "true")},
+                  _sending(tmp_path / "output",
+                           b"size = 999999\nbuilddate = 1\npackager = someone\n"))[0]
+    with tarfile.open(alpha.path) as archive:
+        date = archive.getmember("etc/alpha").mtime
+    pkginfo = _member(alpha.path, ".PKGINFO").decode().splitlines()
+    assert [line for line in pkginfo if line.startswith(("size", "builddate", "packager"))] == [
+        f"builddate = {date}", "size = 0"]
 
 
 def test_the_repack_carries_nothing_root_did_not_read(built: Build, tmp_path: Path) -> None:

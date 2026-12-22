@@ -78,7 +78,7 @@ movements out of every act naming them, withdraw an act that leaves naming no
 app row -- before that act deletes them (it reversed their ledger first
 until task#3097).
 The doors that remove a movement call THAT act rather than this module: the
-transaction delete verb, the purchase delete, both CC-payback teardowns, the
+transaction delete verb, the purchase delete, the
 transfer delete, and the status seam's ``$0.00`` / ``purchases`` record
 (finding **CC-358**: until this step the seam deleted the payment itself and
 withdrew nothing, so the act kept its line alone and a re-match raised on
@@ -496,9 +496,9 @@ def _subject_ids(rows) -> "tuple[set[int], set[int]]":
 
     Args:
         rows: The transactions whose movements the press takes off, each with
-            ``entries`` accessible -- the row AND its live CC-payback chain,
-            because those go down in the same commit and a dialog that named
-            only the first would understate the press.  A recurring row is
+            ``entries`` accessible: every row that goes down in the one
+            commit, because a dialog that named fewer would understate the
+            press.  A recurring row is
             among them though it stays in the table as an emptied tombstone
             (ruling **R-CC75**): the owner deleted it, so it counts as
             leaving (ruling **R-CC84**).
@@ -513,7 +513,7 @@ def _subject_ids(rows) -> "tuple[set[int], set[int]]":
 
 
 #: What the event says when rows left the books with their movements -- the
-#: row, purchase, payback and transfer deletes (the act's ``because``).
+#: row, purchase and transfer deletes (the act's ``because``).
 LEFT_THE_BOOKS = (
     "Rows left the books and took the last app row of the matches naming "
     "them; those bank lines are unexplained again."
@@ -707,7 +707,6 @@ def _classified(groups: "dict[Hashable, set[int]]") -> "tuple[dict, dict]":
 
 def pending_alone_and_together(
     removals: "dict[Hashable, Iterable]",
-    rows_leaving: "dict[Hashable, Iterable] | None" = None,
 ) -> "dict[Hashable, RemovalWithdrawals]":
     """Return what each removal withdraws alone, and with the others given, in ONE read.
 
@@ -729,12 +728,8 @@ def pending_alone_and_together(
     Args:
         removals: ``{key: movements}`` -- each value one removal's movements
             (a reconcile panel tick's, a purchase X's), under whatever key the
-            caller reads its answer back by.
-        rows_leaving: ``{key: rows}`` -- the rows a removal deletes with its
-            movements (a CC payback the last card purchase's X takes down),
-            as :func:`take_out_of_matches` is handed them, so a creation
-            naming one is not counted as kept.  A key absent here deletes no
-            row; a shared act counts the rows of every removal it needs.
+            caller reads its answer back by.  Each takes movements alone and
+            no row, so a creation naming a row is counted as kept.
 
     Returns:
         ``{key: RemovalWithdrawals}``, one per key given.  All zeroes and no
@@ -744,10 +739,6 @@ def pending_alone_and_together(
         key: {entry.id for entry in entries}
         for key, entries in removals.items()
     }
-    leaving = {
-        key: {row.id for row in (rows_leaving or {}).get(key, ())}
-        for key in groups
-    }
     alone, shared = _classified(groups)
     lines = _freed_lines(
         [act for each in alone.values() for act in each]
@@ -755,12 +746,12 @@ def pending_alone_and_together(
     )
     return {
         key: RemovalWithdrawals(
-            alone=_summarise(alone[key], leaving[key], groups[key], lines),
+            alone=_summarise(alone[key], set(), groups[key], lines),
             shared=tuple(
                 SharedWithdrawal(
                     withdrawal=_summarise(
                         [act],
-                        set().union(*(leaving[each] for each in keys)),
+                        set(),
                         set().union(*(groups[each] for each in keys)),
                         lines,
                     ),
@@ -775,7 +766,6 @@ def pending_alone_and_together(
 
 def pending_for_each(
     removals: "dict[Hashable, Iterable]",
-    rows_leaving: "dict[Hashable, Iterable] | None" = None,
 ) -> "dict[Hashable, MatchWithdrawal]":
     """Return what each of several removals would withdraw ALONE, in ONE read.
 
@@ -790,24 +780,18 @@ def pending_for_each(
 
     Args:
         removals: ``{key: movements}`` -- each value one press's movements,
-            under whatever key the caller reads its answer back by.
-        rows_leaving: ``{key: rows}`` -- the rows a removal's press deletes
-            with its movements, as :func:`pending_alone_and_together` takes
-            them.
+            under whatever key the caller reads its answer back by.  Each
+            takes movements alone, as :func:`pending_alone_and_together`'s do.
 
     Returns:
         ``{key: MatchWithdrawal}``, one per key given.  All zeroes for a
         removal no act names, which is nearly every one.
     """
-    leaving = rows_leaving or {}
     groups = {key: {entry.id for entry in each} for key, each in removals.items()}
     alone, _shared = _classified(groups)
     lines = _freed_lines([act for each in alone.values() for act in each])
     return {
-        key: _summarise(
-            alone[key], {row.id for row in leaving.get(key, ())},
-            groups[key], lines,
-        )
+        key: _summarise(alone[key], set(), groups[key], lines)
         for key in groups
     }
 

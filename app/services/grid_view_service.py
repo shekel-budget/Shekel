@@ -81,11 +81,10 @@ GridItem = PlanItem
 
 # Lightweight struct for a single row in the budget grid.  Rows of a
 # RECURRING definition collapse to one row per (category, template)
-# regardless of per-instance name drift; every other row -- a one-off's
-# (a rule-less definition's, ruling **R-BAL34**), a transfer shadow, a CC
-# payback -- collapses to one row per (category,
-# name), so ``template_id`` here is set exactly when the row is a
-# recurring definition's.
+# regardless of per-instance name drift; every other item -- a one-off's
+# row (a rule-less definition's, ruling **R-BAL34**), a transfer's side --
+# collapses to one row per (category, name), so ``template_id`` here is set
+# exactly when the row is a recurring definition's.
 RowKey = namedtuple("RowKey", [
     "category_id",    # int -- FK to budget.categories
     "template_id",    # int or None -- the RECURRING definition, else None
@@ -98,12 +97,12 @@ RowKey = namedtuple("RowKey", [
 
 
 def _short_display_name(name: str) -> str:
-    """Strip redundant prefixes from item names for row headers.
+    """Strip a transfer leg's prefix from its name for the row header.
 
     A transfer's leg is labelled "Transfer to X" / "Transfer from X"
     (:func:`~app.services.transfer_legs.leg_label`, whose two prefixes are
-    read here rather than re-spelled) and a credit payback "CC Payback: X".
-    The grid cell already shows a transfer icon or CC badge, so the prefix
+    read here rather than re-spelled).
+    The grid cell already shows a transfer icon, so the prefix
     is visual noise in the row label.  Strip it to show only the meaningful
     part.
     """
@@ -112,8 +111,6 @@ def _short_display_name(name: str) -> str:
         return name[len(TRANSFER_TO_PREFIX):]
     if lower.startswith(TRANSFER_FROM_PREFIX.lower()):
         return name[len(TRANSFER_FROM_PREFIX):]
-    if lower.startswith("cc payback: "):
-        return name[len("CC Payback: "):]
     return name
 
 

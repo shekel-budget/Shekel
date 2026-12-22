@@ -505,11 +505,12 @@ class TestOneReadAnswersManyRemovals:
     def test_a_row_leaving_with_its_movements_is_not_counted_as_kept(
         self, app, seed_user,
     ):
-        """``rows_leaving`` parity: a minted envelope deleted with its purchase is not "kept".
+        """A minted envelope is "kept" when its purchase goes alone, not when it goes too.
 
-        The answer the act gives a press that deletes the row too
-        (``take_out_of_matches(rows_leaving=...)``, the read
-        ``pending_for_rows`` makes for a row delete): the creation naming the
+        The X takes the purchase and leaves its envelope
+        (``pending_for_each``); the envelope's own delete takes both
+        (``pending_for_rows``, the read behind
+        ``take_out_of_matches(rows_leaving=...)``).  The creation naming the
         envelope stays only while the envelope does.
         """
         with app.app_context():
@@ -519,10 +520,7 @@ class TestOneReadAnswersManyRemovals:
             envelope = db.session.get(Transaction, created.transaction_id)
 
             alone = match_withdrawal.pending_for_each({"x": [purchase]})["x"]
-            leaving = match_withdrawal.pending_for_each(
-                {"x": [purchase]}, {"x": [envelope]},
-            )["x"]
+            leaving = match_withdrawal.pending_for_rows([envelope])
 
             assert alone.kept_rows == 1, "the envelope stays"
             assert leaving.kept_rows == 0
-            assert leaving == match_withdrawal.pending_for_rows([envelope])

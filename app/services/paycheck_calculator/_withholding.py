@@ -3,11 +3,12 @@ Shekel Budget App -- Paycheck engine: the tax FORMULAS, the four withholding lin
 
 The per-paycheck wage figures the formulas read (:class:`_WageBasis`) and the
 formulas themselves, :func:`_bracket_tax_lines`: IRS Pub 15-T federal
-withholding (:func:`_bracket_federal`) plus the annualised state tax
-(:func:`_bracket_state`) plus FICA, charged on the Social Security and Medicare
-wages (the gross less the all-payroll-taxes lines, since plan step
-salary:S11-e) with the wage-base cap enforced from the year-to-date
-cumulative the wage figures carry (CRIT-03 / F-037).
+withholding (:func:`_bracket_federal`) plus the state's own withholding method,
+North Carolina's NC-30 (:func:`_bracket_state`, since step#2682), plus FICA,
+charged on the Social Security and Medicare wages (the gross less the
+all-payroll-taxes lines, since plan step salary:S11-e) with the wage-base cap
+enforced from the year-to-date cumulative the wage figures carry (CRIT-03 /
+F-037).
 
 **Since plan step salary:S11-c-2c the formulas are one path, and a pay stub is
 the other** (rulings **R-SAL42**, **R-SAL54**, **R-SAL55**): :mod:`._stubs`
@@ -25,7 +26,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 
 from app.services import tax_calculator
-from app.utils.money import ZERO, round_money
+from app.utils.money import ZERO
 
 from ._breakdown import TaxLines
 
@@ -85,7 +86,7 @@ def _bracket_tax_lines(basis, wages, total_pre_tax, tax_configs):
 
     Args:
         basis: The :class:`~app.services.payroll_basis.PayrollBasis` -- read
-            for the W-4 federal inputs.
+            for the W-4 federal inputs and the state certificate's.
         wages: The per-paycheck :class:`_WageBasis` (gross, Social Security
             and Medicare wages, taxable, the cumulative YTD of the second that
             drives the SS wage-base cap, and the count Pub 15-T annualises the
@@ -116,7 +117,8 @@ def _bracket_tax_lines(basis, wages, total_pre_tax, tax_configs):
         else ZERO
     )
     state = _bracket_state(
-        wages.taxable_biweekly, pay_periods_per_year, tax_configs.get("state_config")
+        basis.profile, wages.taxable_biweekly, pay_periods_per_year,
+        tax_configs.get("state_config"),
     )
     fica = tax_calculator.calculate_fica(
         wages.fica_wages, tax_configs.get("fica_config"), wages.cumulative_wages
@@ -164,21 +166,39 @@ def _bracket_federal(profile, gross_biweekly, pay_periods_per_year, bracket_set,
     )
 
 
-def _bracket_state(taxable_biweekly, pay_periods_per_year, state_config):
-    """Return the biweekly state withholding from annualised taxable income.
+def _bracket_state(profile, taxable_biweekly, pay_periods_per_year, state_config):
+    """Return the period's state withholding, as the employer withholds it.
+
+    **The state's withholding method, on the employee's certificate**
+    (ruling#5239, step#2682): North Carolina's NC-30, priced by
+    :func:`tax_calculator.calculate_state_withholding` on the profile's NC-4
+    entries.  Until step#2682 this priced the year's RETURN tax spread over
+    the paychecks (``calculate_state_tax``, the liability's formula), which
+    is not what an employer takes: 0.1% short of the rate, a joint filer's
+    $25,500 deduction where NC-30 allows $12,750, no allowances, at the cent
+    where NC-30 rounds to the dollar (finding#2684).
+
+    The certificate is today's on both sides of a pay stub's difference, as
+    the W-4 is (ruling R-SAL101, :mod:`._stubs`); each side prices on its own
+    year's law, so a rate change between a stub and its paycheck moves the
+    allowances' worth with it.
 
     Args:
+        profile: The SalaryProfile (read for the NC-4's allowances, ``None``
+            for no NC-4 on file, and its additional amount each paycheck).
         taxable_biweekly: Gross less pre-tax deductions, floored at zero.
-        pay_periods_per_year: The full-year denominator the annual state tax
-            is computed over and divided back by, off
-            :attr:`_WageBasis.periods_per_year`.
+        pay_periods_per_year: The full-year count the pay is annualised by
+            and divided back by, off :attr:`_WageBasis.periods_per_year`.
         state_config: The year's
             :class:`~app.services.tax_config_service.StateTaxRules` (or None).
 
     Returns:
-        Decimal biweekly state withholding.
+        Decimal period state withholding, whole dollars written at the cent.
     """
-    state_annual = tax_calculator.calculate_state_tax(
-        taxable_biweekly * pay_periods_per_year, state_config
+    certificate = tax_calculator.StateCertificate(
+        allowances=profile.state_withholding_allowances,
+        additional_withholding=profile.state_extra_withholding,
     )
-    return round_money(state_annual / pay_periods_per_year)
+    return tax_calculator.calculate_state_withholding(
+        taxable_biweekly, pay_periods_per_year, state_config, certificate,
+    )

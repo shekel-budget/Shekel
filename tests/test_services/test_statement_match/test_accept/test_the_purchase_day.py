@@ -486,7 +486,12 @@ class TestTheStoredTransactionDayReachesTheScreen:
         assert offered[0].made_on == swipe_day, (
             "the screen offers a day the reader did not carry through"
         )
-        assert offered[0].redate_gap == 5
+        # Recorded 3 days after the bank posted it and moved to the swipe, 2
+        # days before: 5 days in all.
+        assert [
+            (row.purchased_on - offered[0].made_on).days
+            for row in offered[0].redated_purchases
+        ] == [5]
 
     def test_a_proposal_from_the_screen_is_ACCEPTABLE(
         self, app, db, seed_user,

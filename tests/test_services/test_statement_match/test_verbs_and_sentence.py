@@ -11,6 +11,7 @@ the function, and this project pays about 0.076 s per item for a clone it does
 not need.
 """
 
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 
@@ -493,6 +494,27 @@ class TestTheOKControlFollowsTheDOORAndNotTheSentence:
             ),
         )
         assert not card.offers_ok
+
+    def test_a_card_the_books_may_ALREADY_hold_offers_none(self):
+        """Ruling#5151: one click would add what could be counted twice.
+
+        It still TAKES an OK, from the panel, where the rows are listed, and it
+        opens on the ADD pane that lists them.
+        """
+        card = replace(
+            self._card(
+                Verb.ADD, offers_for(
+                    add_waits=None, has_rows_to_match=True,
+                    transfer_waits=TRANSFER_WAITS,
+                    skip_waits=None,
+                ),
+            ),
+            already_held=object(),
+        )
+
+        assert not card.offers_ok
+        assert card.takes_ok
+        assert card.opens_on is Verb.ADD
 
 
 class TestNoSweptCardCarriesASentenceOrMoneyAtRisk:

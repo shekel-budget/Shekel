@@ -92,10 +92,10 @@ books, Savings $600.00 where the books give $540.00.
 deleted by hand ABOVE the books, and so does the conflict chooser, which never
 asks whether the rule still names the row's occurrence (ledger row
 **REC-535**): both follow from the shared flag, which ledger row
-**REC-536** holds.  Plan step ``recurrence:R22`` designs the from-scratch
-model -- a recurring item's unpaid occurrences computed from its schedule and
-never stored, only the owner's acts kept -- under which no hidden copy exists
-for an unarchive to bring back.
+**REC-536** holds.  step#5217 stores the two facts apart, so an unarchive
+leaves a hand delete alone; and under ruling#5205's model, which step#5221
+builds, an unpaid occurrence is worked out from its schedule and never stored,
+so no hidden copy exists for an unarchive to bring back.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): ORM reads in, SQL
 criteria and a sentence out; no Flask symbol, no write, no clock.

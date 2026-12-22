@@ -38,8 +38,8 @@ writer is not covered by it.  :func:`reject_revert_below_the_books` asks the
 two questions the doors above ask, and each row type's one status door
 refuses a revert it answers (``status_seam.apply_status_change``,
 ``transfer_service.apply_status_to_all_three``).  **A stopgap by design**:
-plan step ``recurrence:R22`` designs the model under which no unpaid copy is
-stored, so a revert only deletes a record and there is nothing to refuse.
+step#5221 builds ruling#5205's model, under which no unpaid copy is
+stored, so a revert only removes the settlement and there is nothing to refuse.
 
 **An ARCHIVED definition's hidden rows count** (ruling **R-PC93**, developer
 2026-09-23; the round-2 review's H-B: a books move made while it was
@@ -54,8 +54,8 @@ deleted, and names, a row the books already drop or hold (ruling
 the rule cannot be walked, and every hidden row is counted.  **Not covered**: an
 unarchive still restores a row deleted by hand ABOVE the books, and so does
 the chooser's "use the template" (R-BAL253), whether or not the rule names it
-(ledger rows **REC-536** and **REC-535**, closed by plan step
-``recurrence:R22``); a rule-less row, hand-added or left by a cleared rule,
+(ledger rows **REC-536** and **REC-535**, which step#5217 owns);
+a rule-less row, hand-added or left by a cleared rule,
 is bounded by the books at no door but the unarchive (ledger row **PC-519**).
 
 **Two questions per planned row, and either one refuses** (ruling **R-PC99**,
@@ -802,9 +802,9 @@ def reject_revert_below_the_books(row, new_status_id: int) -> None:
     CANCELLED, so it cannot be reactivated) and two transfers, every one
     held on its own due day by the books of an account it sits on (the
     rows are named in the lane's records, not here: ruling **R-BAL132**).
-    **A stopgap by design**: plan step
-    ``recurrence:R22`` designs the model in which no unpaid copy is stored,
-    under which a revert deletes a record and this refuses nothing.
+    **A stopgap by design**: step#5221
+    builds ruling#5205's model, in which no unpaid copy is stored,
+    under which a revert removes the settlement and this refuses nothing.
 
     **A schedule the recurrence package cannot walk refuses the revert**:
     with no walk there is no telling whether the books drop the row, and the

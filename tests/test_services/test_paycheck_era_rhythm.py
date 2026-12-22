@@ -413,26 +413,29 @@ class TestAnEarlierRhythmsPaycheck:
         """A state standard deduction makes the state line see the count.
 
         Input: $60,000, the 2026-03-01 monthly payday, the flat 4.5% state
-        config given a made-up $12,750 standard deduction.
-        Expected: (5,000 x 12 - 12,750) x 4.5% = 2,126.25 a year, / 12 =
-        177.1875 -> $177.19.
+        config given a made-up $12,750 standard deduction, which its employers
+        withhold on too.
+        Expected (NC-30's method, to the dollar, step#2682): (5,000 x 12 -
+        12,750) x 4.5% = 2,126.25 a year, / 12 = 177.1875 -> $177.00.
         Why: with no deduction a flat rate annualised and divided back by one
         count is the same at any count, so the monthly case above cannot tell
         the state annualiser's count apart; with a deduction the wrong count
-        reads (5,000 x 26 - 12,750) x 4.5% = 5,276.25, / 26 = $202.93.  An
-        adversarial review of this step moved only the state line onto the
+        reads (5,000 x 26 - 12,750) x 4.5% = 5,276.25, / 26 = 202.93 -> $203.00.
+        An adversarial review of this step moved only the state line onto the
         latest count and found the other cases green.
         """
         calendar = _monthly_then_biweekly()
         configs = _tax_configs()
-        configs["state_config"].standard_deduction = Decimal("12750")
+        configs["state_config"] = FakeStateTaxRules(
+            flat_rate="0.045", standard_deduction="12750.00",
+        )
         paycheck = calculate_paycheck(
             PayrollBasis(_profile(), calendar),
             _period_on(calendar, date(2026, 3, 1)),
             configs,
         )
 
-        assert paycheck.taxes.state == Decimal("177.19")
+        assert paycheck.taxes.state == Decimal("177.00")
 
     def test_the_paycheck_carries_the_rhythm_it_was_priced_at(self):
         """``PeriodInfo.cadence`` is the era in force on the payday (R-SAL70).

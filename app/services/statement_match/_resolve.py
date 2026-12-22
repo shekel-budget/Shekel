@@ -498,16 +498,10 @@ def resolve_lines(
     **N-338**: :func:`resolve_rows`' twin for the line side of a match, and
     the ONE reader of :attr:`~._submission.MatchSubmission.lines` that
     reconciles each against the row the door will write from.  The two doors
-    that record ONE line (:mod:`._create`, :mod:`._income`) keep calling
-    :func:`load_lines` directly: the ruling is about a MATCH, and neither
-    carries a reviewed line.  **The create door has the same drift, and card
-    step#4856 closes it**: it dates the purchase it mints by
-    :func:`~._offers.day_made` under its lock AND picks the PAY PERIOD that
-    day falls in -- so a sighting restated between render and OK can move
-    the minted purchase's day and the paycheck's envelope it files into,
-    while the ADD pane printed the day the render saw.  Undoable (a release
-    deletes the row, ruling **R-GG**) where a match's re-dating is not,
-    which is why R-BI14 does not cover it.
+    that record ONE line (:mod:`._create`, :mod:`._income`) call
+    :func:`load_lines` directly and hold the page's day to the bank's in the
+    one refusal they share (:meth:`~._adding.AddPass.reject_unreviewed`),
+    which asks what else the owner was shown.
 
     **Refused BEFORE the lines are read**: a body naming one line twice.
     :attr:`~._submission.MatchSubmission.line_ids` collapses the pair, so

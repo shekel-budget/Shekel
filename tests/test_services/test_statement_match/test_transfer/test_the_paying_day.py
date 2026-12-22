@@ -30,6 +30,7 @@ from ._helpers import (
     MOVED,
     a_card,
     a_line,
+    a_savings,
     make,
     matches_of,
     side_record,
@@ -252,15 +253,16 @@ class TestWhatAMatchLeavesWhereItIs:
         assert _placed(transfer) == (seed_periods[1].id, EVE, EVE)
 
     def test_one_the_owner_MOVED_stays(self, app, db, seed_user, seed_periods):
-        """Moved to the 02-13 paycheck by hand, it stays there, due on its start."""
+        """Moved to the 02-13 paycheck by hand, it stays there, due on the day of the move."""
         _, transfer = _pressed_on_the_cards_line(seed_user)
         transfer_service.update_transfer(
             transfer.id, seed_user["user"].id, pay_period_id=seed_periods[3].id,
         )
         db.session.commit()
-        # Due on 01-30, the start of the paycheck it left, so the move
-        # re-placed it on the new paycheck's start (ruling R-BAL93).
-        moved_to = seed_periods[3].start_date
+        # A payment into a card moved to a paycheck that has started is due
+        # today (ruling#2991, dev's since step#1033; ruling#5706 set this
+        # case to it), and these tests' today is 03-20, after 02-13.
+        moved_to = display_today()
         assert _placed(transfer) == (seed_periods[3].id, moved_to, moved_to)
 
         _match_checking_line(seed_user, transfer)
@@ -270,14 +272,22 @@ class TestWhatAMatchLeavesWhereItIs:
     def test_one_the_owner_moved_KEEPING_its_day_stays(
         self, app, db, seed_user, seed_periods,
     ):
-        """Pressed on 02-03, moved to the 02-13 paycheck still due 02-03: it stays.
+        """Pressed on Savings' 02-03 line, moved to the 02-13 paycheck still due 02-03: it stays.
 
         02-03 is not its old paycheck's start, so the move kept the day
-        (ruling R-BAL93), and only the paycheck says the owner moved it.
+        (ruling R-BAL93), and only the paycheck says the owner moved it.  Off
+        a card, since a move into a card dates the payment today (ruling#2991),
+        so on a card no move keeps its day (ruling#5706 put this case on
+        Savings).
         """
-        _, transfer = _pressed_on_the_cards_line(
-            seed_user, posted_on=date(2026, 2, 3),
+        savings = a_savings(seed_user)
+        line = a_line(
+            seed_user, account=savings, amount=str(MOVED),
+            posted_on=date(2026, 2, 3),
         )
+        make(seed_user, line, seed_user["account"], account=savings)
+        db.session.commit()
+        (transfer,) = transfers_of(seed_user)
         transfer_service.update_transfer(
             transfer.id, seed_user["user"].id, pay_period_id=seed_periods[3].id,
         )
@@ -290,6 +300,33 @@ class TestWhatAMatchLeavesWhereItIs:
 
         assert _placed(transfer) == (
             seed_periods[3].id, date(2026, 2, 3), date(2026, 2, 3),
+        )
+
+    def test_the_same_savings_press_NOT_moved_does_move(
+        self, app, db, seed_user, seed_periods,
+    ):
+        """FIRING CONTROL: unmoved, the same Savings press moves to Checking's 02-02.
+
+        Without it the case above would pass on a rule that never moves a
+        transfer into Savings.  02-02 and 02-03 are both in the paycheck
+        starting 01-30, so only the day moves.
+        """
+        savings = a_savings(seed_user)
+        line = a_line(
+            seed_user, account=savings, amount=str(MOVED),
+            posted_on=date(2026, 2, 3),
+        )
+        make(seed_user, line, seed_user["account"], account=savings)
+        db.session.commit()
+        (transfer,) = transfers_of(seed_user)
+        assert _placed(transfer) == (
+            seed_periods[2].id, date(2026, 2, 3), date(2026, 2, 3),
+        )
+
+        _match_checking_line(seed_user, transfer, posted_on=date(2026, 2, 2))
+
+        assert _placed(transfer) == (
+            seed_periods[2].id, date(2026, 2, 2), date(2026, 2, 2),
         )
 
     def test_one_the_owner_REDATED_stays(self, app, db, seed_user, seed_periods):

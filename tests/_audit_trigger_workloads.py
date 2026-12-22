@@ -830,11 +830,29 @@ def audit_triggers_off():
 #   insert      6.6 -  13.0 %      base 24.0-26.3 ms  (52 rows)
 #   update    137.5 - 145.8 %      base  5.7-6.1 ms   (260 rows)
 #   delete     26.3 -  33.1 %      base  5.2-5.5 ms   (52 rows)
+#
+# 2026-12-22, FIVE runs on a BUSY machine (load average 20.0 falling to 12.8
+# over the minute before each run, from peers' work; another session's pytest
+# was live as runs 1 and 4 began), PostgreSQL 18.6 (the test image, the same
+# digest as the blocks above), after task#5687 added
+# ``budget.transactions.place_in_line`` (migration ``6b51949c2c1b``), an integer
+# that is NULL on every row these workloads write.  Against the 2026-12-21
+# block, generate starts 2.7 points below it and ends inside it, regenerate
+# starts 2.2 below and ends 1.6 above, insert tops out 4.2 above (the run whose
+# base was 31.9 ms), delete 0.4, and update sits wholly above it, 1.0 to 19.5
+# points, and against the busy 2026-09-25 block's starts 5.4 below it and
+# tops out 3.9 above:
+#
+#   generate    0.7 -   8.9 %      base 20.4-28.4 ms  (25 rows)
+#   regenerate  6.5 -  16.1 %      base 22.7-35.9 ms  (25 rows)
+#   insert      8.1 -  17.2 %      base 25.0-35.3 ms  (52 rows)
+#   update    146.8 - 165.3 %      base  5.3-6.4 ms   (260 rows)
+#   delete     29.9 -  33.5 %      base  5.2-6.3 ms   (52 rows)
 
 #: :func:`fingerprint_of` the :func:`cost_surface` of the database the
-#: 2026-12-21 block above was measured on, the test image (PostgreSQL 18.6).
+#: 2026-12-22 block above was measured on, the test image (PostgreSQL 18.6).
 #: Of what the surface reads, the column that block names changes only the
 #: audited table's column list, by one line.  A PostgreSQL upgrade that
 #: re-renders the catalogue's text moves the fingerprint too, and a re-measure
 #: is the right answer then as well.
-PINNED_COST_FINGERPRINT = "fe7ea269181c52d8da3f6d58cea1d3991ef9c7c590a693ff216400fb16354991"
+PINNED_COST_FINGERPRINT = "30bd9462a0e3f225723110c1d7c4f6f3b67ca32402cdd7cd5d6b411ee2f29cdf"

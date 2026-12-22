@@ -395,8 +395,9 @@ CLOSE, a reward the version in force on its purchase's day.
 A STATEMENT is DERIVED (R-CC2): `card_statement.py`, pure, every function that reads the terms
 taking the card's SERIES and picking the version itself -- `cycle_containing` (closed-open, so a row
 posted AT the close belongs to the next cycle), `statement_sequence`, `due_date_for` and
-`minimum_payment` (each on the close's version); beside them `grace_kept` (the prior statement paid
-in full by its due date), which reads no terms. The minimum =
+`minimum_payment` (each on the close's version). Whether the prior statement was paid in full by its
+due date is the card payment rule's figure at that date's end, which reads the fold, so it lives in
+the balance seam (`StatementToFallDue.grace_kept`, ruling#5785). The minimum =
 `max(floor, round_money(pct x balance))` clamped to the balance, all Decimal, `round_money` at the
 boundary only. The statement balance is the fold at the close instant,
 `owed(cash_balance_at(account, ctx, window.valuation_date))`, for the producer that will state it

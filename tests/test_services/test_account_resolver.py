@@ -19,6 +19,7 @@ from app.models.account import Account
 from app.models.ref import AccountType
 from app.models.user import UserSettings
 from app.services.account_resolver import (
+    holds_anchored_cash,
     is_cash_flow_account,
     list_grid_accounts,
     resolve_analytics_cash_flow_set,
@@ -517,29 +518,47 @@ class TestAnalyticsKindGate:
             assert result.member_ids == (seed_user["account"].id, card.id)
 
 
-class TestServesCashDetail:
-    """The kind rule the CASH DETAIL page enforces, shared with the grid.
+class TestHoldsAnchoredCash:
+    """The kind rule every anchored-cash surface enforces, shared with the grid.
 
-    ``routes.accounts._cash_page.cash_detail_wrong_type`` inverts this, and
-    the grid's bank statement door asks it before rendering a link into that
-    page.  **The pair is not the same question**: ``is_cash_flow_account``
-    refuses loans alone, so an owner with no checking account can have a
-    Property or an IRA resolved as their grid account -- and the statements
-    page 404s exactly those.  The divergence test below is what stops the two
-    being quietly collapsed into one.
+    The reconcile panel, the Outstanding difference and Balance history cards
+    and the statements pages gate on it (``routes.accounts._cash_page
+    .load_cash_account_or_404``), and the grid's bank statement control asks
+    it before rendering a link into the statements page.  **The pair is not
+    the same question**: ``is_cash_flow_account`` refuses loans alone, so an
+    owner with no checking account can have a Property or an IRA resolved as
+    their grid account -- and the statements page 404s exactly those.  The
+    divergence test below is what stops the two being quietly collapsed into
+    one.
     """
 
-    def test_a_checking_account_is_served(self, app, db, seed_user):
+    def test_a_checking_account_is_held(self, app, db, seed_user):
         """The ordinary case: the seeded grid account."""
         with app.app_context():
-            assert serves_cash_detail(seed_user["account"]) is True
+            assert holds_anchored_cash(seed_user["account"]) is True
+
+    def test_a_credit_card_is_held(self, app, db, seed_user):
+        """A card's balance is an anchored cash fold, though its page is its own.
+
+        Its page (``card.dashboard``, step#1035) hosts the reconcile panel,
+        the Outstanding difference and the Balance history, and the grid's
+        bank statement control links a card's statements page, so all of
+        them must keep serving it.
+        """
+        with app.app_context():
+            card = create_account_of_type(
+                seed_user, db.session, "Credit Card", "Rewards Card",
+                anchor_balance=Decimal("-500.00"),
+            )
+
+            assert holds_anchored_cash(card) is True
 
     def test_a_loan_is_refused(self, app, db, seed_user):
         """Amortizing kinds keep their own screens (ruling D4 / step A1)."""
         with app.app_context():
-            assert serves_cash_detail(_create_mortgage_account(seed_user)) is False
+            assert holds_anchored_cash(_create_mortgage_account(seed_user)) is False
 
-    def test_an_account_with_no_type_row_is_served(self, app, db, seed_user):
+    def test_an_account_with_no_type_row_is_held(self, app, db, seed_user):
         """The degenerate branch, matching ``classify_account``'s None-is-PLAIN.
 
         A partially loaded account must not make the door disappear; the
@@ -550,7 +569,7 @@ class TestServesCashDetail:
         grades nothing.
         """
         with app.app_context():
-            assert serves_cash_detail(
+            assert holds_anchored_cash(
                 SimpleNamespace(account_type=None),
             ) is True
 
@@ -577,4 +596,47 @@ class TestServesCashDetail:
             )
 
             assert is_cash_flow_account(ira) is True
-            assert serves_cash_detail(ira) is False
+            assert holds_anchored_cash(ira) is False
+
+
+class TestServesCashDetail:
+    """Which accounts the CASH DETAIL page itself renders.
+
+    :func:`holds_anchored_cash` less a credit card, which has a page of its
+    own (step#1035): ``routes.accounts._cash_page.cash_detail_wrong_type``
+    inverts this, and the cash page, its band and its hero gate on it.
+    """
+
+    def test_a_checking_account_is_served(self, app, db, seed_user):
+        """The ordinary case: the seeded grid account."""
+        with app.app_context():
+            assert serves_cash_detail(seed_user["account"]) is True
+
+    def test_a_credit_card_is_NOT_served(self, app, db, seed_user):
+        """FIRING CONTROL: the one kind the two predicates part on.
+
+        The card's balance is held (:class:`TestHoldsAnchoredCash`), and its
+        page is ``card.dashboard``, so the cash page sends it there and the
+        cash band and hero 404 it.  If this ever answers True, the cash page
+        draws a card with checking's horizon figures again (ruling#5543).
+        """
+        with app.app_context():
+            card = create_account_of_type(
+                seed_user, db.session, "Credit Card", "Rewards Card",
+                anchor_balance=Decimal("-500.00"),
+            )
+
+            assert holds_anchored_cash(card) is True
+            assert serves_cash_detail(card) is False
+
+    def test_what_holds_no_anchored_cash_is_not_served(self, app, db, seed_user):
+        """A loan, refused by the wider rule, is refused here too."""
+        with app.app_context():
+            assert serves_cash_detail(_create_mortgage_account(seed_user)) is False
+
+    def test_an_account_with_no_type_row_is_served(self, app, db, seed_user):
+        """The degenerate branch: None-is-PLAIN, and a plain account is no card."""
+        with app.app_context():
+            assert serves_cash_detail(
+                SimpleNamespace(account_type=None),
+            ) is True

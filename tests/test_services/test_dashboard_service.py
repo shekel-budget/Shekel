@@ -294,7 +294,7 @@ class TestComputeBalanceSection:
     """The hero-shaped balance fragment behind ``dashboard.balance_section``.
 
     The anchor editor's Cancel / Escape (and 409-conflict retry) reverts
-    through ``accounts._anchor_revert_url`` (``revert=dashboard`` ->
+    through ``accounts._anchor_surfaces.revert_url`` (``revert=dashboard`` ->
     ``dashboard.balance_section``), which renders ``_pulse_balance.html``.
     The producer therefore returns a ``pulse.hero``-shaped dict carrying
     the ``balance`` and ``account_id`` the click-to-edit control reads.

@@ -16,7 +16,7 @@ until something else acts:
   them by one selector;
 * **the panel's primary button** -- one per OPEN verb, all `display: none`
   until the verb radio its tab belongs to is checked.
-  ``static/css/accounts.css`` reveals the right one;
+  ``static/css/reconcile.css`` reveals the right one;
 * **the merchant-rule control's new-envelope fields** (plan step
   ``bank_import:X-gj-1c``, finding **N-403**) -- the name and category boxes
   that belong to ONE option of the answer select, `display: none` until that
@@ -65,6 +65,8 @@ from tests.test_services.test_statement_match._builders import (
 #: The assets whose rules this grades.
 _JS = pathlib.Path("app/static/js/statement_reconcile.js")
 _CSS = pathlib.Path("app/static/css/accounts.css")
+#: The Reconcile page's rules, cut from accounts.css's tail at step#1035.
+_RECONCILE_CSS = pathlib.Path("app/static/css/reconcile.css")
 
 #: Every opening tag in a rendered page, with its attributes.
 _TAG = re.compile(r"<[a-z][a-z0-9]*\b[^>]*>", re.I)
@@ -233,7 +235,7 @@ class TestThePanelsPrimaryButtonHasARuleThatShowsIt:
         the only thing that shows any of them.
         """
         page = _reconcile_page(auth_client, db, seed_user)
-        css = _CSS.read_text(encoding="utf-8")
+        css = _RECONCILE_CSS.read_text(encoding="utf-8")
 
         verbs = set(re.findall(
             r'rec-cta"?[^>]*data-verb="([a-z]+)"',
@@ -246,7 +248,7 @@ class TestThePanelsPrimaryButtonHasARuleThatShowsIt:
                 r'\.rec-panel-foot\s+\.rec-cta\[data-verb="' + verb + r'"\]',
                 css,
             ), (
-                f"the page renders a {verb!r} button and accounts.css carries "
+                f"the page renders a {verb!r} button and reconcile.css carries "
                 f"no rule that shows it, so that verb's tab offers nothing"
             )
 

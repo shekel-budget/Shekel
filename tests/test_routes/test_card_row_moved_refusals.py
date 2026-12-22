@@ -3,11 +3,12 @@ Shekel Budget App -- a day another row answers refuses a move on the card
 
 Plan step **credit_card:CC-6**, its task#2977 (**ruling#2976**), split from
 ``test_card_row_moved.py``, whose docstring states the rule, the money and the clock.  A
-row moved on the card can take today or a first day, and the occurrence index refuses a
-day a sibling already answers, so each door refuses it in words, and Carry Forward's modal
-says so before the press.  Rows that answer one day and are dated another are a cleared
-cadence's survivors (ruling R-BAL94's shape), written here by hand because no door can
-now make one.
+bill's row moved on the card can take today or a first day, and the occurrence index
+refuses a day a sibling already answers, so each door refuses it in words, and Carry
+Forward's modal says so before the press.  An extra payment has no such index and is not
+refused: two may fall on one day (ruling#5996).  Rows that answer one day and are dated
+another are a cleared cadence's survivors (ruling R-BAL94's shape), written here by hand
+because no door can now make one.
 """
 
 from datetime import date
@@ -28,11 +29,9 @@ from tests.test_routes.test_card_row_moved import (
     _JAN_18,
     _JAN_20,
     _JAN_22,
-    _JAN_25,
     _JAN_30,
     _JAN_31,
     _modal,
-    _move,
     _save_row,
 )
 from tests.test_routes.test_card_row_with_no_date import (
@@ -183,47 +182,28 @@ class TestADayAnotherRowAnswers:
         assert b"already holds a row" in response.data
 
     @pytest.mark.usefixtures("on_feb_1")
-    def test_two_extra_payments_following_onto_one_day_refuse_the_batch(
+    def test_two_extra_payments_following_onto_one_day_are_both_carried(
         self, auth_client, seed_user, seed_periods,
     ):
-        """A cleared cadence's two survivors into the card both follow to today, Feb 1.
+        """A cleared cadence's two transfers into the card both follow to today, Feb 1.
 
-        The door refuses the second, nothing moves, and the modal says so before the
-        press, with the remedy that works: an extra payment's date always follows, so no
-        date typed ahead of the batch would stand.
+        Each is a payment of its own (ruling#5996), so the modal offers the batch, and the
+        press moves both to Jan 30's paycheck, dated Feb 1.  Until task#5915 the date index
+        refused the second, and the batch with it.
         """
         first, second = _two_survivors_in_one_paycheck(seed_user, seed_periods)
 
         modal = _modal(auth_client, seed_periods[1])
-        assert "already due on 2026-02-01" in modal
-        assert "Move one of the two by its own edit" in modal
-        assert 'aria-disabled="true"' in modal
+        assert "already due" not in modal
+        assert modal.count("It will be dated Feb 01, 2026") == 2
+        assert 'aria-disabled="true"' not in modal
 
         response = _carry(auth_client, seed_periods[1])
 
-        assert response.status_code == 400
-        assert b"already due that day" in response.data
-        db.session.rollback()
-        for xfer in (first, second):
-            db.session.refresh(xfer)
-            assert xfer.pay_period_id == seed_periods[1].id
-        assert first.due_date == _JAN_16
-        assert second.due_date == _JAN_20
-
-    @pytest.mark.usefixtures("on_feb_1")
-    def test_moving_one_extra_payment_by_its_own_edit_clears_the_refusal(
-        self, auth_client, seed_user, seed_periods,
-    ):
-        """The remedy the modal names: Jan 25 typed beside one's move, then the other carries."""
-        first, second = _two_survivors_in_one_paycheck(seed_user, seed_periods)
-
-        _move(auth_client, second, seed_periods[2], due_date=_JAN_25.isoformat())
-
-        assert 'aria-disabled="true"' not in _modal(auth_client, seed_periods[1])
-        response = _carry(auth_client, seed_periods[1])
         assert response.status_code == 200, response.data[:400]
-        assert _dates(first) == (_FEB_1, _FEB_1)
-        assert _dates(second) == (_JAN_25, _JAN_25)
+        for xfer in (first, second):
+            assert _dates(xfer) == (_FEB_1, _FEB_1)
+            assert xfer.pay_period_id == seed_periods[2].id
 
     @pytest.mark.usefixtures("on_feb_1")
     def test_dating_one_bill_on_a_passed_day_clears_the_refusal(
@@ -276,13 +256,12 @@ class TestADayAnotherRowAnswers:
         assert (row.due_date, row.occurs_on) == (_JAN_30, date(2026, 1, 10))
 
     @pytest.mark.usefixtures("on_feb_1")
-    def test_a_kept_transfer_does_not_take_the_day_from_one_re_dated_onto_it(
+    def test_a_transfer_already_dated_today_keeps_its_occurrence_beside_one_moved_there(
         self, auth_client, seed_user, seed_periods,
     ):
-        """Into the card: A stays Feb 1 answering Jan 10, B takes Feb 1, and the modal agrees.
+        """Into the card: A stays Feb 1 answering Jan 10, and B takes Feb 1.
 
-        The door lets this batch through, so a modal disabling Confirm would refuse what
-        the batch does.
+        A date the batch leaves alone re-keys nothing, so A still answers Jan 10.
         """
         kept, other = _two_survivors_in_one_paycheck(seed_user, seed_periods)
         kept.due_date = _FEB_1
@@ -298,33 +277,9 @@ class TestADayAnotherRowAnswers:
         db.session.refresh(kept)
         assert (kept.due_date, kept.occurs_on) == (_FEB_1, date(2026, 1, 10))
 
-    @pytest.mark.usefixtures("on_feb_1")
-    def test_a_transfer_keeping_its_date_is_not_asked(
-        self, auth_client, seed_user, seed_periods,
-    ):
-        """Dated today, it stays, though a sibling answers today: the modal lets it carry.
-
-        It answers Jan 10, so nothing collides, and the door does not ask a date it leaves
-        alone.
-        """
-        kept, other = _two_survivors_in_one_paycheck(seed_user, seed_periods)
-        kept.due_date = _FEB_1
-        kept.occurs_on = date(2026, 1, 10)
-        other.pay_period_id = seed_periods[3].id
-        other.due_date = _FEB_13
-        other.occurs_on = _FEB_1
-        db.session.commit()
-
-        assert 'aria-disabled="true"' not in _modal(auth_client, seed_periods[1])
-        response = _carry(auth_client, seed_periods[1])
-
-        assert response.status_code == 200, response.data[:400]
-        db.session.refresh(kept)
-        assert (kept.due_date, kept.occurs_on) == (_FEB_1, date(2026, 1, 10))
-
 
 def _two_survivors_in_one_paycheck(seed_user, seed_periods):
-    """A cleared cadence's two transfers into the card in Jan 16's paycheck, dated Jan 16 and 20."""
+    """A cleared cadence's two transfers into the card, in Jan 16's paycheck, Jan 16 and 20."""
     card = _card(seed_user)
     template = make_transfer_template(db.session, seed_user, card)
     first = generate_transfer_of(template, seed_periods[1])

@@ -110,12 +110,11 @@ def check_data_consistency(session):
     # of 30 days or more) legitimately stores two rows there, which is exactly
     # what the re-key made possible.
     #
-    # SIX arms: three contracts across two tables.  ``budget.transfers``
-    # carries the identical indexes and the identical duplicate-money failure,
-    # and it went ungraded here until plan step R17 -- which is the step that
-    # makes "two rows in one paycheck" a LEGAL state, so the check that says
-    # which pairs are legal now has to exist on both tables.  The ``source``
-    # column names which one reported, and ``key`` which contract.
+    # FIVE arms: three contracts on ``transactions`` and two on ``transfers``,
+    # which went ungraded here until plan step R17 -- the step that makes "two
+    # rows in one paycheck" a LEGAL state, so the check that says which pairs
+    # are legal has to exist on both tables.  The ``source`` column names which
+    # one reported, and ``key`` which contract.
     #
     # Three contracts, one per unique index, each arm that index's predicate:
     #
@@ -123,9 +122,11 @@ def check_data_consistency(session):
     #   (``idx_<table>_template_scenario_place``, step#5216, ruling#5682): an
     #   occurrence is known by its place, so two of its rows sharing a DATE
     #   are no duplicate, each answering its own place;
-    # * a dated row with NO place (a one-off's, a row on a date its schedule
-    #   does not name) holds its date alone (``..._occurrence``, narrowed to
-    #   those rows at step#5216);
+    # * a dated TRANSACTION with NO place (a one-off's, a row on a date its
+    #   schedule does not name) holds its date alone
+    #   (``idx_transactions_template_scenario_occurrence``, narrowed to those
+    #   rows at step#5216).  A transfer with no place holds nothing alone: a
+    #   cleared schedule can leave two real ones on one date (ruling#5996);
     # * an undated row (a carry-forward roll-forward, a legacy row) holds its
     #   paycheck alone (``..._undated``), and only WHERE ``is_override =
     #   FALSE``: an override sibling legally coexists with the rule-generated
@@ -177,16 +178,6 @@ def check_data_consistency(session):
           AND place_in_line IS NOT NULL
           AND is_deleted = FALSE
         GROUP BY transfer_template_id, scenario_id, place_in_line
-        HAVING COUNT(*) > 1
-        UNION ALL
-        SELECT 'transfers', 'date', transfer_template_id, scenario_id,
-               NULL::integer, occurs_on, NULL::integer, COUNT(*)
-        FROM budget.transfers
-        WHERE transfer_template_id IS NOT NULL
-          AND occurs_on IS NOT NULL
-          AND place_in_line IS NULL
-          AND is_deleted = FALSE
-        GROUP BY transfer_template_id, scenario_id, occurs_on
         HAVING COUNT(*) > 1
         UNION ALL
         SELECT 'transfers', 'paycheck', transfer_template_id, scenario_id,

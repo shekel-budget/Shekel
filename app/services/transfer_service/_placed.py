@@ -28,7 +28,7 @@ reused as they are:
   For a one-time payment INTO A LOAN the due date is the installment it
   satisfies, so the re-placed date is graded by the loan-installment guard
   exactly as a hand-typed one is (it reads ``updates["due_date"]``, which
-  :func:`re_place_and_grade_the_day` has written by then).
+  :func:`re_place_the_date` has written by then).
 * **The transfer records its own due date as the occurrence it answers**
   (ruling **R-BAL94**, the twin of **R-BAL25**): ``occurs_on = due_date``,
   written at birth (``one_time_transfer.place_one_time_transfer``) and by
@@ -59,24 +59,18 @@ reused as they are:
   pre-restate price on both legs, `$50.00` wrong on each account in the
   worked case: the settle is the door's, so the restate had to be too.
 
-* **Two placed transfers of one definition never answer one day**
-  (:func:`reject_a_day_another_row_answers`, over
-  :func:`another_transfer_answers`): the date index
-  ``idx_transfers_template_scenario_occurrence`` is unique on ``(template,
-  scenario, occurs_on)`` over live rows with no place in a schedule's line
-  (step#5216), which is asked of every live row, and a date write that would
-  collide is refused as a designed :class:`~app.exceptions.ValidationError` -- a
-  sentence the popover renders -- rather than met as an ``IntegrityError``
-  the route answers with *Invalid reference*.  A cleared cadence's survivors
-  are the rows this can happen to: several transfers, one definition, each
-  answering the occurrence the cadence named.  It is the TRANSFER table's
-  statement of the predicate ``one_off.another_row_answers`` states for the
-  transaction table -- two indexes over two tables whose definition columns
-  differ by name (``template_id`` / ``transfer_template_id``), so one body
-  parameterised on the model would need the column registry plan step
-  X-au-k deleted; two twins, one per index, is the honest shape.  **No
-  per-paycheck refusal is twinned**: ``one_off.holds_a_row_in`` states
-  **R-BAL24**'s one-row-per-paycheck rule for a bank-born envelope's
+* **Two placed transfers of one definition may fall on one day**
+  (ruling#5996).  A schedule cleared leaves several transfers under one
+  definition, and a change of its dates can have put two of them on one day,
+  each a real payment (:func:`take_the_places_away`).  Nothing generates for a
+  definition with no schedule, so its date guards no double write, and no door
+  asks whether another transfer already holds a day.  Until task#5915 a date
+  index held one live transfer per day and three guards kept each door off it;
+  the TRANSACTION table keeps its own
+  (:func:`~app.services.one_off.another_row_answers`), because a definition
+  there places several one-off rows and no door clears a bill's schedule.
+  **No per-paycheck refusal is twinned** either: ``one_off.holds_a_row_in``
+  states **R-BAL24**'s one-row-per-paycheck rule for a bank-born envelope's
   definition, which no transfer definition is; the paycheck-keyed indexes on
   this table cover rows answering no occurrence (``..._undated``), which a
   placed transfer is only until ``X-ci-3`` backfills it (finding#2992), and
@@ -93,7 +87,6 @@ so that no door, present or future, can move a transfer into a card without it.
 from datetime import date
 
 from app.enums import AmountSourceEnum
-from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.account import Account
 from app.models.transfer import Transfer
@@ -140,11 +133,11 @@ def date_after_move(
     )
 
 
-def re_place_and_grade_the_day(
+def re_place_the_date(
     xfer: Transfer, updates: dict[str, object], target: DerivedPeriod | None,
     *, placed: bool, to_account: Account,
 ) -> bool:
-    """Re-place a placed transfer's date on a move and grade the day it is left with.
+    """Re-place a placed transfer's date on a move, and say whether its date moves.
 
     The pre-write half of a placed transfer's update, asked by
     ``._update._apply_transfer_updates`` right after the endpoints and the
@@ -161,14 +154,12 @@ def re_place_and_grade_the_day(
       the row's ``pay_period`` while the foreign key still names it
       (:func:`date_after_move`);
     * whether the DATE MOVES -- the update leaves the transfer on a different
-      day than it has -- is decided ONCE here and returned, because it is
-      the one predicate under which the day is graded against the
-      definition's siblings (:func:`reject_a_day_another_row_answers`) and,
-      in the due-date arm, the occurrence follows the date (**R-BAL94**), so
-      a moved date leaves the two equal.  A save that re-posts the day the transfer
-      already has (the form posts every control it renders) moves nothing
-      and re-keys nothing -- the twin's guard, which this leaf's adversarial
-      review found missing from a first cut.
+      day than it has -- is decided HERE, before any write, and returned:
+      the due-date arm has the occurrence follow the date (**R-BAL94**) only
+      then, so a moved date leaves the two equal.  A save that re-posts the
+      day the transfer already has (the form posts every control it renders)
+      moves nothing and re-keys nothing -- the twin's guard, which this
+      leaf's adversarial review found missing from a first cut.
 
     Args:
         xfer: The transfer being updated, before any write.
@@ -187,9 +178,6 @@ def re_place_and_grade_the_day(
 
     Returns:
         Whether this update moves the placed transfer's date.
-
-    Raises:
-        ValidationError: From :func:`reject_a_day_another_row_answers`.
     """
     moves = target is not None and target.period_id != xfer.pay_period_id
     if not placed:
@@ -203,40 +191,7 @@ def re_place_and_grade_the_day(
         updates["due_date"] = date_after_move(
             xfer, updates.get("due_date", xfer.due_date), target, to_account,
         )
-    date_moves = "due_date" in updates and updates["due_date"] != xfer.due_date
-    if date_moves:
-        reject_a_day_another_row_answers(xfer, updates["due_date"])
-    return date_moves
-
-
-def another_transfer_answers(xfer: Transfer, day: date) -> bool:
-    """Whether a live transfer of *xfer*'s definition other than *xfer* answers *day*.
-
-    The transfer occurrence index's own predicate, the twin of
-    :func:`one_off.another_row_answers` over the transaction index (the
-    module docstring says why they are two): unique on ``(template, scenario,
-    occurs_on)`` over live rows with no place in a schedule's line (step#5216),
-    which every transfer of a rule-less definition is (:func:`take_the_places_away`),
-    no status term, ``is_override`` not excluded.
-
-    Args:
-        xfer: The placed transfer, before any write.
-        day: The occurrence it would answer (**R-BAL94**).
-
-    Returns:
-        ``True`` when the write would collide.
-    """
-    return (
-        db.session.query(Transfer.id)
-        .filter(
-            Transfer.transfer_template_id == xfer.transfer_template_id,
-            Transfer.scenario_id == xfer.scenario_id,
-            Transfer.occurs_on == day,
-            Transfer.is_deleted.is_(False),
-            Transfer.id != xfer.id,
-        )
-        .first()
-    ) is not None
+    return "due_date" in updates and updates["due_date"] != xfer.due_date
 
 
 def take_the_places_away(template: TransferTemplate) -> None:
@@ -260,14 +215,13 @@ def take_the_places_away(template: TransferTemplate) -> None:
     template is the one definition whose schedule a door clears: a transaction
     definition's update schema refuses "Does not repeat" (ruling **R-BAL23**).
 
-    The transfers come under the narrowed date index
-    (``idx_transfers_template_scenario_occurrence``) as their places go, which
-    refuses two live ones on one date.  Generation and the migration
-    (``6b51949c2c1b``) wrote none: one place per date the walk names, never on a
-    date a transfer with no place answers.  **A re-dating can**: a transfer its
-    owner put elsewhere, or one paid, keeps its day while another place moves
-    onto it, both truly owed.  Clearing such a schedule meets the index, and
-    task#5915 has the clear refuse first.
+    **Two of them may be left on one date** (ruling#5996): a transfer paid
+    early, or one its owner put elsewhere, keeps its day while a change of the
+    schedule's dates moves another place onto it, and both are real payments.
+    The place told them apart while the schedule stood; without one, each is
+    simply its own transfer.  A schedule added again takes one of the two into
+    its line and leaves the other on its date
+    (``_recurrence_maintain.MaintainWork.taken_into_line``).
 
     Args:
         template: The transfer template whose schedule is being cleared.  Its
@@ -342,34 +296,6 @@ def re_date(
     xfer.due_date = dates.due_date
     xfer.on_card_from = dates.on_card_from
     xfer.first_due_on = dates.first_due_on
-
-
-def reject_a_day_another_row_answers(xfer: Transfer, day: date | None) -> None:
-    """Refuse *day* for placed *xfer* when a sibling of its definition already answers it.
-
-    Asked by :func:`re_place_and_grade_the_day` for a placed transfer whose due
-    date this update CHANGES -- the one predicate under which the occurrence
-    also follows the date, decided there so a moved date leaves the two equal;
-    a save that leaves the date alone collides with nothing and is not asked.
-
-    Args:
-        xfer: The placed transfer, before any write.
-        day: The due date the update leaves it with, which is the occurrence
-            it will answer (**R-BAL94**); ``None`` (a clear, which the route
-            refuses first and the CHECK constraint refuses last) collides
-            with nothing here.
-
-    Raises:
-        ValidationError: Another live transfer of the same definition, in the
-            same scenario, already answers *day*.
-    """
-    if day is None:
-        return
-    if another_transfer_answers(xfer, day):
-        raise ValidationError(
-            "Another transfer of this item is already due that day, so this "
-            "one cannot be. Pick a different day."
-        )
 
 
 def restate_definition_price(

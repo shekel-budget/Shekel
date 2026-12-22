@@ -391,34 +391,31 @@ def _discrete_dates(ctx: _CarryForwardContext) -> "dict[int, _CarriedDate]":
             if (row.template_id, due) in taken or another_row_answers(
                 row.template_id, row.scenario_id, due, except_row_id=row.id,
             ):
-                refusal = _day_is_answered(due, _DATE_ONE_OF_THE_TWO)
+                refusal = _day_is_answered(due)
             taken.add((row.template_id, due))
         carried[row.id] = _CarriedDate(due, refusal)
     return carried
 
 
-def _transfer_dates(ctx: _CarryForwardContext) -> "dict[int, _CarriedDate]":
-    """Return each placed transfer the batch moves: its date, and what refuses it.
+def _transfer_dates(ctx: _CarryForwardContext) -> "dict[int, date]":
+    """Return the date the batch leaves each transfer on, where the move writes one.
 
     What ``transfer_service.update_transfer`` will do to each, for the preview to say
     before the press: the door re-places the date itself (ruling **R-BAL96**), so the
-    batch's own loop asks nothing here.  It asks the same two producers
-    (``transfer_service.date_after_move``, ``transfer_service.another_transfer_answers``)
-    and counts a re-dated transfer's new day against the ones after it, as the door's
-    flush makes it do.  This says nothing of what else a transfer's move can meet at
-    the Confirm, which :attr:`~._preview.CarryForwardPlan.blocked` names.
+    batch's own loop asks nothing here.  It asks the same producer
+    (``transfer_service.date_after_move``).  Two transfers of one definition may be left
+    on one day (ruling#5996), so nothing is refused here; what else a transfer's move can
+    meet at the Confirm is :attr:`~._preview.CarryForwardPlan.blocked`'s to name.
 
     Args:
         ctx: The batch's context (:func:`_build_carry_forward_context`).
 
     Returns:
-        ``{transfer id: its carried date}``, for the placed transfers of
-        ``ctx.transfers`` and its standing transfers into a card
-        (**ruling#2991**), refused by nothing here.  A card's payoff row is in
-        neither: the door cancels it where it is, at its own date
-        (``_preview._build_payoff_plan``).
+        ``{transfer id: its due date after the batch}``, for the placed transfers of
+        ``ctx.transfers`` and its standing transfers into a card (**ruling#2991**).  A
+        card's payoff row is in neither: the door cancels it where it is, at its own
+        date (``_preview._build_payoff_plan``).
     """
-    taken: "set[tuple[int, date]]" = set()
     carried = {}
     for transfer in ctx.transfers:
         if transfer.recurs:
@@ -426,50 +423,28 @@ def _transfer_dates(ctx: _CarryForwardContext) -> "dict[int, _CarriedDate]":
                 transfer, transfer.due_date, ctx.target_period,
             )
             if re_dated is not None:
-                carried[transfer.id] = _CarriedDate(re_dated)
-            continue
-        if not transfer.is_placed:
-            continue
-        due = transfer_service.date_after_move(
-            transfer, transfer.due_date, ctx.target_period, transfer.to_account,
-        )
-        refusal = None
-        if due != transfer.due_date:
-            if (
-                (transfer.transfer_template_id, due) in taken
-                or transfer_service.another_transfer_answers(transfer, due)
-            ):
-                refusal = _day_is_answered(due, _MOVE_ONE_OF_THE_TWO)
-            taken.add((transfer.transfer_template_id, due))
-        carried[transfer.id] = _CarriedDate(due, refusal)
+                carried[transfer.id] = re_dated
+        elif transfer.is_placed:
+            carried[transfer.id] = transfer_service.date_after_move(
+                transfer, transfer.due_date, ctx.target_period, transfer.to_account,
+            )
     return carried
 
 
-#: What clears a refused day for a row.  A date that has passed stays through the
-#: batch, and leaves the day free if it was the other row's.
-_DATE_ONE_OF_THE_TWO = "Date one of the two on a day that has passed, then try again."
-#: What clears it for a transfer, whose date into a card always follows
-#: (ruling#2976), so no date typed ahead of the batch would stand.  A date typed beside
-#: its own move does.
-_MOVE_ONE_OF_THE_TWO = (
-    "Move one of the two by its own edit, typing a date beside the move, then "
-    "try again."
-)
-
-
-def _day_is_answered(day: date, remedy: str) -> str:
-    """Return the clause refusing a move onto *day*, which another row answers.
+def _day_is_answered(day: date) -> str:
+    """Return the clause refusing a row's move onto *day*, which another row answers.
 
     Args:
         day: The day the move would date the row.
-        remedy: What clears it for this kind of row.
 
     Returns:
-        The clause, naming the day and what the owner can do about it.
+        The clause, naming the day and what clears it: a date that has passed stays
+        through the batch, and leaves the day free if it was the other row's.
     """
     return (
         f"another row of that item is already due on {day.isoformat()}, the day "
-        f"the move would date it.  {remedy}"
+        "the move would date it.  Date one of the two on a day that has passed, "
+        "then try again."
     )
 
 

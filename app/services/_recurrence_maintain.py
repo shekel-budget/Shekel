@@ -238,9 +238,9 @@ class MaintainWork(NamedTuple):
             deleted.
         taken_into_line: ``(row, place_in_line)`` for every row with no place
             in a schedule's line that answers, by its date, an occurrence the
-            rule names whose place no row holds (task#5768): the place is
-            written onto it, whatever its state and wherever it sits, so it
-            answers the occurrence by the key a re-dating carries
+            rule names whose place no row holds (task#5768), one row a place:
+            the place is written onto it, whatever its state and wherever it
+            sits, so it answers the occurrence by the key a re-dating carries
             (:func:`_taken_into_line`).  A row here may also be in *update* or a
             conflict list; the place is the one thing written on a paid one.
         re_dated: One :class:`ReDatedRow` per unpaid row whose place now has another
@@ -645,6 +645,17 @@ def _taken_into_line(claimants, line) -> "list[tuple[object, int]]":
     Every state is taken in -- paid, re-priced, deleted -- because every state
     claims (:meth:`~app.services._occurrence_claims.OccurrenceClaims.over`).
 
+    **One row takes a place, though two can answer its date** (task#5915,
+    ruling#5996): a cleared transfer schedule can leave two real payments on
+    one day, and a place is one live row's
+    (``idx_transfers_template_scenario_place``).  A live row takes it ahead of a
+    deleted one, one still to be paid ahead of one paid, credited or cancelled,
+    and then the oldest.  The one still to be paid goes first because it is the
+    one a later re-dating moves and the edit page's "Next due" box shows.  The
+    other keeps its date and no place: it answers that date still, so nothing
+    is written beside the two, and a deleted one brought back later meets no
+    row at its place.
+
     **A place some row already holds is not taken**, in any state, because
     that row answers it.  The migration placed every row on a date its
     schedule named, and a clear takes every place away, so the rows a schedule
@@ -665,19 +676,35 @@ def _taken_into_line(claimants, line) -> "list[tuple[object, int]]":
         line: :attr:`NamedOccurrences.line`.  The walk gives each date one place.
 
     Returns:
-        ``(row, place)`` pairs, a deleted row and a live one on one date both
-        taking the place (the place index holds only live rows, as the date
-        index did).
+        ``(row, place)`` pairs, no place twice.
     """
     held = {row.place_in_line for row in claimants if row.place_in_line is not None}
     place_on = {placement.occurrence: placement.place_in_line for placement in line}
-    return [
-        (row, place_on[row.occurs_on])
-        for row in claimants
-        if row.place_in_line is None
-        and row.occurs_on in place_on
-        and place_on[row.occurs_on] not in held
-    ]
+    taking = {}
+    for row in sorted(claimants, key=_takes_a_place_first):
+        if row.place_in_line is not None or row.occurs_on not in place_on:
+            continue
+        place = place_on[row.occurs_on]
+        if place not in held:
+            taking.setdefault(place, row)
+    return [(row, place) for place, row in taking.items()]
+
+
+def _takes_a_place_first(row) -> "tuple[bool, bool, int]":
+    """Return the order rows on one date are offered its place in, the first taking it.
+
+    Args:
+        row: A Transaction or Transfer a pass reads, saved.
+
+    Returns:
+        Whether it is deleted, whether its status is final (Paid, Received, Credit or
+        Cancelled), and its id, so the oldest live row still to be paid sorts first.
+    """
+    return (
+        row.is_deleted,
+        row.status is not None and row.status.is_immutable,
+        row.id,
+    )
 
 
 def rows_this_pass_may_maintain(selector, schedule, effective_from) -> list:

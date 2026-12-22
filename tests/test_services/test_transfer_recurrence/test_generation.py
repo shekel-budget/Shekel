@@ -231,14 +231,15 @@ class TestTransferGenerationSharesTheOccurrencePairs:
     def test_a_transfer_repeating_inside_one_paycheck_writes_each_occurrence(
         self, app, db, seed_user, seed_periods,
     ):
-        """``idx_transfers_template_scenario_occurrence`` is the twin index.
+        """``idx_transfers_template_scenario_place`` is the twin index.
 
         At a 90-day cadence a monthly transfer legitimately falls inside one
         paycheck three times.  While ``budget.transfers`` held one row per
         ``(template, period, scenario)`` those three could not be stored and
         the pass REFUSED (plan ledger row D19).  Plan step **R17** re-keyed the
-        index onto ``(template, scenario, occurs_on)``, so three occurrences
-        are three keys and all three transfers are written.  Each kept a
+        index onto the occurrence, which step#5216 knows by its place in the
+        line, so three occurrences are three keys and all three transfers are
+        written.  Each kept a
         shadow pair, read here, until plan step ``balance:X-bi-6-4d-2``: a
         transfer stores no leg row since migration 82f7 (ruling **R-BAL167**
         class 1).
@@ -382,7 +383,7 @@ class TestAWeeklyTransfer:
     (``test_recurrence_engine/test_dates.py``) do not reach this engine's own
     write: ``_create_from_definition`` hands ``transfer_service`` the
     occurrence and the due date ``compute_due_date`` derived, under
-    ``idx_transfers_template_scenario_occurrence``.  Every 7 days on a 14-day
+    ``idx_transfers_template_scenario_place``.  Every 7 days on a 14-day
     schedule puts two transfers of ONE definition in each paycheck -- an
     ordinary schedule doing what the monthly case above needs a 90-day paycheck
     for -- and funded from the next paycheck, two due on the SAME day.  Each
@@ -491,10 +492,10 @@ class TestAWeeklyTransfer:
         is ``WEEKLY_FIRST_ON_SEED_PERIODS``, which the transaction engine's
         twin asserts too.
 
-        **The two transfers of a paycheck differ ONLY in ``occurs_on``** --
-        same definition, scenario, paycheck and due day -- so this is the shape
-        in which ``idx_transfers_template_scenario_occurrence`` is the only key
-        that holds them apart: an index keyed on the paycheck, as the one plan
+        **The two transfers of a paycheck differ ONLY in their occurrence**,
+        its date and its place -- same definition, scenario, paycheck and due
+        day -- so this is the shape in which only a key on the occurrence holds
+        them apart: an index keyed on the paycheck, as the one plan
         step R17 replaced was, or on the due day, refuses the second of each
         pair.  Measured with each added beside the live one: both refuse this
         case, and the due-day key stores the case above, whose two transfers

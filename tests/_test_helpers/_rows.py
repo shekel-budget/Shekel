@@ -431,8 +431,8 @@ def generate_transfer_of(template, period):
       states the figure it expects on the template (:func:`state_template_price`;
       :func:`make_transfer_template` already does).  A reader that asks the
       raw ``amount`` column gets ``None``, as on production.
-    * **It answers an OCCURRENCE** (``occurs_on``), so
-      ``idx_transfers_template_scenario_occurrence`` holds over it and a
+    * **It answers an OCCURRENCE** (``occurs_on``, and its place in the
+      line), so ``idx_transfers_template_scenario_place`` holds over it and a
       second ask for the same paycheck writes nothing (the 0-rows refusal).
     * **It is Projected**; the engine writes nothing else.  A fixture wanting
       a SETTLED transfer of a definition settles this one through

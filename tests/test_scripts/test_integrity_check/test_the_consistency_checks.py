@@ -516,6 +516,29 @@ class TestDataConsistency:
         assert dc06.details[0]["key"] == "place"
         assert dc06.details[0]["cnt"] == 2
 
+    def test_dc06_allows_two_transfers_with_no_place_on_one_date(
+        self, app, db, seed_user, seed_periods,
+    ):
+        """A cleared schedule's two transfers on one date: two payments, not a duplicate.
+
+        Storable with every index standing (ruling#5996): only the transaction table
+        keeps a row with no place alone on its date.
+        """
+        savings = create_savings_account(
+            seed_user, db.session, "DC06 Savings", Decimal("0.00"),
+        )
+        template = make_transfer_template(db.session, seed_user, savings)
+        first = generate_transfer_of(template, seed_periods[0])
+        second = generate_transfer_of(template, seed_periods[1])
+        first.place_in_line = None
+        second.place_in_line = None
+        second.occurs_on = first.occurs_on
+        db.session.flush()
+
+        results = check_data_consistency(db.session)
+        dc06 = next(r for r in results if r.check_id == "DC-06")
+        assert dc06.passed, dc06.details
+
     def test_dc07_detects_user_without_settings(self, app, db):
         """DC-07 detects a user without a user_settings row."""
         # Create a user without settings by bypassing the normal seed.

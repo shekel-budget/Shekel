@@ -108,11 +108,9 @@ def _rows_of(
     """Return the row answering each of *definition*'s occurrences through *opened_on*.
 
     Read for every definition on the card at once (:attr:`CardRowMemo.rows`).  **Where
-    two rows answer one occurrence the live one speaks**, and among deleted ones the
-    newest: the unique indexes hold one LIVE row per occurrence and any number of deleted
-    ones (``idx_transfers_template_scenario_place`` by its place in its line since
-    step#5216, ``..._occurrence`` by its date for a row with no place, and their
-    transaction twins).
+    two rows answer one date the live one speaks**, then the newest.  A date holds any
+    number of deleted rows, and more than one live one where two places of a line fall on
+    it (step#5216) or a cleared transfer schedule left two (ruling#5996).
 
     Args:
         definition: A stored template, or an unsaved definition, which has no rows.

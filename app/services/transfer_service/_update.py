@@ -42,7 +42,7 @@ from app.services.transfer_service._endpoints import (
     _resolve_endpoints,
 )
 from app.services.transfer_service._placed import (
-    re_place_and_grade_the_day,
+    re_place_the_date,
     restate_definition_price,
 )
 from app.services.transfer_service._ownership import (
@@ -247,8 +247,7 @@ def _apply_remaining_fields(
         date_moves: Whether this update leaves a PLACED transfer on a
             different day than it has -- the one predicate under which its
             occurrence follows its date (**R-BAL94**), decided by the caller
-            before its first write beside the sibling refusal that shares
-            it, so the two cannot part.
+            before its first write.
         press: The save's press, or ``None`` (:func:`update_transfer`).
 
     Note:
@@ -358,7 +357,7 @@ def _apply_remaining_fields(
     # Invariant 4) -- so writing ``occurs_on`` beside it here is what leaves
     # a MOVED transfer's two columns equal, whichever door moved the date and
     # whether it typed the day or the period move re-placed it
-    # (``._placed.re_place_and_grade_the_day``).  Two placed shapes hold them
+    # (``._placed.re_place_the_date``).  Two placed shapes hold them
     # apart until their date first moves: a cleared cadence's survivor
     # answers the occurrence its cadence named (below), and a one-time
     # transfer born before X-ci-1 answers none until ``X-ci-3`` backfills
@@ -510,14 +509,12 @@ def _apply_transfer_updates(transfer_id, user_id, updates, *, settle_only=False,
     # it, after every refusal.  See :mod:`._payoff_move`.
     put_off = put_a_payoff_off(transfer, updates, period_after)
 
-    # A PLACED transfer's move RE-PLACES its date (ruling **R-BAL93**) and the
-    # day it is left with may not be one a sibling of its definition already
-    # answers -- both before any write and before the installment guard, so a
-    # one-time payment into a loan is graded on the installment the move
-    # leaves it with.  The answer, whether the date MOVES, is the one
-    # predicate the due-date arm below keys the occurrence on.  See
-    # :mod:`._placed`.
-    date_moves = re_place_and_grade_the_day(
+    # A PLACED transfer's move RE-PLACES its date (ruling **R-BAL93**), before
+    # any write and before the installment guard, so a one-time payment into a
+    # loan is graded on the installment the move leaves it with.  The answer,
+    # whether the date MOVES, is the one predicate the due-date arm below keys
+    # the occurrence on.  See :mod:`._placed`.
+    date_moves = re_place_the_date(
         transfer, updates, period_after,
         placed=placed, to_account=endpoints.to_account,
     )
@@ -833,10 +830,9 @@ def update_transfer(transfer_id, user_id, *, press=None, **kwargs):
                           states what MOVED, and this pair's money has not.
         due_date       -- Due date for the transfer
                           (Date or None).  On a PLACED transfer the parent's
-                          ``occurs_on`` follows it (ruling **R-BAL94**), and a
-                          day another transfer of the same definition already
-                          answers is refused (the occurrence index's rule,
-                          as a designed ``ValidationError``).
+                          ``occurs_on`` follows it (ruling **R-BAL94**), onto
+                          any day, another transfer of its definition there
+                          or not (ruling#5996).
         on_card_from   -- The day a repeating transfer came onto the card it
                           pays, or None off one (**ruling#4836**).  The
                           maintain pass's alone: no form states it.

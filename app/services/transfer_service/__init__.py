@@ -98,7 +98,6 @@ from app.services.transfer_service._create import (
 )
 from app.services.transfer_service._delete import delete_transfer
 from app.services.transfer_service._placed import (
-    another_transfer_answers,
     date_after_move,
     re_date,
     take_into_the_line,
@@ -125,7 +124,6 @@ __all__ = [
     "PayoffMove",
     "SideDay",
     "TransferSpec",
-    "another_transfer_answers",
     "balance_question",
     "create_transfer",
     "date_after_move",

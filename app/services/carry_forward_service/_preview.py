@@ -71,8 +71,8 @@ BLOCK_AMBIGUOUS_TARGETS = "ambiguous_targets"
 # and none may be placed (ruling **R-BAL44**; ``_context._TargetKind.CLOSED``
 # carries the argument).
 BLOCK_CLOSED_TARGET = "closed_target"
-# A placed row or transfer that moves whole has nowhere to land: the target holds
-# a row of its definition, or another row answers the day the move would date it
+# A placed row that moves whole has nowhere to land: the target holds a row of its
+# definition, or another row answers the day the move would date it
 # (``_context._CarriedDate``).
 BLOCK_NOWHERE_TO_LAND = "nowhere_to_land"
 # A card's payoff row carried to an earlier paycheck than its own, which no
@@ -864,15 +864,14 @@ def _build_discrete_plan(
 
 
 def _build_transfer_plan(
-    item: TransferLeg, budget: Decimal, carried: _CarriedDate | None,
+    item: TransferLeg, budget: Decimal, due_after: Optional[date],
 ) -> CarryForwardPlan:
     """Plan for a transfer: move whole.
 
     The mutating path delegates to ``transfer_service.update_transfer``
     which moves the parent and both legs together.  A placed transfer is
-    re-placed there and can have nowhere to land
-    (:func:`._context._transfer_dates`); the target period's ownership and
-    ``is_override`` are both already validated upstream.
+    re-placed there (:func:`._context._transfer_dates`); the target period's
+    ownership and ``is_override`` are both already validated upstream.
 
     **The subject is the TRANSFER since plan step balance:X-bi-6-4c-2**, and
     two things follow.  Its figure is the parent's amount (the set door
@@ -897,13 +896,14 @@ def _build_transfer_plan(
             what would move.
         budget: What the transfer's amount resolves to, the figure the modal
             names, priced with the batch's other figures.
-        carried: Its carried date, or ``None`` for a transfer whose date the move leaves.
+        due_after: Its date after the move, or ``None`` for a transfer whose date the
+            move leaves.
     """
     return CarryForwardPlan(
         item=item,
         kind=PLAN_KIND_TRANSFER,
         budget=budget,
-        **_date_fields(carried),
+        due_after=due_after,
     )
 
 

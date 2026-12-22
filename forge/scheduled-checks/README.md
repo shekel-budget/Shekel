@@ -152,6 +152,20 @@ where no scheduled run had ended yet, told nothing, exited 0 and kept `{}`, its 
 josh's. Gitea recorded the token's use at the run's second. Not run here yet: a failed run told to
 the plan (task#5147 proves it), a run the timer started, and `install.sh remove`.
 
+The audit was installed so on this host at 7c578cd21, 2026-12-21: every installed file and unit
+equalled the commit's. GitHub's `dev` held no audit until step#4378 landed, so the audit's timer was
+turned off until then, and its one run by hand fetched, through a drop-in removed after, a copy
+whose `dev` was 7c578cd21. That run took 8.6 s, its clone, uv's cache and Python made from nothing.
+It audited `.github/` online, found nothing and told nothing, and zizmor printed no offline warning.
+Its folders were josh's, and zizmor's cache held GitHub's advisories for each of the 8 actions
+pinned. zizmor run once more by hand, with `-v` and the same token, clone and files, printed no
+`skipping` line, where without a token it prints one for each of the five (task#5145). Its log named
+impostor-commit, known-vulnerable-actions and ref-version-mismatch asking GitHub. ref-confusion
+reads only a `uses:` pinned to a tag or branch, and each of the 17 here is pinned to a commit.
+stale-action-refs reports only under `--pedantic` (zizmor's `docs/audits.md`), which the audit does
+not run, as CI's zizmor did not when it ran online. Not run here yet: an audit of GitHub's `dev`, a
+run the timer started, a failure told by the audit's alert, and `install.sh remove`.
+
 ## Replace a token
 
 **The alert's.** Mint a new one as above under a new `--token-name`, write it over the file

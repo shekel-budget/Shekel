@@ -145,7 +145,9 @@ class AcceptedGroup:  # pylint: disable=too-many-instance-attributes
             books already hold*, so an act naming even one row it did not
             create is one.  An act that made every row it names is a TRANSFER
             when what it names is a transfer's side, the Transfer button's
-            act (task#5267 under step#5047), and an ADD otherwise.
+            act (task#5267 under step#5047), and an ADD otherwise.  An act
+            HANDED the record of a transfer it names (ruling#5259) did not
+            make it, so it stays a MATCH (task#5650).
             **Made every row is NOT "did this act create anything"**, and
             that reading is wrong on the case this whole arc exists for: an
             unbalanced group mints ruling **R-FN**'s residual row and records
@@ -337,6 +339,12 @@ def _made_by(match: StatementMatch) -> "set[tuple]":
     names the one on its own account, and keying both asks the creation
     nothing about which account that is.
 
+    **A record the act was HANDED is not one it made** (task#5650,
+    ``StatementMatchCreation.inherited``): an undo of the act whose
+    Transfer press made a transfer passes its record to the act naming the
+    other side (ruling#5259), which only matched the transfer, so that act
+    stays a MATCH.
+
     Args:
         match: The act, its creations' transfers loaded
             (:data:`~._acts._WHOLE_ACT`).
@@ -346,6 +354,8 @@ def _made_by(match: StatementMatch) -> "set[tuple]":
     """
     made: "set[tuple]" = set()
     for creation in match.creations:
+        if creation.inherited:
+            continue
         if creation.transfer_id is None:
             made.add((creation.transaction_id, creation.transaction_entry_id))
             continue

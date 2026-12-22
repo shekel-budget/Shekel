@@ -29,6 +29,11 @@ questions of it, each answered here:
   be a dead end, the Transfers page's delete refusing a transfer whose line
   is matched (measured 2026-12-21, soft and hard alike).
 
+A record handed on says so (``StatementMatchCreation.inherited``,
+task#5650): the act taking it over only matched the transfer, so what its
+undo removes or keeps is said to be a transfer a Transfer press made, never
+one this match created.
+
 Where neither holds, the transfer goes with its one-time definition
 (:func:`transfer_plan`), so the undo's one derivation
 (:func:`~._release.planned_removals`) reads a made transfer's whole arm
@@ -45,7 +50,6 @@ from dataclasses import dataclass
 
 from app.extensions import db
 from app.models.statement_match import StatementMatch, StatementMatchCreation
-from app.models.transfer import Transfer
 from app.services import cash_ledger, transfer_legs
 
 from ._removals import HandOn, PlannedRemoval
@@ -183,8 +187,12 @@ def _is_theirs(creation: StatementMatchCreation) -> bool:
     )
 
 
-def _removal(transfer: Transfer, account_id: int) -> PlannedRemoval:
+def _removal(creation: StatementMatchCreation, account_id: int) -> PlannedRemoval:
     """Return the removal of a transfer the Transfer button made, its definition with it.
+
+    Carries whether the act was HANDED the record rather than making the
+    transfer (``StatementMatchCreation.inherited``, task#5650), which is
+    what the screens say it by.
 
     Priced as every subject is, by what the act's account stops recording:
     the cash the transfer's side there moves (``cash_ledger
@@ -197,17 +205,19 @@ def _removal(transfer: Transfer, account_id: int) -> PlannedRemoval:
     being gone and no act naming the other side.
 
     Args:
-        transfer: The transfer the act made, unedited and still one-time.
+        creation: The act's record of the transfer, which stands unedited
+            and still one-time.
         account_id: The act's account, one of the transfer's two.
 
     Returns:
         Its :class:`~._removals.PlannedRemoval`.
     """
+    transfer = creation.transfer
     leg = transfer_legs.leg_of(transfer, account_id)
     return PlannedRemoval(
         kind=RowKind.LEG, row_id=transfer.id, label=transfer.name,
         cash_amount=cash_ledger.movement_cash_leg(leg, leg.record),
-        is_container=False, subject=transfer,
+        is_container=False, subject=transfer, inherited=creation.inherited,
     )
 
 
@@ -221,11 +231,14 @@ class TransferPlan:
             other side.
         kept: How many transfers it leaves standing: those handed on, and
             those the owner has made theirs.
+        kept_inherited: How many of :attr:`kept` the act was handed rather
+            than made (task#5650).
     """
 
     removals: "tuple[PlannedRemoval, ...]"
     handed_on: "tuple[HandOn, ...]"
     kept: int
+    kept_inherited: int
 
 
 def transfer_plan(match: StatementMatch) -> TransferPlan:
@@ -246,18 +259,20 @@ def transfer_plan(match: StatementMatch) -> TransferPlan:
     """
     removals: "list[PlannedRemoval]" = []
     handed_on: "list[HandOn]" = []
-    kept = 0
+    kept: "list[StatementMatchCreation]" = []
     for creation in sorted(match.creations, key=lambda record: record.id):
         if creation.transfer_id is None or creation.transfer is None:
             continue
         other = _other_side_act(creation)
         if other is not None:
             handed_on.append(HandOn(record=creation, to=other))
-            kept += 1
+            kept.append(creation)
         elif _is_theirs(creation):
-            kept += 1
+            kept.append(creation)
         else:
-            removals.append(_removal(creation.transfer, match.account_id))
+            removals.append(_removal(creation, match.account_id))
     return TransferPlan(
-        removals=tuple(removals), handed_on=tuple(handed_on), kept=kept,
+        removals=tuple(removals), handed_on=tuple(handed_on),
+        kept=len(kept),
+        kept_inherited=sum(1 for record in kept if record.inherited),
     )

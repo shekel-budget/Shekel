@@ -75,6 +75,13 @@ class PlannedRemoval:
             removals the same is which row they name, not which instance is
             attached, and a mapper's ``repr`` in a log line is a lazy load
             nobody asked for.
+        inherited: Whether this is a transfer a Transfer press on ANOTHER
+            line made, whose record this act was handed (ruling#5259,
+            ``StatementMatchCreation.inherited``): its undo removes the
+            transfer as the last line matched to it, and the screens say so
+            rather than that this match created it (task#5650).  ``False``
+            for every row and purchase, which no act hands on, so only
+            :func:`~._made_transfers.transfer_plan` passes it.
     """
 
     kind: RowKind
@@ -85,6 +92,33 @@ class PlannedRemoval:
     subject: "Transaction | TransactionEntry | Transfer" = field(
         compare=False, repr=False,
     )
+    inherited: bool = False
+
+
+@dataclass(frozen=True)
+class RemovalShare:
+    """The rows one undo removes that came to its act the same way.
+
+    task#5650.  An undo removes what its act CREATED, and a transfer it was
+    handed (ruling#5259), and the two are said apart: *"this match created"*
+    is true of the first and false of the second.  So the screens read each
+    share's rows and figure from here rather than summing in a template.
+
+    Attributes:
+        rows: The share's rows, in the undo's own order.
+    """
+
+    rows: "tuple[PlannedRemoval, ...]"
+
+    @property
+    def cash_amount(self) -> Decimal:
+        """Return the signed cash these rows record, positive INTO the account."""
+        return sum((row.cash_amount for row in self.rows), Decimal("0.00"))
+
+    @property
+    def moves_money(self) -> bool:
+        """Return whether removing these rows changes what the account records."""
+        return self.cash_amount != Decimal("0.00")
 
 
 @dataclass(frozen=True)
@@ -143,10 +177,13 @@ class PlannedRemovals:
         handed_on: The records of transfers this act made that pass to the
             act naming each one's other side (ruling#5259), which the door
             moves before the act goes.
-        kept_transfers: How many transfers this act made would be LEFT
-            standing: those :attr:`handed_on`, and those the owner has made
-            theirs (ruling#5423).  Counted here for :attr:`kept_containers`'
-            reason.
+        kept_transfers: How many transfers this act holds the record of would
+            be LEFT standing: those :attr:`handed_on`, and those the owner has
+            made theirs (ruling#5423).  Counted here for
+            :attr:`kept_containers`' reason.
+        kept_inherited: How many of :attr:`kept_transfers` are transfers
+            another line's Transfer press made, whose record this act was
+            handed (task#5650): the receipt says who made what it kept.
     """
 
     rows: "tuple[PlannedRemoval, ...]"
@@ -155,11 +192,44 @@ class PlannedRemovals:
     kept_containers: int = 0
     handed_on: "tuple[HandOn, ...]" = ()
     kept_transfers: int = 0
+    kept_inherited: int = 0
 
     @property
     def moves_money(self) -> bool:
         """Return whether this undo would change what the account records."""
         return bool(self.cash_amount)
+
+    @property
+    def made(self) -> RemovalShare:
+        """Return the rows this undo removes that its act CREATED.
+
+        Every row today but a transfer whose record the act was handed: the
+        share the screens call *"this match created"* (task#5650).
+
+        Returns:
+            Its :class:`RemovalShare`, empty for an act that only holds
+            transfers it was handed.
+        """
+        return RemovalShare(
+            rows=tuple(row for row in self.rows if not row.inherited),
+        )
+
+    @property
+    def inherited(self) -> RemovalShare:
+        """Return the transfers this undo removes that another line's press made.
+
+        Each is a transfer a Transfer press on another line made, whose
+        record passed to this act when that line's act was undone
+        (ruling#5259), so this undo removes it as the last line matched to
+        it (task#5650).
+
+        Returns:
+            Its :class:`RemovalShare`, empty for every act that was handed
+            no record.
+        """
+        return RemovalShare(
+            rows=tuple(row for row in self.rows if row.inherited),
+        )
 
     @property
     def says_anything(self) -> bool:
@@ -184,13 +254,35 @@ class PlannedRemovals:
 
 
 @dataclass(frozen=True)
+class InheritedTransfers:
+    """What one undo did with the transfers its act was handed (task#5650).
+
+    A transfer a Transfer press on another line made, whose record passed to
+    this act when that line's act was undone (ruling#5259).
+
+    Attributes:
+        removed: How many such transfers the undo removed, as the last line
+            matched to each.
+        removed_cash: The signed cash they recorded on the act's account,
+            positive INTO it.
+        kept: How many it left standing: another account's line is matched
+            to it again, or the owner has made it theirs.
+    """
+
+    removed: int
+    removed_cash: Decimal
+    kept: int
+
+
+@dataclass(frozen=True)
 class ReleasedMatch:
     """What releasing one act actually did.
 
     Attributes:
         released_count: How many member rows were deleted -- the act's whole
             membership, lines and app rows alike.
-        removed_rows: How many rows the act had CREATED were removed with it.
+        removed_rows: How many rows were removed with it: those the act had
+            CREATED, and the transfers it was handed (:attr:`inherited`).
         removed_cash: The signed cash the account has stopped recording,
             positive INTO the account.  **A FIGURE rather than a count**, for
             the reason :attr:`~._accept.AcceptedMatch.residual` is one: what
@@ -202,9 +294,15 @@ class ReleasedMatch:
             have been edited since.  Reported rather than silent: a row the
             owner expected to go and that did not is exactly what a receipt
             is for.
-        kept_transfers: How many transfers the act made were LEFT standing --
-            because another account's line is still matched to it, or the
-            owner has made it theirs -- reported for the same reason.
+        kept_transfers: How many transfers the act held the record of were
+            LEFT standing -- because another account's line is still matched
+            to it, or the owner has made it theirs -- reported for the same
+            reason.
+        inherited: What of :attr:`removed_rows`, :attr:`removed_cash` and
+            :attr:`kept_transfers` was a transfer another line's Transfer
+            press made, whose record the act was handed (task#5650), so the
+            receipt can say who made what it removed and kept.  Nothing, for
+            every act that was handed no record.
     """
 
     released_count: int
@@ -212,3 +310,21 @@ class ReleasedMatch:
     removed_cash: Decimal
     kept_containers: int
     kept_transfers: int
+    inherited: InheritedTransfers = InheritedTransfers(
+        removed=0, removed_cash=Decimal("0.00"), kept=0,
+    )
+
+    @property
+    def made_rows(self) -> int:
+        """Return how many removed rows the act had CREATED itself."""
+        return self.removed_rows - self.inherited.removed
+
+    @property
+    def made_cash(self) -> Decimal:
+        """Return the signed cash those rows recorded, positive INTO the account."""
+        return self.removed_cash - self.inherited.removed_cash
+
+    @property
+    def kept_made(self) -> int:
+        """Return how many kept transfers the act's own Transfer press made."""
+        return self.kept_transfers - self.inherited.kept

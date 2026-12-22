@@ -46,12 +46,14 @@ to it** (ruling#5259, step#5047).  The act's record names the transfer, and
 the undo removes it with its one-time definition only where no other act
 names the transfer's other side.  Where one does, this act's line comes
 free, the transfer stays, and that act takes over the record, so undoing it
-later removes the transfer.  **A transfer the owner has made theirs stays,
-and the undo refuses nothing** (ruling#5423): the line comes free and the
-record goes with the act.  Refusing there, as for an edited purchase, would
-leave no way out, since the Transfers page's delete refuses a transfer whose
-line is matched (measured 2026-12-21).  :mod:`._made_transfers` answers both
-questions.
+later removes the transfer; the record then says it was handed
+(``StatementMatchCreation.inherited``, task#5650), so that act's screens say
+the transfer was a Transfer press's and never that it created it.  **A
+transfer the owner has made theirs stays, and the undo refuses nothing**
+(ruling#5423): the line comes free and the record goes with the act.
+Refusing there, as for an edited purchase, would leave no way out, since the
+Transfers page's delete refuses a transfer whose line is matched (measured
+2026-12-21).  :mod:`._made_transfers` answers both questions.
 
 **THREE things refuse an undo, and all THREE are asked before anything is
 written -- including the refusals of the doors this one calls.**  A created
@@ -129,6 +131,7 @@ from ._acts import acts_of, named_rows
 from ._made_transfers import transfer_plan
 from ._naming import unname_the_disposed_definition
 from ._removals import (
+    InheritedTransfers,
     PlannedRemoval,
     PlannedRemovals,
     ReleasedMatch,
@@ -475,6 +478,7 @@ def planned_removals(match: StatementMatch) -> PlannedRemovals:
         kept_containers=len(containers) - len(kept),
         handed_on=transfers.handed_on,
         kept_transfers=transfers.kept,
+        kept_inherited=transfers.kept_inherited,
     )
 
 
@@ -677,8 +681,11 @@ def release_match(
     # sets both columns of its key, the act and its account, and only then
     # leaves this one's: left first, it is an orphan when joining loads the
     # other list, and that load's autoflush deletes it (measured too).
-    # Flushed, so the delete below meets a record already moved.
+    # Flushed, so the delete below meets a record already moved.  **It says
+    # it was handed** (task#5650): the act taking it over only matched the
+    # transfer, and its card, its Undo and this door's receipt say so.
     for hand in planned.handed_on:
+        hand.record.inherited = True
         hand.to.creations.append(hand.record)
         match.creations.remove(hand.record)
     if planned.handed_on:
@@ -706,12 +713,18 @@ def release_match(
         kept_transfers=planned.kept_transfers,
         handed_on=[hand.to.id for hand in planned.handed_on],
     )
+    inherited = planned.inherited
     return ReleasedMatch(
         released_count=released,
         removed_rows=len(planned.rows),
         removed_cash=planned.cash_amount,
         kept_containers=planned.kept_containers,
         kept_transfers=planned.kept_transfers,
+        inherited=InheritedTransfers(
+            removed=len(inherited.rows),
+            removed_cash=inherited.cash_amount,
+            kept=planned.kept_inherited,
+        ),
     )
 
 

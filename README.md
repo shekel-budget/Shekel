@@ -458,7 +458,7 @@ git clone https://github.com/shekel-budget/Shekel.git
 cd Shekel
 
 # Create .venv and install exactly what uv.lock pins: the runtime packages plus
-# the test, lint and build tools (no new package without the developer's approval)
+# the test, lint and build tools (a new package follows the policy in CLAUDE.md)
 uv sync --locked
 source .venv/bin/activate
 ```

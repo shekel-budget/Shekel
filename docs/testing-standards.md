@@ -379,7 +379,8 @@ If a test you did not write is failing:
 1. Determine what it tests.
 2. Determine whether your changes caused the failure.
 3. If your changes caused it, fix your code (not the test -- see CLAUDE.md rule 5).
-4. If your changes did not cause it, report the failure with full details and ask how to proceed.
+4. If your changes did not cause it, trace its cause, and fix it or file it as a card with full
+   details (CLAUDE.md rules 4 and 6).
 
 Never assume a failing test is someone else's problem. There is no one else.
 
@@ -546,11 +547,10 @@ discrepancy between what the code does and what it should do.
 ### Response Protocol
 
 1. **Within scope of the current task:** Fix it. Test the fix. Include it in the commit.
-2. **Outside scope but quick and safe:** Report it to the developer. Fix in a separate commit only
-   if the developer approves.
-3. **Outside scope and risky or complex:** Report it immediately. State: what the problem is, where
-   it is (file and function), what the impact could be, and your recommended next step. Lead with
-   it -- do not bury it at the end of a long message.
+2. **Outside scope:** File it as a card, and fix it there (CLAUDE.md rule 6). State: what the
+   problem is, where it is (file and function), what the impact could be, and your recommended next
+   step. One that is already mismanaging real money or exposing data is also told to the developer
+   at once. Lead with it -- do not bury it at the end of a long message.
 
 ### What You Must Never Do
 

@@ -2,7 +2,7 @@
 # (forge/ci-inputs/filler.py; task plan#4718).
 #
 # It reaches the internet, so it runs under an account of its own that can write the store, its own
-# folder and nothing else.  It holds none of CI's secrets: only a token that reads the repository
+# folder and nothing else.  It holds none of CI's secrets: only a token that reads the repositories
 # in Gitea, which git gives Gitea's address alone.
 #
 # Two programs out of the images it fetches run in a sandbox with no network (sandbox.py): the uv that
@@ -10,9 +10,9 @@
 # makes it, and needs three things the server's unit refuses: namespaces, the mount calls and a
 # netlink socket (measured 2026-12-16, bwrap 0.13.1).
 #
-# /etc/shekel-ci-inputs/filler.env says which repository:
-#   REPOSITORY=http://127.0.0.1:3000/OWNER/NAME.git
-# /etc/shekel-ci-inputs/gitea is the account it reads it as, in the two lines git's credential
+# /etc/shekel-ci-inputs/filler.env says which repositories, with a space between two:
+#   REPOSITORIES=http://127.0.0.1:3000/OWNER/NAME.git http://127.0.0.1:3000/OWNER/OTHER.git
+# /etc/shekel-ci-inputs/gitea is the account it reads them as, in the two lines git's credential
 # helpers print: username=NAME and password=TOKEN.
 [Unit]
 Description=Shekel CI: fetches each pushed commit's inputs beforehand
@@ -26,7 +26,8 @@ StartLimitBurst=5
 
 [Service]
 EnvironmentFile=/etc/shekel-ci-inputs/filler.env
-ExecStart=/usr/bin/python3 -EsB /usr/local/lib/shekel-ci-inputs/filler.py ${REPOSITORY} /var/lib/shekel-ci/inputs /var/lib/shekel-ci/filler
+# Unbraced, REPOSITORIES is one argument for each address in it.
+ExecStart=/usr/bin/python3 -EsB /usr/local/lib/shekel-ci-inputs/filler.py /var/lib/shekel-ci/inputs /var/lib/shekel-ci/filler $REPOSITORIES
 Restart=on-failure
 RestartSec=10s
 RestartMode=direct

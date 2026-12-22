@@ -3,13 +3,17 @@
 
 CI's job machines reach no internet, and no request of theirs may make this computer fetch
 anything (ruling plan#4715).  So this program does, on its own: it looks at every branch of the
-repository in Gitea, reads what each one's commit pins (``pins.py``, which runs none of the
-commit's code), and fetches into the store (``stock.py``) whatever is not there yet.  The server
-(``server.py``) answers the jobs from the store, under another account and with no network.
+repositories in Gitea it is told to follow, reads what each one's commit pins (``pins.py``, which
+runs none of the commit's code), and fetches into the store (``stock.py``) whatever is not there
+yet.  The server (``server.py``) answers the jobs from the store, under another account and with no
+network.
 
 A pass looks at every branch once, and begins every few seconds.  The store is told when each
 one began, so a job that asks for an input before the filler has looked for it waits for it.  An
-input that cannot be fetched is logged and tried again later, and never stops the others.
+input that cannot be fetched is logged and tried again later, and never stops the others.  A
+repository that does not answer stops none either: its branches are taken as they last were.  But
+the store is told of no pass until it answers, since a commit pushed to it would not have been
+looked at.
 
 Debian's packages are the exception: no commit pins them, so they are fetched anew each day
 (``debian.py``).
@@ -17,15 +21,17 @@ Debian's packages are the exception: no commit pins them, so they are fetched an
 An input no branch names is deleted once none has for a month, and sooner when the store is short
 of room for new ones.
 
-Usage, from its unit (``shekel-ci-filler.service``): filler.py REPOSITORY STORE STATE, with
-REPOSITORY the address git fetches from, and STATE a folder of this program's own.
+Usage, from its unit (``shekel-ci-filler.service``): filler.py STORE STATE REPOSITORY..., with
+STATE a folder of this program's own, and each REPOSITORY the address git fetches one from.
 """
 
 import json
 import sys
 import time
+from collections.abc import Iterable
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from debian import DebianPackages
 from inputs import fetch_input
@@ -52,22 +58,41 @@ _DEBIAN = "Debian's packages"
 
 
 class Branches:
-    """The branches of a repository, followed by a bare copy of it."""
+    """The branches of the repositories followed, in one bare copy of them all.
 
-    def __init__(self, address: str, copy: Path) -> None:
-        """Follow the repository at ``address`` in the folder ``copy``, made if it is not there."""
-        self._address = address
+    A branch is there under its repository's name, as ``refs/heads/OWNER/NAME/BRANCH``.
+    """
+
+    def __init__(self, addresses: Iterable[str], copy: Path) -> None:
+        """Follow the repositories at ``addresses`` in the folder ``copy``, made if need be.
+
+        Whatever the copy holds of any other repository, followed once, is dropped.
+        """
+        self._addresses = {_name(address): address for address in addresses}
         self.copy = copy
         if not copy.is_dir():
             git("init", "--quiet", "--bare", "--template=", copy)
+        followed = tuple(f"refs/heads/{name}/" for name in self._addresses)
+        for ref in git("-C", copy, "for-each-ref", "--format=%(refname)").splitlines():
+            if not ref.startswith(followed):
+                git("-C", copy, "update-ref", "-d", ref)
+
+    def update(self) -> dict[str, FetchError]:
+        """Bring the copy up to date; the repositories that did not answer, each with why.
+
+        The branches of such a one stay as they last were.
+        """
+        silent = {}
+        for name, address in self._addresses.items():
+            try:
+                git("-C", self.copy, "fetch", "--quiet", "--prune", "--no-tags", "--", address,
+                    f"+refs/heads/*:refs/heads/{name}/*")
+            except FetchError as error:
+                silent[name] = error
+        return silent
 
     def commits(self) -> dict[str, str]:
-        """Each branch's newest commit, with the name of a branch it is on.
-
-        Raises FetchError when the repository does not answer.
-        """
-        git("-C", self.copy, "fetch", "--quiet", "--prune", "--no-tags", "--", self._address,
-            "+refs/heads/*:refs/heads/*")
+        """Each branch's newest commit, with a branch it is on, as OWNER/NAME/BRANCH."""
         listed = git("-C", self.copy, "for-each-ref", "--format=%(objectname) %(refname:lstrip=2)",
                      "refs/heads")
         return dict(line.split(" ", 1) for line in listed.splitlines())
@@ -112,7 +137,7 @@ class Wanted:
 
 
 class Filler:
-    """Keeps the store holding what the repository's branches name."""
+    """Keeps the store holding what the repositories' branches name."""
 
     def __init__(self, branches: Branches, stock: Stock, wanted: Wanted) -> None:
         """Fill ``stock`` for ``branches``, noting in ``wanted`` what each pass finds named."""
@@ -125,23 +150,21 @@ class Filler:
         self._pins: dict[str, frozenset[Pin]] = {}
         # When each thing that failed is tried again.
         self._failed: dict[Pin | str, float] = {}
-        self._answers = True
+        # The repositories that did not answer the last pass.
+        self._silent: set[str] = set()
 
     def run_pass(self) -> None:
         """Look at every branch once, and fetch what any of them names that is not stored."""
         began = time.time_ns()
-        try:
-            commits = self._branches.commits()
-        except FetchError as error:
-            if self._answers:
-                _say(f"the repository does not answer: {error}")
-            self._answers = False
-            return
-        if not self._answers:
-            _say("the repository answers again")
-        self._answers = True
+        silent = self._branches.update()
+        for name in sorted(silent.keys() - self._silent):
+            _say(f"{name} does not answer: {silent[name]}")
+        for name in sorted(self._silent - silent.keys()):
+            _say(f"{name} answers again")
+        self._silent = set(silent)
+        commits = self._branches.commits()
         self._pins = {commit: self._pins[commit] if commit in self._pins
-                      else self._read(commit, branch) for commit, branch in commits.items()}
+                      else self._read(commit, name) for commit, name in commits.items()}
         named = set().union(*self._pins.values())
         steps = {pin for pin in named if pin.kind == "debian"}
         named -= steps
@@ -155,14 +178,18 @@ class Filler:
             self._fetch(pin)
         if self._debian.due(steps) and time.monotonic() >= self._failed.get(_DEBIAN, 0):
             self._refresh_debian(steps)
-        self._stock.mark_pass(began)
+        if not silent:
+            self._stock.mark_pass(began)
 
-    def _read(self, commit: str, branch: str) -> frozenset[Pin]:
-        """What ``commit`` pins: nothing when its list cannot be read whole, which is logged."""
+    def _read(self, commit: str, name: str) -> frozenset[Pin]:
+        """What ``commit``, on the branch ``name`` (OWNER/NAME/BRANCH), pins: nothing when its list
+        cannot be read whole, which is logged.
+        """
         try:
             return frozenset(read_pins(self._branches.copy, commit))
         except PinError as error:
-            _say(f"nothing is fetched for {branch} ({commit}): {error}")
+            owner, repository, branch = name.split("/", 2)
+            _say(f"nothing is fetched for {branch} ({commit}) of {owner}/{repository}: {error}")
             return frozenset()
 
     def _fetch(self, pin: Pin) -> None:
@@ -202,6 +229,11 @@ class Filler:
         self._wanted.save()
 
 
+def _name(address: str) -> str:
+    """The name, OWNER/NAME, of the repository git fetches from ``address``."""
+    return "/".join(urlsplit(address).path.removesuffix(".git").split("/")[-2:])
+
+
 def _say(what: str) -> None:
     """Log a line."""
     print(what, flush=True)
@@ -209,11 +241,11 @@ def _say(what: str) -> None:
 
 def main() -> None:
     """Fill the store the command line names, pass after pass, until stopped."""
-    if len(sys.argv) != 4:
-        sys.exit(f"usage: {sys.argv[0]} REPOSITORY STORE STATE")
-    state = Path(sys.argv[3])
-    filler = Filler(Branches(sys.argv[1], state / "repository.git"),
-                    Stock(Path(sys.argv[2]), _SIZE_LIMIT), Wanted(state / "wanted.json"))
+    if len(sys.argv) < 4:
+        sys.exit(f"usage: {sys.argv[0]} STORE STATE REPOSITORY...")
+    state = Path(sys.argv[2])
+    filler = Filler(Branches(sys.argv[3:], state / "repository.git"),
+                    Stock(Path(sys.argv[1]), _SIZE_LIMIT), Wanted(state / "wanted.json"))
     while True:
         filler.run_pass()
         time.sleep(_PASS_SECONDS)

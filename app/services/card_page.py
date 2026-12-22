@@ -12,8 +12,8 @@ cannot disagree:
 * **What it owes** is the tile's figure (ruling R-CC88,
   :func:`app.services.savings_dashboard_service.tile_reading_on`): the balance
   at the end of the paycheck holding the pass's day, which the grid's column
-  shows too, and the day it is as of.  Under a payment every payday it is also
-  what the next payday's row prices from.
+  shows too, and the day it is as of (:func:`card_owed`, which the hero's own
+  redraw reads alone).
 * **The next payment** is the Recurring page's
   (:func:`app.services.card_figures.next_payment`).
 * **The latest statement** is the one that closed last on or before the
@@ -30,7 +30,8 @@ cannot disagree:
 * **This cycle's purchases** are the charges the card's balance takes in
   during that cycle (:func:`app.services.balance_at.card_charges_in`), each on
   the day the statement closing it dates it, recorded, planned and
-  estimated past the last saved paycheck.
+  estimated past the last saved paycheck (:func:`cycle_purchases`, which the
+  list's own redraw reads alone).
 * **Credit used** is :func:`app.services.card_figures.credit_used` of what it
   owes, on the day that is as of.
 * **The day path** is what the card owes at the end of each day
@@ -80,7 +81,7 @@ from app.services.card_statement import (
     cycle_containing,
     statement_sequence,
 )
-from app.services.card_terms import due_dates_of, load_card_term_versions
+from app.services.card_terms import due_dates_of
 from app.services.liability_sign import owed
 from app.services.savings_dashboard_service import tile_reading_on
 
@@ -126,6 +127,39 @@ class DayPath:
 
 
 @dataclass(frozen=True)
+class CardOwed:
+    """What a card owes as its page and its tile state it, and the day that is as of.
+
+    Attributes:
+        owed: The tile's figure (ruling R-CC88), positive when owed, negative
+            for a card holding a credit.
+        on: The day :attr:`owed` is as of: the last day of the paycheck
+            holding the pass's day, or the pass's day itself when no saved
+            paycheck holds it.
+    """
+
+    owed: Decimal
+    on: date
+
+
+@dataclass(frozen=True)
+class CyclePurchases:
+    """The cycle holding the pass's day, and the purchases of it (design 3.9).
+
+    Attributes:
+        cycle: The cycle, closed-open: it opens on the latest statement's close
+            and ends the day before the next close
+            (:attr:`~app.services.card_statement.CycleWindow.valuation_date`).
+        charges: Every charge the card's balance takes in from its opening
+            through its last day, recorded, planned and estimated, by day
+            (:func:`app.services.balance_at.card_charges_in`).
+    """
+
+    cycle: CycleWindow
+    charges: "tuple[CardCharge, ...]"
+
+
+@dataclass(frozen=True)
 class CardStatementFigures:
     """Every figure of the card's page that its terms decide.
 
@@ -142,24 +176,18 @@ class CardStatementFigures:
             date.  Its minimum's and grace's answers are then what was paid by
             that date; until then they are the plan's
             (:attr:`~StatementToFallDue.grace_kept`), which the page says.
-        cycle: The cycle holding the pass's day, closed-open: it opens on
-            :attr:`latest`'s close and ends the day before the next close
-            (:attr:`~app.services.card_statement.CycleWindow.valuation_date`).
+        purchases: The cycle holding the pass's day, which opens on
+            :attr:`latest`'s close, and its purchases (:class:`CyclePurchases`).
         credit_used: What is owed against the credit limit, ``None`` for terms
             that state no limit.
         day_path: The :class:`DayPath`.
-        this_cycle: The purchases of :attr:`cycle` (design 3.9): every charge
-            the card's balance takes in from its opening through its last day,
-            recorded, planned and estimated, by day
-            (:func:`app.services.balance_at.card_charges_in`).
     """
 
     latest: StatementToFallDue
     due_date_passed: bool
-    cycle: CycleWindow
+    purchases: CyclePurchases
     credit_used: CreditUsed | None
     day_path: DayPath
-    this_cycle: "tuple[CardCharge, ...]"
 
 
 @dataclass(frozen=True)
@@ -226,12 +254,76 @@ def _day_path(
     )
 
 
-def card_page_figures(card: Account, ctx: BalanceContext) -> CardPageFigures:
+def card_owed(card: Account, ctx: BalanceContext) -> CardOwed:
+    """Return what *card* owes as its page and its tile state it, off *ctx*.
+
+    The tile's reading at the pass's day
+    (:func:`app.services.savings_dashboard_service.tile_reading_on`, ruling
+    R-CC88) through the one flip (:func:`app.services.liability_sign.owed`):
+    the page's hero, its credit used and the hero's own redraw read it here, so
+    the three cannot part.
+
+    Args:
+        card: A revolving account, owner-checked by the caller.
+        ctx: The read pass.
+
+    Returns:
+        The :class:`CardOwed`.
+
+    Raises:
+        KeyError: A saved period with no column in the card's map, a seam
+            defect (:func:`~app.services.savings_dashboard_service.tile_reading_on`).
+        BaselineMissingError: The pass has no baseline scenario.
+        PayCalendarError: The owner's paydays cannot define a calendar.
+    """
+    reading = tile_reading_on(card, ctx, ctx.as_of)
+    return CardOwed(owed=owed(reading.held), on=reading.on)
+
+
+def cycle_purchases(
+    card: Account,
+    ctx: BalanceContext,
+    versions: "list[CreditCardParams]",
+) -> CyclePurchases:
+    """Return the cycle holding the pass's day and the charges of it, off *ctx*.
+
+    The page's list and its own redraw read it here, so the two cannot part.
+
+    Args:
+        card: A revolving account, owner-checked by the caller.
+        ctx: The read pass.
+        versions: The card's terms versions, at least one
+            (:func:`app.services.card_terms.load_card_term_versions`).
+
+    Returns:
+        The :class:`CyclePurchases`.
+
+    Raises:
+        ForeignAccountError: The card belongs to another owner.
+        BaselineMissingError: The pass has no baseline scenario.
+        AmountUnresolvable: Past the last saved paycheck, a definition on the
+            card states no price for an occurrence the cycle holds (see
+            :func:`app.services.balance_at.card_charges_in`).
+    """
+    cycle = cycle_containing(versions, ctx.as_of)
+    return CyclePurchases(
+        cycle=cycle, charges=tuple(card_charges_in(card, ctx, cycle)),
+    )
+
+
+def card_page_figures(
+    card: Account,
+    ctx: BalanceContext,
+    versions: "list[CreditCardParams]",
+) -> CardPageFigures:
     """Return the figures of *card*'s own page, off *ctx*.
 
     Args:
         card: A revolving account, owner-checked by the caller.
         ctx: The request's read pass.
+        versions: The card's terms versions, read once by the request
+            (:func:`app.services.card_terms.load_card_term_versions`): empty
+            for a dormant card.
 
     Returns:
         The :class:`CardPageFigures`.
@@ -243,24 +335,21 @@ def card_page_figures(card: Account, ctx: BalanceContext) -> CardPageFigures:
             card states no price for an occurrence a statement reads (see
             :func:`app.services.balance_at.statements_to_fall_due`).
     """
-    reading = tile_reading_on(card, ctx, ctx.as_of)
-    owed_now = owed(reading.held)
-    versions = load_card_term_versions(card.id)
+    owes = card_owed(card, ctx)
     statement = None
     if versions:
-        cycle = cycle_containing(versions, ctx.as_of)
-        latest = statement_closed_on(card, ctx, cycle.opens)
+        purchases = cycle_purchases(card, ctx, versions)
+        latest = statement_closed_on(card, ctx, purchases.cycle.opens)
         statement = CardStatementFigures(
             latest=latest,
             due_date_passed=ctx.as_of > latest.due_on,
-            cycle=cycle,
-            credit_used=credit_used(versions, owed_now, reading.on),
+            purchases=purchases,
+            credit_used=credit_used(versions, owes.owed, owes.on),
             day_path=_day_path(card, ctx, versions, latest),
-            this_cycle=tuple(card_charges_in(card, ctx, cycle)),
         )
     return CardPageFigures(
-        owed=owed_now,
-        owed_on=reading.on,
+        owed=owes.owed,
+        owed_on=owes.on,
         next_payment=next_payment(card, ctx),
         statement=statement,
     )

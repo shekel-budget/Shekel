@@ -40,7 +40,7 @@ import pytest
 from app.extensions import db
 from tests._test_helpers import freeze_today
 from tests.test_routes.test_a_terms_change_moves_the_payments import _row_on
-from tests.test_routes.test_anchor_save_answers_its_surface import _open_editor
+from tests.test_routes.test_anchor_save_answers_its_surface import _open_editor, _save
 from tests.test_routes.test_the_card_payment_door import _card, _with_its_payoff
 from tests.test_services.test_card_page_figures import _terms_from
 from tests.test_services.test_card_payment_follows_what_is_owed import (
@@ -268,6 +268,27 @@ class TestTheHero:
 
         assert editor.cancel_url == f"/accounts/{card.id}/card/balance-hero"
         assert _element(_get(auth_client, editor.cancel_url, **_HX), "card-balance-hero") == hero
+
+    def test_a_save_answers_with_the_pages_own_hero(
+        self, auth_client, seed_user, seed_periods,
+    ):
+        """$750.00 typed from the hero Jan 8: the save's cell is the page's hero, read after it.
+
+        The save answers with what the card owes alone (task#5763), and the page
+        drawn after it states the same figure byte for byte: $750.00 owed at the
+        end of Jan 8, plus Jan 12's $100 purchase, is $850.00 owed at the end of
+        Jan 15, the paycheck's last day; the Jan 16 payoff is the next
+        paycheck's.
+        """
+        card, _template = _paid_by_payoff(seed_user, seed_periods)
+        editor = _open_editor(auth_client, card.id, "card")
+
+        response = _save(auth_client, editor, "750.00")
+
+        assert response.status_code == 200, response.data[:300]
+        saved = _element(response.get_data(as_text=True), "card-balance-hero")
+        assert _words(saved) == "$850.00 owed"
+        assert saved == _element(_page(auth_client, card), "card-balance-hero")
 
     def test_its_fragment_without_htmx_goes_to_the_page(
         self, auth_client, seed_user, seed_periods,

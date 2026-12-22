@@ -4,7 +4,7 @@
    holding the page's day, recorded, planned and estimated past the last saved
    paycheck, each on the day the statement closing the cycle dates it
    (app.services.balance_at.card_charges_in, through
-   app.services.card_page.CardStatementFigures.this_cycle).  One table of Day,
+   app.services.card_page.cycle_purchases).  One table of Day,
    Purchase and Owed, as the statement it becomes is one list.
 
    The header names the cycle: its first day, its last, and the close that
@@ -14,17 +14,17 @@
    under the table says what the check means).
 
    The page wraps this partial in #card-purchases-region, redrawn on
-   balanceChanged (card.purchases): a purchase marked posted or a true-up moves
-   what is listed.  A dormant card has no cycle, so the page draws no region
-   and the fragment draws nothing.
+   balanceChanged (card.purchases), which reads that producer alone: a purchase
+   marked posted or a true-up moves what is listed.  A dormant card has no
+   cycle, so the page draws no region and the fragment draws nothing.
 
    Every figure is the producer's; this only draws them.  Each charge's figure
    is what it adds to what the card owes, never negative.
 
-   Context: figures (app.services.card_page.CardPageFigures). #}
-{% set statement = figures.statement %}
-{% if statement is not none %}
-{% set cycle = statement.cycle %}
+   Context: purchases (app.services.card_page.CyclePurchases, or None for a
+   dormant card). #}
+{% if purchases is not none %}
+{% set cycle = purchases.cycle %}
 <div class="card" id="card-purchases">
   <div class="card-header d-flex justify-content-between align-items-baseline flex-wrap gap-2">
     <h6 class="mb-0"><i class="bi bi-cart3" aria-hidden="true"></i> This cycle's purchases</h6>
@@ -33,7 +33,7 @@
     </span>
   </div>
   <div class="card-body py-2">
-    {% if statement.this_cycle %}
+    {% if purchases.charges %}
     <table class="table table-sm table-token mb-0" id="card-purchases-table">
       <thead>
         <tr>
@@ -43,7 +43,7 @@
         </tr>
       </thead>
       <tbody>
-        {% for charge in statement.this_cycle %}
+        {% for charge in purchases.charges %}
         {% set ink = '' if charge.recorded else ' text-body-secondary' %}
         <tr>
           <td class="text-nowrap{{ ink }}">{{ charge.on.strftime('%a, %b %-d') }}</td>

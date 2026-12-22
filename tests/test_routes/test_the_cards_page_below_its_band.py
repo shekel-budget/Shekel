@@ -4,7 +4,7 @@ Shekel Budget App -- a credit card's own page below its band
 Step#1035's task#5696 (rulings #5671 and #5674): below the band, this cycle's
 purchases beside the Payment and Card terms summaries, each summary's button
 opening its form and the history links opening their lists.  The purchases are
-the producer's (:attr:`app.services.card_page.CardStatementFigures.this_cycle`,
+the producer's (:func:`app.services.card_page.cycle_purchases`,
 graded charge by charge in ``tests/test_services/test_card_page_figures.py``);
 this module grades that the page draws them where and as the picked direction
 says, and that the summaries state the terms and the payment the forms they
@@ -25,11 +25,10 @@ from decimal import Decimal
 
 import pytest
 
-from app.enums import StatusEnum
 from app.extensions import db
 from app.services.card_apr import set_apr
 from app.services.card_terms import set_terms
-from tests._test_helpers import add_txn, freeze_today
+from tests._test_helpers import freeze_today
 from tests.test_routes.test_card_terms import _whole_div
 from tests.test_routes.test_the_card_payment_door import _card
 from tests.test_routes.test_the_cards_own_page import (
@@ -39,7 +38,12 @@ from tests.test_routes.test_the_cards_own_page import (
     _paid_by_payoff,
     _words,
 )
-from tests.test_services.test_card_page_figures import _Item, _bill, _terms_from
+from tests.test_services.test_card_page_figures import (
+    _bill,
+    _bought_this_cycle,
+    _Item,
+    _terms_from,
+)
 from tests.test_services.test_card_payment_price import _dormant_card, _spend
 from tests.test_services.test_due_date_repeat_read_pass import _TERMS_FROM
 
@@ -56,36 +60,6 @@ _PAYMENT = '<div class="card" id="card-payment">'
 def _frozen(monkeypatch):
     """Hold every clock the page and its passes read at Thu Jan 8, before sign-in."""
     freeze_today(monkeypatch, _JAN_8)
-
-
-def _bought_this_cycle(seed_user, seed_periods):
-    """task#5609's example: three charges this cycle, and what is not one.
-
-    $800 Jan 3 (the Jan 5 statement's); Gas, $40, recorded as moved Jan 6;
-    Groceries, $100 Jan 12, and Books, $20 Feb 4, the day before the close,
-    planned; a $15 refund Jan 10 (no charge); Dinner, $30 on Feb 5, the close
-    date (the next cycle's).
-
-    Returns:
-        The card.
-    """
-    card = _card(seed_user)
-    _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
-    _bill(
-        seed_user, card, seed_periods[0], _Item("Gas", "40.00", date(2026, 1, 6)),
-        status_enum=StatusEnum.DONE, settled_amount=Decimal("40.00"),
-        settled_on=date(2026, 1, 6),
-    )
-    _spend(seed_user, card, seed_periods[0], "100.00", _JAN_12)
-    add_txn(
-        db.session, seed_user, seed_periods[0], "Visa refund",
-        Decimal("15.00"), is_income=True, due_date=date(2026, 1, 10),
-        account=card,
-    )
-    db.session.commit()
-    _bill(seed_user, card, seed_periods[2], _Item("Books", "20.00", date(2026, 2, 4)))
-    _bill(seed_user, card, seed_periods[2], _Item("Dinner", "30.00", date(2026, 2, 5)))
-    return card
 
 
 def _purchases(page):

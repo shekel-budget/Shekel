@@ -27,6 +27,7 @@ from decimal import Decimal
 
 from app.enums import CardPaymentModeEnum
 from app.models.account import Account
+from app.models.credit_card_params import CreditCardParams
 from app.services import card_apr, card_payoff, card_statement_payment
 from app.services.balance_at import (
     BalanceContext,
@@ -37,7 +38,6 @@ from app.services.balance_at import (
     statements_to_fall_due,
 )
 from app.services.card_statement import terms_in_effect
-from app.services.card_terms import load_card_term_versions
 
 #: The hidden field each figure the warning drew for a choice is posted back
 #: in, by amount (``StatementPaymentSchema``'s ``shown_*`` fields), ``0.00``
@@ -272,7 +272,11 @@ def _payment_on_page(account: Account) -> PaymentOnPage | None:
     )
 
 
-def card_page_context(account: Account, ctx: BalanceContext) -> dict:
+def card_page_context(
+    account: Account,
+    ctx: BalanceContext,
+    versions: list[CreditCardParams],
+) -> dict:
     """The card's two cards' context: the terms and the APR, and the payment.
 
     Two states under one key shape.  A dormant card carries its ``None`` terms
@@ -297,6 +301,9 @@ def card_page_context(account: Account, ctx: BalanceContext) -> dict:
     Args:
         account: The card being rendered.
         ctx: The page's read pass.
+        versions: The card's terms versions, which the page's request reads
+            once (:func:`app.services.card_terms.load_card_term_versions`);
+            empty for a dormant card.
 
     Returns:
         ``card_terms``, ``card_term_versions``, ``card_aprs``,
@@ -305,7 +312,6 @@ def card_page_context(account: Account, ctx: BalanceContext) -> dict:
         card, which has no statements.
     """
     payment = _payment_on_page(account)
-    versions = load_card_term_versions(account.id)
     if not versions:
         return {"card_terms": None, "card_term_versions": [],
                 "card_aprs": [], "card_apr_today": None,

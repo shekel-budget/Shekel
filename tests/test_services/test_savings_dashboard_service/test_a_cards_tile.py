@@ -23,7 +23,7 @@ from app.services import savings_dashboard_service
 from app.services.balance_at import BalanceContext
 from app.services.card_figures import CardNextPayment, CreditUsed
 from app.services.card_page import card_page_figures
-from app.services.card_terms import set_terms
+from app.services.card_terms import load_card_term_versions, set_terms
 from tests.test_services.test_card_page_figures import _bought
 from tests.test_services.test_card_payment_follows_what_is_owed import _payoff
 from tests.test_services.test_card_payment_price import _dormant_card
@@ -84,6 +84,7 @@ class TestTheCardArm:
         tile = _projections(seed_user, _JAN_8)[card.id]
         page = card_page_figures(
             card, BalanceContext.build(card.user_id, as_of=_JAN_8),
+            load_card_term_versions(card.id),
         )
 
         assert tile.owed == page.owed

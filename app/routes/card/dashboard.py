@@ -28,6 +28,7 @@ from flask_login import current_user
 
 from app.enums import CardPaymentModeEnum
 from app.models.account import Account
+from app.models.credit_card_params import CreditCardParams
 from app.routes.accounts.history import balance_history_context
 from app.routes.accounts.outstanding import outstanding_context
 from app.routes.accounts.reconcile import (
@@ -40,7 +41,14 @@ from app.routes.card._helpers import load_card_or_404
 from app.routes.card._page import card_page_context
 from app.services.account_projection import is_revolving
 from app.services.balance_at import BalanceContext, StatementShortfall
-from app.services.card_page import CardStatementFigures, DayPath, card_page_figures
+from app.services.card_page import (
+    CardStatementFigures,
+    DayPath,
+    card_owed,
+    card_page_figures,
+    cycle_purchases,
+)
+from app.services.card_terms import load_card_term_versions
 from app.services.liability_sign import WordedBalance, worded_owed
 from app.utils.auth_helpers import require_owner
 
@@ -143,7 +151,9 @@ def _day_path_chart(path: DayPath, today: date) -> str:
     })
 
 
-def card_band_context(account: Account, ctx: BalanceContext) -> dict:
+def card_band_context(
+    account: Account, ctx: BalanceContext, versions: list[CreditCardParams],
+) -> dict:
     """The band's context: the hero, its caption and payment line, the chips, the chart.
 
     One builder for the page and for the band's refresh fragment
@@ -152,6 +162,8 @@ def card_band_context(account: Account, ctx: BalanceContext) -> dict:
     Args:
         account: A card, owner-checked by the caller.
         ctx: The request's read pass.
+        versions: The card's terms versions, which the request reads once
+            (:func:`app.services.card_terms.load_card_term_versions`).
 
     Returns:
         ``account``; ``figures`` (the
@@ -162,7 +174,7 @@ def card_band_context(account: Account, ctx: BalanceContext) -> dict:
         :class:`StatementOnBand`, and ``chart_json``, its day path's data,
         both ``None`` for a dormant card, which has no statement.
     """
-    figures = card_page_figures(account, ctx)
+    figures = card_page_figures(account, ctx, versions)
     statement = figures.statement
     return {
         "account": account,
@@ -191,18 +203,20 @@ def dashboard(account_id):
     cash page nests them: the reconcile panel publishes ``account`` and
     ``panel_id``, and splatting another builder's keys over them would re-root
     that panel's POST target.  The other builders' keys are disjoint, and are
-    merged into one mapping, so ``account`` is passed once.
+    merged into one mapping, so ``account`` is passed once.  The card's terms
+    are read once, for the summaries and the band alike.
     """
     account = load_card_or_404(account_id)
     ctx = BalanceContext.build(current_user.id)
+    versions = load_card_term_versions(account.id)
     context = {
         **reconcile_context(
             account, panel=panel_id(account.id),
             statement=reconcile_statement(account, ctx.calendar()),
             ctx=ctx,
         ),
-        **card_page_context(account, ctx),
-        **card_band_context(account, ctx),
+        **card_page_context(account, ctx, versions),
+        **card_band_context(account, ctx, versions),
     }
     return render_template(
         "card/dashboard.html",
@@ -227,7 +241,10 @@ def band(account_id):
     account = load_card_or_404(account_id)
     return render_template(
         "card/_band.html",
-        **card_band_context(account, BalanceContext.build(current_user.id)),
+        **card_band_context(
+            account, BalanceContext.build(current_user.id),
+            load_card_term_versions(account.id),
+        ),
     )
 
 
@@ -238,17 +255,21 @@ def purchases(account_id):
 
     A purchase marked posted, or a true-up, moves what the cycle lists and in
     which ink, so the list is redrawn from the producer the page reads
-    (:func:`~app.services.card_page.card_page_figures`): the page draws it
-    from the band's figures, off its one read pass, and this from a pass of
-    its own.  A dormant card has no cycle, so its page draws no list and this
-    draws nothing.  Non-HTMX requests go to the page itself.
+    (:func:`~app.services.card_page.cycle_purchases`), and from nothing else:
+    the page draws it from the band's figures, off its one read pass, and this
+    from a pass of its own.  A dormant card has no cycle, so its page draws no
+    list and this draws nothing.  Non-HTMX requests go to the page itself.
     """
     if not request.headers.get("HX-Request"):
         return redirect(url_for("card.dashboard", account_id=account_id))
     account = load_card_or_404(account_id)
+    versions = load_card_term_versions(account.id)
     return render_template(
         "card/_purchases.html",
-        figures=card_page_figures(account, BalanceContext.build(current_user.id)),
+        purchases=(
+            cycle_purchases(account, BalanceContext.build(current_user.id), versions)
+            if versions else None
+        ),
     )
 
 
@@ -259,8 +280,15 @@ def render_card_balance_hero(account: Account) -> str | None:
     R-CC74 / R-CC77): the ONE function behind :func:`balance_hero`, the Cancel
     / Escape target ``revert=card`` maps to, and behind a save opened from the
     hero, which answers with it before its ``balanceChanged`` redraws the band.
-    Off a read pass this opens, as the GET's always is.  It never aborts: a
-    save calls it after its write has committed.
+    Off a read pass this opens, as the GET's always is, and it reads what the
+    card owes alone (:func:`~app.services.card_page.card_owed`, the page's
+    hero's own producer), so it prices no statement, path or purchase.
+
+    **It never aborts**, because a save calls it after its write has
+    committed: it has no refusal of its own, and what it reads raises only as
+    :func:`~app.services.card_page.card_owed` says, on a seam defect, a pass
+    with no baseline scenario (which the app's own handler answers) or paydays
+    that define no calendar, none a state the save it answers can make.
 
     Args:
         account: The loaded, ownership-checked account.
@@ -272,9 +300,9 @@ def render_card_balance_hero(account: Account) -> str | None:
     """
     if not is_revolving(account):
         return None
-    figures = card_page_figures(account, BalanceContext.build(current_user.id))
+    owes = card_owed(account, BalanceContext.build(current_user.id))
     return render_template(
-        "card/_balance_hero.html", account=account, hero=worded_owed(figures.owed),
+        "card/_balance_hero.html", account=account, hero=worded_owed(owes.owed),
     )
 
 

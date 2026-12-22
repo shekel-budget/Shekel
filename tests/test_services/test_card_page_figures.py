@@ -35,7 +35,7 @@ from app.services.balance_at import (
 from app.services.card_figures import CardNextPayment, CreditUsed
 from app.services.card_page import card_page_figures
 from app.services.card_statement import CycleWindow
-from app.services.card_terms import set_terms
+from app.services.card_terms import load_card_term_versions, set_terms
 from app.services.settle_day import SettleDay
 from tests._test_helpers import add_txn, generate_row_of, make_expense_template, typed
 from tests.test_services.test_balance_at.test_a_card_payment_past_the_horizon import (
@@ -71,7 +71,12 @@ _CARD = CardPaymentModeEnum.CARD_BALANCE
 
 def _figures(card, as_of):
     """What a fresh pass held at *as_of* states on *card*'s page."""
-    return card_page_figures(card, BalanceContext.build(card.user_id, as_of=as_of))
+    return _figures_off(card, BalanceContext.build(card.user_id, as_of=as_of))
+
+
+def _figures_off(card, ctx):
+    """What *ctx* states on *card*'s page, its terms read once, as the page reads them."""
+    return card_page_figures(card, ctx, load_card_term_versions(card.id))
 
 
 def _left(statement):
@@ -158,7 +163,7 @@ class TestTheLatestStatement:
         _payoff(seed_user, card)
         ctx = BalanceContext.build(card.user_id, as_of=_JAN_8)
 
-        latest = card_page_figures(card, ctx).statement.latest
+        latest = _figures_off(card, ctx).statement.latest
 
         assert (latest.closes, latest.due_on) == (_JAN_5, _JAN_27)
         assert (latest.balance, latest.minimum) == (
@@ -228,7 +233,7 @@ class TestTheLatestStatement:
             dated_on=date(2026, 1, 29), amount=Decimal("200.00"),
         )
         assert latest.lowered_by_true_ups is None
-        assert figures.statement.cycle == CycleWindow(_JAN_5, date(2026, 2, 5))
+        assert figures.statement.purchases.cycle == CycleWindow(_JAN_5, date(2026, 2, 5))
 
     def test_a_true_up_since_the_close_is_named(self, seed_user, seed_periods):
         """Trued up to $300 owed Jan 20, read Jan 30: the Jan 5 statement names $500.00 lowered.
@@ -276,7 +281,7 @@ class TestTheLatestStatement:
             _CARD: Decimal("900.00"),
         }
         assert latest.grace_kept is False
-        assert statement.cycle == CycleWindow(date(2026, 1, 20), date(2026, 2, 20))
+        assert statement.purchases.cycle == CycleWindow(date(2026, 1, 20), date(2026, 2, 20))
 
     def test_a_later_statement_due_the_same_day_holds_it(
         self, seed_user, seed_periods,
@@ -296,7 +301,7 @@ class TestTheLatestStatement:
         _spend(seed_user, card, seed_periods[3], "100.00", date(2026, 2, 25))
         ctx = BalanceContext.build(card.user_id, as_of=date(2026, 3, 3))
 
-        statement = card_page_figures(card, ctx).statement
+        statement = _figures_off(card, ctx).statement
 
         latest = statement.latest
         assert (latest.closes, latest.due_on) == (date(2026, 2, 20), date(2026, 3, 15))
@@ -312,7 +317,7 @@ class TestTheLatestStatement:
             (listed.closes, listed.due_on)
             for listed in statements_to_fall_due(card, ctx)
         ][0] == (date(2026, 3, 5), date(2026, 3, 15))
-        assert statement.cycle == CycleWindow(date(2026, 2, 20), date(2026, 3, 5))
+        assert statement.purchases.cycle == CycleWindow(date(2026, 2, 20), date(2026, 3, 5))
 
     @pytest.mark.usefixtures("seed_periods")
     def test_an_account_that_is_not_a_card_is_refused(self, seed_user):
@@ -500,6 +505,36 @@ def _envelope(seed_user, period, amount, account=None):
     return row
 
 
+def _bought_this_cycle(seed_user, seed_periods):
+    """task#5609's example: three charges this cycle, and what is not one.
+
+    $800 Jan 3 (the Jan 5 statement's); Gas, $40, recorded as moved Jan 6;
+    Groceries, $100 Jan 12, and Books, $20 Feb 4, the day before the close,
+    planned; a $15 refund Jan 10 (no charge); Dinner, $30 on Feb 5, the close
+    date (the next cycle's).
+
+    Returns:
+        The card.
+    """
+    card = _card(seed_user)
+    _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+    _bill(
+        seed_user, card, seed_periods[0], _Item("Gas", "40.00", date(2026, 1, 6)),
+        status_enum=StatusEnum.DONE, settled_amount=Decimal("40.00"),
+        settled_on=date(2026, 1, 6),
+    )
+    _spend(seed_user, card, seed_periods[0], "100.00", _JAN_12)
+    add_txn(
+        db.session, seed_user, seed_periods[0], "Visa refund",
+        Decimal("15.00"), is_income=True, due_date=date(2026, 1, 10),
+        account=card,
+    )
+    db.session.commit()
+    _bill(seed_user, card, seed_periods[2], _Item("Books", "20.00", date(2026, 2, 4)))
+    _bill(seed_user, card, seed_periods[2], _Item("Dinner", "30.00", date(2026, 2, 5)))
+    return card
+
+
 class TestThisCyclesPurchases:
     """The charges the card's balance takes in during the open cycle (task#5609).
 
@@ -517,25 +552,10 @@ class TestThisCyclesPurchases:
         5 one $800 + $40 + $100 + $20 - $15 = $945.00: the charges listed,
         $160.00, are what it took in beyond the Jan 5 one, less the refund.
         """
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
-        _bill(
-            seed_user, card, seed_periods[0], _Item("Gas", "40.00", date(2026, 1, 6)),
-            status_enum=StatusEnum.DONE, settled_amount=Decimal("40.00"),
-            settled_on=date(2026, 1, 6),
-        )
-        _spend(seed_user, card, seed_periods[0], "100.00", _JAN_12)
-        add_txn(
-            db.session, seed_user, seed_periods[0], "Visa refund",
-            Decimal("15.00"), is_income=True, due_date=date(2026, 1, 10),
-            account=card,
-        )
-        db.session.commit()
-        _bill(seed_user, card, seed_periods[2], _Item("Books", "20.00", date(2026, 2, 4)))
-        _bill(seed_user, card, seed_periods[2], _Item("Dinner", "30.00", date(2026, 2, 5)))
+        card = _bought_this_cycle(seed_user, seed_periods)
         ctx = BalanceContext.build(card.user_id, as_of=_JAN_8)
 
-        this_cycle = card_page_figures(card, ctx).statement.this_cycle
+        this_cycle = _figures_off(card, ctx).statement.purchases.charges
 
         assert this_cycle == (
             CardCharge(
@@ -574,11 +594,11 @@ class TestThisCyclesPurchases:
         _swipe(seed_user, groceries, card, _Item("Shell", "25.00", date(2026, 1, 7)))
         ctx = BalanceContext.build(card.user_id, as_of=_JAN_8)
 
-        statement = card_page_figures(card, ctx).statement
+        statement = _figures_off(card, ctx).statement
 
         assert statement.latest.balance == _ZERO
         assert statements_to_fall_due(card, ctx)[1].balance == Decimal("80.00")
-        assert statement.this_cycle == (
+        assert statement.purchases.charges == (
             CardCharge(
                 on=date(2026, 1, 6), name="Kroger", owed=Decimal("55.00"),
                 recorded=True,
@@ -603,10 +623,10 @@ class TestThisCyclesPurchases:
         row = _envelope(seed_user, seed_periods[0], "800.00", account=card)
         ctx = BalanceContext.build(card.user_id, as_of=_JAN_8)
 
-        statement = card_page_figures(card, ctx).statement
+        statement = _figures_off(card, ctx).statement
 
         assert row.due_date == date(2026, 1, 2)
-        assert statement.this_cycle == (
+        assert statement.purchases.charges == (
             CardCharge(
                 on=date(2026, 1, 9), name="Groceries", owed=Decimal("800.00"),
                 recorded=False,
@@ -633,8 +653,8 @@ class TestThisCyclesPurchases:
 
         statement = _figures(card, _JAN_12).statement
 
-        assert statement.cycle == CycleWindow(_JAN_5, date(2026, 1, 20))
-        assert statement.this_cycle == (
+        assert statement.purchases.cycle == CycleWindow(_JAN_5, date(2026, 1, 20))
+        assert statement.purchases.charges == (
             CardCharge(
                 on=_JAN_12, name="Groceries", owed=Decimal("100.00"),
                 recorded=False,
@@ -660,7 +680,7 @@ class TestThisCyclesPurchases:
 
         statement = _figures(card, date(2026, 5, 21)).statement
 
-        assert statement.this_cycle == (
+        assert statement.purchases.charges == (
             CardCharge(
                 on=date(2026, 6, 10), name="Phone", owed=Decimal("100.00"),
                 recorded=False,

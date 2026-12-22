@@ -73,7 +73,9 @@
          hx-get="{{ url_for('card.purchases', account_id=account.id) }}"
          hx-trigger="balanceChanged from:body"
          hx-swap="innerHTML">
+      {% with purchases = figures.statement.purchases %}
       {% include "card/_purchases.html" %}
+      {% endwith %}
     </div>
   </div>
   <div class="col-12 col-lg-5 d-flex flex-column gap-3">

@@ -19,13 +19,14 @@ Services-boundary discipline (``CLAUDE.md`` Architecture): a definition and the 
 read pass in, plain values out; no Flask symbol, no write, and today is handed in.
 """
 
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, replace
 from datetime import date
 
 from app.extensions import db
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
+from app.services._line_dates import put_by_hand
 from app.services._template_rows import row_selector_for
 from app.services.balance_at import BalanceContext
 from app.services.recurrence import (
@@ -51,6 +52,10 @@ class LinePlace:
         is_held: Whether a live row holds it.
         scheduled: The date the schedule gives this place, or ``None`` for one before the
             schedule's current dates start (**ruling#5685**).
+        is_by_hand: Whether its owner put its row on another date or in another paycheck
+            (:func:`~app.services._line_dates.put_by_hand`), where it stays when the line's
+            dates move.
+        pay_period_id: The paycheck its row sits in, or ``None`` where no row holds it.
     """
 
     number: int
@@ -58,6 +63,8 @@ class LinePlace:
     is_unpaid: bool
     is_held: bool
     scheduled: date | None
+    is_by_hand: bool = False
+    pay_period_id: int | None = None
 
     @property
     def is_on_schedule(self) -> bool:
@@ -117,11 +124,26 @@ class DefinitionLine:
             authored=resolved.closing.authored,
             rows=(
                 {} if ctx.scenario is None
-                else _rows_by_place(template, ctx.scenario_id)
+                else _rows_by_place(template, ctx)
             ),
             ctx=ctx,
             today=today,
         )
+
+    def places(self) -> Iterator[LinePlace]:
+        """Yield the line's places in order, without end: each row's, else the schedule's."""
+        for number in sorted(self.rows):
+            if number < self.resolved.starts_at_place:
+                yield self.rows[number]
+        for occurrence in occurrences(
+            self.resolved, self.ctx.calendar(), through=CALENDAR_DATE_MAX,
+        ):
+            row = self.rows.get(occurrence.place_in_line)
+            yield LinePlace(
+                number=occurrence.place_in_line, day=occurrence.day,
+                is_unpaid=occurrence.day >= self.today,
+                is_held=False, scheduled=occurrence.day,
+            ) if row is None else replace(row, scheduled=occurrence.day)
 
     def places_through(self, day: date) -> tuple[LinePlace, ...]:
         """Return the line's places in order, far enough to answer for *day*.
@@ -138,23 +160,12 @@ class DefinitionLine:
         """
         far_enough = max(day, self.today)
         last_row = max(self.rows, default=0)
-        places = dict(self.rows)
-        for occurrence in occurrences(
-            self.resolved, self.ctx.calendar(), through=CALENDAR_DATE_MAX,
-        ):
-            number = occurrence.place_in_line
-            row = self.rows.get(number)
-            if row is not None:
-                places[number] = replace(row, scheduled=occurrence.day)
-                continue
-            places[number] = LinePlace(
-                number=number, day=occurrence.day,
-                is_unpaid=occurrence.day >= self.today,
-                is_held=False, scheduled=occurrence.day,
-            )
-            if occurrence.day >= far_enough and number > last_row:
+        found = []
+        for place in self.places():
+            found.append(place)
+            if place.number > last_row and place.day >= far_enough:
                 break
-        return tuple(places[number] for number in sorted(places))
+        return tuple(found)
 
     def first_unpaid(self) -> LinePlace | None:
         """Return the first place still to be paid that the schedule's end admits.
@@ -191,7 +202,7 @@ class DefinitionLine:
 
 
 def _rows_by_place(
-    template: TransactionTemplate | TransferTemplate, scenario_id: int,
+    template: TransactionTemplate | TransferTemplate, ctx: BalanceContext,
 ) -> dict[int, LinePlace]:
     """Return the places *template*'s rows hold, each with its row's own date.
 
@@ -201,16 +212,16 @@ def _rows_by_place(
 
     Args:
         template: The definition, owner-checked by the caller.
-        scenario_id: The scenario whose rows are read.
+        ctx: The caller's read pass, whose scenario's rows are read.
 
     Returns:
         ``{place: LinePlace}``, a live row's ahead of a deleted one's.
     """
-    rows = row_selector_for(template, scenario_id)
+    rows = row_selector_for(template, ctx.scenario_id)
     held: dict[int, LinePlace] = {}
     for row in db.session.query(rows.model).filter(
         rows.template_fk_col == template.id,
-        rows.model.scenario_id == scenario_id,
+        rows.model.scenario_id == ctx.scenario_id,
         rows.model.place_in_line.isnot(None),
     ).order_by(rows.model.is_deleted.desc(), rows.model.id):
         held[row.place_in_line] = LinePlace(
@@ -221,6 +232,8 @@ def _rows_by_place(
             ),
             is_held=not row.is_deleted,
             scheduled=None,
+            is_by_hand=put_by_hand(row, ctx.calendar()),
+            pay_period_id=row.pay_period_id,
         )
     return held
 

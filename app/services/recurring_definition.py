@@ -316,6 +316,7 @@ def resolved_definition(
 
 def resolved_submission(
     spec: RecurrenceSpec, definition: UnsavedDefinition, ctx: BalanceContext,
+    comes_on: RowsComeOn | None = None,
 ) -> ResolvedRecurrence | None:
     """Return what an UNSAVED definition would mean, narrowed by its destination.
 
@@ -349,13 +350,12 @@ def resolved_submission(
     the floor is what the memo's method adds now.
 
     **It is asked as the save it previews** (task#4849): onto a card, the
-    rows come on from the start *spec* states, as a create's do
-    (ruling#4837), so a bill started on Jan 22 on a card whose books open Jan 20
-    lists Jan 16's paycheck, which saving it fills.  **What an EDIT's preview
-    cannot know**: the request names no definition, so one that leaves the
-    start alone is previewed by that stored start rather than by today, and a
-    bill it moves onto a card lists that paycheck's row only once saved
-    (finding#4884).
+    rows a CREATE adds come on from the start *spec* states (ruling#4837), so a
+    bill started on Jan 22 on a card whose books open Jan 20 lists Jan 16's
+    paycheck, which saving it fills.  An EDIT hands in what it says of its own
+    rows, because one that leaves the start alone adds them from today: its
+    stored start read here would leave out the row a bill moved onto a card
+    gets for the paycheck in progress (finding#4884).
 
     Args:
         spec: What the form states, unresolved.
@@ -365,6 +365,8 @@ def resolved_submission(
             below the route never builds one).  Its calendar is what *spec*
             resolves against; its scenario and ``as_of`` scope the loan fold
             behind the derived stop.
+        comes_on: What an edit says of the rows it adds
+            (:func:`rows_an_edit_adds`), or ``None`` for a create.
 
     Returns:
         The :class:`~app.services.recurrence.ResolvedRecurrence` with both
@@ -382,7 +384,10 @@ def resolved_submission(
             has no baseline scenario (ruling **R-R30**); see
             :func:`resolved_definition`.
     """
-    resolved = ctx.resolved_for(spec, definition, RowsComeOn(spec.starts_on))
+    resolved = ctx.resolved_for(
+        spec, definition,
+        RowsComeOn(spec.starts_on) if comes_on is None else comes_on,
+    )
     if resolved is None:
         return None
     return _narrowed(

@@ -44,12 +44,13 @@ class LineDates:
             ``starts_at_place`` and stop at its ``closing``.
         dates: ``{place: placement}`` for every occurrence the walk names through the
             schedule's horizon, those its books drop included.
-        open_to_rows: ``{place: placement}`` for those of :attr:`dates` a row may move to:
-            dated today or later, in a saved paycheck.  **One the books hold is among
-            them**: no opening is in the future, so that is today, on the day the books
-            open, and the row stated there is what the edit's books check refuses
-            (ruling **R-PC91**).  Left out, the row had no date of its line's and the
-            pass deleted an unpaid bill with no word.
+        open_to_rows: ``{place: placement}`` for those of :attr:`dates` in a saved
+            paycheck, the only ones a row can move to.  Which it does move to,
+            :meth:`moves` says.  **One the books hold is among them**: no opening is in the
+            future, so one a row moves to is today, on the day the books open, and the row
+            stated there is what the edit's books check refuses (ruling **R-PC91**).  Left
+            out, the row had no date of its line's and the pass deleted an unpaid bill with
+            no word.
         calendar: The owner's pay calendar.
         today: The owner's day.
         typed_place: The place this pass's save was given a date for
@@ -94,8 +95,7 @@ class LineDates:
             dates=walked,
             open_to_rows={
                 place: placement for place, placement in walked.items()
-                if placement.occurrence >= today
-                and placement.period is not None
+                if placement.period is not None
                 and placement.period.period_id is not None
             },
             typed_place=typed_place,
@@ -128,9 +128,10 @@ class LineDates:
             return None
         if row.is_deleted or (row.status is not None and row.status.is_immutable):
             return None
-        if (
-            row.place_in_line != self.typed_place
-            and row.is_override and sits_off_its_rule_day(row, self.calendar)
+        if not takes_its_new_day(
+            placement.occurrence, self.today,
+            by_hand=put_by_hand(row, self.calendar),
+            is_typed=row.place_in_line == self.typed_place,
         ):
             return None
         return placement
@@ -168,4 +169,39 @@ class LineDates:
         )
 
 
-__all__ = ["LineDates"]
+def put_by_hand(row: Transaction | Transfer, calendar: PayCalendar) -> bool:
+    """Whether *row*'s owner put it on another date or in another paycheck themselves.
+
+    Args:
+        row: A row answering an occurrence.
+        calendar: The owner's pay calendar.
+
+    Returns:
+        ``True`` for a row changed by hand that sits off its rule's day
+        (:func:`~app.services.card_today.sits_off_its_rule_day`).  One given a price of its
+        own alone is on that day, and moves with its line.
+    """
+    return bool(row.is_override) and sits_off_its_rule_day(row, calendar)
+
+
+def takes_its_new_day(
+    new_day: date, today: date, *, by_hand: bool, is_typed: bool,
+) -> bool:
+    """Whether an unpaid occurrence moves to *new_day*, the date its line now gives it.
+
+    Args:
+        new_day: That date.
+        today: The owner's day.
+        by_hand: Whether its owner put its row where it is (:func:`put_by_hand`).
+        is_typed: Whether the save was given *new_day* for this very occurrence.
+
+    Returns:
+        ``True`` for a date of today or later (**ruling#5204**), unless its owner put the row
+        elsewhere.  **A date typed for it since is the later word**: a bill carried into the
+        next paycheck and then typed as due the 25th is due the 25th (**ruling#5860**), where
+        a later one also moved by hand stays.
+    """
+    return new_day >= today and (is_typed or not by_hand)
+
+
+__all__ = ["LineDates", "put_by_hand", "takes_its_new_day"]

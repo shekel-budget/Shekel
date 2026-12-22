@@ -103,6 +103,28 @@ class TestTheOwnersPick:
         assert _live_dates(paying) == [_FEB_25, _MAR_25, _MAR_28, _APR_28]
         assert _row_of(paying, _MAR_28).id == april
 
+    def test_the_day_a_later_one_leaves(self, auth_client, seed_user, kind):
+        """Mar 25 typed for February's: March's moves on to Apr 25, so the day is free."""
+        paying = _monthly(seed_user, kind, _FEB_25)
+        february, march = (_row_of(paying, day).id for day in (_FEB_25, _MAR_25))
+
+        _saved(auth_client, paying, starts_on="2026-03-25", next_due_taken_by="1")
+
+        assert _live_dates(paying) == [_MAR_25, _APR_25]
+        assert (_row_of(paying, _MAR_25).id, _row_of(paying, _APR_25).id) == (
+            february, march,
+        )
+
+    def test_the_day_of_a_later_one_paid_early(self, auth_client, seed_user, kind):
+        """The same with March's paid: it stays on Mar 25, so two would be due that day."""
+        paying = _monthly(seed_user, kind, _FEB_25)
+        _pay(auth_client, _row_of(paying, _MAR_25))
+
+        _refused_with(
+            auth_client, paying, "There is already one of these on Mar 25, 2026",
+            starts_on="2026-03-25", next_due_taken_by="1",
+        )
+
     def test_one_that_would_be_due_before_an_earlier_one(
         self, auth_client, seed_user, kind,
     ):

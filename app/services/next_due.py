@@ -113,11 +113,14 @@ class SettledNextDue:
             that takes it both stated, or neither, which leaves the stored dates alone.
         refusal: Why the save is refused, in the words its owner reads, or ``None``.
         notice: What to tell the owner beside a save that goes ahead, or ``None``.
+        could_take: The places the owner may have take a typed date of today or later, in
+            order, the one that takes it among them; empty where none was typed.
     """
 
     submission: RecurrenceSubmission
     refusal: str | None = None
     notice: str | None = None
+    could_take: tuple[LinePlace, ...] = ()
 
 
 def _shows(line: DefinitionLine, submission: RecurrenceSubmission) -> bool:
@@ -257,7 +260,23 @@ def settle_next_due(
     line = DefinitionLine.of(template, ctx, today)
     if line is None or submission.named_cadence is None:
         return SettledNextDue(submission)
-    rule = template.recurrence_rule
+    return settle_on_line(line, submission, pays_into=pays_into)
+
+
+def settle_on_line(
+    line: DefinitionLine, submission: RecurrenceSubmission, *, pays_into: int | None,
+) -> SettledNextDue:
+    """:func:`settle_next_due` for a caller that has read the line already.
+
+    Args:
+        line: The definition's line as it stands.
+        submission: What the form stated, a cadence among it.
+        pays_into: See :func:`settle_next_due`.
+
+    Returns:
+        The :class:`SettledNextDue`.
+    """
+    rule = line.template.recurrence_rule
     if submission.starts_on is UNSET or _shows(line, submission):
         return SettledNextDue(_with_the_dates_kept(rule, submission, line))
     return _re_dated(rule, submission, line, pays_into)
@@ -340,13 +359,10 @@ def _re_dated(
     place = _place_taking(first, places, by_month=by_month, is_ahead=is_ahead)
     end = submission.end_bound_over(line.authored)
     unplanned = _unplanned(line, places, new)
+    could_take = _could_take(first, places, end, unplanned) if is_ahead else ()
     if is_ahead and submission.taken_by is not UNSET:
         place = next(
-            (
-                one for one in _could_take(first, places, end, unplanned)
-                if one.number == submission.taken_by
-            ),
-            None,
+            (one for one in could_take if one.number == submission.taken_by), None,
         )
         if place is None:
             return SettledNextDue(
@@ -368,6 +384,7 @@ def _re_dated(
             taken_by=place.number if is_ahead else UNSET,
         ),
         refusal=refusal,
+        could_take=could_take,
     )
 
 
@@ -493,7 +510,7 @@ def _refusal_of(
         *taking* would be planned by nothing once the dates start at *taking*.
     """
     if any(
-        place.is_held and place.number != taking.number and place.day == day
+        place.day == day and place.is_held and _keeps_its_day(place, taking)
         for place in places
     ):
         return _A_DATE_ALREADY_TAKEN.format(day=_worded(day))
@@ -512,6 +529,23 @@ def _refusal_of(
     return _DUE_AFTER_THE_LAST.format(count=columns.max_occurrences, day=_worded(day))
 
 
+def _keeps_its_day(place: LinePlace, taking: LinePlace) -> bool:
+    """Whether *place* is still due the day it is once *taking* takes a date ahead.
+
+    Args:
+        place: A place of the line.
+        taking: The one that takes the date typed.
+
+    Returns:
+        ``True`` for one before *taking*, one paid or deleted, and one its owner put where
+        it is.  Every other follows *taking*: with January and February unpaid and Feb 1
+        typed for January's, February's is due Mar 1, so Feb 1 is free.
+    """
+    if place.number == taking.number:
+        return False
+    return place.number < taking.number or not place.is_unpaid or place.is_by_hand
+
+
 def _worded(day: date) -> str:
     """Return *day* as the app's sentences write a date (``Jan 5, 2027``)."""
     return f"{day:%b %-d, %Y}"
@@ -523,4 +557,5 @@ __all__ = [
     "has_next_due",
     "next_due_of",
     "settle_next_due",
+    "settle_on_line",
 ]

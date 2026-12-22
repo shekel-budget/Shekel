@@ -15,7 +15,8 @@ Started as ``shekel-install`` (``SHEKEL_INSTALL``), it is production's installer
 code by a second name (ruling#5413): it takes only a commit Shekel's ``main`` takes, installs and
 records only what ``main`` may, refuses a commit that holds none of that, and asks for no typed
 characters, opening no terminal, so a session may run it on Josh's word until his approval
-reaches his phone (ruling#5295).  It shows what it changes as an apply does.  The ``sudo`` rule
+reaches his phone (ruling#5295).  It fetches Shekel's source alone, so no other source being out
+of reach stops a release.  It shows what it changes as an apply does.  The ``sudo`` rule
 names it, never homelab-apply.  The name is the file the kernel started, which ``sudo`` resolves,
 never an argument.
 
@@ -136,7 +137,9 @@ def install_production(commit: str, host: Host) -> None:
     Unfinished when the install is done but a step after it fails.
     """
     with _alone(host.lock):
-        fetched = _production(fetch(read_sources(host.sources), commit, host.mirrors))
+        # Its own source alone: another, out of reach, must not stop a release.
+        sources = [source for source in read_sources(host.sources) if source.name == PRODUCTION[0]]
+        fetched = _production(fetch(sources, commit, host.mirrors))
         selection = _selected(fetched)
         if not selection.chosen:
             # A commit from before production's package was kept here: installing nothing and
@@ -147,16 +150,13 @@ def install_production(commit: str, host: Host) -> None:
 
 
 def _production(fetched: Fetched) -> Fetched:
-    """``fetched`` as shekel-install takes it: taken by Shekel's ``main`` alone, so it builds,
-    installs and records only what ``main`` may, though ``dev``, which holds every commit of
-    ``main``, takes the commit too.
+    """``fetched``, a commit of Shekel's, as shekel-install takes it: taken by ``main`` alone, so
+    it builds, installs and records only what ``main`` may, though ``dev``, which holds every
+    commit of ``main``, takes the commit too.
 
     Raises Refusal when ``main`` does not take it.
     """
     source, branch = PRODUCTION
-    if fetched.mirror.source.name != source:
-        raise Refusal(f"{SHEKEL_INSTALL} installs only from {source}'s {branch}, and "
-                      f"{fetched.commit} is {fetched.mirror.source.name}'s")
     taking = [other.name for other in fetched.taking]
     if branch not in taking:
         why = fetched.declining.get(branch, f"the sources file names no branch {branch}")

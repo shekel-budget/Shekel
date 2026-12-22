@@ -87,10 +87,9 @@ def test_it_installs_and_records_only_what_main_names_with_no_terminal(
 
 
 def _refused(commit: str, why: str, tmp_path: Path, sources: Path, machine: Machine) -> None:
-    """shekel-install of ``commit`` is refused for ``why``, before anything is built, installed
-    or recorded."""
-    with pytest.raises(Refusal, match=f"^{SHEKEL_INSTALL} installs only from shekel's main, and "
-                                      f"{why}$"):
+    """shekel-install of ``commit`` is refused for ``why``, a pattern its whole message starts
+    with, before anything is built, installed or recorded."""
+    with pytest.raises(Refusal, match=f"^{why}"):
         _installed_production(commit, tmp_path, sources, machine)
     assert not (tmp_path / "builds").exists()
     assert not machine.installed()
@@ -106,20 +105,39 @@ def test_a_commit_main_does_not_take_is_refused(
     """A commit only dev holds, or one Shekel's sources name no main to take: refused."""
     main, why = case
     shekel.git("branch", "main")
-    _refused(shekel.commit("packages", BOTH), why, tmp_path,
+    _refused(shekel.commit("packages", BOTH),
+             f"{SHEKEL_INSTALL} installs only from shekel's main, and {why}$", tmp_path,
              write_sources(_sources(shekel, main)), machine)
+
+
+def _with_homelab(shekel: Repository, homelab: Path) -> str:
+    """A sources file's text naming Shekel at ``shekel``, and the homelab at ``homelab``."""
+    return _sources(shekel) + (f'[homelab]\nurl = "{homelab}"\n[homelab.branches.main]\n'
+                               f'rule = "descends from installed"\npackages = []\n')
 
 
 def test_another_sources_commit_is_refused(
         shekel: Repository, homelab: Repository, write_sources: Callable[[str], Path],
         machine: Machine, tmp_path: Path) -> None:
-    """A commit of the homelab's, which takes it: refused, since it is not Shekel's."""
+    """A commit of the homelab's, which takes it: refused, since Shekel's repository, the only one
+    asked, does not hold it."""
     shekel.git("branch", "main")
     homelab.switch("change", create=True)
     commit = homelab.commit("packages", BOTH)
-    _refused(commit, f"{commit} is homelab's", tmp_path, write_sources(
-        _sources(shekel) + f'[homelab]\nurl = "{homelab.path}"\n[homelab.branches.main]\n'
-                           f'rule = "descends from installed"\npackages = []\n'), machine)
+    _refused(commit, f"no source holds the commit {commit}:\nshekel: ", tmp_path,
+             write_sources(_with_homelab(shekel, homelab.path)), machine)
+
+
+def test_another_source_out_of_reach_stops_nothing(
+        shekel: Repository, write_sources: Callable[[str], Path], machine: Machine,
+        tmp_path: Path) -> None:
+    """A second source whose repository cannot be fetched: beta is installed all the same, and
+    the other source is never asked, so root makes no mirror of it."""
+    commit = _released(shekel, BOTH)
+    _installed_production(commit, tmp_path, write_sources(
+        _with_homelab(shekel, tmp_path / "no repository")), machine)
+    assert machine.installed() == {"beta"}
+    assert [mirror.name for mirror in (tmp_path / "mirrors").iterdir()] == ["shekel.git"]
 
 
 def test_a_commit_holding_none_of_mains_packages_is_refused(

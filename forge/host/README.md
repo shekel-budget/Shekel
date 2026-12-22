@@ -140,6 +140,7 @@ is `sudo shekel-install COMMIT`, then `sudo shekel-deploy` (ruling#5433). It is 
 but for these:
 
 - It opens no terminal and asks for no characters: Josh's word is the approval (ruling#5295).
+- It fetches Shekel's source alone, so another source that cannot be reached never stops a release.
 - It takes only a commit `main` takes, and builds, installs and records only what `main` installs.
   `dev`, which holds every commit of `main`, takes the commit too; shekel-install says it leaves out
   `dev`'s packages, and records the commit as `main`'s alone. A commit only `dev` holds is refused,

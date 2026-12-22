@@ -73,7 +73,7 @@ See [§5.3 Key LogQL Queries](5_monitoring.md#53-key-logql-queries).
 ### 4.7 Audit Log Retention
 
 Old audit log rows are cleaned up automatically by the systemd timer `shekel-audit-cleanup.timer`,
-daily at 03:30 (`docs/runbook.md` 1, Cron Schedule). The default retention period is 365 days,
+daily at 03:30 (`docs/runbook.md` 1, Schedule). The default retention period is 365 days,
 configurable via the `AUDIT_RETENTION_DAYS` environment variable, which `docker-compose.yml` gives
 the migrate service. The cleanup runs there, as the database owner: the web login cannot delete an
 audit row.
@@ -332,6 +332,7 @@ docker compose \
 The override:
 
 - Mounts the cert/key read-only into `/etc/postgresql/certs/` inside the db container.
+
 - Adds this to the db service's `command` so the postgres process loads the cert at startup:
 
   ```text
@@ -342,6 +343,7 @@ The override:
   `?sslmode=require` on the URL it builds (`scripts/_entrypoint_lib.sh`): the web login's
   `DATABASE_URL_APP` and the owner's `DATABASE_URL`. Neither SQLAlchemy engine accepts a connection
   the server cannot upgrade to TLS.
+
 - Sets `PGSSLMODE=require` on both, the standard libpq variable, so every libpq connection that
   names no mode takes it: each entrypoint's wait for the database, and the deploy's `psql`
   (`scripts/deploy.sh`).

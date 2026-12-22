@@ -183,7 +183,7 @@ def regenerate_or_refuse(
     the same service.
 
     **The refusal the update door reaches is a SOURCE the service models no
-    transfer out of** (``transfer_service._validation._reject_unmodeled_source``):
+    transfer out of** (``transfer_service._validation.reject_unmodeled_source``):
     the door asks nothing of a source's kind, so an edit moving a recurring
     transfer's source onto a loan or a credit card meets the refusal here,
     where the pass moves a row's endpoints or creates one (measured at

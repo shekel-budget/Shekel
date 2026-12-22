@@ -118,7 +118,9 @@ class SpanAgreement:
             opposite sign read as* ``$0.00``.  *A reader wanting the size
             opens the day-by-day comparison, which states it per day.*
         imported: How many days of the span lie inside the window some import
-            DECLARES, merged across overlapping and adjacent imports
+            DECLARES and still covers -- a line removed on its own takes its
+            day out of each import that showed it (ruling#5438) -- merged
+            across overlapping and adjacent imports
             (:func:`app.services.statement_import.covered_runs`, carried on the
             report as :attr:`~app.services.bank_agreement.BankAgreement.runs`
             and clipped to the span by

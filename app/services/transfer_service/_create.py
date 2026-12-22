@@ -43,7 +43,7 @@ from app.services.transfer_service._ownership import (
 )
 from app.services.transfer_service._validation import (
     _reject_payment_before_origination,
-    _reject_unmodeled_source,
+    reject_unmodeled_source,
     _validate_positive_amount,
 )
 from app.utils.log_events import (
@@ -104,8 +104,8 @@ class TransferSpec:  # pylint: disable=too-many-instance-attributes
         due_date: Optional due date stored on the transfer.
         occurs_on: WHICH OCCURRENCE this transfer answers: the day its
             template's cadence named (the transfer recurrence engine), or its
-            own due date for a ONE-TIME transfer (the one-time branch of
-            ``routes/transfers/_instances``, since plan step
+            own due date for a ONE-TIME transfer
+            (``one_time_transfer.place_one_time_transfer``, since plan step
             ``balance:X-ci-1``, ruling **R-BAL94**); ``None`` only for an
             ad-hoc transfer, which no definition placed.
         on_card_from: The day a repeating transfer came onto the card it pays
@@ -194,7 +194,7 @@ def create_transfer(spec: TransferSpec) -> Transfer:
     # plan step credit_card:CC-10, a card (a cash advance or balance transfer)
     # -- composed in ``_validation`` so this door and the endpoint move read
     # one home rather than each spelling the set.
-    _reject_unmodeled_source(from_account)
+    reject_unmodeled_source(from_account)
     # R-C: a loan cannot receive a payment before it originates -- the fold
     # would erase it while the cash side still debits the funding account.
     #

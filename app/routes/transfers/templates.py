@@ -17,6 +17,7 @@ again.
 """
 
 import logging
+from decimal import Decimal
 from typing import Any
 
 from flask import Response, abort, flash, redirect, render_template, request, url_for
@@ -40,6 +41,7 @@ from app.services import (
 from app.services.card_terms import configured_card_ids
 from app.services.pay_calendar import DerivedPeriod, calendar_for
 from app.services.recurrence import (
+    RecurrenceSpec,
     RecurrenceSubmission,
     RowsComeOn,
     authorable_cadences,
@@ -91,6 +93,8 @@ from app.routes._transfer_creation_helpers import (
 )
 from app.routes.transfers._bp import transfers_bp
 from app.routes.transfers._instances import (
+    TRANSFER_NAME_TAKEN_MESSAGE,
+    create_one_time_transfer,
     materialize_initial_transfers,
     propagate_to_non_repeating_transfers,
 )
@@ -252,13 +256,14 @@ def _settle_create_references(
     2. **The pay period a NON-REPEATING transfer lands in** is the owner's too,
        and this is the ONE place the request asks (plan step
        ``pay_calendar:C13-b``).  It was ``_user_owns(PayPeriod, ...)`` -- fetch
-       the row by primary key, compare its ``user_id`` -- and
-       ``_materialize_one_time_transfer`` then did the same again on the row
-       this one had already cleared.  Now the owner's derived CALENDAR is
-       asked once, where an id another user holds is simply ABSENT, and the
-       RESOLVED period is threaded to that materializer, which re-fetches
-       nothing.  ``transfer_service`` still asks its own tier's question, which
-       is the guarantee a caller skipping this route cannot escape.
+       the row by primary key, compare its ``user_id`` -- and the one-time
+       transfer's materializer then did the same again on the row this one
+       had already cleared.  Now the owner's derived CALENDAR is asked once,
+       where an id another user holds is simply ABSENT, and the RESOLVED
+       period is threaded to :func:`~._instances.create_one_time_transfer`,
+       which re-fetches nothing.  ``transfer_service`` still asks its own
+       tier's question, which is the guarantee a caller skipping this route
+       cannot escape.
        Owner-checked at the route since plan step R7b-4: the check used to live
        inside the recurrence-form helper (``recurrence_spec_from_form``
        since plan step R-F6), because the same ``<select>``
@@ -296,7 +301,7 @@ def _settle_create_references(
     Returns:
         ``(start_period, settled)``.  *start_period* is the resolved
         :class:`~app.services.pay_calendar.DerivedPeriod` the caller threads to
-        :func:`~._instances.materialize_initial_transfers`, or ``None`` when
+        :func:`~._instances.create_one_time_transfer`, or ``None`` when
         the submission named no period.  *settled* is the submission the
         create authors from once every reference checks out (step 3's,
         with a loan's derived start stated in it), else the redirect the
@@ -354,9 +359,11 @@ def create_transfer_template():
     destination's derived first occurrence, which is why the three steps are
     one call: it reads the destination it has just proved is the owner's.  The
     period is resolved THERE and threaded down, so
-    :func:`~._instances.materialize_initial_transfers` re-fetches nothing --
-    it re-verified the same row a second time until plan step
-    ``pay_calendar:C13-b``.  The flash +
+    :func:`~._instances.create_one_time_transfer` re-fetches nothing --
+    the one-time materializer re-verified the same row a second time until
+    plan step ``pay_calendar:C13-b``.  A repeating submission's period, when
+    a crafted POST names one, is refused there if foreign and otherwise
+    never read.  The flash +
     redirect UX matches the existing template-form pattern; the security
     response rule (404 for both not-found and not-yours) is preserved
     indirectly by re-rendering the same form page rather than confirming
@@ -379,24 +386,64 @@ def create_transfer_template():
     if isinstance(settled, Response):
         return settled
 
-    # The spec the settled submission authors, or NO rule when the form says
-    # "Does not repeat".  ``rule is None`` is the one-time transfer
-    # since plan step R2e-3 -- the same shape a one-time transaction template
-    # has always had -- and it is the create form's DEFAULT selection.
+    # The spec the settled submission authors, or NONE when the form says
+    # "Does not repeat": the one-time transfer since plan step R2e-3 -- a
+    # definition with no rule, the same shape a one-time transaction template
+    # has always had -- and the create form's DEFAULT selection.
     #
-    # This dereferenced ``rule.id`` unguarded until R2e-3, on a comment
+    # The route dereferenced ``rule.id`` unguarded until R2e-3, on a comment
     # claiming ``recurrence_pattern`` was ``required`` on
     # ``TransferTemplateCreateSchema``.  It is not: the field is
     # ``allow_none``, so any POST omitting or emptying it reached
     # ``AttributeError: 'NoneType' object has no attribute 'id'`` -- a 500
     # (defect **D13**), measured on both the absent and the empty spelling.
-    new_form = RedirectTarget("transfers.new_transfer_template")
     spec = settled.authored(current_user.id)
 
     # The form's Amount is ``amount`` since plan step X-bp, which is not a
-    # column: it is the price the series opens at below, the definition's
-    # only price.
+    # column: it is the price the definition's series opens at, its only
+    # price.
     amount = data.pop("amount")
+
+    # A one-time transfer is made whole by its service producer, the one the
+    # Transfer button on a bank line calls too (task#5266); a repeating one
+    # is built here and fanned out.  Each returns a redirect Response on a
+    # refusal, propagated verbatim, or ``None`` to commit.
+    if spec is None:
+        refusal = create_one_time_transfer(data, amount, start_period)
+    else:
+        refusal = _create_repeating_transfer(data, amount, spec)
+    if refusal is not None:
+        return refusal
+
+    db.session.commit()
+    flash(f"Transfer '{data['name']}' created.", "success")
+    return redirect(url_for("transfers.list_transfer_templates"))
+
+
+def _create_repeating_transfer(
+    data: dict[str, Any], amount: Decimal, spec: RecurrenceSpec,
+) -> Response | None:
+    """Build a REPEATING transfer's definition and fan it out across every period.
+
+    The create form's repeating half, its own function since task#5266
+    handed "Does not repeat" to
+    :func:`~._instances.create_one_time_transfer`: the definition is written
+    and its name checked by the flush, the rule authored onto it, the
+    series opened at today, and the transfers generated.  Nothing here is
+    committed; :func:`create_transfer_template` commits on ``None``.
+
+    Args:
+        data: The validated payload, its recurrence keys, period and amount
+            already popped: the definition's columns, each reference proved
+            the owner's by :func:`_settle_create_references`.
+        amount: The price the form stated.
+        spec: The cadence the settled submission authors.
+
+    Returns:
+        A redirect ``Response`` on a refusal (a taken name, a rule the write
+        door refuses, a transfer the service refuses), the pending create
+        rolled back; ``None`` on success.
+    """
     template = TransferTemplate(
         user_id=current_user.id,
         **data,
@@ -405,7 +452,7 @@ def create_transfer_template():
 
     namedup_redirect = flush_template_or_namedup_redirect(
         redirect=RedirectTarget("transfers.list_transfer_templates"),
-        name_dup_message="A transfer with that name already exists.",
+        name_dup_message=TRANSFER_NAME_TAKEN_MESSAGE,
     )
     if namedup_redirect is not None:
         return namedup_redirect
@@ -417,7 +464,10 @@ def create_transfer_template():
     # ``flush_template_or_namedup_redirect``'s ``try`` would surface
     # ``uq_transfer_templates_user_name`` as an unhandled ``IntegrityError``
     # where the user gets a "name already exists" redirect today.
-    rule = author_recurrence_for_create(spec, template, redirect=new_form)
+    rule = author_recurrence_for_create(
+        spec, template,
+        redirect=RedirectTarget("transfers.new_transfer_template"),
+    )
     if isinstance(rule, Response):
         return rule
 
@@ -431,20 +481,12 @@ def create_transfer_template():
         template, amount, effective_on=display_today(),
     )
 
-    # Create the initial transfer instance(s) for the new template: a single
-    # Transfer when it does not repeat, or a recurrence-engine fan-out when it
-    # does.  Returns a redirect Response on a missing / invalid period or a
-    # service rejection, which is propagated verbatim.
-    materialize_redirect = materialize_initial_transfers(
-        template, rule, start_period,
-        comes_on=None if spec is None else RowsComeOn(spec.starts_on),
+    # The recurrence-engine fan-out, its rows dated from the "Starts on" day
+    # the form stated (ruling#4837); a service rejection comes back as the
+    # redirect this returns.
+    return materialize_initial_transfers(
+        template, comes_on=RowsComeOn(spec.starts_on),
     )
-    if materialize_redirect is not None:
-        return materialize_redirect
-
-    db.session.commit()
-    flash(f"Transfer '{template.name}' created.", "success")
-    return redirect(url_for("transfers.list_transfer_templates"))
 
 
 @transfers_bp.route("/transfers/<int:template_id>/edit", methods=["GET"])

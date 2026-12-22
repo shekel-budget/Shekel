@@ -46,17 +46,27 @@ The public surface, and what each piece is for:
   import door can raise, each refusing the whole file; a route catches the
   base and renders its message.  They stood in :mod:`app.exceptions` until
   step#2232 moved them here verbatim (ruling **R-IR**), and then
-  added :class:`StatementLineIdsShareALine`, which never stood there.
-* :func:`delete_import` -- the one UNDO door, returning
-  :class:`ImportRemoval`, and the only thing in this package that destroys.
-  It is what finding **N-302** says a refusal owes (plan step
-  ``bank_import:X-f6a-4``): a restated line, or a first import that named the
-  wrong Shekel account, used to end that account's ability to import for good.
+  added :class:`StatementLineIdsShareALine`, which never stood there.  The
+  three a recorded line stands behind share :class:`StatementLineInTheWay`,
+  whose day the import door leads to (step#1241).
+* :func:`delete_import` -- the UNDO door for a whole import, returning
+  :class:`ImportRemoval`.  It is what finding **N-302** says a refusal owes
+  (plan step ``bank_import:X-f6a-4``): a restated line, or a first import
+  that named the wrong Shekel account, used to end that account's ability to
+  import for good.
   It removes what the BANK said, and a settle day an accepted match wrote is
   the app's own record and stays -- but it MOVES MONEY where the review had
   CREATED a row from one of those lines (ruling **R-GG**): the row goes with
   the line, and the receipt says how many and how much.  *It said
   BALANCE-NEUTRAL until plan step ``bank_import:X-gr`` (finding **BI-487**).*
+* :func:`remove_line` -- the undo for ONE recorded line, returning
+  :class:`LineRemoval` (step#1241, ruling#5281): the repair a reworded line
+  owes, which a whole import's delete could reach only by deleting every
+  import that showed the line.  :func:`lines_posted_on` is the page of one
+  day's lines, each a :class:`RecordedLine` carrying what its removal would
+  take as :class:`LineRemovalPreview`, read by the page and by the door
+  alike.
+  These two doors are the only things in this package that destroy.
 
 **What the recorded lines are FOR is the steps after this one**, named here
 because the schema was designed for all four rather than for the first: the
@@ -98,6 +108,7 @@ from ._errors import (
     StatementLineConflict,
     StatementLineIdMoved,
     StatementLineIdsShareALine,
+    StatementLineInTheWay,
     StatementParseError,
 )
 from ._integrity import (
@@ -116,14 +127,23 @@ from ._line import (
     pair_by_statement,
 )
 from ._reads import (
+    ImportPage,
     ImportRecord,
     ImportRemovalPreview,
     RecordedSpan,
     SourceOption,
     available_sources,
     import_history,
+    last_import_page,
     recent_lines,
     recorded_span,
+)
+from ._line_removal import (
+    LineRemoval,
+    LineRemovalPreview,
+    RecordedLine,
+    lines_posted_on,
+    remove_line,
 )
 from ._plan import StatementPlan, plan_statement
 from ._record import ImportOutcome, record_statement
@@ -140,10 +160,14 @@ __all__ = [
     "ImportOutcome",
     "ImportedBalance",
     "KnownOpening",
+    "ImportPage",
     "ImportRecord",
     "ImportRemovalPreview",
     "ImportRemoval",
     "KeyedLine",
+    "LineRemoval",
+    "LineRemovalPreview",
+    "RecordedLine",
     "RecordedRun",
     "RecordedSpan",
     "SourceOption",
@@ -156,6 +180,7 @@ __all__ = [
     "StatementLineConflict",
     "StatementLineIdMoved",
     "StatementLineIdsShareALine",
+    "StatementLineInTheWay",
     "StatementParseError",
     "StatementPlan",
     "available_sources",
@@ -170,6 +195,8 @@ __all__ = [
     "group_indexes",
     "group_key",
     "import_history",
+    "last_import_page",
+    "lines_posted_on",
     "opening_balance",
     "pair_by_statement",
     "plan_statement",
@@ -179,6 +206,7 @@ __all__ = [
     "record_statement",
     "recorded_span",
     "release_anchors_from",
+    "remove_line",
     "resolve_anchor",
     "solve_effective_day",
     "supported_sources",

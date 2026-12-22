@@ -56,11 +56,15 @@ write to :mod:`app.services.statement_import`.
 
 import logging
 
-from flask import flash, redirect, render_template, request, url_for
+from flask import abort, flash, redirect, render_template, request, url_for
 from flask_login import current_user
 
 from app.enums import StatementSourceEnum
-from app.exceptions import BaselineMissingError, ValidationError
+from app.exceptions import (
+    BaselineMissingError,
+    NotFoundError,
+    ValidationError,
+)
 from app.routes.accounts._bp import accounts_bp
 from app.routes.accounts._statement_doors import (
     StatementDoorContext,
@@ -70,8 +74,10 @@ from app.routes.accounts._statement_doors import (
 from app.routes.accounts._cash_page import load_cash_account_or_404
 from app.routes.accounts._statement_receipt import (
     EVIDENCE_COPY,
+    NO_CHECKED_BALANCE_LEFT,
     NOT_PLACED_COPY,
     filing_sentence,
+    forgotten_merchants_sentence,
     import_flash,
 )
 from app.routes.accounts._statement_release import release_and_return
@@ -82,10 +88,12 @@ from app.schemas.validation.statements import (
 )
 from app.services.statement_import import (
     StatementImportError,
+    StatementLineInTheWay,
     available_sources,
     bank_record,
     delete_import,
     import_history,
+    last_import_page,
     recent_lines,
     record_statement,
     recorded_span,
@@ -100,6 +108,7 @@ from app.services.statement_match import (
     rule_filed_acts,
 )
 from app.utils.auth_helpers import require_owner
+from app.utils.digit_strings import parse_row_id
 from app.utils.log_events import (
     BUSINESS,
     EVT_STATEMENT_IMPORT_DELETED,
@@ -113,9 +122,46 @@ _logger = logging.getLogger(__name__)
 #: The form field the file arrives in.
 _FILE_FIELD = "statement_file"
 
+#: The query argument naming which page of imports the table shows.
+_PAGE_ARG = "page"
+
 #: One schema instance each, constructed at import like every sibling's.
 _upload_schema = StatementUploadSchema()
 _delete_schema = StatementImportDeleteSchema()
+
+
+def _asked_page() -> int:
+    """Return which page of imports this request is about, 1 when it names none.
+
+    **ONE reader for the page and the delete that posts from it**, over
+    ``request.args``: the GET carries the page as a query argument and the
+    delete form carries it in its ACTION's query string, so a delete comes back
+    to the page it was pressed on.  :func:`~.statement_merchants._asked` reads
+    its arguments the same way, for the same reason.
+
+    **Read by** :func:`~app.utils.digit_strings.parse_row_id`: a page number
+    has a row id's domain exactly, a decimal from 1 spelled as ``url_for``
+    spells it, so the one parser of that domain reads it rather than a second
+    spelling of the rule.  Whether the page EXISTS is the reader's to say
+    (:func:`~app.services.statement_import.import_history`).
+
+    Returns:
+        The page number, from 1.
+
+    Raises:
+        werkzeug.exceptions.NotFound: When the argument names no page number
+            at all (``0``, ``-1``, ``01``, ``two``).  **A 404 rather than a
+            rendered apology**, :func:`~.statement_merchants._asked`'s answer
+            for the same shape: nothing composes this URL by hand, so a value
+            that does not resolve is a tampered or stale request.
+    """
+    asked = request.args.get(_PAGE_ARG)
+    if asked is None:
+        return 1
+    page = parse_row_id(asked)
+    if page is None:
+        abort(404)
+    return page
 
 
 @accounts_bp.route("/accounts/<int:account_id>/statements")
@@ -129,19 +175,26 @@ def statements(account_id):
     Returns:
         The rendered page, or a 404 when the account is not the caller's or is
         a kind that has no bank statement -- the security response rule's
-        answer for both "not found" and "not yours".
+        answer for both "not found" and "not yours" -- or when the page of
+        imports asked for is not one of the account's (:func:`_asked_page`),
+        stale or tampered alike.
     """
     account = load_cash_account_or_404(account_id)
+    page = _asked_page()
     # Read once: what the page says is covered and what each import's balance
     # came to are both read off it.
     record = bank_record(account_id)
+    try:
+        imports = import_history(current_user.id, account_id, record, page)
+    except NotFoundError:
+        abort(404)
 
     return render_template(
         "accounts/statements.html",
         account=account,
         sources=available_sources(account),
         span=recorded_span(account_id, record),
-        imports=import_history(current_user.id, account_id, record),
+        imports=imports,
         lines=recent_lines(account_id),
         evidence_copy=EVIDENCE_COPY,
         not_placed_copy=NOT_PLACED_COPY,
@@ -205,14 +258,21 @@ def import_statement(account_id):
     would have done it failed.  The filing has its OWN event beside the
     import's, because they are different acts with different consequences.
 
+    **A refusal a recorded line stands behind leads to that line**
+    (step#1241, :class:`~app.services.statement_import.StatementLineInTheWay`):
+    the page of the lines posted on its day, each with the imports that show
+    it and its own Remove, which is the repair the refusal's sentence names.
+    Every other outcome comes back to the statements page.
+
     Args:
         account_id: The account to import into.
 
     Returns:
         A redirect back to the statements page, with a flash saying what
-        happened.  The filed lines themselves are on that page, listed with
-        their undo controls, rather than in the flash: a flash cannot carry a
-        form, and it is gone on the next load.
+        happened, or to the page of the recorded line's day for a refusal a
+        recorded line stands behind.  The filed lines themselves are on the
+        statements page, listed with their undo controls, rather than in the
+        flash: a flash cannot carry a form, and it is gone on the next load.
     """
     account = load_cash_account_or_404(account_id)
     target = url_for("accounts.statements", account_id=account_id)
@@ -352,6 +412,25 @@ def import_statement(account_id):
         message, category = import_flash(outcome)
         return f"{message}{filing_sentence(filing)}", category
 
+    def _lands(refusal: "StatementImportError | None") -> str:
+        """Return the page that answers the import, by how it finished.
+
+        Args:
+            refusal: What the import door refused the file with, or ``None``
+                once the file is recorded.
+
+        Returns:
+            The page of bank lines posted on the recorded line's day, for a
+            refusal a recorded line stands behind; the statements page for
+            every other outcome.
+        """
+        if isinstance(refusal, StatementLineInTheWay):
+            return url_for(
+                "accounts.statement_lines", account_id=account_id,
+                day=refusal.posted_on.isoformat(),
+            )
+        return target
+
     return run_statement_door(
         StatementDoorContext(
             logger=_logger,
@@ -365,6 +444,7 @@ def import_statement(account_id):
                 "imported, and nothing was filed."
             ),
             target=target,
+            lands=_lands,
         ),
         _record_and_file,
         _report,
@@ -458,20 +538,12 @@ def _removal_flash(account_id: int, removal) -> tuple:
     # the owner should see stated here, not discover later.
     unplaced = (
         f"  {removal.anchors_released} other import(s) had placed a stated "
-        f"balance on these lines, so those placements were released and the "
-        f"account holds no checked balance from them; a later import can "
-        f"place one again."
+        f"balance on these lines, so those placements were released and "
+        f"{NO_CHECKED_BALANCE_LEFT}"
         if removal.anchors_released else ""
     )
-    # **Merchants nothing has a reason to remember** (plan step
-    # ``bank_import:X-gd-1``): named by no surviving line and carrying no
-    # standing answer, so keeping them would be the table with no ceiling.
-    # A merchant the owner HAS answered for stays, answer and all, which is
-    # why the count is of the unanswered ones alone.
-    forgotten_merchants = (
-        f"  {removal.merchants_forgotten} merchant(s) were forgotten: nothing "
-        f"else named them and you had stated no rule for them."
-        if removal.merchants_forgotten else ""
+    forgotten_merchants = forgotten_merchants_sentence(
+        removal.merchants_forgotten,
     )
     forgotten = (
         "  This was the last import for this account from that source, so the "
@@ -517,6 +589,20 @@ def delete_statement_import(account_id):
     unlike the review screen's batch: it names ONE act and either does it or
     refuses it, so a flash carries the whole answer.
 
+    **It comes back to the page of imports it was pressed on, or to the last
+    page when that one is gone** (step#1241): deleting the only import on the
+    last page takes that page with it, and the page reader 404s a page that is
+    not there.  So where it lands is worked out by one rule, ``landing()``,
+    once the act has finished, whether it deleted or was refused
+    (:attr:`~._statement_doors.StatementDoorContext.lands`): a refusal rolls
+    back, so the rule gives what it gave before the act, unless another tab
+    changed the imports meanwhile and then the page there is now.  A form the
+    schema refuses never reaches the act and lands where the rule gave before
+    it; a database error is meant to land there too, and answers 500 until
+    step#5329.  A page that is already gone when the form is posted
+    -- another tab deleted its last import first -- is not a reason to refuse
+    this delete, so it lands on the last page too rather than 404ing.
+
     Args:
         account_id: The account whose import to delete.
 
@@ -525,7 +611,20 @@ def delete_statement_import(account_id):
         what was removed.
     """
     account = load_cash_account_or_404(account_id)
-    target = url_for("accounts.statements", account_id=account_id)
+    asked = _asked_page()
+
+    def landing() -> str:
+        """Return the page asked for, or the last page when it is gone.
+
+        Returns:
+            The URL of that page of the statements screen.
+        """
+        return url_for(
+            "accounts.statements", account_id=account_id,
+            page=min(asked, last_import_page(account_id)),
+        )
+
+    target = landing()
 
     payload = form_payload(request.form, _delete_schema)
     errors = _delete_schema.validate(payload)
@@ -545,6 +644,9 @@ def delete_statement_import(account_id):
                 "changed."
             ),
             target=target,
+            # The deletion and its refusal alike: a refusal rolled back, so
+            # asking again gives *target* unless another tab moved the imports.
+            lands=lambda _refusal: landing(),
         ),
         lambda: delete_import(import_id, current_user.id, account.id),
         lambda removal: _removal_flash(account.id, removal),

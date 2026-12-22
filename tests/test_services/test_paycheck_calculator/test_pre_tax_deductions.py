@@ -4,7 +4,7 @@ from datetime import date
 from decimal import Decimal, ROUND_HALF_UP
 
 from app.services.paycheck_calculator import calculate_paycheck
-from tests._tax_configs import hand_built_law
+from tests._tax_configs import hand_built_law, payroll_on
 from tests._test_helpers import payroll_basis
 
 from ._helpers import (
@@ -95,8 +95,8 @@ class TestPreTaxDeductionTaxImpact:
         period = _period(start_date=date(2026, 1, 16), period_id=1)
 
         with_ded = calculate_paycheck(
-            payroll_basis(profile, [period]), period,
-            simple_tax_configs
+            payroll_on(payroll_basis(profile, [period]), {2026: simple_tax_configs}),
+            period
         )
 
         # Baseline comparison (from established test):
@@ -172,12 +172,12 @@ class TestPreTaxDeductionTaxImpact:
         period = _period(start_date=date(2026, 1, 16), period_id=1)
 
         no_ded = calculate_paycheck(
-            payroll_basis(no_ded_profile, [period]), period,
-            simple_tax_configs
+            payroll_on(payroll_basis(no_ded_profile, [period]), {2026: simple_tax_configs}),
+            period
         )
         with_ded = calculate_paycheck(
-            payroll_basis(with_ded_profile, [period]), period,
-            simple_tax_configs
+            payroll_on(payroll_basis(with_ded_profile, [period]), {2026: simple_tax_configs}),
+            period
         )
 
         # SS must be identical -- computed on gross, not taxable.
@@ -244,8 +244,8 @@ class TestPreTaxDeductionTaxImpact:
         period = _period(start_date=date(2026, 1, 16), period_id=1)
 
         result = calculate_paycheck(
-            payroll_basis(profile, [period]), period,
-            simple_tax_configs
+            payroll_on(payroll_basis(profile, [period]), {2026: simple_tax_configs}),
+            period
         )
 
         # Deduction amount computed from gross.
@@ -329,12 +329,12 @@ class TestPreTaxDeductionTaxImpact:
         all_periods = [p1, p2, p3]
 
         normal = calculate_paycheck(
-            payroll_basis(profile, all_periods), p2,
-            simple_tax_configs
+            payroll_on(payroll_basis(profile, all_periods), {2026: simple_tax_configs}),
+            p2
         )
         third = calculate_paycheck(
-            payroll_basis(profile, all_periods), p3,
-            simple_tax_configs
+            payroll_on(payroll_basis(profile, all_periods), {2026: simple_tax_configs}),
+            p3
         )
 
         # On normal paycheck, deduction applies.
@@ -433,8 +433,8 @@ class TestPreTaxDeductionTaxImpact:
         period = _period(start_date=date(2026, 1, 16), period_id=1)
 
         result = calculate_paycheck(
-            payroll_basis(profile, [period]), period,
-            simple_tax_configs
+            payroll_on(payroll_basis(profile, [period]), {2026: simple_tax_configs}),
+            period
         )
 
         assert result.deductions.total_pre_tax == Decimal("300.00"), (
@@ -500,12 +500,12 @@ class TestPreTaxDeductionTaxImpact:
         period = _period(start_date=date(2026, 1, 16), period_id=1)
 
         no_ded = calculate_paycheck(
-            payroll_basis(no_ded_profile, [period]), period,
-            simple_tax_configs
+            payroll_on(payroll_basis(no_ded_profile, [period]), {2026: simple_tax_configs}),
+            period
         )
         post_ded = calculate_paycheck(
-            payroll_basis(post_ded_profile, [period]), period,
-            simple_tax_configs
+            payroll_on(payroll_basis(post_ded_profile, [period]), {2026: simple_tax_configs}),
+            period
         )
 
         # Every tax field must be identical.
@@ -570,8 +570,8 @@ class TestPreTaxDeductionTaxImpact:
         period = _period(start_date=date(2026, 1, 16), period_id=1)
 
         result = calculate_paycheck(
-            payroll_basis(profile, [period]), period,
-            simple_tax_configs
+            payroll_on(payroll_basis(profile, [period]), {2026: simple_tax_configs}),
+            period
         )
 
         # Taxes match the $200 pre-tax scenario (post-tax has no effect).
@@ -650,12 +650,12 @@ class TestPreTaxDeductionTaxImpact:
         period = _period(start_date=date(2026, 1, 16), period_id=1)
 
         no_ded = calculate_paycheck(
-            payroll_basis(no_ded_profile, [period]), period,
-            configs
+            payroll_on(payroll_basis(no_ded_profile, [period]), {2026: configs}),
+            period
         )
         with_ded = calculate_paycheck(
-            payroll_basis(with_ded_profile, [period]), period,
-            configs
+            payroll_on(payroll_basis(with_ded_profile, [period]), {2026: configs}),
+            period
         )
 
         # Without deduction: state std ded reduces the base.
@@ -703,8 +703,8 @@ class TestPreTaxDeductionTaxImpact:
         period = _period(start_date=date(2026, 1, 16), period_id=1)
 
         r = calculate_paycheck(
-            payroll_basis(profile, [period]), period,
-            simple_tax_configs
+            payroll_on(payroll_basis(profile, [period]), {2026: simple_tax_configs}),
+            period
         )
 
         # Verify every component individually.
@@ -781,12 +781,12 @@ class TestPreTaxDeductionTaxImpact:
         period = _period(start_date=date(2026, 1, 16), period_id=1)
 
         no_ded = calculate_paycheck(
-            payroll_basis(no_ded_profile, [period]), period,
-            simple_tax_configs
+            payroll_on(payroll_basis(no_ded_profile, [period]), {2026: simple_tax_configs}),
+            period
         )
         with_ded = calculate_paycheck(
-            payroll_basis(with_ded_profile, [period]), period,
-            simple_tax_configs
+            payroll_on(payroll_basis(with_ded_profile, [period]), {2026: simple_tax_configs}),
+            period
         )
 
         assert no_ded.taxes.federal == Decimal("657.69"), (

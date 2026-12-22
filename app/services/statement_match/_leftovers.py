@@ -426,7 +426,7 @@ def _creatable_lines(
         line the owner has merely answered *never a purchase* for is INBOX
         WORK.  Leaving it in ``parked`` and dropping the arm would total that
         list on TRANSFERS, which counts a line's MAGNITUDE onto the hero's
-        *waiting for the account they paid* chip -- a rendered money figure
+        Transfers chip -- a rendered money figure
         over a line no source filed as a payment.
 
         **Both lists reach the INFLOW direction since plan step

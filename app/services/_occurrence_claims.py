@@ -78,11 +78,11 @@ class OccurrenceClaims(NamedTuple):
     means "this row answers no occurrence" (see ``Transaction.occurs_on``).
     Such a row cannot be compared against an occurrence at all, so the only
     claim it can make is the pre-R17 one: it holds the paycheck it sits in.
-    Two live writers create them -- ``carry_forward_service._execute`` rolls an
-    unspent envelope forward, and the one-time branch of
-    ``routes/transfers/_instances.py`` materialises a transfer whose template
-    has no rule -- and the backfill deliberately leaves NULL every row no
-    occurrence claims.
+    ``carry_forward_service._execute`` creates them, rolling an unspent
+    envelope forward; the one-time transfer, whose template has no rule, was
+    a second writer until plan step ``balance:X-ci-1`` dated its birth (ruling
+    **R-BAL94**), and the ones born before it still stand.  The backfill
+    deliberately leaves NULL every row no occurrence claims.
 
     **Letting a NULL row claim NOTHING was measured, and it moves money.**  The
     unarchive door restores a template's soft-deleted rows and then generates.

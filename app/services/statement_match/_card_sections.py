@@ -28,6 +28,7 @@ and the registers arrive already derived.
 
 from __future__ import annotations
 
+from types import MappingProxyType
 from typing import TYPE_CHECKING
 
 from ._came_back import FormEcho
@@ -46,12 +47,19 @@ from ._creations import IncomeCreation, PurchaseCreation
 from ._sentence import for_accepted, for_skip
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
+    from collections.abc import Mapping
+
     from ._reads import ReviewSet
+    from ._transfer_ends import CameBackTransfer
+
+#: No TRANSFER came back: the pass a page draws when nothing was pressed.
+_NONE_CAME_BACK: "Mapping[int, CameBackTransfer]" = MappingProxyType({})
 
 
 def to_explain_sections(
     review: "ReviewSet",
     echo: FormEcho = FormEcho(),
+    came_back: "Mapping[int, CameBackTransfer]" = _NONE_CAME_BACK,
 ) -> "tuple[CardSection, ...]":
     """Return the inbox, grouped by what suggested each card's verb.
 
@@ -76,6 +84,10 @@ def to_explain_sections(
         echo: What the request's form holds (:class:`~._came_back.FormEcho`),
             of which this reads the refused ADDs: each is drawn again as it was
             left, where its line still has that ADD to go back to.
+        came_back: The refused TRANSFERs, each as its pane is drawn again, by
+            line (:func:`~._transfer.transfers_came_back`, task#5524).  The
+            page asks them, since what they ask reads the database and no
+            card builder does.
 
     Returns:
         One :class:`CardSection` per :class:`Section` that has a card, in the
@@ -86,15 +98,19 @@ def to_explain_sections(
         + [
             creatable_card(
                 review, one, echo.refused_for(PurchaseCreation, one),
+                came_back.get(one.line.line_id),
             )
             for one in review.creatable
         ]
         + [
-            inflow_card(review, one, echo.refused_for(IncomeCreation, one))
+            inflow_card(
+                review, one, echo.refused_for(IncomeCreation, one),
+                came_back.get(one.line.line_id),
+            )
             for one in review.recordable_inflows
         ]
         + [
-            add_shut_card(review, one)
+            add_shut_card(review, one, came_back.get(one.line.line_id))
             for one in review.add_shut
         ]
     )

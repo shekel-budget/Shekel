@@ -10,7 +10,8 @@ WHICH of the app's own rows a recorded bank line IS.  Three tables, one subject
     a movement.
   * :class:`StatementMatchCreation` -- one thing that act brought into
     EXISTENCE, which is not the same set (plan step ``bank_import:X-f6f``,
-    ruling **R-GG**).
+    ruling **R-GG**): a budget row, a purchase, or since task#5267 a
+    transfer.
 
 **The relation is IDENTITY, and identity is the fact this arc was missing.**
 ``transactions.reconciled_by_id`` (ruling **R-FL**) answers a different
@@ -273,7 +274,7 @@ class StatementMatchMember(db.Model):
     __table_args__ = (
         # THE EXCLUSIVE ARC: exactly one subject.  Summing the NULL tests is
         # the spelling ``ck_statement_match_creations_one_subject`` uses for
-        # its own two columns, kept when the third went (migration
+        # its own columns, kept when this table's third went (migration
         # ``2eabfa596ee0``) so the two tables state the rule alike.
         db.CheckConstraint(
             "(bank_statement_line_id IS NOT NULL)::int "
@@ -385,7 +386,7 @@ class StatementMatchMember(db.Model):
 
 
 class StatementMatchCreation(db.Model):
-    """One app row a match act brought into EXISTENCE, and at which revision.
+    """One app row or transfer a match act brought into EXISTENCE, and at which revision.
 
     Plan step ``bank_import:X-f6f``, developer ruling **R-GG** (2026-08-24).
     **What an act NAMES and what an act MAKES are two relations**, and
@@ -404,7 +405,11 @@ class StatementMatchCreation(db.Model):
       holding a purchase is never offered (:class:`StatementMatchMember`
       says why), so the accept door's refusal of that pairing was deleted as
       unreachable (plan step ``credit_card:CC-5-4a-5``, finding **CC-386**,
-      ruling **R-CC144**).
+      ruling **R-CC144**);
+    * a TRANSFER the Transfer button made from a line (task#5267 under
+      step#5047, ruling#5048) is BOTH, through its side on the act's
+      account: the act names the payment that side's settle wrote, and the
+      record names the transfer, which is what an undo takes back.
 
     So the fact lived on ``statement_match_members.created_version_id`` while
     the residual was the only created subject, and had nowhere to put the
@@ -427,13 +432,39 @@ class StatementMatchCreation(db.Model):
             row's account is not the statement's and its owner is.
         transaction_id -- the budget row, when the subject is one.
         transaction_entry_id -- the purchase, when the subject is one.
+        transfer_id -- the transfer, when the subject is one: held to the
+            owner by ``fk_statement_match_creations_transfer_owner``, as a
+            created row is, since a transfer is on two accounts and the
+            statement's is only one of them.
         created_version_id -- the subject's ``version_id`` as this act left it.
             NOT NULL: a row here IS a creation, so there is no "already
             existed" state left for a NULL to mean.
+        created_definition_version_id -- a made TRANSFER's definition's
+            ``version_id`` as this act left it (task#5699 under step#5047),
+            set exactly when the record names a transfer
+            (``ck_statement_match_creations_transfer_definition_version``):
+            the button makes a one-time definition with every transfer, and
+            the Transfers page edits the DEFINITION, an edit that reaches a
+            settled transfer not at all
+            (``routes/transfers/_instances.non_repeating_live_transfers``
+            takes Projected ones).  So the transfer's revision alone cannot
+            see a rename, a category or a price the owner gave it there, and
+            ruling#5423 counts each as making the transfer theirs.  NULL on a
+            record of a row or a purchase, which names no transfer
+            definition.
+        inherited -- whether this act was HANDED the record rather than
+            making its subject (task#5650 under step#5047).  Only a record of
+            a TRANSFER can be, as
+            ``ck_statement_match_creations_inherited_transfer`` holds: an undo
+            of the act whose Transfer press made the transfer, while another
+            act names the transfer's other side, passes the record to that
+            act (ruling#5259), so the transfer goes with the last bank line
+            matched to it.  The act taking it over only MATCHED the transfer,
+            and this is how its screens know to say so (:attr:`inherited`).
 
-    Whichever of the two the arc carries is reachable as :attr:`transaction` or
-    :attr:`entry`, joined on its own composite key: the row with its owner, the
-    purchase with its account.
+    Whichever of the three the arc carries is reachable as :attr:`transaction`,
+    :attr:`entry` or :attr:`transfer`, joined on its own composite key: the row
+    and the transfer with their owner, the purchase with its account.
 
     **The revision is the whole predicate, and that is why it is a version
     rather than a flag.**  "Still has no category and still holds the figure we
@@ -459,11 +490,11 @@ class StatementMatchCreation(db.Model):
     is what the act is ABOUT.  The old column needed a CHECK to say so; here it
     is unspellable.
 
-    **A subject is created by at most ONE act**, which the two partial unique
+    **A subject is created by at most ONE act**, which the three partial unique
     indexes make structural.  Two acts each claiming to have minted one row
     would each offer to remove it, and the second would find it gone.
 
-    **The subject keys CASCADE, and unlike the MEMBER keys they still do**
+    **The three subject keys CASCADE, and unlike the MEMBER keys they still do**
     (plan step ``credit_card:CC-5-4a-4`` flipped the member's movement key to
     NO ACTION, ruling **R-CC54**).  A member is a CLAIM that a bank line is
     this movement, so losing one silently is a false statement about the
@@ -479,15 +510,34 @@ class StatementMatchCreation(db.Model):
     __tablename__ = "statement_match_creations"
     __table_args__ = (
         # THE EXCLUSIVE ARC: exactly one subject.  Summing the NULL tests is
-        # the spelling ``ck_statement_match_members_one_subject`` uses.
+        # the spelling ``ck_statement_match_members_one_subject`` uses; the
+        # third term is the transfer's (migration ``846687c4c05e``).
         db.CheckConstraint(
             "(transaction_id IS NOT NULL)::int "
-            "+ (transaction_entry_id IS NOT NULL)::int = 1",
+            "+ (transaction_entry_id IS NOT NULL)::int "
+            "+ (transfer_id IS NOT NULL)::int = 1",
             name="ck_statement_match_creations_one_subject",
         ),
         db.CheckConstraint(
             "created_version_id > 0",
             name="ck_statement_match_creations_version_positive",
+        ),
+        # A made transfer's definition's revision is kept with it and with
+        # nothing else, and is a revision (migration ``e11ecf940de6``).
+        db.CheckConstraint(
+            "(transfer_id IS NULL) = (created_definition_version_id IS NULL)",
+            name="ck_statement_match_creations_transfer_definition_version",
+        ),
+        db.CheckConstraint(
+            "created_definition_version_id > 0",
+            name="ck_statement_match_creations_definition_version_positive",
+        ),
+        # Only a record of a TRANSFER passes from one act to another
+        # (ruling#5259), so only one can be inherited (migration
+        # ``b5e1d8c3a7f2``).
+        db.CheckConstraint(
+            "transfer_id IS NOT NULL OR NOT inherited",
+            name="ck_statement_match_creations_inherited_transfer",
         ),
         # This creation's account IS its act's.
         db.ForeignKeyConstraint(
@@ -527,8 +577,17 @@ class StatementMatchCreation(db.Model):
             name="fk_statement_match_creations_entry_account",
             ondelete="CASCADE",
         ),
-        # One subject, at most one act that made it.  Partial, because one of
-        # the two columns is NULL on every row and a NULL is not a claim.
+        # ...and a created TRANSFER is the act's owner's, on the row's terms:
+        # it moves money between two of the owner's accounts, and the
+        # statement's is one of them.
+        db.ForeignKeyConstraint(
+            ["transfer_id", "user_id"],
+            ["budget.transfers.id", "budget.transfers.user_id"],
+            name="fk_statement_match_creations_transfer_owner",
+            ondelete="CASCADE",
+        ),
+        # One subject, at most one act that made it.  Partial, because two of
+        # the three columns are NULL on every row and a NULL is not a claim.
         db.Index(
             "uq_statement_match_creations_transaction", "transaction_id",
             unique=True,
@@ -538,6 +597,11 @@ class StatementMatchCreation(db.Model):
             "uq_statement_match_creations_entry", "transaction_entry_id",
             unique=True,
             postgresql_where=db.text("transaction_entry_id IS NOT NULL"),
+        ),
+        db.Index(
+            "uq_statement_match_creations_transfer", "transfer_id",
+            unique=True,
+            postgresql_where=db.text("transfer_id IS NOT NULL"),
         ),
         # The reader loads a whole act at once.
         db.Index("idx_statement_match_creations_match", "match_id"),
@@ -551,9 +615,30 @@ class StatementMatchCreation(db.Model):
     match_id = db.Column(db.Integer, nullable=False)
     account_id = db.Column(db.Integer, nullable=False)
     user_id = db.Column(db.Integer, nullable=False)
+    # NULLABLE, all three: the arc sets exactly one
+    # (``ck_statement_match_creations_one_subject``).
     transaction_id = db.Column(db.Integer)
     transaction_entry_id = db.Column(db.Integer)
+    transfer_id = db.Column(db.Integer)
     created_version_id = db.Column(db.Integer, nullable=False)
+    # NULLABLE: set exactly when ``transfer_id`` is
+    # (``ck_statement_match_creations_transfer_definition_version``), since
+    # only a transfer the button made has a definition the record keeps.
+    created_definition_version_id = db.Column(db.Integer)
+    # **A record is born its act's own**: the one writer
+    # (``_accept.record_match``) records what that act made, so ``false`` is
+    # the only value a new record can rightly hold, and the default states it
+    # rather than the writer.  ``_release.release_match`` is the one writer of
+    # ``true``, when it hands the record on.  This is not
+    # ``applied_by_rule``'s case, which has two values a new act can hold and
+    # so takes no default.  Both halves, as ``transaction_entries``' flags
+    # have them: the ORM's, so a record read in the session that staged it
+    # says ``False`` rather than ``None``, and the server's, for a row written
+    # in SQL.
+    inherited = db.Column(
+        db.Boolean, nullable=False, default=False,
+        server_default=db.text("false"),
+    )
 
     match = db.relationship(
         "StatementMatch", back_populates="creations",
@@ -581,13 +666,22 @@ class StatementMatchCreation(db.Model):
         foreign_keys=[transaction_entry_id, account_id],
         viewonly=True,
     )
+    # Joined with its OWNER, as :attr:`transaction` is and for its reason: the
+    # transfer is on two accounts, so the statement's would load it on one
+    # side's act and ``None`` on the other's.
+    transfer = db.relationship(
+        "Transfer",
+        foreign_keys=[transfer_id, user_id],
+        viewonly=True,
+    )
 
     def __repr__(self):
-        subject = (
-            f"txn={self.transaction_id}"
-            if self.transaction_id is not None
-            else f"entry={self.transaction_entry_id}"
-        )
+        if self.transaction_id is not None:
+            subject = f"txn={self.transaction_id}"
+        elif self.transaction_entry_id is not None:
+            subject = f"entry={self.transaction_entry_id}"
+        else:
+            subject = f"transfer={self.transfer_id}"
         return (
             f"<StatementMatchCreation match={self.match_id} {subject} "
             f"v{self.created_version_id}>"

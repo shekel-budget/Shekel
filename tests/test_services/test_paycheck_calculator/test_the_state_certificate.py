@@ -24,7 +24,7 @@ import pytest
 from app.extensions import db
 from app.models.ref import FilingStatus
 from app.services.paycheck_calculator import calculate_paycheck
-from tests._tax_configs import tax_configs_for
+from tests._tax_configs import payroll_on, tax_configs_for
 from tests._test_helpers import payroll_basis
 
 from ._helpers import FakeProfile, _period
@@ -69,7 +69,7 @@ def test_the_profiles_nc4_prices_its_state_line(app, allowances, additional, exp
 
     with app.app_context():
         law = _head_of_household_law_2026()
-    result = calculate_paycheck(payroll_basis(profile, [period]), period, law)
+    result = calculate_paycheck(payroll_on(payroll_basis(profile, [period]), {2026: law}), period)
 
     assert result.earnings.taxable_income == Decimal("3000.00")
     assert result.taxes.state == Decimal(expected)

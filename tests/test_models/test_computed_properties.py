@@ -12,47 +12,51 @@ Tests for computed properties on models:
 """
 
 from datetime import date, datetime, timezone
+from decimal import Decimal
 
 import pytest
-from decimal import Decimal
+from sqlalchemy import text
 
 from app import ref_cache
 from app.enums import PaycheckLineKindEnum
 from app.extensions import db
-from app.models.ref import Status, TransactionType
+from app.models.amount_ownership import AmountOwnership
 from app.models.mixins import reject_settle_instant
+from app.models.ref import AccountType, Status, TransactionType
 from app.models.transaction import Transaction
+from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
+from app.services import account_service
+from app.services.cash_ledger import (
+    amounts_by_key,
+    contributions_by_key,
+    derived_amount_basis,
+)
+from app.services.pay_calendar import PayCadence
+from app.services.pay_rhythm import FixedDays
 from app.services.paycheck_calculator import (
-    DeductionBreakdown,
     PricedLine,
     Earnings,
     PaycheckBreakdown,
     PeriodInfo,
     TaxLines,
 )
-from app.services.pay_calendar import PayCadence
-from tests._tax_configs import own_year_rules
-from app.services.pay_rhythm import FixedDays
-from app.services import account_service
-from app.utils.dates import add_months
-from app.services.cash_ledger import (
-    amounts_by_key,
-    contributions_by_key,
-    derived_amount_basis,
-)
 from app.services.row_valuation import settled_contribution
+from app.services.transfer_legs import TransferLeg, parent_of
+from app.utils.dates import add_months
+from tests._tax_configs import own_year_rules
 from tests._test_helpers import (
     amount_basis_for,
     cover_bare_settled_row,
     create_savings_account,
+    create_settled_transfer,
     default_settle_day,
     one_off_row_of,
     payback_row_of,
     priced_alone,
+    refused_by_database_rule,
     settle_day_columns,
 )
-from app.models.amount_ownership import AmountOwnership
 
 
 # ── What a TRANSACTION contributes ───────────────────────────────────
@@ -124,7 +128,7 @@ class TestTransactionEffectiveAmount:
             cover_bare_settled_row(db.session, txn, estimated, actual)
         return txn
 
-    def test_projected_returns_estimated(self, app, db, seed_user, seed_periods):
+    def test_projected_returns_estimated(self, app, seed_user, seed_periods):
         """Projected transaction returns estimated_amount.
 
         **It asks the AMOUNT MODEL, and plan step X-bx is why.**  This graded
@@ -154,7 +158,7 @@ class TestTransactionEffectiveAmount:
     # it no longer exists.
 
     def test_a_soft_deleted_row_is_worth_zero_whatever_its_status(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """``is_deleted`` zeroes the row regardless of status or amounts.
 
@@ -181,16 +185,6 @@ class TestTransactionEffectiveAmount:
         save (``settled_contribution`` of the leg's parent,
         **ruling#1983**), and then the commit is refused.
         """
-        # pylint: disable=import-outside-toplevel
-        from sqlalchemy import text
-
-        from app.models.transaction_entry import TransactionEntry
-        from app.services.transfer_legs import TransferLeg, parent_of
-        from tests._test_helpers import (
-            create_settled_transfer,
-            refused_by_database_rule,
-        )
-
         with app.app_context():
             savings = create_savings_account(
                 seed_user, db.session, "Savings", Decimal("0.00"),
@@ -228,7 +222,7 @@ class TestTransactionEffectiveAmount:
             db.session.rollback()
             assert f"transfer {xfer.id} " in str(caught.value)
 
-    def test_done_with_actual_returns_actual(self, app, db, seed_user, seed_periods):
+    def test_done_with_actual_returns_actual(self, app, seed_user, seed_periods):
         """A Paid row that recorded a human's CORRECTION is worth that figure."""
         with app.app_context():
             txn = self._make_txn(
@@ -237,7 +231,7 @@ class TestTransactionEffectiveAmount:
             )
             assert settled_contribution(txn) == Decimal("145.00")
 
-    def test_done_without_actual_returns_estimated(self, app, db, seed_user, seed_periods):
+    def test_done_without_actual_returns_estimated(self, app, seed_user, seed_periods):
         """A Paid row that recorded no correction is worth what it DERIVED.
 
         The figure is the row's own plan, and the two are equal here -- but they
@@ -251,7 +245,7 @@ class TestTransactionEffectiveAmount:
             txn = self._make_txn(seed_user, seed_periods, "Paid", Decimal("150.00"))
             assert settled_contribution(txn) == Decimal("150.00")
 
-    def test_credit_status_returns_zero(self, app, db, seed_user, seed_periods):
+    def test_credit_status_returns_zero(self, app, seed_user, seed_periods):
         """Credit-status transaction contributes Decimal('0').
 
         Credit transactions are excluded from checking balance calculations
@@ -264,7 +258,7 @@ class TestTransactionEffectiveAmount:
             )
             assert settled_contribution(txn) == Decimal("0")
 
-    def test_cancelled_status_returns_zero(self, app, db, seed_user, seed_periods):
+    def test_cancelled_status_returns_zero(self, app, seed_user, seed_periods):
         """Cancelled transaction contributes Decimal('0').
 
         Cancelled transactions should not affect balance projections at all.
@@ -276,7 +270,7 @@ class TestTransactionEffectiveAmount:
             )
             assert settled_contribution(txn) == Decimal("0")
 
-    def test_received_uses_estimated_when_no_actual(self, app, db, seed_user, seed_periods):
+    def test_received_uses_estimated_when_no_actual(self, app, seed_user, seed_periods):
         """A Received row that recorded no correction is worth what it DERIVED.
 
         'Received' settles exactly as 'Paid' does: the record states the figure,
@@ -289,7 +283,7 @@ class TestTransactionEffectiveAmount:
             )
             assert settled_contribution(txn) == Decimal("150.00")
 
-    def test_received_uses_actual_when_set(self, app, db, seed_user, seed_periods):
+    def test_received_uses_actual_when_set(self, app, seed_user, seed_periods):
         """A Received row that recorded a CORRECTION is worth that figure.
 
         The record and the plan are two different columns, and a settled row is
@@ -303,7 +297,7 @@ class TestTransactionEffectiveAmount:
             )
             assert settled_contribution(txn) == Decimal("145.00")
 
-    def test_done_with_zero_actual(self, app, db, seed_user, seed_periods):
+    def test_done_with_zero_actual(self, app, seed_user, seed_periods):
         """A Paid row that recorded ``$0.00`` is worth zero (e.g., a waived fee).
 
         Zero is a VALUE, not "missing" (E-12): a row whose record says nothing
@@ -324,7 +318,7 @@ class TestTransactionEffectiveAmount:
 class TestTransactionTypeProperties:
     """Tests for Transaction.is_income and is_expense properties."""
 
-    def test_is_income(self, app, db, seed_user, seed_periods):
+    def test_is_income(self, app, seed_user, seed_periods):
         """is_income returns True for income-type transactions."""
         with app.app_context():
             income_type = db.session.query(TransactionType).filter_by(name="Income").one()
@@ -343,7 +337,7 @@ class TestTransactionTypeProperties:
             assert txn.is_income is True
             assert txn.is_expense is False
 
-    def test_is_expense(self, app, db, seed_user, seed_periods):
+    def test_is_expense(self, app, seed_user, seed_periods):
         """is_expense returns True for expense-type transactions."""
         with app.app_context():
             expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
@@ -392,8 +386,6 @@ class TestTransferAmountResolves:
 
     def _make_transfer(self, seed_user, seed_periods, status_name, amount):
         """Helper: create a transfer with given status and amount."""
-        from app.models.ref import AccountType
-
         savings_type = db.session.query(AccountType).filter_by(name="Savings").one()
         savings = account_service.create_account(
             account_service.AccountSpec(
@@ -422,7 +414,7 @@ class TestTransferAmountResolves:
         return xfer
 
     def test_projected_resolves_to_its_own_amount(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """A Projected ad-hoc transfer owns its figure, so it resolves to it."""
         with app.app_context():
@@ -437,7 +429,7 @@ class TestTransferAmountResolves:
             ) == Decimal("500.00")
 
     def test_settled_resolves_to_its_own_amount(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """Leaving Projected does not change WHO owns the figure."""
         with app.app_context():
@@ -452,7 +444,7 @@ class TestTransferAmountResolves:
             ) == Decimal("500.00")
 
     def test_cancelled_still_resolves_to_its_amount(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """A Cancelled transfer's AMOUNT is unchanged -- the gate is elsewhere.
 
@@ -482,7 +474,7 @@ class TestTransferAmountResolves:
 class TestCategoryDisplayName:
     """Tests for Category.display_name property."""
 
-    def test_display_name_format(self, app, db, seed_user):
+    def test_display_name_format(self, app, seed_user):
         """display_name returns 'group: item' format."""
         with app.app_context():
             cat = seed_user["categories"]["Rent"]
@@ -519,10 +511,7 @@ class TestPaycheckBreakdownTotals:
                 annual_salary=Decimal("75000"),
                 base_biweekly=Decimal("2884.62"),
                 gross_biweekly=Decimal("2884.62"),
-            ),
-            taxes=TaxLines(rules=own_year_rules(2026)),
-            deductions=DeductionBreakdown(
-                pre_tax=[
+                lines=(
                     PricedLine(
                         name="401k", amount=Decimal("250.00"),
                         paycheck_line_kind_id=_kind(PaycheckLineKindEnum.PRE_TAX_DEDUCTION),
@@ -531,8 +520,9 @@ class TestPaycheckBreakdownTotals:
                         name="HSA", amount=Decimal("100.00"),
                         paycheck_line_kind_id=_kind(PaycheckLineKindEnum.PRE_TAX_DEDUCTION),
                     ),
-                ],
+                ),
             ),
+            taxes=TaxLines(rules=own_year_rules(2026)),
         )
         assert breakdown.deductions.total_pre_tax == Decimal("350.00")
 
@@ -546,10 +536,7 @@ class TestPaycheckBreakdownTotals:
                 annual_salary=Decimal("75000"),
                 base_biweekly=Decimal("2884.62"),
                 gross_biweekly=Decimal("2884.62"),
-            ),
-            taxes=TaxLines(rules=own_year_rules(2026)),
-            deductions=DeductionBreakdown(
-                post_tax=[
+                lines=(
                     PricedLine(
                         name="Roth IRA", amount=Decimal("200.00"),
                         paycheck_line_kind_id=_kind(PaycheckLineKindEnum.POST_TAX_DEDUCTION),
@@ -558,8 +545,9 @@ class TestPaycheckBreakdownTotals:
                         name="Life Insurance", amount=Decimal("25.00"),
                         paycheck_line_kind_id=_kind(PaycheckLineKindEnum.POST_TAX_DEDUCTION),
                     ),
-                ],
+                ),
             ),
+            taxes=TaxLines(rules=own_year_rules(2026)),
         )
         assert breakdown.deductions.total_post_tax == Decimal("225.00")
 
@@ -617,6 +605,16 @@ class TestPaycheckBreakdownTotals:
                 base_biweekly=Decimal("2307.69"),
                 gross_biweekly=Decimal("2307.69"),
                 net_pay=Decimal("1607.69"),
+                lines=(
+                    PricedLine(
+                        name="401k", amount=Decimal("200.00"),
+                        paycheck_line_kind_id=_kind(PaycheckLineKindEnum.PRE_TAX_DEDUCTION),
+                    ),
+                    PricedLine(
+                        name="Roth", amount=Decimal("50.00"),
+                        paycheck_line_kind_id=_kind(PaycheckLineKindEnum.POST_TAX_DEDUCTION),
+                    ),
+                ),
             ),
             taxes=TaxLines(
                 federal=Decimal("250.00"),
@@ -624,20 +622,6 @@ class TestPaycheckBreakdownTotals:
                 social_security=Decimal("75.00"),
                 medicare=Decimal("25.00"),
                 rules=own_year_rules(2026),
-            ),
-            deductions=DeductionBreakdown(
-                pre_tax=[
-                    PricedLine(
-                        name="401k", amount=Decimal("200.00"),
-                        paycheck_line_kind_id=_kind(PaycheckLineKindEnum.PRE_TAX_DEDUCTION),
-                    ),
-                ],
-                post_tax=[
-                    PricedLine(
-                        name="Roth", amount=Decimal("50.00"),
-                        paycheck_line_kind_id=_kind(PaycheckLineKindEnum.POST_TAX_DEDUCTION),
-                    ),
-                ],
             ),
         )
         # Verify net_pay stores the exact value we set.
@@ -693,6 +677,12 @@ class TestPaycheckBreakdownTotals:
                 base_biweekly=Decimal("2000.00"),
                 gross_biweekly=Decimal("2000.00"),
                 net_pay=Decimal("-200.00"),
+                lines=(
+                    PricedLine(
+                        name="401k", amount=Decimal("1500.00"),
+                        paycheck_line_kind_id=_kind(PaycheckLineKindEnum.PRE_TAX_DEDUCTION),
+                    ),
+                ),
             ),
             taxes=TaxLines(
                 federal=Decimal("500.00"),
@@ -700,14 +690,6 @@ class TestPaycheckBreakdownTotals:
                 social_security=Decimal("0"),
                 medicare=Decimal("0"),
                 rules=own_year_rules(2026),
-            ),
-            deductions=DeductionBreakdown(
-                pre_tax=[
-                    PricedLine(
-                        name="401k", amount=Decimal("1500.00"),
-                        paycheck_line_kind_id=_kind(PaycheckLineKindEnum.PRE_TAX_DEDUCTION),
-                    ),
-                ],
             ),
         )
         assert breakdown.earnings.net_pay == Decimal("-200.00")
@@ -753,7 +735,7 @@ class TestDaysUntilDue:
         db.session.flush()
         return txn
 
-    def test_days_until_due_future(self, app, db, seed_user, seed_periods):
+    def test_days_until_due_future(self, app, seed_user, seed_periods):
         """Projected transaction with future due_date returns positive days."""
         with app.app_context():
             future = add_months(date.today(), 12)
@@ -761,7 +743,7 @@ class TestDaysUntilDue:
             assert txn.days_until_due is not None
             assert txn.days_until_due > 0
 
-    def test_days_until_due_past(self, app, db, seed_user, seed_periods):
+    def test_days_until_due_past(self, app, seed_user, seed_periods):
         """Projected transaction with past due_date returns negative days."""
         with app.app_context():
             past = date(2020, 1, 1)
@@ -769,14 +751,14 @@ class TestDaysUntilDue:
             assert txn.days_until_due is not None
             assert txn.days_until_due < 0
 
-    def test_days_until_due_settled(self, app, db, seed_user, seed_periods):
+    def test_days_until_due_settled(self, app, seed_user, seed_periods):
         """Settled transaction returns None -- no action needed."""
         with app.app_context():
             future = add_months(date.today(), 12)
             txn = self._make_txn(seed_user, seed_periods, "Paid", future)
             assert txn.days_until_due is None
 
-    def test_days_until_due_no_due_date(self, app, db, seed_user, seed_periods):
+    def test_days_until_due_no_due_date(self, app, seed_user, seed_periods):
         """An UNDATED row returns None.
 
         The undated row is a card payback, which its producer writes with no
@@ -826,7 +808,7 @@ class TestSettleDayRefusesAnInstant:
     """
 
     def test_a_plain_assignment_is_refused(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """``txn.settled_on = <datetime>`` raises before anything is stored."""
         with app.app_context():
@@ -861,7 +843,7 @@ class TestSettleDayRefusesAnInstant:
             assert txn.settled_on == seed_periods[0].start_date
 
     def test_a_constructor_kwarg_is_refused(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """``Transaction(settled_on=<datetime>)`` raises at construction.
 
@@ -932,7 +914,7 @@ class TestDaysPaidBeforeDue:
             cover_bare_settled_row(db.session, txn, "100.00")
         return txn
 
-    def test_days_paid_before_due_early(self, app, db, seed_user, seed_periods):
+    def test_days_paid_before_due_early(self, app, seed_user, seed_periods):
         """Paid 3 days before due returns 3 (positive = early)."""
         with app.app_context():
             due = date(2026, 3, 15)
@@ -940,7 +922,7 @@ class TestDaysPaidBeforeDue:
             txn = self._make_txn(seed_user, seed_periods, due, paid)
             assert txn.days_paid_before_due == 3
 
-    def test_days_paid_before_due_late(self, app, db, seed_user, seed_periods):
+    def test_days_paid_before_due_late(self, app, seed_user, seed_periods):
         """Paid 2 days after due returns -2 (negative = late)."""
         with app.app_context():
             due = date(2026, 3, 15)
@@ -948,7 +930,7 @@ class TestDaysPaidBeforeDue:
             txn = self._make_txn(seed_user, seed_periods, due, paid)
             assert txn.days_paid_before_due == -2
 
-    def test_days_paid_before_due_no_settle_day(self, app, db, seed_user, seed_periods):
+    def test_days_paid_before_due_no_settle_day(self, app, seed_user, seed_periods):
         """No settle day returns None -- an unsettled row's timeliness is moot."""
         with app.app_context():
             txn = self._make_txn(
@@ -959,7 +941,7 @@ class TestDaysPaidBeforeDue:
             assert txn.days_paid_before_due is None
 
     def test_days_paid_before_due_is_exact_civil_date_arithmetic(
-        self, app, db, seed_user, seed_periods,
+        self, app, seed_user, seed_periods,
     ):
         """A settle ON the due date is on time (0), with no timezone in it.
 

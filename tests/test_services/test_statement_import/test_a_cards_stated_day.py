@@ -125,7 +125,7 @@ def _held(card):
         record.file_name: (record.balance.effective_on, record.balance.evidence)
         for record in import_history(
             card.user_id, card.id, bank_record(card.id),
-        )
+        ).records
     }
 
 
@@ -336,7 +336,7 @@ class TestDeletingOneOfTwoThatAgree:
             record.file_name: record.removes.anchors
             for record in import_history(
                 card.user_id, card.id, bank_record(card.id),
-            )
+            ).records
         }
 
         removal = delete_import(

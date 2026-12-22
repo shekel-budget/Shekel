@@ -69,19 +69,45 @@ def _release_report(released) -> "tuple[str, str]":
     Returns:
         ``(message, category)``.
     """
+    inherited = released.inherited
     removed = (
-        f"  It also removed the {released.removed_rows} row(s) that match had "
-        f"created, worth {released.removed_cash:+,.2f}."
-        if released.removed_rows else ""
+        f"  It also removed the {released.made_rows} row(s) that match had "
+        f"created, worth {released.made_cash:+,.2f}."
+        if released.made_rows else ""
+    )
+    # **A transfer the act was HANDED is not one it created** (task#5650):
+    # another line's Transfer press made it, and its record passed to this
+    # act when that line's act was undone (ruling#5259).
+    removed_inherited = (
+        f"  It also removed the {inherited.removed} transfer(s) made by a "
+        f"Transfer press, worth {inherited.removed_cash:+,.2f}: that match "
+        f"was the last statement line still matched to each."
+        if inherited.removed else ""
     )
     kept = (
         f"  {released.kept_containers} budget line(s) it created were kept: "
         f"something is still filed under them, or you have edited them since."
         if released.kept_containers else ""
     )
+    # A transfer the Transfer button made stays where another account's line
+    # still rests on it or the owner has made it theirs (rulings 5259, 5423):
+    # money the owner may have expected to go, so the receipt says it stayed,
+    # and who made it.
+    kept_transfers = (
+        f"  {released.kept_made} transfer(s) it made were kept: another "
+        f"account's line is still matched to it, or you have edited it since."
+        if released.kept_made else ""
+    )
+    kept_inherited = (
+        f"  {inherited.kept} transfer(s) made by a Transfer press were kept: "
+        f"another account's line is still matched to it, or you have edited "
+        f"it since."
+        if inherited.kept else ""
+    )
     return (
         "Match undone.  Those statement lines are unexplained again; the days "
-        f"they corrected are unchanged.{removed}{kept}",
+        f"they corrected are unchanged.{removed}{removed_inherited}{kept}"
+        f"{kept_transfers}{kept_inherited}",
         "info",
     )
 

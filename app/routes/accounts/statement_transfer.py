@@ -23,6 +23,7 @@ from app.exceptions import NotFoundError, ValidationError
 from app.routes.accounts._bp import accounts_bp
 from app.routes.accounts._cash_page import load_cash_account_or_404
 from app.schemas.validation.statement_reconcile import other_account_field
+from app.services.balance_at import BalanceContext
 from app.services.statement_match import (
     ReviewScope,
     review_set,
@@ -68,7 +69,9 @@ def statement_reconcile_transfer(account_id, line_id):
         else's line or account gets the same answer as one since explained.
     """
     account = load_cash_account_or_404(account_id)
-    scope = ReviewScope.build(current_user.id, account.id)
+    # Only a route builds a read pass, and the scope takes it (task#2859): its
+    # calendar and basis are the pass's, as the page that drew the pane had.
+    scope = ReviewScope.build(BalanceContext.build(current_user.id), account.id)
     review = review_set(scope)
     subject = review.card_subject(line_id)
     if subject is None or subject.proposal is not None:

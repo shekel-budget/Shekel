@@ -1,6 +1,6 @@
 """The stub programs a stack puts where its settings name them, moved whole from ``_helpers.py``
-so neither module passes the 1,000-line rule (ruling#3544): ``docker``, scripted per run by the
-answers file beside it.
+so neither module passes the 1,000-line rule (ruling#3544): ``docker`` and ``pacman``, each
+scripted per run by the answers file beside it.
 """
 
 from __future__ import annotations
@@ -76,6 +76,11 @@ def _write_fake_docker(bin_dir: pathlib.Path) -> None:
         image_id() {{
             printf 'sha256:%s\\n' "$(printf '%s' "$1" | sha256sum | cut -d' ' -f1)"
         }}
+        # The commit an image was built from, as _commit derives it: a whole
+        # commit id, unlike its reference and its ID.
+        commit_of() {{
+            printf 'commit:%s' "$1" | sha256sum | cut -c1-40
+        }}
         # The image a container runs: what the last `up` after the deploy's
         # own started, once one has, written beside this stub; before then
         # what the deploy's own `up` left, FAKE_CONTAINER_IMAGE_ID for the app
@@ -97,13 +102,19 @@ def _write_fake_docker(bin_dir: pathlib.Path) -> None:
         info) exit 0 ;;
         pull)
             # `docker pull -q <ref>`: only a reference a registry serves
-            # pulls, and pulling it puts it among the images held.
+            # pulls, and pulling it puts it among the images held.  A tag
+            # pulled is held by each of its RepoDigests too, as docker then
+            # finds the image by any of them.
             ref="${{!#}}"
             if ! served "$ref"; then
                 printf 'Error response from daemon: %s: denied\\n' "$ref" >&2
                 exit 1
             fi
             printf '%s\\n' "$ref" >>"$FAKE_HELD_FILE"
+            case "$ref" in
+            *@sha256:*) : ;;
+            *) cat "$FAKE_REPO_DIGESTS_FILE" >>"$FAKE_HELD_FILE" ;;
+            esac
             exit 0
             ;;
         image)
@@ -111,8 +122,27 @@ def _write_fake_docker(bin_dir: pathlib.Path) -> None:
             # image's ID, the target's FAKE_TARGET_IMAGE_ID (an empty one
             # models one that cannot be read), refused in docker's words for
             # one the daemon does not hold, or resolving :latest to its
-            # digests.
+            # digests.  Or its commit, the label the format names.
+            label='{{{{index .Config.Labels "org.opencontainers.image.revision"}}}}'
             for arg in "$@"; do
+                if [ "$arg" = "$label" ]; then
+                    # The commit a held image was built from, its label:
+                    # the target's FAKE_TARGET_COMMIT, which docker prints
+                    # empty for an image without the label, any other's its
+                    # own.  FAKE_LABEL_RC models an inspect that fails.
+                    [ "$FAKE_LABEL_RC" != "0" ] && exit "$FAKE_LABEL_RC"
+                    ref=$(named "$@") || exit 1
+                    if ! held "$ref"; then
+                        printf 'Error response from daemon: No such image: %s\\n' "$ref" >&2
+                        exit 1
+                    fi
+                    if [ "$ref" = "$FAKE_NEW_REF" ]; then
+                        printf '%s\\n' "$FAKE_TARGET_COMMIT"
+                    else
+                        commit_of "$ref"
+                    fi
+                    exit 0
+                fi
                 if [ "$arg" = '{{{{.Id}}}}' ]; then
                     ref=$(named "$@") || exit 1
                     if ! held "$ref"; then
@@ -311,5 +341,47 @@ def _write_fake_docker(bin_dir: pathlib.Path) -> None:
             ;;
         esac
         exit 0
+        """), encoding="utf-8")
+    stub.chmod(0o755)
+
+
+def _write_fake_pacman(bin_dir: pathlib.Path) -> None:
+    """Install a scripted ``pacman`` stub where the stack's settings name it.
+
+    It answers the two questions the deploy asks of production's package, as pacman 7.1 answers
+    them (measured 2026-12-21 on a throwaway root): ``-Q shekel-prod``, its name and version on
+    one line, and ``-Qkk shekel-prod``, a line on stderr for each change to a file of it and
+    exit 1 when there is any.  A package it does not hold is refused in pacman's words, exit 1.
+    Each call's arguments are logged, a line a call, in ``pacman.log`` beside its folder.
+
+    Args:
+        bin_dir: The folder the stack's programs are in.
+    """
+    stub = bin_dir / "pacman"
+    stub.write_text(textwrap.dedent(f"""\
+        #!/usr/bin/env bash
+        # Scripted stand-in for pacman, driven by FAKE_INSTALLED_VERSION (empty:
+        # no package installed) and FAKE_FILES_CHANGED (empty: none changed).
+        . "${{BASH_SOURCE[0]%/*}}/{_FAKE_ANSWERS}"
+        printf '%s\\n' "$*" >>"${{BASH_SOURCE[0]%/*}}/../pacman.log"
+        if [ "$#" -ne 2 ] || {{ [ "$1" != -Q ] && [ "$1" != -Qkk ]; }}; then
+            printf 'stub pacman: unexpected arguments: %s\\n' "$*" >&2
+            exit 2
+        fi
+        if [ "$2" != shekel-prod ] || [ -z "$FAKE_INSTALLED_VERSION" ]; then
+            printf "error: package '%s' was not found\\n" "$2" >&2
+            exit 1
+        fi
+        if [ "$1" = -Q ]; then
+            printf 'shekel-prod %s\\n' "$FAKE_INSTALLED_VERSION"
+            exit 0
+        fi
+        if [ -z "$FAKE_FILES_CHANGED" ]; then
+            printf 'shekel-prod: 12 total files, 0 altered files\\n'
+            exit 0
+        fi
+        printf '%s\\n' "$FAKE_FILES_CHANGED" >&2
+        printf 'shekel-prod: 12 total files, 1 altered file\\n'
+        exit 1
         """), encoding="utf-8")
     stub.chmod(0o755)

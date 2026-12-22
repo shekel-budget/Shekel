@@ -290,6 +290,99 @@ resolve_target() {
    lowercase (got '$new_ref')."
 }
 
+installed_files_differ() {
+    # installed_files_differ <reference>: 0 when production's installed files
+    # are not those of the commit the image was built from, having set
+    # FILES_DIFFER to why and INSTALL_COMMIT to that commit, or to nothing
+    # when the image names none; 1 when they are, having set
+    # INSTALLED_VERSION to the package's version (step#5223, ruling#5433).
+    #
+    # The image's commit is its REVISION_LABEL, a whole commit id.  What is
+    # installed is pacman's answer, the one record of it (ruling#5333):
+    # PRODUCTION_PACKAGE's version, rCOUNT.COMMIT-REL, names the commit it was
+    # built from whole (ruling#5434), compared with the label as one string,
+    # and `pacman -Qkk` exits 1 when a file of it is changed or missing since
+    # its install (measured 2026-12-21, pacman 7.1).  An answer docker or
+    # pacman cannot give is a difference too: what cannot be read cannot be
+    # said to match.  pacman's own error reaches the terminal, above what the
+    # caller prints.
+    local reference="$1" commit version changed
+    FILES_DIFFER=""
+    INSTALL_COMMIT=""
+    INSTALLED_VERSION=""
+    # shellcheck disable=SC2310,SC2311 ## docker() is one call of DOCKER, whose
+    # status is the program's own: errexit being off inside it masks nothing.
+    if ! commit=$(docker image inspect \
+        --format "{{index .Config.Labels \"${REVISION_LABEL}\"}}" "$reference"); then
+        FILES_DIFFER="the commit ${reference} was built from could not be read."
+        return 0
+    fi
+    if ! [[ "$commit" =~ $COMMIT_SHAPE ]]; then
+        FILES_DIFFER="${reference} names no commit in its ${REVISION_LABEL}
+label (it holds '${commit}'), so the files it runs with cannot be told."
+        return 0
+    fi
+    INSTALL_COMMIT="$commit"
+    if ! version=$("$PACMAN" -Q "$PRODUCTION_PACKAGE"); then
+        FILES_DIFFER="pacman names no installed ${PRODUCTION_PACKAGE}, and ${reference}
+was built from ${commit}."
+        return 0
+    fi
+    if ! [[ "$version" =~ ^"${PRODUCTION_PACKAGE} "(r[0-9]+\.([0-9a-f]+)-[0-9]+)$ ]]; then
+        FILES_DIFFER="pacman's line for ${PRODUCTION_PACKAGE}, '${version}', names no commit as its
+version, and ${reference} was built from ${commit}."
+        return 0
+    fi
+    if [ "${BASH_REMATCH[2]}" != "$commit" ]; then
+        FILES_DIFFER="they are commit ${BASH_REMATCH[2]}'s
+(${version}), and ${reference} was built from ${commit}."
+        return 0
+    fi
+    INSTALLED_VERSION="${BASH_REMATCH[1]}"
+    if ! changed=$("$PACMAN" -Qkk "$PRODUCTION_PACKAGE" 2>&1); then
+        FILES_DIFFER="they are commit ${commit}'s, ${reference}'s own, and pacman finds
+files of them changed or missing since their install:
+${changed}"
+        return 0
+    fi
+    return 1
+}
+
+check_installed_files() {
+    # check_installed_files <reference> <refuse|warn>: say whether production's
+    # installed files are those of the commit the image was built from
+    # (`installed_files_differ`), so a dry run reports it.  When they are not,
+    # `warn` says how and goes on, and anything else refuses, with nothing
+    # changed: either way naming the install of that commit's files when the
+    # image names one.  A deploy refuses, since it runs the target under the
+    # files of the target's own commit; a rollback, by hand or automatic,
+    # warns, since it returns to an image that ran under its own commit's
+    # files (ruling#5295, ruling#5433).
+    local reference="$1" said line
+    # shellcheck disable=SC2310 ## a predicate: its answer is the branch.
+    if ! installed_files_differ "$reference"; then
+        log "installed files: ${PRODUCTION_PACKAGE} ${INSTALLED_VERSION}, of the commit"
+        log "  ${reference} was built from, unchanged since their install."
+        return 0
+    fi
+    said="$FILES_DIFFER"
+    if [ -n "$INSTALL_COMMIT" ]; then
+        said+=$'\n'"The install that puts that commit's files in place:"
+        said+=$'\n'"  sudo shekel-install ${INSTALL_COMMIT}"
+    fi
+    if [ "$2" != warn ]; then
+        die "production's installed files are not those of the commit
+   ${reference} was built from: ${said//$'\n'/$'\n'   }
+   A deploy runs its target under the files of the target's own commit
+   (ruling#5295).  Nothing has been changed."
+    fi
+    log "WARN: production's installed files are not those of the commit"
+    log "  ${reference} was built from:"
+    while IFS= read -r line; do
+        log "  ${line}"
+    done <<<"$said"
+}
+
 image_migration_revisions() {
     # Echo the migration filenames an image carries, one per line, C-sorted.
     #

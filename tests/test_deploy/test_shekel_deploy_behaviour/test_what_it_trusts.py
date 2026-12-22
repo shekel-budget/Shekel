@@ -62,6 +62,7 @@ _OPENED = {
     "the tree's own folder": (lambda stack: stack.tree, 0o002),
     "the docker it runs": (lambda stack: stack.bin_dir / "docker", 0o020),
     "the folder holding docker": (lambda stack: stack.bin_dir, 0o002),
+    "the pacman it runs": (lambda stack: stack.bin_dir / "pacman", 0o020),
     "the stack's folder": (lambda stack: stack.shekel_dir, 0o020),
     "the pin's file": (lambda stack: stack.env_file, 0o020),
     "the dumps' folder": (lambda stack: stack.backup_dir, 0o020),

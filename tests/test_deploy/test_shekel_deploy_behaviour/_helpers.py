@@ -19,7 +19,7 @@ from tests.test_deploy._repository import (
     DEPLOY_REFUSALS as _DEPLOY_REFUSALS, DEPLOY_SCRIPT as _DEPLOY_SCRIPT, image_address,
 )
 
-from ._stub_programs import _FAKE_ANSWERS, _write_fake_docker
+from ._stub_programs import _FAKE_ANSWERS, _write_fake_docker, _write_fake_pacman
 
 
 #: The digest of the image the stack runs before a deploy.
@@ -63,6 +63,34 @@ def _image_id(reference: str) -> str:
         A ``sha256:...`` image ID unique to that reference.
     """
     return "sha256:" + hashlib.sha256(reference.encode("ascii")).hexdigest()
+
+
+def _commit(reference: str) -> str:
+    """Return the commit the stub says the image at *reference* was built from, its label.
+
+    Derived from the reference, as the stub ``docker`` derives it, and unlike both the reference
+    and its image ID, so a script that compared a commit with either would be seen.
+
+    Args:
+        reference: An image's full reference, ``<address>@sha256:...``.
+
+    Returns:
+        A whole commit id, 40 hex digits.
+    """
+    return hashlib.sha256(f"commit:{reference}".encode("ascii")).hexdigest()[:40]
+
+
+def _version(commit: str) -> str:
+    """Return the version of production's package built from *commit*, as ``pacman -Q`` prints
+    it: ``rCOUNT.COMMIT-REL``, the whole commit (ruling#5434).
+
+    Args:
+        commit: The commit the package was built from.
+
+    Returns:
+        The version.
+    """
+    return f"r8641.{commit}-1"
 
 
 #: The tree each stack runs: the script and the three files it loads, laid out as an installed
@@ -172,6 +200,7 @@ class _Stack:
         self.record_file = tmp_path / "record" / "checked-versions"
         self.record_file.parent.mkdir()
         _write_fake_docker(self.bin_dir)
+        _write_fake_pacman(self.bin_dir)
         #: What the stub ``cosign`` was handed, a call a line; it accepts every signature until
         #: a test installs another with :func:`_install_cosign`.
         self.cosign_log = _install_cosign(self)
@@ -220,6 +249,7 @@ class _Stack:
             "SHEKEL_DOCKER": str(self.bin_dir / "docker"),
             "SHEKEL_COSIGN": str(self.bin_dir / "cosign"),
             "SHEKEL_CURL": str(self.bin_dir / "curl"),
+            "SHEKEL_PACMAN": str(self.bin_dir / "pacman"),
             "SHEKEL_CHECKED_VERSIONS": str(self.record_file),
             **(overrides or {}),
         }
@@ -234,6 +264,18 @@ class _Stack:
         if not self.record_file.exists():
             return []
         return self.record_file.read_text(encoding="utf-8").splitlines()
+
+    @property
+    def pacman_calls(self) -> list[str]:
+        """Every stub ``pacman`` call's arguments, in order.
+
+        Returns:
+            One line a call; none when pacman was never called.
+        """
+        path = self.root / "pacman.log"
+        if not path.exists():
+            return []
+        return path.read_text(encoding="utf-8").splitlines()
 
     @property
     def docker_environments(self) -> list[tuple[str, str]]:
@@ -278,6 +320,10 @@ class _Stack:
             logs_rc: str = "0", container_image_id: str | None = None,
             migrate_image_id: str | None = None,
             target_image_id: str | None = None,
+            target_commit: str | None = None,
+            label_rc: str = "0",
+            installed: str | None = None,
+            files_changed: str = "",
             repin_compose_rc: str = "0",
             repin_image_id: str = "",
             stop_rc: str = "0",
@@ -333,6 +379,17 @@ class _Stack:
                 *container_image_id*.
             target_image_id: The pulled target's image ID; ``""`` for one
                 that cannot be read.  Defaults to the TARGET's.
+            target_commit: The commit the TARGET's label names; ``""`` for an
+                image without the label.  Defaults to the TARGET's own
+                (:func:`_commit`); every other image's label is its own.
+            label_rc: Exit status for every read of an image's label.
+            installed: The version ``pacman -Q shekel-prod`` prints;
+                ``""`` for no such package.  Defaults to the version built
+                from the TARGET's commit (:func:`_version`), so the installed
+                files are its own.
+            files_changed: What ``pacman -Qkk shekel-prod`` writes to stderr
+                of files changed since their install, which then exits 1;
+                ``""`` for none.
             repin_compose_rc: Exit status for every later ``docker compose
                 up``, a re-pin's.
             repin_image_id: The image ID both containers run after a later
@@ -458,6 +515,14 @@ class _Stack:
                 _image_id(target_reference) if target_image_id is None
                 else target_image_id
             ),
+            "FAKE_TARGET_COMMIT": (
+                _commit(target_reference) if target_commit is None else target_commit
+            ),
+            "FAKE_LABEL_RC": label_rc,
+            "FAKE_INSTALLED_VERSION": (
+                _version(_commit(target_reference)) if installed is None else installed
+            ),
+            "FAKE_FILES_CHANGED": files_changed,
             "FAKE_STOP_RC": stop_rc,
             "FAKE_MIGRATE_CONTAINER": "probe-migrate",
             "FAKE_MIGRATE_RUNNING": migrate_running,

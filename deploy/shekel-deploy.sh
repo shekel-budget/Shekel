@@ -26,6 +26,15 @@
 # other: `shekel-deploy-unchecked`, the launcher started by that name, is
 # outside the `sudo` rule that lets an account run `shekel-deploy`.
 #
+# The files a deploy runs with are the target's own (ruling#5295,
+# ruling#5433).  Production's files, this tree and the compose files among
+# them, are one package, PRODUCTION_PACKAGE, installed from a commit of main
+# by `shekel-install <commit>`; its version names that commit.  A deploy and
+# its dry run refuse while pacman says the package installed was built from
+# another commit than the one the target's label names, or that a file of it
+# is changed or missing since, and name the install of that commit's files.
+# A rollback, by hand or automatic, warns instead and goes on.
+#
 # --rollback takes the full reference of an image this machine's docker holds,
 # the previous pin, as a refusal prints it whole or a deploy printed it as its
 # `current pin:`, and does by hand what the automatic rollback does: it runs
@@ -411,6 +420,16 @@ MOVING_TAG="${SHEKEL_MOVING_TAG:-latest}"
 # call would have refused.
 REFERENCE_SHAPE='^[a-z0-9][a-z0-9._:/-]*@sha256:[0-9a-f]{64}$'
 
+# Production's files and an image's commit (the header's "The files a deploy
+# runs with"): the package production's files are installed as, whose version
+# names the commit it was built from whole (ruling#5434), and the label the
+# release build records an image's commit in, a whole commit id.  Read from no
+# variable: what is checked is production's package, and nothing points the
+# check at another.
+PRODUCTION_PACKAGE="shekel-prod"
+REVISION_LABEL="org.opencontainers.image.revision"
+COMMIT_SHAPE='^[0-9a-f]{40}$'
+
 # Pre-deploy dump target.  The directory and naming match the predeploy dumps
 # the operator has been taking by hand before each migration-bearing release
 # (~/shekel-backups/shekel_prod_predeploy_<label>_<ts>.dump); this automates
@@ -461,14 +480,15 @@ NTFY_TOKEN_FILE="${SHEKEL_NTFY_TOKEN_FILE:-/opt/docker/monitoring/secrets/wud_nt
 HEALTH_TIMEOUT_S="${SHEKEL_HEALTH_TIMEOUT_S:-240}"
 HEALTH_INTERVAL_S="${SHEKEL_HEALTH_INTERVAL_S:-5}"
 
-# The three programs this script runs whose answers decide what a deploy does,
+# The four programs this script runs whose answers decide what a deploy does,
 # by full path (the header's "Where it runs").  Every other program it runs is
 # found on the PATH fixed above.
 DOCKER="${SHEKEL_DOCKER:-/usr/bin/docker}"
 COSIGN="${SHEKEL_COSIGN:-/usr/bin/cosign}"
 CURL="${SHEKEL_CURL:-/usr/bin/curl}"
+PACMAN="${SHEKEL_PACMAN:-/usr/bin/pacman}"
 
-# Each `docker` this script and the two files it loaded run, scripts/
+# Each `docker` this script and the three files it loaded run, scripts/
 # _container_lib.sh among them, which the backup scripts share and which runs
 # `docker` by name: a function is found before any program, so every call
 # reaches DOCKER.  A program that runs another by name finds it on PATH and
@@ -481,8 +501,8 @@ docker() { "$DOCKER" "$@"; }
 # folder, which a deploy writes into, the record of checked versions and its
 # folder, which decide what a rollback may run, and the stack's folder and
 # every entry in it, which compose reads, .env among them.
-for _read in "$DOCKER" "$COSIGN" "$CURL" "$NTFY_TOKEN_FILE" "$ENV_FILE" "$BACKUP_DIR" \
-    "$CHECKED_VERSIONS" "${CHECKED_VERSIONS%/*}"; do
+for _read in "$DOCKER" "$COSIGN" "$CURL" "$PACMAN" "$NTFY_TOKEN_FILE" "$ENV_FILE" \
+    "$BACKUP_DIR" "$CHECKED_VERSIONS" "${CHECKED_VERSIONS%/*}"; do
     trusted "$_read"
 done
 unset -v _read
@@ -581,6 +601,16 @@ OLD_RUNS_HERE=false
 # Whether the automatic rollback may re-pin the previous image
 # (`may_return_to`); false until asked, for the same reason.
 OLD_RECORDED=false
+# What `installed_files_differ` found of the installed files, and what this
+# run does when they are not those of its target's commit
+# (`check_installed_files`): a rollback warns, and a deploy refuses.
+FILES_DIFFER=""
+INSTALL_COMMIT=""
+INSTALLED_VERSION=""
+FILES_ANSWER=refuse
+if $rollback; then
+    FILES_ANSWER=warn
+fi
 
 # shellcheck disable=SC2329 ## invoked indirectly, by the `trap ... EXIT`
 # immediately below; shellcheck does not follow trap handlers.
@@ -690,6 +720,11 @@ if [ "$old_ref" = "$new_ref" ]; then
         --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' \
         2>/dev/null || echo missing)
     if [ "$health" = "healthy" ] || [ "$health" = "none" ]; then
+        # Nor is it said while the files are not the target's: they are asked
+        # of here as a deploy's are (the header's "The files a deploy runs
+        # with"), before the record is written, so a refusal has changed
+        # nothing.
+        check_installed_files "$new_ref" "$FILES_ANSWER"
         # The version running and not yet in the record, as production's is
         # at the install: checked as any target is, and added once both its
         # containers are seen running it healthy.
@@ -731,6 +766,14 @@ elif $rollback; then
 else
     check_signature "$new_ref"
 fi
+
+# ── The installed files ────────────────────────────────────────────
+# After the signature check, so a deploy that checks reads the commit of an
+# image it knows to be the release's own, and before a container is started to
+# read its migrations: a deploy whose target's commit is not the installed
+# files' is refused, and a rollback warned of (the header's "The files a
+# deploy runs with").
+check_installed_files "$new_ref" "$FILES_ANSWER"
 
 # ── Migration pre-flight ───────────────────────────────────────────
 # Before anything is written.  Refuses a target that could not boot against
@@ -824,6 +867,7 @@ if ! compose_up; then
         refuse_to_repin "docker compose up rejected ${new_short}."
     fi
     log "compose up failed; reverting .env to $old_ref."
+    check_installed_files "$old_ref" warn
     save_failed_container_log
     write_env_pin "$old_ref"
     # shellcheck disable=SC2310 ## deliberate: the WARN is the handling.
@@ -886,6 +930,7 @@ if ! repin_is_safe; then
 fi
 
 log "rolling back to $old_ref ..."
+check_installed_files "$old_ref" warn
 save_failed_container_log
 write_env_pin "$old_ref"
 # shellcheck disable=SC2310 ## deliberate: a boolean predicate, and its

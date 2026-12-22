@@ -60,10 +60,11 @@
 # already drops a group whose checks take 60 minutes (rulesets dev-queue and
 # main-queue).  The longest runs, each job's on its own limit's line, are
 # every successful job of every run of this workflow GitHub holds, created
-# 2026-12-11 (the repository's move) to 2026-12-22 (246 runs, every attempt,
-# read from its jobs API; a job listed again, unchanged, under a re-run
-# attempt counts once), and every successful job of the copy in this
-# project's own Gitea, on its six CI machines, 2026-12-21 and 22 (task#5147).
+# 2026-12-11 (the repository's move) to 2026-12-22, 3:27 PM EST (287 runs,
+# every attempt, read from its jobs API; a job listed again, unchanged, under
+# a re-run attempt counts once), and every successful job of the copy in this
+# project's own Gitea, on its six CI machines, 2026-12-21 and 22, to the first
+# run green on both hosts at one commit (25f92ae51; task#5147, task#5997).
 # There a job's first request for an input a push has just pinned waits for
 # the server of CI's inputs to fetch it, for at most 10 minutes, which no
 # limit allows for: the filler stored each new image in 4.7-6.4 s and
@@ -141,7 +142,7 @@ env:
 jobs:
   landing:
     runs-on: ubuntu-26.04
-    timeout-minutes: 5  # longest: 0.65 min (GitHub); none green on the copy yet
+    timeout-minutes: 5  # longest: 0.65 min (GitHub), 0.20 (the copy)
     # The job's own token reads the pull request it judges (its base, head
     # branch and head commit), so this job alone adds ``pull-requests: read``
     # to the workflow's least privilege.  A job's permissions replace the
@@ -222,7 +223,7 @@ jobs:
 
   tools:
     runs-on: ubuntu-26.04
-    timeout-minutes: 25  # longest: 11.37 min (GitHub, run 50982517562, with forge/host), 8.28 (the copy, run 35, with forge/host)
+    timeout-minutes: 30  # longest: 13.38 min (GitHub, run 51157685724), 9.23 (the copy, run 39)
     steps:
       # ── 1. Check out the repository ──────────────────────────────
       - name: Checkout code
@@ -454,7 +455,7 @@ jobs:
 
   test:
     runs-on: ubuntu-26.04
-    timeout-minutes: 50  # longest: 24.50 min (the copy, shard 3), 20.12 (GitHub)
+    timeout-minutes: 55  # longest: 25.22 min (the copy, run 39, shard 3), 20.12 (GitHub)
     strategy:
       # One red shard must not cancel the others: a failing merge gate should
       # report every failure it has, not the first shard's.
@@ -619,7 +620,7 @@ jobs:
   # and no psycopg-c are each refused.
   image:
     runs-on: ubuntu-26.04
-    timeout-minutes: 10  # longest: 3.72 min (GitHub, before this built main's release), 3.15 (the copy)
+    timeout-minutes: 15  # longest: 5.93 min (the copy, run 39), 4.02 (GitHub), each building main's release too
     env:
       # The local name the build loads the image under; it is never pushed.
       IMAGE: shekel:ci
@@ -856,7 +857,7 @@ jobs:
     needs: [landing, tools, tax-law, lint, test, image]
     if: always()
     runs-on: ubuntu-26.04
-    timeout-minutes: 5  # longest: 1.32 min (GitHub); none green on the copy yet
+    timeout-minutes: 5  # longest: 1.32 min (GitHub), 0.18 (the copy)
     steps:
       - name: Checkout code
         uses: $/.github/actions/checkout
@@ -888,7 +889,7 @@ jobs:
   # lint-and-test, so the floor blocks merges.
   polyglot-lint:
     runs-on: ubuntu-26.04
-    timeout-minutes: 5  # longest: 1.70 min (GitHub), 0.85 (the copy)
+    timeout-minutes: 5  # longest: 1.88 min (the copy, run 39), 1.70 (GitHub)
     steps:
       - name: Checkout code
         uses: $/.github/actions/checkout

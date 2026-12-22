@@ -78,7 +78,9 @@ It comes after the machines' network and slots (`network.sh apply`, then `slot.s
 must trust the authority made here.
 
 1. `bubblewrap` and `jq` are installed: `pacman -Q bubblewrap jq`.
+
 2. The filler's account in Gitea and its two files: `forge/gitea/README.md`, "The accounts".
+
 3. From the checkout:
 
    ```bash
@@ -89,8 +91,10 @@ must trust the authority made here.
    `apply` may be run again at any time. It changes nothing that is already right, and repairs what
    a failed run left. The proof waits until the filler has fetched everything. An empty store took
    it under 3 minutes (2026-12-16).
+
 4. The machines' root disk, built and installed as `forge/ci-runner/README.md`, "A machine's
    images", says.
+
 5. The proof from a job's side, from the account whose git holds the sessions' token
    (`forge/gitea/README.md`):
 

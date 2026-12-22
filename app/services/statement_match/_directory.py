@@ -367,10 +367,7 @@ def merchant_activity(account_id: int) -> "dict[int, MerchantActivity]":
         )
         .filter(
             BankStatementLine.account_id == account_id,
-            # Pylint: ``no-member`` -- a false positive on a hybrid: pylint
-            # infers the getter function, where at class level this is the
-            # sealed ``column_property``'s own expression (R-BI16).
-            BankStatementLine.merchant_id.isnot(None),  # pylint: disable=no-member
+            BankStatementLine.merchant_id.isnot(None),
         )
         .group_by(BankStatementLine.merchant_id)
         .all()

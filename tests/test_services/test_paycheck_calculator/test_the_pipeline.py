@@ -12,7 +12,6 @@ from app.services.pay_rhythm import FixedDays
 from app.services.paycheck_calculator import (
     calculate_paycheck,
     PricedLine,
-    DeductionBreakdown,
     Earnings,
     PaycheckBreakdown,
     PeriodInfo,
@@ -36,6 +35,7 @@ class TestPaycheckBreakdownProperties:
     """Verify computed properties on the PaycheckBreakdown dataclass."""
 
     def test_total_pre_tax_sums_deductions(self):
+        """Two pre-tax lines total 200.00 + 50.00 = 250.00."""
         breakdown = PaycheckBreakdown(
             period=PeriodInfo(
                 date(2026, 1, 2), period_id=1, cadence=PayCadence(FixedDays(14)),
@@ -44,10 +44,7 @@ class TestPaycheckBreakdownProperties:
                 annual_salary=Decimal("60000"),
                 base_biweekly=Decimal("2307.69"),
                 gross_biweekly=Decimal("2307.69"),
-            ),
-            taxes=TaxLines(rules=own_year_rules(2026)),
-            deductions=DeductionBreakdown(
-                pre_tax=[
+                lines=(
                     PricedLine(
                         "401k", Decimal("200.00"),
                         paycheck_line_kind_id=_timing_id("pre_tax_deduction"),
@@ -56,12 +53,14 @@ class TestPaycheckBreakdownProperties:
                         "HSA", Decimal("50.00"),
                         paycheck_line_kind_id=_timing_id("pre_tax_deduction"),
                     ),
-                ],
+                ),
             ),
+            taxes=TaxLines(rules=own_year_rules(2026)),
         )
         assert breakdown.deductions.total_pre_tax == Decimal("250.00")
 
     def test_total_post_tax_sums_deductions(self):
+        """Two post-tax lines total 100.00 + 25.00 = 125.00."""
         breakdown = PaycheckBreakdown(
             period=PeriodInfo(
                 date(2026, 1, 2), period_id=1, cadence=PayCadence(FixedDays(14)),
@@ -70,10 +69,7 @@ class TestPaycheckBreakdownProperties:
                 annual_salary=Decimal("60000"),
                 base_biweekly=Decimal("2307.69"),
                 gross_biweekly=Decimal("2307.69"),
-            ),
-            taxes=TaxLines(rules=own_year_rules(2026)),
-            deductions=DeductionBreakdown(
-                post_tax=[
+                lines=(
                     PricedLine(
                         "Roth IRA", Decimal("100.00"),
                         paycheck_line_kind_id=_timing_id("post_tax_deduction"),
@@ -82,12 +78,14 @@ class TestPaycheckBreakdownProperties:
                         "Life Ins", Decimal("25.00"),
                         paycheck_line_kind_id=_timing_id("post_tax_deduction"),
                     ),
-                ],
+                ),
             ),
+            taxes=TaxLines(rules=own_year_rules(2026)),
         )
         assert breakdown.deductions.total_post_tax == Decimal("125.00")
 
     def test_total_taxes_sums_all_tax_fields(self):
+        """The four taxes total 200.00 + 80.00 + 143.08 + 33.46 = 456.54."""
         breakdown = PaycheckBreakdown(
             period=PeriodInfo(
                 date(2026, 1, 2), period_id=1, cadence=PayCadence(FixedDays(14)),
@@ -108,6 +106,7 @@ class TestPaycheckBreakdownProperties:
         assert breakdown.taxes.total == Decimal("456.54")
 
     def test_empty_deductions_return_zero(self):
+        """A paycheck with no lines and no taxes totals 0 in each section."""
         breakdown = PaycheckBreakdown(
             period=PeriodInfo(
                 date(2026, 1, 2), period_id=1, cadence=PayCadence(FixedDays(14)),
@@ -132,12 +131,13 @@ class TestPaycheckBreakdownProperties:
         kind id passed by POSITION (after the account and line ids) is refused
         too, so none can be slipped in as the wrong figure.
         """
-        # Pylint: ``missing-kwoa`` -- the omitted keyword IS the case under test.
         with pytest.raises(TypeError, match="paycheck_line_kind_id"):
+            # Pylint: ``missing-kwoa`` -- the omitted keyword IS the case under test.
             PricedLine("401k", Decimal("200.00"))  # pylint: disable=missing-kwoa
         with pytest.raises(TypeError):
-            # Pylint: ``missing-kwoa`` -- the kind passed by position IS the case under test.
-            PricedLine(  # pylint: disable=missing-kwoa
+            # Pylint: ``missing-kwoa``, ``too-many-function-args`` -- the kind passed by
+            # position IS the case under test.
+            PricedLine(  # pylint: disable=missing-kwoa,too-many-function-args
                 "401k", Decimal("200.00"), None, None,
                 _timing_id("pre_tax_deduction"),
             )
@@ -724,11 +724,6 @@ class TestNegativeAndBoundaryPaths:
         zero in the pipeline is prevented by the value not existing rather
         than by a falsy-coalesce nobody could see.
         """
-        from app.services.pay_calendar import (  # pylint: disable=import-outside-toplevel
-            PayCadence,
-            PayCalendarError,
-        )
-
         with pytest.raises(PayCalendarError):
             PayCadence(FixedDays(0))
 

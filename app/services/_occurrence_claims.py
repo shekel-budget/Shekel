@@ -74,8 +74,9 @@ class AnswersBy(Enum):
       **R-BAL25**, **R-BAL94**, ``idx_transactions_template_scenario_occurrence``):
       a one-off's row, a cleared schedule's survivor, or a row on a date its
       schedule does not name, so a schedule added later that names that date
-      finds the row there (decided on step#5216, "What a row with no place
-      answers, and a cleared schedule's rows");
+      finds the row there and takes it into its line, writing the place onto
+      it (decided on step#5216, "What a row with no place answers, and a
+      cleared schedule's rows"; ``_recurrence_maintain.MaintainWork.taken_into_line``);
     * ``PAYCHECK`` -- a row with no date answers no occurrence and holds its
       paycheck whole (finding **REC-516**, ``..._undated``).
 

@@ -353,10 +353,12 @@ def _apply_maintain_work(work, derived, template, scenario_id, projected_id):
 
     Returns:
         ``(created, updated)`` -- the rows this pass added and the rows it
-        brought into line.
+        brought into line.  A row taken into the line
+        (``work.taken_into_line``) is in neither unless the update loop also
+        reached it.
     """
-    # ``occurs_on`` and ``place_in_line`` are deliberately absent from this
-    # loop, and that is plan step **R17**'s central claim: a row's OCCURRENCE
+    # ``occurs_on`` and ``place_in_line`` are deliberately absent from the
+    # update loop, and that is plan step **R17**'s central claim: a row's OCCURRENCE
     # is what it IS, not something its definition re-derives per pass.  Neither
     # is in ``DerivedRowFields``, so this splat cannot reach them, and a
     # maintained row therefore keeps the occurrence it was created for.  What a
@@ -387,6 +389,16 @@ def _apply_maintain_work(work, derived, template, scenario_id, projected_id):
     # ``_recurrence_maintain.classify_maintain_work`` routes an IMMUTABLE, an
     # OVERRIDDEN and a soft-DELETED row away from ``work.update`` before this
     # loop sees them, so a figure a human authored is never overwritten here.
+    #
+    # **The one exception to "a row keeps its place" is a row that held none**
+    # (task#5768): a one-off's row or a cleared schedule's survivor on a date
+    # the rule now names is taken into its line, in whatever state, and the
+    # place is the only thing written on a paid one.  No created row takes a
+    # place written here: a row with no place on an occurrence's date already
+    # blocks its create.
+    for row, place in work.taken_into_line:
+        row.place_in_line = place
+
     updated = []
     for row in work.update:
         for field, value in derived.kept[row.id]._asdict().items():

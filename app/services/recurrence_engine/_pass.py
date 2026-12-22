@@ -181,7 +181,8 @@ def _named_by(plan, existing, schedule, effective_from) -> NamedOccurrences:
     :func:`~app.services._occurrence_claims.answer_key`): a row with a place in
     its schedule's line by its place, a dated row with no place by its date --
     the row a schedule added later finds on a date it names, which it takes into
-    its line rather than owing the date again (R-BAL25, R-BAL94).  The claims
+    its line rather than owing the date again (R-BAL25, R-BAL94): the place is
+    written onto it (``MaintainWork.taken_into_line``, task#5768).  The claims
     the create arm reads ask the same key, so a row this keeps is never written
     beside.  A dated row is kept for one of three reasons, asked in this order:
 
@@ -230,7 +231,9 @@ def _named_by(plan, existing, schedule, effective_from) -> NamedOccurrences:
             )
         elif schedule.is_left_over(row, effective_from):
             kept[row.id] = None
-    return NamedOccurrences(placements=placements, kept=kept)
+    return NamedOccurrences(
+        placements=placements, kept=kept, line=() if plan is None else plan.line,
+    )
 
 
 def _derived_rows(

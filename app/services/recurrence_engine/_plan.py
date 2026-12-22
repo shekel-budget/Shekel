@@ -127,6 +127,13 @@ class GenerationPlan(NamedTuple):
             two keys a row may answer it by (step#5216), beside the paycheck that
             funds it: ``None`` for a date before the owner's first payday, which
             has none.
+        line: Every placement the walk gives, through the schedule's horizon:
+            those this pass writes, those out of its reach, those past the saved
+            paychecks and those the books drop.  What a row with no place is
+            taken into (task#5768): a row on one of these dates answers that
+            occurrence by its date (**R-BAL25**, **R-BAL94**), wherever it sits,
+            so the place is the line's to write onto it, never the pass's reach
+            to decide.
         projected_id: The ``Projected`` status id every generated row carries.
 
     **It carried a fourth field until plan step C2-b2**, ``gaps`` -- the
@@ -146,6 +153,7 @@ class GenerationPlan(NamedTuple):
 
     placements: tuple[PlannedOccurrence, ...]
     out_of_reach: tuple[OccurrencePlacement, ...]
+    line: tuple[OccurrencePlacement, ...]
     projected_id: int
 
 
@@ -382,5 +390,6 @@ def resolve_generation_plan(
     return GenerationPlan(
         placements=tuple(placements),
         out_of_reach=_named_out_of_reach(reading, schedule, effective_from),
+        line=(*reading.placements, *reading.below_the_books),
         projected_id=ref_cache.status_id(StatusEnum.PROJECTED),
     )

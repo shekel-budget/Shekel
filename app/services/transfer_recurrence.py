@@ -765,8 +765,16 @@ def _apply_maintain_work(work, derived, template, scenario_id, projected_id):
 
     Returns:
         ``(created, updated)`` -- the rows this pass added and the rows it
-        brought into line.
+        brought into line.  A transfer taken into the line
+        (``work.taken_into_line``) is in neither unless the update arm also
+        sent it fields.
     """
+    # A transfer with no place on a date the rule names is taken into its line
+    # in whatever state (task#5768), through the transfer service's own act for
+    # it: ``update_transfer`` refuses a deleted transfer.
+    for xfer, place in work.taken_into_line:
+        transfer_service.take_into_the_line(xfer, place)
+
     updated = []
     for xfer in work.update:
         changed = {

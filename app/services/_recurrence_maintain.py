@@ -182,10 +182,16 @@ class NamedOccurrences(NamedTuple):
             here and why).  One mapping, read by the decision (a dated row not in it is
             retired) and by the dates derived for each row, so no row is kept without
             its date being settled.
+        line: Every occurrence the rule's walk names, whatever this pass can reach
+            (``recurrence_engine.GenerationPlan.line``), duck-typed as *placements*
+            is but with a ``period`` that may be ``None`` or unsaved: what a row with
+            no place is taken into (:attr:`MaintainWork.taken_into_line`).  Empty
+            for a definition that repeats no more.
     """
 
     placements: tuple
     kept: dict
+    line: tuple
 
 
 class MaintainWork(NamedTuple):
@@ -212,6 +218,13 @@ class MaintainWork(NamedTuple):
         retire: Rows the rule no longer names, first funded by a paycheck this
             pass could write into, that carry nothing of the owner's, to be
             deleted.
+        taken_into_line: ``(row, place_in_line)`` for every row with no place
+            in a schedule's line that answers, by its date, an occurrence the
+            rule names whose place no row holds (task#5768): the place is
+            written onto it, whatever its state and wherever it sits, so it
+            answers the occurrence by the key a re-dating carries
+            (:func:`_taken_into_line`).  A row here may also be in *update* or a
+            conflict list; the place is the one thing written on a paid one.
         overridden_ids: Conflicts -- the owner set this row's amount by hand.
         deleted_ids: Conflicts -- the owner removed this row.
         retained_ids: Conflicts -- the row carries the owner's own records, and
@@ -222,6 +235,7 @@ class MaintainWork(NamedTuple):
     update: list
     create_in: "list[PlacedRow]"
     retire: list
+    taken_into_line: "list[tuple[object, int]]"
     overridden_ids: "list[int]"
     deleted_ids: "list[int]"
     retained_ids: "list[int]"
@@ -456,6 +470,16 @@ def classify_maintain_work(
     build and it is what stops a future arm that routes an undated row back to
     ``retire`` from silently re-creating the pairing.
 
+    **The claims are read over the rule's whole line, not the occurrences this
+    pass writes alone** (task#5768), because the same rows answer a second
+    question: which rows with no place a schedule takes into its line
+    (:attr:`MaintainWork.taken_into_line`).  A schedule added to a one-off, or
+    a cleared schedule added again, meets rows answering its dates by date,
+    paid ones in paychecks long ended among them, and the place it writes on
+    each is what a later re-dating carries.  The create arm still asks only
+    *named.placements*: an occurrence's keys are its own, so a row read for
+    another of the line's occurrences blocks none of them.
+
     **Shared by both engines since plan step R10-b, over two ID SETS rather
     than a model.**  Every question this asks about a row is one both a
     Transaction and a Transfer answer identically, and the two that are NOT
@@ -489,7 +513,10 @@ def classify_maintain_work(
     Returns:
         The :class:`MaintainWork` this pass should apply.
     """
-    work = MaintainWork([], [], [], [], [], [])
+    work = MaintainWork(
+        update=[], create_in=[], retire=[], taken_into_line=[],
+        overridden_ids=[], deleted_ids=[], retained_ids=[],
+    )
     for row in existing:
         hold = owner_hold_on(row)
         if hold == BLOCK_IMMUTABLE:
@@ -533,10 +560,11 @@ def classify_maintain_work(
         work.update.append(row)
 
     retiring = {row.id for row in work.retire}
-    claims = OccurrenceClaims.over([
-        row for row in rows_claiming(selector, named.placements)
+    claimants = [
+        row for row in rows_claiming(selector, named.line)
         if row.id not in retiring
-    ])
+    ]
+    claims = OccurrenceClaims.over(claimants)
     work.create_in.extend(
         PlacedRow(
             placement.period.period_id, placement.occurrence,
@@ -545,7 +573,58 @@ def classify_maintain_work(
         for placement in named.placements
         if not claims.blocks(placement)
     )
+    work.taken_into_line.extend(_taken_into_line(claimants, named.line))
     return work
+
+
+def _taken_into_line(claimants, line) -> "list[tuple[object, int]]":
+    """Return each row with no place that *line* takes in, with the place it takes.
+
+    **A schedule that names a date a row with no place answers takes that row
+    into its line** (task#5768, decided on step#5216 in "What a row with no
+    place answers, and a cleared schedule's rows"): rulings **R-BAL25** and
+    **R-BAL94** say a one-off's row, and a cleared schedule's survivor, answer
+    their date, so a schedule added later that names the date adopts the row.
+    The claims read already honours that by the date
+    (:class:`~app.services._occurrence_claims.AnswersBy`); writing the place
+    makes it durable, so when task#5689's re-dating moves the line's dates the
+    row goes with its place rather than leaving its occurrence owed again.
+    Every state is taken in -- paid, re-priced, deleted -- because every state
+    claims (:meth:`~app.services._occurrence_claims.OccurrenceClaims.over`).
+
+    **A place some row already holds is not taken**, in any state, because
+    that row answers it.  The migration placed every row on a date its
+    schedule named, and a clear takes every place away, so the rows a schedule
+    meets with no place are a one-off's and a cleared schedule's, none of them
+    beside a placed one.  The exception is a row on a date its schedule did
+    not name when the migration ran (four on the 2026-12-22 dump, all dated
+    before their rule's start after its day moved): an edit that moves the
+    start or the day can make the rule name such a date while another row
+    holds its place, and taking it in would give two live rows one place,
+    which ``idx_transactions_template_scenario_place`` (and its transfer twin)
+    refuses.  It keeps answering its date, as it did.
+
+    Args:
+        claimants: The rows the claims read returned for *line*, less those
+            the pass retires: every row holding one of the line's places, every
+            row with no place on one of its dates, and every undated row in one
+            of its paychecks, in any state.
+        line: :attr:`NamedOccurrences.line`.  The walk gives each date one place.
+
+    Returns:
+        ``(row, place)`` pairs, a deleted row and a live one on one date both
+        taking the place (the place index holds only live rows, as the date
+        index did).
+    """
+    held = {row.place_in_line for row in claimants if row.place_in_line is not None}
+    place_on = {placement.occurrence: placement.place_in_line for placement in line}
+    return [
+        (row, place_on[row.occurs_on])
+        for row in claimants
+        if row.place_in_line is None
+        and row.occurs_on in place_on
+        and place_on[row.occurs_on] not in held
+    ]
 
 
 def rows_this_pass_may_maintain(selector, schedule, effective_from) -> list:

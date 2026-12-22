@@ -252,11 +252,12 @@ def take_the_places_away(template: TransferTemplate) -> None:
     which a cleared line's place would otherwise hold: the claims read would
     count the old transfer as answering the new line's place, dropping that
     payment with no word, and the place index would refuse one written there.
-    Every transfer loses its place, whatever its state -- a paid or a deleted
-    one too, since a deleted transfer's place blocks a write as a live one's
-    does -- and in every scenario.  A transfer template is the one definition
-    whose schedule a door clears: a transaction definition's update schema
-    refuses "Does not repeat" (ruling **R-BAL23**).
+    The new line takes a transfer answering one of its dates into it
+    (:func:`take_into_the_line`).  Every transfer loses its place, whatever its
+    state -- a paid or a deleted one too, since a deleted transfer's place
+    blocks a write as a live one's does -- and in every scenario.  A transfer
+    template is the one definition whose schedule a door clears: a transaction
+    definition's update schema refuses "Does not repeat" (ruling **R-BAL23**).
 
     No two live transfers of the template share a date as their places go, so
     the narrowed date index (``idx_transfers_template_scenario_occurrence``)
@@ -277,6 +278,35 @@ def take_the_places_away(template: TransferTemplate) -> None:
         Transfer.place_in_line.isnot(None),
     ):
         xfer.place_in_line = None
+
+
+def take_into_the_line(xfer: Transfer, place_in_line: int) -> None:
+    """Write *place_in_line* onto *xfer*, a transfer with no place its schedule now names.
+
+    **The other half of** :func:`take_the_places_away`: a schedule added to a
+    one-time transfer's definition, or added again after a clear, takes the
+    transfer answering one of its dates into its line (task#5768, decided on
+    step#5216 in "What a row with no place answers, and a cleared schedule's
+    rows"), so a later re-dating carries it with its place.  The maintain
+    pass's writer calls it (``transfer_recurrence._apply_maintain_work``) for
+    the pairs ``_recurrence_maintain.classify_maintain_work`` decided, which
+    holds the two refusals: only a transfer with no place, on a date whose
+    place no transfer holds.
+
+    **It writes the column alone rather than through**
+    :func:`~app.services.transfer_service.update_transfer`, for the reason
+    :func:`take_the_places_away` does: the act reaches every state, and that
+    door refuses a deleted transfer (a deleted transfer takes no money, ruling
+    **R-CC89**).  The place moves no money and no date: the transfer answered
+    this occurrence by its date before, and answers it by its place now.
+
+    Args:
+        xfer: A transfer of a definition with a schedule, holding no place, in
+            any state.  Written through the ORM under its version counter;
+            nothing is flushed here.
+        place_in_line: The place the schedule's walk gives the transfer's date.
+    """
+    xfer.place_in_line = place_in_line
 
 
 def reject_a_day_another_row_answers(xfer: Transfer, day: date | None) -> None:

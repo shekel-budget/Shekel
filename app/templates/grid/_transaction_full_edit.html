@@ -881,12 +881,15 @@
          definition's own edit form, which opens on the cadence placeholder
          so nothing is authored by accident (R-BAL32).  The placed row is
          adopted by a rule that names its date, else replaced by the rule's
-         own (R-BAL25). #}
+         own (R-BAL25).  Not for a row of a card's Cash back item
+         (step#1038): it never repeats, and its edit form refuses it. #}
+      {% if can_repeat %}
       <div class="mb-2">
         <a class="small" href="{{ url_for('templates.edit_template', template_id=txn.template_id) }}">
           <i class="bi bi-arrow-repeat"></i> Make this repeat
         </a>
       </div>
+      {% endif %}
       {% endif %}
     </div>
 

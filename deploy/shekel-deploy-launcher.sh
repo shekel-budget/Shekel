@@ -62,32 +62,18 @@
 # (packages/shekel-prod).  `systemd-run` is started with no environment at
 # all, so nothing of the caller's that `sudo` keeps reaches it either.
 #
-# The lock (step#5223, task#5299).  An install replaces the tree's files in
-# place, so a run must never read some of them before an install and the rest
-# after.  The unit's command takes the lock every apply holds, homelab-apply's
-# and shekel-install's (forge/host/homelab_apply.py, LOCK), before it opens
-# any file of the tree, and becomes the entry, which holds it to the run's
-# end, as do the programs it starts.  So an install never replaces a file
-# under a run, and a run never starts during an install: while one holds the
-# lock, the unit says so and runs nothing, exit 1, and an apply started
-# during a run is refused.  A lock taken by the entry itself would come after
-# bash had opened it, a file an install may already have replaced; flock(1)
-# taking it for the entry says nothing of why it stops, and its exit status
-# for a held lock could be the deploy's own, passed up from a container.
+# The lock (step#5223, task#5299, task#6014).  An install replaces the tree's
+# files in place, so a run must never read some of them before an install and
+# the rest after.  The unit's command is homelab-apply's own,
+# homelab-apply-hold (forge/host/alone.py), which takes the lock every install
+# holds before any file of the tree is opened, and becomes the entry, which
+# holds it to the run's end, as do the programs it starts.  So an install never
+# replaces a file under a run, and a run never starts during an install: while
+# one is made, the unit says so and runs nothing, exit 1.  Where the lock is and
+# how it is taken are that program's alone, since the two packages are installed
+# from two branches, and a path spelled here too could part from its own.
 
 set -euo pipefail
-
-_LOCK=/var/lib/homelab-apply/lock
-# The unit's command: $1 the lock, $2 the entry, then the entry's arguments.
-# shellcheck disable=SC2016 # its variables are the unit's, expanded where it runs
-_HOLDING='exec 9<>"$1"
-if ! /usr/bin/flock --nonblock 9; then
-    printf "[shekel-deploy] ERROR: an install is running, holding %s: %s\n" "$1" \
-        "run it again once the install ends; nothing was changed." >&2
-    exit 1
-fi
-shift
-exec "$@"'
 
 _self=$(/usr/bin/readlink -f -- "${BASH_SOURCE[0]}")
 case "${BASH_SOURCE[0]##*/}" in
@@ -98,4 +84,4 @@ case "${BASH_SOURCE[0]##*/}" in
 esac
 exec /usr/bin/env -i /usr/bin/systemd-run --unit=shekel-deploy --collect \
     --expand-environment=no --wait --verbose --quiet --output=cat \
-    -- /usr/bin/bash -p -c "$_HOLDING" shekel-deploy "$_LOCK" "${_self%/*}/${_entry}" "$@"
+    -- /usr/bin/homelab-apply-hold "${_self%/*}/${_entry}" "$@"

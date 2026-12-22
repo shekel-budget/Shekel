@@ -19,15 +19,20 @@
 # imports them).
 #
 # Installed:
-#   /usr/lib/homelab-apply/*.py          the two commands and the modules they
+#   /usr/lib/homelab-apply/*.py          the commands and the modules they
 #                                        import
 #   /usr/lib/homelab-apply/sources.toml  the sources file, which homelab-apply
 #                                        reads beside its own file
-#   /usr/bin/homelab-apply               links to the two commands, which
+#   /usr/bin/homelab-apply               links to two commands, which
 #   /usr/bin/root-inputs-check           Python follows to find the modules;
 #   /usr/bin/shekel-install              shekel-install is homelab-apply's,
 #                                        which takes which it is from the
 #                                        link's name
+#   /usr/bin/homelab-apply-hold          links to the command that takes the
+#                                        lock every install holds and becomes
+#                                        the program it is given, which
+#                                        production's deploy is started by
+#                                        (packages/shekel-prod depends on it)
 #   /usr/lib/systemd/system/root-inputs-check.service
 #   /usr/lib/systemd/system/root-inputs-check.timer
 #                                        the check each night
@@ -56,6 +61,7 @@ package() {
     install -d -m 0755 "${lib}" "${pkgdir}/usr/bin" "${units}/timers.target.wants"
 
     install -m 0755 -t "${lib}" \
+        "${host}/alone.py" \
         "${host}/homelab_apply.py" \
         "${host}/root_inputs_check.py"
     install -m 0644 -t "${lib}" \
@@ -75,6 +81,7 @@ package() {
         "${host}/walk.py"
     ln -s ../lib/homelab-apply/homelab_apply.py "${pkgdir}/usr/bin/homelab-apply"
     ln -s ../lib/homelab-apply/homelab_apply.py "${pkgdir}/usr/bin/shekel-install"
+    ln -s ../lib/homelab-apply/alone.py "${pkgdir}/usr/bin/homelab-apply-hold"
     ln -s ../lib/homelab-apply/root_inputs_check.py "${pkgdir}/usr/bin/root-inputs-check"
 
     install -m 0644 -t "${units}" \

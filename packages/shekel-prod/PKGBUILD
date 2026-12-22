@@ -73,6 +73,11 @@
 #                                            (measured 2026-12-22), and the
 #                                            deploy then refuses
 #
+# It depends on homelab-apply, whose homelab-apply-hold the launcher starts
+# every run by (forge/host/alone.py), so pacman refuses it without.  One from
+# before that command cannot install this package: its sources name no branch
+# that does.
+#
 # Made on the host and in no package: .env and secrets/ in /etc/shekel, and
 # postgres's certificate and key beside provision_roles.sh, which the
 # installed generate_pg_cert.sh makes.  /var/lib/shekel
@@ -86,6 +91,7 @@ pkgver="${HOMELAB_APPLY_PKGVER:?homelab-apply builds this package}"
 pkgrel=1
 pkgdesc="Shekel production's deploy and its stack's files, root's"
 arch=(any)
+depends=(homelab-apply)
 
 package() {
     local tree="${startdir}/../.." stack="${pkgdir}/etc/shekel"

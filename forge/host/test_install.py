@@ -1,18 +1,17 @@
 """homelab-apply's install: every package in one transaction, then the record, the restart and the
-branch root keeps, each only once the install is done, and one apply at a time.
+branch root keeps, each only once the install is done.  ``test_alone.py`` has the lock it holds.
 
 Each case runs the whole apply (``homelab_apply.apply``) at a terminal where Josh types the
 commit's first characters, onto a throwaway machine whose systemctl only notes what it is told
 (``throwaway.new_machine``).
 """
 
-import fcntl
 from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
-from homelab_apply import Host, apply, install_production
+from homelab_apply import apply
 from machine import Machine
 from mirror import Mirror, installed
 from refusal import Refusal, Unfinished
@@ -20,8 +19,9 @@ from sources import Source
 from throwaway import (BOTH, Repository, failing, host, make, pkgbuild, service, terminal, told,
                        units)
 
-# alpha's unit, which the throwaway machine's systemctl says is not running.
-_ALPHA_STATE = "is-active -- alpha.service"
+# How an install that is made reads the state of alpha's unit, which the throwaway machine's
+# systemctl says is not running: for the diff Josh is shown, and again once it holds the lock.
+_ALPHA_STATE = ["is-active -- alpha.service"] * 2
 
 # What the end of an apply prints when root-inputs-check finds nothing.
 _CHECKED = "root-inputs-check finds no file root acts on that another account can write\n"
@@ -36,8 +36,8 @@ _TIMED = BOTH | {"packages/alpha/PKGBUILD": pkgbuild(
              f'install -d "{_UNITS}/timers.target.wants"\n'
              f'ln -s ../alpha.timer "{_UNITS}/timers.target.wants/alpha.timer"')}
 
-# alpha's two units, which the throwaway machine's systemctl says are not running.
-_TIMED_STATE = "is-active -- alpha.service alpha.timer"
+# How it reads the states of alpha's two units, neither running.
+_TIMED_STATE = ["is-active -- alpha.service alpha.timer"] * 2
 
 
 def _sources(name: str, repository: Repository, rule: str, branches: dict[str, str]) -> str:
@@ -80,7 +80,7 @@ def test_an_approved_apply_installs_records_and_restarts(
     assert (machine.root / "usr/lib/alpha/run").read_text(encoding="utf-8") == "echo alpha\n"
     assert (machine.root / "etc/beta.conf").read_text(encoding="utf-8") == "beta = 1\n"
     assert _recorded(tmp_path, "shekel", "dev") == commit
-    assert told(machine) == [_ALPHA_STATE, "daemon-reload", "try-restart -- alpha.service"]
+    assert told(machine) == [*_ALPHA_STATE, "daemon-reload", "try-restart -- alpha.service"]
     assert capsys.readouterr().out.endswith(
         f"{commit} is recorded as installed from dev\n"
         f"systemd reloaded its units; restarted if running: alpha.service\n{_CHECKED}")
@@ -102,7 +102,7 @@ def test_the_transaction_fails_whole(
         Path("etc"), Path("etc/beta.conf")]
     assert (machine.root / "etc/beta.conf").read_text(encoding="utf-8") == "by hand\n"
     assert not _recorded(tmp_path, "shekel", "dev")
-    assert told(machine) == [_ALPHA_STATE]
+    assert told(machine) == _ALPHA_STATE
 
 
 def test_once_installed_root_moves_the_branch_it_keeps(
@@ -158,7 +158,7 @@ def test_each_step_after_the_install_runs_though_one_before_it_failed(
             failing(machine))
     assert machine.installed() == {"alpha", "beta"}
     assert _recorded(tmp_path, "homelab", "main") == commit
-    assert told(machine) == [_ALPHA_STATE, "daemon-reload"]
+    assert told(machine) == [*_ALPHA_STATE, "daemon-reload"]
 
 
 def test_a_package_that_changes_nothing_restarts_no_unit(
@@ -172,7 +172,7 @@ def test_a_package_that_changes_nothing_restarts_no_unit(
     commit = shekel.commit("beta", {"packages/beta/beta.conf": "beta = 2\n"})
     _apply(commit, tmp_path, sources, machine)
     assert (machine.root / "etc/beta.conf").read_text(encoding="utf-8") == "beta = 2\n"
-    assert told(machine)[3:] == ["daemon-reload"]
+    assert told(machine)[4:] == ["daemon-reload"]
     assert _recorded(tmp_path, "shekel", "dev") == commit
 
 
@@ -191,26 +191,6 @@ def test_a_branch_that_does_not_take_the_commit_keeps_its_record(
     assert (_recorded(tmp_path, "shekel", "dev"), _recorded(tmp_path, "shekel", "main")) == (
         unreleased, released)
     assert (machine.root / "usr/lib/alpha/run").read_text(encoding="utf-8") == "echo two\n"
-
-
-@pytest.mark.parametrize("door", [apply, install_production], ids=["homelab-apply",
-                                                                     "shekel-install"])
-def test_a_second_apply_while_one_runs_is_refused(
-        shekel: Repository, write_sources: Callable[[str], Path], machine: Machine,
-        tmp_path: Path, door: Callable[[str, Host], None]) -> None:
-    """Another apply, or production's deploy, holds the lock: this one, by either name, is
-    refused before it opens a terminal, fetches or builds anything."""
-    commit = shekel.commit("packages", BOTH)
-    sources = write_sources(_sources("shekel", shekel, "reachable from branch",
-                                     {"dev": '"alpha", "beta"'}))
-    lock = tmp_path / "lock"
-    with lock.open("w", encoding="utf-8") as held:
-        fcntl.flock(held, fcntl.LOCK_EX)
-        with pytest.raises(Refusal, match=f"^another apply, or production's deploy, is running, "
-                                          f"holding {lock}: one of them runs at a time$"):
-            door(commit, host(tmp_path, sources, machine, tmp_path / "no terminal"))
-    assert not (tmp_path / "mirrors").exists()
-    assert not machine.installed()
 
 
 def test_a_file_the_check_finds_is_reported_after_the_install(
@@ -239,7 +219,7 @@ def test_an_apply_starts_each_unit_a_package_enables(
     commit = shekel.commit("packages", _TIMED)
     _apply(commit, tmp_path, write_sources(_sources(
         "shekel", shekel, "reachable from branch", {"dev": '"alpha", "beta"'})), machine)
-    assert told(machine) == [_TIMED_STATE, "daemon-reload",
+    assert told(machine) == [*_TIMED_STATE, "daemon-reload",
                              "try-restart -- alpha.service alpha.timer", "start -- alpha.timer"]
     out = capsys.readouterr().out
     assert ("  the units it enables, started if not running: alpha.timer (now inactive)\n"
@@ -260,7 +240,7 @@ def test_a_package_that_changes_nothing_starts_no_unit(
     capsys.readouterr()
     _apply(shekel.commit("beta", {"packages/beta/beta.conf": "beta = 2\n"}), tmp_path, sources,
            machine)
-    assert told(machine)[4:] == ["daemon-reload"]
+    assert told(machine)[5:] == ["daemon-reload"]
     assert "started if not running" not in capsys.readouterr().out
 
 
@@ -279,4 +259,4 @@ def test_a_failed_start_is_reported_after_the_install(
             failing(machine))
     assert machine.installed() == {"alpha", "beta"}
     assert _recorded(tmp_path, "shekel", "dev") == commit
-    assert told(machine) == [_TIMED_STATE, "daemon-reload", "start -- alpha.timer"]
+    assert told(machine) == [*_TIMED_STATE, "daemon-reload", "start -- alpha.timer"]

@@ -10,6 +10,7 @@ under a throwaway database would refuse its dependencies.
 
 import dataclasses
 import json
+import os
 import subprocess
 from pathlib import Path
 
@@ -27,11 +28,11 @@ _NAME = "homelab-apply"
 _LIB = "usr/lib/homelab-apply"
 _UNITS = "usr/lib/systemd/system"
 
-# Run in the installed tree: the file of each module the two commands import from it, and the
+# Run in the installed tree: the file of each module the commands import from it, and the
 # sources file homelab-apply reads.
 _IMPORTED = """import json, sys
 sys.path.insert(0, sys.argv[1])
-import homelab_apply, root_inputs_check
+import alone, homelab_apply, root_inputs_check
 print(json.dumps({"imported": sorted(module.__file__ for module in list(sys.modules.values())
                                      if getattr(module, "__file__", None)
                                      and module.__file__.startswith(sys.argv[1] + "/")),
@@ -106,9 +107,21 @@ def test_each_command_runs_from_the_link_the_package_installs(
     assert ran.stdout.startswith(f"usage: {command} ")
 
 
+def test_the_deploys_launcher_starts_it_by_a_command_the_package_installs(
+        installed: _Installed) -> None:
+    """What production's launcher hands ``systemd-run`` to start is this package's link to
+    ``alone.py``, a program: a launcher naming one no package installs would start no deploy."""
+    launcher = (_TREE / "deploy" / "shekel-deploy-launcher.sh").read_text(encoding="utf-8")
+    started = launcher.rpartition("\n    -- ")[2].split()[0]
+    assert started == "/usr/bin/homelab-apply-hold"
+    program = (installed.root / started.lstrip("/")).resolve()
+    assert program == (installed.root / _LIB / "alone.py").resolve()
+    assert os.access(program, os.X_OK)
+
+
 def test_the_package_holds_every_module_the_commands_import_and_no_other(
         installed: _Installed) -> None:
-    """Every Python file the package installs is one the two commands import, and each they
+    """Every Python file the package installs is one the commands import, and each they
     import from it is there: no test's file, and no module left out.  The sources file
     homelab-apply reads is the one installed beside it."""
     lib = installed.root / _LIB

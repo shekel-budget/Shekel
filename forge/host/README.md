@@ -19,8 +19,7 @@ his phone (step#5226).
 
 `homelab-apply COMMIT` takes the full 40-character id of a commit. In order:
 
-1. It refuses unless it runs as root and from a terminal, and while another apply, or production's
-   deploy, holds its lock.
+1. It refuses unless it runs as root and from a terminal.
 2. It fetches the commit into root's own mirror of the source holding it, never from a checkout. The
    sources are `sources.toml`, beside the program (`sources.py`). Today it names one, Shekel, with
    two branches, each of which takes a commit it holds, so only what landed past CI is installed:
@@ -40,15 +39,24 @@ his phone (step#5226).
    on is shown as its escape.
 5. It asks for the first 7 or more characters of the commit, at the terminal. Anything else, or no
    answer, stops it with nothing installed (`approval.py`).
-6. It installs every package in one `pacman -U` transaction, so pacman refusing one refuses all.
-   Then it records the commit as installed from the branch, reloads systemd and restarts the units
-   it listed that are running, starts each unit a changed package enables that is not running, moves
-   a branch root keeps to the commit, and runs the check (`install.py`). A unit a package enables is
-   one its link in a `.wants/`, `.requires/` or `.upholds/` folder names; systemd would start it
-   only at the next boot. Once pacman succeeds each of these runs, though one before it fails, but
-   for the restart, which waits on the reload: when systemd cannot read its units again, no unit is
-   restarted on the definitions the install replaced. A failure among them ends it, exit 1, with
-   `homelab-apply: COMMIT is installed, but:` and each failure.
+6. It takes the lock, and refuses while another install, or a run of production's deploy, holds it.
+   Then it asks again what it showed: the source as root's sources file names it, each branch still
+   taking the commit, and the same diff, the units' states with it. If any has changed, as when
+   another apply installed while the question waited, it installs nothing and says to run it again.
+7. It installs every package in one `pacman -U` transaction, so pacman refusing one refuses all, and
+   records the commit as installed from the branch. Then it lets the lock go, reloads systemd and
+   restarts the units it listed that are running, starts each unit a changed package enables that is
+   not running, moves a branch root keeps to the commit, and runs the check (`install.py`). A unit a
+   package enables is one its link in a `.wants/`, `.requires/` or `.upholds/` folder names; systemd
+   would start it only at the next boot. Once pacman succeeds each of these runs, though one before
+   it fails, but for the restart, which waits on the reload: when systemd cannot read its units
+   again, no unit is restarted on the definitions the install replaced. A failure among them ends
+   it, exit 1, with `homelab-apply: COMMIT is installed, but:` and each failure.
+
+It holds the lock for steps 6 and 7's install and record alone, never while it fetches, builds, asks
+or restarts, so a question left unanswered stops no deploy and no release (`alone.py`). Ctrl-C and
+Ctrl-Z wait until the record is made. Ctrl-C then ends it before the restarts, which applying the
+same commit again would not make, as it changes nothing: restart the units it listed by hand.
 
 ## Files
 
@@ -57,6 +65,7 @@ his phone (step#5226).
 | `README.md` | This runbook. |
 | `homelab_apply.py` | `homelab-apply`: the steps above, in order; and `shekel-install`, the same program by a second name. |
 | `sources.toml`, `sources.py` | The sources, and how they are read. |
+| `alone.py` | The lock one install holds, and `homelab-apply-hold`, by which production's deploy takes it. |
 | `fetch.py`, `mirror.py` | The fetch into root's mirror, and the one way it runs git. |
 | `convention.py` | The package convention: where packages are kept, which an apply installs, each version, and how a unit is enabled. |
 | `build.py` | The build as a throwaway account, and root's re-pack. |
@@ -74,11 +83,11 @@ On the host:
 
 | Path | What | Owner |
 | --- | --- | --- |
-| `/usr/bin/homelab-apply`, `/usr/bin/root-inputs-check`, `/usr/bin/shekel-install` | Links to the commands. | root, the package's |
+| `/usr/bin/homelab-apply`, `/usr/bin/homelab-apply-hold`, `/usr/bin/root-inputs-check`, `/usr/bin/shekel-install` | Links to the commands. | root, the package's |
 | `/usr/lib/homelab-apply/` | The commands, their modules and `sources.toml`. | root, the package's |
 | `/usr/lib/systemd/system/root-inputs-check.*` | The check's service and timer, and the link in `timers.target.wants` that enables the timer. | root, the package's |
 | `/var/lib/homelab-apply/mirrors/NAME.git` | Root's mirror of each source. Its refs `refs/homelab-apply/installed/BRANCH` record the commit last installed from each branch. | root, 0700 |
-| `/var/lib/homelab-apply/builds/`, `lock` | Each apply's build, removed when it ends, and the lock one apply, or production's deploy, holds. | root, 0700 |
+| `/var/lib/homelab-apply/builds/`, `lock` | Each apply's build, removed when it ends, and the lock one install, or production's deploy, holds. | root, 0700 |
 | `/etc/homelab-apply/keys/NAME`, `known_hosts` | Root's key for a source reached by `ssh`, and the host keys it trusts. Made by hand, in no package. Shekel's source needs neither. | root |
 
 ## Installing it the first time
@@ -154,10 +163,12 @@ changes, pacman's output and each step after it, as an apply does. Any commit `m
 one too, is taken, so the files of an older release are installed by its commit, as a rollback's
 warning names it.
 
-The deploy, the emergency command and the restore take the same lock as every apply, for their whole
-run, before they read a file of their tree (`deploy/shekel-deploy-launcher.sh`): an install never
-replaces a file under a run, and a run never starts during an install. Each refuses while the other
-runs, saying so.
+The deploy, the emergency command and the restores hold the same lock as every install, for their
+whole run, from before they read a file of their tree: the launcher
+(`deploy/shekel-deploy-launcher.sh`) starts each by `homelab-apply-hold`, which takes the lock and
+becomes it. So an install never replaces a file under a run, and a run never starts during an
+install. Each refuses while the other runs, saying so. `shekel-prod` depends on `homelab-apply` for
+that program, so pacman refuses production's package on a machine without it.
 
 ### The first install of production's package
 

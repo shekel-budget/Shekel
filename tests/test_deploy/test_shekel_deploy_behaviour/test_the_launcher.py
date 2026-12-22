@@ -3,23 +3,24 @@ in as a unit of root's service manager, handing it every argument as typed and h
 ``systemd-run`` none of the caller's environment (step#5223, task#5297, ruling#5376), and the
 unit holds the lock every install takes for the run's whole length (task#5299).
 
-The launcher names ``systemd-run`` by full path, as root's copy must, so nothing of a caller's
-can put another program in its place, and a test cannot either without a mount namespace of
-its own.  So each test runs a tree whose launcher's one ``/usr/bin/systemd-run`` is a stub's
-path, and whose lock is a file of the test's.  The stub records what it was handed, then starts
-the command, as systemd starts a unit's, and the tree's deploy is a stub that records how it was
-started and whether the lock was held.  What ``systemd-run`` itself does with the command (the
-unit, the system log, the stream, a killed reader, one run at a time) is systemd's, measured on
-2026-12-21 and recorded in the launcher's header.
+The launcher names ``systemd-run`` and ``homelab-apply-hold`` by full path, as root's copy must, so
+nothing of a caller's can put another program in its place, and a test cannot either without a
+mount namespace of its own.  So each test runs a tree whose launcher's one
+``/usr/bin/systemd-run`` is a stub's path, and whose one ``/usr/bin/homelab-apply-hold`` is this
+checkout's (``forge/host/alone.py``), taking a lock that is a file of the test's.  The stub
+records what it was handed, then starts the command, as systemd starts a unit's, and the tree's
+deploy is a stub that records how it was started and whether the lock was held.  What
+``systemd-run`` itself does with the command (the unit, the system log, the stream, a killed
+reader, one run at a time) is systemd's, measured on 2026-12-21 and recorded in the launcher's
+header.
 """
 
 from __future__ import annotations
 
-import ast
 import fcntl
 import pathlib
-import re
 import subprocess
+import sys
 
 import pytest
 
@@ -30,6 +31,21 @@ from ._helpers import _marker_program, _write_tree
 
 #: What the launcher runs, by the full path the tests put a stub's in place of.
 _SYSTEMD_RUN = "/usr/bin/systemd-run"
+
+
+#: The command the unit starts the deploy by, which takes the lock and becomes it:
+#: homelab-apply's, whose package test holds this file's to be one it installs.
+_HOLD = "/usr/bin/homelab-apply-hold"
+
+
+#: That command of this checkout's, but for its lock.
+_TEST_HOLD = """#!{python} -EsB
+import pathlib, sys
+sys.path.insert(0, {modules!r})
+import alone
+alone.LOCK = pathlib.Path({lock!r})
+alone.main(sys.argv[1:])
+"""
 
 
 #: The options the launcher hands ``systemd-run`` ahead of the deploy's command, each measured
@@ -43,10 +59,6 @@ _OPTIONS = {
 
 #: The status the stub deploy exits with, which a deploy never does.
 _STUB_STATUS = 7
-
-
-#: The launcher's line naming the lock, its one spelling of the path.
-_LOCK_LINE = re.compile(r"^_LOCK=(\S+)$", re.MULTILINE)
 
 
 #: The stub deploy.  Started again with an environment of its own, as the deploy starts itself
@@ -106,15 +118,18 @@ class _Launch:
         self.script.write_text(_STUB_DEPLOY.format(
             started=self.started, lock=self.lock, held=self.held, status=_STUB_STATUS),
             encoding="utf-8")
+        self.hold = root / "homelab-apply-hold"
+        self.hold.write_text(_TEST_HOLD.format(
+            python=sys.executable, modules=str(REPO_ROOT / "forge" / "host"),
+            lock=str(self.lock)), encoding="utf-8")
+        self.hold.chmod(0o755)
         launcher = self.script.parent / "shekel-deploy-launcher.sh"
         text = launcher.read_text(encoding="utf-8")
-        assert text.count(_SYSTEMD_RUN) == 1, (
-            f"{launcher} names {_SYSTEMD_RUN} {text.count(_SYSTEMD_RUN)} times, where it "
-            "runs it once, by that path: these tests put their stub in its place")
-        assert len(_LOCK_LINE.findall(text)) == 1, (
-            f"{launcher} names its lock on {len(_LOCK_LINE.findall(text))} `_LOCK=` lines, "
-            "where it has one: these tests put a lock of their own in its place")
-        text = _LOCK_LINE.sub(f"_LOCK={self.lock}", text.replace(_SYSTEMD_RUN, str(stub)))
+        for program, ours in ((_SYSTEMD_RUN, stub), (_HOLD, self.hold)):
+            assert text.count(program) == 1, (
+                f"{launcher} names {program} {text.count(program)} times, where it runs it "
+                "once, by that path: these tests put their own in its place")
+            text = text.replace(program, str(ours))
         launcher.write_text(text, encoding="utf-8")
         self.command = root / "usr-local-bin" / name
         self.command.parent.mkdir()
@@ -191,13 +206,14 @@ class TestTheLauncher:
 
     def test_it_starts_the_deploy_of_the_tree_it_resolves_to(self, tmp_path):
         """Started through ``shekel-deploy``, with a caller's hostile environment, it hands
-        ``systemd-run`` its options, then a command starting the deploy beside the launcher it
-        resolves to, under ``bash -p`` by full path, and no environment at all; its status and
-        output are the deploy's."""
+        ``systemd-run`` its options, then ``homelab-apply-hold`` by full path starting the deploy
+        beside the launcher it resolves to, and no environment at all; its status and output are
+        the deploy's."""
         launch = _Launch(tmp_path)
         marker = tmp_path / "caller-ran.log"
         callers_bin = tmp_path / "callers-bin"
-        for program in ("env", "readlink", "systemd-run", "bash", "flock"):
+        for program in ("env", "readlink", "systemd-run", "bash", "python3",
+                        "homelab-apply-hold"):
             _marker_program(callers_bin, program, marker)
         bash_env = tmp_path / "bash_env.sh"
         bash_env.write_text(f"printf 'BASH_ENV\\n' >>'{marker}'\n", encoding="utf-8")
@@ -218,18 +234,19 @@ class TestTheLauncher:
             f"the caller's {marker.read_text(encoding='utf-8').split()} ran.  {said}")
         argv = launch.argv()
         assert _options(argv) == _OPTIONS, said
-        assert argv[argv.index("--") + 1:][:3] == ["/usr/bin/bash", "-p", "-c"], argv
+        assert argv[argv.index("--") + 1:] == [
+            str(launch.hold), str(launch.script.resolve()), "--dry-run"], argv
         assert launch.environ() == b"", launch.environ()
         assert launch.deploy_started() == [str(launch.script.resolve()), "--dry-run"], said
 
     def test_each_argument_reaches_the_deploy_as_typed(self, tmp_path):
         """Arguments the shell or ``systemd-run`` could rewrite, split or read as their own (a
         variable, a specifier, a space, a newline, an empty one, a ``--`` and options of
-        ``systemd-run``'s and ``flock``'s) reach the deploy in order, unchanged: the deploy's
+        ``systemd-run``'s and Python's) reach the deploy in order, unchanged: the deploy's
         parse is the one that judges them."""
         launch = _Launch(tmp_path)
         arguments = ("--rollback", "${HOME}", "$PATH", "%h", "a b", "x\ny", "", "--",
-                     "--unit=another", "-p", "User=nobody", "--nonblock", "9")
+                     "--unit=another", "-p", "User=nobody", "-c", "--help")
         result = launch.run(*arguments)
         assert result.returncode == _STUB_STATUS, _said(result)
         assert launch.deploy_started() == [str(launch.script.resolve()), *arguments], (
@@ -284,7 +301,7 @@ class TestTheLock:
                                       "shekel-restore", "shekel-restore-unchecked"])
     def test_while_an_install_holds_it_nothing_runs(self, tmp_path, name):
         """An install holds the lock: the deploy, the emergency command and the restores are each
-        refused, saying so, and their entry never starts."""
+        refused, saying so, and their entry never starts.  Once it is let go, each runs."""
         launch = _Launch(tmp_path, name=name)
         with launch.lock.open("w", encoding="utf-8") as held:
             fcntl.flock(held, fcntl.LOCK_EX)
@@ -293,19 +310,8 @@ class TestTheLock:
         assert result.returncode == 1, said
         assert result.stdout == "", said
         assert result.stderr == (
-            f"[shekel-deploy] ERROR: an install is running, holding {launch.lock}: run it "
-            "again once the install ends; nothing was changed.\n"), said
+            "homelab-apply-hold: refused: an install, or a deploy or restore of production's, is "
+            f"running, holding {launch.lock}: nothing was changed; run it again once that "
+            "ends\n"), said
         assert not launch.started.exists(), launch.deploy_started()
-
-    def test_the_lock_is_the_one_every_apply_takes(self):
-        """The launcher's lock is homelab-apply's, by its one path, the program's ``LOCK``,
-        which shekel-install shares: a deploy and an install hold one lock."""
-        launcher = (REPO_ROOT / "deploy" / "shekel-deploy-launcher.sh").read_text(
-            encoding="utf-8")
-        program = ast.parse((REPO_ROOT / "forge" / "host" / "homelab_apply.py").read_text(
-            encoding="utf-8"))
-        locks = [node.value for node in program.body if isinstance(node, ast.Assign)
-                 and [ast.unparse(target) for target in node.targets] == ["LOCK"]]
-        assert len(locks) == 1, ast.unparse(program)
-        assert ast.unparse(locks[0]) == f"Path({_LOCK_LINE.findall(launcher)[0]!r})", (
-            ast.unparse(locks[0]))
+        assert launch.run("--dry-run").returncode == _STUB_STATUS

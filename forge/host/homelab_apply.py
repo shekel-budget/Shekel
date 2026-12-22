@@ -7,9 +7,9 @@ root's own mirror of the source holding it, refusing one that breaks the source'
 the commit names (``convention.py``), as a throwaway account, and re-packs each itself
 (``build.py``).  It shows him each package it leaves out and why, then every change the install
 makes to the machine (``diff.py``), and goes on only when he types the commit's first characters
-back (``approval.py``).  Then it installs them in one transaction, records the commit, restarts
-what changed, starts what a changed package enables and moves the branch root keeps
-(``install.py``).
+back (``approval.py``).  Then it installs them in one transaction, unless what he was shown is no
+longer what the install does, records the commit, restarts what changed, starts what a changed
+package enables and moves the branch root keeps (``install.py``).
 
 Started as ``shekel-install`` (``SHEKEL_INSTALL``), it is production's installer, homelab-apply's
 code by a second name (ruling#5413): it takes only a commit Shekel's ``main`` takes, installs and
@@ -24,29 +24,31 @@ Its sources are the file ``sources.toml`` beside the program, which its own pack
 (``packages/homelab-apply``), so the homelab-apply installed, never the commit it applies, says
 what each branch may install.  Its first install runs this program from a root-only export of the
 commit, which reads the export's own file (``README.md``).  Its mirrors, builds and lock are under
-``/var/lib/homelab-apply``, a folder only root reads.  One apply runs at a time, and none while
-production's deploy runs: the lock is held from before the fetch to the end, so no other apply
-installs between the diff Josh reads and the install he approves, and production's deploy holds
-the same lock for its whole run (``deploy/shekel-deploy-launcher.sh``), so no install replaces a
-file a deploy is reading, and no deploy starts during an install.
+``/var/lib/homelab-apply``, a folder only root reads.
+
+One install is made at a time, and none while production's deploy runs, which holds the same lock
+for its whole run (``alone.py``).  An apply holds it for its install alone, never while it fetches,
+builds or waits for Josh, so a prompt he leaves open stops no deploy and no release (task#6014).
+Another may then install before he answers, so once it holds the lock it asks again what he was
+shown: the same source, each branch still taking the commit, and the same diff.  Any other answer
+installs nothing.
 """
 
 import argparse
-import fcntl
 import os
 import sys
 import tempfile
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 
+from alone import LOCK, alone
 from approval import TERMINAL, confirm, open_terminal
-from build import Sandbox, build, systemd_run
+from build import Built, Sandbox, build, systemd_run
 from convention import Selection, select
-from diff import diff
-from fetch import Fetched, fetch
-from install import install
+from diff import Diff, diff
+from fetch import Fetched, declines, fetch
+from install import follow, install
 from machine import THIS, Machine
 from mirror import MIRRORS
 from refusal import Refusal, Unfinished
@@ -56,8 +58,6 @@ from terminal import visible_lines
 # Beside the program's own file, a link's target: /usr/lib/homelab-apply once installed.
 SOURCES = Path(__file__).resolve().with_name("sources.toml")
 BUILDS = Path("/var/lib/homelab-apply/builds")
-# Production's deploy takes it too, by this path (deploy/shekel-deploy-launcher.sh).
-LOCK = Path("/var/lib/homelab-apply/lock")
 
 # The second name, production's installer, and the source and branch it alone installs from
 # (ruling#5413, ruling#5295).
@@ -68,7 +68,7 @@ PRODUCTION = ("shekel", "main")
 @dataclass(frozen=True)
 class Host:
     """Where an apply runs: root's sources file, the folders of its mirrors and builds, the lock
-    one apply, or production's deploy, holds, the sandbox a build runs in, the machine it
+    one install, or production's deploy, holds, the sandbox a build runs in, the machine it
     installs onto, and the terminal Josh approves it at."""
 
     sources: Path
@@ -119,11 +119,12 @@ def apply(commit: str, host: Host) -> None:
     """Show Josh what installing ``commit`` changes on ``host``'s machine, and install it once he
     approves.
 
-    Raises Refusal when it will not go on, as when he does not approve or another apply or a
-    deploy is running, and Unfinished when the install is done but a step after it fails.
+    Raises Refusal when it will not go on, as when he does not approve, when what he was shown has
+    changed or when a deploy is running, and Unfinished when the install is done but a step after
+    it fails.
     """
     # The terminal is opened first, so an apply that cannot be approved fetches and builds nothing.
-    with _alone(host.lock), open_terminal(host.terminal) as terminal:
+    with open_terminal(host.terminal) as terminal:
         fetched = fetch(read_sources(host.sources), commit, host.mirrors)
         _install(fetched, _selected(fetched), host, lambda: confirm(commit, terminal))
 
@@ -133,20 +134,19 @@ def install_production(commit: str, host: Host) -> None:
     ``host``'s machine, showing what it changes, with no typed characters (ruling#5295).
 
     Raises Refusal when it will not go on, as when ``main`` does not take the commit, the commit
-    holds none of the packages ``main`` installs, or another apply or a deploy is running, and
+    holds none of the packages ``main`` installs, or another install or a deploy is running, and
     Unfinished when the install is done but a step after it fails.
     """
-    with _alone(host.lock):
-        # Its own source alone: another, out of reach, must not stop a release.
-        sources = [source for source in read_sources(host.sources) if source.name == PRODUCTION[0]]
-        fetched = _production(fetch(sources, commit, host.mirrors))
-        selection = _selected(fetched)
-        if not selection.chosen:
-            # A commit from before production's package was kept here: installing nothing and
-            # recording it would say main's packages are that commit's.
-            raise Refusal(f"{commit} holds none of the packages {PRODUCTION[1]} installs, "
-                          f"{', '.join(fetched.taking[0].packages)}: nothing is installed")
-        _install(fetched, selection, host, None)
+    # Its own source alone: another, out of reach, must not stop a release.
+    sources = [source for source in read_sources(host.sources) if source.name == PRODUCTION[0]]
+    fetched = _production(fetch(sources, commit, host.mirrors))
+    selection = _selected(fetched)
+    if not selection.chosen:
+        # A commit from before production's package was kept here: installing nothing and
+        # recording it would say main's packages are that commit's.
+        raise Refusal(f"{commit} holds none of the packages {PRODUCTION[1]} installs, "
+                      f"{', '.join(fetched.taking[0].packages)}: nothing is installed")
+    _install(fetched, selection, host, None)
 
 
 def _production(fetched: Fetched) -> Fetched:
@@ -182,7 +182,8 @@ def _install(fetched: Fetched, selection: Selection, host: Host,
     """Build ``selection``'s packages of ``fetched``'s commit, show what installing them changes
     on ``host``'s machine, and install them once ``approve`` returns, or at once when it is None.
 
-    Raises Refusal when it will not go on, and Unfinished when the install is done but a step
+    The lock is held for the install alone, and what was shown is asked again once it is.  Raises
+    Refusal when it will not go on, and Unfinished when the install is done but a step
     after it fails.
     """
     host.builds.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -192,27 +193,29 @@ def _install(fetched: Fetched, selection: Selection, host: Host,
         print("\n".join([*selection.shown(), changes.shown()]), flush=True)
         if approve is not None:
             approve()
-        install(fetched, built, changes, host.machine)
+        with alone(host.lock):
+            _refuse_changed(fetched, built, changes, host)
+            done = install(fetched, built, host.machine)
+        follow(done, fetched, changes, host.machine)
 
 
-@contextmanager
-def _alone(lock: Path) -> Iterator[None]:
-    """Hold the lock at ``lock`` while the apply runs.
+def _refuse_changed(fetched: Fetched, built: list[Built], shown: Diff, host: Host) -> None:
+    """Return when installing ``built``, ``fetched``'s packages, still does what ``shown`` says, by
+    the rules it was fetched under: another apply may have installed since.
 
-    Raises Refusal when another apply, or production's deploy, holds it.
+    Raises Refusal when ``fetched``'s source is not in root's sources file as it was, when a branch
+    that took the commit no longer does, or when the diff is another.
     """
-    lock.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    descriptor = os.open(lock, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
-    try:
-        try:
-            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError as error:
-            raise Refusal(f"another apply, or production's deploy, is running, holding "
-                          f"{lock}: one of them runs at a time") from error
-        yield
-    finally:
-        # Closing it lets the lock go.
-        os.close(descriptor)
+    mirror = fetched.mirror
+    changed = [f"{name} no longer takes it: {why}" for name, why in declines(
+        mirror, fetched.taking, fetched.commit).items()]
+    if mirror.source not in read_sources(host.sources):
+        changed.append(f"the sources file no longer names {mirror.source.name} as it did")
+    if diff(built, host.machine) != shown:
+        changed.append("the machine is not as it was, so the install would not do what it shows")
+    if changed:
+        raise Refusal(f"since {fetched.commit}'s diff was shown, " + "; ".join(changed)
+                      + ": nothing is installed; run it again to see what it does now")
 
 
 if __name__ == "__main__":

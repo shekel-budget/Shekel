@@ -539,16 +539,18 @@ sudo homelab-apply <the cut's full id>
 ```
 
 The first line ends with the commit installed today: note it, as it is the way back. The second
-shows `/usr/bin/shekel-install` as new and `sources.toml` naming `main`, asks for the commit's first
-characters, and installs. It ends `is installed, but:` with what root-inputs-check finds, which is
-an install done (`forge/host/README.md`). Then the session reads:
+shows `/usr/bin/shekel-install` and `/usr/bin/homelab-apply-hold` as new and `sources.toml` naming
+`main`, asks for the commit's first characters, and installs. It ends `is installed, but:` with what
+root-inputs-check finds, which is an install done (`forge/host/README.md`). Then the session reads:
 
 ```bash
-pacman -Q homelab-apply; readlink -f /usr/bin/shekel-install
+pacman -Q homelab-apply; readlink -f /usr/bin/shekel-install /usr/bin/homelab-apply-hold
 ```
 
-It must print the cut's id in the version, and `/usr/lib/homelab-apply/homelab_apply.py`. Nothing of
-production's has changed. The way back is `sudo homelab-apply <the commit noted>`.
+It must print the cut's id in the version, then `/usr/lib/homelab-apply/homelab_apply.py` and
+`/usr/lib/homelab-apply/alone.py`. The second is the lock every deploy is started by: without it
+none starts. Nothing of production's has changed. The way back is
+`sudo homelab-apply <the commit noted>`, until step 2 is done.
 
 **2. Production's package** (the developer's). The old command's link goes first, since pacman
 refuses to install over a file no package owns:
@@ -845,8 +847,10 @@ Last, the developer logs out of the desktop and in again, which gives every sess
   2.3's install and start; a rollback refused for a version outside the record; a failed release
   rolled back by itself; one whose migration had committed refused, then undone by
   `sudo shekel-restore`, which also restored a nightly dump; the emergency command; and a deploy and
-  an install each refused while the other's lock was held. `shekel-restore-unchecked` was written
-  after it, so there only its tests have run it.
+  an install each refused while the other's lock was held. Two things were written after it, so
+  there only their tests have run them: `shekel-restore-unchecked`, and the lock as it now is, held
+  by an install for its install alone and taken for a deploy by `homelab-apply-hold`, which
+  throwaway units of a user's own systemd have run too.
 - **The start** (step 4), on a throwaway project of the same shape on the rootless daemon: a
   database, a one-shot and an app reading a secret's file, and a cache mounting a folder. From a
   copy of its folder a plain `up -d app` made only the cache again, and once the first folder was

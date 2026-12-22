@@ -90,7 +90,10 @@ def _rule(cadence, starts_on=_A_FIRST_OCCURRENCE, *, owner_id=_USER_ID,
     off, and four of the six are ``NOT NULL``.  A cadence is one of the
     baseline oracle's own constants -- so a rule built for this file carries
     exactly what the write door would write for the frozen shape built from
-    that same constant.
+    that same constant.  Beside them, ``starts_at_place`` (step#5216), which
+    the read door carries off every rule and which a stored rule holds from
+    its server default: an unsaved one reads ``None`` until stated, so it is
+    stated as every rule's, the line's first place.
 
     Args:
         cadence: One of :data:`BASELINE_CADENCES`.
@@ -115,6 +118,7 @@ def _rule(cadence, starts_on=_A_FIRST_OCCURRENCE, *, owner_id=_USER_ID,
         "placement_id": ref_cache.period_placement_id(cadence.placement),
         "shift_id": ref_cache.business_day_shift_id(BusinessDayShiftEnum.NONE),
         "starts_on": starts_on,
+        "starts_at_place": FIRST_PLACE_IN_LINE,
     }
     defaults.update(columns)
     rule = RecurrenceRule(**defaults)

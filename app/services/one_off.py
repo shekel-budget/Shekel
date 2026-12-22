@@ -340,10 +340,14 @@ def another_row_answers(
 ) -> bool:
     """Whether a live row of *definition_id* other than *except_row_id* already answers *day*.
 
-    **The occurrence index's own predicate, stated once in the ORM**
+    **The date index's own predicate, stated once in the ORM**
     (``idx_transactions_template_scenario_occurrence``: unique on
     ``(template_id, scenario_id, occurs_on)`` over live rows, no status
-    term, ``is_override`` NOT excluded since ``X-au-h``).  Every writer that
+    term, ``is_override`` NOT excluded since ``X-au-h``).  Since step#5216
+    that index holds only the rows with no place in a schedule's line, which
+    a rule-less definition's rows are; this asks over EVERY live row of the
+    definition, so a row that still holds a place from a cadence since
+    cleared holds its day here too.  Every writer that
     dates a placed row asks it before writing, so a collision is a designed
     refusal and never an ``IntegrityError`` a route renders as *Invalid
     reference* or a batch dies on: the popover's date and period moves, the

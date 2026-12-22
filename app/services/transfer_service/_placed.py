@@ -61,10 +61,11 @@ reused as they are:
 
 * **Two placed transfers of one definition never answer one day**
   (:func:`reject_a_day_another_row_answers`, over
-  :func:`another_transfer_answers`): the occurrence index
+  :func:`another_transfer_answers`): the date index
   ``idx_transfers_template_scenario_occurrence`` is unique on ``(template,
-  scenario, occurs_on)`` over live rows, and a date write that would collide
-  is refused as a designed :class:`~app.exceptions.ValidationError` -- a
+  scenario, occurs_on)`` over live rows with no place in a schedule's line
+  (step#5216), which is asked of every live row, and a date write that would
+  collide is refused as a designed :class:`~app.exceptions.ValidationError` -- a
   sentence the popover renders -- rather than met as an ``IntegrityError``
   the route answers with *Invalid reference*.  A cleared cadence's survivors
   are the rows this can happen to: several transfers, one definition, each
@@ -212,7 +213,9 @@ def another_transfer_answers(xfer: Transfer, day: date) -> bool:
     The transfer occurrence index's own predicate, the twin of
     :func:`one_off.another_row_answers` over the transaction index (the
     module docstring says why they are two): unique on ``(template, scenario,
-    occurs_on)`` over live rows, no status term, ``is_override`` not excluded.
+    occurs_on)`` over live rows, no status term, ``is_override`` not excluded,
+    asked of every live row where the index since step#5216 holds those with no
+    place in a schedule's line.
 
     Args:
         xfer: The placed transfer, before any write.

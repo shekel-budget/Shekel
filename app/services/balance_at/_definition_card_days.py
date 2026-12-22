@@ -109,9 +109,10 @@ def _rows_of(
 
     Read for every definition on the card at once (:attr:`CardRowMemo.rows`).  **Where
     two rows answer one occurrence the live one speaks**, and among deleted ones the
-    newest: the unique indexes hold one LIVE row per occurrence
-    (``idx_transfers_template_scenario_occurrence`` and its transaction twin) and any
-    number of deleted ones.
+    newest: the unique indexes hold one LIVE row per occurrence and any number of deleted
+    ones (``idx_transfers_template_scenario_place`` by its place in its line since
+    step#5216, ``..._occurrence`` by its date for a row with no place, and their
+    transaction twins).
 
     Args:
         definition: A stored template, or an unsaved definition, which has no rows.

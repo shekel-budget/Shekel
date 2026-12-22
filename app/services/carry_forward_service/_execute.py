@@ -189,8 +189,9 @@ def _carry_forward(source_period_id, target_period_id, scenario_id,
     # via a downstream lazy-load query.  An autoflush at the wrong
     # moment violates the partial unique generation index (plan step R17
     # split it in two: idx_transactions_template_scenario_occurrence for a
-    # row that answers an occurrence, ..._undated for one that does not),
-    # even though the FINAL state is index-safe.  See the original 33cd21e fix and
+    # row that answers an occurrence, ..._undated for one that does not;
+    # step#5216 keyed an occurrence with a place in its line by that place,
+    # ..._place), even though the FINAL state is index-safe.  See the original 33cd21e fix and
     # docs/carry-forward-aftermath-implementation-plan.md Phase 4.
     with db.session.no_autoflush:
         # ── Discrete branch ────────────────────────────────────────

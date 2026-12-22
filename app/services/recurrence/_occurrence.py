@@ -236,8 +236,11 @@ defect D3, and for ``Monthly First`` it went unmeasured until plan step R3
 added the missing oracle shapes.
 
 ``budget.transactions`` HOLDS them since plan step **R17**:
-``idx_transactions_template_scenario_occurrence`` is UNIQUE over
-``(template, scenario, occurs_on)``.  The old index was keyed on the wrong
+``idx_transactions_template_scenario_occurrence`` was made UNIQUE over
+``(template, scenario, occurs_on)``, and since step#5216 a row with a place in
+its line is keyed by that place instead (``..._place``, :func:`_numbered`),
+which is the same occurrence under a name a re-dating does not change.  The
+index before R17 was keyed on the wrong
 column -- it is a generation-idempotency guard, and a generated row's identity
 is its OCCURRENCE, not its paycheck -- which is what made a repeat unstorable
 and what made a MOVED row vacate its own occurrence (ledger row **D57**).

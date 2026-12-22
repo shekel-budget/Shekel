@@ -38,8 +38,12 @@ from app.services.recurrence import (
 #: that definition's -- so it is neither authored nor derived here; it is not a
 #: column at all, and the two owning FKs that replaced it are
 #: :data:`_OWNING_ARC_COLUMNS`.
+#: **``starts_at_place`` ARRIVED at step#5216** (ruling#5685): where the line's
+#: current dates start, which the door writes off the resolved value, and
+#: ``resolve`` carries the spec's across verbatim, so the stored value is the
+#: request's and no schedule rebuild moves it.
 _AUTHORED_COLUMNS = (
-    "end_date", "max_occurrences",
+    "end_date", "max_occurrences", "starts_at_place",
 )
 
 

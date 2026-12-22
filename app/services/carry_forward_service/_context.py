@@ -523,8 +523,9 @@ def _leftover_recipient(mutable):
     **One paycheck may legitimately hold more than one generated row since plan
     step R17**, so "more than one mutable row" stopped being proof of
     corruption.  A row answers an OCCURRENCE of its template's cadence and the
-    unique index is keyed on that
-    (``idx_transactions_template_scenario_occurrence``); a cadence that names
+    unique index is keyed on that (``idx_transactions_template_scenario_place``
+    on its place in its line since step#5216, ``..._occurrence`` on its date
+    for a row with no place); a cadence that names
     one paycheck twice -- a monthly bill at a pay cadence of 30 days or more, a
     weekly one since plan step R8-b made weekly rules authorable -- now stores
     both rows instead of being refused.  Measured on the developer's own

@@ -13,7 +13,11 @@ from app import ref_cache
 from app.enums import BusinessDayShiftEnum
 from app.services import entry_service
 from app.services.pay_calendar import PayCalendar, calendar_for
-from app.services.recurrence import placed_periods, rule_occurrences
+from app.services.recurrence import (
+    FIRST_PLACE_IN_LINE,
+    placed_periods,
+    rule_occurrences,
+)
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
 from tests._test_helpers import (
     typed,
@@ -90,7 +94,10 @@ def build_rule(cadence=EVERY_PERIOD,
     ``interval_n`` despite its ``default=1``.  That is why it is passed
     explicitly below, and any future column with a Python-side default the
     resolver branches on must be passed here too, or these tests will exercise
-    a rule shape production never sees.
+    a rule shape production never sees.  ``starts_at_place`` (step#5216) is
+    the first such column with a SERVER default, and reads ``None`` unflushed
+    for the same reason: it is passed below as every stored rule's, the
+    line's first place.
 
     **``offset_periods`` and ``start_period_id`` LEFT this signature at plan
     step R7b-4**, and not because they stopped having defaults: nothing reads
@@ -162,6 +169,7 @@ def build_rule(cadence=EVERY_PERIOD,
         starts_on=starts_on,
         nominal_day=nominal_day,
         end_date=end_date,
+        starts_at_place=FIRST_PLACE_IN_LINE,
     )
     TransactionTemplate(user_id=_MATCH_USER_ID).recurrence_rule = rule
     return rule

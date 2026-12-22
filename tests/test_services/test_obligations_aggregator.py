@@ -55,7 +55,7 @@ from app.services import obligations_aggregator, recurring_view
 from app.services.balance_at import BalanceContext
 from app.services.pay_calendar import PayCadence, calendar_for
 from app.services.pay_rhythm import FixedDays
-from app.services.recurrence import RecurrenceResolutionError
+from app.services.recurrence import FIRST_PLACE_IN_LINE, RecurrenceResolutionError
 from app.utils.money import MONTHS_PER_YEAR
 from tests._test_helpers import (
     make_cadence_rule,
@@ -161,7 +161,10 @@ def _fake_template(
     which the case's pass must name too (the rule's owner is read through
     its definition); ``starts_on`` is the schedule's first payday and the
     placement is the containing one, so the value resolves for every
-    authorable unit; ``id`` names it in a refusal message.
+    authorable unit; ``starts_at_place`` is every stored rule's, the line's
+    first place, which an unsaved rule reads as ``None`` until stated
+    (step#5216: the column's default is the server's); ``id`` names it in a
+    refusal message.
 
     Args:
         unit_id: The ``ref.recurrence_units`` id -- possibly one the enum does
@@ -194,6 +197,7 @@ def _fake_template(
         end_date=end_date,
         max_occurrences=None,
         max_per_month=None,
+        starts_at_place=FIRST_PLACE_IN_LINE,
     )
     return template
 

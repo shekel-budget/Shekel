@@ -736,9 +736,9 @@ def rule_occurrences(
     inside one paycheck; the reverse matcher walked PAYCHECKS and so silently
     emitted one row for three months of rent (defect D3).
     ``budget.transactions`` HOLDS the separate rows since plan step **R17**:
-    ``idx_transactions_template_scenario_occurrence`` is unique over
-    ``(template, scenario, occurs_on)``, so a paycheck a cadence names twice
-    stores both rows and the WRITE path no longer refuses.  This function
+    its unique key is the occurrence, not the paycheck (its place in its line
+    since step#5216, its date for a row with no place), so a paycheck a cadence
+    names twice stores both rows and the WRITE path no longer refuses.  This function
     reports what the cadence NAMES; it does not decide what is storable, which
     is why it rendered the repeats even while they were refused.
 

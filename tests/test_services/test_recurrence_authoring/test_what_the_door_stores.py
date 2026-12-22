@@ -21,6 +21,7 @@ from tests.oracles.recurrence_baseline import (
     ANNUAL,
 )
 from app.services.recurrence import (
+    FIRST_PLACE_IN_LINE,
     EmptyAuthoredWindowError,
     EndsOnDate,
     WeekdayReading,
@@ -112,6 +113,97 @@ class TestThePerMonthCeilingRoundTrips:
 
         rule.max_per_month = 0
         with pytest.raises(IntegrityError, match="positive_max_per_month"):
+            db.session.flush()
+        db.session.rollback()
+
+
+@pytest.mark.usefixtures("seed_periods")
+class TestTheStartingPlaceRoundTrips:
+    """Where the line's current dates start survives the write door and the read door.
+
+    Step#5216 (ruling#5685): ``_author`` writes ``starts_at_place`` off the
+    resolved value, which carries the spec's across verbatim, and
+    ``recurrence_spec`` reads it back, so re-authoring a rule keeps it.  Every
+    rule stored 1 until a re-dating moves it; a later place is what a
+    re-dating will state, so the round trip is graded at one.
+    """
+
+    def test_a_new_rule_starts_at_its_lines_first_place(self, seed_user, db):
+        """A spec that states none writes the line's first place."""
+        user_id = seed_user["user"].id
+        rule = author_rule(
+            spec_for(MONTHLY, user_id=user_id),
+            calendar_for(user_id),
+            bare_expense_template(db.session, seed_user),
+        )
+        db.session.commit()
+        db.session.expire(rule)
+
+        assert rule.starts_at_place == FIRST_PLACE_IN_LINE
+
+    def test_a_later_starting_place_stores_and_reads_back(self, seed_user, db):
+        """Dates starting at the line's 6th place: the row, the spec and the value say 6."""
+        user_id = seed_user["user"].id
+        calendar = calendar_for(user_id)
+        rule = author_rule(
+            spec_for(MONTHLY, user_id=user_id, starts_at_place=6),
+            calendar,
+            bare_expense_template(db.session, seed_user),
+        )
+        db.session.commit()
+        db.session.expire(rule)
+
+        assert rule.starts_at_place == 6
+        assert recurrence_spec(rule).starts_at_place == 6
+        assert resolve(recurrence_spec(rule), calendar).starts_at_place == 6
+        assert_reauthoring_changes_nothing(rule)
+
+    def test_a_restated_cadence_carries_the_stored_starting_place(
+        self, seed_user, db,
+    ):
+        """Re-cadencing a rule read back from the row keeps where its dates start.
+
+        The edit form's path (``RecurrenceSubmission.applied_to``) states a new
+        cadence over the stored row through ``recurrence_spec_with_cadence``,
+        which carries the starting place whatever cadence is stated.
+        """
+        user_id = seed_user["user"].id
+        calendar = calendar_for(user_id)
+        rule = author_rule(
+            spec_for(MONTHLY, user_id=user_id, starts_at_place=6),
+            calendar,
+            bare_expense_template(db.session, seed_user),
+        )
+        db.session.flush()
+
+        restated = recurrence_spec_with_cadence(
+            rule,
+            interval_n=3,
+            unit=RecurrenceUnitEnum.MONTH,
+            placement=PeriodPlacementEnum.CONTAINING_DATE,
+            max_per_month=None,
+        )
+        reauthor_rule(rule, restated, calendar)
+        db.session.commit()
+        db.session.expire(rule)
+
+        assert rule.interval_n == 3
+        assert rule.starts_at_place == 6
+
+    def test_the_database_refuses_a_starting_place_before_the_first(
+        self, seed_user, db,
+    ):
+        """``ck_recurrence_rules_positive_starts_at_place`` is the floor at the table."""
+        user_id = seed_user["user"].id
+        rule = author_rule(
+            spec_for(MONTHLY, user_id=user_id),
+            calendar_for(user_id),
+            bare_expense_template(db.session, seed_user),
+        )
+        db.session.flush()
+
+        rule.starts_at_place = 0
+        with pytest.raises(IntegrityError, match="positive_starts_at_place"):
             db.session.flush()
         db.session.rollback()
 

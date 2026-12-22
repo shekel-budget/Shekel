@@ -258,7 +258,7 @@ class TestTheDowngrade:
                 for column in (
                     "template_id", "credit_payback_for_id", "notes", "occurs_on",
                     "on_card_from", "first_due_on",
-                    "rolled_into_id",
+                    "rolled_into_id", "place_in_line",
                 ):
                     assert now[column] is None, column
                 assert now["transfer_id"] == xfer.id
@@ -269,7 +269,7 @@ class TestTheDowngrade:
                     "name", "estimated_amount", "amount_source_id",
                     "template_id", "credit_payback_for_id", "notes",
                     "occurs_on", "on_card_from", "first_due_on",
-                    "rolled_into_id", "transfer_id",
+                    "rolled_into_id", "place_in_line", "transfer_id",
                     "transaction_type_id", "id", "created_at", "updated_at",
                     "version_id",
                 }, "a column this case does not grade"

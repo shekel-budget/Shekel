@@ -2,11 +2,11 @@
 migrations (step#5223, its Decision of 2026-12-22): ``shekel-restore-unchecked.sh``, the restore
 consulting no record.
 
-The emergency command leaves such a version running, and so does a failed deploy that was not
-rolled back.  The version cannot run on the database a later release migrated, so no rollback
-returns to it, and ``shekel-restore`` returns only to a version the record holds.  Each refusal
-here is therefore run as it is printed: the command it names must return production to the
-version before, whichever command met the failure.
+The emergency command leaves such a version running, one CI never signed here, and a failed
+deploy that was not rolled back leaves one at the pin.  The version cannot run on the database a
+later release migrated, so no rollback returns to it, and ``shekel-restore`` returns only to a
+version the record holds.  Each refusal here is therefore run as it is printed: the command it
+names must return production to the version before, whichever command met the failure.
 """
 
 from __future__ import annotations
@@ -19,8 +19,8 @@ import pytest
 from tests._repo_root import REPO_ROOT
 
 from ._helpers import (
-    _MIGRATION_BEARING, _NEW, _NEW_SHORT, _NO_MIGRATIONS, _OLD, _OLD_DIGEST, _as_read, _refusal,
-    _said, _verifies,
+    _MIGRATION_BEARING, _NEW, _NEW_SHORT, _NO_MIGRATIONS, _OLD, _OLD_DIGEST, _as_read,
+    _leave_unsigned, _refusal, _said, _verifies,
 )
 from .test_the_emergency_command import _alerts, _titles
 from .test_the_restore import (
@@ -66,6 +66,7 @@ class TestTheRefusalPastAMigrationNamesACommandThatRuns:
                              ids=["health-check", "compose"])
     def test_the_printed_restore_returns_to_the_version_before(self, stack, entry, failure):
         """Run as printed, with the dump the deploy took: back on it, the record as it was."""
+        _leave_unsigned(stack)
         failed = stack.run(script=getattr(stack, entry), recorded=[], **failure,
                            **_MIGRATION_BEARING)
         assert failed.returncode == 1, _said(failed, stack.invocations)
@@ -84,6 +85,7 @@ class TestTheRefusalPastAMigrationNamesACommandThatRuns:
     @_EITHER_DEPLOY
     def test_the_alert_names_the_same_command(self, stack, entry):
         """The alert reaches the operator first, away from the terminal."""
+        _leave_unsigned(stack)
         settings, log = _alerts(stack)
         failed = stack.run(script=getattr(stack, entry), recorded=[], settings=settings,
                            health="unhealthy", **_MIGRATION_BEARING)
@@ -109,6 +111,7 @@ class TestAStampNotReadAtTheFailure:
     ], ids=["the-stamp-unread", "the-migrate-container-not-stopped"])
     def test_the_printed_commands_lead_back(self, stack, failure):
         """The deploy names the emergency rollback; that refuses, naming the restore."""
+        _leave_unsigned(stack)
         failed = stack.run(recorded=[], health="unhealthy", **failure, **_MIGRATION_BEARING)
         assert failed.returncode == 1, _said(failed, stack.invocations)
         assert _printed(failed, "sudo shekel-deploy-unchecked") == [
@@ -197,6 +200,7 @@ class TestTheUncheckedRestore:
 def test_a_failure_that_migrated_nothing_still_gets_the_rollback(stack):
     """The version before runs on the database as it stands, so nothing is restored: the
     emergency command's rollback, and no restore named."""
+    _leave_unsigned(stack)
     failed = stack.run(recorded=[], health="unhealthy", **_NO_MIGRATIONS)
     assert _printed(failed, "sudo shekel-deploy-unchecked")[2:] == ["--rollback", _OLD], (
         _said(failed, stack.invocations))

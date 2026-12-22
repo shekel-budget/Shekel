@@ -15,6 +15,38 @@
 # they mean nothing sourced anywhere else.
 # shellcheck shell=bash
 
+# shellcheck disable=SC2154 ## OLD_RAN_HEALTHY and old_short are the run's,
+# set by deploy/shekel-deploy.sh before any failure path can call this.
+say_previous_was_down() {
+    # Say, when production did not run the previous version healthy as this
+    # run found it, that a way back to it may bring nothing up, and where the
+    # one before it is: a release that failed and was not rolled back stays at
+    # the pin, so the release after it, failing too, names that one as the
+    # version to return to.  Its own run printed the way back past it, to the
+    # version before and the dump taken then, which this run does not hold
+    # (step#6035).  Sets PREVIOUS_WAS_DOWN to the same for the alert, or to
+    # nothing.
+    PREVIOUS_WAS_DOWN=""
+    if $OLD_RAN_HEALTHY; then
+        return 0
+    fi
+    log "  ${old_short} was NOT running healthy when this run started, so going back"
+    log "  to it may bring nothing up.  If it is itself a release that failed, the"
+    log "  way back is the one its own run printed, to the version before it:"
+    log "    journalctl -u shekel-deploy"
+    log ""
+    PREVIOUS_WAS_DOWN=" ${old_short} was NOT running healthy when this run started: if it is itself a release that failed, use the way back its own run printed instead (journalctl -u shekel-deploy)."
+}
+
+open_refusal() {
+    # open_refusal <why>: what every refusal here says first.
+    log ""
+    log "REFUSING to roll back."
+    log "  ${1}"
+    log ""
+    say_previous_was_down
+}
+
 # shellcheck disable=SC2154 ## old_ref, old_short and new_short are the
 # run's, set by deploy/shekel-deploy.sh before any failure path can call this.
 refuse_to_repin() {
@@ -64,10 +96,7 @@ refuse_to_repin() {
     local why="$1"
     save_failed_container_log
     local failed_log="${FAILED_LOG_PATH:-not saved; docker logs ${MIGRATE_CONTAINER} and ${CONTAINER_NAME}, or Loki}"
-    log ""
-    log "REFUSING to roll back."
-    log "  ${why}"
-    log ""
+    open_refusal "$why"
     local way_back
     if [ -z "$STAMPED_REVISIONS" ]; then
         way_back="${ROLLBACK_COMMAND} --rollback ${old_ref}"
@@ -88,7 +117,7 @@ refuse_to_repin() {
         log "  Pre-deploy dump:"
         log "    ${DUMP_PATH}"
         ntfy_notify 5 "Shekel deploy FAILED, rollback REFUSED" \
-            "${new_short} did not come up and the stamp could not be re-read, so whether its migrations committed is unknown. Pin left at ${new_short}. Once the database answers, run: ${way_back}. Dump: ${DUMP_PATH}. Failed containers' logs: ${failed_log}"
+            "${new_short} did not come up and the stamp could not be re-read, so whether its migrations committed is unknown. Pin left at ${new_short}. Once the database answers, run: ${way_back}.${PREVIOUS_WAS_DOWN} Dump: ${DUMP_PATH}. Failed containers' logs: ${failed_log}"
         exit 1
     fi
     way_back="${RESTORE_COMMAND} ${old_ref} '${DUMP_PATH}'"
@@ -147,7 +176,7 @@ refuse_to_repin() {
     log "  first, and waits for it to run healthy."
 
     ntfy_notify 5 "Shekel deploy FAILED, rollback REFUSED" \
-        "${new_short} did not come up and ${old_short} cannot resolve the schema the database is now at (${stamped_line}), so re-pinning cannot work. Pin left at ${new_short}. Read the failed containers' logs (${failed_log}) first.${restart_hint} To restore and return to ${old_short}, run: ${way_back}"
+        "${new_short} did not come up and ${old_short} cannot resolve the schema the database is now at (${stamped_line}), so re-pinning cannot work. Pin left at ${new_short}. Read the failed containers' logs (${failed_log}) first.${restart_hint} To restore and return to ${old_short}, run: ${way_back}.${PREVIOUS_WAS_DOWN}"
     exit 1
 }
 
@@ -169,10 +198,7 @@ refuse_layout() {
     stamped_line=$(printf '%s' "$STAMPED_REVISIONS" | tr '\n' ' ')
     save_failed_container_log
     local failed_log="${FAILED_LOG_PATH:-not saved; docker logs ${MIGRATE_CONTAINER} and ${CONTAINER_NAME}, or Loki}"
-    log ""
-    log "REFUSING to roll back."
-    log "  ${why}"
-    log ""
+    open_refusal "$why"
     log "  ${old_short} cannot run under the compose files in place: their migrate"
     log "  service runs ${MIGRATE_ENTRYPOINT}, which ${old_short} does not hold,"
     log "  so re-pinning it would bring nothing up.  The pin is left at ${new_short}."
@@ -198,7 +224,7 @@ refuse_layout() {
     log "    ${DUMP_PATH}"
 
     ntfy_notify 5 "Shekel deploy FAILED, rollback REFUSED" \
-        "${new_short} did not come up, and ${old_short} cannot run under the compose files in place (no ${MIGRATE_ENTRYPOINT}), so re-pinning cannot work. Pin left at ${new_short}. Going back takes ${old_short}'s compose files as well as its reference (${old_ref}). Failed containers' logs: ${failed_log}. Dump: ${DUMP_PATH}"
+        "${new_short} did not come up, and ${old_short} cannot run under the compose files in place (no ${MIGRATE_ENTRYPOINT}), so re-pinning cannot work. Pin left at ${new_short}. Going back takes ${old_short}'s compose files as well as its reference (${old_ref}).${PREVIOUS_WAS_DOWN} Failed containers' logs: ${failed_log}. Dump: ${DUMP_PATH}"
     exit 1
 }
 
@@ -218,10 +244,7 @@ refuse_unstoppable() {
     # move the stamp, so a stop of it that fails is a warning
     # (ruling#3539, `stop_failed_container`).
     local why="$1" way_back="${ROLLBACK_COMMAND} --rollback ${old_ref}"
-    log ""
-    log "REFUSING to roll back."
-    log "  ${why}"
-    log ""
+    open_refusal "$why"
     log "  ${MIGRATE_CONTAINER} could not be stopped, and it may be running"
     log "  ${new_short}'s deploy, whose step 3 may still commit a migration:"
     log "  the stamp cannot be read as final.  The pin is left at ${new_short}."
@@ -236,7 +259,7 @@ refuse_unstoppable() {
     log "    ${DUMP_PATH}"
 
     ntfy_notify 5 "Shekel deploy FAILED, rollback REFUSED" \
-        "${new_short} did not come up and its deploy (${MIGRATE_CONTAINER}) could not be stopped, so the stamp read would not be final. Pin left at ${new_short}. Stop ${MIGRATE_CONTAINER}, then run: ${way_back}. Dump: ${DUMP_PATH}"
+        "${new_short} did not come up and its deploy (${MIGRATE_CONTAINER}) could not be stopped, so the stamp read would not be final. Pin left at ${new_short}. Stop ${MIGRATE_CONTAINER}, then run: ${way_back}.${PREVIOUS_WAS_DOWN} Dump: ${DUMP_PATH}"
     exit 1
 }
 
@@ -259,10 +282,7 @@ refuse_unrecorded() {
     local why="$1" way_back="${ROLLBACK_COMMAND} --rollback ${old_ref}"
     save_failed_container_log
     local failed_log="${FAILED_LOG_PATH:-not saved; docker logs ${MIGRATE_CONTAINER} and ${CONTAINER_NAME}, or Loki}"
-    log ""
-    log "REFUSING to roll back."
-    log "  ${why}"
-    log ""
+    open_refusal "$why"
     log "  ${old_short} is not in the record of versions that passed the signature"
     log "  check here and then ran healthy (${CHECKED_VERSIONS}), so this deploy"
     log "  does not return to it.  The pin is left at ${new_short}."
@@ -277,6 +297,6 @@ refuse_unrecorded() {
     log "    ${DUMP_PATH}"
 
     ntfy_notify 5 "Shekel deploy FAILED, rollback REFUSED" \
-        "${why} ${old_short} is not in the record of checked versions, so it is not re-pinned. Pin left at ${new_short}. To return to it unchecked, run: ${way_back}. Failed containers' logs: ${failed_log}. Dump: ${DUMP_PATH}"
+        "${why} ${old_short} is not in the record of checked versions, so it is not re-pinned. Pin left at ${new_short}. To return to it unchecked, run: ${way_back}.${PREVIOUS_WAS_DOWN} Failed containers' logs: ${failed_log}. Dump: ${DUMP_PATH}"
     exit 1
 }

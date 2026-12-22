@@ -109,13 +109,30 @@ load_settings() {
     done <"$file"
 }
 
-check_signature() {
-    # check_signature <reference>: return when cosign finds, on the image the
+signature_holds() {
+    # signature_holds <reference>: 0 when cosign finds, on the image the
     # reference names, a signature by COSIGN_IDENTITY, the image-build
     # workflow of REPOSITORY on main (deploy/shekel-deploy.sh's Settings
-    # block); refuse otherwise, before anything is written.  A deploy's every
-    # new target is checked, and no argument skips it (the script's header).
-    local reference="$1" cosign_said
+    # block); 1 when it does not, or cannot say.  Sets COSIGN_SAID to its
+    # stderr: its stdout, the verified payload, is dropped.  On a refusal it
+    # names the identity the signature does carry.  After a move the release's
+    # dry run is that identity's first read (ruling#4384 point 6), and a bare
+    # "FAILED" would leave the operator to run cosign again by hand.
+    log "cosign verify ${1},"
+    log "  signed by ${COSIGN_IDENTITY} ..."
+    COSIGN_SAID=$("$COSIGN" verify \
+        --certificate-identity "$COSIGN_IDENTITY" \
+        --certificate-oidc-issuer "$COSIGN_OIDC_ISSUER" \
+        "$1" 2>&1 >/dev/null) || return 1
+    log "cosign verify OK."
+}
+
+check_signature() {
+    # check_signature <reference>: return when the image's signature holds
+    # (`signature_holds`); refuse otherwise, before anything is written.  A
+    # deploy's every new target is checked, and no argument skips it (the
+    # script's header).
+    local reference="$1"
     if ! [ -x "$COSIGN" ]; then
         cat >&2 <<EOF
 [shekel-deploy] ERROR: cosign is not installed at ${COSIGN}.
@@ -134,21 +151,12 @@ check_signature() {
 EOF
         exit 1
     fi
-    log "cosign verify ${reference},"
-    log "  signed by ${COSIGN_IDENTITY} ..."
-    # Its stdout, the verified payload, is dropped and its stderr kept: on a
-    # refusal it names the identity the signature does carry.  After a move
-    # the release's dry run is that identity's first read (ruling#4384 point 6),
-    # and a bare "FAILED" would leave the operator to run cosign again by hand.
-    if ! cosign_said=$("$COSIGN" verify \
-        --certificate-identity "$COSIGN_IDENTITY" \
-        --certificate-oidc-issuer "$COSIGN_OIDC_ISSUER" \
-        "$reference" 2>&1 >/dev/null); then
+    # shellcheck disable=SC2310 ## a predicate; failure is the branch.
+    if ! signature_holds "$reference"; then
         die "cosign verify FAILED for ${reference}. Aborting.
    cosign said:
-${cosign_said}"
+${COSIGN_SAID}"
     fi
-    log "cosign verify OK."
 }
 
 recorded() {
@@ -232,6 +240,42 @@ record_version() {
     fi
     log "WARN: could not add ${reference} to ${CHECKED_VERSIONS}:"
     log "      until a deploy adds it, a rollback to it is refused."
+}
+
+# shellcheck disable=SC2154 ## dryrun, old_ref and old_short are the run's, set
+# by deploy/shekel-deploy.sh before the pre-flight calls this.
+admit_previous() {
+    # Whether the previous version, which the record does not hold, belongs
+    # there, adding it when it does: 0 when the app was seen running it
+    # healthy (OLD_RAN_HEALTHY) and its signature passes the check, the two
+    # things the record says of every version it holds.  A release that came
+    # up only after its own deploy had given up on it, started again by hand,
+    # is such a version, as is one the emergency command left: no run has
+    # added it, and without this the next failure would be refused its
+    # automatic rollback, with nothing wrong with the version it returns to.
+    #
+    # Asked of the version a run leaves, a --rollback's too, never of a
+    # rollback's target, which the record must hold already.  A signature
+    # that is refused, or that cosign cannot reach, stops nothing: the version
+    # stays out and a failure is refused as it was, and the reason is said.  A
+    # dry run checks it, says it would be added, and adds nothing.
+    if ! $OLD_RAN_HEALTHY; then
+        return 1
+    fi
+    log "${old_short}, running healthy here, is not in the record of checked versions;"
+    log "  checking it ..."
+    # shellcheck disable=SC2310 ## a predicate; failure is the branch.
+    if ! signature_holds "$old_ref"; then
+        log "cosign did not verify it, and said:"
+        printf '%s\n' "$COSIGN_SAID" | sed 's/^/    /'
+        return 1
+    fi
+    if $dryrun; then
+        log "dry-run: would add ${old_ref} to the record of checked versions."
+        return 0
+    fi
+    record_version "$old_ref"
+    recorded "$old_ref"
 }
 
 # shellcheck disable=SC2154 ## rollback, rollback_ref and explicit_digest
@@ -849,12 +893,22 @@ append_container_log() {
     [ "$status" -eq 0 ]
 }
 
+app_health() {
+    # Echo what docker reports of the app's health: healthy, unhealthy, which
+    # a stopped container is too, or starting; none for a container with no
+    # health check or one created and never started, as a deploy that failed
+    # in the migrate service leaves it (measured 2026-12-22, docker 29.10);
+    # and missing for no container.
+    docker inspect "$CONTAINER_NAME" \
+        --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' \
+        2>/dev/null || echo missing
+}
+
 wait_healthy() {
     local elapsed=0 status
     while [ "$elapsed" -lt "$HEALTH_TIMEOUT_S" ]; do
-        status=$(docker inspect "$CONTAINER_NAME" \
-            --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' \
-            2>/dev/null || echo missing)
+        # shellcheck disable=SC2311 ## it answers `missing` for a failure.
+        status=$(app_health)
         case "$status" in
             healthy)
                 log "container healthy after ${elapsed}s."
@@ -889,14 +943,39 @@ runs_release() {
     # app apart; measured on production's daemon 2026-12-21, each container's
     # `.Image` is the `.Id` its pin's reference inspects to.  The migrate
     # container has exited by the time `up` returns, and keeps its image.
-    # An ID that cannot be read compares with nothing, so it is a mismatch.
+    runs_image "$1" "$MIGRATE_CONTAINER" "$CONTAINER_NAME"
+}
+
+runs_healthy() {
+    # runs_healthy <reference>: 0 when production runs the version now: the
+    # app's container runs the image the reference names, and docker reports
+    # it healthy.  Asked of what is found running, before a run starts
+    # anything, and logs what it found instead.  Of the app alone, since the
+    # migrate container has exited by then and may have been removed since.
+    local health
+    # shellcheck disable=SC2310 ## a predicate; failure is the branch.
+    runs_image "$1" "$CONTAINER_NAME" || return 1
+    # shellcheck disable=SC2311 ## as in wait_healthy.
+    health=$(app_health)
+    if [ "$health" != healthy ]; then
+        log "${CONTAINER_NAME} holds ${1},"
+        log "  and its health is '${health}'."
+        return 1
+    fi
+}
+
+runs_image() {
+    # runs_image <reference> <container>...: 0 when each container runs the
+    # image the reference names.  An ID that cannot be read compares with
+    # nothing, so it is a mismatch.
     local reference="$1" wanted running container
+    shift
     if ! wanted=$(docker image inspect --format '{{.Id}}' "$reference") || [ -z "$wanted" ]; then
         log "could not read the image ID of ${reference}, so what the containers run"
         log "  cannot be compared with it."
         return 1
     fi
-    for container in "$MIGRATE_CONTAINER" "$CONTAINER_NAME"; do
+    for container in "$@"; do
         running=$(docker inspect --format '{{.Image}}' "$container" 2>/dev/null || true)
         if [ "$running" != "$wanted" ]; then
             log "${container} runs the image ${running:-(none: no container)},"

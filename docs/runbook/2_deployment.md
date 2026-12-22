@@ -64,8 +64,10 @@ sudo shekel-deploy --dump-only     # step 5's dump alone, its path printed last;
 
 1. Resolves the target's full reference (pulls `:latest` from the repository's address, or an
    explicit `sha256:...` at that address; `--rollback`'s is its argument, held on the machine). A
-   target the pin already names is nothing to deploy: it asks step 3 of it, adds it to the record if
-   it is not there and passes step 2, and stops.
+   target the pin already names and the app runs healthy is nothing to deploy: it asks step 3 of it,
+   adds it to the record if it is not there and passes step 2, and stops. A target the pin names
+   that the app does not run healthy, as after a refused rollback (2.3), is exit 1 with an alert: a
+   deploy starts nothing there.
 2. `cosign verify` against the keyless OIDC identity of `.github/workflows/docker-publish.yml`.
    Aborts if `cosign` is missing. No argument skips it. Not for `--rollback`.
 3. **The installed files.** Refuses unless production's package was built from the image's own
@@ -77,8 +79,9 @@ sudo shekel-deploy --dump-only     # step 5's dump alone, its path printed last;
    asks whether each image can run under the compose files in place, whose migrate service runs
    `scripts/owner_entrypoint.sh`: an image built before card step#2166 holds none, so as a target it
    is refused up front, and where it is the previous image a failure is not rolled back by a re-pin
-   (2.3). Nor is it where the previous version is not in the record. `--dry-run` reports all of this
-   without deploying, and is refused where a deploy would be.
+   (2.3). Nor is it where the previous version is not in the record. A version that is not, but that
+   the app runs healthy and whose signature passes step 2's check, is added here first. `--dry-run`
+   reports all of this without deploying, and is refused where a deploy would be.
 5. **`pg_dump -Fc` of the whole database** into `/var/lib/shekel/dumps/`, root's and readable by the
    group `shekel-dumps` alone (ruling#5487), written to a `.part` file and renamed only after
    `pg_restore -f /dev/null` decodes every data block of it (a table-of-contents read passes a
@@ -99,10 +102,10 @@ sudo shekel-deploy --dump-only     # step 5's dump alone, its path printed last;
 **The emergency command** is `sudo shekel-deploy-unchecked`, which takes the deploy's own arguments
 and asks for a password. It is the same deploy, but it checks no signature and consults no record,
 says `UNCHECKED` in its first line and its alert, and is for a day the check itself cannot run. The
-version it leaves running is not in the record, so **the next deploy has no automatic rollback**: a
-failure is refused, naming the emergency command's `--rollback`, or the unchecked restore where the
-failed release had migrated the database (2.3). `sudo shekel-deploy sha256:<the running digest>`
-ends that where CI signed the image: it checks the running version and adds it to the record.
+version it leaves running is not in the record. Where CI signed it, the next deploy checks it and
+adds it. Where CI did not, **the next deploy has no automatic rollback**: a failure is refused,
+naming the emergency command's `--rollback`, or the unchecked restore where the failed release had
+migrated the database (2.3).
 
 After a deploy, `~/projects/Shekel/deploy/verify_prod_deploy.sh <the deploy's start time>`, from the
 main checkout at the release's commit, checks production read-only: health, the login gate's
@@ -151,7 +154,8 @@ decides what happens:
   1. **Start the new pin again**, offered when the new image resolves the stamp (it wrote it):
      `cd /etc/shekel && sudo docker compose up -d app`, which runs the deploy again first and then
      starts the app. Nothing is restored and nothing is lost. The right first move when the log
-     shows a transient failure, such as a release that was only slower than the health window.
+     shows a transient failure, such as a release that was only slower than the health window. Once
+     it runs healthy nothing else is to do: the next deploy checks it and adds it to root's record.
   2. **Restore the pre-deploy dump and return to the previous image**, one command (below). This
      discards everything written since the dump.
 - **The stamp could not be re-read** (the database container did not answer). The script claims
@@ -169,17 +173,25 @@ decides what happens:
   refuses and leaves the pin at the new image, and the way back it names is the compose files that
   image ran under as well as its reference, with what the re-read stamp shows: whether that image
   resolves it or the dump must be restored first.
-- **The previous version is not in root's record of checked versions**, as after the emergency
-  command (2.1). The pre-flight says so. On a failure the script refuses and leaves the pin at the
-  new image, and each way back above is named by its unchecked command. Where the previous image can
-  resolve the stamp, it is `sudo shekel-deploy-unchecked --rollback <previous full reference>`;
-  where it cannot, `sudo shekel-restore-unchecked` with that reference and the dump.
+- **The previous version is not in root's record of checked versions**, and the pre-flight could not
+  add it: it was not running healthy, or cosign did not verify it, as with a version CI never signed
+  that the emergency command left (2.1). The pre-flight says which. On a failure the script refuses
+  and leaves the pin at the new image, and each way back above is named by its unchecked command.
+  Where the previous image can resolve the stamp, it is
+  `sudo shekel-deploy-unchecked --rollback <previous full reference>`; where it cannot,
+  `sudo shekel-restore-unchecked` with that reference and the dump.
+
+**After two failed releases, the way back is the first one's.** A release that failed and was not
+rolled back stays at the pin, stopped, so the release after it takes it for the previous version,
+and its own refusal and dump lead back to it. Each refusal says when the version it names was not
+running healthy as the run started. The way back to the version before both is then the one the
+first run printed, with the dump it took: `journalctl -u shekel-deploy`.
 
 **A rollback by hand** is `sudo shekel-deploy --rollback <previous full reference>`: the reference
 whole, `<address>@sha256:<digest>`, as those refusals print it, or as the deploy printed its
 `current pin:`. It does what the automatic rollback does: it runs the copy on this machine, pulls
-nothing and checks no signature again, so it works where the image's address serves it no longer, as
-the old address after a move. A reference root's record does not hold
+nothing and checks no signature of it again, so it works where the image's address serves it no
+longer, as the old address after a move. A reference root's record does not hold
 (`/var/lib/shekel/checked-versions`, one a line), or the daemon does not, is refused before anything
 is touched. It keeps the rest of a deploy: the pre-flight, which refuses up front if the previous
 image cannot resolve the stamp (the restore below is then the way back) or cannot run under the

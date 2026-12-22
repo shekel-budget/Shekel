@@ -38,33 +38,27 @@ run_deploy() {
     # The whole references, address and digest: the same image at another
     # address is a pin to move, not nothing to do.
     if [ "$old_ref" = "$new_ref" ]; then
-        # "Nothing to do" is a claim about the PIN.  After a refused rollback the
-        # pin deliberately equals the target while the app is down, and re-running
-        # this script is the operator's most natural next move -- so exiting 0
-        # here without looking at the container reports success over a dead stack.
-        # shellcheck disable=SC2310,SC2311 ## docker() is one call of DOCKER, whose
-        # status is the program's own: errexit being off inside it masks nothing.
-        health=$(docker inspect "$CONTAINER_NAME" \
-            --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' \
-            2>/dev/null || echo missing)
-        if [ "$health" = "healthy" ] || [ "$health" = "none" ]; then
+        # "Nothing to do" is a claim about what RUNS, not about the pin.  After
+        # a refused rollback the pin deliberately equals the target while the
+        # app is stopped, was created and never started, or still runs the
+        # version before, and re-running this script is the operator's most
+        # natural next move -- so exiting 0 here without looking at the
+        # container reports success over a dead stack, or another version's.
+        # shellcheck disable=SC2310 ## a predicate; failure is the branch.
+        if runs_healthy "$new_ref"; then
             # Nor is it said while the files are not the target's: they are asked
             # of here as a deploy's are (the header's "The files a deploy runs
             # with"), before the record is written, so a refusal has changed
             # nothing.
             check_installed_files "$new_ref" "$FILES_ANSWER"
             # The version running and not yet in the record, as production's is
-            # at the install: checked as any target is, and added once both its
-            # containers are seen running it healthy.
+            # at the install: checked as any target is, and added, the app
+            # having just been seen running it healthy.
             # shellcheck disable=SC2310 ## recorded and may_return_to stop the run on a
             # record they cannot read, so the status here is only their answer.
             if $checked && ! recorded "$new_ref"; then
                 check_signature "$new_ref"
-                # shellcheck disable=SC2310 ## a predicate; failure is the branch.
-                if [ "$health" != "healthy" ] || ! runs_release "$new_ref"; then
-                    log "${new_ref} is not added to the record of checked versions:"
-                    log "  its containers are not seen running it healthy."
-                elif $dryrun; then
+                if $dryrun; then
                     log "dry-run: would add ${new_ref} to the record of checked versions."
                 else
                     record_version "$new_ref"
@@ -73,13 +67,14 @@ run_deploy() {
             log "already at target; nothing to do."
             exit 0
         fi
-        log "already at target, but $CONTAINER_NAME is '${health}'."
-        log "  The pin is not the problem, so re-running a deploy will not fix it."
-        log "  If a previous run REFUSED a rollback, the database still needs"
-        log "  restoring -- that run named the dump and the exact sequence."
+        log "the pin is already at the target, and ${CONTAINER_NAME} does not run it"
+        log "  healthy (above).  The pin is not the problem, so re-running a deploy will"
+        log "  not fix it.  If an earlier run REFUSED a rollback, that run named the ways"
+        log "  out: a restart where one can help, or the restore and its dump."
+        log "    journalctl -u shekel-deploy"
         log "    docker logs ${CONTAINER_NAME}"
-        ntfy_notify 4 "Shekel deploy no-op, container ${health}" \
-            "Pin already at ${new_short} but ${CONTAINER_NAME} is ${health}. Deploying cannot help; check whether a refused rollback is still outstanding."
+        ntfy_notify 4 "Shekel deploy did nothing, target NOT running" \
+            "The pin is already at ${new_short}, but ${CONTAINER_NAME} does not run it healthy. Deploying again cannot help; check whether an earlier run refused a rollback: it named the ways out."
         exit 1
     fi
 
@@ -146,8 +141,18 @@ run_deploy() {
         log "  leaves the pin at ${new_short} and names the way back, which takes the"
         log "  compose files ${old_short} ran under as well as its reference."
     fi
+    # Whether production ran the previous version healthy as this run found it:
+    # a version left at the pin by a run that failed did not, and a refusal
+    # below says so of the version its way back returns to.
+    # shellcheck disable=SC2310,SC2034 ## a predicate, whose answer is the
+    # branch; the library and the refusals read what it sets.
+    if runs_healthy "$old_ref"; then
+        OLD_RAN_HEALTHY=true
+    else
+        log "${old_short} is NOT running healthy as this run starts (above)."
+    fi
     # shellcheck disable=SC2310 ## as at the record's read above.
-    if may_return_to "$old_ref"; then
+    if may_return_to "$old_ref" || admit_previous; then
         OLD_RECORDED=true
     else
         log "${old_short} is NOT in the record of checked versions, ${CHECKED_VERSIONS}:"
@@ -296,7 +301,8 @@ run_deploy() {
     # its containers run another image than the previous pin (`runs_release`).
     log "pre-deploy dump kept at: ${DUMP_PATH}"
     log "failed containers' logs: ${FAILED_LOG_PATH:-in Loki only}"
+    say_previous_was_down
     ntfy_notify 5 "Shekel deploy FAILED, rollback UNHEALTHY" \
-        "Neither ${new_short} nor rollback ${old_short} is healthy. Container needs manual attention. Dump: ${DUMP_PATH}. Failed containers' logs: ${FAILED_LOG_PATH:-in Loki only}"
+        "Neither ${new_short} nor rollback ${old_short} is healthy. Container needs manual attention.${PREVIOUS_WAS_DOWN} Dump: ${DUMP_PATH}. Failed containers' logs: ${FAILED_LOG_PATH:-in Loki only}"
     die "rollback container also unhealthy; manual intervention required."
 }

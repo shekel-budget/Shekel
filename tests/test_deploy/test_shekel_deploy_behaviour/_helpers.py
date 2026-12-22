@@ -305,6 +305,8 @@ class _Stack:
             container_log: str = "fake container log",
             logs_rc: str = "0", container_image_id: str | None = None,
             migrate_image_id: str | None = None,
+            found_image_id: str | None = None,
+            found_health: str | None = None,
             target_image_id: str | None = None,
             target_commit: str | None = None,
             label_rc: str = "0",
@@ -364,6 +366,13 @@ class _Stack:
                 container a deploy starts.
             migrate_image_id: The same of the migrate container; defaults to
                 *container_image_id*.
+            found_image_id: The image ID both containers run as the run finds
+                them, before it starts anything; ``""`` for no container.
+                Defaults to the pin's, production's own state.
+            found_health: The app's health then.  Defaults to ``healthy``.
+                With the pin already the target's a run starts nothing, so
+                there these two default to *container_image_id* and
+                *health*.
             target_image_id: The pulled target's image ID; ``""`` for one
                 that cannot be read.  Defaults to the TARGET's.
             target_commit: The commit the TARGET's label names; ``""`` for an
@@ -475,6 +484,12 @@ class _Stack:
         container = (
             _image_id(target_reference) if container_image_id is None else container_image_id
         )
+        # The containers as the run finds them.
+        at_target = pin == target_reference
+        if found_image_id is None:
+            found_image_id = container if at_target else _image_id(pin or "")
+        if found_health is None:
+            found_health = health if at_target else "healthy"
         answers = {
             "FAKE_LOG": str(self.log),
             "FAKE_ENV_FILE": str(self.env_file),
@@ -490,6 +505,8 @@ class _Stack:
             "FAKE_OLD_MIGRATIONS_FILE": str(old_listing),
             "FAKE_NEW_MIGRATIONS_FILE": str(new_listing),
             "FAKE_HEALTH": health,
+            "FAKE_FOUND_HEALTH": found_health,
+            "FAKE_FOUND_IMAGE_ID": found_image_id,
             "FAKE_DB_RUNNING": db_running,
             "FAKE_PGDUMP_RC": pgdump_rc,
             "FAKE_PGDUMP_ERR": pgdump_err,
@@ -708,22 +725,25 @@ _PAYLOAD = '[{"critical": {"type": "cosign container image signature"}}]'
 _ISSUER = "https://token.actions.githubusercontent.com"
 
 
-def _install_cosign(stack, refusal: str | None = None) -> pathlib.Path:
+def _install_cosign(stack, refusal: str | None = None,
+                    refused: str | None = None) -> pathlib.Path:
     """Put a stub ``cosign`` where the stack's settings name it, logging each call's arguments.
 
     Args:
         stack: The stack whose stub it writes or replaces.
         refusal: What it writes to stderr before exiting 1, as cosign refuses a signature;
             None for one it accepts, exiting 0 with :data:`_PAYLOAD` on stdout.
+        refused: The one reference it refuses, accepting every other; every one when None.
 
     Returns:
         The log it writes: a line a call, its arguments separated by tabs.
     """
     log = stack.root / "cosign.log"
-    answer = (
-        f"printf '%s\\n' {shlex.quote(_PAYLOAD)}\nexit 0\n" if refusal is None
-        else f"printf '%s\\n' {shlex.quote(refusal)} >&2\nexit 1\n"
-    )
+    answer = f"printf '%s\\n' {shlex.quote(_PAYLOAD)}\nexit 0\n"
+    if refusal is not None:
+        refuses = f"printf '%s\\n' {shlex.quote(refusal)} >&2\nexit 1\n"
+        answer = refuses if refused is None else (
+            f"if [ \"${{!#}}\" = {shlex.quote(refused)} ]; then\n{refuses}fi\n{answer}")
     cosign = stack.bin_dir / "cosign"
     cosign.write_text(
         "#!/usr/bin/env bash\n"
@@ -732,6 +752,21 @@ def _install_cosign(stack, refusal: str | None = None) -> pathlib.Path:
     )
     cosign.chmod(0o755)
     return log
+
+
+#: What the stub ``cosign`` says of an image CI never signed.
+_UNSIGNED = "Error: no signatures found"
+
+
+def _leave_unsigned(stack) -> None:
+    """Make the stack's previous version, :data:`_OLD`, one CI never signed, as the emergency
+    command may leave: the one kind of version that runs healthy and still never enters the
+    record, since a deploy checks and adds any other it leaves (``admit_previous``).
+
+    Args:
+        stack: The stack whose stub ``cosign`` refuses that version alone.
+    """
+    _install_cosign(stack, refusal=_UNSIGNED, refused=_OLD)
 
 
 def _verifies(log: pathlib.Path) -> list[list[str]]:

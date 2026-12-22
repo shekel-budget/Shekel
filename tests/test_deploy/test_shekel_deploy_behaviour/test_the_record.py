@@ -19,6 +19,7 @@ from ._helpers import (
     _as_read,
     _said,
     _install_cosign,
+    _leave_unsigned,
     _verifies,
     _refusal,
     _NO_MIGRATIONS,
@@ -106,17 +107,18 @@ class TestTheVersionRunningIsAddedOnceChecked:
         assert "already at target; nothing to do." in result.stdout, _said(result, calls)
         assert stack.dumps == [], _said(result, calls)
 
-    @pytest.mark.parametrize("case", [
-        {"health": "none"},
-        {"health": "healthy", "container_image_id": _image_id(_EARLIER)},
-        {"health": "healthy", "dry_run": True},
+    @pytest.mark.parametrize("case, status", [
+        ({"health": "none"}, 1),
+        ({"health": "healthy", "container_image_id": _image_id(_EARLIER)}, 1),
+        ({"health": "healthy", "dry_run": True}, 0),
     ], ids=["no-health-check", "another-image", "dry-run"])
-    def test_it_is_not_added_unless_seen_running_healthy(self, stack, case):
-        """No health check to pass, containers on another image, or a dry run: not added."""
+    def test_it_is_not_added_unless_seen_running_healthy(self, stack, case, status):
+        """No health to pass or containers on another image, neither of which is the target
+        running; or a dry run: not added."""
         stack.env_file.write_text(f"SHEKEL_IMAGE={_NEW}\n", encoding="utf-8")
         result = stack.run(recorded=[], **case, **_NO_MIGRATIONS)
         calls = stack.invocations
-        assert result.returncode == 0, _said(result, calls)
+        assert result.returncode == status, _said(result, calls)
         assert stack.record == [], _said(result, calls)
 
     def test_a_refused_signature_adds_nothing(self, stack):
@@ -186,10 +188,12 @@ class TestARollbackByHandTakesOnlyARecordedVersion:
 
 class TestTheAutomaticRollbackTakesOnlyARecordedVersion:
     """A deploy whose previous pin the record does not hold says so in its pre-flight, and a
-    failure is refused rather than re-pinned (step#5223)."""
+    failure is refused rather than re-pinned (step#5223).  The version is one CI never signed,
+    so the pre-flight's own check of it does not add it."""
 
     def test_the_dry_run_says_a_failure_would_not_be_rolled_back(self, stack):
         """Before anything is written."""
+        _leave_unsigned(stack)
         result = stack.run(dry_run=True, recorded=[], **_NO_MIGRATIONS)
         calls = stack.invocations
         assert result.returncode == 0, _said(result, calls)
@@ -203,6 +207,7 @@ class TestTheAutomaticRollbackTakesOnlyARecordedVersion:
     def test_a_failure_is_refused_naming_the_emergency_rollback(self, stack, failure):
         """The pin stays at the target, one ``up``, the failed app stopped, the logs saved,
         and the way back is the emergency command's rollback."""
+        _leave_unsigned(stack)
         result = stack.run(recorded=[], **failure, **_NO_MIGRATIONS)
         calls = stack.invocations
         refusal = _as_read(_refusal(result.stdout + result.stderr))
@@ -218,6 +223,7 @@ class TestTheAutomaticRollbackTakesOnlyARecordedVersion:
 
     def test_the_printed_rollback_returns_to_the_previous_image(self, stack):
         """The refused deploy's printed command, run as printed, goes back."""
+        _leave_unsigned(stack)
         refused = stack.run(recorded=[], health="unhealthy", **_NO_MIGRATIONS)
         lines = [line.removeprefix("[shekel-deploy]").strip()
                  for line in refused.stdout.splitlines() if " --rollback " in line]

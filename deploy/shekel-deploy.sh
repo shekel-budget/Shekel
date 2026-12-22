@@ -48,14 +48,16 @@
 # address may serve it no longer, and after a move its signature names the
 # repository's earlier home, which the signature check refuses.  So it returns
 # only to a version in root's record of checked versions, one that passed the
-# check here and then ran healthy (CHECKED_VERSIONS, ruling#5291), and so
-# does the automatic rollback: a deploy whose previous pin is not in it, as
-# after the emergency command, says so in its pre-flight, and a failure is
-# then refused rather than re-pinned.  A reference the record does not name,
-# or the daemon does not hold, is refused before anything is touched.  The
-# rest is a deploy's: the stamp pre-flight, the dump, the rewrite, the health
-# wait and the automatic rollback of a failure.  It takes --dry-run, and no
-# digest.  The emergency command consults no record.
+# check here and ran healthy here (CHECKED_VERSIONS, ruling#5291), and so
+# does the automatic rollback.  A previous pin that is not in it, as after the
+# emergency command, is checked in the pre-flight and added when the app runs
+# it healthy and its signature passes (`admit_previous`).  Otherwise the
+# pre-flight says why, and a failure is then refused rather than re-pinned.
+# A --rollback to a reference the record does not name, or the daemon does
+# not hold, is refused before anything is touched.  The rest is a deploy's:
+# the stamp pre-flight, the dump, the rewrite, the health wait and the
+# automatic rollback of a failure.  It takes --dry-run, and no digest.  The
+# emergency command consults no record.
 #
 # --dump-only takes no other argument (-h aside).  It takes the same dump a
 # deploy takes, through the same function, and prints the dump's path as its
@@ -523,8 +525,9 @@ COSIGN_OIDC_ISSUER="https://token.actions.githubusercontent.com"
 # reference a line, each an image that passed the signature check here and
 # then ran healthy, added by the run that saw both (`record_version`).  It is
 # what --rollback and the automatic rollback may return to (`may_return_to`).
-# A version running at the pin and not yet in it, as production's is at the
-# install, is checked and added by a deploy whose target it is.
+# A version running healthy at the pin and not yet in it, as production's is
+# at the install, is checked and added by the next run that finds it there,
+# whether it is that run's target or the version it leaves.
 CHECKED_VERSIONS="${SHEKEL_CHECKED_VERSIONS:-/var/lib/shekel/checked-versions}"
 
 # ntfy.  Overridable for the same reason as the block above -- a rehearsal
@@ -705,6 +708,13 @@ OLD_RUNS_HERE=false
 # Whether the automatic rollback may re-pin the previous image
 # (`may_return_to`); false until asked, for the same reason.
 OLD_RECORDED=false
+# Whether production ran the previous image healthy as this run found it
+# (`runs_healthy`); false until asked, as the two above.
+OLD_RAN_HEALTHY=false
+# What the alert of a failure adds when it did not (`say_previous_was_down`).
+PREVIOUS_WAS_DOWN=""
+# What cosign said of the last signature it was asked of (`signature_holds`).
+COSIGN_SAID=""
 # The two commands that return to a version, as they are typed
 # (`return_commands`, which the pre-flight asks of the previous image).
 ROLLBACK_COMMAND=""

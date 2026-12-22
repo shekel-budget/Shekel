@@ -93,21 +93,28 @@ def _write_fake_docker(bin_dir: pathlib.Path) -> None:
         # `up` has run, FAKE_STAMPED_AFTER once one has, which is what a
         # migration at the deploy's step 3 does.
         stamp() {{
-            if grep -q '^compose' "$FAKE_LOG"; then
+            if started; then
                 printf '%s\\n' "$FAKE_STAMPED_AFTER"
             else
                 printf '%s\\n' "$FAKE_STAMPED"
             fi
         }}
+        # Whether anything has been started since the run began: until then
+        # the containers are as the run found them.
+        started() {{ grep -q '^compose' "$FAKE_LOG"; }}
         # The image a container runs: what the last `up` after the deploy's
         # own started, once one has, written beside this stub; before then
         # what the deploy's own `up` left, FAKE_CONTAINER_IMAGE_ID for the app
-        # and FAKE_MIGRATE_IMAGE_ID for the migrate container.
+        # and FAKE_MIGRATE_IMAGE_ID for the migrate container; and before that
+        # one, FAKE_FOUND_IMAGE_ID, what the run finds both running.
         running() {{
             local role=app answer="$FAKE_CONTAINER_IMAGE_ID"
             if [ "$1" = "$FAKE_MIGRATE_CONTAINER" ]; then
                 role=migrate
                 answer="$FAKE_MIGRATE_IMAGE_ID"
+            fi
+            if ! started; then
+                answer="$FAKE_FOUND_IMAGE_ID"
             fi
             if [ -f "${{BASH_SOURCE[0]%/*}}/../running-$role" ]; then
                 cat "${{BASH_SOURCE[0]%/*}}/../running-$role"
@@ -239,7 +246,14 @@ def _write_fake_docker(bin_dir: pathlib.Path) -> None:
                     printf '%s\\n' "$FAKE_DB_RUNNING"
                     exit 0
                     ;;
-                *State.Health*)  printf '%s\\n' "$FAKE_HEALTH";     exit 0 ;;
+                *State.Health*)
+                    if started; then
+                        printf '%s\\n' "$FAKE_HEALTH"
+                    else
+                        printf '%s\\n' "$FAKE_FOUND_HEALTH"
+                    fi
+                    exit 0
+                    ;;
                 *com.docker.compose.project*)
                     # restore.sh's read of the compose project that made the
                     # app's container: its project, folder, files and
@@ -286,7 +300,7 @@ def _write_fake_docker(bin_dir: pathlib.Path) -> None:
                         exit 0
                         ;;
                     esac
-                    if grep -q '^compose' "$FAKE_LOG"; then
+                    if started; then
                         [ "$FAKE_STAMP_REREAD_RC" != "0" ] && exit "$FAKE_STAMP_REREAD_RC"
                     fi
                     stamp

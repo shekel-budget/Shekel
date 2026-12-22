@@ -8,10 +8,12 @@ holds no Priority until the developer sets one, which the board's Now page asks 
 board drafted and the developer's rulings on it left as it stands here. Until he sets one,
 `quill next` takes the card after every one a Priority ranks, whatever was suggested.
 
-**Urgent is no Priority and is never suggested** (ruling#5774): it is an alarm a session raises on a
-step, beside the Priority the step holds or is suggested, on one of the three tests below
-(`quill raise step#N --test date|hole|amount --why SENTENCE`). The raised step goes before every
-other, his phone is told, and he alone demotes it.
+**Urgent is no Priority and is never suggested** (ruling#5774): it is an alarm raised on a step,
+beside the Priority the step holds or is suggested. A session raises one on one of the three tests
+below, or because the developer told it to
+(`quill raise step#N --test date|hole|amount|josh --why SENTENCE`), and his phone is told. He raises
+any step himself, for any reason, from the board (ruling#6087). The raised step goes before every
+other, and he alone demotes it.
 
 A step filed at the top level also names one of his goals, which `quill goals` lists, or the Backlog
 (`--goal GOAL`, `--backlog`).
@@ -24,10 +26,11 @@ one spelling of which cards take one.
 
 - **Urgent, raised:** `date`, a hard date (ruling#2840: the 2027 tax law, without which CI refuses
   every pull request from December 1); `hole`, a security hole reachable in production now
-  (ruling#2841: the sign-in gate and the rate-limit fix); or `amount`, a wrong amount the grid
-  displays (ruling#2869). No other wrong money is raised (step#5779's decision, the last section
-  below). What a raised step needs is not raised for it: `quill next` hands that out just ahead of
-  it once the need is recorded (`quill block step#N --by step#M`).
+  (ruling#2841: the sign-in gate and the rate-limit fix); `amount`, a wrong amount the grid displays
+  (ruling#2869); or `josh`, his word that it is Urgent, given to the session in so many words and
+  never inferred (ruling#6087). A session raises no other wrong money (step#5779's decision, the
+  last section below). What a raised step needs is not raised for it: `quill next` hands that out
+  just ahead of it once the need is recorded (`quill block step#N --by step#M`).
 - **High:** any other wrong money in production, even an error of cents that grows over the years
   (ruling#2804); security hardening that reaches production, ranked by its review's own rating where
   a review rated it, so a finding a review rated LOW is Medium at most (ruling#2803); every step of
@@ -58,8 +61,9 @@ wrong amount the grid displays Urgent. ruling#3303 dropped "it blocks most other
 not Urgent because it blocks other cards, Urgent meaning it must be done now, and how many cards a
 card holds up is shown apart from its Priority (step#3302). ruling#5774 then made Urgent an alarm,
 on the three tests alone, so a wrong amount anywhere but the grid is High, where ruling#2869 had let
-how reachable it is decide (step#5779's decision). The draft's High named "the next prerequisite" of
-a goal, an outcome milestone then; ruling#2843 made it every step but the two card-interest steps,
-step#1246 and step#1247, which it left Low ("all 23, which is the 25 minus the two card-interest
-steps"; step#2797's comment of 2026-11-04). ruling#5819 ended that exception on 2026-12-22: both are
-High with the rest of the credit card goal, ordered like it.
+how reachable it is decide (step#5779's decision). ruling#6087 added the developer's own word, for
+any reason, beside the three tests. The draft's High named "the next prerequisite" of a goal, an
+outcome milestone then; ruling#2843 made it every step but the two card-interest steps, step#1246
+and step#1247, which it left Low ("all 23, which is the 25 minus the two card-interest steps";
+step#2797's comment of 2026-11-04). ruling#5819 ended that exception on 2026-12-22: both are High
+with the rest of the credit card goal, ordered like it.

@@ -157,7 +157,7 @@ quill show ruling#N        # a card of any kind, its comments and its git histor
 quill file step|finding|ruling|question|task ...
 quill goals                # Josh's goals: a top-level step is filed --goal G, or --backlog
 quill decide step#N --body-file B         # a decision, on the card it was made for (rule 8)
-quill raise step#N --test T --why W       # Urgent, by the tests in docs/plans/priority.md
+quill raise step#N --test T --why W       # Urgent, on the grounds in docs/plans/priority.md
 quill start task#T         # begin task T
 quill task-file task#T     # task T's file, committed with its last piece
 quill pr step#N --title T --body-file B   # N's pull request into dev

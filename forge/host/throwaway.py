@@ -174,6 +174,43 @@ def in_repository(machine: Machine, built: list[Built]) -> None:
     shutil.copyfile(database, machine.root.parent / "pacman" / "sync" / f"{_REPOSITORY}.db")
 
 
+def service(user: str = "", command: list[str] | None = None, marks: list[str] | None = None,
+            **settings: tuple[str, object]) -> dict[str, tuple[str, object]]:
+    """A service's properties, as systemd's bus reports them: run as ``user`` (root when empty),
+    running ``command`` with ``marks`` (``privileged`` for ``+``), and ``settings``, each a D-Bus
+    type and its value."""
+    run = [command[0], command] if command else []
+    times = [0, 0, 0, 0, 0, 0, 0]
+    return {"FragmentPath": ("s", ""), "DropInPaths": ("as", []), "SourcePath": ("s", ""),
+            "User": ("s", user), "DynamicUser": ("b", False),
+            "ExecStart": ("a(sasbttttuii)", [[*run, False, *times]] if run else []),
+            "ExecStartEx": ("a(sasasttttuii)", [[*run, marks or [], *times]] if run else []),
+            "EnvironmentFiles": ("a(sb)", []), "LoadCredential": ("a(ss)", []),
+            "LoadCredentialEncrypted": ("a(ss)", []), "WorkingDirectory": ("s", ""),
+            "ReadWritePaths": ("as", [])} | settings
+
+
+def make(machine: Machine, path: str, text: str = "", mode: int = 0o644) -> Path:
+    """Make the file ``path`` on the throwaway ``machine``, holding ``text``, with ``mode``, and
+    each folder above it that is missing, writable by its owner alone; where it is on this host."""
+    where = machine.root / path.lstrip("/")
+    make_folder(machine, str(Path(path).parent))
+    where.write_text(text, encoding="utf-8")
+    where.chmod(mode)
+    return where
+
+
+def make_folder(machine: Machine, path: str) -> Path:
+    """Make the folder ``path`` on the throwaway ``machine``, and each above it that is missing,
+    each writable by its owner alone; where it is on this host."""
+    where = machine.root / path.lstrip("/")
+    for made in [*reversed(where.parents), where]:
+        if made.is_relative_to(machine.root) and not made.exists():
+            made.mkdir()
+            made.chmod(0o755)
+    return where
+
+
 def units(machine: Machine, given: dict[str, dict[str, tuple[str, object]]]) -> None:
     """Give the throwaway ``machine``'s systemd the units ``given``: each by its name, to its
     properties, each a D-Bus type and its value as busctl prints it."""

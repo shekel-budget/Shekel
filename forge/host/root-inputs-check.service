@@ -1,0 +1,12 @@
+# root-inputs-check, run by its timer each night: it finds each file root acts on that another
+# account can write (root_inputs_check.py), and its failure alerts through notify-failure@.
+[Unit]
+Description=Find each file root acts on that another account can write
+OnFailure=notify-failure@%n.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/root-inputs-check
+# No sandbox: a path mounted read-only for the check, as ProtectSystem= or ProtectHome= would
+# mount it, refuses every write it tries as another account, and it would measure nothing; and a
+# private /tmp is not the one root's other units use.

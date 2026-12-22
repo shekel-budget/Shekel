@@ -17,7 +17,7 @@ from machine import Machine
 from mirror import Mirror, installed
 from refusal import Refusal, Unfinished
 from sources import Source
-from throwaway import BOTH, Repository, failing, host, terminal, told
+from throwaway import BOTH, Repository, failing, host, make, service, terminal, told, units
 
 # alpha's unit, which the throwaway machine's systemctl says is not running.
 _ALPHA_STATE = "is-active -- alpha.service"
@@ -195,3 +195,21 @@ def test_a_second_apply_while_one_runs_is_refused(
             apply(commit, host(tmp_path, sources, machine, tmp_path / "no terminal"))
     assert not (tmp_path / "mirrors").exists()
     assert not machine.installed()
+
+
+def test_a_file_the_check_finds_is_reported_after_the_install(
+        shekel: Repository, write_sources: Callable[[str], Path], machine: Machine,
+        tmp_path: Path) -> None:
+    """A unit run as root reads a file others can write: the install is done and recorded, and
+    root-inputs-check's finding is reported, saying so."""
+    make(machine, "/srv/open", "open\n", 0o666)
+    units(machine, {"open.service": service(EnvironmentFiles=("a(sb)", [["/srv/open", False]]))})
+    commit = shekel.commit("packages", BOTH)
+    with pytest.raises(Unfinished, match=(
+            rf"^{commit} is installed, but:\nroot-inputs-check finds 1:\nopen\.service "
+            rf"EnvironmentFile: /srv/open: /srv/open has the mode 0666: its group and others "
+            rf"can write it$")):
+        _apply(commit, tmp_path, write_sources(_sources(
+            "shekel", shekel, "reachable from branch", {"dev": '"alpha", "beta"'})), machine)
+    assert machine.installed() == {"alpha", "beta"}
+    assert _recorded(tmp_path, "shekel", "dev") == commit

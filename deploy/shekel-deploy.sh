@@ -228,10 +228,18 @@ cd /
 # holds.
 EMERGENCY_ENTRY=shekel-deploy-unchecked.sh
 RESTORE_ENTRY=shekel-restore.sh
+# The three as they are typed in production, each through its launcher
+# (deploy/shekel-deploy-launcher.sh), which is how a refusal and its alert name
+# a way back: the entries' own paths run for no account but root.
+# RUN_COMMAND is this run's.
+EMERGENCY_COMMAND="sudo shekel-deploy-unchecked"
+# shellcheck disable=SC2034 ## _shekel_deploy_refusals.sh names it.
+RESTORE_COMMAND="sudo shekel-restore"
+RUN_COMMAND="sudo shekel-deploy"
 checked=true
 restoring=false
 case "${_invoked##*/}" in
-    "$EMERGENCY_ENTRY") checked=false ;;
+    "$EMERGENCY_ENTRY") checked=false RUN_COMMAND="$EMERGENCY_COMMAND" ;;
     "$RESTORE_ENTRY") restoring=true ;;
 esac
 

@@ -235,7 +235,7 @@ resolve_target() {
    signature check here and then ran healthy (${CHECKED_VERSIONS}), and
    --rollback returns only to one of those (ruling#5291).  The emergency
    command returns to it unchecked:
-     ${_self%/*}/${EMERGENCY_ENTRY} --rollback ${new_ref}"
+     ${EMERGENCY_COMMAND} --rollback ${new_ref}"
         fi
         # Held, or refused here: the pre-flight's `docker run` and compose would
         # each try to pull an image the daemon does not hold.

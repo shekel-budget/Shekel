@@ -314,11 +314,12 @@ class TestTheRefusalsRestoreRunsAsPrinted:
     def test_the_named_restore_returns_to_the_previous_version(self, stack):
         """The deploy's own dump, taken at the stamp the previous version resolves."""
         failed = stack.run(health="unhealthy", **_MIGRATION_BEARING)
-        named = [line for line in failed.stdout.splitlines() if str(stack.restore) in line]
+        named = [line for line in failed.stdout.splitlines() if "shekel-restore" in line]
         assert len(named) == 1, _said(failed, stack.invocations)
-        entry, version, dump = shlex.split(named[0].removeprefix("[shekel-deploy]"))
+        *command, version, dump = shlex.split(named[0].removeprefix("[shekel-deploy]"))
+        assert command == ["sudo", "shekel-restore"], _said(failed, stack.invocations)
         _write_settings(stack.script, stack.settings())
-        result = stack.run(script=pathlib.Path(entry), restore=version, args=[version, dump],
+        result = stack.run(script=stack.restore, restore=version, args=[version, dump],
                            health="healthy", new_migrations="0001_a.py\n",
                            old_migrations=_FAILED_MIGRATIONS, stamped="0003")
         calls = stack.invocations
@@ -326,3 +327,14 @@ class TestTheRefusalsRestoreRunsAsPrinted:
         assert stack.pin == _OLD, _said(result, calls)
         assert f"restored PGDMP-FAKE|{_STAMP}|payload|ENDOFARCHIVE" in calls, (
             _said(result, calls))
+
+    def test_the_alert_names_the_restart_and_the_restore_as_printed(self, stack):
+        """The alert, read first and away from the terminal, carries both ways out whole."""
+        settings, log = _alerts(stack)
+        failed = stack.run(settings=settings, health="unhealthy", **_MIGRATION_BEARING)
+        alert = log.read_text(encoding="utf-8")
+        restore = f"sudo shekel-restore {_OLD} '{stack.dumps[0]}'"
+        restart = f"cd {stack.shekel_dir} && sudo docker compose up -d app"
+        for way_out in (restart, restore):
+            assert way_out in failed.stdout, _said(failed, stack.invocations)
+            assert way_out in alert, alert

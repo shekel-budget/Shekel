@@ -68,7 +68,7 @@ class TestTheMigrationBearingReleaseIsNotRePinned:
             "the refusal does not name the dump it took, so the operator has "
             "nothing to restore from"
         )
-        assert str(stack.restore) in output, "no restore command was given"
+        assert "sudo shekel-restore " in output, "no restore command was given"
         assert "0002_b.py" in output and "0003_c.py" in output, (
             "the refusal does not name the migrations the release added"
         )
@@ -329,7 +329,7 @@ class TestARunningDeployIsStoppedBeforeTheRead:
         assert "probe-migrate could not be stopped" in _flat(output), (
             _said(result, calls))
         assert "docker stop probe-migrate" in output, _said(result, calls)
-        assert f"{stack.script} --rollback {_OLD}" in _flat(output), (
+        assert f"sudo shekel-deploy --rollback {_OLD}" in _flat(output), (
             _said(result, calls))
         assert stack.pin == _NEW, _said(result, calls)
         assert (
@@ -548,7 +548,7 @@ class TestTheRefusalSaysOnlyWhatTheStampShows:
         assert "UNKNOWN" in refusal
         assert "COMMITTED" not in refusal
         assert "stamped at" not in refusal
-        assert f"{stack.script} --rollback {_OLD}" in _flat(refusal)
+        assert f"sudo shekel-deploy --rollback {_OLD}" in _flat(refusal)
 
     def test_a_stamp_the_target_resolves_names_starting_it_again(self, stack):
         """Step 3 committed a stamp the new image wrote: restart first, restore second."""
@@ -559,11 +559,11 @@ class TestTheRefusalSaysOnlyWhatTheStampShows:
         assert stack.pin == _NEW
         assert "Database is now stamped at: 0003" in refusal
         assert f"{_NEW_SHORT}'s step 3 COMMITTED its" in refusal
-        restart = f"cd {stack.shekel_dir} && docker compose up -d app"
+        restart = f"cd {stack.shekel_dir} && sudo docker compose up -d app"
         assert restart in refusal
         assert "It resolves this stamp, so" in refusal
-        assert str(stack.restore) in refusal, output
-        assert refusal.index(restart) < refusal.index(str(stack.restore))
+        assert "sudo shekel-restore " in refusal, output
+        assert refusal.index(restart) < refusal.index("sudo shekel-restore ")
 
     def test_a_stamp_neither_image_resolves_names_only_the_restore(self, stack):
         """A stamp the new image cannot resolve either: no commit claimed, no restart offered.
@@ -585,7 +585,7 @@ class TestTheRefusalSaysOnlyWhatTheStampShows:
         )
         assert "It resolves this stamp" not in refusal
         assert f"start {_NEW_SHORT} again" not in refusal
-        assert str(stack.restore) in refusal
+        assert "sudo shekel-restore " in refusal
 
     def test_the_refusal_saves_the_failed_log_and_names_it(self, stack):
         """The log is kept beside the dump, since the restore recreates the container."""
@@ -615,7 +615,7 @@ class TestTheRefusalNamesTheRestore:
         and none of the hand steps."""
         result = stack.run(health="unhealthy", **_MIGRATION_BEARING)
         refusal = _as_read(_refusal(result.stdout + result.stderr))
-        assert f"{stack.restore} {_OLD} '{stack.dumps[0]}'" in refusal, refusal
+        assert f"sudo shekel-restore {_OLD} '{stack.dumps[0]}'" in refusal, refusal
         assert "docker compose stop" not in refusal, refusal
         assert "sed -i" not in refusal, refusal
         assert "scripts/restore.sh" not in refusal, refusal

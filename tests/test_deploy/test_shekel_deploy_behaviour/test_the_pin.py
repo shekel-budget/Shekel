@@ -91,7 +91,7 @@ class TestTheRunningImageIsNamedByThePin:
         calls = stack.invocations
         refusal = _refusal(result.stdout + result.stderr)
         assert stack.pin == _NEW, _said(result, calls)
-        assert f"{stack.restore} {_OLD} '{stack.dumps[0]}'" in refusal, _said(result, calls)
+        assert f"sudo shekel-restore {_OLD} '{stack.dumps[0]}'" in refusal, _said(result, calls)
 
     def test_the_dry_run_names_both_references(self, stack):
         """What it would deploy, from where, and what it would replace, each whole."""

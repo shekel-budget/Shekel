@@ -552,7 +552,8 @@ stat -c '%a %U:%G %n' /var/lib/shekel /var/lib/shekel/dumps
 
 It must print `0 altered files` and `exit=0`, then `755 root:root` and `750 root:shekel-dumps`.
 Nothing running changes: the containers still use today's folder, and so does the nightly audit
-cleanup, whose units in `/etc/systemd/system` come before the package's. The way back:
+cleanup, whose units in `/etc/systemd/system` come before the package's. The way back, in which
+pacman asks `Do you want to remove these packages?`, answered `y`:
 
 ```bash
 sudo pacman -R shekel-prod \
@@ -813,6 +814,21 @@ Last, the developer logs out of the desktop and in again, which gives every sess
 
 **Measured** on 2026-12-22, none of it on production:
 
+- **The whole of it**, steps 1 to 13 as written here, each block typed by an account like the
+  developer's into a virtual machine laid out as production was that day: Arch with this host's
+  releases of systemd, docker, compose, sudo and pacman, production's compose files, image and
+  nightly dump, the homelab's folder, its nightly jobs with stand-ins for its other services, and
+  ntfy behind the shared Nginx. The old command deployed the release first. Every step printed what
+  it says here, no row of the database changed, and steps 2, 3, 4, 5, 7 and 8 were each undone by
+  their way back and done again. The release was a throwaway image of this card's code, which a
+  stand-in for `cosign` passed as signed; the real one checked production's image and refused a
+  build CI had not signed.
+- **After it**, on the same machine: a deploy and its dry run refused while the installed files were
+  another commit's, and accepted after the install; `--dump-only`; a rollback from the record, then
+  2.3's install and start; a rollback refused for a version outside the record; a failed release
+  rolled back by itself; one whose migration had committed refused, then undone by
+  `sudo shekel-restore`, which also restored a nightly dump; the emergency command; and a deploy and
+  an install each refused while the other's lock was held.
 - **The start** (step 4), on a throwaway project of the same shape on the rootless daemon: a
   database, a one-shot and an app reading a secret's file, and a cache mounting a folder. From a
   copy of its folder a plain `up -d app` made only the cache again, and once the first folder was

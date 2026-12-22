@@ -29,16 +29,8 @@ from ._helpers import (
 _EARLIER = f"registry.example/earlier-home/shekel@sha256:{'c' * 64}"
 
 
-def _emergency(stack) -> str:
-    """The emergency command's entry as a refusal prints it: in the tree the script resolves to.
-
-    Args:
-        stack: The stack whose tree it is.
-
-    Returns:
-        Its path.
-    """
-    return str(stack.tree.resolve() / "deploy" / "shekel-deploy-unchecked.sh")
+#: The emergency command's rollback to the previous version, as a refusal prints it to be typed.
+_EMERGENCY_ROLLBACK = f"sudo shekel-deploy-unchecked --rollback {_OLD}"
 
 
 class TestACheckedVersionThatRanHealthyIsAdded:
@@ -151,7 +143,7 @@ class TestARollbackByHandTakesOnlyARecordedVersion:
         assert result.returncode == 1, _said(result, calls)
         assert f"{_OLD} is not in the record of versions that passed the signature check" in (
             said), _said(result, calls)
-        assert f"{_emergency(stack)} --rollback {_OLD}" in said, _said(result, calls)
+        assert _EMERGENCY_ROLLBACK in said, _said(result, calls)
         assert calls == ["info"], _said(result, calls)
         assert _verifies(stack.cosign_log) == [], _said(result, calls)
         assert stack.pin == _NEW, _said(result, calls)
@@ -221,7 +213,7 @@ class TestTheAutomaticRollbackTakesOnlyARecordedVersion:
         assert "stop probe-app" in calls, _said(result, calls)
         assert "is not in the record of versions that passed the signature check" in (
             refusal), _said(result, calls)
-        assert f"{_emergency(stack)} --rollback {_OLD}" in refusal, _said(result, calls)
+        assert _EMERGENCY_ROLLBACK in refusal, _said(result, calls)
         assert sorted(stack.backup_dir.glob("*.failed-container.log")), _said(result, calls)
 
     def test_the_printed_rollback_returns_to_the_previous_image(self, stack):
@@ -229,7 +221,7 @@ class TestTheAutomaticRollbackTakesOnlyARecordedVersion:
         refused = stack.run(recorded=[], health="unhealthy", **_NO_MIGRATIONS)
         lines = [line.removeprefix("[shekel-deploy]").strip()
                  for line in refused.stdout.splitlines() if " --rollback " in line]
-        assert lines == [f"{_emergency(stack)} --rollback {_OLD}"], (
+        assert lines == [_EMERGENCY_ROLLBACK], (
             _said(refused, stack.invocations))
         stack.log.write_text("", encoding="utf-8")
         result = stack.run(script=stack.unchecked, rollback=_OLD, args=["--rollback", _OLD],

@@ -406,3 +406,23 @@ take that checker's verdict, and wiring stays while anything it runs stays.
 | T-223 | not a fence | it asks the running app for every page, for an owner with no baseline scenario; the test beside it checks that none was left out |
 | T-227, its source half | fence | step#1076: the half that runs the script reads what it printed |
 | T-227, its run half | not a fence | it runs the script |
+| A-66, `preflight_migrations` | not a fence | it asks early what Alembic refuses for every way in: an image that lacks the database's revision stops at its migrations, and the app starts only after they succeed |
+| A-66, `repin_is_safe`, `refuse_to_repin`, `refuse_unstoppable` | not a fence | they choose the way back after a failed deploy and name it |
+| A-66, `take_dump` (was `take_predeploy_dump`) | not a fence | it makes the restore point and reads back what it made |
+| A-66, the cosign check | too high | step#5223: every normal command checks the signature, and a rollback takes only a version recorded as checked |
+| A-66, `check_prerequisites` | gone | `667f9bc10` deleted the source-build deploy script that held it |
+| A-66, the entrypoint's `SECRET_KEY` rule | fence | step#1075: the entrypoint asks `app/config.py`, where the rule is written once |
+| A-66, the entrypoint's `APP_ROLE_PASSWORD` length | fence | step#1075: the script that sets the password decides its length, and the second copy goes |
+| A-66, `_refuse_database_credentials` (added since the census) | not a fence | every start of the web server passes it; its list of names, written twice, is step#5947's |
+| A-66, `init_database.py`'s one transaction | not a fence | it is the structure: a first boot is whole or it is nothing |
+| A-66, `preflight_layout`, `image_runs_this_layout`, `refuse_layout` (added since the census) | fence | step#2719: a release's image and its host files are applied and taken back as one |
+| A-215 | fence | step#5968: the database takes a definition with no schedule when its last row goes, unless a merchant's rule names it |
+| A-217 | fence | step#1180 deletes it: an empty pay period is legal, so it names no wrong row |
+| A-218, a definition with a schedule | fence | step#1180 deletes it: the first date can be past the last pay period, so it names no wrong row |
+| A-218, a definition with no schedule | fence | step#5968, with A-215 |
+| A-221 | fence | step#1180 deletes it: a large change between two stated balances is no wrong row |
+| A-234 | fence | step#1180 deletes BA-06, the join's only reader |
+| T-28 | not a fence | it holds the law we carry against the calendar, a fact from outside; every pull request and every release image passes it |
+| T-209, the list of key inputs, its tests, and the image's stamp against the chain's head | fence | step#5969: the bake sees only the files the key hashed, so a file left out fails it |
+| T-209, the rest | not a fence | it bakes or starts the image and looks at what came out |
+| T-226 | fence | step#1073: the migrations are the only builder, so there is no second build to count against |

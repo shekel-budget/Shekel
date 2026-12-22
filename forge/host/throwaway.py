@@ -146,6 +146,9 @@ def new_machine(folder: Path) -> Machine:
     root, database, hooks = (folder / part for part in ("root", "pacman", "hooks"))
     for made in (root, database / "sync", hooks):
         made.mkdir(parents=True)
+    # Its /, which root-inputs-check walks first, is writable by its owner alone, as a machine's
+    # is, whatever the umask of the account running the test.
+    root.chmod(0o755)
     configuration = folder / "pacman.conf"
     configuration.write_text(f"[options]\nLocalFileSigLevel = Optional\nHookDir = {hooks}/\n"
                              f"[{_REPOSITORY}]\nSigLevel = Never\nServer = file:///nonexistent\n",

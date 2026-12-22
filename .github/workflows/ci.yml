@@ -434,16 +434,12 @@ jobs:
         with:
           install: all
 
-      # ── 5c2. The forge's gitleaks ────────────────────────────────
-      # tests/test_forge pushes into throwaway repositories holding the
-      # forge's secret check, which runs gitleaks (task#4444).  Any shard
-      # may draw those tests, so every shard installs it: the build the
-      # forge runs, pinned by sha256 (forge/ci-inputs/tools.txt).  Without it
-      # the tests fail rather than skip.
-      - name: Install the forge's gitleaks
-        run: |
-          forge/ci-inputs/install-tools.sh "${HOME}/.local/bin" gitleaks
-          echo "${HOME}/.local/bin" >> "${GITHUB_PATH}"
+      # ── 5c2. The suite's tools ───────────────────────────────────
+      # What the suite runs beside the lock (the forge's gitleaks), from the
+      # one action every job running the suite calls.  Any shard may draw the
+      # tests that need it, so every shard installs it.
+      - name: The suite's tools
+        uses: $/.github/actions/suite-tools
 
       # ── 5d. Record the runner's capacity ─────────────────────────
       # The hosted fleet is not one machine: the X-gy measurement drew AMD

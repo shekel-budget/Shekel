@@ -73,6 +73,12 @@ INSTALL_LOCK = "$/.github/actions/install-lock"
 #: The step that calls it, named alike in every job.
 INSTALL_STEP = "Install the lock"
 
+#: The action that puts what the suite runs beside the lock on PATH (finding#5643), which every
+#: job running the suite calls before it, by the same form.
+SUITE_TOOLS = "$/.github/actions/suite-tools"
+#: How a step runs the suite: the wrapper, at a line's start (ruling R-BI40).
+SUITE_RUN = "./scripts/test.sh "
+
 #: What each job installs from the lock: every job but the release's build of the app image,
 #: which runs no Python on the runner, and the update alerts (:data:`RUNNER_PYTHON`), which
 #: install nothing so a failed install cannot stop them (task#2481).  None restores a cache, as
@@ -187,9 +193,35 @@ def _is_a_limit(value: object) -> bool:
             and 0 < value < GITHUB_DEFAULT_TIMEOUT_MINUTES)
 
 
-def _calls_the_install(job: dict) -> bool:
-    """Whether a job has a step naming the install action, in any form."""
-    return any("install-lock" in step.get("uses", "") for step in job.get("steps", []))
+def _path_writers() -> set[str]:
+    """The actions of this repository's whose steps write the job's PATH (``GITHUB_PATH``),
+    each by the folder it is called by."""
+    return {f".github/actions/{path.parent.name}"
+            for path in (arcs.REPO / ".github/actions").glob("*/action.y*ml")
+            if "GITHUB_PATH" in path.read_text(encoding="utf-8")}
+
+
+def _calls_a_path_writer(job: dict, writers: set[str]) -> bool:
+    """Whether a job has a step naming one of ``writers`` (:func:`_path_writers`), in any
+    form."""
+    return any(step.get("uses", "").rstrip("/").endswith(tuple(writers))
+               for step in job.get("steps", []))
+
+
+def _suite_runs_without_tools(workflows: dict[str, dict]) -> list[tuple[str, str]]:
+    """The jobs, by ``(workflow, job)``, with a step running the suite (:data:`SUITE_RUN`)
+    that no earlier step calling :data:`SUITE_TOOLS` precedes."""
+    found = []
+    for name, workflow in workflows.items():
+        for job_name, job in workflow["jobs"].items():
+            tools = False
+            for step in job.get("steps", []):
+                tools = tools or step.get("uses") == SUITE_TOOLS
+                runs = [line.lstrip() for line in _shell(step).splitlines()]
+                if not tools and any(line.startswith(SUITE_RUN) for line in runs):
+                    found.append((name, job_name))
+                    break
+    return found
 
 
 def _shell(step: dict) -> str:
@@ -223,17 +255,18 @@ def _runner_python(workflows: dict[str, dict]) -> set[tuple[str, str]]:
 
 
 def _dangerous_callers(workflows: dict[str, dict]) -> list[str]:
-    """The workflows that call the install action and run on a :data:`DANGEROUS_TRIGGERS`.
+    """The workflows that call an action writing the PATH (:func:`_path_writers`) and run on
+    a :data:`DANGEROUS_TRIGGERS`.
 
     PyYAML reads the bare key ``on`` as the boolean True (YAML 1.1); a trigger written
     alone, as a list or as a mapping is a trigger all the same.
     """
-    found = []
+    found, writers = [], _path_writers()
     for name, workflow in workflows.items():
         on = workflow.get(True, workflow.get("on"))
         triggers = {on} if isinstance(on, str) else set(on or ())
         if triggers & DANGEROUS_TRIGGERS and any(
-                _calls_the_install(job) for job in workflow["jobs"].values()):
+                _calls_a_path_writer(job, writers) for job in workflow["jobs"].values()):
             found.append(name)
     return found
 
@@ -847,15 +880,44 @@ class TestEveryJobInstallsTheLock:
             assert not INSTALLER_COMMAND.search(_shell({"run": run})), run
 
     def test_no_caller_runs_on_a_trigger_that_makes_the_path_write_dangerous(self):
-        """The reason zizmor's github-env flag is ignored on the action's PATH line
-        (ruling#2376), checked: no workflow calling the action runs on ``pull_request_target``
-        or ``workflow_run``.  The check is shown to refuse each spelling of such a trigger,
-        and to pass one that calls no install."""
+        """The reason zizmor's github-env flag is ignored on the PATH line of each action of
+        this repository's that writes one (ruling#2376), the install action's and
+        :data:`SUITE_TOOLS`'s, checked: no workflow calling one runs on ``pull_request_target``
+        or ``workflow_run``.  The check is shown to refuse each spelling of such a trigger, a
+        caller of either action, and to pass one that calls neither."""
+        assert _path_writers() == {INSTALL_LOCK.removeprefix("$/"), SUITE_TOOLS.removeprefix("$/")}
         assert not _dangerous_callers(_workflows())
         calling = {"j": {"steps": [{"uses": INSTALL_LOCK}]}}
         for on in ("workflow_run", ["push", "pull_request_target"],
                    {"pull_request_target": {"branches": ["dev"]}}):
             assert _dangerous_callers({"x.yml": {True: on, "jobs": calling}}) == ["x.yml"], on
         assert _dangerous_callers({"x.yml": {"on": "workflow_run", "jobs": calling}}) == ["x.yml"]
+        tools = {"j": {"steps": [{"uses": SUITE_TOOLS}]}}
+        assert _dangerous_callers({"x.yml": {True: "workflow_run", "jobs": tools}}) == ["x.yml"]
         other = {"j": {"steps": [{"uses": "actions/checkout@" + "a" * 40}]}}
         assert not _dangerous_callers({"x.yml": {True: "workflow_run", "jobs": other}})
+
+
+class TestEveryJobRunningTheSuiteTakesItsTools:
+    """Every job that runs the suite calls :data:`SUITE_TOOLS` first: the forge's tests fail
+    without the gitleaks it installs, and the calendar sweep once ran the suite with none, so
+    every date failed (finding#5643)."""
+
+    def test_each_job_running_the_suite_calls_the_action_before_it(self):
+        """ci.yml's test job and the calendar sweep run the suite, and each calls the action
+        before it; the check is shown to refuse a job that runs the suite first or never
+        calls the action, and to pass one that runs no suite."""
+        workflows = _workflows()
+        assert not _suite_runs_without_tools(workflows)
+        running = {(name, job_name) for name, workflow in workflows.items()
+                   for job_name, job in workflow["jobs"].items() for step in job["steps"]
+                   if any(line.lstrip().startswith(SUITE_RUN)
+                          for line in _shell(step).splitlines())}
+        assert running == {("ci.yml", "test"), ("calendar-sweep.yml", "sweep")}
+        suite = {"run": "./scripts/test.sh -q"}
+        for steps in ([suite], [suite, {"uses": SUITE_TOOLS}],
+                      [{"uses": "./.github/actions/suite-tools"}, suite]):
+            found = _suite_runs_without_tools({"x.yml": {"jobs": {"j": {"steps": steps}}}})
+            assert found == [("x.yml", "j")], steps
+        assert not _suite_runs_without_tools(
+            {"x.yml": {"jobs": {"j": {"steps": [{"run": "pytest tools/ci -q"}]}}}})

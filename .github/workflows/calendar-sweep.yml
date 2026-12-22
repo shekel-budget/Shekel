@@ -81,6 +81,9 @@ jobs:
         with:
           install: all
 
+      - name: The suite's tools
+        uses: $/.github/actions/suite-tools
+
       # ``server_clock`` is deselected because those tests compare a
       # POSTGRES-stamped timestamp against a Python-derived one, and
       # time-machine moves Python's clock but not the database's -- so

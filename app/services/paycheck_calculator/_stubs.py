@@ -35,14 +35,17 @@ repository).  A stub of its own lines now prices it.
   estimate).  The year-to-date is the app's own replay of the year's earlier
   paychecks, the figure the formulas price the paycheck side with.
 
-The W-4 entries, filing status and state are TODAY's on both sides (ruling
-**R-SAL101**): the app keeps no dated history of them yet, so a change made
-after the latest stub cancels out until a stub paid under it is entered
-(plan step ``S16`` dates them; finding **SAL-591**).  **The formulas charge
-Social Security and Medicare on wages a "Pre-tax, all payroll taxes" line
-leaves since plan step salary:S11-e** (**ruling#2639**; ledger row
-**SAL-566**; the kind table's column for those wages since task#5450), on
-both sides: the paycheck's by the kind each LINE is
+The W-4 entries, the NC-4's (step#2682), filing status and state are TODAY's
+on both sides (ruling **R-SAL101**): the app keeps no dated history of them
+yet, so a change made after the latest stub cancels out until a stub paid
+under it is entered (plan step ``S16`` dates them; finding **SAL-591**).
+Inside one tax year the NC-4's allowances cancel too, but for each side's
+dollar rounding; across a change in the state's rate they do not, which is
+why the profile asks them.  **The formulas charge Social Security and
+Medicare on wages a "Pre-tax, all payroll taxes" line leaves since plan step
+salary:S11-e** (**ruling#2639**; ledger row **SAL-566**; the kind table's
+column for those wages since task#5450), on both sides: the paycheck's by
+the kind each LINE is
 priced as, the stub's by the kind the STUB records each figure under
 (R-SAL58), so a stub that records a line under the other pre-tax kind than
 its paycheck line now has prices the paycheck by that difference, which

@@ -34,7 +34,10 @@ Liability basis (developer ruling 2026-07-04, worked-example fork):
   election at filing).
 * NC base = wages + Step 4(a) - pre-tax deductions, floored at zero; the
   filing-status NC standard deduction AND the AGI-tiered NC per-child
-  deduction (T-P5) are subtracted inside / alongside ``calculate_state_tax``.
+  deduction (T-P5) are subtracted inside / alongside
+  ``calculate_annual_state_liability``, the RETURN's formula.  What a
+  paycheck withholds is NC-30's (step#2682), so the two parting is the
+  state refund or balance due.
 * Dependent credits (CTC/ODC) are nonrefundable for the federal liability
   (it clamps at zero), but the UNUSED child credit spills into the separate
   refundable Additional Child Tax Credit (``federal.refundable_actc``, T-P5).
@@ -52,7 +55,7 @@ from typing import TYPE_CHECKING
 from app.services.tax_calculator import (
     W4Inputs,
     calculate_annual_federal_liability,
-    calculate_state_tax,
+    calculate_annual_state_liability,
     resolve_child_deduction_per_child,
 )
 from app.services.tax_config_service import TaxLawBasis
@@ -279,9 +282,10 @@ def _state_layer(
     zero), computed by the caller and reused BOTH as the state-tax base and
     as the AGI proxy for the child-deduction tier lookup (a documented
     approximation of federal AGI).  The NC standard deduction is applied
-    inside :func:`calculate_state_tax`; the resolved per-child deduction times
-    the qualifying-child count is passed as the additional deduction (T-P5).
-    :func:`calculate_state_tax` returns zero for a state with no income tax,
+    inside :func:`calculate_annual_state_liability`; the resolved per-child
+    deduction times the qualifying-child count is passed as the additional
+    deduction (T-P5).  :func:`calculate_annual_state_liability` returns zero
+    for a state with no income tax,
     and an empty ``child_tiers`` (a state with no child deduction) resolves to
     a zero child deduction.
 
@@ -299,7 +303,7 @@ def _state_layer(
     """
     per_child = resolve_child_deduction_per_child(taxable_base, child_tiers)
     child_deduction_total = per_child * qualifying_children
-    liability = calculate_state_tax(
+    liability = calculate_annual_state_liability(
         taxable_base, state_config, additional_deduction=child_deduction_total,
     )
 

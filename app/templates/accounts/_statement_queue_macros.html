@@ -1,7 +1,7 @@
 {% from "_money_macros.html" import money %}
 
-{# The ONE sentence a line whose period already holds its money is owed,
-   wherever it is rendered.
+{# The ONE sentence a line the books may already hold is owed, wherever it is
+   rendered.
 
    Plan step bank_import:X-gf-3b, ruling bank_import:R-HC.  IT HELD A SECOND
    MACRO, `match_by_hand`, which linked every queue exception to the hand-build
@@ -12,20 +12,22 @@
    rather than a missing link.  It is PRUNED here rather than left for
    bank_import:X-gi-3, which is the obligation bank_import:X-gi-1 recorded
    against this step.  The FILE survives both: `_statement_reconcile_macros`
-   imports `held_alert` below, which wraps `books_already_hold`. #}
+   and `_statement_reconcile_held` import `held_answer` below, which wraps
+   `held_alert`, which wraps `books_already_hold`. #}
 
 {% macro books_already_hold(held) %}
-{# WHAT THE BOOKS ALREADY HOLD for one line: as ARRIVING for a deposit's own
-   pay period (ArrivalsAlreadyHeld), as LEAVING near an outflow -- named for
-   its merchant or inside its rule's destination -- for a swipe
-   (SpendingAlreadyHeld, ruling bank_import:R-BI19, plan step X-f6b-2).
+{# WHAT THE BOOKS ALREADY HOLD for one line, whichever way its money moves
+   (AlreadyHeld, rulings 5150 and 5151).
 
    THE VALUE SUPPLIES ITS OWN WORDS (`held.who_holds`, `held.which`) AND THIS
-   MACRO SUPPLIES THE NUMBERS.  Two values with two sentences, and a macro
-   choosing between them with `{% if %}` would be the template restating a
-   partition the service already owns -- the shape CreatableLine.warning's
-   docstring refuses.  The service composes the words; the money macro
-   formats the figures; neither does the other's job.
+   MACRO SUPPLIES THE NUMBERS.  A macro choosing the words with `{% if %}`
+   would be the template restating a partition the service already owns -- the
+   shape CreatableLine.warning's docstring refuses.  The service composes the
+   words; the money macro formats the figures; neither does the other's job.
+
+   A ROW THE APP HAS SUGGESTED FOR ANOTHER LINE SAYS WHICH LINE, because
+   matching it here ends that suggestion and the owner is the one who knows
+   which line it is.
 
    ONE SPELLING, for the reason `_filing` states in as many words about its
    own twin: the sentence the receipt reports and the sentence a screen prints
@@ -34,7 +36,7 @@
    and once in `_statement_reconcile_macros.html` -- and both said "N income
    row(s)" about a set that holds a stored REFUND, whose cash is positive
    (ruling bank_import:R-II).  The SERVICE-composed twin
-   (`ArrivalsAlreadyHeld.why_it_could_double_count`) had already been corrected
+   (now `AlreadyHeld.why_it_could_double_count`) had already been corrected
    at plan step bank_import:X-gj-2b and these two had not, which is exactly the
    drift one composer prevents.
 
@@ -51,7 +53,7 @@
    MATCH pane rather than being told to go looking (it said *on the workbench*
    until plan step bank_import:X-gi-2 deleted that page).  It is not a suggestion that this line
    IS them. #}
-{{ held.who_holds }} {{ held.rows | length }} row(s) totalling {{ money(held.total) }} {{ held.which }}{% for row in held.rows %}{% if loop.first %}: {% else %}, {% endif %}{{ row.label }} {{ money(row.cash_amount) }}{% endfor %}. If this line is those, match it against them instead of recording it here.
+{{ held.who_holds }} {{ held.rows | length }} row(s) totalling {{ money(held.total) }} {{ held.which }}{% for row in held.rows %}{% if loop.first %}: {% else %}, {% endif %}{{ row.label }} {{ money(row.cash_amount) }}{% set other = held.suggested_for(row) %}{% if other %} (suggested for {{ other.merchant_label }} {{ other.posted_on }}){% endif %}{% endfor %}. If this line is those, match it against them instead of recording it here.
 {%- endmacro %}
 
 {% macro held_alert(held) %}
@@ -64,5 +66,29 @@
 <div class="alert rec-risk d-flex gap-2 align-items-start py-2 mb-2" role="alert">
   <i class="bi bi-exclamation-triangle mt-1"></i>
   <div class="small">{{ books_already_hold(held) }}</div>
+</div>
+{%- endmacro %}
+
+{% macro held_answer(line, add, held, separate_from) %}
+{# THE ROWS A LINE COULD ALREADY BE, AND THE ONE BOX THAT SAYS IT IS NONE OF
+   THEM (ruling#5151).
+
+   Every ADD pane draws it, and `accounts.statement_reconcile_held` draws it
+   again when another envelope is picked.  `separate_from` is the rows the owner
+   has already answered for: empty on a page they have not answered on.
+
+   THE BOX CARRIES THE ROWS THEMSELVES, each as this page shows it, so ticking
+   it says something about these rows and nothing about one that arrives later.
+   Unticked, a browser sends nothing.  It comes back ticked only where every row
+   still listed is one the owner had answered for, unchanged (R-BI3). #}
+{{ held_alert(held) }}
+<div class="form-check mb-2">
+  <input class="form-check-input" type="checkbox" autocomplete="off"
+         id="separate-{{ line.line_id }}" name="separate-{{ line.line_id }}"
+         value="{{ held.rows | reviewed_rows_token }}"
+         {% if held.is_answered_by(separate_from) %}checked{% endif %}>
+  <label class="form-check-label small" for="separate-{{ line.line_id }}">
+    {{ add.separate_words }}, not any of those rows.
+  </label>
 </div>
 {%- endmacro %}

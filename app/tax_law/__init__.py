@@ -38,8 +38,10 @@ profile in another rather than pricing its state tax at $0.00.  It lists North
 Carolina alone (ruling salary:R-SAL128).  **Adding a state** lists it from the
 law's first year, or importing fails (ruling salary:R-SAL129), and in every
 later year, or the tax-law alarms name it; its year modules cite where its
-figures come from.  A state with no income tax is an explicit entry of tax
-type ``NONE`` with no rate and nothing to deduct, which prices $0.00.
+figures come from.  A taxed state states what its employers withhold on beside
+its return's figures (:class:`StateWithholding`, step#2682).  A state with no
+income tax is an explicit entry of tax type ``NONE`` with no rate and nothing
+to deduct, which prices $0.00.
 
 **Forgetting to add one is loud** (rulings salary:R-SAL74, R-SAL86, R-SAL87):
 from November 1 every owner page shows a banner and a weekly GitHub run fails
@@ -57,6 +59,7 @@ from app.tax_law._types import (
     FederalCredits,
     FederalRules,
     FicaRules,
+    StateWithholding,
     StateYearLaw,
     TaxLaw,
     TaxYearLaw,
@@ -77,6 +80,7 @@ __all__ = [
     "FederalCredits",
     "FederalRules",
     "FicaRules",
+    "StateWithholding",
     "StateYearLaw",
     "TaxLaw",
     "TaxYearLaw",

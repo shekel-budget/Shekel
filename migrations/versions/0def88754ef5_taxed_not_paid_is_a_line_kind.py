@@ -1,7 +1,7 @@
 """taxed, not paid to you: an amount the employer taxes and never pays is a line kind
 
 Revision ID: 0def88754ef5
-Revises: e7b4a91d05c2
+Revises: d1d2e5807413
 Create Date: 2026-12-21
 
 Plan step **step#2638**, task **task#5276** (**ruling#5261**, "A new line
@@ -46,12 +46,12 @@ from sqlalchemy import text
 
 # Revision identifiers, used by Alembic.
 revision = "0def88754ef5"
-# The head of ``dev`` at ``0e4d4d699``, measured on this branch on 2026-12-21
-# (247 revisions, one head, by alembic.script.ScriptDirectory).  Another lane
-# landing a revision first makes two heads, which git merges cleanly and
-# ``flask db upgrade`` refuses: re-point this at the measured head as the last
-# edit before the pull request.
-down_revision = "e7b4a91d05c2"
+# The head of ``dev`` at ``764a20552`` (step#2682's NC-4 columns), measured on
+# this branch's merge of it on 2026-12-21 (249 revisions, one head, by
+# alembic.script.ScriptDirectory).  Another lane landing a revision first
+# makes two heads, which git merges cleanly and ``flask db upgrade`` refuses:
+# re-point this at the measured head as the last edit before the pull request.
+down_revision = "d1d2e5807413"
 branch_labels = None
 depends_on = None
 

@@ -76,6 +76,80 @@ def _require_supported_state(value: str) -> None:
         )
 
 
+#: How many allowances the state certificate may claim: the bound the W-4's
+#: counts take on this form, and well above any NC-4 worksheet's answer.
+_STATE_ALLOWANCES_RANGE = validate.Range(min=0, max=99)
+
+
+def _require_whole_dollars(value: Decimal) -> None:
+    """Refuse an additional state withholding amount that holds cents.
+
+    NC-4 line 2 asks for the additional amount "Enter whole dollars"
+    (ruling#5240, step#2682), so a cent is a figure the certificate cannot
+    state; ``ck_salary_profiles_state_extra_withholding_whole_dollars``
+    is the backstop.
+
+    Args:
+        value: The submitted amount, already read to the cent.
+
+    Raises:
+        ValidationError: *value* is not a whole number of dollars.
+    """
+    if value != value.to_integral_value():
+        raise ValidationError(
+            f"Enter whole dollars, as the NC-4 asks: {value} holds cents."
+        )
+
+
+def state_certificate_refusal(
+    allowances: int | None, additional: Decimal,
+) -> str | None:
+    """Say why a job's NC-4 pair cannot be saved, or ``None`` when it can.
+
+    The pair cannot be NC-4 line 2 with an amount and line 1 blank
+    (task#5325, step#2682).  A blank line 1 says the employer holds no NC-4
+    (ruling#5241), and the additional amount is that certificate's line 2
+    (ruling#5240), so the pair states two facts that cannot both hold.
+    NC-30 would withhold it as single with no allowances plus the amount,
+    which for a head of household is not what 0 allowances withholds: $103
+    against $93 before the amount, on a made-up $3,000.00 biweekly in 2026.
+
+    **The refusal names both ways out** (task#5408): answer line 1, 0 if no
+    allowances are claimed, or set the amount to 0 where the employer holds
+    no NC-4.  The second is the one an owner going back to no NC-4 needs:
+    clearing both boxes on the edit form leaves the stored amount, since the
+    update schema reads a cleared amount box as not provided (the
+    empty-input rule,
+    :func:`~app.schemas.validation._helpers._normalize_empty_inputs`, as it
+    reads the W-4's Extra Withholding box), so the pair that save would
+    leave is this one.
+
+    The one spelling of the rule for the two doors that ask it: the create
+    schema over the pair a submission carries
+    (:meth:`SalaryProfileCreateSchema.validate_additional_amount_has_a_certificate`)
+    and the update route over the pair the save would leave, what it posts
+    over what the job holds (``routes/salary/profiles.update_profile``).
+    ``ck_salary_profiles_state_extra_withholding_needs_allowances`` is the
+    backstop no door reaches.
+
+    Args:
+        allowances: NC-4 line 1, or ``None`` for no NC-4 on file.
+        additional: NC-4 line 2, the whole dollars added to each paycheck.
+
+    Returns:
+        The refusal, naming the amount, when *allowances* is ``None`` and
+        *additional* is not zero; otherwise ``None``.
+    """
+    if allowances is not None or additional == 0:
+        return None
+    return (
+        f"An additional ${additional:,.2f} a paycheck is line 2 of an NC-4, "
+        "but a blank Allowances box says your employer has no NC-4 from you. "
+        "Enter your allowances from line 1, 0 if you claim none; or, if your "
+        "employer has no NC-4 from you, set the additional amount to 0."
+    )
+
+
 class SalaryProfileCreateSchema(BaseSchema):
     """Validates POST data for creating a salary profile."""
 
@@ -124,6 +198,18 @@ class SalaryProfileCreateSchema(BaseSchema):
         load_default="0", places=2, as_string=True,
         validate=_NON_NEGATIVE_MONETARY,
     )
+    # The state certificate's two entries, North Carolina's NC-4 (step#2682).
+    # A blank allowances box is ``None``, "no NC-4 on file" (ruling#5241),
+    # and so is a post without it: never 0, which a head of household's
+    # withholding prices differently.
+    state_withholding_allowances = fields.Integer(
+        load_default=None, allow_none=True, validate=_STATE_ALLOWANCES_RANGE,
+    )
+    # NC-4 line 2, whole dollars each paycheck (ruling#5240).
+    state_extra_withholding = fields.Decimal(
+        load_default="0", places=2, as_string=True,
+        validate=[_NON_NEGATIVE_MONETARY, _require_whole_dollars],
+    )
     # What the job's pay stub prints as its gross (plan step salary:S11-c-2b,
     # rulings R-SAL102 and R-SAL105): "no", the column's own default, unless
     # the form says otherwise.
@@ -134,6 +220,31 @@ class SalaryProfileCreateSchema(BaseSchema):
     # (``salary_pay_period.days_before_payday``).
     stub_pay_date = fields.Date(required=True, validate=_PAYDAY_RANGE)
     stub_period_end = fields.Date(required=True, validate=_PAYDAY_RANGE)
+
+    @validates_schema
+    def validate_additional_amount_has_a_certificate(self, data, **kwargs):
+        """Refuse an NC-4 line 2 amount beside a blank line 1 (task#5325).
+
+        The rule and its words are :func:`state_certificate_refusal`'s.  The
+        refusal belongs to the two boxes together, so it lands under
+        marshmallow's whole-form key, as the raise's leap-day rule does
+        (ruling#3137), which the create door's loader flashes in words
+        (``routes._form_errors.ACTIONABLE_FLASH_FIELDS``).  Both keys are
+        present here: each field loads a default when the post omits it, and
+        the hook is skipped when either one is refused on its own.
+
+        Raises:
+            ValidationError: The post states an additional amount and leaves
+                the allowances blank or omits them.
+        """
+        refusal = state_certificate_refusal(
+            data["state_withholding_allowances"],
+            # The field's load default is the string "0", which marshmallow
+            # hands over as it is; a posted amount arrives as a Decimal.
+            Decimal(data["state_extra_withholding"]),
+        )
+        if refusal is not None:
+            raise ValidationError(refusal)
 
 
 class SalaryProfileUpdateSchema(BaseSchema):
@@ -171,6 +282,19 @@ class SalaryProfileUpdateSchema(BaseSchema):
     extra_withholding = fields.Decimal(
         places=2, as_string=True,
         validate=_NON_NEGATIVE_MONETARY,
+    )
+    # Absent leaves the stored entry alone, like every field above, but a
+    # BLANK allowances box is ``None`` and saves over a number: the owner
+    # clearing it says the employer holds no NC-4 (ruling#5241).  Whether
+    # the pair may be saved is the route's question, over what the job will
+    # hold (:func:`state_certificate_refusal`): this schema sees only what
+    # the post carries.
+    state_withholding_allowances = fields.Integer(
+        allow_none=True, validate=_STATE_ALLOWANCES_RANGE,
+    )
+    state_extra_withholding = fields.Decimal(
+        places=2, as_string=True,
+        validate=[_NON_NEGATIVE_MONETARY, _require_whole_dollars],
     )
     # Absent leaves the stored answer alone, like every field above.  The
     # form renders it as a two-option select rather than a checkbox because

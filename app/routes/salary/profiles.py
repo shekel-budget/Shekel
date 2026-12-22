@@ -8,7 +8,9 @@ the auto-linked income transaction template created with each profile.
 import logging
 from datetime import date
 
-from flask import abort, flash, redirect, render_template, request, url_for
+from flask import (
+    Response, abort, flash, redirect, render_template, request, url_for,
+)
 from flask_login import current_user
 from markupsafe import Markup
 from sqlalchemy.exc import SQLAlchemyError
@@ -27,6 +29,7 @@ from app.models.ref import (
 )
 from app import ref_cache, tax_law
 from app.enums import RecurrenceUnitEnum, TxnTypeEnum
+from app.schemas.validation import state_certificate_refusal
 from app.services import (
     account_service,
     pay_list_service,
@@ -34,6 +37,7 @@ from app.services import (
     salary_pay_period,
     salary_paydays,
     salary_profile_service,
+    tax_config_service,
     template_amount_service,
 )
 from app.services import pay_schedule_service, pay_stub_service
@@ -50,6 +54,7 @@ from app.routes._commit_helpers import (
     handle_db_error,
     regenerate_commit_or_report,
 )
+from app.routes._form_errors import load_form_or_redirect
 from app.routes._recurrence_form_render import new_definition_starts_on
 from app.routes._redirect_target import RedirectTarget
 from app.routes.salary._bp import salary_bp
@@ -65,6 +70,12 @@ from app.routes.salary._helpers import (
 )
 
 logger = logging.getLogger(__name__)
+
+#: The state whose withholding certificate the salary form's NC-4 card asks:
+#: North Carolina's, as the card's title says (step#2682), the one state the
+#: law lists (ruling salary:R-SAL128).  What the card says a blank allowances
+#: box means is that state's rule, read from the law (task#5409).
+_NC4_STATE = "NC"
 
 
 @salary_bp.route("/salary/new")
@@ -100,6 +111,11 @@ def new_profile():
     one whose schedule holds no payday.  Neither holds a payday the create
     door would take for the first entry.
 
+    **Under the NC-4's allowances box the form says what a blank one means**
+    (ruling#5241): the law's no-certificate status in the year of that same
+    civil day (:func:`~app.services.tax_config_service.no_certificate_status`,
+    task#5409), so the words are the rule a paycheck is priced on.
+
     **The schedule row is read once, and softly** (``resolve_schedule``),
     with the calendar derived from it (``calendar_at_schedule``, the shape
     ``routes/settings`` uses for the same reason): a form must not 500 on the
@@ -108,13 +124,12 @@ def new_profile():
     schedule row (ruling **R-PC45**).
     """
     filing_statuses = db.session.query(FilingStatus).all()
+    today = display_today()
     current_payday = paychecks_per_year = None
     facts = pay_schedule_service.resolve_schedule(current_user.id)
     if facts is not None:
         calendar = calendar_at_schedule(current_user.id, facts)
-        current_payday = salary_paydays.first_entry_payday(
-            calendar, display_today(),
-        )
+        current_payday = salary_paydays.first_entry_payday(calendar, today)
         if current_payday is not None:
             paychecks_per_year = int(
                 cadence_on(calendar, current_payday).periods_per_year,
@@ -129,6 +144,9 @@ def new_profile():
         paychecks_per_year=paychecks_per_year,
         current_payday=current_payday,
         pay_period=None,
+        no_certificate_status=tax_config_service.no_certificate_status(
+            _NC4_STATE, today.year,
+        ),
     )
 
 
@@ -273,13 +291,20 @@ def _paycheck_template(
 @salary_bp.route("/salary", methods=["POST"])
 @require_owner
 def create_profile():
-    """Create a new salary profile with auto-linked template."""
-    errors = _create_schema.validate(request.form)
-    if errors:
-        flash("Please correct the highlighted errors and try again.", "danger")
-        return redirect(url_for("salary.new_profile"))
+    """Create a new salary profile with auto-linked template.
 
-    data = _create_schema.load(request.form)
+    The form is loaded through the shared loader
+    (:func:`~app.routes._form_errors.load_form_or_redirect`), so a refusal
+    the schema states for the whole form is flashed in its own words: the
+    NC-4 pair's (task#5325), which the generic prompt this door flashed for
+    every refusal until then would have hidden.
+    """
+    payload = load_form_or_redirect(
+        _create_schema, RedirectTarget("salary.new_profile"),
+    )
+    if isinstance(payload, Response):
+        return payload
+    data = payload
 
     # ONE read pass for the whole POST (plan step R7d-c-1): the baseline
     # scenario this branch refuses on, the owner's schedule every step below
@@ -363,6 +388,11 @@ def create_profile():
             additional_income=data.get("additional_income", 0),
             additional_deductions=data.get("additional_deductions", 0),
             extra_withholding=data.get("extra_withholding", 0),
+            # Read as loaded, never with a fallback of 0: the schema loads
+            # a blank or absent allowances box as None, "no NC-4 on file"
+            # (ruling#5241), which a 0 would erase.
+            state_withholding_allowances=data["state_withholding_allowances"],
+            state_extra_withholding=data["state_extra_withholding"],
             stub_gross_includes_after_tax=data.get(
                 "stub_gross_includes_after_tax", False,
             ),
@@ -470,6 +500,11 @@ def edit_profile(profile_id):
         pay_period=salary_pay_period.pay_period_view(
             ctx.calendar(), profile.period_end_days_before_payday, ctx.as_of,
         ),
+        # What a blank NC-4 allowances box means, in the form's year's law
+        # (task#5409; ``new_profile`` says why it is read, not typed).
+        no_certificate_status=tax_config_service.no_certificate_status(
+            _NC4_STATE, ctx.as_of.year,
+        ),
         **_line_cadence_context(profile, ctx.calendar),
         # What recorded pay holds of each raise, off the basis the pay list
         # is priced from (task#3169).
@@ -514,6 +549,22 @@ def update_profile(profile_id):
             "were editing.  Please reload and try again.",
             "warning",
         )
+        return _edit_page(profile_id).to_response()
+
+    # NC-4 line 2 needs line 1 (task#5325), asked of the pair the save would
+    # LEAVE, before anything is staged.  This door writes only the keys the
+    # post carries, so the pair is what it posts over what the job holds: a
+    # cleared Allowances box beside a stored $20, or an amount posted alone
+    # onto a job with no NC-4 on file.  The schema sees only the post.
+    refusal = state_certificate_refusal(
+        data.get(
+            "state_withholding_allowances",
+            profile.state_withholding_allowances,
+        ),
+        data.get("state_extra_withholding", profile.state_extra_withholding),
+    )
+    if refusal is not None:
+        flash(refusal, "danger")
         return _edit_page(profile_id).to_response()
 
     # ONE read pass for the POST (task#3106): the calendar the pay-period

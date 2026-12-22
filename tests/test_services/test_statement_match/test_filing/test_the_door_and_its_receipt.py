@@ -25,6 +25,7 @@ from tests.test_services.test_statement_match._builders import (
     a_rule,
     a_scope,
     an_import,
+    as_shown,
     the_merchant_id,
 )
 
@@ -327,6 +328,7 @@ class TestTheReceiptCarriesTheUndo:
                     matches=(),
                     creations=(PurchaseCreation(
                         line_id=ticked_line.id,
+                        reviewed_line=as_shown(ticked_line),
                         new_envelope=NewEnvelope(
                             name="Home Improvement",
                             category_id=(

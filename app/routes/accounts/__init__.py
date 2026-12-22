@@ -101,6 +101,9 @@ Module map:
   already hold a line as, for the envelope the owner just picked on the
   Reconcile page's ADD tab (ruling#5151).  A read ``statement_reconcile`` has
   no room for.
+* :mod:`app.routes.accounts.statement_transfer` -- What a Transfer asks for
+  the account the owner just picked on the TRANSFER tab: the rows the line
+  could already be, and a loan's month (step#5047).  Its twin.
 * :mod:`app.routes.accounts.bank_agreement` -- The two records SIDE BY SIDE
   (plan step ``bank_import:X-f6e-2``, ruling R-GF): a per-day comparison of
   what the app's own rows moved against what the bank's lines did, and of the
@@ -152,6 +155,7 @@ from app.routes.accounts import statements  # noqa: F401, E402
 from app.routes.accounts import statement_lines  # noqa: F401, E402
 from app.routes.accounts import statement_reconcile  # noqa: F401, E402
 from app.routes.accounts import statement_held  # noqa: F401, E402
+from app.routes.accounts import statement_transfer  # noqa: F401, E402
 from app.routes.accounts import statement_merchants  # noqa: F401, E402
 from app.routes.accounts import bank_agreement  # noqa: F401, E402
 

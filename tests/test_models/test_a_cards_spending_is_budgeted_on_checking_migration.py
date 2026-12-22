@@ -32,6 +32,13 @@ _MIGRATION = load_migration_module(
     "c6e1d4f8a27b_a_cards_spending_is_budgeted_on_checking.py",
 )
 
+#: task#5267's revision above, whose transfer key is held to the owner column
+#: this revision's downgrade drops.  The round trip steps down through it first
+#: and back up after, as the chain does.
+_ABOVE = load_migration_module(
+    "846687c4c05e_an_act_can_record_the_transfer_it_made.py",
+)
+
 #: The four tables whose constraints the revision touches.
 _TABLES = (
     "merchant_rules", "statement_match_creations", "transactions",
@@ -107,7 +114,16 @@ class TestBothDirections:
     def test_the_round_trip_leaves_the_schema_and_the_rows_it_found(
         self, app, db, seed_user, seed_second_user,
     ):
-        """TWO owners, so a backfill writing one constant cannot pass."""
+        """TWO owners, so a backfill writing one constant cannot pass.
+
+        **It steps down through ``846687c4c05e`` first and back up last**
+        (task#5267): this revision's downgrade drops the owner column, which
+        would take that revision's transfer key with it and leave this
+        upgrade unable to put it back.  ``after`` is therefore the schema
+        just above THIS revision, which is what the round trip grades.
+        Developer confirmation 2026-12-21 (rule 5), asked with that
+        migration: "Approve the step-down".
+        """
         owners = {}
         for bundle in (seed_user, seed_second_user):
             row = _an_envelope(bundle)
@@ -115,6 +131,7 @@ class TestBothDirections:
             _an_answer_naming(bundle, row, bundle["account"])
             owners[creation.id] = bundle["user"].id
         assert len(set(owners.values())) == 2
+        _run(_ABOVE.downgrade, db.session)
         after = _constraints()
 
         _run(_MIGRATION.downgrade, db.session)
@@ -165,6 +182,8 @@ class TestBothDirections:
             " WHERE table_schema = 'budget' AND column_name = 'user_id' "
             "   AND table_name = 'statement_match_creations'"
         )).scalar() == "NO"
+
+        _run(_ABOVE.upgrade, db.session)
 
 
 class TestTheDowngradeRefuses:

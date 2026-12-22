@@ -80,7 +80,7 @@ from app.utils.log_events import (
 )
 
 from ._accepted_view import REGISTER_LIMIT
-from ._reads import as_bank_line
+from ._offers import as_bank_line
 from ._resolve import locked_for_write
 from ._undisposed import answered_by_a_match
 from ._verbs import SKIP_SHUT_PAYS_AN_ACCOUNT

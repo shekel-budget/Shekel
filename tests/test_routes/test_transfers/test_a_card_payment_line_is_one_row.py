@@ -16,9 +16,11 @@ Jan 16's row asks $500.00 and Jan 30's $0.00.  **The clock is Feb 2, 2026**, aft
 every bank line.  **Both statements show the payment**: checking's as money
 leaving, the card's as money arriving, each against one leg of the one row.
 
-**A line SECU files as a card payment is not proposed**: ruling bank_import:R-HQ
-parks it on the Transfers tab, as money paid to an account the owner holds, so the
-owner matches it by hand (:class:`TestALineTheBankFilesAsACardPayment`).
+**A line SECU files as a card payment is proposed its transfer like any line**
+(ruling#5257, step#5047): ruling bank_import:R-HQ parked it on the Transfers tab, as
+money paid to an account the owner holds, until then, and it is parked there now
+only where the app suggests no transfer for it
+(:class:`TestALineTheBankFilesAsACardPayment`, rewritten by ruling#5705).
 """
 
 from dataclasses import dataclass
@@ -37,10 +39,8 @@ from app.services.statement_match import RowKind
 from tests.test_routes._statement_forms import reconcile_form_fields
 from tests.test_routes.test_statement_reconcile._helpers import (
     _CARD_PAYMENT,
-    _open,
     _page,
     _post,
-    _row_tokens,
     _url,
 )
 from tests.test_services.test_card_payment_price import (
@@ -258,23 +258,25 @@ class TestEachPaymentIsOneRow:
 
 
 class TestALineTheBankFilesAsACardPayment:
-    """SECU's own card-payment line on checking: parked, then matched by hand to one row.
+    """SECU's own card-payment line on checking: proposed the one row, and booked by its OK.
 
     SECU files a card payment under ``Financial Services/Credit Card Payment``,
-    and ruling bank_import:R-HQ holds such a line on the Transfers tab rather than
+    and ruling bank_import:R-HQ held such a line on the Transfers tab rather than
     proposing it, as money paid to an account the owner holds
-    (``statement_match._bars.is_a_holding_state``).  Whether that hold and the
-    category list it reads go once the card's payment is a transfer is the cutover's
-    (finding#1292, N-337, and question#2424, both owned by
-    credit_card:CC-7, step#1034).  What is measured here is that the line still
-    pairs with the one row: the card opened, its MATCH pane offers that row and
-    nothing else, unticked, and the owner's tick and OK book it.
+    (``statement_match._bars.is_a_holding_state``).  Ruling#5257 (step#5047) gives
+    it to the proposer: where the app holds its transfer it is suggested that
+    transfer's side like any line, and only one with nothing to match stays on the
+    Transfers tab.  Ruling#5705 rewrote this case from the hold to that: the line
+    leaves the Transfers tab, its unopened card carries the one row, and its OK
+    books it.  Whether the category list the hold reads goes once the card's
+    payment is a transfer stays the cutover's (finding#1292, N-337, and
+    question#2424, both owned by credit_card:CC-7, step#1034).
     """
 
-    def test_it_is_parked_and_matched_by_hand_to_the_payoff_row(
+    def test_it_is_proposed_the_payoff_row_and_booked_by_its_ok(
         self, auth_client, seed_user, template,
     ):
-        """A -$500.00 line filed as a card payment: no proposal; opened, one row; booked."""
+        """A -$500.00 card-payment line: off Transfers, proposed Jan 16's row, booked."""
         payoff = _row(template, _JAN_16)
         line = a_bank_line(
             seed_user, an_import(seed_user), amount="-500.00", posted_on=_JAN_16,
@@ -284,23 +286,14 @@ class TestALineTheBankFilesAsACardPayment:
         db.session.commit()
 
         parked = _page(auth_client, seed_user, "transfers")
-        assert f'id="rec-card-{line.id}"' in parked, "the line is not on Transfers"
-        assert _proposed(parked, line) == []
+        assert f'id="rec-card-{line.id}"' not in parked, "the line is on Transfers"
 
-        page = _open(auth_client, seed_user, line.id, tab="transfers")
-        tokens = _row_tokens(page, line.id)
+        page = _the_page(auth_client, seed_user["account"])
         assert [
-            (offered.subject, offered.cash_amount)
-            for offered in map(statement_match.ReviewedRow.from_token, tokens)
+            (row.subject, row.cash_amount) for row in _proposed(page, line)
         ] == [((RowKind.LEG, payoff.id), Decimal("-500.00"))]
-        assert f"rows-{line.id}" not in dict(reconcile_form_fields(page))
 
-        applied = _post(
-            auth_client, seed_user,
-            reconcile_form_fields(page)
-            + [(f"rows-{line.id}", tokens[0]), ("ok", str(line.id))],
-            page,
-        )
+        checking = _Statement(account=seed_user["account"], sign=Decimal("-1"))
+        _apply_all(auth_client, seed_user, checking, page, [line])
 
-        assert applied.status_code == 200, applied.get_data(as_text=True)
         assert _settled_figure(payoff) == Decimal("500.00")

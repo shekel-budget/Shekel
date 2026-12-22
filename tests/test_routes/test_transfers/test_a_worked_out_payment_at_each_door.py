@@ -543,7 +543,7 @@ class TestTheStatementReview:
         outcome = statement_match.apply_reviewed(
             statement_match.ReviewedBatch(
                 consent=statement_match.Consent.TICKED, matches=matches,
-                creations=(), incomes=(), skips=(),
+                creations=(), incomes=(), transfers=(), skips=(),
             ),
             a_scope(seed_user, card),
         )

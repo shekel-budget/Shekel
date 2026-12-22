@@ -42,6 +42,7 @@ second spelling of ``try``.
 
 import logging
 from dataclasses import dataclass, replace
+from datetime import date
 from typing import Callable
 
 from flask import Response, flash, redirect, request
@@ -52,6 +53,7 @@ from app.extensions import db
 from app.exceptions import ValidationError
 from app.routes._commit_helpers import DbErrorContext, handle_db_error
 from app.schemas.validation import form_payload
+from app.utils.dates import display_today
 from app.utils.log_events import (
     BUSINESS,
     EVT_STATEMENT_BATCH_APPLIED,
@@ -70,6 +72,7 @@ from app.services.statement_match import (
     ReviewedBatch,
     ReviewScope,
     SkipRequest,
+    TransferCreation,
 )
 
 
@@ -502,13 +505,14 @@ def submitted_match(submitted) -> MatchSubmission:
 def submitted_item_count(submitted) -> int:
     """Return how many ACTS one loaded pass carries.
 
-    **Every kind, counted once** (ruling **bank_import:R-GW**).  A count that
-    named three of the four would make the audit trail disagree with
-    ``applied_count`` for any pass holding a skip, and it was written a kind
-    short once already -- for the deposit, which is why the sentence names the
-    failure rather than the arm.  Stated here because both surfaces that apply a pass log it, and
-    pylint's cross-file ``duplicate-code`` reported the second copy the moment
-    the Reconcile page became one.
+    **Every kind, counted once** (ruling **bank_import:R-GW**): the five a
+    pass carries, matches, purchases, deposits, transfers and skips.  A count
+    that left one out would make the audit trail disagree with
+    ``applied_count`` for any pass holding that kind, and it was written a
+    kind short once already -- for the deposit, which is why the sentence
+    names the failure rather than the arm.  Stated here because both surfaces
+    that apply a pass log it, and pylint's cross-file ``duplicate-code``
+    reported the second copy the moment the Reconcile page became one.
 
     Args:
         submitted: What
@@ -523,6 +527,7 @@ def submitted_item_count(submitted) -> int:
         + len(submitted["creations"])
         + len(submitted["incomes"])
         + len(submitted["skips"])
+        + len(submitted["transfers"])
     )
 
 
@@ -603,10 +608,44 @@ def submitted_batch(submitted) -> ReviewedBatch:
             IncomeCreation(line_id=item["line_id"], **_what_add_was_shown(item))
             for item in submitted["incomes"]
         ),
+        # The Transfer pane's lines (step#5047), each pressed on the owner's
+        # civil day, read once here off the app's clock: the doors below read
+        # none, and the wire never carries one.
+        transfers=_transfer_creations(submitted["transfers"], display_today()),
         skips=tuple(
             SkipRequest(line_id=item["line_id"])
             for item in submitted["skips"]
         ),
+    )
+
+
+def _transfer_creations(
+    items: "list[dict]", made_on: date,
+) -> "tuple[TransferCreation, ...]":
+    """Return the TRANSFER items of one loaded pass as the door takes them.
+
+    Args:
+        items: What
+            :class:`~app.schemas.validation.statements.StatementTransferSchema`
+            loaded, one per card.
+        made_on: The owner's civil day of the press
+            (:attr:`~app.services.statement_match.TransferCreation.made_on`).
+
+    Returns:
+        One :class:`~app.services.statement_match.TransferCreation` each, in
+        the order submitted.  The rows answered for and the loan month are
+        carried only where the body stated them, so the value's own defaults
+        speak for an absence.
+    """
+    return tuple(
+        TransferCreation(
+            line_id=item["line_id"],
+            other_account_id=item["other_account_id"],
+            made_on=made_on,
+            separate_from=frozenset(item.get("separate_from", ())),
+            loan_month=item.get("loan_month"),
+        )
+        for item in items
     )
 
 
@@ -677,10 +716,10 @@ def outcome_counts(outcome) -> dict:
     adversarial financial review 2026-08-23.
 
     **Every count, including the ones a given door cannot produce.**  A
-    hand-built match carries no creation, no income and no skip, so
-    ``recorded_count``, ``refunded_count``, ``envelopes_created``,
-    ``deposited_count``, ``skipped_count`` and ``already_skipped_count`` are
-    structurally zero there
+    hand-built match carries no creation, no income, no transfer and no skip,
+    so ``recorded_count``, ``refunded_count``, ``envelopes_created``,
+    ``deposited_count``, ``transferred_count``, ``skipped_count`` and
+    ``already_skipped_count`` are structurally zero there
     -- and they are still emitted, because an audit trail whose FIELDS depend
     on which door wrote the row cannot be queried across the two.
 
@@ -727,6 +766,9 @@ def outcome_counts(outcome) -> dict:
         # the reader is how "one" survived three passes.
         "skipped_count": outcome.skipped_count,
         "already_skipped_count": outcome.already_skipped_count,
+        # Added with the transfer door (step#5047), for this function's own
+        # stated reason: every count, whichever door can produce it.
+        "transferred_count": outcome.transferred_count,
     }
 
 

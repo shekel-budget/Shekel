@@ -702,9 +702,7 @@ def _bank_control(account, calendar) -> "_BankControl | None":
         return None
     return _BankControl(
         account_id=account.id,
-        awaiting=awaiting_review_count(
-            account.user_id, account.id, calendar.opening_bound(),
-        ),
+        awaiting=awaiting_review_count(account.id, calendar),
     )
 
 

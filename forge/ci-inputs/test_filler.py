@@ -10,6 +10,7 @@ import subprocess
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -423,14 +424,22 @@ class TestWhenAskingFails:
     def test_an_input_not_there_is_tried_again_only_later(
         self, filling: Filling, monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """One request a try, none in the next pass, and the store takes it once it is there."""
+        """One request a try, none in a pass a second before the next is due, and the store takes
+        it on the pass at that second.  The filler's own clock stands still but where the test
+        moves it, so no pass's length counts (step#5342).
+        """
+        now = 1000.0
         monkeypatch.setattr("filler._RETRY_SECONDS", 2)
+        monkeypatch.setattr("filler.time", SimpleNamespace(
+            monotonic=lambda: now, time_ns=time.time_ns))
         filling.site.serve(COMPILED, b"", 404)
         filling.filler.run_pass()
+        filling.site.serve(COMPILED, b"compiled")
+        now += 1
         filling.filler.run_pass()
         assert [address for address, _ in filling.site.asked].count(COMPILED) == 1
-        filling.site.serve(COMPILED, b"compiled")
-        time.sleep(2)
+        assert filling.site.pin_at(COMPILED) not in filling.held()
+        now += 1
         filling.filler.run_pass()
         assert filling.site.pin_at(COMPILED) in filling.held()
 

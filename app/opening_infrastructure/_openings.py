@@ -45,6 +45,12 @@ _MATCHED_LINES_PREDICATE_FUNCTION = (
     "budget.assert_account_books_hold_its_matched_lines"
 )
 
+#: **One phrase of its body is older than the statuses it names**: "the Credit /
+#: Cancelled statuses" the fold leaves out are Cancelled alone since step#1034
+#: took Credit out of ``ref.statuses`` (migration ``41dcb2a1f33f``,
+#: ruling#5810).  The body keeps the words because it is what every database
+#: already has installed: only a migration re-installs it, and the predicate is
+#: the same with either.
 _CREATE_OPENING_PREDICATE_SQL = f"""
 CREATE OR REPLACE FUNCTION {_OPENING_PREDICATE_FUNCTION}(p_account_id INTEGER)
 RETURNS VOID AS $$

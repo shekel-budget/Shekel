@@ -431,8 +431,7 @@ def purchase_card(entry: TransactionEntry) -> Account | None:
     on no card here even where that account IS a card: a row that lives on a
     card files every purchase there, and the tick is not drawn on it
     (:func:`tick_cards`).  An archived card is still the card the purchase
-    is on, though no tick offers it.  The old CC flag is not read: it is the
-    flagged line's own state, which the door and the form read beside this.
+    is on, though no tick offers it.
 
     Args:
         entry: The purchase, its ``transaction`` and ``account`` loadable.
@@ -458,18 +457,18 @@ def on_a_card(entry: TransactionEntry) -> bool:
     (task#2930, task#3142), which carries no flag, read as a checking
     purchase beside an edit tick drawn ticked.
 
-    Two arms, as the edit tick reads a purchase (``entry_service._details.
-    tick_edit``): the old CC flag, the cheat's spelling for the lines that
-    carry it until step#1034's re-plan converts them, or the card the
-    purchase is on (:func:`purchase_card`).
+    One arm, the card the purchase is on (:func:`purchase_card`), which the
+    edit tick reads too (``entry_service._details.tick_edit``).  The old CC
+    flag was a second until step#1034 put each line carrying it on the card
+    (ruling#5552, finding#2975).
 
     "On a card" is the tick's question, and the tick reads
     :func:`purchase_card`, which settles two neighbouring readings:
 
     * **it is NARROWER than the money side's "not on its row's account"**
-      (``cash_ledger._cash_leg._moves_elsewhere``, the flag or an account
-      other than the row's) by every purchase on an account other than its
-      row's that is not a card: one paid from Checking under a row that
+      (``cash_ledger._cash_leg._moves_elsewhere``) by every purchase on an
+      account other than its row's that is not a card: one paid from
+      Checking under a row that
       lives on a card, or under a row on Savings (ruling#3227: every
       row's "Paid from" offers its own account and every account that holds
       cash).  It is on no card, and badging it CC would say the opposite of its account
@@ -488,23 +487,20 @@ def on_a_card(entry: TransactionEntry) -> bool:
 
     **What it does not decide: the posted indicator.**  That says whether a
     purchase's posting day is recorded, which the balance and the reconcile
-    panel of the account it is on read for every purchase but an old
-    flagged line (which is on no account's books).  A purchase on a card is
-    in flight on the card until then (``cash_ledger._movement_scope``), so
-    the list draws the indicator for every purchase but a flagged one.
+    panel of the account it is on read for every purchase.  A purchase on a
+    card is in flight on the card until then (``cash_ledger._movement_scope``),
+    so the list draws the indicator for every purchase.
 
-    No money reader asks this: the CC payback repays the flagged lines alone
-    (``app.utils.entry_partition``), and each cash leg is its own account's
+    No money reader asks this: each cash leg is its own account's
     (``cash_ledger._cash_leg``).
 
     Args:
         entry: The purchase, its ``transaction`` and ``account`` loadable.
 
     Returns:
-        ``True`` when the purchase carries the old flag or is on a card other
-        than its row's account.
+        ``True`` when the purchase is on a card other than its row's account.
     """
-    return entry.is_credit or purchase_card(entry) is not None
+    return purchase_card(entry) is not None
 
 
 def has_money_on_a_card(txn: Transaction) -> bool:
@@ -552,9 +548,9 @@ def the_card(
     others the count is of those.  No screen's tick there reaches this: the
     add form draws none (:func:`tick_cards`, until step#4602 builds
     ruling#3411), and the edit form draws one only on a purchase
-    already on another card or an old flagged line, which
-    ``entry_service._details.tick_edit`` answers before asking it.  Posted by
-    hand, a tick there reads the same choices.
+    already on another card, which ``entry_service._details.tick_edit``
+    answers before asking it.  Posted by hand, a tick there reads the same
+    choices.
 
     Args:
         txn: The row pressed, or the purchase's row.

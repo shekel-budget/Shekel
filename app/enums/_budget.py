@@ -47,12 +47,16 @@ class StatusEnum(enum.Enum):
     ``settled_status_ids()``.  So the honest statement is narrower than *neither
     is a status*: the settled BAND is load-bearing everywhere, and what X-am
     refuses is a member INSIDE it whose distinct meaning is a lock.
+
+    **Credit is not one** (step#1034, ruling#5810).  It was the status of a
+    purchase bought on a card before a card could be an account; a Credit press
+    stores the row Paid with its payment on the card now, and "Credit" is what
+    the screen says of such a row (``grid_view_service.drawn_status``).
     """
 
     PROJECTED = "Projected"
     DONE = "Paid"          # Renamed from "done" -- expense has been paid
     RECEIVED = "Received"  # Income has been deposited
-    CREDIT = "Credit"      # Paid via credit card, not checking
     CANCELLED = "Cancelled"
 
 

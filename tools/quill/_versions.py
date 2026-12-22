@@ -233,7 +233,10 @@ _USES = _Pins(re.compile(r"\s*(?:-\s+)?uses:\s*(?P<what>[^\s@]+)@(?P<exact>[0-9a
                          r"\s+#\s+v(?P<version>[0-9]+(?:\.[0-9]+)*)\s*"),
               "its action's commit and release")
 #: Where the repository of each action a ``uses:`` line pins is read (:func:`_tagged`):
-#: GitHub, whose git server lists a public repository's tags with no credential.
+#: GitHub, whose git server lists a public repository's tags with no credential.  On a sealed
+#: machine of Gitea's CI this host's copies answer for it, which hold a release's tag only when
+#: it names the commit pinned beside it (``forge/ci-inputs/README.md``): one that names another
+#: is refused there as a release that is not tagged.
 _GITHUB = "https://github.com"
 #: What a read of :data:`_GITHUB` runs with beside its environment: git's terminal prompt off,
 #: so a repository GitHub answers for with a request for credentials (one it does not hold)

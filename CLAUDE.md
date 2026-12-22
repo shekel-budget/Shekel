@@ -79,7 +79,8 @@ reviewer remembers it. A gate is a floor: rules 2, 3, 6, 8, 10 and 13 are judgme
     is worth more than one a reconciler enforces. So the goal of every arc is a defect made
     unrepresentable and its fence (a checker, an allowlist, a reconciler) deleted. No fence is kept:
     each stands only until the structural fix that makes its defect unrepresentable, and goes with
-    it (ruling#5824, overturning R-BAL268's KEEP list in `docs/audits/fence_census_2026-10-11.md`).
+    it (ruling#5824). `docs/audits/fence_census_2026-10-11.md` names the step that ends each one the
+    fence census had kept, and holds the test that tells a fence from a structure.
 
 ## Multi-session operation
 

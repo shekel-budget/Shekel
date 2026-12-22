@@ -341,7 +341,7 @@ def truncate_pay_periods(
          raise :class:`PayPeriodLocked` and delete nothing.
       2. **Discard gate (overridable).** If any to-delete period holds a
          row regeneration cannot reproduce -- hand-entered, override, or
-         Credit/Cancelled -- and ``confirm_discard`` is False, raise
+         Cancelled -- and ``confirm_discard`` is False, raise
          :class:`PayPeriodDiscardRequired` and delete nothing.
 
     Deletion is a single bulk ``DELETE`` so PostgreSQL performs the whole

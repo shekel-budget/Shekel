@@ -21,10 +21,9 @@ carries ``occurs_on`` with it (**R-BAL25**).  A RECURRING
 definition's row keeps every act it had: a typed figure or a period move
 detaches it (OWN, ``is_override``), because that is a statement about one
 occurrence among many; and on a card a move re-dates it by the one-time rule
-(**ruling#2991**, ``repeating_row_move``), its occurrence staying.  A
-link-less row -- a CC payback, the one shape this
-door still reaches with no definition since the family's cutover -- keeps
-its own branch, frozen.
+(**ruling#2991**, ``repeating_row_move``), its occurrence staying.  Every
+row names a definition (``Transaction.recurs`` says why), so the two shapes
+are every row this door reaches.
 
 Boundary discipline: this writes the loaded row from the request's
 already-schema-loaded ``data``; it issues no query of its own beyond the
@@ -306,8 +305,7 @@ def _apply_field_updates(
        that row its OWN through ``amount_ownership.state_own_amount``
        (shipped at X-au-c2b, restated at X-au-k: a hand-priced row OWNS its
        figure, so storing it RELEASES the relation that priced it, one act
-       over one attribute); a link-less row keeps the OWN write it always
-       had.  **AFTER act 4**, and an adversarial review of 7b-3 is why: an
+       over one attribute).  **AFTER act 4**, and an adversarial review of 7b-3 is why: an
        OWN row is one the propagation skips, so a category typed beside the
        figure on a sibling's card reached the definition and every other
        row but not the row it was typed on.  A sibling that was ALREADY the
@@ -372,8 +370,8 @@ def _apply_field_updates(
             fields are REMOVED from it here (act 0).
         amount_authored: Whether a HUMAN typed the ``estimated_amount`` this
             payload carries (ruling **R-JR**).  Decides whether the row takes
-            ownership of the figure (a recurring or link-less row) or its
-            definition is restated (a placed row).
+            ownership of the figure (a recurring row) or its definition is
+            restated (a placed row).
         period_changed: Whether this payload MOVES the row to another period.
             Passed in because the caller computes it before the loop below
             rewrites ``pay_period_id``, at which point it can no longer be

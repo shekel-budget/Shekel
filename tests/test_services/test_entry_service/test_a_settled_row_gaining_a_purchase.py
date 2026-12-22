@@ -307,7 +307,6 @@ class TestASettledRowMayStillGAINAPurchase:
                 user_id=seed_user["user"].id,
                 amount=Decimal("600.00"), description="BJs",
                 purchased_on=display_today(), **settle_day_columns(display_today()),
-                is_credit=False,
             )
             db.session.add(entry)
             db.session.flush()
@@ -397,8 +396,8 @@ class TestAPurchaseMayBeBornCarryingItsPostingDay:
     ):
         """One act, not two.
 
-        A follow-up ``update_entry`` would re-run the payback sync (and, until
-        task#3097, the posting reconcile) against an intermediate state
+        A follow-up ``update_entry`` would act (and, until
+        task#3097, run the posting reconcile) on an intermediate state
         in which a purchase the bank has already taken looks outstanding -- and
         would leave that state committed if anything after it refused.
         """

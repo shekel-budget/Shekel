@@ -55,6 +55,6 @@ tests/
 └── test_integration/
     ├── test_salary_grid_workflow.py      # Salary → template → grid transactions
     ├── test_transfer_balance_workflow.py # Transfer → balance calculator
-    ├── test_credit_balance_workflow.py   # Credit → payback → balance
+    ├── test_credit_balance_workflow.py   # Credit → the card's payoff row → balance
     └── test_idempotency.py              # Double-submit on all POST routes
 ```

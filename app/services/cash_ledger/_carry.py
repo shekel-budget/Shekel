@@ -77,7 +77,7 @@ def unspent_budget(budget: Decimal, spent: Iterable) -> Decimal:
     ruling R-BAL77 is what reduced it** (plan step ``balance:X-bi-4a``).  It
     read ``max(E - P - C, U)`` -- the budget less the POSTED debits (already
     cash movements of their own, ruling **R-FM**) and the card purchases
-    (which leave through a CC Payback sibling), floored at the UNPOSTED
+    (which left through a CC Payback row then), floored at the UNPOSTED
     debits, so an envelope could never reserve less than the purchases nobody
     had yet seen leave.  That floor was the projection's only home for an
     un-dated purchase, and it lived inside the PROJECTED row's valuation --

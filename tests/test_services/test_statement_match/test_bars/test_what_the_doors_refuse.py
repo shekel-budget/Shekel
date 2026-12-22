@@ -270,11 +270,12 @@ class TestTheRuleDoorRefusesTheAnswerThatContradictsTheBar:
         A withdrawal left the merchant unanswered, while this stores a promise
         the app cannot keep -- such a line has no create control, so nothing
         ever asks -- and, worse, restating a stored *never* as *ask me every
-        time* takes the merchant out of ``CreationBars.never`` and leaves only
-        the bar :mod:`._bars` records as INTERIM.  On the developer's own data
-        that is `Capital One Credit Card`, 9 lines and `-$7,412.94`, traded
-        away by one select under a caption reading *an answer can always be
-        changed*.
+        time* takes the merchant out of ``CreationBars.never``, so the screen
+        stops saying the owner decided it.  When that review ran, the bar left
+        standing was to be deleted (:mod:`._bars`; step#1034 keeps it), and the
+        trade would then have opened ADD on `Capital One Credit Card`, 9 lines
+        and `-$7,412.94`, by one select under a caption reading *an answer can
+        always be changed*.
         """
         statement = an_import(seed_user)
         _a_card_payment(seed_user, statement)

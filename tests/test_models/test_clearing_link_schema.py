@@ -205,7 +205,6 @@ def _make_entry(data, parent: Transaction, **overrides) -> TransactionEntry:
         "amount": Decimal("25.00"),
         "description": "Clearing control",
         "purchased_on": date(2026, 1, 5),
-        "is_credit": False,
     }
     fields.update(overrides)
     # **The settle DAY carries its basis unless the caller states one** (plan
@@ -578,42 +577,6 @@ class TestALinkCannotOutliveItsSettleDay:
             with pytest.raises(
                 sqlalchemy.exc.IntegrityError,
                 match="ck_transaction_entries_cleared_needs_settle_day",
-            ):
-                db.session.flush()
-            db.session.rollback()
-
-    def test_a_CARD_purchase_may_not_name_a_checking_statement(
-        self, app, db, seed_full_user_data,
-    ):
-        """``ck_transaction_entries_card_purchase_clears_nowhere``.
-
-        A credit-card purchase never touches checking -- it leaves later through
-        its own CC Payback sibling -- so the account this link is scoped to is
-        not the account the money left, and "the checking statement showed it"
-        is false by construction.  The panel already refuses to OFFER one
-        (``_purchases._outstanding_scope``'s ``is_credit IS FALSE``); this makes
-        the state unwritable rather than merely unoffered, which is the
-        difference plan step X-f3b turns into a posting.
-
-        Production carries 18 card entries in history, so the shape is ordinary
-        rather than exotic.
-        """
-        with app.app_context():
-            parent = _make_transaction(seed_full_user_data)
-            db.session.add(parent)
-            db.session.flush()
-            opening = _opening_of(seed_full_user_data["account"].id)
-
-            entry = _make_entry(
-                seed_full_user_data, parent,
-                is_credit=True,
-                purchased_on=opening.observed_on,
-                **_cleared_by(opening),
-            )
-            db.session.add(entry)
-            with pytest.raises(
-                sqlalchemy.exc.IntegrityError,
-                match="ck_transaction_entries_card_purchase_clears_nowhere",
             ):
                 db.session.flush()
             db.session.rollback()

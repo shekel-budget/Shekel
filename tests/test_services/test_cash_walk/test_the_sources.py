@@ -104,14 +104,16 @@ class TestSourceFactValuation:
     def test_a_credit_card_entry_never_leaves_checking(
         self, db, seed_user, seed_periods,
     ):  # pylint: disable=unused-argument
-        """An envelope's CREDIT entries are excluded from the cash effect.
+        """An envelope's purchase ON THE CARD is excluded from checking's cash effect.
 
         The shape this valuation exists for, and the one an ``effective_amount``
         walk gets wrong.  A $200.00 grocery envelope settled with a $120.00 debit
-        purchase and an $80.00 credit-card purchase moved only $120.00 out of
-        checking -- the credit portion leaves when its CC Payback sibling
-        settles, so counting it here debits the money twice.  Hand-computed:
-        1000 - 120 = 880.00.
+        purchase and an $80.00 purchase on the card moved only $120.00 out of
+        checking -- the $80.00 is a movement on the card, so counting it here
+        debits the money twice.  Hand-computed: 1000 - 120 = 880.00.  (It was
+        a purchase carrying the old CC flag until step#1034 deleted the flag's
+        arm, finding#2975: the walk reads a purchase where its own account
+        says, ruling **R-BAL75**.)
 
         Measured on production 2026-07-25 before the shared
         :func:`~app.services.cash_ledger.settled_cash_leg` was adopted: an
@@ -130,26 +132,29 @@ class TestSourceFactValuation:
         is the whole point of the step.
         """
         from app.models.transaction_entry import TransactionEntry  # pylint: disable=import-outside-toplevel
-        from tests._test_helpers import create_envelope_txn  # pylint: disable=import-outside-toplevel
+        from tests._test_helpers import create_account_of_type, create_envelope_txn  # pylint: disable=import-outside-toplevel
 
         account, scenario = seed_user["account"], seed_user["scenario"]
         period = seed_periods[0]
         _opened_at(account, _instant(2026, 1, 1))
+        card = create_account_of_type(
+            seed_user, db.session, "Credit Card", "Visa", Decimal("0.00"),
+            observed_on=period.start_date,
+        )
         txn = create_envelope_txn(
             seed_user, db.session, period, "Groceries", Decimal("200.00"),
         )
-        for amount, is_credit, day in (
-            (Decimal("120.00"), False, date(2026, 1, 5)),
-            (Decimal("80.00"), True, date(2026, 1, 6)),
+        for amount, account_id, day in (
+            (Decimal("120.00"), txn.account_id, date(2026, 1, 5)),
+            (Decimal("80.00"), card.id, date(2026, 1, 6)),
         ):
             db.session.add(TransactionEntry(
                 **figure_source_columns(),
-                transaction_id=txn.id, account_id=txn.account_id, owner_id=txn.user_id,
+                transaction_id=txn.id, account_id=account_id, owner_id=txn.user_id,
                 user_id=seed_user["user"].id,
                 amount=amount,
                 description="purchase",
                 purchased_on=day,
-                is_credit=is_credit,
                 **settle_day_columns(day),
             ))
         db.session.flush()

@@ -91,7 +91,7 @@ run apt-get update; apt-get install -y libpq5
   one:
     steps:
       # uses: acme/commented@v1
-      - uses: acme/first@{'1' * 40} # v1.0.0
+      - uses: acme/first@{'1' * 40} # The first.
       - name: Ours
         uses: $/.github/actions/ours
       - uses: ./.github/actions/ours
@@ -100,6 +100,7 @@ run apt-get update; apt-get install -y libpq5
   steps:
     - uses: acme/first@{'1' * 40}
     - uses: acme/second/part@{'2' * 40}
+    - uses: acme/third@{'3' * 40}  # v3.0.1
 """,
     "forge/ci-inputs/tools.txt": f"""# A comment.
 
@@ -116,12 +117,14 @@ SMALL_PINS = [
     Pin("file", "https://github.com/acme/tool/releases/download/@1/tool", _sha256("5")),
     Pin("git", "https://github.com/acme/first", "1" * 40),
     Pin("git", "https://github.com/acme/second", "2" * 40),
+    Pin("git", "https://github.com/acme/third", "3" * 40),
     Pin("image", f"https://ghcr.io/v2/astral-sh/uv/manifests/{_sha256('a')}", _sha256("a")),
     Pin("image", f"{HUB}/library/postgres/manifests/{_sha256('c')}", _sha256("c")),
     Pin("image", f"{HUB}/library/python/manifests/{_sha256('b')}", _sha256("b")),
     Pin("image", f"{HUB}/valkey/valkey/manifests/{_sha256('d')}", _sha256("d")),
     Pin("index", "https://pypi.org/simple/wheel/", _sha256("1")),
     Pin("python", "3.14", _sha256("a")),
+    Pin("tag", "https://github.com/acme/third#v3.0.1", "3" * 40),
 ]
 
 
@@ -298,8 +301,8 @@ class TestThisTree:
 
     def test_every_input_is_pinned_and_at_a_publisher(self, pins: list[Pin]) -> None:
         """No input here lacks a fingerprint, so CI's sealed machines can be given each."""
-        assert {pin.kind for pin in pins} == {"debian", "file", "git", "image", "index",
-                                                 "python"}
+        assert {pin.kind for pin in pins} == {"debian", "file", "git", "image", "index", "python",
+                                              "tag"}
         for pin in pins:
             if pin.kind not in ("debian", "python"):
                 assert pin.address.split("/")[2] in TLS_PUBLISHERS, pin
@@ -312,6 +315,13 @@ class TestThisTree:
         found = {f"{pin.address.removeprefix('https://github.com/')}@{pin.fingerprint}"
                  for pin in pins if pin.kind == "git"}
         assert found == {name for name in used if not name.startswith("$/")}
+
+    def test_every_action_is_pinned_with_its_releases_tag(self, pins: list[Pin]) -> None:
+        """Without it, the landing check refuses each update of the action on a sealed machine."""
+        actions = {(pin.address, pin.fingerprint) for pin in pins if pin.kind == "git"}
+        tagged = {(pin.address.partition("#")[0], pin.fingerprint)
+                  for pin in pins if pin.kind == "tag"}
+        assert tagged == actions
 
     def test_the_apt_steps_are_those_a_shell_reader_finds(self, pins: list[Pin]) -> None:
         """No package the Dockerfile installs is spelled in a way the reader passes over."""

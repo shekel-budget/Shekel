@@ -68,8 +68,8 @@ def is_last_row_of_its_definition(txn) -> bool:
     The predicate the row's delete door and its dialog share (plan step
     ``balance:X-bi-7b``): TRUE for a one-off's only row, FALSE for a row that
     is not PLACED (``Transaction.is_placed``: a recurring definition's rows
-    are the RULE's, soft-deleted as tombstones; a link-less row has nothing
-    to dispose of), and for a row of a rule-less definition that holds any
+    are the RULE's, soft-deleted as tombstones), and for a row of a rule-less
+    definition that holds any
     OTHER row.  **Soft-deleted rows
     count as rows**: a soft-deleted one-off is still its definition's (10.8),
     and disposing of the definition under it would leave a TEMPLATE-priced

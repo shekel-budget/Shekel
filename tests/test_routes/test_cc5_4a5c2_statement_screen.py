@@ -425,6 +425,95 @@ class TestTheScreenSaysWhatItWithholds:
             ] == []
 
 
+class TestTheKeptPaymentOfAnEnvelopeHoldingAPurchaseIsOfferedNowhere:
+    """finding#5716: no screen offers a row whose figure is not its own.
+
+    A payment's figure is its own to state, an envelope's is its
+    purchases', and the one row that can hold both through the doors is
+    an envelope paid from another account, set back to Projected (which
+    keeps its payment, un-dated, where it moved: ruling **R-BAL61**,
+    **R-CC42**) and then given a purchase.  The other two ways to put a
+    payment beside purchases are refused: a purchase under a row that
+    settled at one figure (``entry_service.closed_purchases_refusal``,
+    ruling#4901), and a figure typed over purchases
+    (``status_seam.reject_stated_figure_over_purchases``, ruling
+    **R-BAL78**).  The CC payback, the other row whose figure was not its
+    own, went with step#1034's task#5693 (ruling#5552).
+
+    The sibling case above reads the screen of the account the envelope is
+    planned on; this one reads the screen of the account its kept payment
+    sits on, where the payment would be offered as a SETTLEMENT.
+    """
+
+    def test_the_account_it_was_paid_from_offers_it_until_it_holds_a_purchase(
+        self, app, auth_client, seed_user, seed_periods_today,
+    ):
+        """Paid from Checking, set back, then a `$30.00` purchase: offered on neither screen.
+
+        Every step is the owner's own press: Paid with 'Paid from' set to
+        Checking, Status set back to Projected, a purchase added.  Before
+        the purchase Checking offers the kept payment at the envelope's
+        `$300.00`, the control that this reads the arm the payment would
+        be in.  After it, the payment prices at `$0.00` (its purchase is
+        the figure, ruling **R-BAL81**) and is offered on neither account,
+        nor counted as unpriceable; the purchase alone is offered, on
+        Savings, at its own `-$30.00`.
+        """
+        with app.app_context():
+            checking = seed_user["account"]
+            savings = add_savings(seed_user)
+            envelope = generate_row_of(
+                make_expense_template(
+                    db.session, seed_user, amount="300.00", name="Groceries",
+                    category_key="Groceries", is_envelope=True, account=savings,
+                ),
+                seed_periods_today[0],
+            )
+            db.session.commit()
+            paid = _press_paid(auth_client, envelope.id, checking.id)
+            assert paid.status_code == 200, paid.data.decode()
+            set_back = auth_client.patch(f"/transactions/{envelope.id}", data={
+                "status_id": str(ref_cache.status_id(StatusEnum.PROJECTED)),
+            })
+            assert set_back.status_code == 200, set_back.data.decode()
+            db.session.expire_all()
+            (payment,) = envelope.covering_movements
+            assert (payment.account_id, payment.settled_on) == (checking.id, None)
+            assert [
+                (row.kind, row.row_id, row.cash_amount)
+                for row in a_scope(seed_user, checking).candidates.rows
+                if row.transaction_id == envelope.id
+            ] == [(RowKind.SETTLEMENT, payment.id, Decimal("-300.00"))], (
+                "precondition: Checking offers the payment the envelope kept"
+            )
+
+            added = auth_client.post(f"/transactions/{envelope.id}/entries", data={
+                "amount": "30.00", "direction": "charge",
+                "description": "Kroger",
+                "purchased_on": seed_periods_today[0].start_date.isoformat(),
+            })
+            assert added.status_code == 200, added.data.decode()
+            db.session.expire_all()
+
+            assert envelope.covering_movements == [payment], (
+                "the purchase took the kept payment off the books, so this "
+                "grades nothing"
+            )
+            (purchase,) = envelope.purchases
+            for account in (checking, savings):
+                candidates = a_scope(seed_user, account).candidates
+                assert [
+                    row for row in candidates.rows
+                    if row.transaction_id == envelope.id
+                ] == [], account.name
+                assert candidates.unpriceable == (), account.name
+            assert [
+                (row.row_id, row.cash_amount)
+                for row in a_scope(seed_user, savings).candidates.rows
+                if row.parent_id == envelope.id
+            ] == [(purchase.id, Decimal("-30.00"))]
+
+
 class TestAHeldRowNothingCanPriceOrWorthNothing:
     """The two rows a held one may not be named as: unpriceable, and worth `$0.00`."""
 

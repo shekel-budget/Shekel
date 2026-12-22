@@ -284,7 +284,7 @@ def register_template_filters(app: Flask) -> None:
     app.add_template_global(cell_dom_id, "cell_dom_id")
     app.add_template_global(card_dom_id, "card_dom_id")
     app.add_template_global(leg_dom_id, "leg_dom_id")
-    # The status an item is drawn as (task#3054): Credit for a row
+    # What an item's status is drawn as (task#3054): Credit for a row
     # put on the card, which is stored Paid.
     app.add_template_global(drawn_status, "drawn_status")
     # The accounts an item's money is on beside the balance line's: its chips.

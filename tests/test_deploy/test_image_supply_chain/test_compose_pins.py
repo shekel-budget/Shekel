@@ -21,7 +21,6 @@ from ._helpers import (
     PROD_COMPOSE_OVERRIDE,
     ENV_EXAMPLE,
     REQUIRED_PIN_PATTERN,
-    _docker_available,
     TAG_AND_DIGEST_PATTERN,
     PINNED_ELSEWHERE,
     _compose_images,
@@ -256,8 +255,6 @@ class TestComposeOverrideRequiresDigest:
         variable and its shape.  This is the load-bearing security
         property: the operator CANNOT accidentally deploy without a pin.
         """
-        if not _docker_available():
-            pytest.skip("docker not available")
         env = production_compose_environment()
         del env["SHEKEL_IMAGE"]
         result = render_production_compose(env)
@@ -282,8 +279,6 @@ class TestComposeOverrideRequiresDigest:
         what the machine lacks: the override's ``missing`` wins over the
         base file's ``always`` in the merge.
         """
-        if not _docker_available():
-            pytest.skip("docker not available")
         env = production_compose_environment()
         result = render_production_compose(env)
         assert result.returncode == 0, (

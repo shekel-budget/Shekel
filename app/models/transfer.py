@@ -112,10 +112,9 @@ class Transfer(
             name="ck_transfers_settled_figure_source_pairing",
         ),
         # A TRANSFER OF A DEFINITION IS DATED (plan step **X-bv-2**, ruling
-        # **R-BAL17**, finding **BAL-463**): the twin of
-        # ``ck_transactions_template_row_needs_due_date`` in
-        # :mod:`app.models._transaction_table_args`, which carries the full
-        # argument.  Amount rule 3 prices a derived transfer from its
+        # **R-BAL17**, finding **BAL-463**): what ``Transaction.due_date``'s
+        # NOT NULL says of a row, every one of which names a definition where a
+        # transfer need not.  Amount rule 3 prices a derived transfer from its
         # definition's series *as of its own due date*, and ruling **D5**
         # forbids the pay period's bounds as a substitute -- so a linked
         # transfer with no date is unpriceable, and the arm of
@@ -261,8 +260,7 @@ class Transfer(
         # are protected by the index above and may legitimately repeat
         # across periods.  ``is_deleted = FALSE`` keeps soft-deleted
         # rows out of the index so a delete-and-recreate workflow
-        # remains legal, mirroring the predicate on
-        # ``uq_transactions_credit_payback_unique``.  scenario_id is
+        # remains legal.  scenario_id is
         # included so an ad-hoc transfer in the baseline scenario
         # does not block the same transfer in a what-if scenario.
         db.Index(
@@ -429,10 +427,10 @@ class Transfer(
         db.Integer, db.ForeignKey("budget.categories.id", ondelete="SET NULL"),
     )
     notes = db.Column(db.Text)
-    # Calendar date the transfer is due.  Nullable, matching
-    # ``Transaction.due_date`` (ad-hoc transfers may omit it; a generated
-    # transfer's is ``recurrence.compute_due_date``'s answer, until a move into a
-    # card re-dates it, ruling#2991).  Each side's leg reads
+    # Calendar date the transfer is due.  Nullable, where ``Transaction.due_date``
+    # is not, because an ad-hoc transfer names no definition and may omit it; a
+    # generated transfer's is ``recurrence.compute_due_date``'s answer, until a
+    # move into a card re-dates it (ruling#2991).  Each side's leg reads
     # it here (``TransferLeg.due_date``, :mod:`app.services.transfer_legs`).
     # Until plan step ``balance:X-bi-6-4d-2`` deleted the shadows, the
     # transfer service mirrored it to both shadow transactions, and the

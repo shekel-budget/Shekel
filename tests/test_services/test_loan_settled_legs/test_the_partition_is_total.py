@@ -7,7 +7,7 @@ that split claims of itself:
 * :class:`TestEveryStatusLandsOnce` -- the two halves together are every live,
   non-excluded transfer into the loan, once.  That is a claim about
   ``ref.statuses``, not about this code, so it is asserted over a loan
-  carrying one transfer in EVERY status rather than assumed.
+  carrying one transfer in EVERY status a row stores rather than assumed.
 * :class:`TestThePartitionReadsNoPricingTable` -- the partition loads no
   pricing input: the amount model's tables are not read.
 * :class:`TestThePartitionIsTotal` -- a transfer the partition cannot place
@@ -233,9 +233,9 @@ class TestEveryStatusLandsOnce:
         is a claim about the ``ref.statuses`` seed -- exactly the kind of set
         defined by subtraction that nobody re-censuses -- so a transfer is
         created in EVERY status and the two are compared directly.  Seeding a
-        sixth status that is neither projected nor settled nor
-        balance-excluded would fail here rather than silently dropping its
-        payments from every loan schedule.
+        status that is neither projected nor settled nor balance-excluded would
+        fail here rather than silently dropping its payments from every loan
+        schedule.
 
         **Re-expressed at plan step balance:X-bi-6-4b** (developer approval
         under rule 5, 2026-09-24).  It compared the feed against
@@ -297,7 +297,7 @@ class TestEveryStatusLandsOnce:
             # Non-vacuous in both directions: the query must have kept some
             # transfers and dropped some, or "the two agree" says nothing.
             assert queried, "no transfer into the loan survived to partition"
-            assert len(queried) < len(list(StatusEnum)), (
+            assert len(queried) < len(StatusEnum), (
                 "no status was excluded -- this case would pass over a "
                 "producer that simply read every transfer"
             )

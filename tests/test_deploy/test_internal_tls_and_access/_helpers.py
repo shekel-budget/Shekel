@@ -5,9 +5,6 @@
 
 from __future__ import annotations
 
-import shutil
-import subprocess
-
 from tests._repo_root import REPO_ROOT
 
 
@@ -35,26 +32,3 @@ GITIGNORE = REPO_ROOT / ".gitignore"
 RUNBOOK = REPO_ROOT / "docs" / "runbook.md"
 #: Every file under ``docs/runbook/``: with :data:`RUNBOOK`, its front page, the one runbook.
 RUNBOOK_PARTS = tuple(sorted((REPO_ROOT / "docs" / "runbook").glob("*.md")))
-
-
-DOCKER_SUBPROCESS_TIMEOUT_S = 60
-
-
-def _docker_available() -> bool:
-    """Return True when the ``docker`` CLI is on PATH and the daemon
-    answers ``docker info``.  Mirrors the helper in the sibling
-    test_deploy_configs.py / test_container_hardening.py modules.
-    """
-    if shutil.which("docker") is None:
-        return False
-    try:
-        result = subprocess.run(
-            ["docker", "info"],
-            capture_output=True,
-            text=True,
-            timeout=DOCKER_SUBPROCESS_TIMEOUT_S,
-            check=False,
-        )
-    except (subprocess.TimeoutExpired, OSError):
-        return False
-    return result.returncode == 0

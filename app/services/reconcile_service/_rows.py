@@ -346,7 +346,7 @@ class Statement:
         (:attr:`offerable_period_ids`, finding#3042).
         ``None`` off a card, for a row planned on another account (the "Paid
         from this account" list), for an item with no date of its own (an
-        envelope's unspent budget, an undated row), which the card holds forward
+        envelope's unspent budget, an undated transfer), which the card holds forward
         by ruling R-G, and for a row or a payment dated by the card's books'
         opening, which already holds it.  A purchase dated by then has the day
         after, the first the card counts it from (ruling#5060).
@@ -459,8 +459,8 @@ def outstanding_scope(statement: Statement, scope_clauses: tuple) -> list:
     ``is_projected_clause`` composed with ``balance_contributing_clause`` is
     exactly what
     :func:`app.services.cash_ledger._facts.planned_cash_rows` narrows with.
-    The status pair inside the second is redundant by construction (Projected
-    is neither Credit nor Cancelled) and composed anyway, for the reason that
+    The status gate inside the second is redundant by construction (Projected
+    is not Cancelled) and composed anyway, for the reason that
     loader gives: one shared statement of "which rows exist at all" beats two
     hand-written filters that agree today.
 
@@ -474,7 +474,7 @@ def outstanding_scope(statement: Statement, scope_clauses: tuple) -> list:
 
     Three clauses, each load-bearing, plus the scope's own:
 
-    * PROJECTED -- a settled row has already been recorded, and a Credit or
+    * PROJECTED -- a settled row has already been recorded, and a
       Cancelled row is not money this account owes.
     * contributing and not soft-deleted -- the shared gate above.
     * the parent period is one of :attr:`Statement.offerable_period_ids` --

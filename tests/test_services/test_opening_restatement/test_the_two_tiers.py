@@ -112,7 +112,6 @@ class TestTheTwoTiersAgree:
                 amount=Decimal("10.00"),
                 description="A posted purchase",
                 purchased_on=purchase_day,
-                is_credit=False,
             )
             db.session.add(entry)
             db.session.flush()

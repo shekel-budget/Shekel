@@ -12,7 +12,7 @@ production clone: the 91 unexplained outflows are **21 merchants**, and six
 stated answers place **48 of the 91** -- so the sweep those placements feed
 turns 48 decisions into one press.  Two of those answers are the ones a
 per-line screen could never express: Capital One Credit Card is *never a
-purchase* (9 lines, `-$7,412.94` the app already holds as payback rows), and
+purchase* (9 lines, `-$7,412.94` the app held as payback rows then), and
 ``Amazon -> Groceries`` reaches ten different pay periods through one template.
 
 Every refusal in this package is a FIRING CONTROL, written to fail if the refusal were

@@ -246,7 +246,8 @@ R-PC96's check in `definition_unarchive.py`, ask questions the model still asks 
    ruling#5204 moves an unpaid occurrence only to today or later.
 3. **The own-day check for items no schedule names stays (R-PC96).** Holds: placing a one-off item
    is the owner's act, so it stays stored. Its check stays in `definition_unarchive.py`, cut down to
-   those rows. A row added by hand is still bounded by the books at no door (PC-519, open).
+   those rows. A row added by hand is still bounded by the books at no door (PC-519, now finding#5971
+   on step#4601, open).
 
 Section 4 of the plan maps every fence the stored copies grew: what becomes of it, where it lives
 after step#5222 and which ruling decides it.

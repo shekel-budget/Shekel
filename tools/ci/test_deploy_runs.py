@@ -34,11 +34,14 @@ from tools.ci.deploy_runs import (
     _own_stack,
     block,
     restore,
+    upgrade,
 )
 from tools.ci.gitcmd import git
 from tools.ci.sign_in import SignInFailed
 
 UNDER_TEST = "shekel:ci"
+#: The local name main's release is built under (``ci.yml``'s ``image`` job, ruling#5132).
+MAIN = "shekel:main"
 #: A ``docker`` that writes its arguments to the file ``LOG`` names and answers by the first row
 #: of the file ``ANSWERS`` names (:func:`_rows`) that fits, else with nothing and 0.
 DOCKER = f"""#!{sys.executable}
@@ -123,11 +126,12 @@ def _asked(tmp_path: Path) -> list[str]:
 
 @pytest.fixture(name="install")
 def _install(tmp_path) -> Install:
-    """An install of the checkout's own commit in a folder not made yet."""
+    """An install in a folder not made yet, the image under test and main's release each of the
+    checkout's own commit."""
     head = git(arcs.REPO, "rev-parse", "HEAD").strip()
     readme = git(arcs.REPO, "show", "HEAD:README.md")
     return Install(tmp_path / "install", 8080, _Owner(), arcs.REPO,
-                   Release(UNDER_TEST, head, readme))
+                   Release(UNDER_TEST, head, readme), Release(MAIN, head, readme))
 
 
 # ------------------------------------------------------------------- the README's blocks
@@ -214,6 +218,21 @@ def test_an_install_is_laid_out_by_the_readme_s_own_steps(install, answer):
     assert settings["NGINX_PORT"] == "8080"
 
 
+def test_a_release_s_blocks_install_its_own_image_and_files(install, answer, tmp_path):
+    """A block of main's release's README pulls main's image, which no registry is asked for,
+    and its files are at main's commit: the stand-ins answer for the release the block installs,
+    not for the image under test, here of a commit git does not hold."""
+    answer({})
+    unheld = dataclasses.replace(install, under_test=dataclasses.replace(
+        install.under_test, revision="c" * 40))
+    unheld.lay_out(unheld.released)
+    assert not [line for line in _asked(tmp_path) if line.startswith("pull")]
+    assert f"image inspect --format held: {{{{.Id}}}} {MAIN}" in _asked(tmp_path)
+    compose = git(arcs.REPO, "show", f"{unheld.released.revision}:docker-compose.yml")
+    assert (unheld.folder / "docker-compose.yml").read_text("utf-8") == compose
+    assert _settings(unheld)["SHEKEL_IMAGE"] == MAIN
+
+
 def test_an_update_hands_the_database_over_only_where_it_has_no_owner_login(
         install, tmp_path, answer):
     """README "Updating" step 3, "once": an install whose ``.env`` names no owner password gets
@@ -232,6 +251,31 @@ def test_an_update_hands_the_database_over_only_where_it_has_no_owner_login(
     assert [line for line in _asked(tmp_path) if line in (handed, started)] == [
         handed, started, started]
     assert _settings(install)["OWNER_ROLE_PASSWORD"] == password
+
+
+def test_the_upgrade_starts_from_main_s_release_and_asks_no_registry(
+        install, tmp_path, answer, monkeypatch):
+    """Run 2: main's release, the image the job built from main's commit (ruling#5132), laid out
+    and started by its own README to a healthy app, then updated to the image under test, with
+    neither image asked of a registry; then the checks every deploy ends in, which the tests
+    below grade."""
+    checked: list[str] = []
+    for name in ("_check_deployed", "_check_verified", "_check_web_credentials"):
+        monkeypatch.setattr(deploy_runs, name,
+                            lambda *_args, name=name: checked.append(name))
+    answer({"{{.State.Health.Status}} shekel-prod-app": "healthy"})
+    upgrade(install)
+    asked = _asked(tmp_path)
+    assert not [line for line in asked if line.startswith("pull")]
+    in_order = [f"image inspect --format held: {{{{.Id}}}} {MAIN}",
+                "volume create shekel-prod-pgdata", "compose up --pull missing -d",
+                "inspect --format {{.State.Health.Status}} shekel-prod-app",
+                f"image inspect --format held: {{{{.Id}}}} {UNDER_TEST}",
+                "compose pull --quiet --policy missing",
+                "compose up --pull missing -d --remove-orphans"]
+    assert [line for line in asked if line in in_order] == in_order
+    assert _settings(install)["SHEKEL_IMAGE"] == UNDER_TEST
+    assert checked == ["_check_deployed", "_check_verified", "_check_web_credentials"]
 
 
 # ------------------------------------------------------------------ what each must end in
@@ -439,15 +483,20 @@ def test_a_stack_is_removed_whole_and_a_failed_one_s_logs_are_read_first(tmp_pat
 
 def test_the_tool_makes_the_three_deploys_on_two_stacks_and_names_the_one_that_failed(
         monkeypatch, answer, capsys):
-    """Exit 0 once all three end as they must, the restore on the upgraded install; exit 1 naming
-    the run that failed, with none after it."""
+    """Exit 0 once all three end as they must, the restore on the upgraded install, each install
+    given the image under test and main's release as named; exit 1 naming the run that failed,
+    with none after it."""
     answer({})
     made: list[tuple[str, str]] = []
+    head = git(arcs.REPO, "rev-parse", "HEAD").strip()
+    given: set[tuple[str, str, str, str]] = set()
 
     def recorded(name: str, fails: bool = False) -> Callable[[Install], None]:
         """A deploy that writes down its install, then passes or fails."""
         def deploy(install: Install) -> None:
             made.append((name, install.folder.name))
+            given.add((install.under_test.image, install.under_test.revision,
+                       install.released.image, install.released.revision))
             if fails:
                 raise DeployFailed("planted")
         deploy.__name__ = name
@@ -455,17 +504,20 @@ def test_the_tool_makes_the_three_deploys_on_two_stacks_and_names_the_one_that_f
 
     for name in ("from_scratch", "upgrade", "restore"):
         monkeypatch.setattr(deploy_runs, name, recorded(name))
-    assert deploy_runs.main(["--image", UNDER_TEST]) == 0
+    arguments = ["--image", UNDER_TEST, "--released", MAIN, "--released-revision", head]
+    assert deploy_runs.main(arguments) == 0
     assert made == [("from_scratch", "from_scratch"), ("upgrade", "upgrade"),
                     ("restore", "upgrade")]
+    assert given == {(UNDER_TEST, head, MAIN, head)}
     made.clear()
     monkeypatch.setattr(deploy_runs, "upgrade", recorded("upgrade", fails=True))
-    assert deploy_runs.main(["--image", UNDER_TEST]) == 1
+    assert deploy_runs.main(arguments) == 1
     assert [name for name, _folder in made] == ["from_scratch", "upgrade"]
     assert "FAILED, upgrade: planted" in capsys.readouterr().err
 
 
 def test_the_released_image_is_the_one_the_readme_installs(install):
-    """``RELEASED`` is what stands for the image under test in a block, so the README must name
-    it: renamed there alone, the blocks would install the release and grade nothing new."""
+    """``RELEASED`` is what stands for the image a block installs, so the README must name it:
+    renamed there alone, the blocks would install the published release and grade nothing
+    new."""
     assert f"docker pull {RELEASED}\n" in install.under_test.readme

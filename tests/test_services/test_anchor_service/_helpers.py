@@ -95,7 +95,6 @@ def _make_projected_expense_with_past_dated_entry(seed_user, period, amount):
         amount=Decimal(amount),
         description="Past-dated debit",
         purchased_on=date.today() - timedelta(days=1),
-        is_credit=False,
         **settle_day_columns(None),
     )
     db.session.add(entry)

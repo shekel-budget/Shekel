@@ -23,8 +23,8 @@ The separate "Due Soon" list was likewise REMOVED by developer ruling
 (``docs/design/dashboard_card_audit.md`` "Rebuild decisions" anatomy item
 3, locked 2026-06-12: "it's all information that is better handled on the
 grid").  The STREET band in ``_pulse.html`` is now the only per-bill
-surface -- dated rows as events on the day-by-day axis, undated rows on
-the "anytime this period" shelf -- and the still-due chip caption link
+surface -- dated items as events on the day-by-day axis, an undated
+transfer on the "anytime this period" shelf -- and the still-due chip caption link
 carries the next-period total ("next period $X . view in grid", or a
 generate link when no next period exists).  The assertions below were
 re-pointed at those surviving surfaces under that ruling (the sanctioned

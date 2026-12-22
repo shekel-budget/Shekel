@@ -15,7 +15,8 @@ from tools.ci.scratch import commit, commit_files, elsewhere, repository, run, w
 from tools.quill.door import LOCK
 from tools.update import folder, gitea_publish
 from tools.update.folder import WEEK, Change
-from tools.update.gitea import CREDENTIALS_VARIABLE, Gitea
+from tools.update.gitea import Gitea
+from tools.update.gitea_access import CREDENTIALS_VARIABLE
 from tools.update.gitea_publish import DEVELOPER
 from tools.update.pyproject import PYPROJECT
 

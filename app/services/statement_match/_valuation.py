@@ -63,7 +63,7 @@ from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
-from app.services import cash_ledger, transaction_service, transfer_legs
+from app.services import cash_ledger, transfer_legs
 from app.services.settle_day import recorded_settle_day
 from app.services.transfer_legs import TransferLeg
 from app.utils.balance_predicates import is_projected
@@ -172,14 +172,6 @@ def purchase_candidate(
         cash_amount=cash_ledger.movement_cash_leg(entry.transaction, entry),
         settled_on=entry.settled_on,
         is_settled=entry.settled_on is not None,
-        # **A purchase always states its own figure.**  The two shapes whose
-        # amount is a fact about another row are both TRANSACTIONS -- an
-        # envelope worth its purchases and a payback worth the spend it repays
-        # -- and a purchase is what those rows are made OF.  One under a paid
-        # envelope is corrected like any other (rulings **R-GE**,
-        # **ruling#4901**), so nothing here narrows it.  See
-        # :attr:`~._subjects.CandidateRow.figure_is_correctable`.
-        states_own_figure=True,
         parent_id=entry.transaction_id,
         envelope_definition_id=entry.transaction.template_id,
         category_id=entry.transaction.category_id,
@@ -206,52 +198,6 @@ def purchase_candidate(
         # state it was taken against come from the same read.
         version_id=entry.version_id,
         settle_day_basis=_day_basis(entry),
-    )
-
-
-def _states_own_figure(txn: Transaction) -> bool:
-    """Return whether *txn*'s figure is its own to state.
-
-    **The not-its-own-figure census, stated ONCE and here, because both
-    members are load-bearing and one of them was missed** (plan step
-    ``bank_import:X-f6d-1``) -- and read by two constructors since plan step
-    ``credit_card:CC-5-4a-1``, a row's own candidate and its payment's, so
-    it is a function rather than an expression each spells.
-    ``transaction_service`` publishes exactly two predicates for *this figure
-    is not this row's to state* and they are siblings by that module's own
-    docstring: an ENVELOPE derives its figure from the purchases recorded
-    against it, and a CC PAYBACK from the card spend of the row it names.
-    Correcting either writes a number the next sibling write silently
-    reverts (finding **N-252**), and the transaction door's own backstop
-    (``_correction_for_status``) refuses only the FIRST -- a payback is
-    refused at the PATCH route instead -- so a door reaching it from here
-    would have written a ``corrected`` record onto a figure that is a fact
-    about another row.  Measured by the batch suite's own stale-price case,
-    which booked `-60.00` against a payback re-derived to `50.00`.
-
-    One side of a TRANSFER is not folded in: whether the bank's figure may
-    be written to it is whether the other account's statement has shown its
-    other side (:attr:`~._subjects.CandidateRow.other_side_matched`), a
-    different fact with its own sentence at the accept door.  It never
-    reaches this function: a transfer's side is offered as its LEG or its
-    leg's payment (leaf ``balance:X-bi-6-4c-1``), whose constructors state
-    their own answer.
-    :attr:`~._subjects.CandidateRow.figure_is_correctable` is where the two
-    facts are read together.
-
-    Neither predicate costs a query: both offer arms eager load ``entries``
-    and ``template``, which are all ``settles_from_entries`` reads, and
-    ``repays_card_spend`` is a plain column.
-
-    Args:
-        txn: The row, with ``entries`` loaded.
-
-    Returns:
-        ``False`` for an envelope worth its purchases and for a CC payback.
-    """
-    return not (
-        transaction_service.repays_card_spend(txn)
-        or transaction_service.settles_from_entries(txn)
     )
 
 
@@ -300,7 +246,6 @@ def transaction_candidate(
         cash_amount=amount,
         settled_on=txn.settled_on,
         is_settled=txn.status.is_settled,
-        states_own_figure=_states_own_figure(txn),
         category_id=txn.category_id,
         is_envelope=txn.tracks_purchases,
         # Its own paycheck, whole: ``expected_on`` / ``expected_through`` are
@@ -455,9 +400,14 @@ def settlement_candidate(
     naming no tender, so the seam books it where the movement is -- the
     kept record's account, ruling **R-CC42**; it named this account as an
     echo the door dropped until plan step ``credit_card:CC-5-4a-5``, leaf
-    5c-2a, ruling **R-CC137**), and
-    whether the bank's own figure may be written to it is the row's answer
-    (``states_own_figure``).  A transfer leg's payment is
+    5c-2a, ruling **R-CC137**).  **It is never a row worth its
+    purchases**: a payment kept by a row that holds a purchase is priced
+    at ``0`` (:func:`settlement_prices` over
+    :func:`~._settle_price.settle_prices`, ruling **R-BAL81**) and declined
+    below, and a DATED one never shares a row with a purchase (a purchase
+    door refuses one under it, ``entry_service.closed_purchases_refusal``,
+    and the status seam a stated figure over purchases, ruling
+    **R-BAL78**).  A transfer leg's payment is
     :func:`leg_settlement_candidate`'s, and never reaches this constructor:
     the offer set's row arm excludes a shadow's movement in SQL (leaf
     ``balance:X-bi-6-4c-1``).  The REVISION is the movement's
@@ -512,9 +462,6 @@ def settlement_candidate(
         cash_amount=amount,
         settled_on=entry.settled_on,
         is_settled=entry.settled_on is not None,
-        # The ROW's answer: the row's door refuses a figure on a row whose
-        # figure is not its own to state, and this is that row's record.
-        states_own_figure=_states_own_figure(txn),
         category_id=txn.category_id,
         is_envelope=txn.tracks_purchases,
         parent_id=txn.id,
@@ -681,15 +628,16 @@ def repriced(
     false on 2026-08-19**, with a counterexample and a booked figure:
 
     ``entry_service.update_entry`` -- which every matched PURCHASE goes through
-    -- calls ``entry_credit_workflow.sync_entry_payback``, and that WRITES the
-    envelope's CC Payback ``estimated_amount``.  A payback is a transaction on
-    the SAME account, so it is a candidate, and it is priced from that column.
-    The purchase and the payback are SIBLINGS under one envelope rather than a
-    parent and its own child, so no guard here can see the relation.  Measured:
-    matching a `$25.00` purchase and then the payback drops the payback from
-    `$60.00` to `$50.00`, and the second match is accepted against the stale
-    `$60.00` -- the ledger books `$50.00` for a `-$60.00` bank line and the
-    account reads **`$10.00` high**.  A fresh derivation refuses it by name.
+    -- called ``entry_credit_workflow.sync_entry_payback`` until step#1034
+    deleted it, and that WROTE the envelope's CC Payback ``estimated_amount``.
+    A payback was a transaction on the SAME account, so it was a candidate, and
+    it was priced from that column.
+    The purchase and the payback were SIBLINGS under one envelope rather than a
+    parent and its own child, so no guard here could see the relation.  Measured:
+    matching a `$25.00` purchase and then the payback dropped the payback from
+    `$60.00` to `$50.00`, and the second match was accepted against the stale
+    `$60.00` -- the ledger booked `$50.00` for a `-$60.00` bank line and the
+    account read **`$10.00` high**.  A fresh derivation refused it by name.
 
     **So the figure is re-derived per act and the enumeration is abandoned.**
     Enumerating sibling writes is a guard the next unenumerated writer

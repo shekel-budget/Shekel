@@ -10,9 +10,12 @@ have one home rather than a spelling per template.
 
 * :data:`EFFECTS` -- what a line of each kind does to the Social Security and
   Medicare wages, the income-tax wage and the deposit (**ruling#5263**, plan
-  step salary **step#2638**).  Every named set of kinds below is READ OFF it,
-  so a set cannot disagree with another about a kind, and a kind the table
-  leaves out stops this module loading.
+  step salary **step#2638**).  A paycheck's two wages and its deposit each
+  read their own COLUMN of it
+  (:class:`~app.services.paycheck_calculator._breakdown.PayTotals`,
+  task#5450), and every named set of kinds below is READ OFF it, so a set
+  cannot disagree with another about a kind, and a kind the table leaves out
+  stops this module loading.
 * :data:`LABELS` -- the label each kind renders as ("Taxable earning",
   "Pre-tax, all payroll taxes", ...), the one spelling the salary page's
   chip, its kind select (through :func:`kind_options`) and the pay stub
@@ -35,7 +38,8 @@ have one home rather than a spelling per template.
   wages read, which the year-to-date total prices for each earlier payday.
 * :data:`GROSS_KINDS` -- the earnings the gross, the money paid, holds;
   :data:`TAXED_GROSS_KINDS` -- those and the "Taxed, not paid to you" kind
-  (**ruling#5261**, **ruling#5264**): the earnings the taxes are charged on.
+  (**ruling#5261**, **ruling#5264**): the earnings the taxed gross, the Gross
+  Pay a stub prints, holds.
 * :func:`is_deduction` -- which side a kind is on.  A DEDUCTION may name the
   account it funds (``target_account_id``, the contribution feed's hook);
   an earning takes nothing out of the paycheck and funds nothing, so the
@@ -71,7 +75,8 @@ class KindEffect:
 #: What a line of each kind does (**ruling#5263**: "One table says what each
 #: kind does to taxed wages and to the deposit").  The one statement of it: a
 #: paycheck's totals (:func:`app.services.paycheck_calculator._breakdown.pay_totals`)
-#: and every set of kinds below read this table.
+#: read each wage and the deposit off its column, and every set of kinds
+#: below reads this table.
 EFFECTS: dict[PaycheckLineKindEnum, KindEffect] = {
     PaycheckLineKindEnum.TAXABLE_EARNING: KindEffect(1, 1, 1),
     PaycheckLineKindEnum.IMPUTED_INCOME: KindEffect(1, 1, 0),
@@ -118,12 +123,12 @@ GROUP_LABELS: dict[PaycheckLineKindEnum, str] = {
 #: paid is not among them.
 GROSS_KINDS = _kinds(lambda does: does.income_tax_wage > 0 and does.deposit > 0)
 
-#: The earnings the TAXED gross holds beside base pay: every kind that joins
-#: the wages the taxes are charged on, paid out or not (step#2638,
-#: **ruling#5261**).  :data:`GROSS_KINDS` is the part of it that is paid.
-#: The one start of both taxed wages, the Social Security and Medicare wages
-#: and the income-tax wage, so each kind in it joins both, as the table says
-#: of the two it holds.
+#: The earnings the TAXED gross holds beside base pay: every kind the
+#: income-tax column adds, paid out or not (step#2638, **ruling#5261**).
+#: :data:`GROSS_KINDS` is the part of it that is paid.  The taxed gross is
+#: the Gross Pay a stub prints and the wages a W-2 starts from; it is not the
+#: start of either wage, each of which reads its own column (task#5450), so
+#: a kind the table puts in one wage and not the other is counted in that one.
 TAXED_GROSS_KINDS = _kinds(lambda does: does.income_tax_wage > 0)
 
 #: The two pre-tax kinds, in waterfall order: the "Pre-tax, all payroll

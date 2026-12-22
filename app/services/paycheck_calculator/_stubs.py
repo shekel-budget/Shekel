@@ -25,10 +25,10 @@ repository).  A stub of its own lines now prices it.
 
 * the PAYCHECK -- its taxed gross, its pre-tax lines, the year-to-date before
   its payday, the rhythm in force on it, and its own tax year's law;
-* the STUB's paycheck -- the stub's base pay plus the earnings it records as
-  taxable or as taxed and not paid (step#2638), less the lines it records as
-  pre-tax, each by the kind THE STUB prints it under and never the line's
-  current kind (**R-SAL58**), with the
+* the STUB's paycheck -- the stub's base pay and every figure it records,
+  added up as a paycheck's lines are (:func:`~._breakdown.pay_totals`), each
+  by the kind THE STUB prints it under and never the line's current kind
+  (**R-SAL58**), with the
   year-to-date and the rhythm in force on the STUB's payday and the law of
   the stub's own tax year (**R-SAL77**: a December stub prices a January
   paycheck through both years' tables, so a new year's law reaches every
@@ -39,9 +39,10 @@ The W-4 entries, filing status and state are TODAY's on both sides (ruling
 **R-SAL101**): the app keeps no dated history of them yet, so a change made
 after the latest stub cancels out until a stub paid under it is entered
 (plan step ``S16`` dates them; finding **SAL-591**).  **The formulas charge
-Social Security and Medicare on the gross less the "Pre-tax, all payroll
-taxes" lines since plan step salary:S11-e** (**ruling#2639**; ledger
-row **SAL-566**), on both sides: the paycheck's by the kind each LINE is
+Social Security and Medicare on wages a "Pre-tax, all payroll taxes" line
+leaves since plan step salary:S11-e** (**ruling#2639**; ledger row
+**SAL-566**; the kind table's column for those wages since task#5450), on
+both sides: the paycheck's by the kind each LINE is
 priced as, the stub's by the kind the STUB records each figure under
 (R-SAL58), so a stub that records a line under the other pre-tax kind than
 its paycheck line now has prices the paycheck by that difference, which

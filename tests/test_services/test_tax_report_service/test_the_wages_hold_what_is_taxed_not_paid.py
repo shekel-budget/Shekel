@@ -24,11 +24,13 @@ paychecks summed by their gross, every case would read ``120.00`` (or the
 modeled part of it) less.
 """
 
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 
 from app.enums import PaycheckLineKindEnum
 from app.models.ytd_tax_checkpoint import YtdTaxCheckpoint
+from app.services import paycheck_line_kinds
 from app.services.tax_report_service import compute_tax_report
 from tests._test_helpers import make_flat_paycheck_line, make_line_cadence_rule
 
@@ -54,6 +56,30 @@ def _owner(db, seed_user, pay):
 def _report(seed_user):
     """The 2026 Taxes tab, its next-payday chip read on 2026-03-01."""
     return compute_tax_report(seed_user["user"].id, 2026, date(2026, 3, 1))
+
+
+def _checkpoint(db, profile):
+    """The 06-19 checkpoint :class:`TestAYearWithACheckpoint` reads, committed.
+
+    Its Gross Pay, 65,060.00, is 13 paydays of 5,000.00 and 12 of the
+    line's 5.00; its four withholding figures are made up and none is read.
+    """
+    db.session.add(YtdTaxCheckpoint(
+        salary_profile_id=profile.id, as_of_date=date(2026, 6, 19),
+        ytd_gross=Decimal("65060.00"), ytd_federal=Decimal("6900.00"),
+        ytd_state=Decimal("2340.00"), ytd_social_security=Decimal("4033.72"),
+        ytd_medicare=Decimal("943.37"),
+    ))
+    db.session.commit()
+
+
+def _out_of_the_fica_wages(monkeypatch):
+    """Set the kind table's Social Security and Medicare entry for the kind to 0, for one case."""
+    kind = PaycheckLineKindEnum.IMPUTED_INCOME
+    monkeypatch.setitem(
+        paycheck_line_kinds.EFFECTS, kind,
+        replace(paycheck_line_kinds.EFFECTS[kind], fica_wages=0),
+    )
 
 
 class TestAFullyModeledYear:
@@ -123,14 +149,7 @@ class TestAYearWithACheckpoint:
         The checkpoint's four withholding figures are made up and none is
         read here.
         """
-        profile = _owner(db, seed_user, "5000.00")
-        db.session.add(YtdTaxCheckpoint(
-            salary_profile_id=profile.id, as_of_date=date(2026, 6, 19),
-            ytd_gross=Decimal("65060.00"), ytd_federal=Decimal("6900.00"),
-            ytd_state=Decimal("2340.00"), ytd_social_security=Decimal("4033.72"),
-            ytd_medicare=Decimal("943.37"),
-        ))
-        db.session.commit()
+        _checkpoint(db, _owner(db, seed_user, "5000.00"))
         report = _report(seed_user)
 
         assert report.withholding.measured_through == date(2026, 6, 19)
@@ -173,3 +192,60 @@ class TestBoxThreeAtTheWageBase:
         assert report.w2_preview.wages.box3_ss_wages == Decimal("184500.00")
         assert report.w2_preview.withheld.box4_ss_withheld == Decimal("11439.00")
         assert report.w2_preview.withheld.box6_medicare_withheld == Decimal("2676.56")
+
+
+class TestTheWageBoxesReadTheKindTable:
+    """Each W-2 wage box counts the kind as its column of the kind table says (task#5450).
+
+    The year is added up by the paycheck's own arithmetic
+    (``pay_totals_from_taxed_gross``).  Until task#5450 boxes 3 and 5 were
+    the wages less the all-payroll-taxes lines, so the kind table's Social
+    Security and Medicare entry for an earning was never read.  Each case
+    takes the kind out of that column alone, as task#5280's kit did (trial
+    ``t1``): boxes 3 and 5 lose it, boxes 1 and 16 keep it.
+    """
+
+    def test_a_modeled_year(self, db, seed_user, monkeypatch):
+        """No checkpoint: boxes 3 and 5 lose the year's 120.00, and boxes 4 and 6 tie to them.
+
+        Wages = 130,120.00 still (the taxed gross holds the line, as a stub's
+        Gross Pay does), and box 1 = box 16 = 130,120.00.
+        Box 5 = box 3 = 130,120.00 - 24 x 5.00 = 130,000.00.
+        Each paycheck is charged Social Security and Medicare on 5,000.00:
+            box 4 = 26 x (5,000.00 x 6.2%  = 310.00) = 8,060.00 = 130,000.00 x 6.2%
+            box 6 = 26 x (5,000.00 x 1.45% =  72.50) = 1,885.00 = 130,000.00 x 1.45%
+        """
+        _out_of_the_fica_wages(monkeypatch)
+        _owner(db, seed_user, "5000.00")
+        report = _report(seed_user)
+
+        assert report.withholding.total.wages == Decimal("130120.00")
+        wages = report.w2_preview.wages
+        assert (wages.box1_wages, wages.box16_state_wages) == (
+            Decimal("130120.00"), Decimal("130120.00"),
+        )
+        assert (wages.box3_ss_wages, wages.box5_medicare_wages) == (
+            Decimal("130000.00"), Decimal("130000.00"),
+        )
+        assert report.w2_preview.withheld.box4_ss_withheld == Decimal("8060.00")
+        assert report.w2_preview.withheld.box6_medicare_withheld == Decimal("1885.00")
+
+    def test_a_year_with_a_checkpoint(self, db, seed_user, monkeypatch):
+        """The stub's measured 60.00 leaves box 5 too, by the year's modeled lines.
+
+        Wages = 65,060.00 measured + 65,060.00 modeled = 130,120.00 = box 1.
+        The year's lines are modeled over all 26 paydays, 24 carrying the
+        5.00, so its base is 130,120.00 - 120.00 = 130,000.00, and the Social
+        Security and Medicare column puts none of the 120.00 back:
+        box 5 = box 3 = 130,000.00.
+        """
+        _out_of_the_fica_wages(monkeypatch)
+        _checkpoint(db, _owner(db, seed_user, "5000.00"))
+        report = _report(seed_user)
+
+        assert report.withholding.measured.wages == Decimal("65060.00")
+        wages = report.w2_preview.wages
+        assert wages.box1_wages == Decimal("130120.00")
+        assert (wages.box3_ss_wages, wages.box5_medicare_wages) == (
+            Decimal("130000.00"), Decimal("130000.00"),
+        )

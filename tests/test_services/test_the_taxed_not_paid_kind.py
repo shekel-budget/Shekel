@@ -40,6 +40,7 @@ So the line costs ``1.10 + 0.20 + 0.31 + 0.07 = 1.68`` of tax a paycheck: its
 22%, 3.99% and 7.65%.
 """
 
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 
@@ -48,7 +49,7 @@ import pytest
 from app import ref_cache
 from app.enums import PaycheckLineKindEnum, WithholdingKindEnum
 from app.models.pay_stub import PayStubOneOff
-from app.services import paycheck_calculator
+from app.services import paycheck_calculator, paycheck_line_kinds
 from app.services.balance_at import BalanceContext
 from app.services.salary_paydays import paycheck_on
 from tests._test_helpers import (
@@ -151,6 +152,33 @@ class TestTheFormulasChargeEveryTaxOnIt:
         assert breakdown.earnings.total_taxable == Decimal("0")
         assert breakdown.deductions.pre_tax == []
         assert breakdown.deductions.post_tax == []
+
+    def test_each_tax_counts_it_as_the_kind_table_says(self, db, seed_user, monkeypatch):
+        """The table's Social Security and Medicare entry for the kind 1 -> 0: those two leave it.
+
+        task#5450, the change task#5280's kit made to the table (trial
+        ``t1``): the 01-16 paycheck is charged Social Security and Medicare
+        on 3,000.00, the module docstring's "without it" column, 186.00 and
+        43.50, and the two income taxes on 3,005.00, its "with the line"
+        column, 321.48 and 100.33::
+
+            net  3,000.00 - (321.48 + 100.33 + 186.00 + 43.50 = 651.31) = 2,348.69
+
+        Until task#5450 both wages started from the taxed gross, which the
+        income-tax column fills, so the change left Social Security and
+        Medicare at 186.31 and 43.57.
+        """
+        monkeypatch.setitem(
+            paycheck_line_kinds.EFFECTS, _KIND,
+            replace(paycheck_line_kinds.EFFECTS[_KIND], fica_wages=0),
+        )
+        owner = _profile(db, seed_user)
+        breakdown = _priced(owner, date(2026, 1, 16))
+        assert _four(breakdown) == (
+            Decimal("321.48"), Decimal("100.33"), Decimal("186.00"), Decimal("43.50"),
+        )
+        assert breakdown.earnings.taxable_income == Decimal("3005.00")
+        assert breakdown.earnings.net_pay == Decimal("2348.69")
 
 
 @pytest.mark.usefixtures("seed_periods")

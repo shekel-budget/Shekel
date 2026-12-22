@@ -5,11 +5,14 @@ The per-paycheck wage figures the formulas read (:class:`_WageBasis`) and the
 formulas themselves, :func:`_bracket_tax_lines`: IRS Pub 15-T federal
 withholding (:func:`_bracket_federal`) plus the annualised state tax
 (:func:`_bracket_state`) plus FICA, charged on the Social Security and Medicare
-wages (the taxed gross less the all-payroll-taxes lines, since plan step
-salary:S11-e) with the wage-base cap enforced from the year-to-date
-cumulative the wage figures carry (CRIT-03 / F-037).  All three start from
-the TAXED gross, which holds the "Taxed, not paid to you" lines as well as
-the money paid (step#2638, **ruling#5261**).
+wages with the wage-base cap enforced from the year-to-date cumulative the
+wage figures carry (CRIT-03 / F-037).  Each tax reads its wage off the kind
+table (task#5450): Social Security and Medicare the Social Security and
+Medicare wages and state the income-tax wage, each its own column; federal
+the taxed gross and the pre-tax deductions, the income-tax column's earnings
+and its deductions, as the withholding worksheet takes them.  All three count
+the "Taxed, not paid to you" lines as well as the money paid (step#2638,
+**ruling#5261**).
 
 **Since plan step salary:S11-c-2c the formulas are one path, and a pay stub is
 the other** (rulings **R-SAL42**, **R-SAL54**, **R-SAL55**): :mod:`._stubs`
@@ -52,8 +55,9 @@ class _WageBasis:
             row **SAL-566**; on the gross until S11-e), state income tax on its
             :attr:`~._breakdown.PayTotals.taxable_wages`, and federal on its
             :attr:`~._breakdown.PayTotals.taxed_gross` less its pre-tax
-            deductions, each annualised.  Each reads the taxed gross, not
-            the money paid, since step#2638 (**ruling#5261**).
+            deductions, each annualised.  Each counts what is taxed and never
+            paid as well as the money paid since step#2638
+            (**ruling#5261**).
         cumulative_wages: The Social Security and Medicare wages already paid
             this calendar year, before this paycheck.
         periods_per_year: How many paychecks a year the rhythm in force on
@@ -166,8 +170,8 @@ def _bracket_state(taxable_biweekly, pay_periods_per_year, state_config):
     """Return the biweekly state withholding from annualised taxable income.
 
     Args:
-        taxable_biweekly: The taxed gross less pre-tax deductions, floored
-            at zero.
+        taxable_biweekly: The income-tax wage,
+            :attr:`~._breakdown.PayTotals.taxable_wages`.
         pay_periods_per_year: The full-year denominator the annual state tax
             is computed over and divided back by, off
             :attr:`_WageBasis.periods_per_year`.

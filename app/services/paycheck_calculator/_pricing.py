@@ -145,9 +145,10 @@ def calculate_paycheck(basis: PayrollBasis, period: DerivedPeriod, tax_configs,
     # reads, kept by ``_stubs``' one filter off every line this paycheck
     # priced -- else of any lines, else the formulas alone (plan step
     # salary:S11-c-2c; rulings R-SAL42, R-SAL54).  The year's Social Security
-    # and Medicare wages before each side's payday (the taxed gross less the
-    # all-payroll-taxes lines, since plan step salary:S11-e) feed the SS
-    # wage-base cap and the Medicare surtax threshold (CRIT-03 / F-037).
+    # and Medicare wages before each side's payday (each earlier paycheck's
+    # ``PayTotals.fica_wages``, the kind table's column for them, task#5450)
+    # feed the SS wage-base cap and the Medicare surtax threshold (CRIT-03 /
+    # F-037).
     taxes = priced_taxes(
         basis, Pay(period.start_date, totals), lines,
         Law(tax_configs, period.start_date.year, configs_by_year),

@@ -2,15 +2,27 @@
 
 :func:`app.services.paycheck_calculator._breakdown.pay_totals` is what the
 paycheck the engine prices, a pay stub and each earlier payday of the year
-read.  These cases give it lines of every kind by hand and check each figure
-against arithmetic written out beside it.
+read, and :func:`~app.services.paycheck_calculator._breakdown.pay_totals_from_taxed_gross`
+the Taxes tab's year.  These cases give it lines of every kind by hand and
+check each figure against arithmetic written out beside it.  Since task#5450
+each wage and the deposit read their own column of the kind table, which
+:class:`TestEachFigureReadsItsColumn` changes one entry at a time.
 """
 
+from dataclasses import replace
 from decimal import Decimal
+
+import pytest
 
 from app import ref_cache
 from app.enums import PaycheckLineKindEnum
-from app.services.paycheck_calculator import Earnings, PricedLine, pay_totals
+from app.services import paycheck_line_kinds
+from app.services.paycheck_calculator import (
+    Earnings,
+    PricedLine,
+    pay_totals,
+    pay_totals_from_taxed_gross,
+)
 
 
 def _line(kind: PaycheckLineKindEnum, amount: str) -> PricedLine:
@@ -178,3 +190,144 @@ class TestNotPaid:
         )
         assert earnings.total_not_paid == Decimal("4.14")
         assert earnings.total_not_paid == pay_totals(Decimal("3631.70"), lines).not_paid
+
+
+#: The withholding every net below is taken at.
+_TAXES = Decimal("500.00")
+
+#: Each column of the kind table, and the figure that reads it.
+_FIGURE_OF_COLUMN = {
+    "fica_wages": lambda totals: totals.fica_wages,
+    "income_tax_wage": lambda totals: totals.taxable_wages,
+    "deposit": lambda totals: totals.net(_TAXES),
+}
+
+
+def _figures(totals) -> dict[str, Decimal]:
+    """The three figures the kind table's three columns make, keyed by column."""
+    return {column: figure(totals) for column, figure in _FIGURE_OF_COLUMN.items()}
+
+
+class TestEachFigureReadsItsColumn:
+    """A kind counts in each wage and in the deposit exactly as its table entry says (task#5450).
+
+    Until task#5450 both wages started from the taxed gross, the kinds the
+    INCOME-TAX column adds, so the table's Social Security and Medicare
+    entry for an earning was never read: taking the "Taxed, not paid to you"
+    kind out of that column left every paycheck charged both taxes on it
+    (task#5280's kit, trial ``t1``).  Each case changes one entry of the
+    table (``EFFECTS``) and sees that column's figure move by the change
+    times the kind's line, and the other two not move.  The kind sets the
+    gross and the taxed gross read were read off the table when it loaded,
+    so a changed entry moves only the figures that read the column.
+    """
+
+    def test_the_trials_change_takes_the_amount_out_of_the_fica_wages_alone(  # pylint: disable=unused-argument
+        self, app, monkeypatch,
+    ):
+        """The kind's Social Security and Medicare entry 1 -> 0: those wages lose its 5.00.
+
+        Pylint: ``unused-argument`` -- ``app`` is asked for the reference
+        cache the kind ids are read from.
+
+        The lines of :func:`_every_kind` on base pay 3,000.00:
+
+            fica_wages     3,000.00 + 45.00 + 5.00 - 150.00 = 2,900.00
+                           -> with the kind's entry 0:  3,000.00 + 45.00 - 150.00 = 2,895.00
+            taxable_wages  3,000.00 + 45.00 + 5.00 - 150.00 - 180.00 = 2,720.00, unchanged
+            net(500.00)    3,000.00 + 45.00 - 150.00 - 180.00 - 25.00 + 12.50 - 500.00
+                           = 2,202.50, unchanged
+        """
+        kind = PaycheckLineKindEnum.IMPUTED_INCOME
+        monkeypatch.setitem(
+            paycheck_line_kinds.EFFECTS, kind,
+            replace(paycheck_line_kinds.EFFECTS[kind], fica_wages=0),
+        )
+        totals = pay_totals(Decimal("3000.00"), _every_kind())
+        assert _figures(totals) == {
+            "fica_wages": Decimal("2895.00"),
+            "income_tax_wage": Decimal("2720.00"),
+            "deposit": Decimal("2202.50"),
+        }
+
+    @pytest.mark.parametrize("column", tuple(_FIGURE_OF_COLUMN))
+    @pytest.mark.parametrize("kind", tuple(PaycheckLineKindEnum))
+    def test_one_entry_moves_its_own_figure_by_the_kinds_line(  # pylint: disable=unused-argument
+        self, app, monkeypatch, kind, column,
+    ):
+        """Every kind and every column: the entry changes, and only its figure follows.
+
+        Pylint: ``unused-argument`` -- ``app`` is asked for the reference
+        cache the kind ids are read from.
+
+        A non-zero entry becomes 0, and a 0 becomes the kind's own side: -1
+        for a deduction, 1 for an earning.  With base pay 3,000.00 and the
+        lines of :func:`_every_kind` no figure reaches its floor, so the
+        figure moves by exactly ``(new entry - old entry) x the kind's line``:
+        a 180.00 "Pre-tax, income tax only" line's 0 in the Social Security
+        and Medicare column becoming -1 takes 2,900.00 to 2,720.00, say, and
+        leaves 2,720.00 and 2,202.50 where they were.
+        """
+        lines = _every_kind()
+        amount = next(
+            line.amount for line in lines
+            if line.paycheck_line_kind_id == ref_cache.paycheck_line_kind_id(kind)
+        )
+        before = _figures(pay_totals(Decimal("3000.00"), lines))
+        old = getattr(paycheck_line_kinds.EFFECTS[kind], column)
+        new = 0 if old != 0 else (-1 if kind in paycheck_line_kinds.DEDUCTION_KINDS else 1)
+        monkeypatch.setitem(
+            paycheck_line_kinds.EFFECTS, kind,
+            replace(paycheck_line_kinds.EFFECTS[kind], **{column: new}),
+        )
+        after = _figures(pay_totals(Decimal("3000.00"), lines))
+        assert after == {
+            **before, column: before[column] + (new - old) * amount,
+        }
+
+
+class TestTheTaxesTabsYear:
+    """Pay known by its taxed gross is added up by the same arithmetic (task#5450)."""
+
+    def test_a_taxed_gross_and_its_lines_make_the_paychecks_figures(  # pylint: disable=unused-argument
+        self, app,
+    ):
+        """The taxed gross 3,050.00 and the lines of every kind: the base pay is 3,000.00 again.
+
+        Pylint: ``unused-argument`` -- ``app`` is asked for the reference
+        cache the kind ids are read from.
+
+        base_pay  3,050.00 - 45.00 - 5.00 = 3,000.00 (the taxed-gross earnings
+        taken back out), so every figure is
+        :meth:`TestPayTotals.test_each_figure_of_a_paycheck_with_every_kind`'s:
+        taxed gross 3,050.00, fica wages 2,900.00, taxable wages 2,720.00.
+        """
+        totals = pay_totals_from_taxed_gross(Decimal("3050.00"), _every_kind())
+        assert totals.base_pay == Decimal("3000.00")
+        assert totals.taxed_gross == Decimal("3050.00")
+        assert totals.fica_wages == Decimal("2900.00")
+        assert totals.taxable_wages == Decimal("2720.00")
+        assert totals.pre_tax == Decimal("330.00")
+
+    def test_its_wages_read_their_columns_too(  # pylint: disable=unused-argument
+        self, app, monkeypatch,
+    ):
+        """The trial's change to the table: its Social Security and Medicare wages lose 5.00.
+
+        Pylint: ``unused-argument`` -- ``app`` is asked for the reference
+        cache the kind ids are read from.
+
+        The taxed gross 3,050.00 still holds the 5.00 (a stub's Gross Pay
+        prints it); taken back out with the other taxed-gross earning, the
+        base is 3,000.00, and the Social Security and Medicare column puts
+        back the 45.00 and not the 5.00: 3,000.00 + 45.00 - 150.00 = 2,895.00.
+        The income-tax column puts back both: 2,720.00.
+        """
+        kind = PaycheckLineKindEnum.IMPUTED_INCOME
+        monkeypatch.setitem(
+            paycheck_line_kinds.EFFECTS, kind,
+            replace(paycheck_line_kinds.EFFECTS[kind], fica_wages=0),
+        )
+        totals = pay_totals_from_taxed_gross(Decimal("3050.00"), _every_kind())
+        assert totals.fica_wages == Decimal("2895.00")
+        assert totals.taxable_wages == Decimal("2720.00")

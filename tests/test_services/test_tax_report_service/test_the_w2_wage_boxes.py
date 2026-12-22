@@ -54,9 +54,9 @@ class TestPreTaxDeductions:
     def test_box1_floors_at_zero_when_pretax_exceeds_gross(self, db, seed_user):
         """6,000/period pre-tax against 5,000/period pay: box 1 is $0.00, never negative.
 
-        finding#2660: box 1 is the engine's income-tax wage rule,
-        ``waterfall_taxable``, which floors at $0.00; it was spelled here by
-        hand without the floor.
+        finding#2660: box 1 is the year's income-tax wage by the engine's
+        own arithmetic, ``PayTotals.taxable_wages``, which floors at $0.00;
+        it was spelled here by hand without the floor.
         gross = 5,000.00 x 26 = 130,000.00; pre-tax = 6,000.00 x 26 = 156,000.00.
         Box 1 = box 16 = max(130,000 - 156,000, 0) = 0.00 (the hand spelling
         gave -26,000.00).  The line is income-tax only, so box 5 stays at the

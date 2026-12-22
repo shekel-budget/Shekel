@@ -2,13 +2,21 @@
 
 :mod:`shekel_checkers.sqlalchemy_hybrid` is a model, not a checker, so it is graded twice:
 by what astroid answers for a read once it is installed, and by what pylint's own checkers
-then report.  Each answer the model changes is paired with the same read of a method
-decorated with something that is NOT SQLAlchemy's hybrid -- a local class of the same
-name -- which keeps astroid's own answer, so a model that changed every decorated method,
-or none, fails here.  The limit its docstring states (a hybrid spelled as an attribute is
-not modelled) is graded too, since a sentence a model writes about itself is a claim no
-other test reads, and so is why it answers "unknown" rather than "a property": a property
-read through its class is a callable to pylint, and ``Transfer.amount == x`` is not.
+then report.  Each read the model changes is paired with the same read of a method whose
+decorator is NOT SQLAlchemy's hybrid and keeps astroid's own answer.  The decorator is a
+local class of the same name, or the same class imported from another module, or, for the
+alias, another name imported from SQLAlchemy's module under the same alias.  So a model
+that changed every decorated method, or none, or read only the import's module or only its
+name, fails here, as does one that asked every decorator rather than one of them.
+
+The two limits its docstring states, a hybrid spelled as an attribute and the classic
+same-name sibling form, are graded too, since a sentence a model writes about itself is a
+claim no other test reads.  So is why it answers "unknown" rather than "a property", by a
+test that is NOT a read the model changes.  pylint's ``comparison-with-callable`` never
+counts the unbound method astroid read before the model, so a hybrid compared through its
+class passes with nothing modelled.  The test's pair is a plain property, which that
+checker does count, so a model that answered "a property" would flag
+``Transfer.amount == x``.
 """
 
 import astroid
@@ -36,6 +44,13 @@ class hybrid_property:
         return self.fget(owner if instance is None else instance)
 """
 
+#: The stand-in for ``sqlalchemy.ext.hybrid``: its hybrid, and another name it exports
+#: (SQLAlchemy's ``hybrid_method``), which the model must not read as a hybrid.
+SQLALCHEMY_HYBRID_MODULE = HYBRID_CLASS + "\nhybrid_method = hybrid_property\n"
+
+#: A module that is not SQLAlchemy's, holding the same class under the same name.
+OTHER_MODULE = "other.hybrid"
+
 #: The model every snippet reads, decorated with whatever ``hybrid_property`` is in scope.
 MODEL = """
 class Model:
@@ -55,16 +70,20 @@ LOOKALIKE_MODEL = HYBRID_CLASS + MODEL
 
 @pytest.fixture(autouse=True)
 def _sqlalchemy_hybrid_stand_in():
-    """Register :data:`HYBRID_CLASS` as the module ``sqlalchemy.ext.hybrid``, for one test.
+    """Register the stand-in modules, for one test.
 
-    The model reads an import's NAME and never the module it names
+    :data:`SQLALCHEMY_HYBRID_MODULE` stands in for ``sqlalchemy.ext.hybrid``, and
+    :data:`HYBRID_CLASS` alone is :data:`OTHER_MODULE`, so a lookalike imported from it
+    differs from SQLAlchemy's hybrid in the module's name alone.  The model reads an
+    import's NAMES and never the module they name
     (:func:`shekel_checkers.sqlalchemy_hybrid._binds_hybrid`), so a stand-in grades it
     as the real module would.  Without one, a read that infers the decorator builds the
     real SQLAlchemy package, which the conftest's cleanup discards after every test:
     measured 2026-12-21, 2-3.5 s a test, 11 tests in 16.9 s.  The conftest drops the
-    stand-in after the test, as it drops every module a test registered.
+    stand-ins after the test, as it drops every module a test registered.
     """
-    astroid.parse(HYBRID_CLASS, module_name="sqlalchemy.ext.hybrid")
+    astroid.parse(SQLALCHEMY_HYBRID_MODULE, module_name="sqlalchemy.ext.hybrid")
+    astroid.parse(HYBRID_CLASS, module_name=OTHER_MODULE)
 
 
 @pytest.fixture(name="hybrid_model")
@@ -91,6 +110,24 @@ def _answers(source: str) -> list:
     return list(astroid.extract_node(source).infer())
 
 
+def _imported_as_hybrid(name: str) -> str:
+    """Return :data:`HYBRID_MODEL` with *name* imported from SQLAlchemy's module as ``hybrid``.
+
+    Args:
+        name: The name ``sqlalchemy.ext.hybrid`` exports that the getter's decorator is.
+
+    Returns:
+        The module, its import ``from sqlalchemy.ext.hybrid import NAME as hybrid`` and
+        its getter decorated ``@hybrid``.
+    """
+    source = HYBRID_MODEL.replace(
+        "import hybrid_property", f"import {name} as hybrid",
+    ).replace("@hybrid_property", "@hybrid")
+    assert f"import {name} as hybrid\n" in source
+    assert "@hybrid\n" in source
+    return source
+
+
 @pytest.mark.usefixtures("hybrid_model")
 class TestWhatAstroidReadsAHybridAs:
     """Every read of a SQLAlchemy hybrid is unknown; a lookalike keeps astroid's answer."""
@@ -115,14 +152,39 @@ class TestWhatAstroidReadsAHybridAs:
 
     def test_a_hybrid_imported_under_an_alias_is_modelled(self) -> None:
         """The import's real name decides, not the local one."""
-        source = HYBRID_MODEL.replace(
-            "import hybrid_property", "import hybrid_property as hybrid",
-        ).replace("@hybrid_property", "@hybrid")
-        assert "@hybrid\n" in source
+        source = _imported_as_hybrid("hybrid_property")
         assert _answers(source + "Model.figure #@") == [util.Uninferable]
 
+    def test_another_name_imported_under_the_same_alias_is_still_a_method(self) -> None:
+        """The alias's pair: ``hybrid_method as hybrid`` is not SQLAlchemy's hybrid."""
+        answers = _answers(_imported_as_hybrid("hybrid_method") + "Model.figure #@")
+        assert [type(answer) for answer in answers] == [astroid.UnboundMethod]
+
+    def test_a_hybrid_property_from_another_module_is_still_a_method(self) -> None:
+        """The same class under the same name, from a module that is not SQLAlchemy's."""
+        source = HYBRID_MODEL.replace("from sqlalchemy.ext.hybrid", f"from {OTHER_MODULE}")
+        assert f"from {OTHER_MODULE} import hybrid_property\n" in source
+        answers = _answers(source + "Model.figure #@")
+        assert [type(answer) for answer in answers] == [astroid.UnboundMethod]
+
+    def test_a_hybrid_under_a_second_decorator_is_unknown(self) -> None:
+        """ONE of a method's decorators being SQLAlchemy's hybrid is enough."""
+        source = HYBRID_MODEL.replace(
+            "\nclass Model:", "\ndef traced(function):\n    return function\n\n\nclass Model:",
+        ).replace("    @hybrid_property\n", "    @hybrid_property\n    @traced\n")
+        assert "    @hybrid_property\n    @traced\n    def figure" in source
+        assert _answers(source + "Model.figure #@") == [util.Uninferable]
+
+    def test_a_hybrid_in_the_same_name_sibling_form_is_not_modelled(self) -> None:
+        """The second stated limit: astroid reads the last def, ``@figure.expression``'s."""
+        source = HYBRID_MODEL + (
+            "\n    @figure.expression\n    def figure(cls):\n        return cls.column\n"
+        )
+        answers = _answers(source + "Model.figure #@")
+        assert [type(answer) for answer in answers] == [astroid.UnboundMethod]
+
     def test_a_hybrid_spelled_as_an_attribute_is_not_modelled(self) -> None:
-        """The stated limit: ``@hybrid.hybrid_property`` keeps astroid's answer."""
+        """The first stated limit: ``@hybrid.hybrid_property`` keeps astroid's answer."""
         source = HYBRID_MODEL.replace(
             "from sqlalchemy.ext.hybrid import hybrid_property",
             "from sqlalchemy.ext import hybrid",

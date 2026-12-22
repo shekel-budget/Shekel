@@ -52,9 +52,10 @@ def _isolate_astroid_module_cache():
     plan step that added it.
 
     Only entries a test ADDED are removed, so on-disk resolutions and
-    astroid's builtin bootstrap stay warm: measured ``0.46s -> 1.63s`` over
-    the 146 tests, against ``13.4s`` for a full ``MANAGER.clear_cache()`` per
-    test, which finds nothing this does not.
+    astroid's builtin bootstrap (made before the snapshot, below) stay warm.
+    Measured 2026-07-27 at the repair, over the 146 tests the directory held
+    then: ``0.46s -> 1.63s``, against ``13.4s`` for a full
+    ``MANAGER.clear_cache()`` per test, which finds nothing this does not.
 
     **The bootstrap is made before the snapshot, or it is not kept warm**
     (step#4792).  astroid builds ``builtins`` lazily, at the first module a

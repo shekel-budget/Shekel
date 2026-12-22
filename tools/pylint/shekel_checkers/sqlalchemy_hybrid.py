@@ -26,9 +26,11 @@ lint failed on that line.
 ``Uninferable``, through the class and through a row alike, and pylint checks
 nothing on an answer it cannot know.  That is never wrong, since astroid cannot
 reach the value by either read (it cannot infer the getter's own target, the
-double-underscored column), and what it gives up is a check of a hybrid's
-members, which pylint never made correctly: it flagged ``.is_`` and a typo of it
-alike.
+double-underscored column).  What it gives up is every check pylint made on a
+hybrid's value, of its members and of the arguments of a call on one
+(``too-many-function-args``), and none was correct: each read the getter where
+SQLAlchemy hands back an expression or a value, so it flagged ``.is_`` and a
+typo of it alike.
 
 **A hybrid is found by LOOKUP, never by inference.**  A method is modelled when
 one of its decorators is a bare name whose binding in scope is
@@ -37,9 +39,16 @@ alias.  Inference would spend the caller's budget and, under astroid 4.3.4,
 read the cache of answers a spent budget made, the mechanism that hid the line
 above: a prototype that confirmed the decorator by inference missed
 ``_directory``'s site under pylint 4.1.3.  A lookup of the name's binding gives
-the same answer on every run.  A hybrid spelled as an attribute
-(``hybrid.hybrid_property``) is not modelled and keeps the false positive, which
-fails loud; each of the eight hybrids in ``app/models`` is a bare name.
+the same answer on every run.
+
+**Two spellings are not modelled**, and each keeps the false positive, which
+fails loud.  One is a hybrid spelled as an attribute (``hybrid.hybrid_property``).
+The other is SQLAlchemy's classic same-name form, a getter followed by a def of
+the same name decorated ``@figure.expression`` or ``@figure.setter``: astroid
+reads the class attribute as that last def, whose decorator is an attribute.
+Each of the eight hybrids in ``app/models`` is a bare ``@hybrid_property``
+getter, and the two with an expression add it as ``@name.inplace.expression``
+on a def of another name, which leaves the getter the class attribute.
 
 The package's :func:`~shekel_checkers.register` calls :func:`register_hybrid_model`,
 so every pylint run that loads the plugin (``.pylintrc``'s ``load-plugins``) reads

@@ -349,11 +349,12 @@ EVT_TRANSFER_RESTORE_REFUSED_ARCHIVED_ACCOUNT = _register(
 
 EVT_CREDIT_MARKED = _register(
     "credit_marked", BUSINESS,
-    "Transaction marked Credit; payback expense generated in next period.",
+    "Transaction put on a credit card (Paid, its movement on the card).",
 )
 EVT_CREDIT_UNMARKED = _register(
     "credit_unmarked", BUSINESS,
-    "Credit-marked transaction reverted to Projected; payback deleted.",
+    "Credit undone: an old Credit row's payback deleted, or a row's payment "
+    "taken off the card onto its own account.",
 )
 EVT_PAYBACK_DELETED_WITH_SOURCE = _register(
     "payback_deleted_with_source", BUSINESS,
@@ -577,6 +578,20 @@ EVT_STATEMENT_IMPORT_DELETED = _register(
     "BANK said, which is the fact this whole arc exists to hold; "
     "anchors_released counts the other imports whose placed balance rested "
     "on those lines and was released with them.",
+)
+
+EVT_STATEMENT_LINE_REMOVED = _register(
+    "statement_line_removed", BUSINESS,
+    "An owner removed ONE recorded bank line on its own (step#1241), the "
+    "repair a reworded line owes: every import that showed it lost its "
+    "sighting and still stands, the match naming it was released whole, and "
+    "every placed balance worked out over its day was withdrawn.  It MOVES "
+    "MONEY where the review had CREATED a row from that match (ruling R-GG): "
+    "rows_removed and cash_removed say how many and how much.  A settle day "
+    "the match wrote is the app's own record and stays.  Its own event beside "
+    "statement_import_deleted because the two acts destroy different things: "
+    "one line every import had shown, against one import and only the lines "
+    "no other import showed.",
 )
 
 EVT_STATEMENT_LINE_RECORDED = _register(

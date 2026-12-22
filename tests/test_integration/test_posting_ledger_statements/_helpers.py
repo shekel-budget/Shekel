@@ -12,6 +12,7 @@ from app.enums import LedgerAccountClassEnum
 from app.extensions import db as _db
 from app.models.account import Account, AccountAnchorHistory
 from app.services import ledger_report_service
+from app.services.balance_at import BalanceContext
 
 from tests._ledger_reads import scenario_lines, trial_balance
 from tests._test_helpers import observed_day_of
@@ -22,6 +23,13 @@ from tests._test_helpers import observed_day_of
 # from the C9 service suite's convention so a "full position" sheet is stable
 # regardless of when CI runs (account openings carry the server-now civil date).
 _ALL_ACTIVITY = date.max
+
+# The day every reader in this package reads on.  Each statement stops at its
+# reader's day (ruling#4580, task#4583), and the fixtures settle their
+# activity in a clean year far ahead (:data:`_Y`) and at most into early 2100, so
+# the reader is pinned after all of it: a statement here sees what its fixture
+# put there, whatever day CI runs.
+_READ_ON = date(2100, 12, 31)
 
 
 # The clean year every hand-computed calendar fixture pins its settles into:
@@ -282,9 +290,14 @@ def _labels(lines):
     return [line.label for line in lines]
 
 
+def _statement_pass(user_id):
+    """Return the read pass a Statements route builds, pinned to :data:`_READ_ON`."""
+    return BalanceContext.build(user_id, as_of=_READ_ON)
+
+
 def _reader_bs(user_id, as_of=_ALL_ACTIVITY):
     """Return the reader's balance sheet (default full position)."""
-    return ledger_report_service.compute_balance_sheet(user_id, as_of)
+    return ledger_report_service.compute_balance_sheet(_statement_pass(user_id), as_of)
 
 
 def _checking_at_its_opening(user_id):

@@ -26,8 +26,11 @@ for the reason the next section gives and the step made untrue.
 Why it read one keyword, and why it no longer does
 --------------------------------------------------
 
-``project_salary`` takes exactly one of two tax-config sources, and they are
-two different questions rather than two spellings of one:
+``project_salary`` took exactly one of two tax-config sources, and they were
+two different questions rather than two spellings of one (since ruling#5356
+it takes one ``Payroll`` whose law is a function of the year, so neither
+source survives; the planted calls below keep the old argument shapes, which
+the scanner never reads):
 
 * ``configs_by_year=`` -- a ``{tax_year: configs}`` mapping, which is what a
   MULTI-YEAR horizon over the owner's whole calendar needs.  This is N-443's

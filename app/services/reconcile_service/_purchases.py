@@ -3,14 +3,15 @@ Shekel Budget App -- The PURCHASE arm of the outstanding set
 
 One of the package's three arms (see :mod:`app.services.reconcile_service` for
 what an arm is and why there are three): the entries recorded against an
-envelope that the bank has not been seen to have taken.  It owns the three
+envelope that the bank has not been seen to have taken, and on a card the rows
+Credit put there (ruling#5061).  It owns the three
 things an arm owns -- its SCOPE, its READ and its WRITE -- and they live in one
 module because the scope being literally shared between the read and the write
 is the security property, not a convenience.
 
 **Its settle is the odd one of the three, and that is why it is first.**
 Settling a purchase writes THREE columns on ONE row (``settled_on``, the basis
-that says the day is an upper BOUND, and the statement it names) and moves no
+that says what kind of day it is, and the statement it names) and moves no
 status, so this arm's writer is a single bulk ``UPDATE`` narrowed by the same
 clauses the reader selected on.  The transaction
 and transfer arms settle through a status seam, so their writers dispatch to a
@@ -31,16 +32,21 @@ Architecture (``CLAUDE.md``):
 """
 
 import logging
+from dataclasses import dataclass
+from datetime import date
+
+from sqlalchemy import ColumnElement, and_, case, or_
 
 from app import ref_cache
-from app.enums import SettledDayBasisEnum
 from app.extensions import db
+from app.models.account import Account
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.services import status_seam
+from app.services.balance_at import BalanceContext, movements_on_top
 from app.services.cash_ledger import reject_movement_before_books_open
 from app.services.reconcile_service import _rows
-from app.services.reconcile_service._offers import OutstandingPurchase
+from app.services.reconcile_service._offers import OfferKind, OutstandingPurchase
 from app.utils.balance_predicates import balance_contributing_clause
 from app.utils.log_events import (
     BUSINESS,
@@ -51,7 +57,34 @@ from app.utils.log_events import (
 logger = logging.getLogger(__name__)
 
 
-def _outstanding_scope(statement: "_rows.Statement"):
+def _counted_on_top(
+    statement: "_rows.Statement", ctx: BalanceContext,
+) -> frozenset[int]:
+    """Return the movements *statement*'s card counts on top of its balance, by id.
+
+    What puts a row Credit put on the card on this list (ruling#5061): its
+    payment, planned on another account, counts on top of the balance typed until its
+    tick, and a refund planned elsewhere and Received into the card is one too.  The
+    balance says which they are (``balance_at.movements_on_top``, task#5094), so
+    the list offers what it counts.  None off a card, whose fold is not read for it.
+
+    Args:
+        statement: The statement being reconciled.
+        ctx: The read pass, the panel's or the writer's own.
+
+    Returns:
+        Their ``budget.transaction_entries`` ids.
+    """
+    if statement.card_books_open_on is None:
+        return frozenset()
+    return movements_on_top(
+        db.session.get(Account, statement.account_id), ctx, statement.observed_on,
+    )
+
+
+def _outstanding_scope(
+    statement: "_rows.Statement", on_top: frozenset[int],
+) -> "list[ColumnElement[bool]]":
     """Return the filter clauses for "not yet seen on a statement".
 
     The ONE definition of the outstanding PURCHASE set, shared by this arm's
@@ -69,7 +102,10 @@ def _outstanding_scope(statement: "_rows.Statement"):
     makes the per-arm reading the obvious one: this function is not visible
     outside its own arm.
 
-    Seven clauses, each load-bearing:
+    Seven clauses, each load-bearing, the three about WHEN and WHAT KIND
+    (``settled_on``, ``covers_settlement``, ``purchased_on``) met on a card by being
+    in *on_top* instead, as a row Credit put there is, and not yet ticked: a list
+    drawn for one balance and saved after another was typed and ticked moves no tick:
 
     * ``settled_on IS NULL`` -- the definition itself.  A purchase whose
       posting day is already recorded is not outstanding, whatever that day is.
@@ -169,17 +205,27 @@ def _outstanding_scope(statement: "_rows.Statement"):
             calendar, which account, which assertion.  It replaced the three
             loose values at pay-calendar plan step C4-a-2; see
             :func:`~._transactions.outstanding_transactions` for why one value.
+        on_top: The movements its card counts on top of the balance
+            (:func:`_counted_on_top`), empty off a card.
 
     Returns:
         A list of SQLAlchemy filter clauses to apply to a
         :class:`~app.models.transaction_entry.TransactionEntry` query.
     """
-    return [
+    waiting = and_(
         TransactionEntry.settled_on.is_(None),
-        TransactionEntry.account_id == statement.account_id,
         ~status_seam.covering_clause(),
-        TransactionEntry.is_credit.is_(False),
         TransactionEntry.purchased_on <= statement.observed_on,
+    )
+    if on_top:
+        waiting = or_(waiting, and_(
+            TransactionEntry.id.in_(on_top),
+            TransactionEntry.reconciled_by_id.is_(None),
+        ))
+    return [
+        waiting,
+        TransactionEntry.account_id == statement.account_id,
+        TransactionEntry.is_credit.is_(False),
         TransactionEntry.transaction_id.in_(
             db.session.query(Transaction.id).filter(
                 Transaction.pay_period_id.in_(statement.owned_period_ids),
@@ -190,14 +236,15 @@ def _outstanding_scope(statement: "_rows.Statement"):
 
 
 def outstanding_purchases(
-    statement: "_rows.Statement",
+    statement: "_rows.Statement", ctx: BalanceContext,
 ) -> "dict[int, list[OutstandingPurchase]]":
     """Return this arm's offers, ``{parent transaction id: purchases}``.
 
     Debit purchases made on or before *observed_on* whose posting day has never
     been recorded, so the projection is still holding their whole envelope
     budget back.  Ticking one is what tells the app the bank has taken the
-    money (:func:`record_settled_days`).
+    money (:func:`record_settled_days`).  On a card, the rows Credit put there with
+    them, each the one offer under its own row (:func:`_counted_on_top`).
 
     **This is the question a stored ``is_cleared`` flag used to answer by
     guessing.**  The flag was written by a bulk UPDATE at every true-up over
@@ -223,6 +270,7 @@ def outstanding_purchases(
             three arms (pay-calendar plan step C4-a-2).  Its ``observed_on``
             is the civil day the balance was true for -- purchases made
             after it cannot be inside it and are not listed.
+        ctx: The panel's read pass, asked on a card alone.
 
     Returns:
         ``{transaction_id: [OutstandingPurchase, ...]}``, INSERTION-ORDERED by
@@ -238,8 +286,9 @@ def outstanding_purchases(
         there.
     """
     rows = (
-        db.session.query(TransactionEntry)
-        .filter(*_outstanding_scope(statement))
+        db.session.query(TransactionEntry, Transaction.transaction_type_id)
+        .join(Transaction, TransactionEntry.transaction_id == Transaction.id)
+        .filter(*_outstanding_scope(statement, _counted_on_top(statement, ctx)))
         .order_by(TransactionEntry.purchased_on, TransactionEntry.id)
         .all()
     )
@@ -249,16 +298,37 @@ def outstanding_purchases(
     # purchase -- which is the block order the docstring promises, obtained
     # from the sort that is already there rather than from a second one.
     blocks: "dict[int, list[OutstandingPurchase]]" = {}
-    for row in rows:
-        blocks.setdefault(row.transaction_id, []).append(
-            OutstandingPurchase(
-                entry_id=row.id,
-                purchased_on=row.purchased_on,
-                description=row.description,
-                amount=row.amount,
-            )
-        )
+    for entry, type_id in rows:
+        blocks.setdefault(entry.transaction_id, []).append(_offer(entry, type_id))
     return blocks
+
+
+def _offer(entry: TransactionEntry, type_id: int) -> OutstandingPurchase:
+    """Return *entry* as the panel's line: a purchase, or a row put on the card.
+
+    A purchase is signed as its owner typed it, a refund negative.  A row's own
+    payment is stored positive whichever way its row moves money, so a refund
+    planned as money coming in is negated here, and the list's total nets it.
+
+    Args:
+        entry: A movement :func:`_outstanding_scope` admits.
+        type_id: Its row's ``transaction_type_id``.
+
+    Returns:
+        The :class:`~app.services.reconcile_service.OutstandingPurchase`.
+    """
+    kind, amount = OfferKind.ENVELOPE, entry.amount
+    if entry.covers_settlement:
+        kind = OfferKind.BILL
+        if ref_cache.transaction_type_is_income(type_id):
+            kind, amount = OfferKind.DEPOSIT, -entry.amount
+    return OutstandingPurchase(
+        entry_id=entry.id,
+        purchased_on=entry.purchased_on,
+        description=entry.description,
+        amount=amount,
+        kind=kind,
+    )
 
 
 def _refresh_stamped_purchases(
@@ -279,9 +349,10 @@ def _refresh_stamped_purchases(
     The filter re-derives WHICH rows landed from the database rather than from
     *entry_ids*: an id the scope rejected was never stamped.
     ``reconciled_by_id == anchor_id`` identifies them exactly -- an entry inside
-    :func:`_outstanding_scope` carries no ``settled_on``, and
-    ``ck_transaction_entries_cleared_needs_settle_day`` makes a link without
-    one unwritable, so every entry naming this statement now was stamped here.
+    :func:`_outstanding_scope` carries no link: a purchase there has no
+    ``settled_on``, and ``ck_transaction_entries_cleared_needs_settle_day`` makes a
+    link without one unwritable, and a row put on the card is there for having
+    none.  So every entry naming this statement now was stamped here.
     The account clause is redundant by the composite key
     ``fk_transaction_entries_reconciled_by`` and is written anyway: every read
     in this arm re-scopes on principle rather than on an argument.
@@ -305,6 +376,106 @@ def _refresh_stamped_purchases(
     )
 
 
+@dataclass(frozen=True)
+class _Stamp:
+    """What the writer's ``UPDATE`` writes, and over which ids.
+
+    Attributes:
+        entry_ids: The ids it narrows to, beside the scope.
+        settled_on: The day: one, or a ``CASE`` over the ids on a card.
+        basis_id: How that day is known, likewise.
+    """
+
+    entry_ids: set[int]
+    settled_on: date | ColumnElement[date]
+    basis_id: int | ColumnElement[int]
+
+
+def _scope_to_write(
+    statement: "_rows.Statement", entry_ids: "set[int]",
+) -> "list[ColumnElement[bool]]":
+    """Return the scope a save is held to, read once no other save can move it.
+
+    **On a card the ticked purchases are locked first, in id order**, and only then is
+    the balance asked what it counts on top: what is read here is what the ``UPDATE``
+    writes over, so a purchase day edited, a bank line matched, or the purchase
+    stamped by another save, in between would otherwise be written stale (the review
+    of task#2958).  Read fresh (``populate_existing``), and by a read pass opened
+    after the lock, since a pass is a memo for one read.  Off a card nothing is read
+    before the write, whose own clauses decide.
+
+    Args:
+        statement: The statement being reconciled.
+        entry_ids: The ids the user ticked.
+
+    Returns:
+        The clauses (:func:`_outstanding_scope`).
+    """
+    if statement.card_books_open_on is None:
+        return _outstanding_scope(statement, frozenset())
+    (
+        db.session.query(TransactionEntry)
+        .populate_existing()
+        .filter(
+            TransactionEntry.id.in_(entry_ids),
+            TransactionEntry.account_id == statement.account_id,
+        )
+        .order_by(TransactionEntry.id)
+        .with_for_update(of=TransactionEntry)
+        .all()
+    )
+    ctx = BalanceContext.build(statement.owner_id)
+    return _outstanding_scope(statement, _counted_on_top(statement, ctx))
+
+
+def _stamp(
+    statement: "_rows.Statement", entry_ids: "set[int]",
+    scope: "list[ColumnElement[bool]]",
+) -> "_Stamp | None":
+    """Return what the writer stamps on *entry_ids*, or ``None`` for nothing.
+
+    Off a card every tick takes the statement's own day
+    (:attr:`~._rows.Statement.settle_day`).  **On a card each purchase takes
+    the day the card counts it from** (:meth:`~._rows.Statement.settle_day_of`,
+    task#2958), ``entered``: the day it was made, or the day after the card's
+    books opened where it was made by then (ruling#5060).  **A row put on the
+    card is stamped with the day it already records**, its own date being that day
+    (ruling **R-BAL39**), so its tick changes the link alone (ruling#5061).  Stamped with
+    the statement's day, $800 bought Jan 3 and ticked on the Jan 20 statement
+    left the Jan 5 one, so Jan 27 paid $0.00 and Feb 27 $800.00.  So the ticked
+    purchases in scope are loaded to date each, locked already
+    (:func:`_scope_to_write`), and the pair is a ``CASE`` over their ids.
+
+    Args:
+        statement: The statement being reconciled.
+        entry_ids: The ids the user ticked, not empty.
+        scope: The clauses the save is held to.
+
+    Returns:
+        The :class:`_Stamp`, or ``None`` on a card where no ticked id is in
+        scope.
+    """
+    if statement.card_books_open_on is None:
+        day = statement.settle_day
+        return _Stamp(entry_ids, day.day, day.basis_id)
+    days = {
+        entry.id: statement.settle_day_of(entry)
+        for entry in db.session.query(TransactionEntry).filter(
+            TransactionEntry.id.in_(entry_ids), *scope,
+        )
+    }
+    if not days:
+        return None
+    return _Stamp(
+        set(days),
+        case({key: day.day for key, day in days.items()}, value=TransactionEntry.id),
+        case(
+            {key: day.basis_id for key, day in days.items()},
+            value=TransactionEntry.id,
+        ),
+    )
+
+
 def record_settled_days(
     statement: "_rows.Statement",
     entry_ids: "set[int]",
@@ -313,10 +484,13 @@ def record_settled_days(
 
     This arm's writer: the user ticked these purchases off a statement, so each
     one records WHICH statement showed it (``reconciled_by_id``, ruling
-    **R-FL**) and takes that statement's day as its ``settled_on``.
+    **R-FL**) and takes that statement's day as its ``settled_on`` -- but on a
+    card, where each takes the day the card already counts it from
+    (:func:`_stamp`, task#2958), a row Credit put there the day it holds.
 
     **Three columns, three facts, and the second is why this step exists.**
-    ``settled_on`` is an UPPER BOUND on the true posting day -- the purchase may
+    ``settled_on`` is an UPPER BOUND on the true posting day off a card (on a
+    card it is the purchase's own day, :func:`_stamp`) -- the purchase may
     have cleared a day or two earlier, and a user who wants the exact day edits
     the entry.  ``reconciled_by_id`` is not a bound at all: it is the
     observation, and it is what the clearing rule reads first.  The day alone
@@ -325,7 +499,8 @@ def record_settled_days(
     a tick was made against.
 
     **``settled_day_basis_id`` is the third, and it is plan step X-az** (finding
-    **N-332**).  It records that this day is a BOUND, in the row itself, where
+    **N-332**).  It records what kind of day this is (a BOUND off a card), in
+    the row itself, where
     the sentence above used to be the only statement of it and every reader had
     to re-derive the fact from ``reconciled_by_id`` being populated.  That
     inference was exact over the three writers of ``settled_on`` and blind to
@@ -350,7 +525,7 @@ def record_settled_days(
         entry_ids: The entry ids the user ticked.  An empty set is a no-op.
             Its anchor id is what each ticked purchase records, and its
             ``observed_on`` is
-            the day each is recorded as having settled by.
+            the day each is recorded as having settled by, off a card.
 
     Returns:
         The number of entries actually stamped.
@@ -361,7 +536,9 @@ def record_settled_days(
             :func:`app.services.cash_ledger.reject_movement_before_books_open`,
             plan step X-f3c-2b).  Refused whole rather than per entry: the day
             being stamped is the STATEMENT's, so either every tick lands inside
-            the opening equity or none does.
+            the opening equity or none does.  On a card each purchase takes a
+            day inside the books by construction (:func:`_stamp`), never past
+            this one once it is itself inside them.
     """
     if not entry_ids:
         return 0
@@ -378,7 +555,9 @@ def record_settled_days(
     # statement recorded for that day would stamp every ticked purchase inside
     # the opening equity.  Asked BEFORE the UPDATE so a refused act writes
     # nothing, and asked ONCE rather than per entry because the day is the
-    # statement's, not the purchase's.
+    # statement's, not the purchase's.  On a card each purchase takes a day
+    # inside the books by construction (``_stamp``), so this still grades every
+    # day the UPDATE can write.
     reject_movement_before_books_open(account_id, observed_on)
 
     # ``synchronize_session=False``, which CLOSES finding **N-223**, and the
@@ -397,12 +576,15 @@ def record_settled_days(
     # itself.  MEASURED, it has not: that arm reads an entry's ``amount`` and
     # the relationship's truthiness and never its ``settled_on``, and a probe
     # of the identity map at this statement in the POST counted **ZERO**
-    # ``TransactionEntry`` objects.  A service caller can hold some (measured
-    # 2026-11-09 in the suite), which :func:`_refresh_stamped_purchases`
-    # re-reads after the statement.
+    # ``TransactionEntry`` objects (before task#2958, which on a card has
+    # ``_scope_to_write`` load the ticked purchases).  A service caller can
+    # hold some too (measured 2026-11-09 in the suite), and
+    # :func:`_refresh_stamped_purchases` re-reads exactly the rows this stamps
+    # after the statement (``populate_existing``).
     # **THREE columns, and the third says what KIND of day the first is** (plan
     # step **X-az**, finding **N-332**).  ``asserted`` is not a nicety: this
-    # writer's own docstring calls the day an UPPER BOUND, and until this step
+    # writer's own docstring calls the statement's day an UPPER BOUND (on a
+    # card the day is ``entered``: ``_stamp``), and until this step
     # the only way a reader could tell was to test whether ``reconciled_by_id``
     # was populated -- which is exactly the "infer a fact from a column being
     # populated" shape finding **N-241** deleted one column over (the row's
@@ -418,19 +600,15 @@ def record_settled_days(
     # to hand that function.  ``ck_transaction_entries_settle_day_basis_pairing``
     # is what makes a statement that wrote one column and not the other fail
     # loudly rather than leave a day nobody can classify.
-    asserted_basis_id = ref_cache.settled_day_basis_id(
-        SettledDayBasisEnum.ASSERTED,
-    )
-    updated = (
+    scope = _scope_to_write(statement, entry_ids)
+    stamp = _stamp(statement, entry_ids, scope)
+    updated = 0 if stamp is None else (
         db.session.query(TransactionEntry)
-        .filter(
-            TransactionEntry.id.in_(entry_ids),
-            *_outstanding_scope(statement),
-        )
+        .filter(TransactionEntry.id.in_(stamp.entry_ids), *scope)
         .update(
             {
-                TransactionEntry.settled_on: observed_on,
-                TransactionEntry.settled_day_basis_id: asserted_basis_id,
+                TransactionEntry.settled_on: stamp.settled_on,
+                TransactionEntry.settled_day_basis_id: stamp.basis_id,
                 TransactionEntry.reconciled_by_id: statement.anchor.anchor_id,
             },
             synchronize_session=False,

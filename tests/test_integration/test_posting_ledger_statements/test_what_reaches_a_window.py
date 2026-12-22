@@ -10,11 +10,11 @@ from app.enums import StatusEnum
 from app.models.pay_period import PayPeriod
 from app.services import ledger_report_service, status_seam
 from app.services.ledger_report_service import StatementWindow
-from app.services.pay_calendar import calendar_for
 
 from tests._test_helpers import create_settled_cash_transaction
 
 from ._helpers import (
+    _statement_pass,
     _checking_at_its_opening,
     _Y,
     _assert_ledger_self_consistent,
@@ -55,7 +55,7 @@ class TestRevertAndResidueDropped:
             db.session.commit()
             # Sanity: it was present before the revert.
             before = ledger_report_service.compute_income_statement(
-                user_id, calendar_for(user_id), StatementWindow("year", year=_Y),
+                _statement_pass(user_id), StatementWindow("year", year=_Y),
             )
             assert before.expense.total == Decimal("400.00")
 
@@ -68,7 +68,7 @@ class TestRevertAndResidueDropped:
             db.session.commit()
 
             after = ledger_report_service.compute_income_statement(
-                user_id, calendar_for(user_id), StatementWindow("year", year=_Y),
+                _statement_pass(user_id), StatementWindow("year", year=_Y),
             )
             assert not after.expense.lines
             assert after.net_income == Decimal("0.00")
@@ -111,11 +111,11 @@ class TestAttributionEdgeCases:
             db.session.commit()
 
             in_2098 = ledger_report_service.compute_income_statement(
-                user_id, calendar_for(user_id), StatementWindow("year", year=2098),
+                _statement_pass(user_id), StatementWindow("year", year=2098),
             )
             assert in_2098.expense.total == Decimal("500.00")
             in_2099 = ledger_report_service.compute_income_statement(
-                user_id, calendar_for(user_id), StatementWindow("year", year=2099),
+                _statement_pass(user_id), StatementWindow("year", year=2099),
             )
             assert not in_2099.expense.lines
 
@@ -160,11 +160,11 @@ class TestAttributionEdgeCases:
             db.session.commit()
 
             august = ledger_report_service.compute_income_statement(
-                user_id, calendar_for(user_id), StatementWindow("month", month=8, year=_Y),
+                _statement_pass(user_id), StatementWindow("month", month=8, year=_Y),
             )
             assert august.expense.total == Decimal("150.00")
             july = ledger_report_service.compute_income_statement(
-                user_id, calendar_for(user_id), StatementWindow("month", month=7, year=_Y),
+                _statement_pass(user_id), StatementWindow("month", month=7, year=_Y),
             )
             assert not july.expense.lines
 
@@ -208,19 +208,19 @@ class TestAttributionEdgeCases:
 
             # Calendar 2099 (the paid year) sees it; the pay period lives in 2100.
             paid_year = ledger_report_service.compute_income_statement(
-                user_id, calendar_for(user_id), StatementWindow("year", year=2099),
+                _statement_pass(user_id), StatementWindow("year", year=2099),
             )
             assert paid_year.expense.total == Decimal("250.00")
             # The pay-period window (its period start is 2100) still sees it,
             # because a pay-period window keys on the entry's period, not a date.
             by_period = ledger_report_service.compute_income_statement(
-                user_id, calendar_for(user_id),
+                _statement_pass(user_id),
                 StatementWindow("pay_period", period_id=future_period.id),
             )
             assert by_period.expense.total == Decimal("250.00")
             # The 2100 calendar window does NOT (the paid date is 2099).
             future_year = ledger_report_service.compute_income_statement(
-                user_id, calendar_for(user_id), StatementWindow("year", year=2100),
+                _statement_pass(user_id), StatementWindow("year", year=2100),
             )
             assert not future_year.expense.lines
             _assert_ledger_self_consistent()

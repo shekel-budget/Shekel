@@ -112,6 +112,12 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # transfer, through ``contributions_by_key``.
     "contributed_amount",
     "contributions_by_key",
+    # What an item comes to in all, its purchases and its unspent budget
+    # (ruling#4938): the figure the analytics calendar lists beside an
+    # item's name.  One per item, keyed as the batch above is, over every
+    # account the item's money is on, so it is further from a balance per
+    # account than the two it joins.
+    "whole_amounts_by_key",
     # ``_amount_source`` / ``_amount_rule`` -- WHERE one row's amount comes
     # from (plan step X-au-b, ruling R-FI).  THREE names, one ruling,
     # because they are one question at two tiers: ``amount_basis`` resolves
@@ -130,8 +136,8 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # (ruling#4123).
     "amount_basis",
     # Its BASELINE-pinned form (plan step X-au-j): the same constructor
-    # with the Phase-1 scenario pin resolved, stated once for the three
-    # surfaces that make it.  Non-producer for the identical reason --
+    # with the Phase-1 scenario pin resolved, for the one surface left that
+    # makes it and holds no read pass.  Non-producer for the identical reason --
     # it resolves nothing, folds nothing, and reads no anchor.
     "baseline_amount_basis",
     # Its PASS-LESS form (plan step salary:C12, ledger row P63): the same
@@ -177,6 +183,16 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # made it private.
     "definition_cash_by_row",
     "is_loan_payment_definition",
+    # Its twin for the card's rule (plan step credit_card:CC-6): whether a
+    # settings row hangs off one definition.  A predicate over a row's link,
+    # holding no figure at all.
+    "is_card_payment_definition",
+    # The one composition of those two (ruling#4548): which of the
+    # card's rule, rule 4 or rule 3 prices one definition's rows, asked by
+    # the row classifier, ``definition_cash`` and the Recurring page's
+    # pricer.  It answers a rule, never a figure: nothing priced, folded,
+    # dated, summed or anchored.
+    "transfer_definition_rule",
     # Their TRANSACTION twins (plan step pay_calendar:C9, task#3940; a
     # set since step#4093, ruling#4162): what each occurrence of a
     # transaction template no row answers yet would resolve to, rule 2 or
@@ -353,6 +369,21 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # per-movement leg.  Where one lands and what the plan holds at time T
     # are ``balance_at._cash_fold``'s, exactly as for ``planned_cash_rows``.
     "in_flight_movements",
+    # ``InFlightMovement``'s three questions about its PARENT
+    # (task#4582): the envelope's id, its paycheck and its direction, each read
+    # off the parent the movement carries where it was a copied field.  A
+    # stored row's key, its filing and a yes or no: none is an amount.
+    "transaction_id",
+    "pay_period_id",
+    "is_income",
+    # ``_movement_scope`` -- which plan rows have a movement on an account
+    # (ruling#4938): a SQL clause over ``Transaction``, for the calendar's
+    # loader.  It reads and answers no figure.
+    "rows_moving_money_on",
+    # ``_movement_scope`` too -- which movements only the owner says moved here
+    # (ruling#5060 and ruling#5061): asked of one movement for the fold's
+    # replay.  It answers yes or no and reads no figure.
+    "on_the_owners_word",
     # ``owner_cash_records`` (task#2648, ruling#2623) -- the
     # dated movements ``settled_cash_facts`` loads, over every account one
     # owner holds, each returned as the movement and its parent, beside each
@@ -492,9 +523,13 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     "loan_pricing",
     # ``_clearing`` (plan step X-f3a-1, ruling **R-FL**) -- WHICH STATEMENT
     # showed a line, which is the recorded fact that replaced ``covers``'
-    # date comparison on the cash side.  Five names, one ruling, because
+    # date comparison on the cash side.  Eight names, one ruling, because
     # they are one question at three surfaces:
     # ``clearing_anchor_id`` names the assertion that cleared ONE line,
+    # ``named_anchor_id`` names it for a card's ticked purchase, which only
+    # its tick puts inside one (ruling#5060), ``first_after`` names it for
+    # a payment into a card known to have come after one (task#5093),
+    # ``anchor_holding`` asks the two of them for any line (task#5130),
     # ``is_cleared`` is that answer reduced to a bool for the entry
     # reservation, ``statement_coverage`` builds the rule from an account's
     # assertion facts, ``coverage_for`` is its database twin for a caller
@@ -512,11 +547,16 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # rather than left to a call site: it returns the raw civil DAY the
     # entry list captions and the reconcile panel bounds its offer set with,
     # and it is the exact twin of ``ReconciledThrough.observed_day``, which
-    # the same argument admits.  A day is not a balance.
+    # the same argument admits.  A day is not a balance.  ``day_of`` is the day
+    # of the assertion an id names, on the same argument.
+    "anchor_holding",
     "clearing_anchor_id",
     "coverage",
     "coverage_for",
+    "day_of",
+    "first_after",
     "is_cleared",
     "latest_statement_day",
+    "named_anchor_id",
     "statement_coverage",
 })

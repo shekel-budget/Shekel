@@ -16,7 +16,7 @@ Section 7 of the runbook, whose contents and quick reference are
 | Cloudflare 522 Connection Timed Out | cloudflared cannot reach Nginx | Verify Nginx is running: `docker compose ps`. Check cloudflared logs: `journalctl -u cloudflared -n 20` |
 | 429 on first login attempt | Cloudflare rate limit too aggressive | Check WAF rules in Cloudflare dashboard (Security > WAF > Rate limiting rules); increase threshold |
 | 429 after a few login attempts | Flask-Limiter rate limit (5/15min) | Wait 15 minutes. To clear immediately: `docker restart shekel-prod-valkey` -- counters are stored in Valkey's memory alone (persistence off), so restarting it clears them, while restarting the app does NOT. No Valkey user may flush: the app's ACL user runs only the limiter's commands (`deploy/valkey/users.acl`). Limited requests fail closed for the seconds it is down |
-| 500 on every login attempt | Valkey container down or unreachable, the app's Valkey password wrong, or a grant missing from Valkey's ACL | App is configured fail-closed: rate-limit storage outage rejects every limited request. `docker compose ps valkey` to check status; `docker logs shekel-prod-valkey --tail 50` for errors (start.sh names an empty password or a missing `user shekel` rule); `docker compose up -d valkey` to restart. A healthy Valkey with 500s still is a password the two do not share (production's override must mount `secrets/valkey_password` into both, and blank both `VALKEY_PASSWORD` variables) or a socket the app cannot reach: `docker compose exec valkey stat -c '%a %u:%g %n' /run/valkey /run/valkey/valkey.sock` must print `2710 999:1000` and `660 999:1000`, and the app must mount the `valkey-socket` volume as `docker-compose.yml` declares. A grant missing from the host's copy of `deploy/valkey/users.acl` shows in the app's log as `ACL failure in script: User shekel has no permissions to run the '<command>' command` for a command the limiter's scripts call (`lindex`, `lpush`, `ltrim`, `expire`), or as `NoPermissionError: User shekel has no permissions to run the '<command>' command` for one it sends itself (`evalsha`, `script|load`): correct the copy, then `cd /opt/docker/shekel && docker compose up -d --wait --force-recreate valkey`. Login resumes immediately once Valkey accepts the app's login |
+| 500 on every login attempt | Valkey container down or unreachable, the app's Valkey password wrong, or a grant missing from Valkey's ACL | App is configured fail-closed: rate-limit storage outage rejects every limited request. `docker compose ps valkey` to check status; `docker logs shekel-prod-valkey --tail 50` for errors (start.sh names an empty password or a missing `user shekel` rule); `docker compose up -d valkey` to restart. A healthy Valkey with 500s still is a password the two do not share (production's override must mount `secrets/valkey_password` into both, and blank both `VALKEY_PASSWORD` variables) or a socket the app cannot reach: `docker compose exec valkey stat -c '%a %u:%g %n' /run/valkey /run/valkey/valkey.sock` must print `2710 999:65520` and `660 999:65520`, the group being the one `docker-compose.yml` gives the app (its `group_add`), and the app must mount the `valkey-socket-65520` volume as `docker-compose.yml` declares. A grant missing from the host's copy of `deploy/valkey/users.acl` shows in the app's log as `ACL failure in script: User shekel has no permissions to run the '<command>' command` for a command the limiter's scripts call (`lindex`, `lpush`, `ltrim`, `expire`), or as `NoPermissionError: User shekel has no permissions to run the '<command>' command` for one it sends itself (`evalsha`, `script|load`): correct the copy, then `cd /opt/docker/shekel && docker compose up -d --wait --force-recreate valkey`. Login resumes immediately once Valkey accepts the app's login |
 | Wrong IP in logs (127.0.0.1) | Nginx real IP config issue | Verify `set_real_ip_from` and `real_ip_header CF-Connecting-IP` in the active Nginx config: `deploy/nginx-bundled/nginx.conf` (bundled mode) or `deploy/nginx-shared/nginx.conf` (shared mode -- the runtime copy is `/opt/docker/nginx/nginx.conf`) |
 | No logs in Grafana | Promtail not scraping | `docker logs promtail`. Verify `monitoring` network exists. Verify app is on the network: `docker network inspect monitoring` |
 | CSS/JS not loading | Static files volume issue | `docker exec shekel-prod-nginx ls /var/www/static/` to verify files exist. The entrypoint copies them on every start, so restart the app: `docker compose restart app` |
@@ -30,7 +30,7 @@ Section 7 of the runbook, whose contents and quick reference are
 | Postgres logs `private key file has group or world access` | Same as above | Same fix as above. |
 | `SHOW ssl;` returns `off` after override applied | db service did not pick up the override | `docker compose -f docker-compose.yml -f deploy/docker-compose.prod.yml up -d --force-recreate db` |
 | Cloudflare Access never prompts | Missing `originRequest.access` block | See §6.4a; check that `<TEAM_NAME>` and `<AUD_TAG>` placeholders are replaced and `cloudflared --config ... ingress validate` passes. |
-| Metrics endpoint reachable from app container | Missing `metrics: 127.0.0.1:2000` directive | See §6.4b. Restart cloudflared after editing `/etc/cloudflared/config.yml`. |
+| §6.4b's check from nginx prints `FAIL:` | cloudflared serves its metrics on an address nginx reaches: its `--metrics` flag, or the config file's `metrics:` line | See §6.4b: only Alloy may read the page |
 
 ### 7.2 Log Locations
 
@@ -42,7 +42,7 @@ Section 7 of the runbook, whose contents and quick reference are
 | Nginx (JSON) | `docker logs shekel-prod-nginx` | HTTP access logs, upstream errors |
 | PostgreSQL | `docker logs shekel-prod-db` | Database server logs, connection errors |
 | Cloudflared | `journalctl -u cloudflared` | Tunnel connection logs, reconnects |
-| Backups | `cat /var/log/shekel_backup.log` | Cron job output for backup, retention, verify, integrity |
+| Backups | `journalctl -u restic-snapshot.service`, `journalctl -u restic-offsite.service` | The nightly dump and the local snapshot, then the offsite snapshot (`docs/runbook.md` 1, Schedule). No backup test or integrity check runs on a schedule (step#5284) |
 | Grafana | `docker logs grafana` | Grafana server logs |
 | Promtail | `docker logs promtail` | Log scraper status, discovery errors |
 
@@ -178,7 +178,7 @@ without `-e`, nothing.
 6. Restore from NAS backup, its safety dump in a directory you can write:
    `BACKUP_LOCAL_DIR=/home/josh/shekel-backups ./scripts/restore.sh /mnt/nas/backups/shekel/<latest>.sql.gz`
 7. Re-install cloudflared and configure the tunnel (see `cloudflared/config.yml`)
-8. Re-configure cron jobs (see §1 Cron Schedule)
+8. Re-install the systemd timers that `docs/runbook.md` 1, Schedule, lists
 9. Verify: `curl -s http://localhost/health` and `curl -s https://<domain>/health`
 
 See `docs/runbook_secrets.md` for detailed secret reconstruction procedures.

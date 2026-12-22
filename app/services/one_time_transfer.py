@@ -9,15 +9,17 @@ holding the name, the two accounts, the category and the price, plus the ONE
 ``budget.transfers`` row it places.  It is the transfer twin of
 :mod:`app.services.one_off`, which mints the same shape for a budget line.
 
-Two doors make one, and both call :func:`place_one_time_transfer`: the
+Three doors make one, and each calls :func:`place_one_time_transfer`: the
 Transfers page's create form when it says "Does not repeat"
-(``routes/transfers/_instances.create_one_time_transfer``), and the Transfer
-button on a bank line (step#5047), which makes the transfer a payment the
-books lack.  They differ only in what they put in
-:class:`OneTimeTransferToPlace` and in where the name comes from: the owner
-types it on the page, and the button asks :func:`free_name` for one.  The
-button's undo takes the two back through :func:`remove_one_time_transfer`
-(ruling#5259).
+(``routes/transfers/_instances.create_one_time_transfer``), the card page's
+payment toward a statement
+(:func:`app.services.card_statement_payment.plan_statement_payment`,
+task#4119), and the Transfer button on a bank line (step#5047), which makes
+the transfer a payment the books lack.  They differ only in what they put
+in :class:`OneTimeTransferToPlace`, in the day they state and in where the
+name comes from: the owner types it on the page, and the statement payment
+and the button ask :func:`free_name` for one.  The button's undo takes the
+two back through :func:`remove_one_time_transfer` (ruling#5259).
 
 **What the producer states, and why each clause is so.**
 
@@ -54,8 +56,11 @@ button's undo takes the two back through :func:`remove_one_time_transfer`
   twin dates its one version on the row's due date, ruling **R-BAL21**.)
 * **It is due on its paycheck's START unless the caller states a day**,
   the rule :func:`app.services.one_off.due_date_for` states for both twins
-  (ruling **R-BAL22**; ``X-ci`` is where the two met).  The Transfers page
-  states none; the button states the bank's day.
+  (ruling **R-BAL22**; ``X-ci`` is where the two met).  Each door states
+  one: the Transfers page the day ``due_date_for`` gives its chosen
+  paycheck, which is today on a card once that paycheck has started
+  (**ruling#2965**), the statement payment the statement's due date, and
+  the button the bank's day.
 * **The transfer records that day as the occurrence it answers**
   (``occurs_on = due_date``, ruling **R-BAL94**), so a cadence added to the
   definition later that names the day adopts it.
@@ -163,7 +168,9 @@ def free_name(user_id: int, wanted: str) -> str:
 
     The name a definition the CODE names takes, where the owner said
     nothing: the button's transfer, since two equal payments to one card in
-    one paycheck are two definitions (step#5047, item 7).  The owner's own
+    one paycheck are two definitions (step#5047, item 7), and the card
+    page's payment toward a statement, since the minimum and then the rest
+    are two payments toward one statement (task#4119).  The owner's own
     typed name is never renamed; :func:`place_one_time_transfer` refuses a
     taken one.
 
@@ -229,7 +236,9 @@ def place_one_time_transfer(
         today: The owner's civil day the transfer is made on, which the
             price is stated from.
         due_date: The day the caller says it falls, or ``None`` for the
-            paycheck's start (ruling **R-BAL22**).
+            paycheck's start (ruling **R-BAL22**).  A door making a transfer
+            into a card has already resolved today into this
+            (:func:`app.services.one_off.due_date_for`, **ruling#2965**).
 
     Returns:
         The created, flushed :class:`~app.models.transfer.Transfer`; its

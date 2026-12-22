@@ -13,18 +13,20 @@ $15,000 standard deduction), ``nc_state_config`` (4.5% flat, no standard
 deduction) and ``FakeFicaRules`` (6.2% Social Security on a $168,600 base,
 1.45% Medicare).  The owner is paid ``$2,307.69`` a paycheck ($60,000 a year
 over 26); with no line the established baseline is federal 173.08, state
-103.85, Social Security 143.08, Medicare 33.46.
+104.00 (NC-30's method on the fake's figures, to the dollar, since
+step#2682), Social Security 143.08, Medicare 33.46.
 """
 
 from datetime import date
 from decimal import Decimal
 
 from app.services.paycheck_calculator import calculate_paycheck, project_salary
-from app.services.paycheck_calculator._calendar_questions import _get_cumulative_wages
-from tests._tax_configs import hand_built_law
+from tests._tax_configs import hand_built_law, payroll_on
 from tests._test_helpers import payroll_basis
 
-from ._helpers import FakeDeduction, FakeFicaRules, FakeProfile, _period, _timing_id
+from ._helpers import (
+    FakeDeduction, FakeFicaRules, FakeProfile, _period, _timing_id, wages_before,
+)
 
 
 def _owner(*lines, pay_from=date(2026, 1, 16)):
@@ -55,11 +57,11 @@ class TestTheAllPayrollTaxesKindOnOnePaycheck:
             taxable                2,307.69 - 200.00 = 2,107.69
 
             federal  (59,999.94 - 5,200.00 - 15,000.00) x 10% = 3,979.99 / 26 = 153.08
-            state     2,107.69 x 26 x 4.5% = 2,466.00 / 26                    =  94.85
+            state     2,107.69 x 26 x 4.5% / 26 = 94.846 -> to the dollar  =  95.00
             SS        2,107.69 x 6.2%  = 130.67678 -> 130.68   (baseline 143.08)
             Medicare  2,107.69 x 1.45% =  30.56150 ->  30.56   (baseline  33.46)
 
-            net  2,307.69 - 200.00 - (153.08 + 94.85 + 130.68 + 30.56) = 1,698.52
+            net  2,307.69 - 200.00 - (153.08 + 95.00 + 130.68 + 30.56) = 1,698.37
 
         Social Security and Medicare drop ``12.40 + 2.90 = 15.30``, which is
         ``200.00 x 7.65%``: what the employer exempts and the formulas charged
@@ -69,14 +71,15 @@ class TestTheAllPayrollTaxesKindOnOnePaycheck:
         """
         period = _period(start_date=date(2026, 1, 16), period_id=1)
         breakdown = calculate_paycheck(
-            payroll_basis(_owner(_health()), [period]), period, simple_tax_configs,
+            payroll_on(payroll_basis(_owner(_health()), [period]), {2026: simple_tax_configs}),
+            period,
         )
         assert breakdown.earnings.taxable_income == Decimal("2107.69")
         assert breakdown.taxes.federal == Decimal("153.08")
-        assert breakdown.taxes.state == Decimal("94.85")
+        assert breakdown.taxes.state == Decimal("95.00")
         assert breakdown.taxes.social_security == Decimal("130.68")
         assert breakdown.taxes.medicare == Decimal("30.56")
-        assert breakdown.earnings.net_pay == Decimal("1698.52")
+        assert breakdown.earnings.net_pay == Decimal("1698.37")
         assert breakdown.deductions.total_pre_fica == Decimal("200")
 
     def test_both_pre_tax_kinds_on_one_paycheck_leave_different_bases(
@@ -90,11 +93,11 @@ class TestTheAllPayrollTaxesKindOnOnePaycheck:
             taxable     2,307.69 - 200.00 - 100.00 = 2,007.69
 
             federal  (59,999.94 - 7,800.00 - 15,000.00) x 10% = 3,719.99 / 26 = 143.08
-            state     2,007.69 x 26 x 4.5% = 2,349.00 / 26                    =  90.35
+            state     2,007.69 x 26 x 4.5% / 26 = 90.346 -> to the dollar  =  90.00
             SS        2,107.69 x 6.2%  -> 130.68
             Medicare  2,107.69 x 1.45% ->  30.56
 
-            net  2,307.69 - 300.00 - (143.08 + 90.35 + 130.68 + 30.56) = 1,613.02
+            net  2,307.69 - 300.00 - (143.08 + 90.00 + 130.68 + 30.56) = 1,613.37
 
         The 401(k) moves the income taxes and not Social Security or Medicare;
         the Health line moves all four.  Both sit in the breakdown's one
@@ -102,21 +105,21 @@ class TestTheAllPayrollTaxesKindOnOnePaycheck:
         """
         period = _period(start_date=date(2026, 1, 16), period_id=1)
         breakdown = calculate_paycheck(
-            payroll_basis(
+            payroll_on(payroll_basis(
                 _owner(
                     FakeDeduction(name="401k", amount="100"),
                     _health(),
                 ),
                 [period],
-            ),
-            period, simple_tax_configs,
+            ), {2026: simple_tax_configs}),
+            period,
         )
         assert breakdown.earnings.taxable_income == Decimal("2007.69")
         assert breakdown.taxes.federal == Decimal("143.08")
-        assert breakdown.taxes.state == Decimal("90.35")
+        assert breakdown.taxes.state == Decimal("90.00")
         assert breakdown.taxes.social_security == Decimal("130.68")
         assert breakdown.taxes.medicare == Decimal("30.56")
-        assert breakdown.earnings.net_pay == Decimal("1613.02")
+        assert breakdown.earnings.net_pay == Decimal("1613.37")
         assert [line.name for line in breakdown.deductions.pre_tax] == ["Health", "401k"]
         assert [line.paycheck_line_kind_id for line in breakdown.deductions.pre_tax] == [
             _timing_id("pre_fica_deduction"), _timing_id("pre_tax_deduction"),
@@ -143,7 +146,10 @@ class TestTheAllPayrollTaxesKindOnOnePaycheck:
         """
         period = _period(start_date=date(2026, 1, 16), period_id=1)
         breakdown = calculate_paycheck(
-            payroll_basis(_owner(_health("2500")), [period]), period, simple_tax_configs,
+            payroll_on(
+                payroll_basis(_owner(_health("2500")), [period]), {2026: simple_tax_configs},
+            ),
+            period,
         )
         assert breakdown.deductions.total_pre_fica == Decimal("2500")
         assert breakdown.earnings.taxable_income == Decimal("0.00")
@@ -166,19 +172,25 @@ class TestTheYearToDateCountsSocialSecurityWages:
             _period(start_date=date(2026, 1, 30), period_id=3),
         ]
         basis = payroll_basis(_owner(_health(), pay_from=date(2026, 1, 2)), periods)
-        assert _get_cumulative_wages(basis, date(2026, 1, 30)) == Decimal("4215.38")
+        assert wages_before(basis, date(2026, 1, 30)) == Decimal("4215.38")
 
     def test_the_wage_base_is_reached_by_social_security_wages(
         self, simple_bracket_set, nc_state_config,
     ):
-        """On a made-up $5,000.00 base the third paycheck is charged on what is left of it.
+        """On a made-up $5,000.00 base the third paycheck is charged what is left of the limit.
 
-        Hand calculation (FICA wages 2,107.69 a paycheck)::
+        Hand calculation (FICA wages 2,107.69 a paycheck; the limit is
+        5,000.00 x 6.2% = 310.00 of tax)::
 
-            01-02  year-to-date      0.00  SS 2,107.69 x 6.2%           = 130.68
-            01-16  year-to-date  2,107.69  SS 2,107.69 x 6.2%           = 130.68
-            01-30  year-to-date  4,215.38  SS (5,000.00 - 4,215.38) x 6.2%
-                                              = 784.62 x 6.2% = 48.64644 ->  48.65
+            01-02  withheld before    0.00  SS 2,107.69 x 6.2%          = 130.68
+            01-16  withheld before  130.68  SS 2,107.69 x 6.2%          = 130.68
+            01-30  withheld before  261.36  SS min(130.68, 310.00 - 261.36)
+                                                                         =  48.64
+
+        The year ends at exactly 310.00 (ruling#5255, plan step step#2637).
+        Until then the third was charged on the WAGES left,
+        ``(5,000.00 - 4,215.38) x 6.2% = 48.64644 -> 48.65``, a year of
+        310.01.
 
         Medicare has no base: 30.56 on each.  Counting the gross, as the
         total did until S11-e, the third paycheck would have been charged
@@ -196,10 +208,13 @@ class TestTheYearToDateCountsSocialSecurityWages:
             fica_config=FakeFicaRules(ss_wage_base="5000"),
         )
         breakdowns = project_salary(
-            payroll_basis(_owner(_health(), pay_from=date(2026, 1, 2)), periods),
-            periods, configs,
+            payroll_on(
+                payroll_basis(_owner(_health(), pay_from=date(2026, 1, 2)), periods),
+                {2026: configs},
+            ),
+            periods,
         )
         assert [bd.taxes.social_security for bd in breakdowns] == [
-            Decimal("130.68"), Decimal("130.68"), Decimal("48.65"),
+            Decimal("130.68"), Decimal("130.68"), Decimal("48.64"),
         ]
         assert [bd.taxes.medicare for bd in breakdowns] == [Decimal("30.56")] * 3

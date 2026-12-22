@@ -5,7 +5,8 @@ from decimal import Decimal
 
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.services._recurrence_common import TemplateRowSelector, rows_this_pass_may_maintain
+from app.services._recurrence_common import TemplateRowSelector
+from app.services._recurrence_maintain import rows_this_pass_may_maintain
 from app.models.transaction_template import TransactionTemplate
 from app.models.ref import TransactionType
 from app.services import pay_period_write, recurrence_engine
@@ -272,7 +273,7 @@ class TestALegacyScheduleHole:
         asserted the absorbing paycheck was in NEITHER half.  C2-f3c removed
         the stored column from the seam entirely: the row select is now a
         period-ID set filtered by the derived end
-        (``_recurrence_common.rows_this_pass_may_maintain``), so the absorbing
+        (``_recurrence_maintain.rows_this_pass_may_maintain``), so the absorbing
         paycheck is in BOTH halves.
 
         **And that is the correct answer, not merely a consistent one.** The

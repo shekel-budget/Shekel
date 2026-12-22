@@ -64,9 +64,10 @@ def _move_transfer_side(
     the TRANSFER.  The bank showed THIS account's side (ruling **R-BAL89**,
     per side since plan step ``balance:X-bi-6-4c-3``): that side takes the
     day as ``observed`` and the other side, on an account whose statement
-    nobody read here, borrows it unless it holds evidence of its own.  It was
-    stated for BOTH sides until that step, which is how every far side of a
-    matched transfer came to claim a bank line it never had.
+    nobody read here, borrows it unless it holds evidence of its own, or on a
+    card keeps the payment's own date (ruling#4906).  It was stated for BOTH
+    sides until that step, which is how every far side of a matched transfer
+    came to claim a bank line it never had.
 
     *paying_day* moves a transfer the Transfer button made to the paycheck
     and day of the paying account's line (ruling#5260,

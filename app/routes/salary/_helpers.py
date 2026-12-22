@@ -25,7 +25,7 @@ from app.models.ref import (
     CalcMethod,
     RaiseType,
 )
-from app.routes._recurrence_conflict_chooser import flash_retained_notice
+from app.routes._retained_notice import flash_retained_notice
 from app.routes._redirect_target import RedirectTarget
 from app.routes._recurrence_form_render import (
     RecurrenceEnd,
@@ -59,7 +59,6 @@ from app.schemas.validation import (
     RaiseUpdateSchema,
     SalaryProfileCreateSchema,
     SalaryProfileUpdateSchema,
-    YtdTaxCheckpointSchema,
 )
 
 # Field allowlists for the update routes: which submitted form fields may
@@ -69,6 +68,7 @@ _PROFILE_UPDATE_FIELDS = {
     "name", "filing_status_id", "state_code",
     "qualifying_children", "other_dependents",
     "additional_income", "additional_deductions", "extra_withholding",
+    "state_withholding_allowances", "state_extra_withholding",
     "stub_gross_includes_after_tax",
 }
 _RAISE_UPDATE_FIELDS = {
@@ -101,7 +101,6 @@ _raise_schema = RaiseCreateSchema()
 _raise_update_schema = RaiseUpdateSchema()
 _line_schema = PaycheckLineCreateSchema()
 _line_update_schema = PaycheckLineUpdateSchema()
-_ytd_checkpoint_schema = YtdTaxCheckpointSchema()
 
 
 def _get_owned_profile_and_period(profile_id, period_id, calendar):

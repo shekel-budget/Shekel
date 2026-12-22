@@ -1,0 +1,114 @@
+{% extends "base.html" %}
+{% from "_acct_macros.html" import acct_glyph %}
+{% from "_money_macros.html" import money %}
+{% from "_nav_macros.html" import back_link %}
+{% block title %}{{ account.name }} -- Bank lines on {{ day }} -- Shekel{% endblock title %}
+
+{# ONE DAY'S RECORDED BANK LINES, each with its own Remove (step#1241,
+   finding#1458, ruling#5281).  The import refusals are about one LINE, and
+   the only undo was a whole import; this page shows the line in the way, the
+   imports that show it, and the press that removes it alone.
+
+   Context (accounts.statement_lines): account, day (the posted day asked
+   about) and lines (RecordedLine, in the order first recorded: the line, the
+   imports that show it newest first, and its LineRemovalPreview). #}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center gap-2 mb-3 flex-wrap">
+  <div class="d-flex align-items-center gap-2">
+    <h4 class="mb-0"><i class="bi {{ acct_glyph(account) }}"></i> {{ account.name }}</h4>
+    <span class="acctd-type-tag">Bank lines</span>
+  </div>
+  {{ back_link(url_for('accounts.statements', account_id=account.id), 'Bank statements') }}
+</div>
+
+<div class="card">
+  <div class="card-header">
+    <i class="bi bi-list-ul"></i> Posted on <span class="font-mono">{{ day }}</span>
+    <span class="text-muted small">-- {{ lines | length }} line(s) recorded, as the bank stated them</span>
+  </div>
+  {% if lines %}
+  <div class="table-responsive">
+    <table class="table table-sm align-middle mb-0">
+      <thead>
+        <tr>
+          <th scope="col" class="text-end">Amount</th>
+          <th scope="col">What the bank calls it</th>
+          <th scope="col">Shown by</th>
+          <th scope="col"><span class="visually-hidden">Remove</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for recorded in lines %}
+        {% set line = recorded.line %}
+        {% set removal = recorded.removal %}
+        <tr>
+          <td class="text-end font-mono text-nowrap">{{ money(line.amount) }}</td>
+          <td class="small">{{ line.description }}</td>
+          <td class="small">
+            {% for statement in recorded.imports %}
+            <div class="d-flex gap-2">
+              <span class="text-truncate stmt-file-name">{{ statement.file_name }}</span>
+              <span class="text-body-secondary text-nowrap">{{ statement.created_at | local_datetime }}</span>
+            </div>
+            {% endfor %}
+          </td>
+          {# THE REFUSAL IN THE BUTTON'S PLACE.  One refusing release (a row
+             the review created that the owner has edited since) refuses the
+             whole removal, so a Remove there would be a press that changes
+             nothing; the sentence says why instead.
+             Otherwise the confirmation names everything the press takes,
+             each count from the ONE read the act counts with
+             (LineRemovalPreview), which is what stops a confirmation
+             counting differently from the act it confirms.  confirm.js sets
+             the dialog's body with textContent, so a hostile description
+             cannot inject.  The ACTION carries the day, so every outcome
+             comes back to this page. #}
+          <td class="text-end">
+            {% if removal.blocked %}
+            <div class="small text-warning-emphasis">
+              Removing this line is refused: {{ removal.blocked }}
+            </div>
+            {% else %}
+            {% if removal.rows %}
+            <div class="small text-warning-emphasis mb-1">
+              Removing it also removes {{ removal.rows }} row(s) the review
+              created from its match, {{ money(removal.cash) }}.
+            </div>
+            {% endif %}
+            <form method="post" class="d-inline"
+                  action="{{ url_for('accounts.remove_statement_line', account_id=account.id, day=day.isoformat()) }}"
+                  data-confirm="Remove the bank line &quot;{{ line.description }}&quot; of {{ money(line.amount) }} posted on {{ day }}? The {{ removal.imports }} import(s) that show it stay, each one line fewer. Each of them stops covering {{ day }} until you import a file that covers it, so none of them carries the bank's balance across that day.{% if removal.match_id is not none %} It undoes the accepted match naming it{% if removal.freed_lines %}, and the {{ removal.freed_lines }} other bank line(s) that match names become unexplained again{% endif %}; settle dates that match corrected are NOT changed.{% endif %}{% if removal.rows %} It also DESTROYS {{ removal.rows }} row(s) the review created from that match, worth {{ money(removal.cash) }} of money the app currently records.{% endif %}{% if removal.skipped %} You had SKIPPED it, and that answer goes with it.{% endif %}{% if removal.anchors %} It also RELEASES the {{ removal.anchors }} checked balance(s) worked out over this day's lines, so the account holds no checked balance from them until a later import places one.{% endif %}{% if removal.merchant_ids %} It also forgets {{ removal.merchant_ids | length }} merchant(s) only this line names and you have stated no rule for.{% endif %} Importing a file that shows this line records it again; but if the bank has reworded it, once a file with the new wording is imported, a file with this wording is refused.">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <input type="hidden" name="line_id" value="{{ line.id }}">
+              <button type="submit" class="btn btn-sm btn-outline-danger"
+                      title="Remove this bank line from the app's record">
+                <i class="bi bi-trash"></i> Remove
+                <span class="visually-hidden">the bank line {{ line.description }} of {{ money(line.amount) }}</span>
+              </button>
+            </form>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="card-footer small text-body-secondary">
+    Removing a line takes it out of the app's record of what the bank said,
+    from every import that shows it; the imports themselves stay, and none of
+    them covers the line's day until you import a file that covers it. It undoes
+    the accepted match naming the line, and removes any row the review
+    created from that match; the confirmation names them. Importing a file
+    that shows the line records it again. If the bank has reworded the line,
+    remove it here and import the file with the new wording.
+  </div>
+  {% else %}
+  <div class="card-body">
+    <p class="text-muted mb-0">
+      No bank line is recorded as posted on {{ day }} for this account.
+    </p>
+  </div>
+  {% endif %}
+</div>
+{% endblock content %}

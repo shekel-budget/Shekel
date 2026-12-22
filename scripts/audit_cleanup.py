@@ -2,7 +2,8 @@
 Shekel Budget App -- Audit Log Retention Cleanup
 
 Deletes audit_log rows older than the configured retention period.
-Intended to run as a daily cron job.
+Runs daily, in production by the systemd timer shekel-audit-cleanup.timer
+(below; docs/runbook.md 1, Schedule).
 
 Usage:
     python scripts/audit_cleanup.py [--days N] [--dry-run]

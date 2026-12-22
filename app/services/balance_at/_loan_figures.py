@@ -46,9 +46,9 @@ existed only to feed a walk the step deleted.
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
+from typing import TYPE_CHECKING
 
 from app.models.account import Account
-from ._context import BalanceContext
 from ._fold import last_closed_on
 from . import _plan_fold
 from ._plan import memoized_plan
@@ -58,6 +58,11 @@ from ._plan import memoized_plan
 # seam's internal graph stays a DAG.
 from ._positions import memoized_payoff
 from ._resolution import ResolvedLoan, resolved_loan
+
+if TYPE_CHECKING:
+    # Type-only: the read pass imports the seam, never the reverse
+    # (``_context``'s docstring, task#4520).
+    from ._context import BalanceContext
 
 ZERO_MONEY = Decimal("0.00")
 

@@ -7,7 +7,8 @@ GitHub's API is faked (:class:`_GitHub`) over recorded pull requests, answering 
 when read on 2026-10-31 (#626, #628) and 2026-11-01: a bot named by its slug, a trial merge
 ``UNKNOWN`` until made, and the last of a pull request's queue removals as its timeline holds
 it, naming the merge queue's trial merge, whose second parent is the head tested (#589, #592,
-read 2026-11-01).  The plan tracker's door is faked (:class:`_Plan`) as the door's client
+read 2026-11-01); and a compare naming the two commits' merge base in ``merge_base_commit``
+(#91, read 2026-12-21).  The plan tracker's door is faked (:class:`_Plan`) as the door's client
 would return its answers; what the client sends is graded in ``tools/ci/test_plan_door.py``
 and what is told's sending in ``test_teller.py``.  Git is real: each pull request's head and
 trial merge are made in a second clone and pushed to a bare ``origin`` as
@@ -19,14 +20,15 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from pathlib import Path
 
 import pytest
 
 from tools.ci import gitcmd
 from tools.ci.environment import NotSet
 from tools.ci.plan_door import ALERT, CLOUDFLARE, Answer, DoorError, posted
-from tools.ci.scratch import ISOLATED, commit, commit_files, elsewhere, repository, run
-from tools.ci.scratch import with_origin
+from tools.ci.scratch import ISOLATED, commit, commit_files, elsewhere, land, repository
+from tools.ci.scratch import run, with_origin
 from tools.quill.door import LOCK, GitHub
 from tools.update import queue
 from tools.update.judge import REREAD_SECONDS, REREADS
@@ -45,13 +47,22 @@ _NOWHERE = "f" * 40
 _REFUSED = {"refused": "Could not resolve to a PullRequest with the number of 7."}
 
 
-def _lock(version):
-    """A lock holding pillow at ``version``, its one file on PyPI named for its release."""
-    return ('version = 1\nrevision = 3\nrequires-python = ">=3.14"\n\n[[package]]\n'
-            f'name = "pillow"\nversion = "{version}"\n'
+def _package(name, version):
+    """A lock's entry for package ``name`` at ``version``, its one file on PyPI named for its
+    release."""
+    return (f'\n[[package]]\nname = "{name}"\nversion = "{version}"\n'
             'source = { registry = "https://pypi.org/simple" }\n'
             'sdist = { url = "https://files.pythonhosted.org/packages/'
-            f'pillow-{version}.tar.gz", hash = "sha256:{"0" * 64}" }}\n')
+            f'{name}-{version}.tar.gz", hash = "sha256:{"0" * 64}" }}\n')
+
+
+#: A lock's first lines, before its packages.
+_HEADER = 'version = 1\nrevision = 3\nrequires-python = ">=3.14"\n'
+
+
+def _lock(version):
+    """A lock holding pillow at ``version``."""
+    return _HEADER + _package("pillow", version)
 
 
 def _input(query, variables):
@@ -79,13 +90,39 @@ class _Response:
         return self._body
 
 
+class _Compare:
+    """GitHub's compare of two commits by their full ids, as :class:`_GitHub` answers it: their
+    merge base as git finds it in ``origin``, the repository the run fetches from, which
+    :func:`_run` names, or a 404 where the head is one of ``refused``; each pair compared kept
+    in ``asked``."""
+
+    def __init__(self):
+        """Hold no origin yet, nothing refused and nothing asked."""
+        self.origin = None
+        self.refused = set()
+        self.asked = []
+
+    def __call__(self, url):
+        """The compare ``url`` names: the merge base, as GitHub's answer holds it."""
+        compare, _, pair = url.rpartition("/")
+        assert compare == f"https://api.github.com/repos/{_REPOSITORY}/compare"
+        onto, head = pair.split("...")
+        assert all(re.fullmatch("[0-9a-f]{40}", commit) for commit in (onto, head))
+        self.asked.append((onto, head))
+        if head in self.refused:
+            return _Response(404, {"message": "Not Found"})
+        return _Response(200, {"merge_base_commit": {
+            "sha": run(self.origin, "merge-base", onto, head)}})
+
+
 class _GitHub:
     """GitHub's API as the queue uses it, over recorded pull requests (each a node as
     GraphQL answers :data:`queue._FIELDS`): the open ones ``page`` at a time, each one read
     again from ``rereads`` (by number, its later states in turn, :data:`_REFUSED` refused as
-    GitHub refuses a read), and each write in ``writes``, a retarget or an enqueue, one on a
-    number in ``refuse`` refused as GitHub refuses one.  It answers no other request, so a
-    queue writing a comment, or reading any, fails the test."""
+    GitHub refuses a read), each write in ``writes``, a retarget or an enqueue, one on a
+    number in ``refuse`` refused as GitHub refuses one, and each ``compare`` of two commits
+    (:class:`_Compare`).  It answers no other request, so a queue writing a comment, or reading
+    any, fails the test."""
 
     def __init__(self, pulls, *, page=100, rereads=None, refuse=(), listing=200):
         """Hold the pull requests, their later states, and what GitHub refuses."""
@@ -95,10 +132,13 @@ class _GitHub:
         self.refuse = set(refuse)
         self.listing = listing
         self.writes = []
+        self.compare = _Compare()
 
     def request(self, method, url, **kwargs):
         """Answer one request as GitHub would."""
         body = kwargs["json"]
+        if method == "GET":
+            return self.compare(url)
         if method == "PATCH":
             self.writes.append(("PATCH", url, body))
             return _Response(200, {"number": int(url.rsplit("/", 1)[1])})
@@ -253,23 +293,33 @@ class _World:
         self.work = work
         self.base = base
 
-    def pull(self, number, files):
-        """Pull request ``number`` writing ``files`` on ``dev``: its head and trial merge, made
-        in another clone and pushed to ``origin`` as GitHub serves them, never fetched here."""
+    @property
+    def origin(self):
+        """The bare repository the checkout fetches from."""
+        return Path(run(self.work, "remote", "get-url", "origin"))
+
+    def pull(self, number, files, *, on=None, onto=None):
+        """Pull request ``number`` writing ``files`` in a commit on ``on`` (``dev``'s first
+        where None): its head, and its trial merge onto ``onto`` (``on`` where None) as git
+        merges them, made in another clone and pushed to ``origin`` as GitHub serves them,
+        never fetched here."""
         other = elsewhere(self.work)
-        head = commit_files(other, self.base, f"pull {number}", files)
-        tree = run(other, "rev-parse", f"{head}^{{tree}}")
-        merge = run(other, "commit-tree", tree, "-p", self.base, "-p", head, "-m", "Merge")
-        run(other, "push", "--quiet", "origin", f"{head}:refs/pull/{number}/head",
-            f"{merge}:refs/pull/{number}/merge")
+        on = on or self.base
+        head = commit_files(other, on, f"pull {number}", files)
+        tree = run(other, "merge-tree", "--write-tree", "--no-messages", onto or on, head)
+        merge = run(other, "commit-tree", tree, "-p", onto or on, "-p", head, "-m", "Merge")
+        run(other, "push", "--quiet", "origin", f"+{head}:refs/pull/{number}/head",
+            f"+{merge}:refs/pull/{number}/merge")
         assert gitcmd.run(self.work, "cat-file", "-e", merge).returncode != 0
         return head, merge
 
 
 def _run(world, fake, sleep=None, plan=None):
-    """The queue over ``fake`` in ``world``'s checkout, telling ``plan`` (a :class:`_Plan` of
-    its own where none is given); its exit status and the sleeps."""
+    """The queue over ``fake``, which answers each compare from ``world``'s origin, in
+    ``world``'s checkout, telling ``plan`` (a :class:`_Plan` of its own where none is given);
+    its exit status and the sleeps."""
     slept = []
+    fake.compare.origin = world.origin
     status = queue.run(queue.Queue(GitHub("token", session=fake), _REPOSITORY, _APP,
                                    world.work, sleep or slept.append, plan or _Plan()))
     return status, slept
@@ -335,30 +385,31 @@ def test_a_full_clone_the_queue_judges_in_stays_whole(world):
     assert run(world.work, "rev-list", "--count", merge) == "4"
 
 
-def test_a_shallow_checkout_takes_the_trial_merge_and_its_two_parents_alone(world, tmp_path):
-    """As the workflow's checkout, at depth 1 on ``main`` while ``dev`` has moved on twice:
-    the trial merge comes with its two parents alone, never the commits of ``dev`` between,
-    and the checkout stays shallow."""
-    other = elsewhere(world.work)
-    tree = run(other, "rev-parse", f"{world.base}^{{tree}}")
-    moved = world.base
-    for step in ("dev moves", "dev moves again"):
-        moved = run(other, "commit-tree", tree, "-p", moved, "-m", step)
-    head = commit_files(other, world.base, "pull 7", {LOCK: _lock("12.4.1")})
-    merge = run(other, "commit-tree", run(other, "rev-parse", f"{head}^{{tree}}"), "-p", moved,
-                "-p", head, "-m", "Merge")
-    run(other, "push", "--quiet", "origin", f"{merge}:refs/pull/7/merge")
+def test_a_shallow_checkout_takes_the_trial_merge_its_two_parents_and_the_merge_base_alone(
+        world, tmp_path):
+    """As the workflow's checkout, at depth 1 on ``main`` while ``dev`` has moved on four
+    times, the pull request made on the second of them: the trial merge comes with its two
+    parents, and the head's merge base GitHub's compare names comes alone, never the commit of
+    ``dev`` before it, which the checkout did not hold either, nor the one between, and the
+    checkout stays shallow."""
+    moved = [land(world.work, "dev", {"app/x.py": f"{step}\n"}) for step in "bcde"]
+    head, merge = world.pull(7, {LOCK: _lock("12.4.1")}, on=moved[1], onto=moved[3])
     checkout = tmp_path / "checkout"
     run(tmp_path, "clone", "--quiet", "--no-checkout", "--depth=1", "--branch=main",
-        f"file://{run(world.work, 'remote', 'get-url', 'origin')}", str(checkout))
+        f"file://{world.origin}", str(checkout))
     for setting in ISOLATED[1::2]:
         run(checkout, "config", *setting.split("=", 1))
     fake = _GitHub([_node(7, head, merge)])
+    fake.compare.origin = world.origin
     assert queue.run(queue.Queue(GitHub("token", session=fake), _REPOSITORY, _APP, checkout,
                                  lambda seconds: None, _Plan())) == 0
     assert fake.writes == [("enqueue", "PR_7", head)]
+    assert fake.compare.asked == [(moved[3], head)]
     assert run(checkout, "rev-parse", "--is-shallow-repository") == "true"
     assert run(checkout, "rev-list", "--count", merge) == "3"
+    held = {commit: gitcmd.run(checkout, "cat-file", "-e", commit).returncode == 0
+            for commit in moved}
+    assert held == {moved[0]: False, moved[1]: True, moved[2]: False, moved[3]: True}
 
 
 def test_a_security_update_into_main_is_retargeted_to_dev_and_judged_on_a_later_run(
@@ -515,6 +566,23 @@ def test_a_refused_write_fails_the_run_once_every_other_pull_request_is_tried(wo
     assert f"#8 (update/8): queued at {second[:12]}" in out
 
 
+def test_a_compare_github_refuses_fails_that_pull_request_alone(world, capsys):
+    """#7's trial merge moves pinned versions alone, but GitHub refuses the compare its own
+    change is read from: #7's line says why and the run fails, nothing told or queued of it, and
+    #8 is still queued."""
+    first, first_merge = world.pull(7, {LOCK: _lock("12.4.1")})
+    second, second_merge = world.pull(8, {LOCK: _lock("12.3.1")})
+    fake, plan = _GitHub([_node(7, first, first_merge), _node(8, second, second_merge)]), _Plan()
+    fake.compare.refused.add(first)
+    assert _run(world, fake, plan=plan) == (1, [])
+    assert (fake.writes, plan.sent) == ([("enqueue", "PR_8", second)], [])
+    out, err = capsys.readouterr()
+    assert (f"#7 (update/7): failed: GET https://api.github.com/repos/{_REPOSITORY}/compare/"
+            f"{world.base}...{first} -> 404: ") in err
+    assert f"#8 (update/8): queued at {second[:12]}" in out
+    assert out.endswith("1 failed\n")
+
+
 def test_a_listing_github_refuses_fails_the_run_reading_nothing(world, capsys):
     """The open pull requests cannot be read: the run fails, naming the read."""
     fake = _GitHub([], listing=401)
@@ -660,11 +728,90 @@ def test_a_change_waiting_for_a_card_is_marked_for_each_major_it_enters(world):
     assert not fake.writes
 
 
+# -- a pull request whose change dev holds already (ruling#5556) ------------------------------
+
+def _held(pillow, zeta, rumdl):
+    """A lock holding pillow, zeta and rumdl at the versions given."""
+    return (_HEADER + _package("pillow", pillow) + _package("zeta", zeta)
+            + _package("rumdl", rumdl))
+
+
+def _taken(world):
+    """``dev`` as a session leaves it once it takes a major the Monday update prepared: the
+    commit the update read, holding pillow 12.3.0, zeta 1.0.0 and rumdl 0.2.0; then zeta 2.0.0
+    in a commit of the session's own.  Both."""
+    monday = land(world.work, "dev", {LOCK: _held("12.3.0", "1.0.0", "0.2.0")})
+    return monday, land(world.work, "dev", {LOCK: _held("12.3.0", "2.0.0", "0.2.0")})
+
+
+#: The line of a pull request whose zeta major ``dev`` holds already.
+_IN_DEV = ("left: what it was opened for is in dev already: its own change waits for a card "
+           "(uv.lock moves zeta from 1.0.0 to 2.0.0, a new major version), its merge onto dev "
+           "for none; nothing is told, and it is left until it is closed (the Monday update "
+           "deletes a branch of its own)\n")
+
+
+@pytest.mark.parametrize("checks", ["FAILURE", "SUCCESS"])
+def test_a_prepared_major_dev_holds_already_is_left_untold_and_never_queued(world, capsys,
+                                                                            checks):
+    """PR 16's sequence (step#4793): the Monday update made zeta's major on top of the week's
+    lock, one commit on the ``dev`` commit it read; a session then took the major into ``dev``
+    in a commit of its own.  Its trial merge now moves the week's pinned versions alone, as
+    ``update/lock``'s does, but its own change still crosses zeta's major: left, told nothing
+    and never queued, whether its head's checks failed, as the landing check refuses the major
+    there, or passed."""
+    monday, taken = _taken(world)
+    head, merge = world.pull(16, {LOCK: _held("12.4.1", "2.0.0", "0.2.0")}, on=monday,
+                             onto=taken)
+    fake, plan = _GitHub([_node(16, head, merge, author=_by(_APP),
+                                 commits=_checks(checks, head))]), _Plan()
+    assert _run(world, fake, plan=plan) == (0, [])
+    assert (fake.writes, plan.sent) == ([], [])
+    assert fake.compare.asked == [(taken, head)]
+    assert f"#16 (update/16): {_IN_DEV}" in capsys.readouterr().out
+
+
+def test_a_branch_holding_another_s_commit_is_judged_from_the_commit_it_was_made_on(world,
+                                                                                   capsys):
+    """Someone pushed a second commit onto the prepared major's branch, moving pillow once
+    more within its major, before the session took the major: its head's parent would judge
+    that commit alone, a version moved, and tell its red checks; its own change is judged from
+    its merge base with ``dev``, the commit the Monday update made it on, so it is left, told
+    nothing."""
+    monday, taken = _taken(world)
+    first, _ = world.pull(16, {LOCK: _held("12.4.1", "2.0.0", "0.2.0")}, on=monday)
+    head, merge = world.pull(16, {LOCK: _held("12.4.2", "2.0.0", "0.2.0")}, on=first,
+                             onto=taken)
+    fake, plan = _GitHub([_node(16, head, merge, author=_by(_APP),
+                                 commits=_checks("FAILURE", head))]), _Plan()
+    assert _run(world, fake, plan=plan) == (0, [])
+    assert (fake.writes, plan.sent) == ([], [])
+    assert f"#16 (update/16): {_IN_DEV}" in capsys.readouterr().out
+
+
+def test_beside_it_the_week_s_lock_and_a_major_dev_lacks_are_judged_as_before(world, capsys):
+    """On the same ``dev``: the week's ``update/lock``, whose own change moves pinned versions
+    alone too, is queued at its head; rumdl's prepared major, whose trial merge still crosses
+    its major, waits for a card and is told so."""
+    monday, taken = _taken(world)
+    week, week_merge = world.pull(14, {LOCK: _held("12.4.1", "1.0.0", "0.2.0")}, on=monday,
+                                  onto=taken)
+    rumdl, rumdl_merge = world.pull(19, {LOCK: _held("12.4.1", "1.0.0", "0.3.0")}, on=monday,
+                                    onto=taken)
+    fake, plan = _GitHub([_node(14, week, week_merge, author=_by(_APP)),
+                          _node(19, rumdl, rumdl_merge, author=_by(_APP))]), _Plan()
+    assert _run(world, fake, plan=plan) == (0, [])
+    assert fake.writes == [("enqueue", "PR_14", week)]
+    assert fake.compare.asked == [(taken, week)]
+    assert [told["marks"] for told in plan.told()] == [[_marked("card rumdl 0.3")]]
+    out = capsys.readouterr().out
+    assert f"#14 (update/14): queued at {week[:12]}\n" in out
+    assert ("#19 (update/19): left: it does more than move pinned versions: uv.lock moves rumdl "
+            "from 0.2.0 to 0.3.0, a new major version; told the plan: ") in out
+
+
 #: A package the lock did not hold, which a lock change adds.
-_OLEFILE = ('\n[[package]]\nname = "olefile"\nversion = "0.47"\n'
-            'source = { registry = "https://pypi.org/simple" }\n'
-            'sdist = { url = "https://files.pythonhosted.org/packages/olefile-0.47.tar.gz", '
-            f'hash = "sha256:{"0" * 64}" }}\n')
+_OLEFILE = _package("olefile", "0.47")
 
 
 def test_a_major_beside_a_package_added_is_told_once_for_each_major(world):

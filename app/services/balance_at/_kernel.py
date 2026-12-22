@@ -54,12 +54,17 @@ import (plan step X-g2b; the slice used to live here as
 
 from collections import OrderedDict
 from decimal import Decimal
+from typing import TYPE_CHECKING
 
 from app.models.account import Account
 
 from ._asset_contributions import ContributionInputs
-from ._context import BalanceContext
 from . import _asset_fold
+
+if TYPE_CHECKING:
+    # Type-only: the read pass imports the seam, never the reverse
+    # (``_context``'s docstring, task#4520).
+    from ._context import BalanceContext
 
 
 def _modelled_columns(

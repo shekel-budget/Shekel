@@ -35,12 +35,12 @@ Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
 """
 
 from datetime import date
+from typing import TYPE_CHECKING
 
 from app.models.account import Account
 from app.services.cash_ledger import DefinitionRow, definition_cash_by_row
 from app.utils.plan_landing import landing_day
 
-from ._context import BalanceContext
 from ._definition_walk import (
     UnwrittenOccurrence,
     WalkedPaychecks,
@@ -48,6 +48,11 @@ from ._definition_walk import (
 )
 from ._plan_records import PlannedPayment
 from ._resolution import ResolvedLoan
+
+if TYPE_CHECKING:
+    # Type-only: the read pass imports the seam, never the reverse
+    # (``_context``'s docstring, task#4520).
+    from ._context import BalanceContext
 
 
 def estimated_from_definitions(

@@ -117,6 +117,11 @@ from app.services.recurrence._vocabulary import (
 #: inherits that rule without a second one being invented for it.
 _WEEKLY = PayCadence(FixedDays(7))
 
+#: The units whose occurrences can fall twice in one calendar month by their
+#: own stride, and so the only ones a per-month ceiling can bind
+#: (:func:`can_repeat_within_month`): paychecks and weeks.
+_STRIDE_UNITS = frozenset({RecurrenceUnitEnum.PERIOD, RecurrenceUnitEnum.WEEK})
+
 
 class RecurrenceFrequencyError(ShekelError):
     """A cadence names a unit with no yearly count.
@@ -183,7 +188,7 @@ class Cadence:
         """Return how many of this cadence's UNIT fit in a year, EXACTLY.
 
         The count before :attr:`interval_n` divides it -- 26 paychecks, 52
-        weeks, 12 months, 1 year -- and a whole number on every span
+        weeks, 12 months, 1 year, 12 statements -- and a whole number on every span
         ``app.ref_seeds`` states (1 and 12 both divide twelve), which is what
         makes it the right thing to hand a money conversion.
 
@@ -238,6 +243,15 @@ class Cadence:
             return pay_cadence.periods_per_year
         if self.unit is RecurrenceUnitEnum.WEEK:
             return _WEEKLY.periods_per_year
+        # A card's statements, which close once a month (plan step
+        # credit_card:CC-6, ruling#2671): Regulation Z's billing cycle is
+        # monthly, and the one exception, the transitional cycle a change of
+        # close day cuts, is a rate's rounding of the kind a 27-payday year
+        # already is above.  Its own arm because the unit is not measured in
+        # months -- its dates are the card's due dates, so its reference row
+        # holds no span and names no day of the month.
+        if self.unit is RecurrenceUnitEnum.DUE_DATE:
+            return MONTHS_PER_YEAR
         # Twelve over the span on the unit's reference row, the span the month
         # stride walks (finding#2801), so the two cannot disagree.  The
         # twelve is :data:`app.utils.money.MONTHS_PER_YEAR`, the MONEY constant,
@@ -482,18 +496,24 @@ def can_repeat_within_month(unit: RecurrenceUnitEnum) -> bool:
     (``_reading.recurrence_spec_with_cadence``) DROPS a stored ceiling where
     the stated unit cannot hold it, which is the arm the edit form's repair
     path meets, stating a calendar-month cadence over a stored paycheck one.
-    A stored row cannot meet it on its own unit:
+    A stored row on a unit measured in months cannot meet it on its own unit:
     ``ck_recurrence_rules_max_per_month_unit`` refuses that pair
-    (step#2302).
+    (step#2302).  That CHECK reads the unit's day-of-month flag, so it does not
+    refuse a ceiling on the due-date unit, which names no day of the month
+    and is no stride either; this predicate and the doors above it do.
 
-    Derived from :func:`has_day_of_month_coordinate` rather than from a second
-    list of units, which an adversarial review of plan step R7b-1 required of
-    that predicate's own source: a cadence measured in whole months fires at
-    most once a month by construction, so exactly the units WITHOUT a
-    day-of-month coordinate -- paychecks and weeks -- can put a second
-    occurrence in a month.  A ceiling on a monthly cadence would be a value
-    the walk can never read, which is the closed-set defect this package
-    removes rather than stores.
+    **A list of its own since plan step credit_card:CC-6**, where it was
+    derived from :func:`has_day_of_month_coordinate` until then: a cadence
+    measured in whole months fires at most once a month by construction, and
+    while every unit was either that or a stride, exactly the units WITHOUT a
+    day-of-month coordinate could put a second occurrence in a month.  The
+    due-date unit is neither.  It names no day of the month (the day is the
+    card's), and it falls due twice in a month only where a change of close
+    day cuts a short transitional cycle, where a ceiling would skip a
+    statement's payment.  So the class is the STRIDE units,
+    :data:`_STRIDE_UNITS`, stated once.  A ceiling on any other unit would be
+    a value the walk can never read usefully, which is the closed-set defect
+    this package removes rather than stores.
 
     Args:
         unit: The cadence unit.
@@ -501,7 +521,7 @@ def can_repeat_within_month(unit: RecurrenceUnitEnum) -> bool:
     Returns:
         ``True`` for the paycheck and week units.
     """
-    return not has_day_of_month_coordinate(unit)
+    return unit in _STRIDE_UNITS
 
 
 def unit_member(unit_id: int) -> RecurrenceUnitEnum:

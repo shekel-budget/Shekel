@@ -14,6 +14,7 @@ from app.exceptions import NotFoundError, ValidationError
 from app import ref_cache
 from app.enums import RoleEnum
 from app.services import status_seam
+from tests._cards import add_card
 from tests._test_helpers import (
     typed,
     generate_row_of,
@@ -56,11 +57,18 @@ class TestCreateEntry:
             assert entry.purchased_on == date(2026, 1, 5)
             assert entry.is_credit is False
 
-    def test_create_entry_credit(self, app, db, seed_user, seed_entry_template):
-        """Create a credit entry. is_credit flag is persisted."""
+    def test_create_entry_on_the_card(self, app, db, seed_user, seed_entry_template):
+        """A ticked purchase is filed ON the owner's card; the CC flag stays unwritten.
+
+        task#2930, ruling#2888: the tick says the money went on
+        the card, so the purchase's account is the card's, and the add door
+        writes no ``is_credit`` (the old lines keep theirs until step#1034).
+        """
         with app.app_context():
             txn = seed_entry_template["transaction"]
             user = seed_user["user"]
+            card = add_card(seed_user)
+            db.session.commit()
 
             entry = entry_service.create_entry(
                 transaction_id=txn.id,
@@ -69,11 +77,12 @@ class TestCreateEntry:
                     figure=typed(Decimal("75.00")),
                     description="Amazon order",
                     purchased_on=date(2026, 1, 6),
-                    is_credit=True,
+                    on_card=True,
                 ),
             )
 
-            assert entry.is_credit is True
+            assert entry.account_id == card.id
+            assert entry.is_credit is False
             assert entry.amount == Decimal("75.00")
 
     def test_create_entry_returns_flushed_id(

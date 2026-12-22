@@ -34,12 +34,14 @@ the app must be told (ruling **R-FL**) rather than one it can compute.
 **The two AMOUNT rows are two questions, not one split in half** (plan
 step X-au-b, ruling **R-FI**).  :mod:`._amount_source` answers *where does this
 row's amount come from* -- the figure the amount COLUMN holds or would hold,
-by a total dispatch over the five sources a row's amount can have.
+by a total dispatch over the five rules a row's amount can follow (the
+members of :class:`._amount_rule.AmountRule`).
 :mod:`._amounts` answers *what is this row worth to checking*, which composes
 that amount with an entered actual, an excluded status and an envelope's
 purchases.  The arrow runs one way: the second consumes the first.  The loan
 side has no analog for :mod:`._amount_source` because a loan payment's amount
-has exactly one source; a cash row's has five, and four of them are derived.
+has exactly one source; a cash row's follows one of five rules, and four of
+them are derived: only the first, the row's own figure, is stored.
 
 **The DEFINITION row answers for a row that does not exist yet** (plan step
 R16-b-2, ruling **R-R67**).  Rules 3 and 4 are functions of four columns a
@@ -47,7 +49,11 @@ generated transfer carries -- its definition, its due date, its paycheck's
 payday and its destination -- and :mod:`._definition_cash` states both arms
 over those VALUES; :mod:`._amount_source` delegates a written row to them,
 and the balance seam's ESTIMATED loan tier prices an occurrence no row answers
-yet through the same two, so a row and its estimate cannot part.
+yet through the same two, so a row and its estimate cannot part.  Which arm
+prices a definition is the one reading the row's classifier asks too
+(:func:`._amount_rule.transfer_definition_rule`, ruling#4548); the card's
+rule is not a function of those columns (ruling#4547), so that leaf
+refuses a card's worked-out payment by name.
 A transaction template's occurrence is priced there too (plan step
 ``pay_calendar:C9``, task#3940): rule 2 on the saved or projected
 paycheck its row would live in, rule 3 on its due date, by the arms a written
@@ -94,7 +100,7 @@ parent's projection onto its two accounts, :func:`planned_cash_rows`
 derives them from the parent through
 :mod:`app.services.transfer_legs`, and :func:`planned_deltas` prices each as
 that parent (:func:`._amount_source._resolve_transfer_amount`) -- the same
-figure amount rule 5 answered for the shadow row a leg replaces, with the
+figure the TRANSFER rule answered for the shadow row a leg replaced, with the
 shadow taken out of the walk.
 The split: the PLAN half of a transfer derives from ``budget.transfers``, and
 since plan step ``X-bi-4a`` a SETTLED side is its DATED covering movement
@@ -215,8 +221,10 @@ from ._amount_basis import (
 from ._amount_rule import (
     AmountRule,
     amount_rule,
+    is_card_payment_definition,
     is_loan_payment_definition,
     transfer_amount_rule,
+    transfer_definition_rule,
 )
 from ._definition_cash import (
     DefinitionDay,
@@ -241,6 +249,7 @@ from ._amounts import (
     contributions_by_key,
     contributions_by_key_or_none,
     settled_contribution,
+    whole_amounts_by_key,
 )
 from ._carry import unspent_budget
 from ._inputs import load_definition_inputs, load_settlement_inputs
@@ -294,6 +303,7 @@ from ._facts import (
     resolve_anchor,
 )
 from ._flows import planned_deltas
+from ._movement_scope import rows_moving_money_on
 from ._openings import (
     BooksStart,
     BooksStartKind,
@@ -343,8 +353,10 @@ __all__ = [
     "books_starts",
     "amount_rule",
     "definition_cash_by_row",
+    "is_card_payment_definition",
     "is_loan_payment_definition",
     "transfer_amount_rule",
+    "transfer_definition_rule",
     "amounts_by_key",
     "amounts_by_key_or_none",
     "account_opening_fact",
@@ -384,6 +396,7 @@ __all__ = [
     "reject_loan_start_on_or_after_records",
     "reject_movement_before_books_open",
     "required_books_start",
+    "rows_moving_money_on",
     "settled_amounts_by_key",
     "settled_cash_facts",
     "stated_prices",
@@ -391,4 +404,5 @@ __all__ = [
     "transaction_definition_cash_by_row",
     "unspent_budget",
     "walk_cash_ledger",
+    "whole_amounts_by_key",
 ]

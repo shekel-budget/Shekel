@@ -42,7 +42,7 @@ Review: Josh, 2026-12-21 (asked whether to commit this change, its column,
 key, superkey, widened CHECK, index and refusing downgrade: "Approve").
 
 Revision ID: 846687c4c05e
-Revises: e7b4a91d05c2
+Revises: 21ee71039006
 Create Date: 2026-12-21 16:31:40.000000
 """
 import sqlalchemy as sa
@@ -50,7 +50,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision = '846687c4c05e'
-down_revision = 'e7b4a91d05c2'
+down_revision = '21ee71039006'
 branch_labels = None
 depends_on = None
 

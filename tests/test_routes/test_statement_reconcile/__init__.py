@@ -16,4 +16,7 @@ a browser would submit, unticked checkboxes and all.
 A 404 from the URL MAP and a 404 from the ownership gate are indistinguishable
 in a response, so moving or renaming a route leaves its IDOR control passing
 and guarding nothing -- measured once on a door that DESTROYS budget rows.
+
+The statement-match builders are the one way a test stages a bank line, a
+scope and an accepted act as the app does.
 """

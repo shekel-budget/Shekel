@@ -12,9 +12,10 @@ the tables leaf of ``S11``; ruling **R-SAL42**, which amends **R-SAL41** and
     salary.pay_stub_withholdings   what the stub shows for one TAX
     salary.pay_stub_one_offs       a named amount the paycheck lines do not hold
 
-**Every column of the three child tables is required**, so a row that is two
-things at once -- a paycheck line's amount that is also a tax, a one-off with no
-kind -- cannot exist, and neither can a duplicate WITHIN a table: one amount per
+**Every column of the three child tables is required** but a tax's
+year-to-date figure (below), so a row that is two things at once -- a paycheck
+line's amount that is also a tax, a one-off with no kind -- cannot exist, and
+neither can a duplicate WITHIN a table: one amount per
 paycheck line, one per tax, one one-off per name, each per stub.  The ruling's
 own words were "Every column is required, so a row that is two things at once
 or a duplicate can't exist"; **a duplicate ACROSS tables is not structural** --
@@ -27,6 +28,13 @@ on the line instead") beside its printed-net check.
 from the lines (rule 14); the printed gross and net are typed once at the entry
 door as checks against the lines and never kept (rulings **R-SAL99** and
 **R-SAL42**).
+
+**The year-to-date column IS stored** (step#2637; rulings ruling#5247 and
+ruling#5249): the gross on the stub's row (``PayStub.ytd_gross``) and each
+tax's beside its amount (``PayStubWithholding.ytd_amount``).  Unlike this
+paycheck's gross, nothing on the stub derives it: it is the employer's count
+of the year's earlier paychecks, and the stub is its one home.  Both are
+nullable for the stubs saved before they existed, and for those alone.
 
 **What a stub line records is its own** (ruling **R-SAL58**, "Stub records its
 kind", plan step ``S11-c-1``, which retired **R-SAL56**'s refusal before it was
@@ -115,6 +123,11 @@ class PayStub(OptimisticLockMixin, TimestampMixin, db.Model):
           reaches backward too.
       ``notes``           -- free text.  Nullable: a stub needs no annotation to
           be valid.
+      ``ytd_gross``       -- the year-to-date gross the stub prints beside its
+          gross (step#2637, ruling#5247), this paycheck's included, so never
+          below the base pay it holds (``ck_pay_stubs_ytd_gross_covers_base_pay``).
+          ``NULL`` only on a stub saved before the column existed: the entry
+          door requires it on every save (ruling#5249).
 
     ``salary_profile_id`` is declared here rather than taken from
     :class:`~app.models.mixins.SalaryProfileScopedMixin`, whose ``CASCADE`` this
@@ -148,6 +161,13 @@ class PayStub(OptimisticLockMixin, TimestampMixin, db.Model):
             "version_id > 0",
             name="ck_pay_stubs_version_id_positive",
         ),
+        # The year to date holds this paycheck's gross, which holds its base
+        # pay; so it is above zero too, through the base pay's own CHECK.  The
+        # door refuses first, against the printed gross itself.
+        db.CheckConstraint(
+            "ytd_gross >= base_pay",
+            name="ck_pay_stubs_ytd_gross_covers_base_pay",
+        ),
         {"schema": "salary"},
     )
 
@@ -171,6 +191,10 @@ class PayStub(OptimisticLockMixin, TimestampMixin, db.Model):
         server_default=db.text("true"),
     )
     notes = db.Column(db.Text)
+    # Nullable for the stubs saved before the column existed, which were
+    # transcribed without their year-to-date column; nothing the app holds
+    # can stand in for one.  Every save through the door fills it.
+    ytd_gross = db.Column(db.Numeric(12, 2))
     # version_id + its version_id_col mapper config: from OptimisticLockMixin.
     # created_at / updated_at: from TimestampMixin.
 
@@ -287,6 +311,13 @@ class PayStubWithholding(db.Model):
     ``$0.00`` is a real figure (a federal line fully offset by credits), which is
     why the bound is ``>= 0``; which taxes a job's stub MUST carry is the entry
     door's rule, not this table's.
+
+    ``ytd_amount`` is the year-to-date figure the stub prints beside the tax
+    (step#2637, ruling#5247), this paycheck's included, so never below
+    ``amount`` (``ck_pay_stub_withholdings_ytd_covers_amount``).  ``NULL`` only
+    on a stub saved before the column existed: the entry door requires it on
+    every save (ruling#5249), and refuses one above the stub's year-to-date
+    gross, a rule across two tables that no CHECK can state.
     """
 
     __tablename__ = "pay_stub_withholdings"
@@ -298,6 +329,12 @@ class PayStubWithholding(db.Model):
         db.CheckConstraint(
             "amount >= 0",
             name="ck_pay_stub_withholdings_nonneg_amount",
+        ),
+        # Never below this paycheck's own figure, and so never negative
+        # through ``amount``'s CHECK.
+        db.CheckConstraint(
+            "ytd_amount >= amount",
+            name="ck_pay_stub_withholdings_ytd_covers_amount",
         ),
         {"schema": "salary"},
     )
@@ -322,6 +359,9 @@ class PayStubWithholding(db.Model):
         nullable=False,
     )
     amount = db.Column(db.Numeric(12, 2), nullable=False)
+    # Nullable for the stubs saved before the column existed, as
+    # ``PayStub.ytd_gross`` is and for the same reason.
+    ytd_amount = db.Column(db.Numeric(12, 2))
 
     pay_stub = db.relationship("PayStub", back_populates="withholdings")
 

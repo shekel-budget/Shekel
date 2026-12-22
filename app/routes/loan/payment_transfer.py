@@ -416,7 +416,7 @@ def track_payment(account_id, template_id):
     owner has not overridden stores no figure either: it declares its
     definition (``TEMPLATE``, since plan step X-au-f), and which rule prices
     it is read live off the definition (ruling **R-FK**,
-    ``cash_ledger._amount_rule._rule_within_transfer_definition``): amount
+    ``cash_ledger.transfer_definition_rule``, ruling#4548): amount
     rule 4 once a settings row exists, in either mode, the mode picking the
     arm; rule 3, the definition's series, for a legacy manual payment with no
     settings row.  So the flip moves a legacy payment's rows from rule 3 to

@@ -107,7 +107,6 @@ conftest.py
 # Read by the linters, pre-commit and CI on the host; nothing in the
 # container runs a linter.
 .pylintrc
-.markdownlint.json
 .rumdl.toml
 .djlint_rules.yaml
 .djlintrc

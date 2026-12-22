@@ -249,12 +249,14 @@ class RuleFiling:
 #: undo control is a form rather than a sentence -- flash messages ride in the
 #: signed session cookie, where the review screen has already measured nine
 #: batch sentences overflowing the 4 KB a browser stores.  So the list is a
-#: bound one, newest first, exactly as the imports table beside it is.
+#: bound one, newest first.
 #:
-#: 20 for the reason ``import_history``'s limit is 20: it is a page section,
-#: and an account whose rules file weekly for years would otherwise render
-#: thousands of rows.  The page SAYS the bound, which is the half
-#: ``import_history`` had to be corrected for (finding **N-330**).
+#: 20 because it is a page section, and an account whose rules file weekly for
+#: years would otherwise render thousands of rows.  The card SAYS the bound and
+#: names the Reconcile tab that lists every act, which is what keeps the
+#: truncation from hiding one: the imports table beside it said its bound too
+#: (finding **N-330**) and still hid every import past it until step#1241
+#: gave it pages.
 RECEIPT_LIMIT: int = 20
 
 

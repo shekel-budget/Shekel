@@ -174,17 +174,23 @@ def pytest_make_collect_report():
     not a guarantee: nothing structural stops a new test sharing state, so the
     message says where each kind of state belongs instead.
 
-    **A collection error, not a usage error** (ruling#3814).  A
-    ``pytest.UsageError`` raised from ``pytest_collection_modifyitems`` says
-    nothing under xdist, measured 2026-11-13 on throwaway test files: pytest
-    calls ``pytest_collection_finish`` in a ``finally``, so the worker reports
-    its whole collection, then dies on the error, and the controller crashes on
-    xdist's own assertion naming one test.  A failed collection report is what
-    xdist forwards from a worker by design.  Measured the same day, this
-    wrapper's error printed under ``-n 0`` and ``-n 2`` and in shards 0/6 and
-    3/6, since collection comes before the shard narrows anything.  Under
-    xdist the other files' tests still run and the run ends red (exit 1), as for
-    any file that fails to collect; without it the run stops (exit 2).
+    **A collection error, not a usage error** (ruling#3814).  A failed
+    collection report is how pytest itself refuses a bad test definition, and
+    xdist forwards one from a worker by design, so the choice stands on an xdist
+    that carries a usage error back too (3.9.0, below).  This wrapper's error
+    prints under ``-n 0`` and ``-n 2`` and in shards 0/6 and 3/6, since
+    collection comes before the shard narrows anything: measured
+    2026-11-13 on pytest-xdist 3.8.0 and 2026-12-21 on 3.9.0.  Under xdist the
+    other files' tests still run and the run ends red (exit 1), as for any file
+    that fails to collect; without it the run stops (exit 2).  A
+    ``pytest.UsageError`` raised from ``pytest_collection_modifyitems`` stops
+    the run before any test, and on xdist 3.8.0 it said nothing, measured on
+    throwaway test files 2026-11-13 and again 2026-12-21: pytest calls
+    ``pytest_collection_finish`` in a ``finally``, so the worker reported its
+    whole collection, then died on the error, and the controller crashed on
+    xdist's own assertion naming one test (exit 3).  3.9.0 carries a worker's
+    usage error to the controller, which prints it and exits 4 (xdist's #109,
+    measured 2026-12-21).
 
     Each node is read through ``get_closest_marker``, which finds a mark set on
     it, its class, its module or one of its parameters.  pytest reads a class's

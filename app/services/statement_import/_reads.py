@@ -14,6 +14,9 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
 
+from sqlalchemy.orm import InstrumentedAttribute
+
+from app.exceptions import NotFoundError
 from app.extensions import db
 from app.models.account import Account
 from app.models.merchant_rule import MerchantRule
@@ -304,24 +307,73 @@ def lines_by_import(account_id: int) -> "dict[int, OwnedLines]":
     }
 
 
+def _orphan_merchants_by(
+    account_id: int, holder: "InstrumentedAttribute[int]",
+) -> "dict[int, list[int]]":
+    """Return which merchants each value of *holder* is the ONLY one still naming.
+
+    **THE one spelling of the question both removal doors ask** (step#1241,
+    ``CLAUDE.md`` rule 14): a merchant is forgotten when no surviving sighting
+    names it and no standing rule is about it (plan step
+    ``bank_import:X-gd-1``; the key moved onto the sighting at
+    ``bank_import:X-f6b-1b``, ruling **R-BI16**).  A removal takes every
+    sighting sharing one value of a column -- an import's, or a line's -- so
+    it orphans exactly the unanswered merchants whose naming sightings ALL
+    share that value.  ONE distinct value across them means the removal of
+    that value takes the last; a merchant two values name survives either
+    removal and is absent here.  Served by
+    ``idx_statement_line_sightings_account_merchant``.
+
+    Args:
+        account_id: The account whose sightings to read.  The sightings'
+            account is what scopes it; a sighting's merchant is held to its
+            account by ``fk_statement_line_sightings_merchant_account``.
+        holder: The sighting column a removal empties of sightings:
+            :attr:`~app.models.statement_import.StatementLineSighting.import_id`
+            or ``.line_id``.
+
+    Returns:
+        ``{holder_value: [merchant_id, ...]}``, each list ascending, covering
+        only the values whose removal would orphan a merchant.
+    """
+    answered = (
+        db.session.query(MerchantRule.merchant_id)
+        .filter(MerchantRule.account_id == account_id)
+    )
+    rows = (
+        db.session.query(db.func.min(holder), StatementLineSighting.merchant_id)
+        .filter(
+            StatementLineSighting.account_id == account_id,
+            StatementLineSighting.merchant_id.isnot(None),
+            StatementLineSighting.merchant_id.notin_(answered),
+        )
+        .group_by(StatementLineSighting.merchant_id)
+        .having(db.func.count(db.distinct(holder)) == 1)
+        .order_by(StatementLineSighting.merchant_id)
+        .all()
+    )
+    by_holder: "dict[int, list[int]]" = {}
+    for value, merchant_id in rows:
+        by_holder.setdefault(value, []).append(merchant_id)
+    return by_holder
+
+
 def orphan_merchants_by_import(account_id: int) -> "dict[int, list[int]]":
     """Return which merchants each import is the ONLY thing still naming.
 
-    Plan step ``bank_import:X-gr``, finding **BI-490**.  A merchant is swept
-    when no surviving sighting names it and no standing rule is about it
-    (plan step ``bank_import:X-gd-1``; the key moved onto the sighting at
-    ``bank_import:X-f6b-1b``, ruling **R-BI16**), so deleting an import
-    orphans exactly the unanswered merchants that only its own sightings
-    name.  **ONE derivation for the confirmation and the act**,
-    :func:`matches_by_import`' rule: :func:`import_history` takes ``len()``
-    of each list to say what a delete would forget, and
-    :func:`~._undo.delete_import` deletes the list.  The act swept the table
-    AFTER the rows were gone until this step, which answered a different
-    question -- *what is orphaned now* -- and a preview could only have
-    agreed with it by an invariant rather than by being the same read.  Over
-    one stored state the two are one count; across the window between the
-    page's GET and the act's POST a concurrent write makes the act REFUSE
-    rather than diverge (:func:`~._undo._forget_merchants`).
+    Plan step ``bank_import:X-gr``, finding **BI-490**: deleting an import
+    takes its sightings, so it orphans exactly the unanswered merchants that
+    only its own sightings name (:func:`_orphan_merchants_by`).  **ONE
+    derivation for the confirmation and the act**, :func:`matches_by_import`'
+    rule: :func:`import_history` takes ``len()`` of each list to say what a
+    delete would forget, and :func:`~._undo.delete_import` deletes the list.
+    The act swept the table AFTER the rows were gone until this step, which
+    answered a different question -- *what is orphaned now* -- and a preview
+    could only have agreed with it by an invariant rather than by being the
+    same read.  Over one stored state the two are one count; across the
+    window between the page's GET and the act's POST a concurrent write makes
+    the act REFUSE rather than diverge
+    (:func:`~._merchants.forget_merchants`).
 
     **Read over the SIGHTINGS and not over the lines' derived merchant**,
     because that is the question: an import's deletion takes its sightings,
@@ -339,45 +391,36 @@ def orphan_merchants_by_import(account_id: int) -> "dict[int, list[int]]":
     named by no line.
 
     Args:
-        account_id: The account whose imports to read.  The sightings'
-            account is what scopes it; a sighting's merchant is held to its
-            account by ``fk_statement_line_sightings_merchant_account``.
+        account_id: The account whose imports to read.
 
     Returns:
         ``{import_id: [merchant_id, ...]}``, each list ascending, covering
         only the imports that would orphan a merchant.  An import with none is
         absent, and both callers read that as the empty list.
     """
-    answered = (
-        db.session.query(MerchantRule.merchant_id)
-        .filter(MerchantRule.account_id == account_id)
-    )
-    # ONE distinct import across every sighting naming the merchant means
-    # that import's sightings are all that name it, so its deletion takes the
-    # last one.  A merchant two imports' sightings name survives either
-    # import's deletion and is absent here.  Served by
-    # ``idx_statement_line_sightings_account_merchant``.
-    rows = (
-        db.session.query(
-            db.func.min(StatementLineSighting.import_id),
-            StatementLineSighting.merchant_id,
-        )
-        .filter(
-            StatementLineSighting.account_id == account_id,
-            StatementLineSighting.merchant_id.isnot(None),
-            StatementLineSighting.merchant_id.notin_(answered),
-        )
-        .group_by(StatementLineSighting.merchant_id)
-        .having(
-            db.func.count(db.distinct(StatementLineSighting.import_id)) == 1,
-        )
-        .order_by(StatementLineSighting.merchant_id)
-        .all()
-    )
-    by_import: "dict[int, list[int]]" = {}
-    for import_id, merchant_id in rows:
-        by_import.setdefault(import_id, []).append(merchant_id)
-    return by_import
+    return _orphan_merchants_by(account_id, StatementLineSighting.import_id)
+
+
+def orphan_merchants_by_line(account_id: int) -> "dict[int, list[int]]":
+    """Return which merchants each recorded line is the ONLY thing still naming.
+
+    step#1241 (ruling#5281): removing one line takes every sighting of it,
+    whichever imports wrote them, so it orphans the unanswered merchants that
+    only that line's sightings name (:func:`_orphan_merchants_by`).  ONE
+    derivation for the confirmation and the act, as
+    :func:`orphan_merchants_by_import` is for an import:
+    :func:`~._line_removal.lines_posted_on` previews the list and
+    :func:`~._line_removal.remove_line` deletes it.
+
+    Args:
+        account_id: The account whose lines to read.
+
+    Returns:
+        ``{line_id: [merchant_id, ...]}``, each list ascending, covering only
+        the lines that would orphan a merchant.  A line with none is absent,
+        and both callers read that as the empty list.
+    """
+    return _orphan_merchants_by(account_id, StatementLineSighting.line_id)
 
 
 @dataclass(frozen=True)
@@ -528,7 +571,11 @@ class ImportRecord:  # pylint: disable=too-many-instance-attributes
         file_name: What was uploaded.
         declared_start: The first day the import declared it answers for.
         declared_end: The last.
-        line_count: Lines the file held -- the sightings this import wrote.
+        line_count: Lines this file showed that are still recorded -- the
+            sightings this import wrote that stand.  What the file held
+            until a line it showed is removed on its own (step#1241): that
+            takes the line's every sighting, so the count of each import
+            that showed it drops by one while the file is unchanged.
         recorded_count: Lines this act was the first to sight.  The
             difference from :attr:`line_count` is the overlap with what was
             already known, and showing it is what makes idempotency VISIBLE.
@@ -555,10 +602,109 @@ class ImportRecord:  # pylint: disable=too-many-instance-attributes
     balance: "ImportedBalance | None"
 
 
+#: How many imports one page of the statements page's imports table lists.
+#:
+#: 20, the bound the table held before it had pages (finding#1458): a page
+#: section an owner reads at a glance.  Until step#1241 it was the ONLY page,
+#: so an import older than the twentieth could not be reached at all -- and
+#: the oldest import is the one that first sighted nearly every line, which
+#: is the one the import refusals most often send the owner to delete.
+IMPORTS_PER_PAGE: int = 20
+
+
+def _pages_for(import_count: int) -> int:
+    """Return how many pages *import_count* imports fill, which is at least one.
+
+    Ceiling division by :data:`IMPORTS_PER_PAGE`: 20 imports fill one page and
+    21 fill two.  **At least one**, because an account nobody has imported into
+    still has its one page, which shows that nothing is recorded; the last
+    page is never page 0.
+
+    Args:
+        import_count: How many imports the account has.
+
+    Returns:
+        The number of the last page.
+    """
+    return max(1, (import_count + IMPORTS_PER_PAGE - 1) // IMPORTS_PER_PAGE)
+
+
+def _import_count(account_id: int) -> int:
+    """Return how many imports *account_id* has, every page's together.
+
+    Narrowed by account alone, as :func:`import_history` narrows its rows: an
+    import belongs to one account, and the route has already proved that
+    account is the caller's.
+
+    Args:
+        account_id: The account whose imports to count.
+
+    Returns:
+        The count, zero for an account nobody has imported into.
+    """
+    return (
+        db.session.query(db.func.count(StatementImport.id))
+        .filter(StatementImport.account_id == account_id)
+        .scalar()
+    )
+
+
+def last_import_page(account_id: int) -> int:
+    """Return the number of the last (oldest) page of *account_id*'s imports.
+
+    For the delete door, which comes back to the page it was pressed on or to
+    this one when that page is gone: deleting the only import on the last page
+    takes that page with it.  The same count and the same arithmetic
+    :func:`import_history` pages by, so the door can never land on a page
+    the reader would refuse.
+
+    Args:
+        account_id: The account whose imports to count.
+
+    Returns:
+        The last page's number, from 1.
+    """
+    return _pages_for(_import_count(account_id))
+
+
+@dataclass(frozen=True)
+class ImportPage:
+    """One page of an account's imports, newest first, and where it sits.
+
+    step#1241 (finding#1458, ruling#5281): the table listed the 20 newest
+    imports and no more, so an older one could not be reached to be deleted.
+
+    Attributes:
+        records: The imports on this page, newest first by
+            :meth:`~app.models.statement_import.StatementImport.act_order`,
+            at most :data:`IMPORTS_PER_PAGE` of them.  Empty only on the one
+            page of an account nobody has imported into.
+        number: Which page this is, the newest being 1.
+        import_count: How many imports the account has, every page's
+            together.
+    """
+
+    records: "list[ImportRecord]"
+    number: int
+    import_count: int
+
+    @property
+    def page_count(self) -> int:
+        """Return how many pages the account's imports fill, at least one.
+
+        Derived from :attr:`import_count` rather than stored beside it, by the
+        one arithmetic :func:`last_import_page` uses.
+
+        Returns:
+            The number of the last page.
+        """
+        return _pages_for(self.import_count)
+
+
 def import_history(
-    owner_id: int, account_id: int, record: BankRecord, limit: int = 20,
-) -> "list[ImportRecord]":
-    """Return *account_id*'s most recent imports, newest first.
+    owner_id: int, account_id: int, record: BankRecord, page: int = 1,
+) -> ImportPage:
+    """Return one page of *account_id*'s imports, newest first.
 
     Args:
         owner_id: The user the route proved owns the account.  **Taken
@@ -571,37 +717,45 @@ def import_history(
             stands and how firmly, and which was withdrawn and why.  ONE read
             for every import on the page (plan step ``balance:X-bj-1``), and the
             caller's, because :func:`recorded_span` states its days from it.
-        limit: How many to return.  Bounded rather than unbounded because this
-            feeds a page section, and an account imported weekly for years
-            would otherwise render thousands of rows.
-            **The page SAYS SO, and until 2026-08-20 this docstring claimed it
-            did while the section heading was the bare word "Imports".**  That
-            became load-bearing when plan step ``bank_import:X-f6a-4`` put a
-            destructive control inside the truncated table and wrote two
-            refusal messages promising it is there: the oldest import is
-            the one that first sighted nearly every line and is the first
-            to fall off a newest-first list.  Finding
-            **N-330** owns raising or paging the bound; saying it is what stops
-            the truncation being silent meanwhile.  Found by adversarial
-            financial review 2026-08-20.
+        page: Which page, the newest being 1 (:data:`IMPORTS_PER_PAGE` to a
+            page).  **Paged rather than bounded since step#1241**
+            (finding#1458): the table listed the 20 newest and stopped,
+            while two import refusals promised a repair inside it, and the
+            oldest import -- the one that first sighted nearly every line --
+            is the first to fall off a newest-first list.  Saying the bound
+            on the page (finding **N-330**, 2026-08-20) stopped the
+            truncation being silent; pages make every import reachable.
 
     Returns:
-        One :class:`ImportRecord` per import, newest first.  **Values rather
-        than ORM rows** (plan step ``bank_import:X-f6a-4``): the page needs two
-        facts that are not columns -- what an import still owns, and what
-        undoing it would release -- and a template reaching through a mapped
-        row for one and a passed-in map for the other is two shapes for one
-        table section.
+        The :class:`ImportPage`: one :class:`ImportRecord` per import on the
+        page, newest first, with how many imports there are in all.
+        **Values rather than ORM rows** (plan step ``bank_import:X-f6a-4``):
+        the page needs two facts that are not columns -- what an import still
+        owns, and what undoing it would release -- and a template reaching
+        through a mapped row for one and a passed-in map for the other is two
+        shapes for one table section.
+
+    Raises:
+        NotFoundError: When *page* is not one of the account's pages, from 1
+            to :func:`last_import_page`.  An account with no import has page
+            1, empty.
     """
+    import_count = _import_count(account_id)
+    if not 1 <= page <= _pages_for(import_count):
+        raise NotFoundError(
+            f"Account {account_id} has no page {page} of imports: it has "
+            f"{_pages_for(import_count)}."
+        )
     imports = (
         db.session.query(StatementImport)
         .filter(StatementImport.account_id == account_id)
         .order_by(*(column.desc() for column in StatementImport.act_order()))
-        .limit(limit)
+        .offset((page - 1) * IMPORTS_PER_PAGE)
+        .limit(IMPORTS_PER_PAGE)
         .all()
     )
     if not imports:
-        return []
+        return ImportPage(records=[], number=page, import_count=import_count)
     # ONE aggregate for the two counts of every import on the page (plan
     # step ``bank_import:X-f6b-1``); an import absent from it wrote no
     # sighting, which is the file showing no line that R-BAL71 admits.
@@ -615,12 +769,17 @@ def import_history(
     # ONE derivation, shared with the act: the delete releases every match
     # naming one of this import's lines, and what each release removes is that
     # door's answer rather than this page's guess.  **Bounded to the acts the
-    # rendered imports actually name**, because this page shows at most
-    # *limit* of them and an unbounded fold cost 475 queries on a 230-act
-    # account (adversarial security review 2026-08-24).
+    # imports on THIS page name**, because an unbounded fold cost 475 queries
+    # on a 230-act account (adversarial security review 2026-08-24).  *Until
+    # step#1241 this comment said so while the fold read every import's acts,
+    # the page's and every one past it.*
     removals = removals_by_match(
         owner_id, account_id,
-        {match_id for ids in by_import.values() for match_id in ids},
+        {
+            match_id
+            for row in imports
+            for match_id in by_import.get(row.id, ())
+        },
     )
     # ONE aggregate for every rendered import, shared with the act that
     # performs the delete -- see :func:`skips_by_import`.
@@ -641,7 +800,7 @@ def import_history(
     balances = _imported_balances(imports, record)
     owned = lines_by_import(account_id)
     orphans = orphan_merchants_by_import(account_id)
-    return [
+    records = [
         ImportRecord(
             import_id=row.id,
             created_at=row.created_at,
@@ -667,6 +826,7 @@ def import_history(
         )
         for row in imports
     ]
+    return ImportPage(records=records, number=page, import_count=import_count)
 
 
 def _imported_balances(
@@ -716,7 +876,8 @@ def _imported_balances(
             evidence=record.evidence[row.id] if stands else None,
             release=None if release is None else PlacementRelease(
                 placed_on=level.observed_on,
-                # ``None`` once the import responsible is deleted.
+                # ``None`` once the import responsible is deleted, and for
+                # a line removed on its own, whose release names no import.
                 by_file_name=causes.get(release.released_by_import_id),
                 lines_changed_from=release.lines_changed_from,
                 released_at=release.created_at,

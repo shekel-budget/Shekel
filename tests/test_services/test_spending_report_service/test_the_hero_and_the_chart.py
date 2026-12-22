@@ -13,6 +13,7 @@ from app.models.pay_period import PayPeriod
 from app.services import spending_analysis
 from app.services.cash_flow_set import AttributionSpan, CashFlowSet, Paychecks
 from app.services.pay_calendar import PayCalendar
+from app.services.balance_at import BalanceContext
 from app.services.spending_report_service import (
     Comparison,
     SpendingWindow,
@@ -94,7 +95,7 @@ class TestHero:
             db.session.commit()
 
             report = compute_spending_report(
-                seed_user["user"].id, _pp_window(seed_periods[1]),
+                BalanceContext.build(seed_user["user"].id), _pp_window(seed_periods[1]),
                 user_settings=None,
             )
             assert report.hero.spent_total == Decimal("1500.00")
@@ -109,7 +110,7 @@ class TestHero:
             db.session.commit()
 
             report = compute_spending_report(
-                seed_user["user"].id, _pp_window(seed_periods[0]),
+                BalanceContext.build(seed_user["user"].id), _pp_window(seed_periods[0]),
                 user_settings=None,
             )
             assert report.hero.vs_prior.baseline is None
@@ -127,7 +128,7 @@ class TestHero:
             db.session.commit()
 
             report = compute_spending_report(
-                seed_user["user"].id, _pp_window(seed_periods[1]),
+                BalanceContext.build(seed_user["user"].id), _pp_window(seed_periods[1]),
                 user_settings=None,
             )
             assert report.hero.vs_prior.baseline == Decimal("0")
@@ -149,7 +150,7 @@ class TestHero:
             db.session.commit()
 
             report = compute_spending_report(
-                seed_user["user"].id, _pp_window(seed_periods[6]),
+                BalanceContext.build(seed_user["user"].id), _pp_window(seed_periods[6]),
                 user_settings=None,
             )
             assert report.hero.vs_average.baseline == Decimal("350.00")
@@ -163,7 +164,7 @@ class TestHero:
             db.session.commit()
 
             report = compute_spending_report(
-                seed_user["user"].id, _pp_window(seed_periods[0]),
+                BalanceContext.build(seed_user["user"].id), _pp_window(seed_periods[0]),
                 user_settings=None,
             )
             assert report.hero.vs_average.baseline is None
@@ -190,7 +191,7 @@ class TestHero:
             db.session.commit()
 
             report = compute_spending_report(
-                seed_user["user"].id, _pp_window(seed_periods[0]),
+                BalanceContext.build(seed_user["user"].id), _pp_window(seed_periods[0]),
                 user_settings=None,
             )
             timing = report.hero.payment_timing
@@ -444,7 +445,7 @@ class TestTheChartReadsTheDerivedOrdinal:
             db.session.commit()
 
             report = compute_spending_report(
-                seed_user["user"].id,
+                BalanceContext.build(seed_user["user"].id),
                 SpendingWindow(window_type="pay_period",
                                period_id=foreign[5].id),
                                user_settings=None,
@@ -505,7 +506,7 @@ class TestTheChartReadsTheDerivedOrdinal:
             with _pay_period_selects(db.engine) as selects, \
                     pay_periods_hydrated() as hydrated:
                 compute_spending_report(
-                    seed_user["user"].id, _pp_window(seed_periods[9]),
+                    BalanceContext.build(seed_user["user"].id), _pp_window(seed_periods[9]),
                     user_settings=None,
                 )
 
@@ -600,7 +601,7 @@ class TestSeries:
             db.session.commit()
 
             report = compute_spending_report(
-                seed_user["user"].id, _pp_window(seed_periods[2]),
+                BalanceContext.build(seed_user["user"].id), _pp_window(seed_periods[2]),
                 user_settings=None,
             )
             series = report.series
@@ -631,7 +632,7 @@ class TestSeries:
             db.session.commit()
 
             report = compute_spending_report(
-                seed_user["user"].id,
+                BalanceContext.build(seed_user["user"].id),
                 SpendingWindow(window_type="month", month=3, year=2026),
                 user_settings=None,
             )
@@ -662,7 +663,7 @@ class TestSeries:
             db.session.commit()
 
             report = compute_spending_report(
-                seed_user["user"].id,
+                BalanceContext.build(seed_user["user"].id),
                 SpendingWindow(window_type="year", year=2026),
                 user_settings=None,
             )
@@ -694,7 +695,7 @@ class TestSeries:
             db.session.commit()
 
             report = compute_spending_report(
-                seed_user["user"].id,
+                BalanceContext.build(seed_user["user"].id),
                 SpendingWindow(window_type="month", month=3, year=2026),
                 user_settings=None,
             )

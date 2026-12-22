@@ -1,0 +1,108 @@
+"""The Books vs bank page and the Reconcile hero name a card's purchase waiting to post.
+
+Plan step **credit_card:CC-6**, its task#5379 (**ruling#5371**, answer A), on screen: the
+example of ``tests/test_services/test_books_vs_bank_names_what_waits.py``, a $55.00
+purchase ticked CC on Jan 18 that the bank has not posted, read on Jan 22.  Each case reads
+the words the owner sees, and the last that they are gone once the bank posts it and its
+line is matched.
+"""
+
+from datetime import date
+
+from app.extensions import db
+from tests._test_helpers import freeze_today
+from tests.test_services.test_books_vs_bank_names_what_waits import (
+    _JAN_18,
+    _JAN_22,
+    _JAN_23,
+    _JAN_28,
+    _example,
+    _line_on,
+    _match,
+)
+from tests.test_services.test_statement_import._placement_builder import _seed_import
+
+
+def _said(auth_client, path):
+    """Return the page's words with every run of whitespace made one space."""
+    response = auth_client.get(path)
+    assert response.status_code == 200
+    return " ".join(response.get_data(as_text=True).split())
+
+
+class TestTheBooksVersusBankPage:
+    """The total, the day and the gap each say what waits."""
+
+    def test_it_names_the_purchase_waiting_and_no_day_disagrees(
+        self, auth_client, seed_user, seed_periods, monkeypatch,
+    ):
+        """-$55.00 waiting in total, on Jan 18's row and in its gap; 0 days disagree."""
+        freeze_today(monkeypatch, _JAN_22)
+        card, _movement, _bill = _example("cc_tick", seed_user, seed_periods)
+
+        said = _said(auth_client, f"/accounts/{card.id}/statements/agreement")
+
+        assert (
+            "-$55.00</div> <div class=\"text-muted small\">waiting to post: on the"
+            " card in your books, not posted by your bank yet</div>"
+        ) in said
+        assert "-$55.00 waiting, not posted by your bank yet" in said
+        assert "-$55.00 waiting to post" in said
+        assert "less what is waiting to post" in said
+        assert ">0</div> <div class=\"text-muted small\">days that disagree" in said
+
+    def test_its_day_marks_the_purchase_waiting(
+        self, auth_client, seed_user, seed_periods, monkeypatch,
+    ):
+        """Jan 18 opens, and lists the purchase as waiting rather than unexplained."""
+        freeze_today(monkeypatch, _JAN_22)
+        card, _movement, _bill = _example("cc_tick", seed_user, seed_periods)
+
+        page = _said(auth_client, f"/accounts/{card.id}/statements/agreement")
+        day = _said(
+            auth_client,
+            f"/accounts/{card.id}/statements/agreement/day?day={_JAN_18.isoformat()}",
+        )
+
+        assert f"day={_JAN_18.isoformat()}" in page
+        assert "bi-hourglass-split" in day
+        assert "Kroger <span class=\"text-muted\">(waiting, not posted by your bank yet)" in day
+
+    def test_once_posted_and_matched_nothing_waits(
+        self, auth_client, seed_user, seed_periods, monkeypatch,
+    ):
+        """The line posted Jan 23 and matched: no word of waiting is left on the page."""
+        card, movement, _bill = _example("cc_tick", seed_user, seed_periods)
+        _seed_import(
+            db, card, lines=[(_JAN_23, "-55.00")], period=(_JAN_22, _JAN_28),
+            file_name="jan2.ofx",
+        )
+        db.session.commit()
+        _match(seed_user, card, _line_on(card, _JAN_23), entries=[movement])
+        freeze_today(monkeypatch, date(2026, 1, 24))
+
+        said = _said(auth_client, f"/accounts/{card.id}/statements/agreement")
+
+        assert "waiting" not in said
+
+
+class TestTheReconcileHero:
+    """Off by $0.00 with -$55.00 waiting, and Done."""
+
+    def test_it_is_done_and_names_what_waits(
+        self, auth_client, seed_user, seed_periods, monkeypatch,
+    ):
+        """The bill's line matched: the hero names the purchase waiting and says Done."""
+        card, _movement, bill = _example("cc_tick", seed_user, seed_periods)
+        _match(seed_user, card, _line_on(card, date(2026, 1, 17)), transactions=[bill])
+        freeze_today(monkeypatch, _JAN_22)
+
+        said = _said(auth_client, f"/accounts/{card.id}/statements/reconcile")
+
+        assert "with -$55.00 waiting to post" in said
+        assert "Done: your books and your bank agree" in said
+        assert (
+            "-$55.00 on the card has not posted at your bank yet, and is in your"
+            " books alone until it does."
+        ) in said
+

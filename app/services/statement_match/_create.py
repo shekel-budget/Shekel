@@ -77,10 +77,12 @@ from typing import TYPE_CHECKING
 from app.enums import MovementFigureSourceEnum, SettledDayBasisEnum
 from app.exceptions import ValidationError
 from app.extensions import db
+from app.models.account import Account
 from app.models.statement_import import BankStatementLine
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.services import entry_service
+from app.services.account_projection import is_revolving
 from app.services.cash_ledger import movement_figure_for
 from app.services.settle_day import SettleDay
 from app.services.stated_figure import StatedFigure
@@ -314,11 +316,19 @@ def _born_purchase(
             ``docs/design/credit_card_from_scratch.md`` 3.2): the bank says
             the money moved there, so a card's swipe filed into a Checking
             envelope leaves the envelope and is owed on the card, and
-            Checking's cash does not move.
+            Checking's cash does not move.  **A card other than the
+            envelope's own is named by the CC tick** (``on_card``, task#2930),
+            the one act that puts a purchase on a card: "Paid from"
+            (``account_id``) lists only the envelope's own account and the
+            accounts that hold cash, never a card (ruling#3227).
 
     Returns:
         The staged :class:`~app.models.transaction_entry.TransactionEntry`.
     """
+    on_a_card = (
+        scope.account_id != envelope.account_id
+        and is_revolving(db.session.get(Account, scope.account_id))
+    )
     return entry_service.create_entry(
         transaction_id=envelope.id,
         user_id=scope.owner_id,
@@ -360,7 +370,9 @@ def _born_purchase(
             )[:200],
             purchased_on=made_on,
             settle_day=observed,
-            account_id=scope.account_id,
+            account_id=None if on_a_card else scope.account_id,
+            on_card=on_a_card,
+            card_account_id=scope.account_id if on_a_card else None,
         ),
     )
 

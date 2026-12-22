@@ -44,8 +44,8 @@ from app import ref_cache
 from app.enums import StatusEnum
 from app.models.scenario import Scenario
 from app.models.transaction import Transaction
-from app.services import credit_workflow
 from app.services.settle_day import record_settle_day
+from tests._legacy_credit import plant_old_credit
 from tests._test_helpers import (
     an_entered_day,
     constraint_name_from,
@@ -347,15 +347,15 @@ class TestTheChecks:
 
         A CC payback names no definition, so the composite key never looks at
         its link: without this CHECK it could name a row that does not exist.
-        The payback is the app's own (Mark Credit), given a settle day so the
-        settle-day CHECK is not the one that fires.
+        The payback is the old Credit shape's, planted as the deleted writer
+        made it (``tests._legacy_credit.plant_old_credit``: Credit puts a row
+        on a card now and makes none), given a settle day so the settle-day
+        CHECK is not the one that fires.
         """
         rent = make_expense_template(db.session, seed_user)
         charged = generate_row_of(rent, seed_periods[0])
         db.session.commit()
-        payback = credit_workflow.mark_as_credit(
-            charged.id, seed_user["user"].id,
-        )
+        payback = plant_old_credit(charged)
         assert payback.template_id is None
         record_settle_day(payback, an_entered_day(seed_periods[1].start_date))
         db.session.flush()

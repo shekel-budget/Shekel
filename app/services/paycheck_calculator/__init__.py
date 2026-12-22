@@ -20,12 +20,17 @@ The package -- one private leaf per verb
 import order: :mod:`._breakdown` (the six value types a priced paycheck IS),
 :mod:`._lines` (the one pass that prices a line of any kind, with its
 cadence, cap and escalation rules, and the one producer of the gross),
-:mod:`._calendar_questions` (the month-position and year-to-date reads the
-next section names; the year-to-date replays the gross producer),
-:mod:`._withholding` (the tax formulas), :mod:`._stubs` (the four taxes,
-priced from the paycheck's pay stub through the formulas, since plan step
-salary:S11-c-2c) and :mod:`._pricing` (the two public entries, which compose
-the rest).  The
+:mod:`._calendar_questions` (the month-position reads the next section
+names), :mod:`._withholding` (the income-tax formulas), :mod:`._stub_figures`
+(which pay stub prices a paycheck and what its figures add up to, out of
+:mod:`._stubs` since step#2637), :mod:`._stubs` (the
+four taxes, priced from the paycheck's pay stub through the formulas, since
+plan step salary:S11-c-2c, and the year's Social Security and Medicare,
+counted forward a payday at a time at what each was charged from the latest
+stub's printed year to date, since step#2637,
+in the one :class:`~._stubs.Payroll` a pricer holds, since ruling#5356)
+and :mod:`._pricing` (the two public entries, which compose the
+rest).  The
 engine sat at EXACTLY 1000 of pylint's 1000-line ceiling as one module on
 2026-08-17, ``recurrence:R-F16`` bought 127 lines
 of room two days later, and the steps since had spent all but three of them
@@ -48,10 +53,12 @@ about where its payday SITS among this owner's other paydays:
   the occurrence walk by ``PayrollBasis.line_applies_on``);
 * whether it is the FIRST, which was likewise the only payday a 12-per-year
   deduction was taken on;
-* the Social Security and Medicare wages this owner has already been paid
-  this calendar year -- the gross less the all-payroll-taxes lines, since
-  plan step salary:S11-e -- which drive the Social Security wage-base cap and
-  the Medicare surtax threshold; and
+* the Social Security and Medicare this owner has already been charged this
+  calendar year -- the Social Security withheld, which the yearly limit is
+  measured against, and the Medicare wages, which the surtax threshold is,
+  counted since step#2637 from the latest pay stub's printed year to date,
+  each paycheck since at what it was charged (:class:`~._stubs.YearToDate`);
+  and
 * how much of a capped deduction has already been taken this calendar year.
 
 **All four are answered from the owner's** :class:`~app.services.pay_calendar.PayCalendar`,
@@ -220,12 +227,21 @@ from ._breakdown import (
 )
 from ._lines import line_per_paycheck
 from ._pricing import calculate_paycheck, project_salary
-from ._stubs import StubTotals, one_offs_change_taxes, stub_totals, tax_years_for
+from ._stub_figures import (
+    StubTotals,
+    one_offs_change_taxes,
+    printed_year_to_date,
+    records_year_to_date,
+    stub_totals,
+    year_to_date_stubs,
+)
+from ._stubs import Payroll
 
 __all__ = [
     "DeductionBreakdown",
     "Earnings",
     "PaycheckBreakdown",
+    "Payroll",
     "PeriodInfo",
     "PricedLine",
     "StubTotals",
@@ -234,10 +250,12 @@ __all__ = [
     "line_per_paycheck",
     "project_salary",
     "one_offs_change_taxes",
+    "printed_year_to_date",
+    "records_year_to_date",
     "stub_totals",
-    "tax_years_for",
     "waterfall_fica_wages",
     "waterfall_gross",
     "waterfall_net",
     "waterfall_taxable",
+    "year_to_date_stubs",
 ]

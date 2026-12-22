@@ -58,6 +58,30 @@ DEV_COMPOSE = REPO_ROOT / "docker-compose.dev.yml"
 RENDER_TIMEOUT_S = 60
 
 
+class _ComposeLoader(yaml.SafeLoader):  # pylint: disable=too-many-ancestors
+    """PyYAML's safe loader, taught the merge tag compose reads and YAML does not:
+    ``!override``, on a list an override puts in place of the base file's rather than merge
+    with it (``deploy/docker-compose.prod.yml``'s app volumes).  The tagged list is read as the
+    list it is, as compose reads it within the one file.  A file that comes to tag a mapping,
+    or to use ``!reset``, fails its parse here by name until this is taught that too.
+
+    Pylint: too-many-ancestors (9/7): PyYAML builds its loaders from six mixins, which a
+    subclass inherits, and a subclass is how PyYAML gives one loader a constructor without
+    giving it to every ``yaml.safe_load``.
+    """
+
+
+_ComposeLoader.add_constructor(
+    "!override", lambda loader, node: loader.construct_sequence(node, deep=True))
+
+
+def load_compose(path: Path) -> dict[str, object]:
+    """Return the compose file at ``path`` as parsed, its anchors resolved, compose's
+    ``!override`` read as the list it tags (:class:`_ComposeLoader`) and nothing
+    interpolated: the one parse of a compose file that may carry the tag."""
+    return yaml.load(path.read_text(encoding="utf-8"), Loader=_ComposeLoader)
+
+
 def service(name: str) -> dict[str, object]:
     """Return ``docker-compose.yml``'s service ``name`` as parsed.
 
@@ -65,8 +89,7 @@ def service(name: str) -> dict[str, object]:
         KeyError: The compose no longer declares the service -- the tests
             that call this have nothing to test.
     """
-    with BASE_COMPOSE.open(encoding="utf-8") as fh:
-        return yaml.safe_load(fh)["services"][name]
+    return load_compose(BASE_COMPOSE)["services"][name]
 
 
 def hardening_args(declared: dict) -> list[str]:
@@ -87,8 +110,7 @@ def volume(name: str) -> dict[str, object]:
         KeyError: The compose no longer declares the volume -- the tests
             that call this have nothing to test.
     """
-    with BASE_COMPOSE.open(encoding="utf-8") as fh:
-        return yaml.safe_load(fh)["volumes"][name]
+    return load_compose(BASE_COMPOSE)["volumes"][name]
 
 
 def committed_services() -> tuple[list[str], dict[tuple[str, str], dict[str, object]]]:
@@ -105,8 +127,7 @@ def committed_services() -> tuple[list[str], dict[tuple[str, str], dict[str, obj
     files = listed.stdout.split()
     services: dict[tuple[str, str], dict[str, object]] = {}
     for name in files:
-        with (REPO_ROOT / name).open(encoding="utf-8") as fh:
-            defined = yaml.safe_load(fh).get("services") or {}
+        defined = load_compose(REPO_ROOT / name).get("services") or {}
         services.update({(name, service): spec for service, spec in defined.items()})
     return files, services
 

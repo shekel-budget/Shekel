@@ -53,6 +53,7 @@ Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
 
 from dataclasses import dataclass
 from datetime import date
+from typing import TYPE_CHECKING
 
 from app.models.account import Account
 from app.models.loan_params import LoanParams
@@ -63,8 +64,12 @@ from app.models.transfer_template import TransferTemplate
 from app.services import recurring_transfer_query
 from app.services.recurring_transfer_query import destination_account
 
-from ._context import BalanceContext
 from ._memoize import _memoize_once
+
+if TYPE_CHECKING:
+    # Type-only: the read pass imports the seam, never the reverse
+    # (``_context``'s docstring, task#4520).
+    from ._context import BalanceContext
 
 
 @dataclass(frozen=True)

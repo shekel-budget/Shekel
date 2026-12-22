@@ -128,7 +128,7 @@ class Transfer(
         # writes the day its caller states or its paycheck's start.  The one
         # PATCH door left that could clear the date on a linked transfer
         # refuses it first
-        # (``routes/transfers/mutations._reject_generated_due_date_edit``,
+        # (``routes/transfers/_gates._reject_generated_due_date_edit``,
         # reading ``recurs`` and ``is_placed`` since plan step X-ci-1); this is
         # its backstop for a writer that is not the application.
         # An AD-HOC transfer is untouched: it owns its figure, nothing prices
@@ -230,6 +230,20 @@ class Transfer(
             name="fk_transfers_owner_to_account",
             ondelete="RESTRICT",
         ),
+        # **THE BALANCE A PAYMENT CAME AFTER IS ONE TYPED FOR THE ACCOUNT IT
+        # GOES INTO** (task#5093), in the form
+        # ``fk_transaction_entries_reconciled_by`` has: keyed with
+        # ``to_account_id``, so another account's balance is unstorable, and a
+        # transfer moved to another account must let go of its own first
+        # (``transfer_service._endpoints``).
+        db.ForeignKeyConstraint(
+            ["to_account_id", "after_balance_id"],
+            ["budget.account_anchor_history.account_id",
+             "budget.account_anchor_history.id"],
+            name="fk_transfers_after_balance",
+            ondelete="RESTRICT",
+        ),
+        db.Index("idx_transfers_after_balance", "after_balance_id"),
         # Ad-hoc duplicate prevention (F-050 / C-22).  Without this index
         # a double-submit of the ad-hoc transfer form -- network retry,
         # double-click, browser back-and-resubmit -- creates two parent
@@ -417,7 +431,8 @@ class Transfer(
     notes = db.Column(db.Text)
     # Calendar date the transfer is due.  Nullable, matching
     # ``Transaction.due_date`` (ad-hoc transfers may omit it; a generated
-    # transfer's is ``recurrence.compute_due_date``'s answer).  Each side's leg reads
+    # transfer's is ``recurrence.compute_due_date``'s answer, until a move into a
+    # card re-dates it, ruling#2991).  Each side's leg reads
     # it here (``TransferLeg.due_date``, :mod:`app.services.transfer_legs`).
     # Until plan step ``balance:X-bi-6-4d-2`` deleted the shadows, the
     # transfer service mirrored it to both shadow transactions, and the
@@ -458,6 +473,26 @@ class Transfer(
     # engine from an occurrence), and no generate pass asked a shadow whether
     # an occurrence had been written.
     occurs_on = db.Column(db.Date, nullable=True)
+    # The day a repeating transfer came onto the CARD it pays, the parallel of
+    # ``Transaction.on_card_from``, which carries the full statement
+    # (**ruling#4836**).  NULL into any other account, and on a card's own worked-out
+    # payment, whose rows its repeat places (ruling#2669, ruling#2671).
+    on_card_from = db.Column(db.Date, nullable=True)
+    # The day the transfer's repeat gave it when it was written, the parallel of
+    # ``Transaction.first_due_on``, which carries the full statement
+    # (**ruling#5109**).  NULL on a transfer no repeat wrote or kept.
+    first_due_on = db.Column(db.Date, nullable=True)
+    # The last balance typed for the card that this payment is NOT in
+    # (task#5093): the mirror of a record's ``reconciled_by_id``, which names one
+    # that showed it.  A balance closes its own day, so a day cannot say that a
+    # payment was made after the balance typed that same day; this does, and only
+    # a later balance can then hold the payment (``StatementCoverage.first_after``).
+    # Written as a payment into a card is marked paid
+    # (``transfer_service._card_dates``), or as its owner says so
+    # (``transfer_service._balance_question``), and kept across a correction and a
+    # revert, as the settled figure is.  NULL is every other transfer, and a
+    # payment whose dates alone say which balance holds it.
+    after_balance_id = db.Column(db.Integer, nullable=True)
     # version_id + its version_id_col mapper config: from OptimisticLockMixin.
 
     # Relationships

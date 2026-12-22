@@ -296,7 +296,7 @@ def resolve_recurrence_rule_for_update(
 
     Whether the instances that rule already generated are swept is the
     CALLER's half of the same edit; see
-    :func:`~app.routes._recurrence_conflict_chooser.regenerate_or_conflict_chooser`.
+    :func:`~app.routes._recurrence_regenerate.regenerate_or_conflict_chooser`.
 
     The owning row's user scope comes from ``template.user_id`` -- the
     caller fetched the template through an owner-scoped ``get_or_404``,

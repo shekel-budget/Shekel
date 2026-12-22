@@ -48,6 +48,10 @@ from app.services import status_seam
 from app.services.match_press import Press
 from app.services.settle_day import recorded_settle_day
 from app.services.transfer_legs import TransferLeg, transfer_sides
+from app.services.transfer_service._card_dates import (
+    named_balance,
+    pair_card_dates,
+)
 from app.services.transfer_service._side_days import (
     NO_DAYS,
     PairDays,
@@ -299,6 +303,9 @@ def _apply_endpoint_move(
                 record, transfer.user_id, press,
             )
     transfer.from_account = endpoints.from_account
+    if transfer.to_account_id != endpoints.to_account.id:
+        # The balance the payment came after was the old account's.
+        transfer.after_balance_id = None
     transfer.to_account = endpoints.to_account
     for (leg, account), record, day in zip(moving, records, days):
         if record is not None and leg.account_id != account.id:
@@ -314,19 +321,22 @@ def _moved_days(
     record day, with a MOVING side's evidence dropped (ruling **R-BAL168**:
     the moved payment's date becomes a guess, since the old account's
     statement says nothing about the new one): a moved side borrows a staying
-    side's evidence.  **When neither side holds evidence after the move --
-    both sides moved, or the staying side's day was itself borrowed -- both
-    take ONE day, the first recorded day in expense-then-income order**
-    (``pair_fallback_day``: the EXPENSE side's when it records one, else the
-    income side's), so a to-side that recorded 01-08 beside a from-side's
-    01-06 lands on 01-06, two days earlier.  That is ruling **R-BAL142**'s rule that two
-    borrowed sides share one day, and it is the only stable answer: two
-    borrowed sides kept on different days would be pulled onto one by the
-    next save that re-derives them.  Decided under ruling **R-BAL207** (the
-    cp2a review's p1): no door moves a settled transfer's accounts (the
-    definition edit skips a transfer holding a record, R-BAL168's own
-    premise).  Only a DATED record's day is ever written from this; an
-    un-dated one (a revert kept it) moves with no day.
+    side's evidence, and a card's side keeps the payment's own date
+    (**ruling#4906**), asked of the account the side moves TO.  **When neither
+    side holds evidence after the move -- both sides moved, or the staying
+    side's day was itself borrowed -- both take ONE day, off a card: the
+    first recorded day in expense-then-income order** (``pair_fallback_day``:
+    the EXPENSE side's when it records one, else the income side's), so a
+    to-side that recorded 01-08 beside a from-side's 01-06 lands on 01-06, two
+    days earlier.  That is ruling **R-BAL142**'s rule that two borrowed sides
+    share one day, and it is the only stable answer: two borrowed sides kept
+    on different days would be pulled onto one by the next save that
+    re-derives them.  (A card's side is as stable: the next save re-derives it
+    from the same date.)  Decided under ruling **R-BAL207** (the cp2a
+    review's p1): no door moves a settled transfer's accounts (the definition
+    edit skips a transfer holding a record, R-BAL168's own premise).  Only a
+    DATED record's day is ever written from this; an un-dated one (a revert
+    kept it) moves with no day.
 
     Args:
         moving: Each side's ``(leg with its record, account after the move)``,
@@ -348,6 +358,12 @@ def _moved_days(
     days = resolve_pair_days(
         PairDays(expense=kept[0], income=kept[1]), NO_DAYS,
         pair_fallback_day(held, display_today()),
+        pair_card_dates(
+            tuple(leg for leg, _account in moving),
+            tuple(account for _leg, account in moving),
+            named_balance(moving[0][0].transfer)
+            if moving[1][0].account_id == moving[1][1].id else None,
+        ),
     )
     return PairDays(
         expense=days.expense if held[0] is not None else None,

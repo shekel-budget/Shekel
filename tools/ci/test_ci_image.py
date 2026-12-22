@@ -44,6 +44,7 @@ class TestTheImageIsBuiltAndCheckedBeforeAMerge:
     IMPL = "The image runs psycopg's C implementation"
     PACKAGES = "The image holds exactly the lock's runtime and server set"
     INSTALLERS = "The image holds no pip and no uv"
+    OWNERS = "The image's user writes only its two mount points"
     CLOCK = "The image's clock runs the app's zone"
     DEPLOYS = "The image deploys from scratch, over main's release, and by a restore"
     #: The local name the image is loaded under.
@@ -103,7 +104,7 @@ class TestTheImageIsBuiltAndCheckedBeforeAMerge:
         assert job["env"] == {"IMAGE": self.IMAGE}
         assert [step["name"] for step in job["steps"]] == [
             "Checkout code", INSTALL_STEP, self.BUILD, self.DIGEST, self.UV, self.IMPL,
-            self.PACKAGES, self.INSTALLERS, self.CLOCK, self.DEPLOYS,
+            self.PACKAGES, self.INSTALLERS, self.OWNERS, self.CLOCK, self.DEPLOYS,
         ]
         steps = _steps("image")
         assert steps["Checkout code"]["with"] == {"persist-credentials": False}
@@ -225,6 +226,52 @@ class TestTheImageIsBuiltAndCheckedBeforeAMerge:
                 "/", "-xdev", "(", "-name", "pip", "-o", "-name", "pip[0-9]*", "-o", "-name",
                 "pip-*", "-o", "-name", "uv", "-o", "-name", "uvx", "-o", "-name", "uv-*", ")",
                 "-print"]
+
+    #: A stand-in ``find`` for the owners step's two searches: it writes its arguments to
+    #: ``<FIND_LOG>.readable`` or ``<FIND_LOG>.writable``, by the test it was handed, prints
+    #: ``UNREADABLE`` or ``WRITABLE`` and exits ``FIND_STATUS``.
+    OWNERS_FIND = (
+        "import json, os, sys\n"
+        "kind = 'readable' if '-readable' in sys.argv else 'writable'\n"
+        "with open(f\"{os.environ['FIND_LOG']}.{kind}\", 'w', encoding='utf-8') as log:\n"
+        "    json.dump(sys.argv[1:], log)\n"
+        "print(os.environ['UNREADABLE' if kind == 'readable' else 'WRITABLE'], end='')\n"
+        "sys.exit(int(os.environ['FIND_STATUS']))\n"
+    )
+
+    def test_the_owners_check_passes_the_two_mount_points_alone(self, tmp_path):
+        """The owners step, RUN: in the image, offline and as its own user (no ``--user``),
+        ``find`` lists what of the app's home, its venv and ``/var/www`` the user cannot read
+        and what it can write, and the step passes only where it reads all of them and writes
+        exactly ``/home/shekel/app/state`` and ``/var/www/static`` (ruling#5386).  A stand-in
+        ``find`` answers each case, and each search's arguments are graded as recorded: a file
+        it cannot read, a path more or fewer than the two it can write, and a search that
+        fails each fail the step."""
+        env = self._docker(tmp_path)
+        find = tmp_path / "bin" / "find"
+        find.write_text(f"#!{sys.executable}\n{self.OWNERS_FIND}", encoding="utf-8")
+        find.chmod(0o755)
+        run = _steps("image")[self.OWNERS]["run"]
+        searched = tmp_path / "find"
+        mount_points = "/home/shekel/app/state\n/var/www/static\n"
+        for unreadable, writable, status, expected in (
+                ("", mount_points, 0, 0),
+                ("/home/shekel/app/run.py\n", mount_points, 0, 1),
+                ("", "/home/shekel/app/state\n/opt/venv/.lock\n/var/www/static\n", 0, 1),
+                ("", "/home/shekel/app/state\n", 0, 1),
+                ("", "", 0, 1),
+                ("", mount_points, 1, 1)):
+            result = _run_step(run, {**env, "FIND_LOG": str(searched), "UNREADABLE": unreadable,
+                                     "WRITABLE": writable, "FIND_STATUS": str(status)})
+            assert result.returncode == expected, (unreadable, writable, status,
+                                                   result.stdout, result.stderr)
+            assert self._called(tmp_path)[:8] == [
+                "run", "--rm", "--network", "none", "--entrypoint", "sh", self.IMAGE, "-c"]
+            assert json.loads(Path(f"{searched}.readable").read_text(encoding="utf-8")) == [
+                "/home/shekel", "/opt/venv", "!", "-readable", "-print"]
+            if status == 0:
+                assert json.loads(Path(f"{searched}.writable").read_text(encoding="utf-8")) == [
+                    "/home/shekel", "/opt/venv", "/var/www", "-writable", "-print"]
 
     def test_the_clock_check_passes_the_app_s_zone_alone(self, tmp_path):
         """The clock step, RUN: in the image, offline, it reads the process clock's UTC offset

@@ -109,9 +109,10 @@ class TestTheCashFigureBesideTheBookedOne:
     ):
         """The partition holds for a row NO door writes: flag AND another account.
 
-        No purchase door writes the combination (the add door refuses it,
-        ``entry_service._refusals._reject_flag_beside_another_account``, and
-        the edit door writes no flag since task#3142), so
+        No purchase door writes the combination (the add door writes no flag
+        since task#2930 and refuses the tick beside another account,
+        ``entry_service._refusals._reject_tick_beside_another_account``; the
+        edit door writes no flag since task#3142), so
         this plants it on the model directly -- the state the doors exist to
         keep out, graded here so the sum's partition rests on the terms
         themselves and not on the doors: `$60` flagged on the card is the

@@ -286,6 +286,25 @@ class TestTheDayTyped:
         assert [m.account_id for m in row.entries] == [card.id]
 
 
+class TestARowTrackingItsPurchases:
+    """The press refuses a row whose purchases are tracked: Credit is per purchase there."""
+
+    def test_legacy_credit_blocked_on_tracked(
+        self, app, db, seed_user, seed_periods, seed_entry_template,
+    ):
+        """4.9: mark_as_credit raises ValidationError on tracked transactions.
+
+        Entry-capable transactions put each purchase on the card (its CC
+        tick), not the whole row.  Moved here from the deleted
+        ``test_entry_credit_workflow`` (step#1034), its assertion unchanged.
+        """
+        with app.app_context():
+            txn = seed_entry_template["transaction"]
+
+            with pytest.raises(ValidationError, match="individual purchase tracking"):
+                transaction_service.mark_as_credit(txn)
+
+
 class TestNothingToPutOnTheCard:
     """A row whose settle records $0.00 moves nothing onto the card."""
 

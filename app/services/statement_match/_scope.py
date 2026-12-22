@@ -241,12 +241,10 @@ class ReviewScope:
             still protects**: three reads of one fact in one request is this
             project's DRY violation rather than a cost, and the doors it
             protects are the ones that MOVE MONEY.
-            **It is not one per REQUEST, and saying
-            so would be false**: ``entry_credit_workflow._create_payback``
-            reads its own, and a creation filing a purchase into an envelope
-            whose payback was soft-deleted reaches it.  Narrowing the claim
-            rather than widening the parameter, because that module is another
-            arc's.
+            **It was not one per REQUEST** while the envelope purchases'
+            payback sync read its own (``entry_credit_workflow._create_payback``,
+            deleted at step#1034), which a creation filing a purchase into an
+            envelope whose payback was soft-deleted reached.
         basis: The owner's :class:`~app.services.cash_ledger.AmountBasis`.
             ONE per pass, for the reason ``calendar`` above it is one (plan
             step X-au-j, finding **N-309**): every producer under a read pass

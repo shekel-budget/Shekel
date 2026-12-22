@@ -275,9 +275,9 @@ class TestATransactionOfADefinitionIsDated:
         """The control against over-refusal: a row priced by the row it repays may carry no date.
 
         Nothing prices a CC payback by its own date -- it is priced by the
-        row it repays -- and its one constructor,
+        row it repays -- and its one constructor until step#1034 deleted it,
         ``credit_workflow.create_cc_payback_transaction`` (both doors that
-        mint a payback reach it), writes none.  The one undated shape the
+        minted a payback reached it), wrote none.  The one undated shape the
         schema still admits since the cutover; a transfer's shadow was the
         other until plan step ``balance:X-bi-6-4d-2`` refused the shadow, and
         the card cutover (``credit_card:CC-7``, rulings **R-CC17** /

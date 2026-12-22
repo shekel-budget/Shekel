@@ -542,11 +542,11 @@ class TestPeriodStartingAfter:
     def test_they_SKIP_an_unsaved_candidate(self):
         """The materialisation filter, which is what makes the FK write safe.
 
-        ``create_cc_payback_transaction`` writes this answer's ``period_id``
+        ``create_cc_payback_transaction`` wrote this answer's ``period_id``
         into ``transactions.pay_period_id``, which is ``NOT NULL``, with no
-        guard of its own -- because the SEARCH cannot answer a period that has
-        none.  A projection is not the risk (these never project); the risk is
-        the other way ``period_id`` is ``None``, an unsaved candidate, which
+        guard of its own until step#1034 deleted it -- because the SEARCH
+        cannot answer a period that has none.  A projection is not the risk
+        (these never project); the risk is the other way ``period_id`` is ``None``, an unsaved candidate, which
         ``derive_periods`` accepts by design and which plan step C3's writer
         builds.  ``WITH_INTERIOR_UNSAVED`` puts one BETWEEN two saved paydays,
         which is the position a head-or-tail shape cannot test.

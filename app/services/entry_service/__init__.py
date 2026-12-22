@@ -63,7 +63,6 @@ from ._doors import (
 from ._refusals import closed_purchases_refusal, deleted_row_purchase_refusal
 from ._removals import (
     PurchaseControls,
-    PurchaseRemoval,
     purchase_controls,
     purchase_removals,
 )
@@ -96,7 +95,6 @@ __all__ = [
     "pct_complete",
     "purchase_amount",
     "PurchaseControls",
-    "PurchaseRemoval",
     "purchase_controls",
     "purchase_removals",
     "resolve_owner_id",

@@ -12,10 +12,8 @@ from unittest.mock import patch
 
 from sqlalchemy.exc import IntegrityError
 
-from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
-from app.services.entry_credit_workflow import sync_entry_payback
 from app.utils.dates import display_today
 from tests._cards import add_card
 from tests._test_helpers import (
@@ -125,42 +123,18 @@ class TestMarkAsCreditTOCTOUPrevention:
 
 
 # ---------------------------------------------------------------------------
-# Layer 2: the owner lock's serialisation of sync_entry_payback
+# Layer 2: the owner lock's serialisation of two CC ticks
 # ---------------------------------------------------------------------------
 
 
-class TestSyncEntryPaybackTOCTOUPrevention:
-    """``entry_credit_workflow.sync_entry_payback`` is safe under
-    concurrent entry mutations on the same parent."""
+class TestConcurrentCCTicks:
+    """Two concurrent CC ticks on one envelope both land on the card.
 
-    def _make_envelope_template_and_txn(self, seed_user, seed_periods):
-        """Insert an envelope (entry-tracked) definition + its engine-generated parent row."""
-        template = make_expense_template(
-            db.session, seed_user, amount="400.00", name="Tracked Groceries",
-            category_key="Groceries", is_envelope=True,
-        )
-        return generate_row_of(template, seed_periods[0])
-
-    def test_double_sync_with_no_credit_entries_is_noop(
-        self, app, db, seed_user, seed_periods,
-    ):
-        """Two ``sync_entry_payback`` calls with no credit entries do
-        nothing each time -- no payback created, no error raised."""
-        with app.app_context():
-            txn = self._make_envelope_template_and_txn(seed_user, seed_periods)
-            db.session.commit()
-
-            assert sync_entry_payback(txn.id, seed_user["user"].id) is None
-            db.session.commit()
-            assert sync_entry_payback(txn.id, seed_user["user"].id) is None
-            db.session.commit()
-
-            paybacks = (
-                db.session.query(Transaction)
-                .filter_by(credit_payback_for_id=txn.id)
-                .count()
-            )
-            assert paybacks == 0
+    They graded ``entry_credit_workflow.sync_entry_payback``'s serialisation
+    until task#2930 put a ticked purchase on the card; step#1034 deleted the
+    sync, and with it this class's test of two syncs over no flagged
+    purchase.
+    """
 
     def test_concurrent_ticked_adds_both_go_on_the_card(self, app, db):
         """Two concurrent CC-ticked purchase POSTs both land on the card, and no payback is made.

@@ -23,7 +23,7 @@ from tests._ledger_reads import (
     scenario_lines,
 )
 from tests._cards import add_card
-from tests._legacy_credit import plant_old_credit
+from tests._legacy_credit import payback_category, plant_old_credit
 from tests._test_helpers import (
     add_txn,
     an_entered_day,
@@ -44,7 +44,7 @@ from ._helpers import (
 
 def _cc_payback_chart_key(seed_user):
     """Return the chart key of the Expense account of the user's CC Payback category."""
-    cc_category = credit_workflow.get_or_create_cc_category(seed_user["user"].id)
+    cc_category = payback_category(seed_user["user"].id)
     return category_key(cc_category.id, LedgerAccountClassEnum.EXPENSE)
 
 

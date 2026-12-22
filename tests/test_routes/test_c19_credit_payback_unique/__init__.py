@@ -23,8 +23,8 @@ Closes audit finding F-008.  Three load-bearing layers are exercised:
 3. **The route's IntegrityError arm** -- the Credit route answers one
    with the designed 400.  It turned the partial index's refusal into
    the 200 a serialised request would have seen until task#2929, when the
-   press stopped writing a payback; the index stays the backstop for
-   ``sync_entry_payback``, which an edit of an old flagged line reaches.
+   press stopped writing a payback.  The index was the backstop for the
+   envelope purchases' ``sync_entry_payback`` until step#1034 deleted it.
 
 Concurrent-thread tests use ``threading.Barrier`` -- the same
 pattern as ``tests/test_concurrent/test_race_conditions.py`` -- so

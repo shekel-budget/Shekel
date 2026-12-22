@@ -20,9 +20,8 @@ from app.exceptions import ValidationError
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.services.entry_service._refusals import (
-    _reject_flag_beside_another_account,
+    _reject_tick_beside_another_account,
 )
-from app.services import match_press
 from app.services.movement_account import (
     admitted_movement_account_id,
     purchase_card,
@@ -65,15 +64,11 @@ class EntryDetails:
             (task#2930, ruling#2888), dated ``purchased_on`` there as every
             swipe in flight is, and writes no CC Payback for it.  Which card is
             ``movement_account.the_card``'s: the owner's one card, or the one
-            *card_account_id* names when there are two or more.  **The add
-            door writes no CC flag any more** (``is_credit``): it was the
-            cheat's spelling of "on the card" from before the card was an
-            account, and the 26 lines that carry it keep it, and the payback
-            arms that follow it, until step#1034's re-plan converts them.  The
-            edit door's tick writes none either since task#3142: it
-            moves the purchase (:func:`tick_edit`).  A tick beside
-            an ``account_id`` other than the row's is refused
-            (:func:`~._refusals._reject_flag_beside_another_account`): the
+            *card_account_id* names when there are two or more.  The edit
+            door's tick moves a recorded purchase the same way
+            (:func:`tick_edit`).  A tick beside an ``account_id`` other than
+            the row's is refused
+            (:func:`~._refusals._reject_tick_beside_another_account`): the
             tick and "Paid from" would each say where the money went.
         card_account_id: The card the owner picked beside the tick, or
             ``None``: the form draws the pick only for two or more cards.  A
@@ -115,10 +110,9 @@ class EntryDetails:
     (**R-FW**).
 
     Recording it here rather than through a follow-up :func:`update_entry` is
-    the difference between one act and two: the second call would re-run
-    ``sync_entry_payback`` against an intermediate state in which a purchase
-    the bank has already taken looks outstanding, and it would leave that
-    state committed if anything after it refused.
+    the difference between one act and two: between them a purchase the bank
+    has already taken would look outstanding, and that state would stay
+    committed if anything after the first call refused.
     """
 
     figure: StatedFigure
@@ -162,8 +156,7 @@ def purchase_account_id(txn: Transaction, details: EntryDetails) -> int:
     one answer the row's Credit press asks too, against the ROW's owner, so
     a companion's tick files on the owner's card (ruling **R-CC11**).  The
     tick beside a "Paid from" naming another account than the row's is
-    refused first, by the test that refused the CC flag beside one: the two
-    controls would each say where the money went.  **A card picked with the
+    refused first: the two controls would each say where the money went.  **A card picked with the
     tick left off is refused too** (the review of task#2930, M4): the pick
     names which card only for a purchase ticked onto one, so alone it says
     two things at once, and filing the purchase on checking would ignore
@@ -191,8 +184,7 @@ def purchase_account_id(txn: Transaction, details: EntryDetails) -> int:
         details.description, details.on_card, details.card_account_id,
     )
     if details.on_card:
-        _reject_flag_beside_another_account(
-            True,
+        _reject_tick_beside_another_account(
             txn.account_id if details.account_id is None else details.account_id,
             txn.account_id,
         )
@@ -233,29 +225,10 @@ def _reject_pick_without_tick(
         )
 
 
-@dataclass(frozen=True)
-class TickEdit:
-    """What the CC tick on a RECORDED purchase asks of it: one act, or none.
-
-    Attributes:
-        flag: The old CC flag the purchase carries after the save: what it
-            carried, less an old flagged line's un-tick, whose flag comes off
-            through the payback arms the 26 such lines still have (the sync
-            deletes or re-prices the envelope's CC Payback) until step#1034's
-            re-plan converts them.  Never set where it was not.
-        account_id: The account the tick MOVES the purchase to -- onto the
-            card, back to its row's account, or to another card -- through
-            ``movement_account.re_point_movement``; ``None`` where it stays.
-    """
-
-    flag: bool
-    account_id: int | None = None
-
-
 def tick_edit(
     entry: TransactionEntry, on_card: bool | None, card_account_id: int | None,
-) -> TickEdit:
-    """Return what the edit form's CC tick and its pick ask of *entry*.
+) -> int | None:
+    """Return the account the edit form's CC tick and its pick MOVE *entry* to.
 
     task#3142, ruling#2888 ("the tick stays the one control,
     with a pick only for two or more cards"): the tick on a recorded
@@ -274,12 +247,7 @@ def tick_edit(
       no pick (one card, or an archived card the pick does not offer), it
       stays;
     * **on no card, un-ticked**: it stays -- a purchase "Paid from" another
-      account than a card keeps it, the edit form having no "Paid from";
-    * **an old flagged line** keeps its flag while ticked and loses it when
-      un-ticked (the payback arms it has, :class:`TickEdit`), and moves
-      nowhere: converting one is step#1034's.  A card picked beside its tick
-      is refused, because the form draws no pick on one: it has no card to
-      name, and putting it on one would be that conversion.
+      account than a card keeps it, the edit form having no "Paid from".
 
     A pick with the tick off is refused at either door
     (:func:`_reject_pick_without_tick`), except a pick naming the card the
@@ -293,13 +261,15 @@ def tick_edit(
         card_account_id: The card picked, or ``None``.
 
     Returns:
-        The :class:`TickEdit`.
+        The account the tick moves the purchase to, through
+        ``movement_account.re_point_movement`` -- onto the card, back to its
+        row's account, or to another card -- or ``None`` where it stays.
 
     Raises:
         NotFoundError: The picked card is not an account of the row's owner.
         ValidationError: On the refusals above.
     """
-    card = None if entry.is_credit else purchase_card(entry)
+    card = purchase_card(entry)
     # The pick is drawn with the purchase's own card selected, so a Save that
     # changed only the tick posts that card back: the box untouched, not a
     # pick (``settle_day.submitted_settle_day``'s echo rule, one control over).
@@ -308,30 +278,16 @@ def tick_edit(
         entry.description, bool(on_card), None if echoed else card_account_id,
     )
     if on_card is None:
-        return TickEdit(flag=entry.is_credit)
-    if entry.is_credit:
-        if card_account_id is not None:
-            raise ValidationError(
-                f"{entry.description} is still repaid by its CC Payback, so "
-                "it cannot be put on a card by name yet: un-tick CC and "
-                "save, then tick CC to put it on the card."
-            )
-        return TickEdit(flag=on_card)
+        return None
     if not on_card:
-        return TickEdit(
-            flag=False,
-            account_id=None if card is None else entry.transaction.account_id,
-        )
+        return None if card is None else entry.transaction.account_id
     if card is not None and (card_account_id is None or echoed):
-        return TickEdit(flag=False)
+        return None
     target = the_card(
         entry.transaction, card_account_id,
         what=entry.description, again="tick CC",
     )
-    return TickEdit(
-        flag=False,
-        account_id=None if target.id == entry.account_id else target.id,
-    )
+    return None if target.id == entry.account_id else target.id
 
 
 def settle_day_after_move(
@@ -374,31 +330,3 @@ def settle_day_after_move(
     if typed is None or typed.day == entry.settled_on:
         return None
     return typed
-
-
-def move_press(
-    press: match_press.Press | None, entry: TransactionEntry,
-) -> match_press.Press | None:
-    """Return the press the CC tick's move withdraws under.
-
-    A companion's edit carries the PAYBACK's sentence
-    (``entry_credit_workflow.payback_refusal``, the line an old flagged
-    line's un-tick frees), and a move frees the purchase's OWN line, so its
-    refusal names the purchase (ruling **R-CC132**: *"Kroger is matched to a
-    line on the bank statement, so only the account owner can delete it"*),
-    the same save reworded (``match_press.Press.reworded``).  Any other press
-    is returned as it is.
-
-    Args:
-        press: The edit's save.
-        entry: The purchase the tick moves.
-
-    Returns:
-        The press for the move.
-    """
-    if press is None or not isinstance(press.shown, match_press.OwnerOnly):
-        return press
-    return press.reworded(
-        f"{entry.description} is matched to a line on the bank statement, "
-        "so only the account owner can move it onto or off a card."
-    )

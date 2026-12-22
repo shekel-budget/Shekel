@@ -228,12 +228,12 @@ def _a_cc_payback(seed_user, *, amount="180.00"):
     purchases -- the other member of that census -- is worth ``0`` to the
     offer and is never a candidate, so a case grading
     ``_reject_uncorrectable_row``'s "no figure of its own" clause on a group
-    stages a payback.  Through the app's own producer
-    (:func:`tests._test_helpers.payback_row_of`, ruling **R-BAL59**): a card
-    purchase of *amount* under an envelope of its own, and
-    ``sync_entry_payback`` minting the payback in the paycheck after it --
-    a hand-built payback with no card spend behind it is the row that
-    producer DELETES.
+    stages a payback.  Through :func:`tests._test_helpers.payback_row_of`
+    (ruling **R-BAL59**): a card purchase of *amount* under an envelope of
+    its own, and its payback minted in the paycheck after it, as the app's
+    ``sync_entry_payback`` minted one until step#1034 deleted it -- a
+    hand-built payback with no card spend behind it is the row that
+    producer DELETED.
 
     Args:
         seed_user: The seeded user bundle.

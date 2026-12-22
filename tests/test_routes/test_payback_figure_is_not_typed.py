@@ -27,9 +27,8 @@ from app.extensions import db as _db
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.services import credit_workflow
-from app.services.entry_credit_workflow import sync_entry_payback
 from tests._test_helpers import figure_source_columns, one_off_row_of, resolved_amount
-from tests._legacy_credit import plant_old_credit
+from tests._legacy_credit import plant_old_credit, sync_old_payback
 
 
 @pytest.fixture(name="payback_pair")
@@ -150,7 +149,7 @@ class TestTheCopyNamesTheRepairTHISPaybackHas:
                 amount=Decimal("181.58"), is_credit=True,
             ))
             _db.session.flush()
-            payback = sync_entry_payback(envelope.id, seed_user["user"].id)
+            payback = sync_old_payback(envelope)
             payback_id = payback.id
             _db.session.commit()
 
@@ -218,9 +217,7 @@ class TestTheDeleteRefusalNamesTheRepairTHISPaybackHas:
                 amount=Decimal("181.58"), is_credit=True,
             ))
             _db.session.flush()
-            payback_id = sync_entry_payback(
-                envelope.id, seed_user["user"].id,
-            ).id
+            payback_id = sync_old_payback(envelope).id
             _db.session.commit()
 
             body = auth_client.get(

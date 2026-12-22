@@ -197,7 +197,7 @@ def elsewhere_purchase_sum(txn: Transaction) -> Decimal:
 
     **A purchase carrying BOTH is written by no purchase door**: the add door
     refuses the CC tick beside another "Paid from"
-    (``entry_service._refusals._reject_flag_beside_another_account``), and no
+    (``entry_service._refusals._reject_tick_beside_another_account``), and no
     door writes the flag on since task#3142 (the edit tick moves
     the purchase); an old flagged line whose ROW moved accounts carries
     both (ruling **R-CC36**), and

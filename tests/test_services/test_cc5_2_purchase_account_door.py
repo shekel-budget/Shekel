@@ -29,7 +29,6 @@ from app.services import cash_ledger, entry_service
 from app.services.row_valuation import purchases_total
 from app.services.cash_ledger import account_opening_fact
 from app.services.settle_day import SettleDay
-from tests._legacy_credit import plant_old_flagged_purchase
 from tests._test_helpers import (
     create_account_of_type,
     create_loan_account,
@@ -426,39 +425,3 @@ class TestTheUpdateDoorRefusesTheSameCombination:
             # Re-read from the database rather than trusted in memory.
             db.session.refresh(entry)
             assert (entry.account_id, entry.is_credit) == (card.id, False)
-
-    def test_an_edit_that_leaves_a_stored_flag_alone_is_admitted_after_the_row_moved(
-        self, app, db, seed_user, seed_periods,
-    ):  # pylint: disable=unused-argument
-        """A legacy flagged line whose ROW moved on (ruling **R-CC36**) is still editable.
-
-        The edit form posts the tick on every submit.  The stored pair --
-        flag set, account differing -- was written by no door: the line sat on
-        the account its row named, and the row moved.  Re-describing it
-        re-states the tick it already shows and is admitted; a flagged line
-        ticked keeps its flag and moves nowhere (task#3142).
-        """
-        with app.app_context():
-            other = create_account_of_type(
-                seed_user, db.session, "Checking", "Second Checking",
-            )
-            row = _envelope(seed_user, seed_periods[0])
-            owner_id = seed_user["user"].id
-            legacy = plant_old_flagged_purchase(
-                row.id, owner_id, entry_service.EntryDetails(
-                    figure=typed(Decimal("60.00")), description="Kroger",
-                    purchased_on=_PURCHASED_ON,
-                ),
-            )
-            db.session.flush()
-            row.account_id = other.id
-            db.session.flush()
-            assert legacy.account_id != row.account_id
-
-            entry_service.update_entry(
-                legacy.id, owner_id, description="Amazon", on_card=True,
-            )
-            db.session.flush()
-            assert legacy.description == "Amazon"
-            assert legacy.is_credit is True
-            assert legacy.account_id != row.account_id

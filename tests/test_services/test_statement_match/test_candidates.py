@@ -148,8 +148,8 @@ class TestEachRowSaysWhetherItsFigureIsItsOwn:
         """The member a first draft of the census MISSED.
 
         A payback's figure is a fact about the row it repays, and
-        ``entry_credit_workflow.sync_entry_payback`` re-states it on every
-        entry mutation.
+        ``entry_credit_workflow.sync_entry_payback`` re-stated it on every
+        entry mutation until step#1034 deleted it.
         """
         envelope = a_transaction(
             seed_user, name="Groceries", amount="100.00", is_envelope=True,

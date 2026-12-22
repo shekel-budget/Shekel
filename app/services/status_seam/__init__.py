@@ -71,10 +71,9 @@ Architecture:
     that call it (``transaction_service``,
     ``credit_workflow``, ``transfer_service``, the route layer, and the loan /
     paycheck settle paths).  Living below its callers is what keeps it free of
-    the ``transaction_service <- entry_service <- entry_credit_workflow <-
-    credit_workflow`` import cycle: were the seam in ``transaction_service``
-    (which imports ``entry_service``), ``credit_workflow`` could not import it
-    without closing that cycle.
+    an import cycle: were the seam in ``transaction_service`` (which imports
+    ``credit_workflow``), ``credit_workflow`` could not import it without
+    closing one.
   - **It also owns the DOOR-SIDE reading of a submitted settle day**
     (:func:`settle_day_for_status`, plan step X-f1c / ruling R-EG), which is
     form-submission policy rather than a primitive.  It lives here anyway, and

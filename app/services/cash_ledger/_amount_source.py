@@ -120,11 +120,10 @@ TEMPLATE rows and **X-au-f** a generated transfer's own amount.  *The sentence
 this replaces still said every production row was OWN; it went stale at the
 first of those and is corrected here rather than at the step that made it false
 a second time.*  A CC payback is the kind carrying NEITHER link while its
-amount is derived (``credit_workflow.create_cc_payback_transaction`` copied the
-source row's figure for the row-level Credit press until task#2929,
-``entry_credit_workflow.sync_entry_payback`` re-states it as
-the sum of the source's credit entries), so it places as OWN here and needs a
-relation of its own to stop -- finding **N-243**, plan step X-au-i.
+amount is derived (the row-level Credit press copied the source row's figure
+until task#2929, and the envelope purchases' payback sync re-stated it as the
+sum of the source's credit entries until step#1034 deleted it), so it places as
+OWN here.
 
 **A refusal is a refusal, never a fallback.**  Where a derived rule's producer
 cannot answer -- an EMPTY series, no live net for the row's period, a loan

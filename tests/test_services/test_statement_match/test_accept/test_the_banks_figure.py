@@ -284,9 +284,9 @@ class TestWhatAOneToOneMatchSTILLRefuses:
         """Finding **N-252**'s class, and the one a first draft MISSED.
 
         A payback's figure is a fact about the row it repays, and
-        ``entry_credit_workflow.sync_entry_payback`` re-states it on every entry
-        mutation -- so a ``corrected`` record written here is silently reverted
-        by the next sibling write.  The transaction door's own backstop refuses
+        ``entry_credit_workflow.sync_entry_payback`` re-stated it on every entry
+        mutation until step#1034 -- so a ``corrected`` record written here was
+        silently reverted by the next sibling write.  The transaction door's own backstop refuses
         only the ENVELOPE half of this class (the payback is refused at the
         PATCH route instead), so without this clause the correction reaches the
         column.

@@ -51,8 +51,9 @@
                           changes it by correcting the purchase's POSTING DATE,
                           which is the fact itself.
      out_of_period_ids -- set of entry IDs with dates outside the pay period
-     removals          -- {entry id: entry_service.PurchaseRemoval}: what each
-                          purchase's X, CC un-tick and CC move would leave
+     removals          -- {entry id: MatchWithdrawal}: what taking each
+                          purchase out of its matches, by its X or its CC
+                          tick's move, would leave
                           unexplained on the statement screen (plan step
                           credit_card:CC-5-4a-5, ruling R-CC80), from the one
                           producer of this context
@@ -144,31 +145,23 @@
           picks its card, ``movement_account.purchase_card``), so an
           untouched Save posts back what it drew and moves nothing.  Drawn
           where there is a card it could mean and where the purchase is on a
-          card already: on one, or an old flagged line, which keeps its flag
-          while ticked and loses it when un-ticked (its CC payback deleted or
-          re-priced) and draws no pick: it is on no card to name.  It posts
-          as `is_credit`, loaded as `on_card`, as the add tick does.
+          card already.  It posts as `is_credit`, loaded as `on_card`, as
+          the add tick does.
 
           **What the save would FREE is named below the button row and posted
           back** (rulings R-CC80 / R-CC127): a move takes the purchase out of
-          every match naming it (`removal.own`), and an old flagged line's
-          un-tick, on the envelope's last card purchase, deletes its CC
-          payback and a match naming that payback's payment
-          (`removal.uncredit`).  The owner's form always posts the field,
-          empty when it names nothing; a companion's names no bank line
-          (R-CC132), and its door refuses a save that would free one, naming
-          the purchase or the payback. -#}
+          every match naming it (`removal`).  The owner's form always posts
+          the field, empty when it names nothing; a companion's names no bank
+          line (R-CC132), and its door refuses a save that would free one,
+          naming the purchase. -#}
       {% set removal = removals[entry.id] %}
       {% set its_card = cards_on[entry.id] %}
       {% set draws_tick = tick_cards or on_a_card[entry.id] %}
-      {% set draws_pick = draws_tick and not entry.is_credit
-         and tick_cards | length > 1 %}
-      {% set uncredit_caption = owner_viewing and draws_tick and entry.is_credit
-         and removal.uncredit.frees_a_line %}
-      {% set move_caption = owner_viewing and draws_tick and not entry.is_credit
-         and removal.own.frees_a_line %}
+      {% set draws_pick = draws_tick and tick_cards | length > 1 %}
+      {% set move_caption = owner_viewing and draws_tick
+         and removal.frees_a_line %}
       {% if owner_viewing %}
-      <input type="hidden" name="shown_lines" value="{{ shown_line_ids(removal.uncredit) if uncredit_caption else shown_line_ids(removal.own) if move_caption else '' }}">
+      <input type="hidden" name="shown_lines" value="{{ shown_line_ids(removal) if move_caption else '' }}">
       {% endif %}
       <div class="d-flex gap-1 align-items-end mb-1">
         {# **THE BOUND IS BACK, because the box now holds a MAGNITUDE**
@@ -249,14 +242,14 @@
         <div class="form-check form-check-inline mb-0">
           <input type="checkbox" name="is_credit" value="true"
                  class="form-check-input" id="edit-cc-{{ entry_list_host_id }}-{{ entry.id }}"
-                 {%- if uncredit_caption or move_caption %} aria-describedby="cc-withdraws-{{ entry_list_host_id }}-{{ entry.id }}"{% endif %}
+                 {%- if move_caption %} aria-describedby="cc-withdraws-{{ entry_list_host_id }}-{{ entry.id }}"{% endif %}
                  {{ 'checked' if on_a_card[entry.id] else '' }}>
           <input type="hidden" name="is_credit" value="false">
           {#- The form's word that the box is drawn as the purchase IS, not as
               the old CC flag alone (the schema's `tick_drawn`). -#}
           <input type="hidden" name="tick_drawn" value="true">
           <label class="form-check-label small" for="edit-cc-{{ entry_list_host_id }}-{{ entry.id }}"
-                 title="{% if its_card %}On {{ its_card.name }}{% elif entry.is_credit %}Repaid by this envelope's CC payback{% else %}Bought on {{ tick_cards[0].name if tick_cards | length == 1 else 'a credit card' }}{% endif %}">CC</label>
+                 title="{% if its_card %}On {{ its_card.name }}{% else %}Bought on {{ tick_cards[0].name if tick_cards | length == 1 else 'a credit card' }}{% endif %}">CC</label>
         </div>
         {#- The pick names the card the purchase is on; with none of the
             offered cards its own (an archived card), its prompt stands and
@@ -282,17 +275,13 @@
           <i class="bi bi-x"></i>
         </button>
       </div>
-      {%- if uncredit_caption %}
+      {%- if move_caption and its_card %}
       <div class="form-text" id="cc-withdraws-{{ entry_list_host_id }}-{{ entry.id }}">
-        Un-ticking CC deletes this envelope's CC payback and {{ frees_lines(removal.uncredit) }}.
-      </div>
-      {%- elif move_caption and its_card %}
-      <div class="form-text" id="cc-withdraws-{{ entry_list_host_id }}-{{ entry.id }}">
-        Moving this off {{ its_card.name }}, by un-ticking CC{{ ' or picking another card' if draws_pick }}, {{ frees_lines(removal.own) }}.
+        Moving this off {{ its_card.name }}, by un-ticking CC{{ ' or picking another card' if draws_pick }}, {{ frees_lines(removal) }}.
       </div>
       {%- elif move_caption %}
       <div class="form-text" id="cc-withdraws-{{ entry_list_host_id }}-{{ entry.id }}">
-        Ticking CC puts this on {{ tick_cards[0].name if tick_cards | length == 1 else 'the card you pick' }} and {{ frees_lines(removal.own) }}.
+        Ticking CC puts this on {{ tick_cards[0].name if tick_cards | length == 1 else 'the card you pick' }} and {{ frees_lines(removal) }}.
       </div>
       {%- endif %}
     </form>
@@ -376,15 +365,14 @@
       </button>
       {#- **The X says what it frees first, and sends it back** (plan step
           credit_card:CC-5-4a-5).  The owner's confirmation names the bank
-          lines deleting this purchase leaves unexplained -- its own, and,
-          on the envelope's last card purchase, its CC payback's, which the
-          same press deletes -- in ruling R-CC80's words, and the X posts
+          lines deleting this purchase leaves unexplained -- its own -- in
+          ruling R-CC80's words, and the X posts
           them back for the removal act to compare (R-CC127).  A COMPANION
           is never shown the owner's lines: over a purchase whose own line
           the X would free there is no X, and the sentence of ruling R-CC132
           ("Refuse, shown first") stands under the row instead. -#}
       {% set removal = removals[entry.id] %}
-      {% set withheld = not owner_viewing and removal.own.frees_a_line %}
+      {% set withheld = not owner_viewing and removal.frees_a_line %}
       {% if withheld %}
       <i class="bi bi-lock text-muted" aria-hidden="true"></i>
       {% else %}
@@ -393,9 +381,9 @@
               hx-target="#{{ entry_list_host_id }}"
               hx-swap="outerHTML"
               {%- if owner_viewing %}
-              hx-vals='{"shown_lines": "{{ shown_line_ids(removal.delete) }}"}'
+              hx-vals='{"shown_lines": "{{ shown_line_ids(removal) }}"}'
               {%- endif %}
-              hx-confirm="{% if owner_viewing and removal.delete.frees_a_line %}Delete {{ entry.description }} {{ money(entry.amount) }}? {{ unexplained_again(removal.delete) }}{% else %}Delete this entry?{% endif %}"
+              hx-confirm="{% if owner_viewing and removal.frees_a_line %}Delete {{ entry.description }} {{ money(entry.amount) }}? {{ unexplained_again(removal) }}{% else %}Delete this entry?{% endif %}"
               aria-label="Delete entry">
         <i class="bi bi-x-circle"></i>
       </button>

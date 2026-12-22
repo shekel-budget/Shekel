@@ -26,14 +26,10 @@ absent" under one driver and also "a trigger refused the write" under
 the next.  The five-character SQLSTATE is the server's own answer and
 does not move with the driver.
 
-The helper is the load-bearing piece of the C-19 idempotency
-backstop: when ``entry_credit_workflow.sync_entry_payback`` (the one
-payback writer left since task#2929) is bypassed by a future
-caller and a duplicate CC Payback insert reaches PostgreSQL, the
-partial unique index ``uq_transactions_credit_payback_unique``
-rejects it, the route layer recognises the constraint name through
-this helper, and the user sees idempotent success instead of an HTTP
-500.
+A route that answers one unique constraint's violation in words --
+a duplicate it can explain, where any other refusal is a 400 or a
+500 -- recognises the constraint by name through
+:func:`is_unique_violation`.
 """
 
 from sqlalchemy.exc import DBAPIError, IntegrityError

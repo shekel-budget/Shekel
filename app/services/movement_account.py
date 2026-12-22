@@ -458,10 +458,11 @@ def on_a_card(entry: TransactionEntry) -> bool:
     (task#2930, task#3142), which carries no flag, read as a checking
     purchase beside an edit tick drawn ticked.
 
-    Two arms, as the edit tick reads a purchase (``entry_service._details.
-    tick_edit``): the old CC flag, the cheat's spelling for the lines that
+    Two arms: the old CC flag, the cheat's spelling for the lines that
     carry it until step#1034's re-plan converts them, or the card the
-    purchase is on (:func:`purchase_card`).
+    purchase is on (:func:`purchase_card`).  The edit tick reads the second
+    alone (``entry_service._details.tick_edit``) since step#1034 took the
+    flag arm out of the purchase doors.
 
     "On a card" is the tick's question, and the tick reads
     :func:`purchase_card`, which settles two neighbouring readings:
@@ -493,8 +494,7 @@ def on_a_card(entry: TransactionEntry) -> bool:
     in flight on the card until then (``cash_ledger._movement_scope``), so
     the list draws the indicator for every purchase but a flagged one.
 
-    No money reader asks this: the CC payback repays the flagged lines alone
-    (``app.utils.entry_partition``), and each cash leg is its own account's
+    No money reader asks this: each cash leg is its own account's
     (``cash_ledger._cash_leg``).
 
     Args:
@@ -552,9 +552,9 @@ def the_card(
     others the count is of those.  No screen's tick there reaches this: the
     add form draws none (:func:`tick_cards`, until step#4602 builds
     ruling#3411), and the edit form draws one only on a purchase
-    already on another card or an old flagged line, which
-    ``entry_service._details.tick_edit`` answers before asking it.  Posted by
-    hand, a tick there reads the same choices.
+    already on another card, which ``entry_service._details.tick_edit``
+    answers before asking it.  Posted by hand, a tick there reads the same
+    choices.
 
     Args:
         txn: The row pressed, or the purchase's row.

@@ -57,13 +57,12 @@ transaction_table_args = (
     db.Index("idx_transactions_template", "template_id"),
     db.Index("idx_transactions_credit_payback", "credit_payback_for_id"),
     # At most one *active* CC Payback row per source transaction.
-    # Backstops the serialisation of ``entry_credit_workflow
-    # .sync_entry_payback`` (and of the row-level Credit press, which wrote a
-    # payback until task#2929 put the row on the card) -- the request's
-    # owner write lock since plan step ``balance:X-bn``, C-19's row lock
-    # before it -- so a writer that holds no request fails loudly with an
-    # IntegrityError on this index instead of silently doubling the
-    # user's projected debt.  ``is_deleted = FALSE`` keeps soft-
+    # Backstopped the serialisation of the payback's writers -- the envelope
+    # purchases' sync until step#1034 deleted it, the row-level Credit press
+    # until task#2929 put the row on the card -- so a writer that held no
+    # request failed loudly with an IntegrityError on this index instead of
+    # silently doubling the user's projected debt.  No door writes a
+    # payback now.  ``is_deleted = FALSE`` keeps soft-
     # deleted paybacks out of the index so a re-mark of the same
     # source row after a soft-delete remains legal.  See commit C-19
     # of the 2026-04-15 security remediation plan.

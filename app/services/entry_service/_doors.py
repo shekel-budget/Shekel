@@ -24,22 +24,15 @@ from app.models.user import User
 from app import ref_cache
 from app.exceptions import NotFoundError, ValidationError
 from app.services import match_press, match_withdrawal, movement_removal
-from app.services.entry_credit_workflow import (
-    payback_a_removal_deletes,
-    sync_entry_payback,
-    x_press_for_payback,
-)
 from app.services.movement_account import re_point_movement
 from app.services.owned_transaction import load_owned_transaction
 from app.services.settle_day import record_settle_day, recorded_settle_day
 from app.services.entry_service._details import (
     EntryDetails,
-    move_press,
     purchase_account_id,
     settle_day_after_move,
     tick_edit,
 )
-from app.services.entry_service._sums import credit_total_moves
 from app.services.entry_service._refusals import (
     _reject_closed_purchases,
     _reject_future_posting_day,
@@ -79,8 +72,8 @@ _UPDATABLE_FIELDS = frozenset({
 
 # The CC tick and its "Which card" pick (task#3142): what they ask
 # is ``_details.tick_edit``'s, and the door writes it as a MOVE of the
-# purchase's account (``movement_account.re_point_movement``) or, on an old
-# flagged line, as its flag coming off -- never as columns of these names.
+# purchase's account (``movement_account.re_point_movement``), never as
+# columns of these names.
 _TICK_FIELDS = frozenset({"on_card", "card_account_id"})
 
 
@@ -137,11 +130,8 @@ def create_entry(
             CC tick, and the posting day -- with the basis that says how it is
             known -- where the caller already has one).
 
-    **It takes no press since task#2930**: an add freed a line only
-    by deleting a CC Payback (a card refund bringing the card total to zero,
-    finding **CC-381**'s add half), and a purchase this door writes carries no
-    CC flag, so it cannot move the card total and the payback sync has
-    nothing to do for it.
+    **It takes no press**: the purchase it writes is new, so no match names
+    it, and an add takes nothing else off the books.
 
     Returns:
         The newly created TransactionEntry (flushed, id available).
@@ -342,13 +332,9 @@ def create_entry(
         ),
     )
 
-    # **No payback sync** (task#2930, ruling#2888): a
-    # purchase on the card is owed ON the card, which checking pays through
-    # the card's payoff row, and this door writes no CC flag, so the
-    # envelope's card total (the flagged lines alone) cannot move.
-    #
-    # **The row's ``entries`` are expired here, which the sync did for this
-    # door until then.**  The purchase was written by its foreign key, not
+    # **The row's ``entries`` are expired here**, which the CC payback's sync
+    # did for this door until task#2930.  The purchase was written by its
+    # foreign key, not
     # appended to the collection, so a collection this request already loaded
     # (the ownership read, a caller's earlier walk) does not hold it, and
     # every later reader of ``txn.purchases`` in the request would miss it.
@@ -403,10 +389,8 @@ def update_entry(
     (``movement_account.re_point_movement``): the day it ends with graded on
     the new account's books, every match naming it withdrawn under *press*,
     its clearing link released.  The posting day the save left unmoved goes
-    with the old account (``_details.settle_day_after_move``).  An old flagged
-    line keeps its CC flag while ticked and loses it when un-ticked, through
-    the payback sync below; no write puts the flag on.  What the tick asks is
-    ``_details.tick_edit``'s.
+    with the old account (``_details.settle_day_after_move``).  What the tick
+    asks is ``_details.tick_edit``'s.
 
     **``figure`` is the figure AND who wrote it** (plan step **X-bi-3e-1**,
     ruling **R-BAL69**): a :class:`~app.services.stated_figure.StatedFigure`,
@@ -440,10 +424,9 @@ def update_entry(
         press: The save's press over the lines the edit form's CC caption
             named (plan step
             ``credit_card:CC-5-4a-5``, ruling **R-CC80**), or a companion's
-            ``OwnerOnly`` (ruling **R-CC132**), for the two places this door
-            can free a line: the tick's move (the purchase's own matches,
-            task#3142) and the payback sync (an old flagged line's
-            un-tick, the payback's).
+            ``OwnerOnly`` (ruling **R-CC132**), for the one place this door
+            can free a line: the tick's move, which takes the purchase out of
+            its own matches (task#3142).
         **kwargs: Fields to update (must be a subset of allowed fields).
 
     Returns:
@@ -504,18 +487,15 @@ def update_entry(
     _reject_closed_purchases(entry.transaction)
     # **What the CC tick asks of this purchase** (task#3142,
     # ruling#2888; :func:`~._details.tick_edit`): a MOVE onto the card, back to
-    # the row's account or to another card, an old flagged line's flag coming
-    # off, or nothing.  After the closed-purchases refusal, which closes the
-    # tick on a row settled at a fixed figure, as every purchase edit there
-    # (ruling#4901), and before the content guards, because a card that
-    # is not the row owner's is a bad REFERENCE (404), as at the add door.
-    # The flag is never written ON: no door has written it since
-    # task#2930, and the refusal of a flag beside another account that stood
-    # here guarded the one act that created that pair.
-    tick = tick_edit(
+    # the row's account or to another card, or nothing.  After the
+    # closed-purchases refusal, which closes the tick on a row settled at a
+    # fixed figure, as every purchase edit there (ruling#4901), and before the
+    # content guards, because a card that is not the row owner's is a bad
+    # REFERENCE (404), as at the add door.
+    moves_to = tick_edit(
         entry, valid_updates.get("on_card"), valid_updates.get("card_account_id"),
     )
-    if tick.account_id is not None:
+    if moves_to is not None:
         # The posting day the move leaves, BEFORE the two day rules below, so
         # they are checked on the result (``_details.settle_day_after_move``).
         valid_updates["settle_day"] = settle_day_after_move(entry, valid_updates)
@@ -552,11 +532,6 @@ def update_entry(
         "settle_day" in valid_updates
         and resulting_posting_day != entry.settled_on
     )
-    # Read BEFORE the loop below, because the loop is what makes ``entry`` the
-    # after-state; the flag after the save is the tick's to say.
-    moves_credit_total = credit_total_moves(
-        entry, valid_updates, flag_after=tick.flag,
-    )
     # **The tick's MOVE, before the loop** (task#3142): through the
     # one write of a movement's account, which grades the day the purchase
     # ends with on the new account's books, withdraws every match naming it
@@ -567,13 +542,13 @@ def update_entry(
     # column).  CC-380's case: a tick on a purchase matched to a checking line
     # moves it onto the card and frees that line, where it was admitted with
     # the match standing.
-    if tick.account_id is not None:
+    if moves_to is not None:
         re_point_movement(
-            entry, tick.account_id, day=resulting_posting_day,
-            press=move_press(press, entry),
+            entry, moves_to, day=resulting_posting_day,
+            press=press,
         )
-    # The tick and its pick are written above, as the move, and below, as the
-    # flag, so the loop writes the rest.
+    # The tick and its pick are written above, as the move, so the loop
+    # writes the rest.
     written = {
         field: value for field, value in valid_updates.items()
         if field not in _TICK_FIELDS
@@ -609,9 +584,6 @@ def update_entry(
             )
             continue
         setattr(entry, field, value)
-    # An old flagged line un-ticked loses its flag; the payback sync below
-    # then deletes or re-prices its envelope's CC Payback, as it always has.
-    entry.is_credit = tick.flag
     # **Moving the posting day RELEASES the clearing fact** (plan step X-f3a-1,
     # ruling **R-FL**).  ``reconciled_by_id`` records that a named statement was
     # seen to show this purchase ON that day; a user moving the day is
@@ -674,12 +646,6 @@ def update_entry(
         account_id=entry.account_id,
     )
 
-    sync_entry_payback(
-        entry.transaction_id, owner_id,
-        moves_credit_total=moves_credit_total,
-        press=press,
-    )
-
     return entry
 
 
@@ -689,18 +655,16 @@ def delete_entry(
 ) -> int:
     """Hard-delete an entry.
 
-    Re-validates ownership before deleting.  Returns the parent
-    transaction_id so the caller (e.g. entry credit workflow in
-    Commit 4) can sync the CC Payback amount.
+    Re-validates ownership before deleting, and returns the parent
+    transaction_id.
 
     Args:
         entry_id: The entry to delete.
         user_id: The requesting user's ID (owner or companion).
         press: The save's press over the lines the X's confirmation named
             (plan step ``credit_card:CC-5-4a-5``, rulings **R-CC80** /
-            **R-CC127**) -- the purchase's own and, on the last card
-            purchase, its payback's -- or a companion's ``OwnerOnly`` (ruling
-            **R-CC132**).  The default, ``None``, is the match Undo's:
+            **R-CC127**) -- the purchase's own -- or a companion's
+            ``OwnerOnly`` (ruling **R-CC132**).  The default, ``None``, is the match Undo's:
             ``statement_match._release`` removes a purchase its act CREATED
             after withdrawing that act.
 
@@ -730,13 +694,7 @@ def delete_entry(
     _reject_settlement_record(entry)
     _reject_closed_purchases(entry.transaction)
 
-    txn = entry.transaction
     transaction_id = entry.transaction_id
-    # What this delete removes from the envelope's credit sum (finding
-    # **N-323**), read while the row still exists: only a CREDIT purchase
-    # carrying money was ever IN that sum, so deleting a debit one cannot move
-    # it.
-    removed_credit = bool(entry.is_credit and entry.amount)
     # Off the books through the ONE act every door that removes a movement
     # calls (plan step ``credit_card:CC-5-4a-3``, ruling **R-CC54**): out of
     # the matches naming it -- a bank line matched to this purchase is no
@@ -750,22 +708,9 @@ def delete_entry(
     # asserting exactly what they did.  The X names the line first since plan
     # step ``credit_card:CC-5-4a-5`` (ruling **R-CC80**, closing finding
     # **CC-367**), and the act compares what it named (ruling **R-CC127**).
-    #
-    # **The payback this press deletes leaves in the SAME act** (plan step
-    # ``credit_card:CC-5-4a-5``): the act grades "the WHOLE set one press
-    # removes" against what the X named, and on the envelope's account a
-    # second act would meet the first's line and refuse the press as out of
-    # date.  The row delete takes its payback chain so; the act takes the
-    # payback's movements off with the purchase, and the sync below deletes
-    # the payback ROW, by the same arithmetic.
-    doomed = payback_a_removal_deletes(txn, {entry.id})
-    movements, leaving = [entry], ()
-    if doomed is not None:
-        movements, leaving = [entry, *doomed.entries], (doomed,)
-        press = x_press_for_payback(press, txn, entry)
     movement_removal.remove_movements(
-        movements, owner_id, because=match_withdrawal.LEFT_THE_BOOKS,
-        press=press, rows_leaving=leaving,
+        [entry], owner_id, because=match_withdrawal.LEFT_THE_BOOKS,
+        press=press,
     )
     db.session.flush()
 
@@ -776,11 +721,6 @@ def delete_entry(
         owner_id=owner_id,
         transaction_id=transaction_id,
         entry_id=entry_id,
-    )
-
-    sync_entry_payback(
-        transaction_id, owner_id, moves_credit_total=removed_credit,
-        press=press,
     )
 
     return transaction_id

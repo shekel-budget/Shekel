@@ -362,22 +362,6 @@ EVT_PAYBACK_DELETED_WITH_SOURCE = _register(
 )
 
 
-# ── Business events: per-entry credit workflow ─────────────────────
-
-EVT_ENTRY_PAYBACK_CREATED = _register(
-    "entry_payback_created", BUSINESS,
-    "Aggregated CC Payback created from credit entries on a transaction.",
-)
-EVT_ENTRY_PAYBACK_UPDATED = _register(
-    "entry_payback_updated", BUSINESS,
-    "Aggregated CC Payback amount adjusted as credit entries changed.",
-)
-EVT_ENTRY_PAYBACK_DELETED = _register(
-    "entry_payback_deleted", BUSINESS,
-    "Aggregated CC Payback removed when its credit entries went to zero.",
-)
-
-
 # ── Business events: transaction entries ───────────────────────────
 
 EVT_ENTRY_CREATED = _register(

@@ -201,22 +201,20 @@ def add_entry(  # pylint: disable=too-many-arguments,too-many-positional-argumen
 
 
 def payback_row_of(db_session, seed_user, envelope, amount, purchased_on):
-    """Return the CC PAYBACK the app mints for a credit purchase under *envelope*.
+    """Return the CC PAYBACK the old shape holds for a credit purchase under *envelope*.
 
-    **The suite's builder for a payback row, on the app's own producer**
-    (plan step ``balance:X-bi-7c``, ruling **R-BAL59**).  A payback
-    is not a one-off: it carries ``credit_payback_for_id`` as its ONE
-    pricing link (``ck_transactions_one_pricing_link``) and is priced by
-    the row it repays, and the application has exactly one constructor for
-    it -- ``credit_workflow.create_cc_payback_transaction``, which writes it
-    into the paycheck AFTER its source's (the one each door hands it) --
-    reached by two doors:
-    ``credit_workflow.mark_as_credit`` and the one this calls,
-    ``entry_credit_workflow.sync_entry_payback``, run after every entry
-    mutation.  Four cases built a row through a one-off builder and then set the link
-    on it, which the CHECK refuses once that row carries a definition; this
-    records the credit purchase through :func:`add_entry` and lets the
-    producer answer.
+    **The suite's builder for a payback row** (plan step ``balance:X-bi-7c``,
+    ruling **R-BAL59**).  A payback is not a one-off: it carries
+    ``credit_payback_for_id`` as its ONE pricing link
+    (``ck_transactions_one_pricing_link``) and is priced by the row it
+    repays, in the paycheck AFTER its source's.  The application wrote it
+    through two doors, ``credit_workflow.mark_as_credit`` and the envelope
+    purchases' payback sync, until step#1034 deleted both: no app code writes
+    one now, so this records the credit purchase through :func:`add_entry`
+    and plants the payback the sync wrote
+    (``tests._legacy_credit.sync_old_payback``).  Four cases built a row
+    through a one-off builder and then set the link on it, which the CHECK
+    refuses once that row carries a definition.
 
     Args:
         db_session: The test ``db.session``.
@@ -234,14 +232,14 @@ def payback_row_of(db_session, seed_user, envelope, amount, purchased_on):
         flushed, in the paycheck after *envelope*'s.
     """
     # pylint: disable=import-outside-toplevel  -- the module convention.
-    from app.services.entry_credit_workflow import sync_entry_payback
+    from tests._legacy_credit import sync_old_payback
 
     add_entry(
         db_session, seed_user, envelope, amount, purchased_on, is_credit=True,
         description="card purchase",
     )
-    payback = sync_entry_payback(envelope.id, seed_user["user"].id)
-    assert payback is not None and payback.credit_payback_for_id == envelope.id
+    payback = sync_old_payback(envelope)
+    assert payback.credit_payback_for_id == envelope.id
     return payback
 
 

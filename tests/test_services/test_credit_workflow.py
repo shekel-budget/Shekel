@@ -11,7 +11,6 @@ from decimal import Decimal
 import pytest
 
 from app.extensions import db
-from app.models.category import Category
 from app.models.ref import Status, TransactionType
 from app.models.transaction import Transaction
 from app.services.balance_at import BalanceContext
@@ -21,7 +20,7 @@ from app.services import (
     pay_period_write,
     transaction_service,
 )
-from tests._legacy_credit import plant_old_credit
+from tests._legacy_credit import plant_old_credit, sync_old_payback
 from app.exceptions import NotFoundError, ValidationError
 from tests._test_helpers import (
     cover_bare_settled_row,
@@ -111,42 +110,9 @@ class TestCreditWorkflow:
     # puts the row on the card, graded in
     # ``tests/test_services/test_credit_puts_the_row_on_the_card.py``, with the
     # payback's tests (its figure, its next paycheck, its idempotency, the
-    # press's own ownership refusals, now the door's) gone with it.
-
-    def test_auto_creates_cc_category_if_missing(
-        self, app, db, seed_user, seed_periods
-    ):
-        """The old Credit shape's payback auto-creates the CC Payback category.
-
-        Planted (``tests._legacy_credit``), as the old press wrote it; the
-        envelope's credit purchases still write a payback through the same
-        ``get_or_create_cc_category`` (task#2929 stopped the row's).
-        """
-        with app.app_context():
-            # Delete the pre-seeded CC Payback category by ID (re-fetch to
-            # avoid cross-session issues).
-            cc_cat = db.session.get(
-                Category, seed_user["categories"]["Payback"].id
-            )
-            db.session.delete(cc_cat)
-            db.session.flush()
-
-            txn = self._create_expense(seed_user, seed_periods)
-            payback = plant_old_credit(txn)
-            db.session.flush()
-
-            # A new category should have been created.
-            new_cat = (
-                db.session.query(Category)
-                .filter_by(
-                    user_id=seed_user["user"].id,
-                    group_name="Credit Card",
-                    item_name="Payback",
-                )
-                .one()
-            )
-            # .one() above already raises if not found; accessing .id validates non-None
-            assert payback.category_id == new_cat.id
+    # press's own ownership refusals, now the door's) gone with it.  Its
+    # category's (``test_auto_creates_cc_category_if_missing``) went at
+    # step#1034 with ``get_or_create_cc_category``, the last door to make one.
 
     def test_unmark_credit_wrong_user_raises_not_found(
         self, app, db, seed_user, seed_periods
@@ -260,7 +226,6 @@ class TestCreditWorkflow:
         """
         with app.app_context():
             from app.models.transaction_entry import TransactionEntry
-            from app.services import entry_credit_workflow
 
             txn = self._create_expense(seed_user, seed_periods, is_envelope=True)
             assert txn.tracks_purchases is True
@@ -275,9 +240,7 @@ class TestCreditWorkflow:
             db.session.add(entry)
             db.session.flush()
 
-            payback = entry_credit_workflow.sync_entry_payback(
-                txn.id, seed_user["user"].id,
-            )
+            payback = sync_old_payback(txn)
             db.session.flush()
             payback_id = payback.id
             assert entry.credit_payback_id == payback_id

@@ -91,27 +91,6 @@ class TestUpdateEntry:
             entry = db.session.get(TransactionEntry, entry.id)
             assert (entry.account_id, entry.is_credit) == (visa.id, False)
 
-    def test_update_toggle_credit_off(
-        self, app, auth_client, seed_user, seed_periods,
-        seed_entry_template,
-    ):
-        """PATCH with is_credit=false toggles a credit entry to debit."""
-        with app.app_context():
-            txn = seed_entry_template["transaction"]
-            entry = _add_entry(
-                txn, seed_user, "50.00", "Amazon", is_credit=True,
-            )
-
-            resp = auth_client.patch(
-                f"/transactions/{txn.id}/entries/{entry.id}",
-                data={"is_credit": "false", "tick_drawn": "true"},
-            )
-            assert resp.status_code == 200
-
-            db.session.expire_all()
-            entry = db.session.get(TransactionEntry, entry.id)
-            assert entry.is_credit is False
-
     def test_update_validation_error_zero_amount(
         self, app, auth_client, seed_user, seed_periods,
         seed_entry_template,

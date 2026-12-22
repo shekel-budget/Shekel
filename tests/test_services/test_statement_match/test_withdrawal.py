@@ -350,7 +350,7 @@ class TestEveryDoorThatRemovesARowWithdrawsItsMatches:
         # The X posts the lines its confirmation named (plan step
         # CC-5-4a-5, ruling R-CC127: "a test that submits exactly what the
         # page shows"), read through the list's own twin.
-        shown = entry_service.purchase_removals([envelope])[purchase.id].delete
+        shown = entry_service.purchase_removals([envelope])[purchase.id]
         with match_press.Press(match_press.Shown(shown.line_ids)) as press:
             entry_service.delete_entry(
                 purchase.id, seed_user["user"].id,

@@ -7,22 +7,20 @@ card purchases each repaid the same way (``entry_credit_workflow``).  Since
 task#2929 a Credit press writes no payback: it puts the row on the card
 (``transaction_service._credit``, ruling#2887 and ruling#2888), and the
 card's own payment pays it off.  What stays here is what the rows ALREADY
-holding a payback need until step#1034's re-plan: finding a row's live payback,
-Undo CC deleting it (:func:`unmark_credit`), a deleted source taking its chain
-down, and the payback's shape for the envelope purchases that still write one.
+holding a payback needed until step#1034's migration converted them: finding a
+row's live payback, Undo CC deleting it (:func:`unmark_credit`), and a deleted
+source taking its chain down.  No door writes a payback any more: the envelope
+purchases' sync (``entry_credit_workflow``) went at step#1034's task#5585.
 """
 
 import logging
-from decimal import Decimal
 
 from sqlalchemy.orm import selectinload
 
 from app.extensions import db
-from app.models.amount_ownership import AmountOwnership
 from app.models.transaction import Transaction
-from app.models.category import Category
 from app import ref_cache
-from app.enums import StatusEnum, TxnTypeEnum
+from app.enums import StatusEnum
 from app.services import (
     match_press,
     match_withdrawal,
@@ -30,7 +28,6 @@ from app.services import (
     status_seam,
 )
 from app.services.owned_transaction import load_owned_transaction
-from app.services.pay_calendar import DerivedPeriod
 from app.exceptions import ValidationError
 from app.utils.balance_predicates import is_credit
 from app.utils.log_events import (
@@ -42,16 +39,12 @@ from app.utils.log_events import (
 
 logger = logging.getLogger(__name__)
 
-# The category used for auto-generated credit card payback expenses.
-CC_PAYBACK_GROUP = "Credit Card"
-CC_PAYBACK_ITEM = "Payback"
-
 
 def get_active_payback(source_txn_id: int) -> Transaction | None:
     """Return the live (non-soft-deleted) CC payback for a source txn.
 
     The single definition of "the payback for this transaction," shared
-    by the unmark and entry-sync paths so they cannot disagree on
+    by the unmark and source-delete paths so they cannot disagree on
     which row counts.  The ``is_deleted == False`` filter mirrors the
     partial unique index ``uq_transactions_credit_payback_unique``
     (partial on ``credit_payback_for_id IS NOT NULL AND is_deleted =
@@ -64,42 +57,19 @@ def get_active_payback(source_txn_id: int) -> Transaction | None:
         source_txn_id: The ``id`` of the credit source transaction.
 
     Returns:
-        The active payback :class:`Transaction`, or ``None`` when no
-        live payback exists for the source.
+        The active payback :class:`Transaction`, its ``entries`` loaded, or
+        ``None`` when no live payback exists for the source.  At most one:
+        ``uq_transactions_credit_payback_unique`` holds it.
     """
-    return active_paybacks([source_txn_id]).get(source_txn_id)
-
-
-def active_paybacks(source_txn_ids: "list[int]") -> "dict[int, Transaction]":
-    """Return the live CC payback of each of several source rows, in ONE query.
-
-    :func:`get_active_payback` for a screen drawing many sources at once --
-    the grid's purchase lists, whose X on an envelope's last card purchase
-    names what deleting that payback frees (plan step
-    ``credit_card:CC-5-4a-5``, ruling **R-CC80**) -- and the one spelling
-    of "live" both read, so the screen and the door that deletes it cannot
-    disagree on which row counts.  At most one per source:
-    ``uq_transactions_credit_payback_unique`` holds it.
-
-    Args:
-        source_txn_ids: The ``id`` values of the credit source rows.
-
-    Returns:
-        ``{source id: payback}`` for each source that has a live payback,
-        its ``entries`` loaded.
-    """
-    if not source_txn_ids:
-        return {}
-    return {
-        payback.credit_payback_for_id: payback
-        for payback in db.session.query(Transaction)
+    return (
+        db.session.query(Transaction)
         .filter(
-            Transaction.credit_payback_for_id.in_(source_txn_ids),
+            Transaction.credit_payback_for_id == source_txn_id,
             Transaction.is_deleted.is_(False),
         )
         .options(selectinload(Transaction.entries))
-        .all()
-    }
+        .one_or_none()
+    )
 
 
 def pending_for_credit_revert(
@@ -394,104 +364,3 @@ def unmark_credit(
     # transaction PATCH route's status-revert path via the single
     # cleanup helper so the two endpoints cannot disagree.
     delete_payback_on_credit_revert(txn, user_id, press=press)
-
-
-def get_or_create_cc_category(user_id: int) -> Category:
-    """Find or create the 'Credit Card: Payback' category for a user.
-
-    Args:
-        user_id: The owning user's ID.
-
-    Returns:
-        The Category object.
-    """
-    category = (
-        db.session.query(Category)
-        .filter_by(
-            user_id=user_id,
-            group_name=CC_PAYBACK_GROUP,
-            item_name=CC_PAYBACK_ITEM,
-        )
-        .first()
-    )
-    if category is None:
-        category = Category(
-            user_id=user_id,
-            group_name=CC_PAYBACK_GROUP,
-            item_name=CC_PAYBACK_ITEM,
-        )
-        db.session.add(category)
-        db.session.flush()
-    return category
-
-
-def create_cc_payback_transaction(
-    source_txn: Transaction,
-    next_period: DerivedPeriod,
-    cc_category: Category,
-    amount: Decimal,
-) -> Transaction:
-    """Build, add, and flush the CC Payback expense for a credit transaction.
-
-    Written by the entry-level credit payback in
-    :mod:`app.services.entry_credit_workflow`, at the sum of the envelope's
-    card purchases: a PROJECTED EXPENSE in the next pay period, categorised to
-    the user's CC Payback category, linked back to the source transaction via
-    ``credit_payback_for_id``.  The row-level Credit press wrote the same
-    shape until task#2929, which puts the row on the card instead
-    (``transaction_service._credit``).  PROJECTED status and EXPENSE type are
-    invariants of a payback, so they are resolved here rather than passed in.
-
-    **``next_period.period_id`` is an ``int`` by a PROPERTY of the search that
-    produced it**, which is what makes the ``NOT NULL`` write below safe with
-    no guard here (plan step C2-f1).
-    :meth:`~app.services.pay_calendar.PayCalendar.period_starting_after`
-    searches the MATERIALISED periods only -- the same enforcement
-    :meth:`~app.services.pay_calendar.PayCalendar.filing_period` carries, and
-    for the same reason -- so it cannot answer a projection or an unsaved
-    candidate, the two states in which
-    :attr:`~app.services.pay_calendar.DerivedPeriod.period_id` is ``None``.
-    Past the last payday it answers ``None`` outright and the caller raises a
-    :class:`~app.exceptions.ValidationError` instead of reaching here.
-
-    *An earlier draft argued this from a CALL-SITE census instead -- the
-    callers built their calendar with ``calendar_for``, which reads saved rows
-    only.  That was true and is not a property*, which is the distinction an
-    adversarial review of C2-f1 made and which this package had already been
-    corrected on once, at ``filing_period``.
-
-    Args:
-        source_txn: The credit transaction being paid back.  Supplies
-            the account, scenario, name, and ``credit_payback_for_id``
-            link.
-        next_period: The pay period the payback lands in (the period
-            after ``source_txn``'s), as the calendar's own
-            :class:`~app.services.pay_calendar.DerivedPeriod`.
-        cc_category: The user's "Credit Card: Payback" category (from
-            :func:`get_or_create_cc_category`).
-        amount: The payback's ``estimated_amount`` (a Decimal).
-
-    Returns:
-        The newly created payback :class:`Transaction`, flushed so its
-        ``id`` is available for entry linkage and logging.
-    """
-    payback = Transaction(
-        # The payback belongs to whoever the credit row belongs to (plan step
-        # ``pay_calendar:C13-a``); it is the same fact the account and the
-        # period below already carry, and the composite keys refuse a
-        # disagreement.
-        user_id=source_txn.user_id,
-        account_id=source_txn.account_id,
-        template_id=None,
-        pay_period_id=next_period.period_id,
-        scenario_id=source_txn.scenario_id,
-        status_id=ref_cache.status_id(StatusEnum.PROJECTED),
-        name=f"CC Payback: {source_txn.name}",
-        category_id=cc_category.id,
-        transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
-        amount_ownership=AmountOwnership.own(amount),
-        credit_payback_for_id=source_txn.id,
-    )
-    db.session.add(payback)
-    db.session.flush()
-    return payback

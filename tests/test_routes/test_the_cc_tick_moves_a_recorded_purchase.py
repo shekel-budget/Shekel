@@ -40,7 +40,6 @@ from app.services.row_valuation import settled_figure
 from app.services.settle_day import SettleDay, record_settle_day
 from app.services.statement_match import accept_match, matched_subjects
 from tests._cards import add_card
-from tests._legacy_credit import plant_old_flagged_purchase
 from tests._test_helpers import create_account_of_type, typed
 from tests.test_routes.test_cc5_4a3_captions import _claimed, _day
 from tests.test_routes.test_cc5_4a5b_purchase_and_credit_doors import (
@@ -58,7 +57,6 @@ from tests.test_routes.test_cc5_4a5b_purchase_and_credit_doors import (
 # pylint: disable=shekel-private-module-import
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
-    a_later_period,
     a_scope,
     a_submission,
     an_import,
@@ -164,19 +162,6 @@ class TestTheEditFormDrawsTheTickAsTheDoorReadsIt:
             fields, _url = _edit_form(_list(auth_client, txn.id, editing=swipe.id))
             assert ("is_credit", "true") in fields
             assert ("card_account_id", str(amex.id)) in fields
-
-    def test_an_old_flagged_line_is_drawn_ticked_with_no_pick_even_with_no_card(
-        self, app, auth_client, seed_user,
-    ):
-        """A flagged line stays un-tickable: its tick drawn though no card exists, no pick."""
-        with app.app_context():
-            txn = _groceries(seed_user)
-            a_later_period(seed_user)
-            db.session.commit()
-            flagged = _purchase(seed_user, txn, "12.34", "Kroger", is_credit=True)
-            fields, _url = _edit_form(_list(auth_client, txn.id, editing=flagged.id))
-            assert ("is_credit", "true") in fields
-            assert all(name != "card_account_id" for name, _value in fields)
 
     def test_an_untouched_save_moves_nothing(self, app, auth_client, seed_user):
         """Saved as drawn, a purchase stays on the Amex: the form draws what the door reads."""
@@ -392,48 +377,6 @@ class TestTheTickMovesThePurchase:
             assert cash_ledger.in_flight_movements(
                 seed_user["account"].id, scenario_id,
             ) == []
-
-    def test_an_old_flagged_line_un_ticked_loses_its_flag_and_its_payback(
-        self, app, auth_client, seed_user,
-    ):
-        """The old lines keep the payback arms: un-ticked, the flag and the payback both go."""
-        with app.app_context():
-            add_card(seed_user, "Visa")
-            txn = _groceries(seed_user)
-            a_later_period(seed_user)
-            db.session.commit()
-            flagged = _purchase(seed_user, txn, "12.34", "Kroger", is_credit=True)
-            assert len(_paybacks(txn.id)) == 1
-
-            response = _save(auth_client, txn, flagged, _unticked)
-
-            assert response.status_code == 200, response.get_data(as_text=True)
-            assert _stored(flagged.id) == (txn.account_id, False, None)
-            assert _paybacks(txn.id) == []
-
-    def test_a_card_named_beside_an_old_flagged_lines_tick_is_refused(
-        self, app, seed_user,
-    ):
-        """Putting a flagged line on a card by name is step#1034's conversion: refused in words."""
-        with app.app_context():
-            visa = add_card(seed_user, "Visa")
-            txn = _groceries(seed_user)
-            a_later_period(seed_user)
-            db.session.commit()
-            flagged = plant_old_flagged_purchase(
-                txn.id, seed_user["user"].id, entry_service.EntryDetails(
-                    figure=typed(Decimal("12.34")), description="Kroger",
-                    purchased_on=_day(seed_user),
-                ),
-            )
-            with pytest.raises(
-                ValidationError, match=r"still repaid by its CC Payback",
-            ):
-                entry_service.update_entry(
-                    flagged.id, seed_user["user"].id,
-                    on_card=True, card_account_id=visa.id,
-                )
-
 
 class TestThePostingDayGoesWithTheOldAccount:
     """``_details.settle_day_after_move``: a day the save did not move is the old account's."""

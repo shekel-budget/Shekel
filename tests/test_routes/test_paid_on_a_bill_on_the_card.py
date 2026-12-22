@@ -24,8 +24,9 @@ from app.enums import StatusEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import status_seam
+from app.services.grid_view_service import drawn_status
 from app.utils.dates import display_today
-from tests._cards import add_card
+from tests._cards import DRAWN_CREDIT, DRAWN_PAID, add_card
 from tests._test_helpers import add_txn, generate_row_of, make_expense_template
 from tests.test_routes.test_a_row_on_the_card_is_drawn_as_credit import _popover, _the_save
 
@@ -66,7 +67,7 @@ class TestEveryPaidDoor:
         assert response.status_code == 200
         row, payment = _payment(row.id)
         assert payment == (card.id, _JAN_3)
-        assert status_seam.drawn_status_id(row) == ref_cache.status_id(StatusEnum.CREDIT)
+        assert drawn_status(row) == DRAWN_CREDIT
 
     def test_the_phones_mark_paid(self, auth_client, seed_user, seed_periods):
         """The phone card's Mark Paid, which asks for its card back: the same Jan 3."""
@@ -117,7 +118,7 @@ class TestEveryPaidDoor:
         assert response.status_code == 200
         row, payment = _payment(row.id)
         assert payment == (checking.id, display_today())
-        assert status_seam.drawn_status_id(row) == ref_cache.status_id(StatusEnum.DONE)
+        assert drawn_status(row) == DRAWN_PAID
 
     def test_the_status_dropdown(self, auth_client, seed_user, seed_periods):
         """The popover's Save with Status set to Paid, every other control as drawn: Jan 3."""
@@ -180,21 +181,6 @@ class TestCreditOffersAnotherCard:
         assert _CREDIT_ARIA in html
         assert "Credit puts this on Visa on the day shown." in html
         assert f'id="credit-card-{row.id}"' not in html
-
-    def test_status_set_to_credit_there_names_paid(self, auth_client, seed_user, seed_periods):
-        """A Save posting Status Credit on the Visa's own bill: refused, pointing at Paid."""
-        card = add_card(seed_user)
-        row = _bill(seed_user, seed_periods[0], card)
-        payload = _the_save(_popover(auth_client, row.id))
-        payload["status_id"] = str(ref_cache.status_id(StatusEnum.CREDIT))
-
-        response = auth_client.patch(f"/transactions/{row.id}", data=payload)
-
-        assert response.status_code == 400
-        assert (
-            "Status cannot put Groceries on a credit card: it lives on Visa, so "
-            "open it and press Paid instead."
-        ) in response.get_data(as_text=True)
 
     def test_a_press_on_the_only_card_is_refused_in_words(
         self, auth_client, seed_user, seed_periods,

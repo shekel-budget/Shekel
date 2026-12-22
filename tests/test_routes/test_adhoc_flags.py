@@ -163,27 +163,6 @@ class TestOneOffPurchaseTracking:
             done_id = ref_cache.status_id(StatusEnum.DONE)
             assert txn.status_id == done_id
 
-    def test_credit_status_blocked_on_a_one_off_envelope(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
-        """Setting Credit status on a one-off envelope row is rejected (400).
-
-        Credit is per-entry on tracked rows, never per-transaction, and the
-        refusal says so in the status door's words since task#3057
-        (``transaction_service.verify_requested_status``).
-        """
-        with app.app_context():
-            txn = _make_one_off(
-                seed_user, seed_periods_today[0], is_envelope=True,
-            )
-            credit_id = ref_cache.status_id(StatusEnum.CREDIT)
-            resp = auth_client.patch(
-                f"/transactions/{txn.id}",
-                data={"status_id": credit_id, "version_id": txn.version_id},
-            )
-            assert resp.status_code == 400
-            assert b"each purchase goes on the card by its own CC tick" in resp.data
-
 
 class TestOneOffFlagUI:
     """The flag controls render only where they apply."""

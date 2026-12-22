@@ -31,8 +31,14 @@ from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import status_seam, transaction_service
 from app.services.cash_ledger import account_opening_fact
+from app.services.grid_view_service import drawn_status
 from app.utils.dates import display_today
-from tests._cards import add_card, move_definition_to_checking
+from tests._cards import (
+    DRAWN_CREDIT,
+    DRAWN_PAID,
+    add_card,
+    move_definition_to_checking,
+)
 from tests._test_helpers import add_txn, generate_row_of, make_expense_template
 from tests.test_services.test_card_payment_follows_what_is_owed import _scheduled
 from tests.test_services.test_card_payment_price import _card, _price
@@ -94,7 +100,7 @@ class TestPaidWithItsCardPicked:
             SettledDayBasisEnum.ENTERED,
         )
         assert _payment(row) == (card.id, _EIGHT_HUNDRED, _JAN_3)
-        assert status_seam.drawn_status_id(row) == _status(StatusEnum.CREDIT)
+        assert drawn_status(row) == DRAWN_CREDIT
 
     def test_the_card_named_records_the_same_day(self, seed_user, seed_periods):
         """The Visa picked by name, as the popover's Paid posts it: the same Jan 3."""
@@ -220,7 +226,7 @@ class TestPaidWithCashPicked:
         row = _paid(row, tender_account_id=checking.id)
 
         assert _payment(row) == (checking.id, _EIGHT_HUNDRED, display_today())
-        assert status_seam.drawn_status_id(row) == _status(StatusEnum.DONE)
+        assert drawn_status(row) == DRAWN_PAID
 
     def test_a_bill_on_checking_is_today(self, seed_user, seed_periods):
         """A Groceries row on Checking dated Jan 3, Paid: today, with a Visa in the app."""

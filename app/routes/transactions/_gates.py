@@ -28,19 +28,15 @@ door, before ``_apply_regular_update`` -- and answers a 409 rather than a
 is this module's whole membership test.
 
 Boundary discipline: these read the request's already-schema-loaded ``data`` and
-the loaded row, and write nothing to the row.  Two rewrite the payload: the
-stale-form check pops its pins, and the status gate reads the posted status as
-the stored one it asks for (task#3054).
+the loaded row, and write nothing to the row.  One rewrites the payload: the
+stale-form check pops its pins.
 """
 
 import logging
 
 from app.exceptions import ValidationError
 from app.services.card_today import a_save_may_date
-from app.services.transaction_service import (
-    requested_status_id,
-    verify_requested_status,
-)
+from app.services.transaction_service import verify_requested_status
 
 from app.routes._render_helpers import render_transaction_cell
 from app.routes.transactions._helpers import _error_transaction_response
@@ -62,32 +58,15 @@ def _resolve_status_change(txn, data):
     single source of truth -- this early call exists purely for error
     precedence.
 
-    **It first reads the posted status as the stored one**
-    (task#3054, ``transaction_service.requested_status_id``), then verifies it
-    (``transaction_service.verify_requested_status``): the Status dropdown
-    speaks the status a row is DRAWN as, so on a row put on the card it
-    selects Credit and an untouched Save posts Credit, which means the row's
-    stored Paid, and a refusal is said in the drawn status
-    (task#3057).  Written back into *data* here because this gate
-    is the chain's first reader of it: the finalised-field lock, the
-    Credit-revert test, the lock-lifting order and the status verb all read
-    the stored status after it.
-
-    **It no longer has a Credit-on-tracked guard of its own**
-    (task#3057): no row enters the Credit status, so the state machine
-    refuses every such move first, for every row, and
-    ``verify_requested_status`` says so in a sentence for a row tracking its
-    purchases.  What the deleted guard alone reached was a Save posting
-    Credit for an OLD Credit row whose item tracks purchases -- Credit to
-    Credit, nothing moving -- which it refused.  A browser never posted one:
-    the dropdown drew that selected option disabled, and a disabled option
-    is not submitted, so such a Save carried no status at all.  The dropdown
-    now offers it there as on any old Credit row, and the Save passes.
+    **The posted status is a stored one**, for every row: the Status
+    dropdown's options are ``ref.statuses`` rows, and a row put on the card,
+    drawn Credit, posts the Paid it is stored as for staying as it is
+    (ruling#5810).  Only a refusal speaks as the row is drawn
+    (``transaction_service.verify_requested_status``, task#3057).
 
     Args:
         txn: The Transaction being edited.
-        data: The schema-loaded PATCH payload; its ``status_id``, when
-            present, is replaced by the stored status it asks for.
+        data: The schema-loaded PATCH payload, read for its ``status_id``.
 
     Returns:
         ``None`` when the status change is allowed (or absent), or a Flask
@@ -100,7 +79,6 @@ def _resolve_status_change(txn, data):
     # transition -- for example Cancelled -> Paid -- short-circuits the request
     # with a 400 and leaves the row untouched.  Audit reference: F-161 / commit
     # C-21 of the 2026-04-15 security remediation plan.
-    data["status_id"] = requested_status_id(txn, data["status_id"])
     try:
         verify_requested_status(txn, data["status_id"])
     except ValidationError as exc:

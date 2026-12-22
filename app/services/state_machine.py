@@ -13,19 +13,17 @@ Transaction workflow
   received -> projected (revert mistakes)
   cancelled -> projected (reactivate cancelled item)
 
-**Credit is not in the map** (step#1034): a Credit press puts a row on the
-card as Paid with its movement there (ruling#2887, ruling#2888,
-``transaction_service.mark_as_credit``), and Credit is the status such a row
-is DRAWN as (``status_seam.drawn_status_id``), which the popover's door reads
-back as the stored Paid (``transaction_service.requested_status_id``).  The
+**Credit is no status** (step#1034, ruling#5810): a Credit press puts a row on
+the card as Paid with its movement there (ruling#2887, ruling#2888,
+``transaction_service.mark_as_credit``), and Credit is the word such a row is
+DRAWN with (``grid_view_service.drawn_status``).  It was one until then.  The
 edge into it went first, at task#3057 (finding#2133): it outlived the press,
 and the Status dropdown offered it, so a Save picking Credit set the bare
 status, no payback and no movement, and the row's money left checking's
 projection.  The edge out of it, ``credit -> projected``, was the old rows':
-each one's Undo CC deleted its CC Payback.  step#1034's migration put every
-such row on the card (ruling#5552), so no row is stored in Credit and the edge
-went with the old Undo CC; a row still stored in Credit would be refused here
-as a corrupt one, as a transfer in Credit is.
+each one's Undo CC deleted its CC Payback.  step#1034's migrations put every
+such row on the card (ruling#5552) and then took Credit out of
+``ref.statuses``, so no row can hold it.
 
 Transfer workflow
 -----------------
@@ -37,19 +35,14 @@ transition map rather than sharing the transaction one:
   done -> projected (revert mistakes)
   cancelled -> projected (reactivate)
 
-Credit is excluded because the Credit press is expense-only
-(``transaction_service.mark_as_credit`` takes a transaction row, and
-the old auto-payback workflow refused transfers outright); a
-transfer pushed into Credit would be balance-excluded on both
-accounts with no compensating payback -- it would silently vanish
-from both projections.  Received is excluded because it is a display
-convention for regular income transactions; the transfer service
-settles both shadows with Done (``transfer_service.settle_transfer``,
-the verb the grid's leg and the transfers page both call since plan
-step balance:X-bi-6-1 deleted the shadow branch).  Before the split,
-the shared map let a crafted PATCH (the shadow path or the direct
-transfer PATCH -- both schemas accept any integer ``status_id``) move a
-transfer into either state.
+Received is excluded because it is a display convention for regular
+income transactions; the transfer service settles both shadows with Done
+(``transfer_service.settle_transfer``, the verb the grid's leg and the
+transfers page both call since plan step balance:X-bi-6-1 deleted the
+shadow branch).  Before the split, the shared map let a crafted PATCH (the
+shadow path or the direct transfer PATCH -- both schemas accept any integer
+``status_id``) move a transfer into Received, or into Credit while it was a
+status.
 
 NO STATE IS BOTH REACHABLE AND ABSORBING
 ----------------------------------------
@@ -73,8 +66,8 @@ dropdown).  The conjunction is the defect, and each half alone is not:
   ``credit: {credit}`` terminal, so the surviving rows were frozen history.
   ruling#2888 overrode it: Credit stays as the way a purchase goes on the
   card, drawn and never stored, and step#1034 (CC3b's card) converted the
-  surviving rows rather than freezing them, so ``credit`` left the map whole
-  (above) and the shape was never built.
+  surviving rows rather than freezing them, so ``credit`` left the map and
+  then the status list (above), and the shape was never built.
 
 So the law this module holds is the CONJUNCTION, and
 ``TestNoStateIsBothReachableAndAbsorbing`` grades it that way rather than
@@ -161,8 +154,7 @@ paying for:
   -- the PATCH handler's error-precedence pre-check (its gate,
   ``app/routes/transactions/_gates.py``), which deliberately duplicates the
   seam's own verification so an illegal transition reports its own message
-  before any other guard speaks, worded in the status the row is drawn as
-  (task#3057).
+  before any other guard speaks, worded as the row is drawn (task#3057).
 * ``app/routes/transfers/forms.py`` / ``app/routes/transactions/forms.py``
   -- the two status dropdowns' pre-hint.
 
@@ -271,9 +263,8 @@ def _build_transitions():
         "transaction": {
             # Projected can move to any active workflow state and absorbs
             # idempotent re-submission via the projected -> projected entry.
-            # Not to Credit: a Credit press settles the row as Paid on the
-            # card, so no row enters the stored status (task#3057), and no
-            # row is in it (step#1034; the module docstring).
+            # A Credit press settles the row as Paid on the card, so it takes
+            # the ``done`` edge (the module docstring).
             projected: {projected, done, received, cancelled},
             # Paid expenses can be reverted or re-marked.  The third edge
             # here was ``settled`` -- the archive -- deleted with the status
@@ -288,11 +279,9 @@ def _build_transitions():
             cancelled: {cancelled, projected},
         },
         "transfer": {
-            # No Credit (the Credit press is expense-only, and the
-            # transaction map holds none either) and no Received (a display
-            # convention for regular income transactions; transfers settle
-            # with Done) -- see the module docstring's transfer workflow
-            # section.
+            # No Received (a display convention for regular income
+            # transactions; transfers settle with Done) -- see the module
+            # docstring's transfer workflow section.
             projected: {projected, done, cancelled},
             done: {done, projected},
             cancelled: {cancelled, projected},
@@ -307,10 +296,9 @@ def allowed_transitions(row):
     2026-07-11): the action cards' status dropdowns disable options this
     set excludes, so the user is pre-hinted instead of discovering an
     illegal transition through a 400.  The transaction popover reads it
-    through ``transaction_service.offerable_status_ids``, which offers a row
-    put on the card its identity move as Credit rather than Paid
-    (task#3054).  :func:`verify_transition` remains
-    the enforcement seam -- this helper is display guidance only, and a
+    through ``transaction_service.offerable_status_ids``, which drops the
+    settled status the row's type does not take.  :func:`verify_transition`
+    remains the enforcement seam -- this helper is display guidance only, and a
     crafted request that ignores it is still rejected there.
 
     Args:

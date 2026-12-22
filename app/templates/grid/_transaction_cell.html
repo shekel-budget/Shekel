@@ -73,9 +73,9 @@
 {% if t %}
 {% set is_leg = t is transfer_leg %}
 {% set key = cell_key(t) %}
-{#- The status the cell DRAWS (task#3054): a row put on the card is
-    stored Paid and drawn Credit, so its chip, its badge and the status named
-    in its label are Credit's.  `drawn_status` is the one answer
+{#- What the cell DRAWS of the status (task#3054): a row put on the card is
+    stored Paid and drawn Credit, so its chip, its badge and the word in its
+    label are Credit's.  `drawn_status` is the one answer
     (`grid_view_service`), shared with the mobile card, the Plan row and the
     popover.  What the cell OFFERS stays keyed on the stored status: the
     one-click tick and `data-can-credit` are a Projected row's alone. -#}
@@ -123,7 +123,7 @@
    existing mark-done endpoint, whose desktop response is this same
    cell partial re-rendered plus a gridRefresh trigger. #}
 {% set chip_state = 'done' if (drawn and drawn.is_settled)
-   else ('credit' if (drawn and drawn.id == STATUS_CREDIT) else 'projected') %}
+   else ('credit' if (drawn and drawn.on_card) else 'projected') %}
 {% if wrap_div is defined and wrap_div %}<div id="{{ dom_id }}"{% if wrap_oob is defined and wrap_oob %} hx-swap-oob="true"{% endif %}>{% endif %}
 <div class="txn-chip st-{{ chip_state }}{% if error_msg %} text-danger{% elif is_conflict %} text-warning{% endif %}">
   {# Clicking the amount opens the anchored action card (rebuild
@@ -139,7 +139,7 @@
      Credit button -- an expense, Projected, a row rather than a transfer
      leg, not an envelope, and not a bill on the owner's only card, which
      Paid puts there (task#3234).  So a row already on the card
-     (stored Paid, drawn Credit) carries none, as an old Credit row carries none.
+     (stored Paid, drawn Credit) carries none.
      data-credit-opens-popover marks a row where they open the popover rather
      than press (task#3114, ruling#3112): no card, so the
      popover asks for one; two or more, so it asks which; or a press that
@@ -227,11 +227,11 @@
     {% endif %}
     {{ retained_badge(will_book) }}
 
-    {# Status badge: the DRAWN status's, so a row on the card shows CC. #}
+    {# Status badge: what is DRAWN, so a row on the card shows CC. #}
     {% if drawn %}
       {% if drawn.is_settled %}
         <span class="badge-done ms-1" aria-label="{{ drawn.name }}" data-bs-toggle="tooltip" data-bs-trigger="click focus" data-bs-title="{{ drawn.name }}">✓</span>
-      {% elif drawn.id == STATUS_CREDIT %}
+      {% elif drawn.on_card %}
         <span class="badge-credit ms-1" aria-label="Credit card" data-bs-toggle="tooltip" data-bs-trigger="click focus" data-bs-title="Credit card">CC</span>
       {% endif %}
     {% endif %}

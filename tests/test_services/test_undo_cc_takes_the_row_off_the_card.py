@@ -27,8 +27,10 @@ from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import cash_ledger, status_seam, transaction_service
+from app.services.grid_view_service import DrawnStatus, drawn_status
 from app.services.ledger_lines import linked_key
 from app.services.settle_day import SettleDay
+from tests._cards import DRAWN_CREDIT, DRAWN_PAID
 from tests._ledger_reads import ledger_net
 from tests._test_helpers import typed
 from tests.test_services.test_card_payment_follows_what_is_owed import _balances
@@ -83,7 +85,9 @@ class TestUndoCcTakesTheRowOffTheCard:
         assert (movement.id, movement.account_id, movement.amount, movement.settled_on) == (
             movement_id, seed_user["account"].id, _EIGHT_HUNDRED, None,
         )
-        assert status_seam.drawn_status_id(row) == _status(StatusEnum.PROJECTED)
+        assert drawn_status(row) == DrawnStatus(
+            name="Projected", is_settled=False, on_card=False,
+        )
         assert status_seam.tender_account_id_of(row) == seed_user["account"].id
 
     def test_the_card_no_longer_owes_it(self, seed_user, seed_periods):
@@ -110,7 +114,7 @@ class TestUndoCcTakesTheRowOffTheCard:
         row = _paid_on(row, _JAN_10)
 
         assert [m.account_id for m in row.entries] == [seed_user["account"].id]
-        assert status_seam.drawn_status_id(row) == _status(StatusEnum.DONE)
+        assert drawn_status(row) == DRAWN_PAID
         assert _balances(seed_user, card, _JAN_10, _JAN_10) == (Decimal("200.00"), _ZERO)
 
     def test_a_later_credit_puts_it_back_on_the_card(self, seed_user, seed_periods):
@@ -125,7 +129,7 @@ class TestUndoCcTakesTheRowOffTheCard:
         assert (movement.id, movement.account_id, movement.settled_on) == (
             movement_id, card.id, _JAN_3,
         )
-        assert status_seam.drawn_status_id(row) == _status(StatusEnum.CREDIT)
+        assert drawn_status(row) == DRAWN_CREDIT
         assert _balances(seed_user, card, _JAN_10, _JAN_3) == (
             Decimal("1000.00"), Decimal("-800.00"),
         )
@@ -256,7 +260,7 @@ class TestABillThatLivesOnTheCard:
         card = _card(seed_user)
         row = _groceries(seed_user, seed_periods[0], account=card)
         row = _paid_on(row, _JAN_3)
-        assert status_seam.drawn_status_id(row) == _status(StatusEnum.CREDIT)
+        assert drawn_status(row) == DRAWN_CREDIT
         assert status_seam.revert_moves_payment_home(row) is False
 
         row = _undo(row)

@@ -130,31 +130,6 @@ class TestTransactionCardPreHint:
                 "type-mismatched settled status and Credit"
             )
 
-    def test_envelope_row_disables_credit_option(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
-        """A purchase-tracking row's Credit option is disabled.
-
-        Credit is per-entry on tracked rows, and the dropdown says so (
-        task#3057: no row enters Credit, so the option is disabled on
-        every row not drawn Credit; a projected expense's title points to the
-        Credit button instead, and every other row's is the generic one).
-        """
-        with app.app_context():
-            txn = _create_expense(
-                seed_user, seed_periods_today, is_envelope=True,
-            )
-
-            resp = auth_client.get(f"/transactions/{txn.id}/full-edit")
-            assert resp.status_code == 200
-            html = resp.data.decode()
-
-            credit_tag = _option_tag(
-                html, ref_cache.status_id(StatusEnum.CREDIT),
-            )
-            assert "disabled" in credit_tag
-            assert "per purchase entry" in credit_tag
-
 
 class TestTransferCardPreHint:
     """The transfer card's dropdown excludes transaction-only statuses."""

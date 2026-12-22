@@ -29,8 +29,9 @@ from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import movement_account, status_seam, transaction_service
 from app.services.cash_ledger import account_opening_fact
+from app.services.grid_view_service import drawn_status
 from app.utils.dates import display_today
-from tests._cards import add_card
+from tests._cards import DRAWN_CREDIT, add_card
 from tests._test_helpers import (
     add_txn,
     create_account_via_service,
@@ -359,7 +360,7 @@ class TestWhichCard:
         row = _press(_groceries(seed_user, seed_periods[0], account=amex))
 
         assert [(m.account_id, m.amount) for m in row.entries] == [(visa.id, _EIGHT_HUNDRED)]
-        assert status_seam.drawn_status_id(row) == ref_cache.status_id(StatusEnum.CREDIT)
+        assert drawn_status(row) == DRAWN_CREDIT
 
     def test_a_row_on_the_only_card_is_refused_in_words(self, seed_user, seed_periods):
         """The Visa alone, the row living on it: no other card to put it on, nothing written."""

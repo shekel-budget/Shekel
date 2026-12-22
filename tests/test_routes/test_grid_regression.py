@@ -35,8 +35,6 @@ land, these tests will be updated alongside them.
 from datetime import timedelta
 from decimal import Decimal
 
-from app import ref_cache
-from app.enums import StatusEnum
 from app.extensions import db
 from app.models.account import Account
 from app.models.transaction import Transaction
@@ -45,6 +43,7 @@ from app.models.transfer_template import TransferTemplate
 from app.models.ref import Status, TransactionType
 from app.services import cash_ledger, status_seam
 from app.services.balance_at import BalanceContext
+from app.services.grid_view_service import drawn_status
 
 from tests._test_helpers import (
     current_pay_period,
@@ -54,7 +53,7 @@ from tests._test_helpers import (
     one_off_row_of,
     priced_alone,
 )
-from tests._cards import add_card, add_card_by_its_door
+from tests._cards import DRAWN_CREDIT, add_card, add_card_by_its_door
 
 
 class TestPaydayWorkflowRegression:
@@ -612,9 +611,7 @@ class TestPaydayWorkflowRegression:
             assert past_expense.pay_period_id == current_period.id
             assert expense_done.status.name == "Paid"
             # Drawn as Credit, its $300.00 moved on the card.
-            assert status_seam.drawn_status_id(expense_credit) == (
-                ref_cache.status_id(StatusEnum.CREDIT)
-            )
+            assert drawn_status(expense_credit) == DRAWN_CREDIT
             assert [(m.account_id, m.amount) for m in expense_credit.entries] == [
                 (card.id, Decimal("300.00")),
             ]

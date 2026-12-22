@@ -65,9 +65,9 @@ and SQL clause builders the residual sites consume:
   branch on. ``is_projected`` was introduced in Commit 2; Commit 29
   adds the rest so every per-status equality check in business logic
   routes through one cached-ID source.  ``is_credit`` was a fourth until
-  step#1034 left no row stored in Credit (ruling#5552): Credit is the
-  status a row on a card is DRAWN as (``status_seam.drawn_status_id``), and
-  :func:`asks_for_credit` reads a posted one.
+  step#1034 left no row stored in Credit (ruling#5552): Credit is what a
+  row on a card is DRAWN as (``grid_view_service.drawn_status``), worked out
+  from its payment's account (``status_seam.settled_on_a_card``).
 - ``is_projected_clause(model_class)`` -- the SQL form of
   ``is_projected``, parameterised on the model class so both
   ``Transaction`` queries (dashboard, entries, carry-forward,
@@ -337,32 +337,6 @@ def reverts_to_projected(row: Transaction | Transfer, new_status_id: int) -> boo
         new_status_id == ref_cache.status_id(StatusEnum.PROJECTED)
         and not is_projected(row)
     )
-
-
-def asks_for_credit(new_status_id: int) -> bool:
-    """Return whether a door asks a row for the Credit status, which no row stores.
-
-    **The move no row makes** (task#3057, finding#2133): a Credit press
-    settles a row as Paid with its movement on the card (ruling#2887,
-    ruling#2888), and step#1034's migration put the old rows stored in Credit
-    on the card (ruling#5552), so the state machine has no Credit at all.
-    Asked by the popover's status door to say so in words when a Save posts
-    Credit for a row not drawn as it
-    (``transaction_service._status_rules.verify_requested_status``), where the
-    state machine's own refusal would only name the two statuses.  A row
-    drawn Credit posts it as its identity move, which that door reads back as
-    the stored Paid first (``requested_status_id``), so it never asks this.
-
-    It read the row too until step#1034, as ``enters_credit``: an old Credit
-    row asked for Credit again was the identity move.
-
-    Args:
-        new_status_id: The status a door is asking for, as read back.
-
-    Returns:
-        True when *new_status_id* is Credit.
-    """
-    return new_status_id == ref_cache.status_id(StatusEnum.CREDIT)
 
 
 def delete_returns_to_plan(row: Transaction | Transfer, *, took_off: bool) -> bool:

@@ -22,9 +22,9 @@
    labelled two ways inside one card.  That accessor is deleted with this
    step; nothing here can reach the stored column any more.
 
-   Finalised rows (is_immutable: Paid / Received / Credit /
-   Cancelled) lock the BUDGET DECISIONS -- the estimate, the period, the due
-   date: those inputs are disabled so they neither accept nor submit a value
+   Finalised rows (is_immutable: Paid / Received / Cancelled) lock the
+   BUDGET DECISIONS -- the estimate, the period, the due date: those inputs
+   are disabled so they neither accept nor submit a value
    (matching the route guard #26 -- a disabled input is omitted from the POST,
    so a notes-only save still succeeds).  The Status dropdown and Notes stay
    editable; set Status to Projected to unlock them.  Because that unlock lives
@@ -37,15 +37,14 @@
    2026-08-17).
 #}
 {% set locked = txn.status and txn.status.is_immutable %}
-{#- **The status this card DRAWS** (task#3054): a row put on the card
+{#- **What this card DRAWS of the status** (task#3054): a row put on the card
     is stored Paid and drawn Credit (`drawn_status`, the one answer the grid's
     cell and cards draw too), so its context line says Credit, it offers Undo
-    CC and no Paid, and its Status dropdown selects Credit -- whose untouched
-    Save the door reads back as the stored Paid
-    (`transaction_service.requested_status_id`).  What a box SAYS about the
-    money stays keyed on the stored status: the row has settled, so the
-    Actual box and "Money moved on" correct what the card took and when.  It
-    draws no "Paid from" picker: Undo CC is its way off the card. -#}
+    CC and no Paid, and its Status dropdown says Credit for staying as it is,
+    the option that posts the Paid it is stored as (ruling#5810).  What a box
+    SAYS about the money stays keyed on the stored status: the row has
+    settled, so the Actual box and "Money moved on" correct what the card took
+    and when.  It draws no "Paid from" picker: Undo CC is its way off the card. -#}
 {% set drawn = drawn_status(txn) %}
 {# Whether the settle verb would HONOUR a figure or an account typed here
    (ruling R-FF, the same sentence the reconcile panel's tick obeys): a row
@@ -72,7 +71,7 @@
    the echo the door drops (`tender_accounts`, the route's `_tender_picker`).
    Drawn only when there is a choice (ruling R-CC34: a one-account owner's card
    is byte-identical), only where the row can settle or has settled (a
-   Cancelled or old Credit row books no payment), never on a row put on the
+   Cancelled row books no payment), never on a row put on the
    card from another account, whose way off it is Undo CC (task#3289:
    `put_on_the_card`, the route's `takes_off_the_card`, which the door's
    refusal asks too), and only where the settle verb would HONOUR it
@@ -153,8 +152,7 @@
 {#- What the card NAMED, the one value every press on it posts back as
     `shown_lines`: the Save's hidden field, Paid / Received's, Credit's and
     Undo CC's `hx-vals` (the delete dialog names its own lines, below).  One
-    read names them, the row's payment's; an old Credit row's CC payback was
-    a second until step#1034 left no row in Credit. -#}
+    read names them, the row's payment's. -#}
 {% set named_lines = shown_line_ids(payment_withdraws)
    if paid_caption or estimate_caption or zero_caption or tender_caption
       or off_card_frees or credit_frees
@@ -187,9 +185,9 @@
   <div class="d-flex gap-1 flex-wrap mb-2">
     {# Paid renders ONLY from Projected -- the exact precondition of the
        projected -> done transition (grid audit D2, ruled 2026-07-11).
-       The previous not-is_settled check left Paid showing on Credit and
-       Cancelled rows, where mark_done is an invalid transition (route
-       400).  Mirrors _mobile_card_actions.html and the cell's paybtn. #}
+       The previous not-is_settled check left Paid showing on Cancelled
+       rows, where mark_done is an invalid transition (route 400).  Mirrors
+       _mobile_card_actions.html and the cell's paybtn. #}
     {% if txn.is_expense and txn.status_id == STATUS_PROJECTED %}
     <button type="button" class="btn btn-xs btn-success flex-grow-1"
             hx-post="{{ url_for('transactions.mark_done', txn_id=txn.id) }}"
@@ -224,7 +222,7 @@
     {#- Undo CC on a row DRAWN as Credit: a row on the card (task#3054),
         whose press sets it back to Projected with its payment on the row's
         own account (task#3055). -#}
-    {% elif drawn and drawn.id == STATUS_CREDIT %}
+    {% elif drawn and drawn.on_card %}
     <button type="button" class="btn btn-xs btn-outline-warning flex-grow-1"
             hx-delete="{{ url_for('transactions.unmark_credit', txn_id=txn.id) }}"
             hx-target="#txn-cell-{{ txn.id }}" hx-swap="innerHTML"
@@ -575,33 +573,30 @@
          instead of failing as a 400 after Save.  The allowed_status_ids
          default keeps legacy render sites without the context permissive.
 
-         **It speaks the DRAWN status** (task#3054): a row put on
-         the card selects Credit, offers Credit and Projected
-         (`transaction_service.offerable_status_ids`), and an untouched Save
-         posts Credit, which the door reads as the stored Paid.
+         **Each option is a stored status; the row's own says what the row
+         is DRAWN as** (task#3054, ruling#5810).  A row put on the card is
+         stored Paid, so its set is Paid and Projected
+         (`transaction_service.offerable_status_ids`), and the Paid it is on
+         reads Credit: staying as it is says what the card says, no "Paid" is
+         offered, and an untouched Save posts Paid.
 
-         **No Status pick enters Credit** (task#3057,
-         finding#2133): the state machine admits no move into it, so Credit is
-         offered only on a row drawn Credit and is disabled elsewhere.  Its
-         title names the Credit button above on a row that offers it
-         (`credit_offered`) and the purchases on a row tracking them; on any
-         other row it is the generic one.  (Paid puts a Projected row on a
-         card when it lives there or its kept payment is, finding#3105.) #}
+         **No Status pick puts a row on a card** (task#3057, finding#2133):
+         the Credit button above does, or a tracked row's purchases by their
+         CC tick, so no other row's dropdown says Credit.  (Paid puts a
+         Projected row on a card when it lives there or its kept payment is,
+         finding#3105.) #}
       {% set allowed_ids = allowed_status_ids if allowed_status_ids is defined else none %}
       <div class="mb-2">
         <label class="form-label mb-0 small">Status</label>
         <select name="status_id" class="form-select form-select-sm">
           {% for s in statuses %}
           {% set illegal = allowed_ids is not none and s.id not in allowed_ids %}
+          {% set as_it_is = s.id == txn.status_id %}
           <option value="{{ s.id }}"
-                  {{ 'selected' if drawn and drawn.id == s.id else '' }}
-                  {% if illegal and s.id == STATUS_CREDIT and credit_offered %}disabled
-                  title="Press Credit above to put this on a card"
-                  {% elif illegal and s.id == STATUS_CREDIT and txn.tracks_purchases %}disabled
-                  title="Credit is recorded per purchase entry on tracked rows"
-                  {% elif illegal %}disabled
+                  {{ 'selected' if as_it_is else '' }}
+                  {% if illegal %}disabled
                   title="Not reachable from {{ drawn.name if drawn else 'the current status' }}"{% endif %}>
-            {{ s.name }}
+            {{ drawn.name if as_it_is and drawn else s.name }}
           </option>
           {% endfor %}
         </select>

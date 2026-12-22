@@ -121,7 +121,6 @@ from app.services.transaction_service._settle import (
 from app.services.transaction_service._status_rules import (
     offerable_status_ids,
     reject_mismatched_settled_status,
-    requested_status_id,
     settled_status_id,
     settled_status_member,
     verify_requested_status,
@@ -147,7 +146,6 @@ __all__ = [
     "offerable_status_ids",
     "reject_mismatched_settled_status",
     "reject_unsettleable",
-    "requested_status_id",
     "retained_amount",
     "retained_amounts_by_key",
     "settle_amounts_by_key",

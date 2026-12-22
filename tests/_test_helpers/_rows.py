@@ -526,11 +526,29 @@ def _the_one_row_the_engine_writes(engine, template, period):
     return created[0]
 
 
+def unheld_status_id(db_session):
+    """Return an id no ``ref.statuses`` row holds: one past the highest.
+
+    What a page drawn before a status was deleted posts (the archive's at plan
+    step balance:X-am, Credit's at step#1034), and a move the state machine
+    refuses from every status without it being a settle.
+
+    Args:
+        db_session: The session to read through.
+
+    Returns:
+        The id.
+    """
+    # pylint: disable=import-outside-toplevel  -- the module convention.
+    from app.models.ref import Status
+    return max(status_id for (status_id,) in db_session.query(Status.id)) + 1
+
+
 def stored_statuses():
     """Return every status a row stores, in the enum's order: each but Credit.
 
-    Credit is the status a row on a card is DRAWN as
-    (``status_seam.drawn_status_id``), never one a row stores: step#1034's
+    Credit is what a row on a card is DRAWN as
+    (``grid_view_service.drawn_status``), never what a row stores: step#1034's
     migration put every row stored in it on the card (ruling#5552).  Read by
     the tests that store a row, or a transfer, in each status in turn, so a
     status added to the enum is stored by them the day it is added.

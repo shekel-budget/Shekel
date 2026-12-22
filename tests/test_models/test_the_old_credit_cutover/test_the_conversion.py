@@ -28,13 +28,12 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
-from app import ref_cache
-from app.enums import StatusEnum
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.services import entry_service, status_seam, transaction_service
+from app.services import entry_service, transaction_service
+from app.services.grid_view_service import drawn_status
 from app.services.row_valuation import settled_figure
-from tests._cards import add_card
+from tests._cards import DRAWN_CREDIT, add_card
 from tests._test_helpers import an_entered_day, append_balance_assertion, typed
 
 from ._helpers import (
@@ -109,9 +108,7 @@ class TestACreditRow:
         assert movements_of(old.id) == [
             _covering(card, owner_id, EIGHT_HUNDRED, JAN_3, "resolved"),
         ] == movements_of(pressed.id)
-        assert status_seam.drawn_status_id(
-            db.session.get(Transaction, old.id),
-        ) == ref_cache.status_id(StatusEnum.CREDIT)
+        assert drawn_status(db.session.get(Transaction, old.id)) == DRAWN_CREDIT
         assert not row_exists(payback_id)
 
     def test_a_paid_paybacks_payment_is_what_went_on_the_card(

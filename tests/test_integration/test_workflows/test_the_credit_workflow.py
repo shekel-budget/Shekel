@@ -15,16 +15,14 @@ from decimal import Decimal
 
 import pytest
 
-from app import ref_cache
-from app.enums import StatusEnum
 from app.models.ref import Status, TransactionType
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
-from app.services import status_seam, transaction_service
-from app.services import balance_at
+from app.services import balance_at, transaction_service
 from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import amounts_by_key
-from tests._cards import add_card_with_its_payoff
+from app.services.grid_view_service import drawn_status
+from tests._cards import DRAWN_CREDIT, add_card_with_its_payoff
 from tests._test_helpers import one_off_row_of, priced_alone
 
 
@@ -73,9 +71,7 @@ class TestCreditPaybackBalance:
             db.session.refresh(txn)
 
             # Drawn as Credit, its $75.00 moved on the card and none on checking.
-            assert status_seam.drawn_status_id(txn) == ref_cache.status_id(
-                StatusEnum.CREDIT,
-            )
+            assert drawn_status(txn) == DRAWN_CREDIT
             assert [(m.account_id, m.amount) for m in txn.entries] == [
                 (card.id, Decimal("75.00")),
             ]

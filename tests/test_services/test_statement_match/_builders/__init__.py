@@ -18,7 +18,12 @@ The builders live in this package's modules, one subject each.  This module
 imports every name they define, so a case imports any builder from here.
 """
 
-from ._ledger_rows import a_transaction, a_purchase, an_assertion
+from ._ledger_rows import (
+    a_transaction,
+    a_purchase,
+    an_assertion,
+    an_unpriced_bill,
+)
 from ._statement_rows import (
     an_import,
     a_merchant,

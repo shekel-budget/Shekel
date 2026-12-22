@@ -224,6 +224,13 @@ class ReviewBounds:
             still-planned side whose price the amount model could not answer
             (a damaged shadow pair was counted here too, ruling **R-BAL158**,
             until ruling **R-BAL235** priced a leg off its transfer alone).
+        unpriceable_elsewhere_count: The same of the owner's OTHER accounts
+            (:attr:`~._other_accounts.RowsOnOtherAccounts.unpriceable_count`,
+            step#5197): rows that could be a line's money and that nothing
+            could compare it with.  **Never added to the count above**: a bill
+            planned on this account whose kept payment is on another is
+            counted on both sides, so the sum says one too many.  **No
+            default**, because zero says every one of them was compared.
 
     **The near tier's bound is NOT here, and that is plan step
     ``bank_import:X-f6d-3``'s one deliberate exception to the paragraph above.**
@@ -232,7 +239,7 @@ class ReviewBounds:
     candidate the page would not choose, with no way to find it.  A bound is
     only a bound if it can be acted on, so it moved onto the LINE
     (:attr:`ReviewSet.declined_lines`), where the act it should prompt is
-    already offered -- and the panel keeps the four limits that genuinely
+    already offered -- and the panel keeps the limits that genuinely
     belong to the PASS rather than to any one line.
 
     **``impossible_day_count`` is GONE, and plan step ``bank_import:X-gm``
@@ -254,6 +261,7 @@ class ReviewBounds:
     before_calendar_last_day: "date | None"
     crowded_days: "tuple[date, ...]"
     unpriceable_count: int
+    unpriceable_elsewhere_count: int
     books: "BooksBound | None" = None
 
 
@@ -428,13 +436,14 @@ def bounded_lines(
 def search_gap(
     line: BankLine,
     declined_lines: "dict[int, str]",
-    crowded_days: "tuple[date, ...]",
-    unpriceable_count: int,
+    bounds: ReviewBounds,
 ) -> "str | None":
     """Return why this pass cannot say *line* has no counterpart, or ``None``.
 
     Plan step ``bank_import:X-ge``, developer ruling 2026-08-26, corrected at
     ``X-ge-1``, moved here from :class:`~._reads.ReviewSet` at ``X-gf-3a``.
+    **It takes the pass's** :class:`ReviewBounds` **whole** since step#5197, so
+    a bound added there reaches every caller of this at once.
     :meth:`~._reads.ReviewSet.search_gap_for` is the screen's spelling of it
     and delegates here.
 
@@ -464,7 +473,7 @@ def search_gap(
     verdict beside it.  A bound reported in a panel names no line and cannot be
     acted on.
 
-    The three sources, in the order a reader should hear them:
+    The four sources, in the order a reader should hear them:
 
     * what a TIER declined about this line, in that tier's own words: a near
       candidate it admitted and would not choose between (the
@@ -476,13 +485,16 @@ def search_gap(
       :func:`~._propose._groups` pairs a line to a bucket across;
     * a row the amount model could not PRICE at all.  It is account-wide and so
       is this refusal: an unpriced row is absent from the candidate set
-      entirely, so there is no line it can be said not to match.
+      entirely, so there is no line it can be said not to match;
+    * the same on another of the owner's accounts (step#5197), for the same
+      reason: a line here could be that row's money, and no figure says
+      whether it is.
 
-    **Measured on the developer's own 378 recorded lines (2026-08-26):** the
-    last two are ZERO, and the first touches 12 of the 80 lines a standing rule
-    would file -- `$391.77` -- one of which is his own `Apple Music` row
-    sitting one day past the window from an `Apple` line the door would
-    otherwise have recorded a second time.
+    **Measured on the developer's own 378 recorded lines (2026-08-26), before
+    the fourth was read:** the second and third are ZERO, and the first touches
+    12 of the 80 lines a standing rule would file -- `$391.77` -- one of which
+    is his own `Apple Music` row sitting one day past the window from an
+    `Apple` line the door would otherwise have recorded a second time.
 
     Args:
         line: The bank line, which must be one this pass considered.
@@ -497,15 +509,9 @@ def search_gap(
             which is what makes *declined_lines* answerable for it.
         declined_lines: What each tier declined about a line, by line id
             (:attr:`~._propose.ProposedMatches.declined_lines`).
-        crowded_days: The days the GROUP search refused to look at, as it
-            reports them (:attr:`~._propose.ProposedMatches.crowded_days`).
-        unpriceable_count: How many of the account's subjects could not be
-            priced (:attr:`~._subjects.Candidates.unpriceable`): a row or a
-            row's kept payment the amount model had no rule for, and a
-            transfer's still-planned side whose price the amount model could
-            not answer (a damaged shadow pair was counted here too, ruling
-            **R-BAL158**, until ruling **R-BAL235** priced a leg off its
-            transfer alone).
+        bounds: What this pass did not look at, for the limits that belong to
+            the PASS rather than to any one line: its crowded days and its two
+            counts of rows nothing could price.
 
     Returns:
         One sentence naming the gap, for the receipt that has to say what it
@@ -517,7 +523,7 @@ def search_gap(
     if declined is not None:
         return declined
     crowded = [
-        day for day in crowded_days
+        day for day in bounds.crowded_days
         if abs((day - line.posted_on).days) <= DAY_WINDOW
     ]
     if crowded:
@@ -525,9 +531,15 @@ def search_gap(
             f"{crowded[0]} held too many rows for the app to search them "
             f"for a group that adds up to this line"
         )
-    if unpriceable_count:
+    if bounds.unpriceable_count:
         return (
-            f"{unpriceable_count} row(s) on this account could not be priced, "
-            f"so the app could not compare them against this line"
+            f"{bounds.unpriceable_count} row(s) on this account could not be "
+            f"priced, so the app could not compare them against this line"
+        )
+    if bounds.unpriceable_elsewhere_count:
+        return (
+            f"{bounds.unpriceable_elsewhere_count} row(s) on your other "
+            f"accounts could not be priced, so the app could not compare them "
+            f"against this line"
         )
     return None

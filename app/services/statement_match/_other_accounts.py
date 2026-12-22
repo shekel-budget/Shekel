@@ -20,8 +20,10 @@ reader has to remember to leave them out.
 **Which rows** is each other account's own page's answer, read through the same
 three arms (:func:`~._candidates.read_rows`), and narrower in two ways:
 
-* a side of a TRANSFER is not here: a transfer has a side on this account too,
-  which is where a line is asked about it;
+* a side of a TRANSFER is not here.  One with this account has a side on it,
+  which is where a line is asked about it.  One between two OTHER accounts has
+  none, so nothing asks about it yet, though the owner may have recorded it
+  from the wrong account (step#6032);
 * a PLAN is here only where the statement being read could have shown it
   (:func:`~._covered.covered_paychecks`, ruling#4889).
 

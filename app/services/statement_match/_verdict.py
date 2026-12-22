@@ -321,7 +321,7 @@ def ruled(
         declined_lines: What each tier declined about a line, by line id
             (:attr:`~._propose.ProposedMatches.declined_lines`).
         bounds: What this pass did not look at
-            (:class:`~._gaps.ReviewBounds`), read for the two limits that
+            (:class:`~._gaps.ReviewBounds`), read for the limits that
             belong to the PASS rather than to any one line.
         already_held: What the books may already hold each line as, by line
             id, computed by the caller because it holds the rows
@@ -359,10 +359,7 @@ def ruled(
             None if placement is None
             else placement.creation_for(item.line.line_id)
         )
-        gap = search_gap(
-            item.line, declined_lines,
-            bounds.crowded_days, bounds.unpriceable_count,
-        )
+        gap = search_gap(item.line, declined_lines, bounds)
         held = already_held.get(item.line.line_id)
         if creation is None:
             # No rule reaches it, so there is no verdict -- but the pass may

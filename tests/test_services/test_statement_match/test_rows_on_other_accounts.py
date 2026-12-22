@@ -17,10 +17,9 @@ from decimal import Decimal
 import pytest
 
 from app import ref_cache
-from app.enums import StatusEnum, TxnTypeEnum
+from app.enums import StatusEnum
 from app.exceptions import ValidationError
 from app.extensions import db
-from app.models.transaction_template import TransactionTemplate
 from app.services import transaction_service
 from app.services.statement_match import RowKind, accept_match, review_set
 from app.services.transaction_service import settle_transaction
@@ -30,8 +29,6 @@ from tests._test_helpers import (
     create_account_of_type,
     create_settled_transfer,
     create_transfer,
-    generate_row_of,
-    make_every_period_rule,
 )
 from tests.test_services.test_statement_match._builders import (
     a_bank_line,
@@ -41,6 +38,7 @@ from tests.test_services.test_statement_match._builders import (
     a_submission,
     a_transaction,
     an_import,
+    an_unpriced_bill,
 )
 
 #: A day inside the bootstrap paycheck, and one inside the paycheck after it.
@@ -90,20 +88,6 @@ def _reopened(seed_user, *, planned_on, paid_from, period=None, name="Hotel"):
     )
     db.session.commit()
     return bill
-
-
-def _an_unpriced_bill(seed_user, account, period, name="Never Stated"):
-    """A bill whose definition states no price, so amount rule 3 refuses its row."""
-    template = TransactionTemplate(
-        user_id=seed_user["user"].id, account_id=account.id,
-        category_id=seed_user["categories"]["Rent"].id,
-        transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
-        name=name,
-    )
-    db.session.add(template)
-    db.session.flush()
-    make_every_period_rule(db.session, template)
-    return generate_row_of(template, period)
 
 
 def _held(scope):
@@ -434,11 +418,10 @@ class TestThePlansAreTheOnesTheStatementCovers:
             card = add_card(seed_user)
             later = a_later_period(seed_user)
             _statement_covering(seed_user, card, _INSIDE)
-            _an_unpriced_bill(
-                seed_user, seed_user["account"], seed_user["bootstrap_period"],
-            )
-            _an_unpriced_bill(
-                seed_user, seed_user["account"], later, name="Never Stated Later",
+            an_unpriced_bill(seed_user, seed_user["account"])
+            an_unpriced_bill(
+                seed_user, seed_user["account"], period=later,
+                name="Never Stated Later",
             )
             db.session.commit()
 

@@ -8,8 +8,9 @@ Made beside either, the money leaves Checking twice.  So TRANSFER asks
 first, and **it asks ADD's question through ADD's producer**
 (:func:`~._already_held.already_held`, ruling#5461), with one more place to
 look (:class:`~._already_held.TransferHome`): the rows named for the line's
-merchant, the transfers between the line's account and the one the owner
-named, and the rows another line's suggestion took that name this merchant.
+merchant on any of the owner's accounts, the transfers between the line's
+account and the one the owner named, and the rows another line's suggestion
+took that name this merchant.
 The owner answers one of two ways:
 
 * **it is that row**: they MATCH the line to it.  A transfer takes the
@@ -31,7 +32,7 @@ was drawn, or one the page showed and the owner has edited since, is asked
 about rather than passed.  A row this press's own MATCH claimed is no longer
 held, and so no longer asked about.
 
-**Its two misses, stated.**  A card payback is not asked about: ADD's
+**Its three misses, stated.**  A card payback is not asked about: ADD's
 question leaves out a row worth another row's spending
 (:attr:`~._subjects.CandidateRow.states_own_figure`).  The card's release
 runbook (step#1243) marks every payback paid before the card's books open,
@@ -42,7 +43,10 @@ cutover that retires paybacks.  And a transfer only
 PLANNED is held only where this account's statement could have shown it
 (ruling#4889, ``_covered.covered_paychecks``): one planned in the next
 paycheck is not asked about when the line is the newest the file holds,
-which is step#5198's question for a deposit.
+which is step#5198's question for a deposit.  And a transfer recorded from
+the WRONG account has no side on this one: $500.00 planned from Savings to the
+card, which the bank took from Checking, is made a second time unasked
+(step#6032).
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): plain data in, no
 Flask import, no query.  It READS and never writes.

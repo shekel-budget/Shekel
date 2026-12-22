@@ -136,7 +136,10 @@ class ReviewSet:  # pylint: disable=too-many-instance-attributes
             the line a proposal here names it for
             (:class:`~._already_held.HeldRows`): every one that RECORDS money
             moving, whatever its day (**ruling#4889**), and each PLAN inside
-            the span the recorded statements cover.  The ones no proposal
+            the span the recorded statements cover.  Beside them, in a field
+            no matcher reads, the same of the owner's OTHER accounts
+            (:attr:`~._already_held.HeldRows.on_other_accounts`, step#5197).
+            The ones no proposal
             names either (:attr:`~._already_held.HeldRows.unexplained`) are
             ruling **R-FP**'s other side,
             and the more valuable half for a budget: a row the bank never
@@ -528,15 +531,14 @@ class ReviewSet:  # pylint: disable=too-many-instance-attributes
         return search_gap(
             line,
             self.declined_lines,
-            self.bounds.crowded_days,
-            self.bounds.unpriceable_count,
+            self.bounds,
         )
 
 
 def _held_rows(
     offerable: "list[CandidateRow]",
     proposals: "tuple[MatchProposal, ...]",
-    covered: "frozenset[int]",
+    scope: ReviewScope,
 ) -> HeldRows:
     """Return the app's own rows the statement could have shown, unmatched.
 
@@ -584,26 +586,33 @@ def _held_rows(
     Args:
         offerable: The candidate rows no accepted match has claimed.
         proposals: What this pass proposes, each naming one line.
-        covered: The ids of the paychecks the recorded lines cover
-            (:attr:`~._scope.ReviewScope.covered_paychecks`).  Every row that
-            is a plan names its paycheck: the constructors decline one whose
+        scope: The pass, for the ids of the paychecks the recorded lines
+            cover (:attr:`~._scope.ReviewScope.covered_paychecks`) and for
+            the rows on the owner's other accounts, which are read with that
+            bound and that narrowing already applied
+            (:attr:`~._scope.ReviewScope.other_accounts`).  Every row that is
+            a plan names its paycheck: the constructors decline one whose
             paycheck the calendar lacks.
 
     Returns:
         The :class:`~._already_held.HeldRows`, in the candidate order.
     """
+    covered = scope.covered_paychecks
     suggested_for = {
         (row.kind, row.row_id): proposal.lines[0]
         for proposal in proposals for row in proposal.rows
     }
-    return HeldRows(rows=tuple(
-        HeldRow(
-            row=row,
-            suggested_for=suggested_for.get((row.kind, row.row_id)),
-        )
-        for row in offerable
-        if row.records_money_moved or row.period.period_id in covered
-    ))
+    return HeldRows(
+        rows=tuple(
+            HeldRow(
+                row=row,
+                suggested_for=suggested_for.get((row.kind, row.row_id)),
+            )
+            for row in offerable
+            if row.records_money_moved or row.period.period_id in covered
+        ),
+        on_other_accounts=scope.other_accounts.rows,
+    )
 
 
 def _unexplained(
@@ -797,13 +806,14 @@ def review_set(scope: ReviewScope) -> ReviewSet:
         # day too crowded to search that had been searched.
         crowded_days=proposed.crowded_days,
         unpriceable_count=len(candidates.unpriceable),
+        unpriceable_elsewhere_count=scope.other_accounts.unpriceable_count,
         books=lines.books,
     )
     # **ONE derivation, read three times below** -- by the set's own field and
     # by the double-count answer in each direction.  Asking the producer once
     # per line is the redundant-producer-call shape this package treats as a
     # DRY violation rather than a cost.
-    held_rows = _held_rows(offerable, proposals, scope.covered_paychecks)
+    held_rows = _held_rows(offerable, proposals, scope)
     return ReviewSet(
         proposals=proposals,
         unmatched=tuple(unmatched),

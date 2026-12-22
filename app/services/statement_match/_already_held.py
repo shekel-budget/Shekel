@@ -8,7 +8,8 @@ separate tests; ruling#5151 and ruling#5150 made them one.
 
 **What makes a row a candidate at all**, in every direction:
 
-* no accepted match claims it (:class:`HeldRows` holds only those);
+* no accepted match claims it (:class:`HeldRows` holds only those, for this
+  account and for the owner's others);
 * its money moves the way the line's does;
 * it is near enough to be paired (:func:`~._pairing.within_window`);
 * it is not an envelope still planned, which is money its owner MEANT to
@@ -21,9 +22,10 @@ separate tests; ruling#5151 and ruling#5150 made them one.
 **Two kinds of row are left out that could be the money all the same.**  A plan
 the recorded statements do not reach is not held (:func:`~._reads._held_rows`,
 ruling#4889), so a deposit that lands before payday, as the newest bank line,
-is not checked against the paycheck planned for it (step#5198).  A row on
-another of the owner's accounts is not held either, so a card's charge is not
-checked against a purchase recorded as paid from checking (step#5197).
+is not checked against the paycheck planned for it (step#5198).  A transfer
+between two OTHER accounts is not held either, so one the owner recorded from
+the wrong account is not asked about when the right one's line comes in
+(step#6032).
 
 **What makes a candidate count** is that it names the line's merchant, or that
 it is where recording the line would put it: in one of the envelopes a charge
@@ -31,6 +33,23 @@ or a refund would go in (:class:`EnvelopeHome`), among the income a deposit
 would join (:class:`IncomeHome`), or among the transfers between the two
 accounts a TRANSFER would make one more of (:class:`TransferHome`,
 ruling#5461: the Transfer button asks this question, not one of its own).
+
+**A row on ANOTHER of the owner's accounts counts too** (step#5197), because
+the account written on a row can be the thing that is wrong.  A $50.00 shop in
+Groceries is logged as paid from Checking, which the form opens on, and the
+card's file brings its $54.12: added beside it, Groceries shows $104.12 for one
+shop.  Such a row counts where it names the merchant, or on what its home says
+of a row elsewhere (``counts_elsewhere`` on each):
+
+* a charge or a refund: a purchase already in the envelope, or any row at
+  exactly the bank's amount.  On one account an exact amount needs no asking
+  here, because it is the line's own suggestion; no line is suggested a row
+  of another account;
+* a deposit: a row at exactly the bank's amount, and never ANY arriving row,
+  which is what a deposit no rule answers is asked about on its own account.
+  Interest on another account is that account's own: a $15.00 dividend here
+  is not the $0.23 one there;
+* a TRANSFER: nothing but the name (ruling#5461).
 
 **A different amount does not clear a row that counts.**  A purchase
 logged at ``$50.00`` for a ``$54.12`` swipe is wrong in exactly the amount.
@@ -62,6 +81,7 @@ from ._submission import as_reviewed
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from ._offers import BankLine
+    from ._other_accounts import RowOnAnotherAccount
     from ._submission import ReviewedRow
     from ._subjects import CandidateRow
 
@@ -146,12 +166,26 @@ class HeldRows:
     names, the rows its MATCH pane lists and the rows a rule withholds on come
     from one list.
 
+    **Two fields, because MATCH and the double-count question read different
+    rows** (step#5197).  A line may be matched to a row of its own account
+    alone, and it could be money written down on any of them.  Every method
+    here that serves MATCH reads :attr:`rows`; :func:`already_held` is the one
+    reader of both, so nothing that asks it can ask about one account by
+    forgetting the others.
+
     Attributes:
-        rows: One :class:`HeldRow` each: every row that records money moving,
-            and each plan the recorded statements could have shown.
+        rows: One :class:`HeldRow` each, on the statement's own account: every
+            row that records money moving, and each plan the recorded
+            statements could have shown.
+        on_other_accounts: The same of the owner's other accounts, each with
+            what its account is called
+            (:attr:`~._other_accounts.RowsOnOtherAccounts.rows`).  **No
+            default**: an empty one would say nothing is recorded elsewhere,
+            which is the value that reads as safe.
     """
 
     rows: "tuple[HeldRow, ...]"
+    on_other_accounts: "tuple[RowOnAnotherAccount, ...]"
 
     @property
     def unexplained(self) -> "tuple[CandidateRow, ...]":
@@ -272,6 +306,24 @@ class EnvelopeHome:
         """
         return row.envelope_definition_id in self.envelopes
 
+    def counts_elsewhere(self, row: "CandidateRow", line: "BankLine") -> bool:
+        """Return whether a row on ANOTHER account counts without the merchant's name.
+
+        An envelope is one envelope whichever account a purchase in it was
+        paid from, so :meth:`holds` asks the same thing of both.  The bank's
+        exact amount counts beside it, for any kind of row: on the statement's
+        own account such a row would be the line's suggestion.
+
+        Args:
+            row: A candidate for *line*, on another of the owner's accounts.
+            line: The charge or the refund.
+
+        Returns:
+            Whether the row is a purchase in one of these envelopes, or is at
+            exactly the line's amount.
+        """
+        return self.holds(row, line) or row.cash_amount == line.amount
+
 
 @dataclass(frozen=True)
 class IncomeHome:
@@ -318,6 +370,25 @@ class IncomeHome:
             or row.category_id in (None, self.category_id)
             or row.cash_amount <= line.amount
         )
+
+    def counts_elsewhere(self, row: "CandidateRow", line: "BankLine") -> bool:
+        """Return whether a row on ANOTHER account counts without the payer's name.
+
+        **At exactly the bank's amount, and not by** :meth:`holds`, under
+        which any arriving row counts when no rule answers.  Money arriving in
+        another account is mostly that account's own: counted by SQL written
+        to this rule over a copy of production of 2026-12-22, 7 of 11 deposits
+        the owner had added on Checking would have been asked about a Money
+        Market dividend, all needlessly, and at the exact amount none.
+
+        Args:
+            row: A candidate for *line*, on another of the owner's accounts.
+            line: The deposit, or a card's cash back.
+
+        Returns:
+            Whether the row is at exactly the line's amount.
+        """
+        return row.cash_amount == line.amount
 
 
 @dataclass(frozen=True)
@@ -378,6 +449,20 @@ class TransferHome:
             and row.other_account_id == self.other_account_id
         )
 
+    def counts_elsewhere(self, _row: "CandidateRow", _line: "BankLine") -> bool:
+        """Return that no row on ANOTHER account counts without the merchant's name.
+
+        Nothing there is among the transfers a TRANSFER would make one more
+        of: a transfer between the two accounts has a side on the line's own,
+        which is where :meth:`holds` finds it.  Nor does the amount count:
+        what TRANSFER asks about beside those is the rows named for the
+        merchant (ruling#5461).
+
+        Returns:
+            ``False``.
+        """
+        return False
+
 
 @dataclass(frozen=True)
 class AlreadyHeld:
@@ -392,6 +477,11 @@ class AlreadyHeld:
             found both ways is in both.
         suggested_elsewhere: The rows named for this merchant that the app has
             suggested for another line (:meth:`HeldRows.suggested_away_from`).
+        on_other_accounts: The rows on the owner's other accounts that could
+            be this line, each with what its account is called.  They are
+            counted in :attr:`rows` and :attr:`total` and the owner's one
+            answer covers them (:meth:`is_answered_by`), and the line may be
+            matched to none of them.
     """
 
     line: "BankLine"
@@ -399,6 +489,7 @@ class AlreadyHeld:
     named_for_merchant: "tuple[CandidateRow, ...]"
     inside_destination: "tuple[CandidateRow, ...]"
     suggested_elsewhere: "tuple[HeldRow, ...]"
+    on_other_accounts: "tuple[RowOnAnotherAccount, ...]"
 
     #: Whose records these are, which opens the card's alert
     #: (``books_already_hold``).  The template sets the count, the total and
@@ -411,8 +502,9 @@ class AlreadyHeld:
 
         Returns:
             The rows named for the merchant, then the ones only the home
-            holds, then the ones suggested for another line, each run in offer
-            order.
+            holds, then the ones suggested for another line, then the ones on
+            other accounts, each run in offer order.  The last run repeats
+            none of the others: a row's money is on one account.
         """
         named = {(row.kind, row.row_id) for row in self.named_for_merchant}
         return (
@@ -422,6 +514,7 @@ class AlreadyHeld:
                 if (row.kind, row.row_id) not in named
             )
             + tuple(held.row for held in self.suggested_elsewhere)
+            + tuple(one.row for one in self.on_other_accounts)
         )
 
     @property
@@ -494,6 +587,10 @@ class AlreadyHeld:
             found.append(self.home.where)
         if self.suggested_elsewhere:
             found.append(f"named for {merchant} but suggested for another line")
+        # Each account once, in the order its first row is listed.
+        found.extend(dict.fromkeys(
+            f"on {one.account_name}" for one in self.on_other_accounts
+        ))
         return (
             f"your records already hold ${abs(self.total):,.2f} "
             f"{self.which}, {' or '.join(found)}, so recording it "
@@ -539,7 +636,8 @@ def already_held(
     money moves.
 
     Args:
-        held: The rows no accepted match claims
+        held: The rows no accepted match claims, on the statement's own
+            account and on the owner's others
             (:attr:`~._reads.ReviewSet.held_rows`).
         line: The bank line that might be recorded.
         home: Where recording it would put it.
@@ -551,13 +649,21 @@ def already_held(
     near = tuple(row for row in held.unexplained if _could_be(row, line))
     named = tuple(row for row in near if names_the_merchant(line, row))
     inside = tuple(row for row in near if home.holds(row, line))
-    elsewhere = held.suggested_away_from(line)
-    if not (named or inside or elsewhere):
+    suggested_elsewhere = held.suggested_away_from(line)
+    on_other_accounts = tuple(
+        one for one in held.on_other_accounts
+        if _could_be(one.row, line) and (
+            names_the_merchant(line, one.row)
+            or home.counts_elsewhere(one.row, line)
+        )
+    )
+    if not (named or inside or suggested_elsewhere or on_other_accounts):
         return None
     return AlreadyHeld(
         line=line,
         home=home,
         named_for_merchant=named,
         inside_destination=inside,
-        suggested_elsewhere=elsewhere,
+        suggested_elsewhere=suggested_elsewhere,
+        on_other_accounts=on_other_accounts,
     )

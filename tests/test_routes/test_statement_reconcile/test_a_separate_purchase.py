@@ -26,6 +26,7 @@ from app.services.statement_match import (
     review_set,
 )
 from app.utils.error_fragments import DESIGNED_FRAGMENT_HEADER
+from tests._cards import add_card
 from tests._test_helpers import create_account_of_type
 from tests.test_routes._statement_forms import (
     reconcile_form_fields,
@@ -401,6 +402,82 @@ class TestPickingAnotherEnvelopeAsksAgain:
         assert status(mine, suggested) == 404
         assert status(mine, theirs) == 404
         assert status(seed_second_user["account"].id, theirs) == 404
+
+
+class TestARowOnAnotherAccountIsAskedAboutToo:
+    """A card's page, and a purchase written down as paid from Checking (step#5197)."""
+
+    @pytest.fixture(name="card_account")
+    def _card_account(self, app, seed_user):  # pylint: disable=unused-argument
+        """The owner's credit card, whose statement the charge is on."""
+        return add_card(seed_user, "Everyday Card")
+
+    def test_the_card_lists_it_and_the_press_carries_the_answer(
+        self, auth_client, db, seed_user, card_account,
+    ):
+        """$50.00 on Checking for the card's $54.12: listed, refused, then answered."""
+        groceries = an_envelope(seed_user)
+        logged = a_purchase(
+            seed_user, groceries, amount="50.00", description=MERCHANT,
+        )
+        line = _a_charge(seed_user, an_import(seed_user, card_account))
+        a_rule(
+            seed_user, MERCHANT, template_id=groceries.template_id,
+            account=card_account,
+        )
+        db.session.commit()
+        page = auth_client.get(
+            f"/accounts/{card_account.id}/statements/reconcile",
+        ).get_data(as_text=True)
+        card = _card(page, line.id)
+
+        assert _box(card, line.id) == _token(logged)
+        assert "Groceries: Food Lion -$50.00" in card
+        assert "data-rec-one-click" not in card
+
+        def recorded():
+            db.session.expire_all()
+            return sorted(
+                entry.amount for entry in db.session.query(TransactionEntry)
+            )
+
+        unanswered = reconcile_form_fields(page) + [("ok", str(line.id))]
+        refused = _post(
+            auth_client, seed_user, unanswered, page, account=card_account,
+        )
+        assert "was not added" in refused.get_data(as_text=True)
+        assert recorded() == [Decimal("50.00")]
+
+        _post(
+            auth_client, seed_user,
+            unanswered + [(f"separate-{line.id}", _box(card, line.id))],
+            page, account=card_account,
+        )
+        assert recorded() == [Decimal("50.00"), Decimal("54.12")]
+
+    def test_picking_the_envelope_it_is_in_lists_it(
+        self, auth_client, db, seed_user, card_account,
+    ):
+        """No rule and another store's name: the pick is what finds it."""
+        household = an_envelope(seed_user, name="Household")
+        logged = a_purchase(
+            seed_user, household, amount="50.00", description="Target",
+        )
+        line = _a_charge(seed_user, an_import(seed_user, card_account))
+        db.session.commit()
+
+        def after_picking(value):
+            answered = auth_client.post(
+                _held_url(card_account.id, line.id),
+                data={f"destination-{line.id}": value},
+            )
+            assert answered.status_code == 200
+            return answered.get_data(as_text=True)
+
+        assert after_picking("new").strip() == ""
+        pane = after_picking(str(household.id))
+        assert "Household: Target -$50.00" in pane
+        assert _box(pane, line.id) == _token(logged)
 
 
 class TestThePressCarriesWhatTheCardShowed:

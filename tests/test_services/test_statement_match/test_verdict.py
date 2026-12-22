@@ -127,6 +127,9 @@ def _bounds(**pass_facts):
         before_calendar_last_day=None,
         crowded_days=pass_facts.get("crowded_days", ()),
         unpriceable_count=pass_facts.get("unpriceable_count", 0),
+        unpriceable_elsewhere_count=pass_facts.get(
+            "unpriceable_elsewhere_count", 0,
+        ),
     )
 
 
@@ -147,7 +150,7 @@ def _held(total):
         line=replace(_line(), amount=Decimal("20.00")),
         home=EnvelopeHome(envelopes={9: "Groceries"}),
         named_for_merchant=(row,), inside_destination=(),
-        suggested_elsewhere=(),
+        suggested_elsewhere=(), on_other_accounts=(),
     )
 
 
@@ -165,7 +168,7 @@ def _spending_held(*, named=(), inside=(), destination="Groceries"):
             envelopes={} if destination is None else {9: destination},
         ),
         named_for_merchant=tuple(named), inside_destination=tuple(inside),
-        suggested_elsewhere=(),
+        suggested_elsewhere=(), on_other_accounts=(),
     )
 
 
@@ -455,7 +458,8 @@ def _review(creatable):
         # barred*, and that is the value that reads as safe.  This helper
         # exercises no SKIP and no card-payment merchant, so empty is honest.
         answers=nothing_said(),
-        proposals=(), unmatched=(), held_rows=HeldRows(rows=()),
+        proposals=(), unmatched=(),
+        held_rows=HeldRows(rows=(), on_other_accounts=()),
         creatable=creatable, parked=(), add_shut=(),
         recordable_inflows=(),
         merchants=MerchantSection(merchants=(), templates=()),

@@ -35,10 +35,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
+from typing import TYPE_CHECKING
 from decimal import Decimal
 
 from ._sides import MatchSides
 from ._subjects import CandidateRow, RowKind
+
+if TYPE_CHECKING:  # pragma: no cover -- annotations only
+    from app.models.statement_import import BankStatementLine
 
 
 def merchant_label(merchant: "str | None", description: str) -> str:
@@ -216,6 +220,41 @@ def day_made(line) -> date:
         Its budget-clock day.
     """
     return line.transaction_on or line.posted_on
+
+
+def as_bank_line(row: "BankStatementLine") -> BankLine:
+    """Return *row* as the value the proposer and the screen share.
+
+    **PUBLIC since plan step ``bank_import:X-gj-4c-2``, and the promotion is
+    ``CLAUDE.md`` rule 14 rather than a widening for its own sake.**  A second
+    reader needs it -- :func:`~._skipping.skipped_acts`, which lists the
+    recorded skips the Skipped tab renders -- and every one of its eight fields
+    would otherwise be spelled a second time, including the ``Decimal(str(...))``
+    that keeps a float off a money value.
+
+    **Beside** :class:`BankLine` **since task#5273**, where rule 14 places it
+    first.  It stood in :mod:`._reads` while this module was at 996 lines of
+    1,000; at 551 it has the room, and the membership walk
+    (:func:`~._undisposed.inbox_partition`) now proposes a payment line
+    itself, which it could not reach in :mod:`._reads`, the module that
+    imports the walk.
+
+    Args:
+        row: A recorded line.
+
+    Returns:
+        Its :class:`BankLine`.
+    """
+    return BankLine(
+        line_id=row.id,
+        posted_on=row.posted_on,
+        amount=Decimal(str(row.amount)),
+        description=row.description,
+        transaction_on=row.transaction_on,
+        merchant_id=row.merchant_id,
+        merchant=row.merchant_name,
+        source_category=row.source_category,
+    )
 
 
 @dataclass(frozen=True)

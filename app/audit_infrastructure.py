@@ -128,7 +128,6 @@ AUDITED_TABLES: tuple[tuple[str, str], ...] = (
     ("salary", "pension_profiles"),
     ("salary", "salary_profiles"),
     ("salary", "salary_raises"),
-    ("salary", "ytd_tax_checkpoints"),
 )
 
 

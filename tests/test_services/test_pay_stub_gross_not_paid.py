@@ -101,9 +101,13 @@ def _reimbursed_with_group_life(world):
 
 
 def _with_federal(figures, amount):
-    """*figures* with the federal income tax typed as *amount*."""
+    """*figures* with this paycheck's federal income tax typed as *amount*, its year's kept."""
     return dataclasses.replace(figures, withholdings={
-        **figures.withholdings, _tax(WithholdingKindEnum.FEDERAL_INCOME): Decimal(amount),
+        **figures.withholdings,
+        _tax(WithholdingKindEnum.FEDERAL_INCOME): dataclasses.replace(
+            figures.withholdings[_tax(WithholdingKindEnum.FEDERAL_INCOME)],
+            amount=Decimal(amount),
+        ),
     })
 
 

@@ -27,11 +27,15 @@ modeled part of it) less.
 from datetime import date
 from decimal import Decimal
 
-from app.enums import PaycheckLineKindEnum
-from app.models.ytd_tax_checkpoint import YtdTaxCheckpoint
+from app.enums import PaycheckLineKindEnum, WithholdingKindEnum
 from app.services.tax_report_service import compute_tax_report
 from tests._kind_table import change_kind_entry
-from tests._test_helpers import make_flat_paycheck_line, make_line_cadence_rule
+from tests._test_helpers import (
+    add_test_pay_stub,
+    make_flat_paycheck_line,
+    make_line_cadence_rule,
+    record_test_pay_stub_year_to_date,
+)
 
 from ._helpers import ZERO, _committed_profile, _make_full_year_periods
 
@@ -57,18 +61,27 @@ def _report(seed_user):
     return compute_tax_report(seed_user["user"].id, 2026, date(2026, 3, 1))
 
 
-def _checkpoint(db, profile):
-    """The 06-19 checkpoint :class:`TestAYearWithACheckpoint` reads, committed.
+def _measured_stub(db, profile):
+    """The 06-19 stub :class:`TestAYearWithAMeasuredStub` reads, committed.
 
-    Its Gross Pay, 65,060.00, is 13 paydays of 5,000.00 and 12 of the
-    line's 5.00; its four withholding figures are made up and none is read.
+    It records its year-to-date column (step#2637, ruling#5247): its Gross
+    Pay, 65,060.00, is 13 paydays of 5,000.00 and 12 of the line's 5.00, and
+    its own paycheck carries the line.  Its four withholding figures, this
+    paycheck's and the year's, are made up and none is read.
     """
-    db.session.add(YtdTaxCheckpoint(
-        salary_profile_id=profile.id, as_of_date=date(2026, 6, 19),
-        ytd_gross=Decimal("65060.00"), ytd_federal=Decimal("6900.00"),
-        ytd_state=Decimal("2340.00"), ytd_social_security=Decimal("4033.72"),
-        ytd_medicare=Decimal("943.37"),
-    ))
+    (line,) = profile.lines
+    kinds = (
+        WithholdingKindEnum.FEDERAL_INCOME, WithholdingKindEnum.STATE_INCOME,
+        WithholdingKindEnum.SOCIAL_SECURITY, WithholdingKindEnum.MEDICARE,
+    )
+    stub = add_test_pay_stub(
+        profile, date(2026, 6, 19), "5000.00",
+        taxes=dict(zip(kinds, ("530.00", "180.00", "310.29", "72.57"))),
+        lines=((line, "5.00"),),
+    )
+    record_test_pay_stub_year_to_date(stub, "65060.00", dict(zip(
+        kinds, ("6900.00", "2340.00", "4033.72", "943.37"),
+    )))
     db.session.commit()
 
 
@@ -78,7 +91,7 @@ def _out_of_the_fica_wages(monkeypatch):
 
 
 class TestAFullyModeledYear:
-    """No checkpoint: the wages, the four wage boxes and the liability hold the 120.00."""
+    """No measured stub: the wages, the four wage boxes and the liability hold the 120.00."""
 
     def test_the_wages_and_the_tax_owed_hold_the_amount(self, db, seed_user):
         """5,000.00 a paycheck, 24 of them carrying 5.00 of the kind.
@@ -125,11 +138,11 @@ class TestAFullyModeledYear:
         assert report.w2_preview.withheld.box6_medicare_withheld == Decimal("1886.68")
 
 
-class TestAYearWithACheckpoint:
+class TestAYearWithAMeasuredStub:
     """The measured part is the stub's Gross Pay, the modeled part each paycheck's taxed gross."""
 
     def test_each_part_holds_its_own_share_of_the_amount(self, db, seed_user):
-        """A checkpoint dated 06-19 measures 13 paydays and leaves 13 modeled.
+        """A stub dated 06-19 recording its year to date measures 13 paydays; 13 are modeled.
 
         Measured, 01-02 to 06-19: 13 paydays, 12 carrying the line (01-30
         skips it).  The stub's year-to-date Gross Pay counts the amount:
@@ -141,10 +154,9 @@ class TestAYearWithACheckpoint:
         read 65,000.00 and the wages 130,060.00: the measured part held its
         60.00 and the modeled part lost its own.
 
-        The checkpoint's four withholding figures are made up and none is
-        read here.
+        The stub's withholding figures are made up and none is read here.
         """
-        _checkpoint(db, _owner(db, seed_user, "5000.00"))
+        _measured_stub(db, _owner(db, seed_user, "5000.00"))
         report = _report(seed_user)
 
         assert report.withholding.measured_through == date(2026, 6, 19)
@@ -201,7 +213,7 @@ class TestTheWageBoxesReadTheKindTable:
     """
 
     def test_a_modeled_year(self, db, seed_user, monkeypatch):
-        """No checkpoint: boxes 3 and 5 lose the year's 120.00, and boxes 4 and 6 tie to them.
+        """No measured stub: boxes 3 and 5 lose the year's 120.00, and boxes 4 and 6 tie to them.
 
         Wages = 130,120.00 still (the taxed gross holds the line, as a stub's
         Gross Pay does), and box 1 = box 16 = 130,120.00.
@@ -225,7 +237,7 @@ class TestTheWageBoxesReadTheKindTable:
         assert report.w2_preview.withheld.box4_ss_withheld == Decimal("8060.00")
         assert report.w2_preview.withheld.box6_medicare_withheld == Decimal("1885.00")
 
-    def test_a_year_with_a_checkpoint(self, db, seed_user, monkeypatch):
+    def test_a_year_with_a_measured_stub(self, db, seed_user, monkeypatch):
         """The stub's measured 60.00 leaves box 5 too, by the year's modeled lines.
 
         Wages = 65,060.00 measured + 65,060.00 modeled = 130,120.00 = box 1.
@@ -235,7 +247,7 @@ class TestTheWageBoxesReadTheKindTable:
         box 5 = box 3 = 130,000.00.
         """
         _out_of_the_fica_wages(monkeypatch)
-        _checkpoint(db, _owner(db, seed_user, "5000.00"))
+        _measured_stub(db, _owner(db, seed_user, "5000.00"))
         report = _report(seed_user)
 
         assert report.withholding.measured.wages == Decimal("65060.00")

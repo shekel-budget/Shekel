@@ -29,14 +29,15 @@ percentage EARNING is not circular, and the employer-contribution basis
 the percentage base was ``gross_biweekly``, which WAS base pay: byte-identical
 for every line that existed.
 
-**The year-to-date cumulative replays the same pass.**
-:func:`~._calendar_questions._get_cumulative_wages` prices each earlier
-payday's lines through :func:`priced_lines` and adds them up with
+**The year's payroll-tax count prices each earlier payday through the same
+pass.**  :class:`~._stubs.YearToDate` (step#2637) prices each earlier
+payday's taxed lines through :func:`priced_lines` and adds them up with
 :func:`~._breakdown.pay_totals`, as the paycheck priced is, so a taxable
-allowance paid in March is in the Social Security wage base by April rather
-than only on the paycheck it rode, and a Section 125 premium leaves the
-wage-base total as it leaves the paycheck's own tax (plan steps salary:R18-b
-and **salary:S11-e**, **ruling#2639**) -- the shape
+allowance paid in March is in the year's Social Security by April rather
+than only on the paycheck it rode, an amount taxed and never paid to you is
+in it too (step#2638), and a Section 125 premium leaves the year's wages as
+it leaves the paycheck's own tax (plan steps salary:R18-b and
+**salary:S11-e**, **ruling#2639**) -- the shape
 :func:`_cumulative_line_before` has always had for a capped line
 (``CLAUDE.md`` rule 14: one walk).
 
@@ -74,10 +75,10 @@ class _LineContext:
     and it walks those prior paydays off the calendar the same value carries.
 
     ``_DeductionContext`` until plan step salary:R18-b, keyed by a
-    ``DerivedPeriod``; it is keyed by the PAYDAY now because the year-to-date
-    wage cumulative prices the taxable lines of paydays that are dates off
-    the calendar and not periods a caller holds, and the pass read nothing
-    of a period but its start.
+    ``DerivedPeriod``; it is keyed by the PAYDAY now because the year's
+    payroll-tax count prices the lines of paydays that are dates off the
+    calendar and not periods a caller holds, and the pass read nothing of a
+    period but its start.
 
     Attributes:
         basis: The owner's salary contract and pay calendar -- and, since plan
@@ -101,10 +102,13 @@ def priced_lines(
     Every pass in the engine is this one (step#2638, **ruling#5263**): the
     paycheck priced takes EVERY kind, walking the enum, so a kind cannot be
     left out of a paycheck by a caller that forgot it.  Each earlier payday
-    the year-to-date wage total sums takes only the kinds those wages read
-    (:data:`~app.services.paycheck_line_kinds.FICA_KINDS`), because pricing
-    every kind there would also replay each capped line's own year-to-date
-    for every earlier payday.
+    the year's payroll-tax count prices (:class:`~._stubs.YearToDate`,
+    step#2637) takes only the kinds a tax formula reads
+    (:data:`~app.services.paycheck_line_kinds.TAXED_KINDS`): it needs them
+    to charge the payday and to pick the pay stub that priced it, and no
+    tax reads a post-tax deduction or an after-tax earning.  A capped line
+    replays its own year-to-date for each earlier payday the count walks,
+    and the count walks each year once.
 
     Args:
         ctx: The per-paycheck :class:`_LineContext`.
@@ -264,8 +268,8 @@ def _raw_line_amount(line, base_biweekly, payday, profile, pct_id):
 def _cumulative_line_before(line, ctx, pct_id):
     """Sum a line's raw amounts for this year's earlier paydays.
 
-    Mirrors :func:`~._calendar_questions._get_cumulative_wages` (the FICA
-    wage-base precedent): walk the calendar's paydays for this year before
+    The FICA wage-base precedent's shape (the year's wage replay until
+    step#2637): walk the calendar's paydays for this year before
     ``ctx.payday``, skip the ones where the line is not taken (its rule's
     answer, the same read the live line makes), and sum each applicable
     payday's raw amount -- recomputing that paycheck's base pay through
@@ -280,8 +284,8 @@ def _cumulative_line_before(line, ctx, pct_id):
     **The paydays come from ``ctx.basis.calendar``** since plan step
     **balance:X-bh-1**, through
     :func:`~app.services.pay_calendar.paydays_in_year_before` -- the same
-    producer :func:`~._calendar_questions._get_cumulative_wages` reads, so the
-    two cumulatives cannot be summing different years of the same owner.  It
+    producer :class:`~._stubs.YearToDate` walks, so the two cumulatives
+    cannot be summing different years of the same owner.  It
     was ``ctx.all_periods``, where a partial-context caller under-counted the
     cumulative and DEFERRED the cap, so the deduction went on being charged
     after it should have stopped.

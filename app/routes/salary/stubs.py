@@ -77,8 +77,8 @@ from app.schemas.validation import (
     PayStubSchema,
 )
 from app.services import (
-    paycheck_line_kinds, pay_stub_gross, pay_stub_service, stub_pay_offer,
-    withholding_kinds,
+    paycheck_line_kinds, pay_stub_gross, pay_stub_service, pay_stub_year_to_date,
+    stub_pay_offer, withholding_kinds,
 )
 from app.services.balance_at import BalanceContext
 from app.utils.auth_helpers import get_or_404, get_owned_via_parent, require_owner
@@ -391,7 +391,8 @@ def _read_form(
     TAXES, never by the keys the form happened to post: an input named for
     another profile's line is simply not read.  A blank input means the stub
     does not print that line or tax; that every tax is present is the
-    service's refusal, not this reader's.
+    service's refusal, not this reader's, and so is that every year-to-date
+    figure is (ruling#5249): a blank one is read as ``None``.
 
     Returns:
         ``(figures, printed, errors)`` -- ``figures`` is a
@@ -410,6 +411,7 @@ def _read_form(
         return None, None, errors
     figures = pay_stub_service.StubFigures(
         payday=scalars["payday"], base_pay=scalars["base_pay"],
+        ytd_gross=scalars.get("ytd_gross"),
         line_amounts=line_amounts, withholdings=withholdings,
         one_offs=one_offs, notes=scalars.get("notes"),
     )
@@ -453,8 +455,16 @@ def _read_lines(
     return line_amounts
 
 
-def _read_taxes(form: MultiDict, errors: dict[str, str]) -> dict[int, Decimal]:
-    """``{withholding kind id: amount}`` for each tax the form filled."""
+def _read_taxes(
+    form: MultiDict, errors: dict[str, str],
+) -> dict[int, pay_stub_service.TaxFigure]:
+    """``{withholding kind id: TaxFigure}`` for each tax whose amount the form filled.
+
+    Each tax's year-to-date figure is read beside its amount (step#2637), and
+    a blank one as ``None``, which the service refuses by name.  A tax whose
+    amount is blank is left out whatever its year to date holds: the service
+    refuses the missing tax, and the re-rendered form keeps what was typed.
+    """
     withholdings = {}
     for kind_id, _ in withholding_kinds.kind_options():
         field = f"tax-{kind_id}"
@@ -462,8 +472,11 @@ def _read_taxes(form: MultiDict, errors: dict[str, str]) -> dict[int, Decimal]:
         if not raw:
             continue
         amount = _load_figure(field, raw, errors)
+        ytd_field = pay_stub_year_to_date.tax_field(kind_id)
+        ytd_raw = form.get(ytd_field, "").strip()
+        ytd = _load_figure(ytd_field, ytd_raw, errors) if ytd_raw else None
         if amount is not None:
-            withholdings[kind_id] = amount
+            withholdings[kind_id] = pay_stub_service.TaxFigure(amount, ytd)
     return withholdings
 
 
@@ -556,11 +569,17 @@ def _values_of(figures: pay_stub_service.StubFigures) -> dict[str, Any]:
         "base_pay": f"{figures.base_pay:.2f}",
         "notes": figures.notes or "",
     }
+    # A stub saved before its year-to-date column existed shows its boxes
+    # empty, for the owner to fill from the stub.
+    if figures.ytd_gross is not None:
+        values[pay_stub_year_to_date.GROSS_FIELD] = f"{figures.ytd_gross:.2f}"
     for line_id, line in figures.line_amounts.items():
         values[f"line-{line_id}"] = f"{line.amount:.2f}"
         values[f"line-kind-{line_id}"] = str(line.paycheck_line_kind_id)
-    for kind_id, amount in figures.withholdings.items():
-        values[f"tax-{kind_id}"] = f"{amount:.2f}"
+    for kind_id, tax in figures.withholdings.items():
+        values[f"tax-{kind_id}"] = f"{tax.amount:.2f}"
+        if tax.ytd is not None:
+            values[pay_stub_year_to_date.tax_field(kind_id)] = f"{tax.ytd:.2f}"
     values["one_offs"] = [
         {"one_off_name": one_off.name, "one_off_kind": str(one_off.paycheck_line_kind_id),
          "one_off_amount": f"{one_off.amount:.2f}"}

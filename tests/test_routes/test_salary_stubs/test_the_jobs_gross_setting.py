@@ -1,16 +1,5 @@
-"""
-Shekel Budget App -- the pay stub door and the job's gross setting (plan step salary:S11-c-2b).
-
-The job's answer to "my stub's gross includes after-tax earnings"
-(**R-SAL102**) reaches the door, the line under the gross box says what this
-job's gross counts, a refusal naming the setting ends in a link to it
-(**R-SAL104**, **R-SAL106**), and both links open a new tab (**R-SAL107**) --
-changing the setting there leaves the open stub form submittable.  The words
-are **R-SAL114** to **R-SAL117**'s (the approved list, **R-SAL115**).
-
-Split out of ``test_salary_stubs.py`` at task#5277 (plan step salary
-**step#2638**), a pure move: the suite had passed 1,000 lines.  The worked
-example it posts is in ``tests/test_routes/_salary_stub_example.py``.
+"""The job's answer to "my stub's gross includes after-tax earnings" (R-SAL102) at the stub door
+and on the profile page, and the links that name it (R-SAL104 to R-SAL107).
 """
 
 from decimal import Decimal
@@ -23,18 +12,7 @@ from app.models.pay_stub import PayStub
 from app.models.salary_profile import SalaryProfile
 from tests._form_controls import rendered_form_controls
 
-# The worked example's fixtures and helpers have one home (task#5277), shared
-# with test_salary_stubs.py; each is imported under the name this suite always
-# used, and importing a fixture's function registers it here.
-# Pylint: ``unused-import`` -- importing ``freeze_fixture`` and
-# ``world_fixture`` IS their use: pytest finds a fixture by the module-level name.
-from tests.test_routes._salary_stub_example import (  # pylint: disable=unused-import
-    PAYDAY as _PAYDAY,
-    freeze_fixture,
-    payload as _payload,
-    stub as _stub,
-    world_fixture,
-)
+from ._helpers import _PAYDAY, _payload, _stub
 
 
 def _say_yes(world):

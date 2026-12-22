@@ -38,8 +38,8 @@ have one home rather than a spelling per template.
   chip (through :func:`pre_tax_kind_ids`).  Their total is not a sum of it
   since task#5500: it is what the income-tax column takes.
 * :data:`TAXED_KINDS` -- the kinds a tax formula reads, which the stub picker
-  compares; :data:`FICA_KINDS` -- the ones the Social Security and Medicare
-  wages read, which the year-to-date total prices for each earlier payday.
+  compares and the year's payroll-tax count prices for each earlier payday
+  (step#2637).
 * :data:`GROSS_KINDS` -- the earnings the gross, the money paid, holds
   (**ruling#5262**).  The taxed gross, the Gross Pay a stub prints, is not a
   set of kinds: it is what the income-tax column adds (task#5500), the
@@ -157,13 +157,12 @@ POST_TAX_KINDS = _kinds(lambda does: does.deposit < 0 and does.income_tax_wage =
 #: What joins the deposit untaxed.
 AFTER_TAX_KINDS = _kinds(lambda does: does.deposit > 0 and does.income_tax_wage == 0)
 
-#: The kinds the Social Security and Medicare wages read.
-FICA_KINDS = _kinds(lambda does: does.fica_wages != 0)
-
 #: The kinds any tax formula reads, and so the kinds a pay stub and a paycheck
 #: are compared on for "the same lines"
-#: (:mod:`app.services.paycheck_calculator._stubs`).  A post-tax deduction and
-#: an after-tax earning move no tax.
+#: (:mod:`app.services.paycheck_calculator._stub_figures`) and the kinds the
+#: year's payroll-tax count prices each earlier payday's lines of
+#: (:class:`app.services.paycheck_calculator._stubs.YearToDate`, step#2637).
+#: A post-tax deduction and an after-tax earning move no tax.
 TAXED_KINDS = _kinds(lambda does: does.fica_wages != 0 or does.income_tax_wage != 0)
 
 #: The deduction side: the kinds that LEAVE the paycheck and may fund an account.
@@ -223,7 +222,7 @@ def kind_options() -> list[tuple[int, str]]:
 
 
 __all__ = [
-    "AFTER_TAX_KINDS", "DEDUCTION_KINDS", "EARNING_TARGET_REFUSAL", "EFFECTS", "FICA_KINDS",
+    "AFTER_TAX_KINDS", "DEDUCTION_KINDS", "EARNING_TARGET_REFUSAL", "EFFECTS",
     "GROSS_KINDS", "GROUP_LABELS", "LABELS", "POST_TAX_KINDS", "PRE_FICA_KINDS",
     "PRE_TAX_KINDS", "TAXED_KINDS", "KindEffect", "is_deduction",
     "kind_options", "pre_tax_kind_ids",

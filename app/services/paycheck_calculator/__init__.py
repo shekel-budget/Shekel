@@ -22,13 +22,17 @@ among them :class:`~._breakdown.PayTotals`, which :func:`~._breakdown.pay_totals
 returns: the one arithmetic of a paycheck, its gross included, since
 step#2638), :mod:`._lines` (the one pass that prices a line of any kind, with
 its cadence, cap and escalation rules), :mod:`._calendar_questions` (the
-month-position and year-to-date reads the next section names; the
-year-to-date adds up each earlier paycheck by
-:func:`~._breakdown.pay_totals`),
-:mod:`._withholding` (the tax formulas), :mod:`._stubs` (the four taxes,
-priced from the paycheck's pay stub through the formulas, since plan step
-salary:S11-c-2c) and :mod:`._pricing` (the two public entries, which compose
-the rest).  The
+month-position reads the next section names), :mod:`._withholding` (the
+income-tax formulas), :mod:`._stub_figures` (which pay stub prices a paycheck
+and what its figures add up to, by :func:`~._breakdown.pay_totals`, out of
+:mod:`._stubs` since step#2637), :mod:`._stubs` (the four taxes, priced from
+the paycheck's pay stub through the formulas, since plan step
+salary:S11-c-2c, and the year's Social Security and Medicare, counted forward
+a payday at a time at what each was charged from the latest stub's printed
+year to date, since step#2637, each earlier paycheck added up by
+:func:`~._breakdown.pay_totals`, in the one :class:`~._stubs.Payroll` a
+pricer holds, since ruling#5356) and :mod:`._pricing` (the two public
+entries, which compose the rest).  The
 engine sat at EXACTLY 1000 of pylint's 1000-line ceiling as one module on
 2026-08-17, ``recurrence:R-F16`` bought 127 lines
 of room two days later, and the steps since had spent all but three of them
@@ -51,11 +55,14 @@ about where its payday SITS among this owner's other paydays:
   the occurrence walk by ``PayrollBasis.line_applies_on``);
 * whether it is the FIRST, which was likewise the only payday a 12-per-year
   deduction was taken on;
-* the Social Security and Medicare wages this owner has already been paid
-  this calendar year -- each earlier paycheck's
+* the Social Security and Medicare this owner has already been charged this
+  calendar year -- the Social Security withheld, which the yearly limit is
+  measured against, and the Medicare wages, which the surtax threshold is,
+  counted since step#2637 from the latest pay stub's printed year to date,
+  each paycheck since at what it was charged on its
   :attr:`~._breakdown.PayTotals.fica_wages`, the table's Social Security and
-  Medicare column over its base pay and lines (task#5450) -- which drive the
-  Social Security wage-base cap and the Medicare surtax threshold; and
+  Medicare column over its base pay and lines (task#5450)
+  (:class:`~._stubs.YearToDate`); and
 * how much of a capped deduction has already been taken this calendar year.
 
 **All four are answered from the owner's** :class:`~app.services.pay_calendar.PayCalendar`,
@@ -223,13 +230,22 @@ from ._breakdown import (
 )
 from ._lines import line_per_paycheck
 from ._pricing import calculate_paycheck, project_salary
-from ._stubs import StubTotals, one_offs_change_taxes, stub_totals, tax_years_for
+from ._stub_figures import (
+    StubTotals,
+    one_offs_change_taxes,
+    printed_year_to_date,
+    records_year_to_date,
+    stub_totals,
+    year_to_date_stubs,
+)
+from ._stubs import Payroll
 
 __all__ = [
     "DeductionBreakdown",
     "Earnings",
     "PaycheckBreakdown",
     "PayTotals",
+    "Payroll",
     "PeriodInfo",
     "PricedLine",
     "StubTotals",
@@ -240,6 +256,8 @@ __all__ = [
     "one_offs_change_taxes",
     "pay_totals",
     "pay_totals_from_taxed_gross",
+    "printed_year_to_date",
+    "records_year_to_date",
     "stub_totals",
-    "tax_years_for",
+    "year_to_date_stubs",
 ]

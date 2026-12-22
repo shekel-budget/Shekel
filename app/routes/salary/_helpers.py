@@ -59,7 +59,6 @@ from app.schemas.validation import (
     RaiseUpdateSchema,
     SalaryProfileCreateSchema,
     SalaryProfileUpdateSchema,
-    YtdTaxCheckpointSchema,
 )
 
 # Field allowlists for the update routes: which submitted form fields may
@@ -102,7 +101,6 @@ _raise_schema = RaiseCreateSchema()
 _raise_update_schema = RaiseUpdateSchema()
 _line_schema = PaycheckLineCreateSchema()
 _line_update_schema = PaycheckLineUpdateSchema()
-_ytd_checkpoint_schema = YtdTaxCheckpointSchema()
 
 
 def _get_owned_profile_and_period(profile_id, period_id, calendar):

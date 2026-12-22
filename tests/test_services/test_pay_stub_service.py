@@ -359,7 +359,7 @@ class TestRecording:
         )
         figures = _figures(world)
         figures = StubFigures(
-            payday=figures.payday, base_pay=figures.base_pay,
+            payday=figures.payday, base_pay=figures.base_pay, ytd_gross=figures.ytd_gross,
             line_amounts={
                 **figures.line_amounts,
                 foreign.id: LineFigure(foreign.paycheck_line_kind_id, Decimal("1.00")),

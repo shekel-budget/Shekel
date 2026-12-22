@@ -14,8 +14,8 @@ and every other leaf may import it.
 :func:`pay_totals` takes base pay and lines and returns the
 :class:`PayTotals` they make -- the gross, the taxed gross, each group of
 deductions and earnings, the two taxed wages and the net.  The paycheck the
-engine prices, a transcribed pay stub, each earlier payday the year-to-date
-sums and, through :func:`pay_totals_from_taxed_gross`, the Taxes tab's year
+engine prices, a transcribed pay stub, each earlier payday the year's
+payroll-tax count charges and, through :func:`pay_totals_from_taxed_gross`, the Taxes tab's year
 read it, so no two of them can add a kind up differently.  What each kind
 does is :data:`~app.services.paycheck_line_kinds.EFFECTS`', and each wage
 and the deposit read their own column of it (task#5450).  Until then the
@@ -78,7 +78,7 @@ class PricedLine:
     kinds a tax formula reads is written once
     (:data:`~app.services.paycheck_line_kinds.TAXED_KINDS`).
     **REQUIRED and keyword-only since plan step salary:S11-e** (ledger row
-    **SAL-597**): it defaulted to ``None``, and ``_stubs._taxed`` keeps a line
+    **SAL-597**): it defaulted to ``None``, and ``_stub_figures._taxed`` keeps a line
     only by its kind, so a constructor that forgot it had the line dropped
     from the taxed set with no error and the stub picker comparing the wrong
     lines.  Required, no constructor can forget it; keyword-only, none can
@@ -326,7 +326,8 @@ class PayTotals:
         flexible spending account) leaves it, and a "Pre-tax, income tax
         only" one does not (plan step **salary:S11-e**, **ruling#2639**,
         ledger row **SAL-566**).  What the two payroll taxes are charged on
-        and the year-to-date wage total sums.  The floor keeps Medicare from
+        and the year's Medicare wages count (:class:`~._stubs.YearToDate`,
+        step#2637).  The floor keeps Medicare from
         going below ``$0.00`` and raising the net when the deductions exceed
         the pay.
         """
@@ -370,11 +371,12 @@ def pay_totals(base_pay: Decimal, lines: Iterable) -> PayTotals:
 
     Three callers: the paycheck the engine prices
     (:func:`~._pricing.calculate_paycheck`), a pay stub
-    (:func:`~._stubs.stub_totals`, and the side of a stub-priced paycheck's
-    difference the stub supplies), and each earlier payday of the year
-    (:func:`~._calendar_questions._get_cumulative_wages`), which reads
-    :attr:`PayTotals.fica_wages` alone and so prices only the lines of
-    :data:`~app.services.paycheck_line_kinds.FICA_KINDS`.  The fourth, the
+    (:func:`~._stub_figures.stub_totals`, and the side of a stub-priced
+    paycheck's difference the stub supplies), and each earlier payday the
+    year's payroll-tax count charges (:class:`~._stubs.YearToDate`,
+    step#2637), which prices only the lines of
+    :data:`~app.services.paycheck_line_kinds.TAXED_KINDS`, the kinds a tax
+    formula reads and the stub picker compares.  The fourth, the
     Taxes tab's year, knows its taxed gross and not its base pay, and comes
     through :func:`pay_totals_from_taxed_gross`.
 
@@ -459,18 +461,20 @@ class TaxLines:
     (:func:`~app.services.tax_config_service.configs_by_year`).  On a
     paycheck it is the basis of the set the paycheck was priced on, on either
     path: a stub's taxes move by what the formulas price on that set.  That
-    is the paycheck's OWN tax year's because every production caller hands
-    the engine a by-year mapping (``income_service.ProfilePaychecks``); the
-    engine's one-set mode, which only unit tests use, would price and label
-    a paycheck on whatever single set it is handed, and step#3476 deletes
-    it so nothing but the caller's discipline holds this.  The stub's
+    is the paycheck's OWN tax year's because the engine asks the law for the
+    paycheck's own year (:class:`~._stubs.Payroll`, ruling#5356) and the one
+    production law, ``income_service.ProfilePaychecks.law``, resolves each
+    year as itself; a test's law (``tests/_tax_configs.payroll_on``) answers
+    whatever set the test hands for a year, so a set of another year's rules
+    still prices and labels a paycheck there, and step#3476 deletes that, so
+    nothing but the caller's discipline holds this.  The stub's
     side is priced on the stub's own year's law (ruling **R-SAL77**), whose
     basis no paycheck carries yet (step#3423).  **REQUIRED and
     keyword-only** (the :attr:`PricedLine.paycheck_line_kind_id` shape): a
     default would let a constructor forget it, and a paycheck priced on
     another year's rules would render as a plain figure again, the defect
     N-235 names.  So nothing builds figures priced on no law as this value:
-    a pay stub's printed taxes are read by kind (``_stubs._printed_taxes``).
+    a pay stub's printed taxes are read by kind (``_stub_figures._printed_taxes``).
     """
     federal: Decimal = ZERO
     state: Decimal = ZERO

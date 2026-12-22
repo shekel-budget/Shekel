@@ -119,17 +119,14 @@ class TestWhatEachKindDoes:
         The gross is the money paid, so the taxed-not-paid kind is not among
         its kinds (ruling#5262); the taxed gross is no set since task#5500,
         but what the income-tax column adds.  The kind moves both taxed
-        wages, so it is in the Social Security and Medicare kinds and the
-        taxed kinds the stub picker compares; it is no deduction.
+        wages, so it is in the taxed kinds the stub picker compares and the
+        year's payroll-tax count prices; it is no deduction.
         """
         kinds = PaycheckLineKindEnum
         assert paycheck_line_kinds.GROSS_KINDS == (kinds.TAXABLE_EARNING,)
         assert paycheck_line_kinds.PRE_FICA_KINDS == (kinds.PRE_FICA_DEDUCTION,)
         assert paycheck_line_kinds.POST_TAX_KINDS == (kinds.POST_TAX_DEDUCTION,)
         assert paycheck_line_kinds.AFTER_TAX_KINDS == (kinds.AFTER_TAX_EARNING,)
-        assert paycheck_line_kinds.FICA_KINDS == (
-            kinds.TAXABLE_EARNING, kinds.IMPUTED_INCOME, kinds.PRE_FICA_DEDUCTION,
-        )
         assert paycheck_line_kinds.TAXED_KINDS == (
             kinds.TAXABLE_EARNING, kinds.IMPUTED_INCOME, kinds.PRE_FICA_DEDUCTION,
             kinds.PRE_TAX_DEDUCTION,

@@ -1,46 +1,31 @@
 """
 Shekel Budget App -- Paycheck engine: the questions asked of the CALENDAR.
 
-The three reads behind the "four calendar questions" the package docstring
-names -- a payday's position among its month's paydays
+The two reads behind the first of the "four calendar questions" the package
+docstring names -- a payday's position among its month's paydays
 (:func:`_month_ordinal`, the third-paycheck badge's read; the two deduction
 cadences read it too until plan step salary:R15-b moved each line's cadence
-onto its own recurrence rule), whether that position is the month's third or
-later (:func:`_is_third_paycheck`), and the
-Social Security and Medicare wages this owner has already been paid this
-calendar year (:func:`_get_cumulative_wages`, the FICA wage-base cumulative).  The fourth
-question, a capped deduction's own year-to-date, is
-:func:`~._lines._cumulative_line_before`, which walks the same
-producer this leaf does and so lives beside the lines it caps.
+onto its own recurrence rule), and whether that position is the month's third
+or later (:func:`_is_third_paycheck`).  The other two questions walk the
+year's earlier paydays and so live beside what they price: the year's Social
+Security and Medicare is :class:`~._stubs.YearToDate`, beside the pay stubs
+that price each payday, and a capped deduction's own year-to-date is
+:func:`~._lines._cumulative_line_before`, beside the lines it caps.
 
-All three answer from :class:`~app.services.pay_calendar.PayCalendar` through
-exactly two producers, :func:`~app.services.pay_calendar
-.paydays_in_month_through` and :func:`~app.services.pay_calendar
-.paydays_in_year_before`; the package docstring carries what answering them
-from a caller-supplied SEQUENCE cost (plan step **balance:X-bh-1**, ledger row
-**D25**).
+Both answer from :class:`~app.services.pay_calendar.PayCalendar` through
+:func:`~app.services.pay_calendar.paydays_in_month_through`; the package
+docstring carries what answering them from a caller-supplied SEQUENCE cost
+(plan step **balance:X-bh-1**, ledger row **D25**).
 
 Split out of the one-module engine at plan step **salary:C12** (ledger row
-**P64**).  This leaf imports the calendar module below the engine -- the
-basis module too until plan step salary:X-av-2, when its year-to-date replay
-began reading base pay off the basis it is handed rather than dividing for
-itself -- and, since plan step salary:R18-b, :mod:`._lines` -- whose
-:func:`~._lines.priced_lines` is the one pass that prices a payday's lines,
-for the paycheck and for each payday the wage cumulative here replays;
-:mod:`._lines` imports nothing of the package above :mod:`._breakdown`, so
-there is no cycle.
+**P64**).  This leaf imports the calendar module below the engine and nothing
+of the package.  *It held the year-to-date wage replay,*
+``_get_cumulative_wages``, *until step#2637, which counted the year
+in what each paycheck was charged rather than in its wages and moved the
+count beside the pay stubs whose differences it now includes.*
 """
 
-from app.services.pay_calendar import (
-    PayCalendarError,
-    paydays_in_month_through,
-    paydays_in_year_before,
-)
-from app.services.paycheck_line_kinds import FICA_KINDS
-from app.utils.money import ZERO
-
-from ._breakdown import pay_totals
-from ._lines import _LineContext, priced_lines
+from app.services.pay_calendar import PayCalendarError, paydays_in_month_through
 
 
 def _month_ordinal(calendar, payday):
@@ -142,72 +127,3 @@ def _is_third_paycheck(month_ordinal):
         ``True`` when the payday is the month's third or later.
     """
     return month_ordinal >= 3
-
-
-def _get_cumulative_wages(basis, payday):
-    """Return the Social Security and Medicare wages paid this year before *payday*.
-
-    What the FICA Social Security wage-base cap and the Medicare surtax
-    threshold are measured against, for the paycheck priced and, since plan
-    step **salary:S11-c-2c**, for the pay stub that prices it: the formulas
-    price the stub's own paycheck at the year-to-date in force on ITS payday
-    (:mod:`._stubs`).  **It takes a payday rather than a period** for the
-    reason :func:`_month_ordinal` does: a stub is dated, not a period, and a
-    stub whose payday later left the pay record (ruling **R-SAL53**) is
-    still summed to.
-
-    **The paydays come from ``basis.calendar``** since plan step
-    **balance:X-bh-1**, through
-    :func:`~app.services.pay_calendar.paydays_in_year_before`.  It was an
-    ``all_periods`` sequence a caller supplied, and the year-scoping and the
-    ordering were both done here -- a filter on the year, a sort, and a break
-    -- where the producer now guarantees both.
-
-    **It reads BELOW the schedule's opening payday since plan step
-    balance:X-bh-2**, which closed ledger row **N-390** -- for an owner who has
-    STATED when their paychecks began.  Such an owner is no longer summed from
-    the record's boundary, so the wage-base cap is reached when their wages
-    reach it rather than late: the 2026 total for 2026-05-21 goes from
-    ``$14,103.84`` -- four recorded paydays -- to the nine the developer was
-    really paid, once he states his own opening.  An owner who has stated
-    nothing is summed from the record exactly as before, which is the ruling's
-    2026-08-31 amendment and the conservative direction.
-
-    **Each earlier payday adds its Social Security and Medicare wages, by the
-    function that adds up the paycheck priced**
-    (:attr:`~._breakdown.PayTotals.fica_wages`; **ruling#5263**, step#2638):
-    base pay plus each line's amount times its kind's entry in the kind
-    table's column for those wages (task#5450).  So a taxable allowance paid on a March
-    paycheck is in the year's wages from then on (plan step salary:R18-b), as
-    is the imputed cost of group-term life insurance though it is never paid
-    (step#2638, **ruling#5261**), and a Section 125 premium, which the wage
-    base and the surtax threshold do not count, leaves them (plan step
-    **salary:S11-e**, **ruling#2639**, ledger row **SAL-566**; counting it
-    was one cause of ledger row **SAL-595**, whose rest step#2637 owns).  The
-    lines come from :func:`~._lines.priced_lines`, the pass that prices the
-    paycheck's own, over the kinds those wages read, so the two agree by
-    construction (``CLAUDE.md`` rule 14, one walk).  **The base it adds to
-    is** :meth:`~app.services.payroll_basis.PayrollBasis.base_pay_on`'s
-    **since plan step salary:X-av-2**, the one the live paycheck reads, so an
-    earlier payday under an earlier rhythm is summed at the pay it was paid at
-    rather than at the latest rhythm's divisor.
-
-    Args:
-        basis: The :class:`~app.services.payroll_basis.PayrollBasis` -- its
-            salary, raise set and lines price each earlier paycheck and its
-            calendar supplies the paydays.
-        payday: The day being priced.  It bounds the sum, which is STRICTLY
-            before it, and its year is the window.
-
-    Returns:
-        The summed wages, ``ZERO`` for the year's first paycheck.
-    """
-    cumulative = ZERO
-
-    for earlier in paydays_in_year_before(basis.calendar, payday):
-        base = basis.base_pay_on(earlier).per_paycheck
-        cumulative += pay_totals(
-            base, priced_lines(_LineContext(basis, earlier, base), FICA_KINDS),
-        ).fica_wages
-
-    return cumulative

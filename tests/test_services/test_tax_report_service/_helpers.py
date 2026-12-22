@@ -14,7 +14,7 @@ from app.models.ref import CalcMethod, FilingStatus
 from app.models.salary_profile import SalaryProfile
 from app.services import paycheck_calculator
 from app.services.pay_calendar import calendar_for
-from tests._tax_configs import tax_configs_for
+from tests._tax_configs import payroll_on, tax_configs_for
 from tests._test_helpers import payroll_basis, start_test_pay_list
 
 
@@ -157,7 +157,8 @@ def _project_sum(profile, year, periods):
     """
     configs = tax_configs_for(profile, year)
     breakdowns = paycheck_calculator.project_salary(
-        payroll_basis(profile, periods), periods, configs,
+        payroll_on(payroll_basis(profile, periods), {2026: configs}),
+        periods,
     )
     return {
         "wages": sum((b.earnings.taxed_gross for b in breakdowns), ZERO),

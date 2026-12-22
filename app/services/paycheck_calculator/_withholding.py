@@ -1,32 +1,35 @@
 """
-Shekel Budget App -- Paycheck engine: the tax FORMULAS, the four withholding lines.
+Shekel Budget App -- Paycheck engine: the INCOME-TAX formulas, federal and state.
 
-The per-paycheck wage figures the formulas read (:class:`_WageBasis`) and the
-formulas themselves, :func:`_bracket_tax_lines`: IRS Pub 15-T federal
-withholding (:func:`_bracket_federal`) plus the state's own withholding method,
-North Carolina's NC-30 (:func:`_bracket_state`, since step#2682), plus FICA,
-charged on the Social Security and Medicare wages with the wage-base cap
-enforced from the year-to-date cumulative the wage figures carry (CRIT-03 /
-F-037).  Each tax reads its wage off the kind table (task#5450): Social
-Security and Medicare the Social Security and Medicare wages and state the
-income-tax wage, each its own column; federal the same income-tax column's
-two sides, the taxed gross and the pre-tax deductions, as the withholding
-worksheet takes them, of which the income-tax wage is the difference
-(task#5500), so the two income taxes read one wage.  All three count the
-"Taxed, not paid to you" lines as well as the money paid (step#2638,
-**ruling#5261**).
+The per-paycheck wage figures the income-tax formulas read
+(:class:`_WageBasis`) and the formulas themselves, :func:`_income_taxes`:
+IRS Pub 15-T federal withholding (:func:`_bracket_federal`) plus the state's
+own withholding method, North Carolina's NC-30 (:func:`_bracket_state`, since
+step#2682).  Each reads its wage off the kind table (task#5450): state the
+income-tax wage, its column; federal the same column's two sides, the taxed
+gross and the pre-tax deductions, as the withholding worksheet takes them, of
+which the income-tax wage is the difference (task#5500), so the two income
+taxes read one wage.  Both count the "Taxed, not paid to you" lines as well
+as the money paid (step#2638, **ruling#5261**).
 
 **Since plan step salary:S11-c-2c the formulas are one path, and a pay stub is
 the other** (rulings **R-SAL42**, **R-SAL54**, **R-SAL55**): :mod:`._stubs`
 runs these formulas twice -- on the paycheck and on the stub that prices it --
-and adds their difference to the stub's own four taxes.  Until then this leaf
-also held a calibrated path, one stub's four EFFECTIVE RATES applied to every
-paycheck (``_calibrated_tax_lines``, through ``calibration_service``), and a
-``_tax_lines`` that picked between the two; both went with the rates.
+and adds their difference to the stub's own federal and state figures.  Until
+then this leaf also held a calibrated path, one stub's four EFFECTIVE RATES
+applied to every paycheck (``_calibrated_tax_lines``, through
+``calibration_service``), and a ``_tax_lines`` that picked between the two;
+both went with the rates.
+
+**Social Security and Medicare left this leaf at step#2637**
+(ruling#5248): they are measured against the year's payroll taxes, which
+:mod:`._stubs` counts forward a payday at a time, each paycheck at what it
+was charged, so they are priced where that count is.  Neither income-tax
+formula reads the year to date, which is why these two stayed.
 
 Split out of the one-module engine at plan step **salary:C12** (ledger row
-**P64**).  Imports :mod:`._breakdown` and the tax services below the engine,
-and nothing else of the package.
+**P64**).  Imports the tax services below the engine, and nothing of the
+package.
 """
 from dataclasses import dataclass
 from decimal import Decimal
@@ -34,36 +37,32 @@ from decimal import Decimal
 from app.services import tax_calculator
 from app.utils.money import ZERO
 
-from ._breakdown import PayTotals, TaxLines
+from ._breakdown import PayTotals
 
 
 @dataclass(frozen=True)
 class _WageBasis:
-    """The per-paycheck wage figures withholding is computed from.
+    """The per-paycheck wage figures income-tax withholding is computed from.
 
-    What the paycheck adds up to, the year-to-date that drives the FICA Social
-    Security wage-base cap, and the count the formulas annualise the period's
-    wages by.  Since plan step **salary:S11-c-2c** a pay stub's own paycheck is
-    one of these too (:mod:`._stubs`): the stub's totals by the kinds it
-    records, the year-to-date and the count in force on ITS payday.  The
-    formulas take the whole :class:`~._breakdown.PayTotals` since step#2638
-    (**ruling#5263**) rather than a gross, two wages and a pre-tax total a
-    caller lined up, so no figure here can be of another paycheck.
+    What the paycheck adds up to, and the count the formulas annualise the
+    period's wages by, which is a fact of the same paycheck.  Since plan step
+    **salary:S11-c-2c** a pay stub's own paycheck is one of these too
+    (:mod:`._stubs`): the stub's totals by the kinds it records, and the
+    count in force on ITS payday.  The formulas take the whole
+    :class:`~._breakdown.PayTotals` since step#2638 (**ruling#5263**) rather
+    than a gross, a taxable wage and a pre-tax total a caller lined up, so no
+    figure here can be of another paycheck.  It carried the Social Security
+    and Medicare wages' year-to-date too until step#2637, when those two
+    taxes moved to :mod:`._stubs`.
 
     Attributes:
-        totals: The period's :class:`~._breakdown.PayTotals`.  Social Security
-            and Medicare are charged on its
-            :attr:`~._breakdown.PayTotals.fica_wages` (**ruling#2639**, ledger
-            row **SAL-566**; on the gross until S11-e), state income tax on its
-            :attr:`~._breakdown.PayTotals.taxable_wages`, and federal on its
-            :attr:`~._breakdown.PayTotals.taxed_gross` less its
-            :attr:`~._breakdown.PayTotals.pre_tax`, each annualised: the two
-            sides of the income-tax column, whose difference is the wage
-            state reads (task#5500).  Each counts what is taxed and never
-            paid as well as the money paid since step#2638
-            (**ruling#5261**).
-        cumulative_wages: The Social Security and Medicare wages already paid
-            this calendar year, before this paycheck.
+        totals: The period's :class:`~._breakdown.PayTotals`.  State income
+            tax is charged on its :attr:`~._breakdown.PayTotals.taxable_wages`,
+            and federal on its :attr:`~._breakdown.PayTotals.taxed_gross` less
+            its :attr:`~._breakdown.PayTotals.pre_tax`, each annualised: the
+            two sides of the income-tax column, whose difference is the wage
+            state reads (task#5500).  Both count what is taxed and never paid
+            as well as the money paid since step#2638 (**ruling#5261**).
         periods_per_year: How many paychecks a year the rhythm in force on
             the payday pays -- the full-year count IRS Pub 15-T annualises a
             period's wages by, and the state tax is annualised and divided
@@ -77,37 +76,35 @@ class _WageBasis:
             rhythm it is paid at and the annualiser cannot part.
     """
     totals: PayTotals
-    cumulative_wages: Decimal
     periods_per_year: Decimal
 
 
-def _bracket_tax_lines(basis, wages, tax_configs):
-    """Compute the four withholding lines from IRS Pub 15-T brackets plus FICA.
+@dataclass(frozen=True)
+class _IncomeTaxes:
+    """The two income-tax withholding lines the formulas price for one paycheck.
 
-    Social Security and Medicare are charged on ``wages.totals.fica_wages``
-    (plan step salary:S11-e), and its year-to-date cumulative feeds the SS
-    wage-base cap (CRIT-03 / F-037), so a paycheck past the cap is charged no
-    Social Security, and neither is a stub's paycheck priced past it.
+    Attributes:
+        federal: The federal withholding (IRS Pub 15-T).
+        state: The state withholding.
+    """
+    federal: Decimal
+    state: Decimal
+
+
+def _income_taxes(basis, wages, tax_configs) -> _IncomeTaxes:
+    """Compute the federal and state withholding: IRS Pub 15-T and the state's NC-30.
 
     Args:
         basis: The :class:`~app.services.payroll_basis.PayrollBasis` -- read
             for the W-4 federal inputs and the state certificate's.
         wages: The per-paycheck :class:`_WageBasis`: what the paycheck adds up
-            to, the year-to-date Social Security and Medicare wages that drive
-            the SS wage-base cap, and the count Pub 15-T annualises the
-            period's wages by.
-        tax_configs: dict with bracket_set, state_config, fica_config, and
-            ``basis``: the
-            :class:`~app.services.tax_config_service.TaxLawBasis` the
-            resolver hands back with the other three (ruling **R-SAL75**).
-            The rules may be ``None`` (a filing status the law does not
-            model); the basis may not, since every config set the resolver
-            returns carries one.
+            to, and the count Pub 15-T annualises the period's wages by.
+        tax_configs: dict with ``bracket_set`` and ``state_config``, either
+            of which may be ``None`` (a filing status or a year the law does
+            not model), which withholds ``$0.00`` of that tax.
 
     Returns:
-        TaxLines with the federal, state, social_security, and medicare
-        withholding amounts, and ``rules``, the basis of the law they were
-        priced on (plan step salary:X-at-6).
+        The :class:`_IncomeTaxes`.
     """
     totals = wages.totals
     pay_periods_per_year = wages.periods_per_year
@@ -124,16 +121,7 @@ def _bracket_tax_lines(basis, wages, tax_configs):
         basis.profile, totals.taxable_wages, pay_periods_per_year,
         tax_configs.get("state_config"),
     )
-    fica = tax_calculator.calculate_fica(
-        totals.fica_wages, tax_configs.get("fica_config"), wages.cumulative_wages
-    )
-    return TaxLines(
-        federal=federal,
-        state=state,
-        social_security=fica["ss"],
-        medicare=fica["medicare"],
-        rules=tax_configs["basis"],
-    )
+    return _IncomeTaxes(federal=federal, state=state)
 
 
 def _bracket_federal(profile, gross_biweekly, pay_periods_per_year, bracket_set,

@@ -909,6 +909,8 @@ class TestAMovedRowIsKnownByItsHold:
         bill = _bill(seed_user, _card(seed_user), _FEB_5)
         row = _row_of(bill, _FEB_5)
         row.is_override = True
+        # An undated row answers no place either (the table refuses one).
+        row.place_in_line = None
         row.occurs_on = None
         db.session.flush()
 

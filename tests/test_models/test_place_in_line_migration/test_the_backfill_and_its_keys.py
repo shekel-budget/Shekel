@@ -111,7 +111,8 @@ class TestTheBackfill:
             generate_transfer_of(standing, seed_periods[k]).id: k + 1 for k in (0, 3)
         }
         _set("transactions", deleted.id, is_deleted=True)
-        _set("transactions", undated.id, occurs_on=None)
+        # An undated row answers no place either (the table refuses one).
+        _set("transactions", undated.id, occurs_on=None, place_in_line=None)
         _set(
             "transactions", unnamed.id,
             occurs_on=seed_periods[1].start_date + timedelta(days=1),

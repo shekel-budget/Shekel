@@ -828,3 +828,84 @@ class TestARowRecordsItsOccurrence:
             assert refilled.occurs_on == gap_occurrence, (
                 "the maintain create arm wrote no occurrence, or the wrong one"
             )
+
+    def test_generate_writes_the_place_the_walk_numbers(
+        self, app, db, seed_user, seed_periods
+    ):
+        """A pass bounded at the 4th paycheck writes places 4 to 10, never 1 to 7.
+
+        step#5216: a row states its place in its schedule's line, the place the
+        walk gave its date (``PlannedOccurrence.place_in_line``), and never one
+        counted over the pass's own window.  Paid every 14 days, an
+        every-paycheck rule names each of the ten paydays from the 1st; bounded
+        at the 4th paycheck's start, the pass writes the 4th through the 10th,
+        each at its own place.  A loop numbering what it writes would give the
+        first row place 1, which the payday the window left out holds.
+        """
+        with app.app_context():
+            template = self._make_template_with_rule(seed_user, EVERY_PERIOD)
+            created = recurrence_engine.generate_for_template(
+                template,
+                GenerationSchedule.for_period_ids(
+                    BalanceContext.build(template.user_id),
+                    {p.id for p in seed_periods},
+                ),
+                seed_user["scenario"].id,
+                effective_from=seed_periods[3].start_date,
+            )
+            db.session.flush()
+
+            assert sorted(
+                (row.occurs_on, row.place_in_line) for row in created
+            ) == [
+                (period.start_date, place)
+                for place, period in enumerate(seed_periods[3:], start=4)
+            ]
+
+    def test_maintain_creates_a_missing_row_at_its_place(
+        self, app, db, seed_user, seed_periods
+    ):
+        """The maintain pass's create arm writes the 6th payday's row at place 6.
+
+        step#5216: the create arm states the walk's place as the generate loop
+        does (``PlacedRow.place_in_line``), and the pass's derived fields for an
+        added row are keyed by it (``DerivedRows.added``).  The row deleted is
+        the sixth of ten, so the one row the pass adds is the first it creates
+        and a count over what it creates would place it 1st.
+        """
+        with app.app_context():
+            template = self._make_template_with_rule(seed_user, EVERY_PERIOD)
+            schedule = GenerationSchedule.for_period_ids(
+                BalanceContext.build(template.user_id),
+                {p.id for p in seed_periods},
+            )
+            created = recurrence_engine.generate_for_template(
+                template, schedule, seed_user["scenario"].id,
+            )
+            db.session.flush()
+
+            gap = sorted(created, key=lambda row: row.occurs_on)[5]
+            gap_period_id, gap_occurrence = gap.pay_period_id, gap.occurs_on
+            assert gap.place_in_line == 6
+            db.session.delete(gap)
+            db.session.flush()
+
+            recurrence_engine.regenerate_for_template(
+                template, schedule, seed_user["scenario"].id,
+            )
+            db.session.flush()
+
+            refilled = (
+                db.session.query(Transaction)
+                .filter_by(template_id=template.id,
+                           pay_period_id=gap_period_id)
+                .one()
+            )
+            assert (refilled.occurs_on, refilled.place_in_line) == (
+                gap_occurrence, 6,
+            )
+            assert sorted(
+                row.place_in_line
+                for row in db.session.query(Transaction)
+                .filter_by(template_id=template.id).all()
+            ) == list(range(1, 11))

@@ -345,8 +345,11 @@ def another_row_answers(
     ``(template_id, scenario_id, occurs_on)`` over live rows, no status
     term, ``is_override`` NOT excluded since ``X-au-h``).  Since step#5216
     that index holds only the rows with no place in a schedule's line, which
-    every row of a rule-less definition is: a clear takes a schedule's places
-    away with it (:func:`take_the_places_away`).  Every writer that
+    every row of a rule-less definition is: a one-off's row is written with
+    none, the migration that gave rows their places gave none to a rule-less
+    definition's (``6b51949c2c1b``), and a transaction definition never loses
+    its schedule (its update schema refuses "Does not repeat", ruling
+    **R-BAL23**), so no schedule leaves a place behind.  Every writer that
     dates a placed row asks it before writing, so a collision is a designed
     refusal and never an ``IntegrityError`` a route renders as *Invalid
     reference* or a batch dies on: the popover's date and period moves, the
@@ -408,41 +411,6 @@ def holds_a_row_in(
     if except_row_id is not None:
         query = query.filter(Transaction.id != except_row_id)
     return query.first() is not None
-
-
-def take_the_places_away(definition: TransactionTemplate) -> None:
-    """Take every row of *definition* out of the line its schedule kept.
-
-    **A definition with no schedule holds no place** (step#5216, decided on its
-    card in "What a row with no place answers, and a cleared schedule's rows"):
-    the act of clearing a schedule, beside the rule's own delete
-    (``routes._recurrence_form_helpers._clear_recurrence_rule``).  Its rows are
-    then a one-off's, each answering its date (**R-BAL25**), and a schedule added
-    again later starts a line of its own at its first place, which a cleared
-    line's place would otherwise hold: the claims read would count the old row
-    as answering the new line's place, dropping that bill with no word, and the
-    place index would refuse a row written there.  Every row loses its place,
-    whatever its state -- a paid or a deleted one too, since a deleted row's
-    place blocks a write as a live one's does -- and in every scenario.
-
-    No live row's date is another live row's of the same definition here, so the
-    narrowed date index (``idx_transactions_template_scenario_occurrence``) the
-    rows come under refuses none of them: generation never writes a place where
-    a row with no place answers the date, and the migration gave places only to
-    rows on dates their schedule's walk named, which the date index had held one
-    live row each.
-
-    Args:
-        definition: The transaction definition whose schedule is being cleared.
-            Its rows are written through the ORM, each its own UPDATE under its
-            version counter; nothing is flushed here.
-    """
-    for row in db.session.query(Transaction).filter(
-        Transaction.template_id == definition.id,
-        Transaction.user_id == definition.user_id,
-        Transaction.place_in_line.isnot(None),
-    ):
-        row.place_in_line = None
 
 
 def state_due_date(row: Transaction, due: date) -> None:

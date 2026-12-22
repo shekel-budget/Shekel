@@ -647,6 +647,8 @@ class TestARowNoWalkNamesIsJudgedByItsOwnDay:
         with app.app_context():
             account, rows = _account_with_projected_rows(seed_user, seed_periods)
             first, _second, third = sorted(rows, key=lambda row: row.due_date)[:3]
+            # An undated row answers no place either (the table refuses one).
+            third.place_in_line = None
             third.occurs_on = None
             _db.session.commit()
             template_id, first_id, first_due, undated_id = (
@@ -844,6 +846,8 @@ def _rent_with_an_undated_row(seed_user, seed_periods):
     """
     account, rows = _account_with_projected_rows(seed_user, seed_periods)
     first = min(rows, key=lambda row: row.due_date)
+    # An undated row answers no place either (the table refuses one).
+    first.place_in_line = None
     first.occurs_on = None
     _db.session.commit()
     return account, first.template_id, first.id, first.due_date

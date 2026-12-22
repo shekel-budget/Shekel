@@ -86,7 +86,6 @@ from flask import Response, flash
 
 from app.extensions import db
 from app.models.recurrence_rule import RecurrenceRule
-from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
 from app.routes._redirect_target import RedirectTarget
 from app.routes._recurrence_form_refusals import (
@@ -98,7 +97,7 @@ from app.schemas.validation import (
     RECURRENCE_STARTS_ON_KEY,
     end_bound_before_start_message,
 )
-from app.services import one_off, transfer_service
+from app.services import transfer_service
 from app.services.balance_at import BalanceContext
 from app.services.pay_calendar import PayCalendar, calendar_for
 from app.services.recurrence import (
@@ -206,12 +205,16 @@ def _clear_recurrence_rule(template: Any) -> None:
 
     **The schedule's line goes with it** (step#5216, decided on its card in
     "What a row with no place answers, and a cleared schedule's rows"): a
-    definition with no schedule holds no place, so every row it keeps loses
-    the place its schedule gave it and answers its date, as a one-off's row
-    does (:func:`app.services.one_off.take_the_places_away`, and its transfer
-    twin through the transfer service).  One act with the rule's delete, so no
-    door can clear a schedule and leave its places behind.  A paycheck line's
-    rule writes no rows, so it has no line to take away.
+    definition with no schedule holds no place, so every transfer the template
+    keeps loses the place its schedule gave it and answers its date, as a
+    one-time transfer does
+    (:func:`app.services.transfer_service.take_the_places_away`).  One act with
+    the rule's delete, so this door cannot clear a schedule and leave its
+    places behind.  A transfer template is the one owner here whose rows hold
+    places: a transaction definition never reaches the clear, its update
+    schema refusing "Does not repeat" (ruling **R-BAL23**,
+    ``TemplateUpdateSchema.validate_a_cadence_is_chosen``), and a paycheck
+    line's rule writes no rows.
 
     Flushed before returning so the DELETE lands in statement order here rather
     than wherever the unit of work's dependency sort would put it -- the same
@@ -223,16 +226,15 @@ def _clear_recurrence_rule(template: Any) -> None:
     destructive statement is legible where it is written.
 
     Args:
-        template: The ``TransactionTemplate``, ``TransferTemplate`` or (plan
-            step salary:R15-c) ``PaycheckLine`` whose recurrence is being
-            cleared.  Mutated in place; a no-op when it names no rule.
+        template: The ``TransferTemplate`` or (plan step salary:R15-c)
+            ``PaycheckLine`` whose recurrence is being cleared, never a
+            ``TransactionTemplate`` (see above).  Mutated in place; a no-op
+            when it names no rule.
     """
     if not template.recurs:
         return
     template.recurrence_rule = None
-    if isinstance(template, TransactionTemplate):
-        one_off.take_the_places_away(template)
-    elif isinstance(template, TransferTemplate):
+    if isinstance(template, TransferTemplate):
         transfer_service.take_the_places_away(template)
     db.session.flush()
 

@@ -241,12 +241,30 @@ def another_transfer_answers(xfer: Transfer, day: date) -> bool:
 def take_the_places_away(template: TransferTemplate) -> None:
     """Take every transfer of *template* out of the line its schedule kept.
 
-    The transfer twin of :func:`one_off.take_the_places_away`, which states why
-    a definition with no schedule holds no place (step#5216) and why the
-    narrowed date index refuses none of the rows it leaves; here because every
-    write of a transfer goes through this package.  Every transfer of the
-    template loses its place, whatever its state and in every scenario, and
-    becomes a placed transfer answering its date (**R-BAL94**).
+    **A definition with no schedule holds no place** (step#5216, decided on its
+    card in "What a row with no place answers, and a cleared schedule's rows"):
+    the act of clearing a schedule, beside the rule's own delete
+    (``routes._recurrence_form_helpers._clear_recurrence_rule``), and of the
+    template's hard delete, whose settled transfers outlive it
+    (``routes._transfer_lifecycle.remove_transfer_definition``).  Each transfer
+    is then a one-time transfer's shape, answering its date (**R-BAL94**), and
+    a schedule added again later starts a line of its own at its first place,
+    which a cleared line's place would otherwise hold: the claims read would
+    count the old transfer as answering the new line's place, dropping that
+    payment with no word, and the place index would refuse one written there.
+    Every transfer loses its place, whatever its state -- a paid or a deleted
+    one too, since a deleted transfer's place blocks a write as a live one's
+    does -- and in every scenario.  A transfer template is the one definition
+    whose schedule a door clears: a transaction definition's update schema
+    refuses "Does not repeat" (ruling **R-BAL23**).
+
+    No two live transfers of the template share a date as their places go, so
+    the narrowed date index (``idx_transfers_template_scenario_occurrence``)
+    they come under refuses none of them: generation writes one place per date
+    the walk names, never on a date a transfer with no place answers, and the
+    migration placed only transfers on dates their schedule's walk named, one
+    live transfer each under the date index then.  A re-dating of the line
+    (step#5216's task#5689) keeps that true.
 
     Args:
         template: The transfer template whose schedule is being cleared.  Its

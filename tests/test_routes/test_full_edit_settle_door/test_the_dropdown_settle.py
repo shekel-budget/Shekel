@@ -298,7 +298,10 @@ class TestTheFieldWritesFlushInsideTheExceptionNet:
             # row, non-override -- the state every future period is in.
             occupant = generate_row_of(source.template, seed_periods_today[4])
             # The legacy shape the ordering hazard needs, on both rows.
+            # An undated row answers no place either (the table refuses one).
+            source.place_in_line = None
             source.occurs_on = None
+            occupant.place_in_line = None
             occupant.occurs_on = None
             db.session.commit()
             source_id = source.id

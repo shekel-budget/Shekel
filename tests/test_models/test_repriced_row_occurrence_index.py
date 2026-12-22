@@ -132,15 +132,10 @@ class TestTheGuaranteeItBought:
             )
 
             # Rows with no place, which the date key holds (step#5216): the
-
             # engine's rows hold their places, and a row with a place answers
-
             # it whatever its date.
-
             own.place_in_line = None
-
             sibling.place_in_line = None
-
             sibling.occurs_on = own.occurs_on
             with pytest.raises(
                 sqlalchemy.exc.IntegrityError,

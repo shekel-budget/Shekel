@@ -11,7 +11,7 @@ import pytest
 from app.extensions import db
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
-from app.services import pay_period_write, transfer_recurrence
+from app.services import pay_period_write, transfer_recurrence, transfer_service
 from app.services.recurrence_engine import resolve_generation_plan
 from app.exceptions import RecurrenceConflict
 from app.services.balance_at import BalanceContext
@@ -704,6 +704,88 @@ class TestATransferRecordsItsOccurrence:
                 sorted(row.occurs_on for row in created)
                 == sorted(p.occurrence for p in plan.placements)
             )
+
+    def test_generate_writes_the_place_the_walk_numbers(
+        self, app, db, seed_user, seed_periods
+    ):
+        """A pass bounded at the 4th paycheck writes places 4 to 10, never 1 to 7.
+
+        The transfer twin of the transaction engine's case
+        (``test_recurrence_engine/test_occurrence.py``), through this engine's
+        own writer: the generate loop hands the walk's place to
+        ``transfer_service.create_transfer`` (``TransferSpec.place_in_line``,
+        step#5216).  Every 14 days, an every-paycheck transfer names each of
+        the ten paydays from the 1st; bounded at the 4th paycheck's start, the
+        pass writes the 4th through the 10th, each at its own place.
+        """
+        with app.app_context():
+            template = self._make_template_with_rule(seed_user, EVERY_PERIOD)
+            created = transfer_recurrence.generate_for_template(
+                template,
+                GenerationSchedule.for_period_ids(
+                    BalanceContext.build(template.user_id),
+                    {p.id for p in seed_periods},
+                ),
+                seed_user["scenario"].id,
+                effective_from=seed_periods[3].start_date,
+            )
+            db.session.flush()
+
+            assert sorted(
+                (xfer.occurs_on, xfer.place_in_line) for xfer in created
+            ) == [
+                (period.start_date, place)
+                for place, period in enumerate(seed_periods[3:], start=4)
+            ]
+
+    def test_maintain_creates_a_missing_transfer_at_its_place(
+        self, app, db, seed_user, seed_periods
+    ):
+        """The maintain pass's create arm writes the 6th payday's transfer at place 6.
+
+        Through ``_create_from_definition``, the create arm's writer, keyed by
+        the place in ``DerivedRows.added`` (step#5216).  The transfer deleted
+        is the sixth of ten, so the one the pass adds is the first it creates,
+        and a count over what it creates would place it 1st.
+        """
+        with app.app_context():
+            template = self._make_template_with_rule(seed_user, EVERY_PERIOD)
+            schedule = GenerationSchedule.for_period_ids(
+                BalanceContext.build(template.user_id),
+                {p.id for p in seed_periods},
+            )
+            created = transfer_recurrence.generate_for_template(
+                template, schedule, seed_user["scenario"].id,
+            )
+            db.session.flush()
+
+            gap = sorted(created, key=lambda xfer: xfer.occurs_on)[5]
+            gap_period_id, gap_occurrence = gap.pay_period_id, gap.occurs_on
+            assert gap.place_in_line == 6
+            transfer_service.delete_transfer(
+                gap.id, seed_user["user"].id, soft=False,
+            )
+            db.session.flush()
+
+            transfer_recurrence.regenerate_for_template(
+                template, schedule, seed_user["scenario"].id,
+            )
+            db.session.flush()
+
+            refilled = (
+                db.session.query(Transfer)
+                .filter_by(transfer_template_id=template.id,
+                           pay_period_id=gap_period_id)
+                .one()
+            )
+            assert (refilled.occurs_on, refilled.place_in_line) == (
+                gap_occurrence, 6,
+            )
+            assert sorted(
+                xfer.place_in_line
+                for xfer in db.session.query(Transfer)
+                .filter_by(transfer_template_id=template.id).all()
+            ) == list(range(1, 11))
 
     # ``test_the_shadows_carry_no_occurrence`` was deleted at plan step
     # ``balance:X-bi-6-4d-2`` (ruling **R-BAL320**): the twins it read were rows

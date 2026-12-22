@@ -56,7 +56,7 @@ readonly REGISTRAR=shekel-ci
 # The repository's registration token: a systemd encrypted credential in
 # /etc/credstore.encrypted, which only the slot unit imports.
 readonly CREDENTIAL=shekel-ci.registration-token
-# The registration each slot keeps until a job takes it (cmd_register), root's
+# The registration each slot keeps until a job on it has ended (cmd_register), root's
 # alone: slot N's .runner and what made it are in slot-N/.
 readonly REGISTRATIONS=/var/lib/shekel-ci/registrations
 readonly GITEA_URL=http://${CI_ADDR}:${GITEA_PORT}
@@ -102,8 +102,8 @@ readonly LOG_MAX=256M
 
 # A slot gives up when systemd refuses its start: the start after START_BURST
 # starts in START_INTERVAL seconds.  register sets that count back to none
-# whenever a job took the slot's registration, so only machines that took no job
-# add up (render_slot_unit).  A machine that cannot boot powers off by itself:
+# whenever a job on the slot's registration has ended, so only machines that ended
+# no job add up (render_slot_unit).  A machine that cannot boot powers off by itself:
 # its kernel 1 s after a panic (machine.json's panic=1), and init.sh when a step
 # of its own fails, the slowest its 60 s wait for Docker.  Six such machines,
 # with RestartSec's 5 s between them, fit in the interval.
@@ -193,7 +193,7 @@ EOF
 #
 # A slot whose machines keep taking no job tells Josh once, as this host's other
 # services do (notify-failure@), and stays down: systemd refuses its start once
-# it has started too often since a job last took its registration (START_BURST),
+# it has started too often since a job on its registration last ended (START_BURST),
 # and the refusal is the unit's failure.  A restart goes straight to the next
 # machine, never by way of a failure (RestartMode=direct), so neither a step that
 # fails nor a machine's longest life alerts (measured 2026-12-21 on systemd 262:
@@ -342,10 +342,11 @@ registration_digest() {
 # runner_standing FILE: whether Gitea still takes the registration in FILE, a
 # .runner, asked what its runner asks as it starts (Declare): the uuid and token
 # as headers, and the runner's version and the names of its labels.  It prints
-# "stands" while no job has taken it, and "gone" once Gitea has deleted it, which
-# Gitea does as a job takes it: an HTTP 500 saying "unregistered runner", as it
-# says of a token or uuid it never made (measured 2026-12-21 on 28.4.0).
-# Anything else, Gitea's answer or curl's error, is printed on one line.
+# "stands" until a job on it has ended, while that job runs too, and "gone" once
+# Gitea has deleted it, which Gitea does as the job ends: an HTTP 500 saying
+# "unregistered runner", as it says of a token or uuid it never made (measured
+# 2026-12-21 and 22 on 28.4.0).  Anything else, Gitea's answer or curl's error, is
+# printed on one line.
 runner_standing() {
     local file=$1 version body answer
     version="$("${RUNNER}" --version | awk '{ print $NF }')"
@@ -391,13 +392,18 @@ make_registration() {
 }
 
 # The slot keeps its registration and hands it to machine after machine until a
-# job takes it (ruling#5135), so it has one runner in Gitea's list whatever
-# stopped its machine (finding#4683).  Gitea takes a one-job runner's
-# registration until a job takes it, then deletes the runner, so a machine that
-# took a job never hands it on.  Finding it gone, the slot sets its count of
-# starts back to none: a job took the last, so the slot works.  A registration
-# made from another token, address or labels is not used again: a new one
-# replaces it, and the old runner stays listed.
+# job on it has ended (ruling#5135), so it has one runner in Gitea's list whatever
+# stopped its machine (finding#4683).  Gitea gives a one-job runner one job, and
+# deletes the runner as that job ends, so a machine whose job ended never hands
+# its registration on.  Finding it gone, the slot sets its count of starts back to
+# none: a job on the last ended, so the slot works.  A registration made from
+# another token, address or labels is not used again: a new one replaces it, and
+# the old runner stays listed.
+#
+# A machine that died in the middle of its job does hand it on, since Gitea still
+# counts that job as running.  The next machine's runner is given no job, and
+# exits once Gitea has ended the dead one: the slot is idle until then, and makes a
+# new registration after (README.md, "The slots").
 #
 # The registration goes to the machine, and so to its slot's account, as a tar
 # archive, which is whole 512-byte sectors, and the kernel command line names the

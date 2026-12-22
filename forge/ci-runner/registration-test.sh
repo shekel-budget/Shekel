@@ -1,5 +1,5 @@
 #!/bin/bash
-# A slot's registration, kept until a job takes it, and a slot that keeps
+# A slot's registration, kept until a job on it has ended, and a slot that keeps
 # failing (forge/ci-runner/README.md, "The slots"; task#5146).  The real slot
 # unit runs on the proofs' slot, registered to Gitea's scratch repository
 # (gitea-job.sh says how), and starts machine after machine as every slot does:
@@ -7,7 +7,7 @@
 #     the same registration, which Gitea still takes;
 #   - JOBS jobs of one run, pushed at once, run one after another, each on a
 #     machine and a registration of its own; the unit, started more often in
-#     those minutes than its start limit allows, is still up, since a job taken
+#     those minutes than its start limit allows, is still up, since a job's end
 #     sets its count back;
 #   - each machine then fails as it starts, taking no job: systemd refuses the
 #     unit's start within its limit, each start having been handed the same
@@ -39,12 +39,12 @@ use_gitea ci-runner-registration-test
 # await WHAT SECONDS COMMAND...: until COMMAND succeeds; stop with the slot's
 # last lines if SECONDS pass first.
 await() {
-    local what=$1 deadline=$((SECONDS + $2))
+    local what=$1 seconds=$2 deadline=$((SECONDS + $2))
     shift 2
     until "$@"; do
         if ((SECONDS >= deadline)); then
             slot_log >&2
-            die "no ${what} after $((SECONDS - deadline + $2)) s"
+            die "no ${what} after ${seconds} s"
         fi
         sleep 1
     done

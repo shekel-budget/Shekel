@@ -32,7 +32,7 @@ figure here was read on this host on the date beside it. The folder is beside Gi
 | `slot.sh` | The slots: their accounts, CI's slice, the slot unit, and the unit's steps. |
 | `slot-test.sh` | The slots' proof: three machines in turn on one slot. |
 | `job-test.sh` | The whole path's proof: one job, pushed to Gitea's scratch repository, in one machine. |
-| `registration-test.sh` | The proof of a slot's registration, kept until a job takes it, and of a slot that keeps failing. |
+| `registration-test.sh` | The proof of a slot's registration, kept until a job on it has ended, and of a slot that keeps failing. |
 | `proof.sh` | What the proofs here and in `../ci-inputs/` share: their verdicts, the test's slot, the network's targets. |
 | `gitea-job.sh` | What the proofs that run a job through Gitea share, `job-test.sh`, `registration-test.sh` and `../ci-inputs/job-test.sh`: the push, the machines, the job's log. |
 
@@ -457,22 +457,31 @@ each of its machines lives from one start of the unit to the next:
 
 A machine given no registration, booted by hand or by a test, opens a shell on its console instead.
 
-**A slot's registration** is kept until a job takes it (ruling#5135), root's alone, in
-`/var/lib/shekel-ci/registrations/slot-N/`. Gitea takes an ephemeral runner's registration until a
-job takes it, then deletes the runner and refuses it (`unregistered runner`). So before each machine
-`register` asks Gitea, as the runner itself asks as it starts, whether the kept one still stands:
-while it does, the machine gets it, and once a job has taken it, the slot registers a new one. A
+**A slot's registration** is kept until a job on it has ended (ruling#5135), root's alone, in
+`/var/lib/shekel-ci/registrations/slot-N/`. Gitea gives an ephemeral runner one job, and as that job
+ends it deletes the runner and refuses its registration (`unregistered runner`). So before each
+machine `register` asks Gitea, as the runner itself asks as it starts, whether the kept one still
+stands: while it does, the machine gets it, and once it does not, the slot registers a new one. A
 slot therefore has one runner in Gitea's list, whatever stopped its machine: a job, a reboot, a
 stop, a machine's longest life or a machine that failed (finding#4683). A registration made from
 another token, Gitea address or label is not used again: a new one replaces it, and the old runner
 stays in the list, where Josh deletes it (the repository's Settings, Actions, Runners).
 
+**A machine that dies in the middle of its job leaves its slot idle for about 10 to 15 minutes**, as
+when this host goes down while CI runs. Gitea counts the job as running until it has heard nothing
+of it for 10 minutes, which it looks for every 5 (its defaults, `ZOMBIE_TASK_TIMEOUT` and
+`stop_zombie_tasks`, read in 28.4.0's source; `forge/gitea/config/app.ini` sets neither). Until then
+the registration still stands, so the slot's next machine gets it, and Gitea gives that machine no
+job. Then Gitea fails the job, the machine's runner exits, and the slot registers a new one. The
+failed job is run again by hand. Measured on a throwaway Gitea 28.4.0 with runner 6.2.0 and a
+timeout of 2 minutes, a runner killed in its job (2026-12-22); not on this host.
+
 **A slot that keeps failing** alerts once, through `notify-failure@` as this host's other services
 do, and stays down. systemd refuses the unit's sixth start in ten minutes (`StartLimitBurst=5`), and
 the refusal is the unit's failure. `register` sets that count back to none whenever it finds a job
-took the slot's registration, so only machines that took no job add up: a run of short jobs never
-does. A machine that cannot boot powers off by itself within about a minute, or at once on a kernel
-panic, so six of them fit in ten minutes. A restart goes straight to the next machine
+on the slot's registration ended, so only machines that ended no job add up: a run of short jobs
+never does. A machine that cannot boot powers off by itself within about a minute, or at once on a
+kernel panic, so six of them fit in ten minutes. A restart goes straight to the next machine
 (`RestartMode=direct`), never by way of a failure, so neither a step that fails nor a machine's
 longest life alerts on its own. The alert reads this host's own journal, so it carries none of the
 slot's lines, which are in CI's (below). Once the cause is put right, the slot starts again:
@@ -613,7 +622,7 @@ What a job in a machine is given, measured on 2026-12-16 with Gitea 28.4.0 and i
 - **An action** (`uses: OWNER/NAME@REF`) is asked of GitHub.com, Gitea's default, and the server of
   CI's inputs answers in its place, as it does for everything else a job downloads
   (`forge/ci-inputs/README.md`).
-- **The runner's credential** is good for one job. Gitea deletes the runner as it takes its job, and
+- **The runner's credential** is good for one job. Gitea deletes the runner as its job ends, and
   refuses the credential from then on (`unregistered runner`).
 
 The machine also tells each job where the plan tracker's CI door is, in `SHEKEL_CI_PLAN_DOOR`

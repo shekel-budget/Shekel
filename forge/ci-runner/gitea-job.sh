@@ -186,7 +186,7 @@ await_job() {
 
 # judge_job: verdicts that the job succeeded, on the machine's own runner, and
 # that nothing of the machine is left.  The log's first line names the runner:
-# the API cannot, since Gitea deletes a one-job runner as it takes its job.
+# the API cannot, since Gitea deletes a one-job runner as its job ends.
 judge_job() {
     local job_runner left deadline=$((SECONDS + 60))
     # The machine powers off once its runner has reported the job, and the unit

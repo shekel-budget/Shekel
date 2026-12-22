@@ -507,8 +507,8 @@ class TestPropertyEquityChartProducer:
         **The pay periods are the literal ones (ruling#5876).**
         ``seed_periods_today`` builds them before this body freezes today, so
         they followed the day the suite ran; the installments due before the
-        first payday then went unpaid (ruling#423), and those, not the $500,
-        set the payoff.
+        first payday then went unpaid (ruling#423), which made the payoff later
+        or left none at all.
         """
         freeze_today(monkeypatch, date(2026, 4, 20))
         today = date(2026, 4, 20)

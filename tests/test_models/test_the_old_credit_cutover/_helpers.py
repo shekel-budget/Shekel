@@ -73,6 +73,40 @@ def old_credit(seed_user, period, **kwargs):
     return row, payback
 
 
+def recurring_bill(seed_user, period, *, name="Internet"):
+    """A Projected $80.00 row of an every-paycheck bill on checking, in *period*, flushed."""
+    template = make_expense_template(db.session, seed_user, amount="80.00", name=name)
+    return generate_row_of(template, period)
+
+
+def undo_the_payback(row):
+    """Delete *row*'s CC Payback by SQL, as the old doors did before they moved *row* on."""
+    db.session.execute(text(
+        "DELETE FROM budget.transactions WHERE credit_payback_for_id = :id"
+    ), {"id": row.id})
+
+
+def deleted_old_credit(seed_user, period):
+    """A :func:`recurring_bill` in the old Credit shape, then deleted, committed.
+
+    What the row delete left of one until step#1034 (its soft arm, the row's
+    definition recurring): the CC Payback gone, the row hidden, its status
+    Credit still.  No door writes it now, so the two acts are staged by SQL.
+
+    Returns:
+        The row.
+    """
+    row = recurring_bill(seed_user, period)
+    plant_old_credit(row)
+    undo_the_payback(row)
+    db.session.execute(text(
+        "UPDATE budget.transactions SET is_deleted = true WHERE id = :id"
+    ), {"id": row.id})
+    db.session.commit()
+    db.session.expire_all()
+    return row
+
+
 def envelope(seed_user, period, name="Weekly Groceries"):
     """A Projected $500.00 Groceries envelope of a definition, in *period*, flushed."""
     template = make_expense_template(
@@ -135,6 +169,11 @@ def row_record(row_id):
         "LEFT JOIN ref.settled_day_bases b ON b.id = t.settled_day_basis_id "
         "WHERE t.id = :id"
     ), {"id": row_id}).one())
+
+
+def is_hidden(row_id):
+    """Whether ``budget.transactions`` *row_id* is deleted and kept, by SQL."""
+    return scalar("SELECT is_deleted FROM budget.transactions WHERE id = :id", id=row_id)
 
 
 def movements_of(row_id):

@@ -46,6 +46,7 @@ from ._helpers import (
     JAN_5,
     M,
     admitted,
+    deleted_old_credit,
     envelope,
     groceries,
     old_credit,
@@ -286,6 +287,39 @@ class TestTheBooks:
         refused(
             r"^1 budget\.transactions row\(s\) in status Credit would be dated "
             rf"on or before the day the books open.* Ids: {row.id}\."
+        )
+
+    def test_a_credit_row_its_owner_deleted_asks_nothing_of_the_cards_books(
+        self, seed_user, seed_periods,
+    ):
+        """The Visa's books open on the deleted bill's own date: admitted, nothing lands there."""
+        old = deleted_old_credit(seed_user, seed_periods[0])
+        create_account_via_service(
+            seed_user, db.session, "Credit Card", "Visa", _ZERO, old.due_date,
+        )
+
+        admitted()
+
+    def test_a_credit_row_its_owner_deleted_is_asked_its_own_accounts_books(
+        self, seed_user, seed_periods,
+    ):
+        """The deleted bill lives on Savings, whose books open on its own date: refused.
+
+        The row is dated there though it holds no payment, and the
+        books-boundary trigger on ``budget.transactions`` reads a deleted row.
+        Put there by SQL: the engine writes no row inside an account's books.
+        """
+        old = deleted_old_credit(seed_user, seed_periods[0])
+        savings = create_account_via_service(
+            seed_user, db.session, "Savings", "Savings", _ZERO, old.due_date,
+        )
+        db.session.execute(text(
+            "UPDATE budget.transactions SET account_id = :savings WHERE id = :id"
+        ), {"savings": savings.id, "id": old.id})
+
+        refused(
+            r"^1 budget\.transactions row\(s\) in status Credit would be dated "
+            rf"on or before the day the books open.* Ids: {old.id}\."
         )
 
     def test_a_flagged_purchase_bought_on_the_day_the_cards_books_open_is_refused(

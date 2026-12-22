@@ -14,6 +14,8 @@ ships it converts them, and refuses to install until the card exists)::
 
     budget.transactions          each row in status Credit  -> Paid, dated, its
                                                                payment on the card
+                                 each such row deleted      -> Paid, dated, still
+                                                               deleted, no payment
                                  each CC Payback row        -> DELETED
     budget.transaction_entries   +1 covering movement on the card per Credit row
                                  each purchase ticked CC    -> on the card, its flag
@@ -36,8 +38,8 @@ the old columns.
 
 **By a TOTAL RULE and nothing else** (ruling **R-BAL40**'s shape, migration
 ``ad573b07bede``'s precedent): every value written is a function of stored
-facts, and no row asks for a judgment.  Per row in status Credit, priced by its
-one live CC Payback, what a Credit press writes::
+facts, and no row asks for a judgment.  Per row in status Credit its owner has
+not deleted, priced by its one live CC Payback, what a Credit press writes::
 
     status_id              = Paid     (the settled status an expense takes;
                                        the old press refused income)
@@ -74,8 +76,17 @@ below, and a row naming a definition carries its date
 copy of the row's price taken when Credit was pressed, and where the payback was
 paid, the figure that payment recorded.  Measured on the production restore
 below, every converted row's own plan price (its stored figure, or its
-definition's amount on its date) equals it, and every paid payback's figure is
-``resolved``.
+definition's amount on its date) equals it, and every paid payback of one
+carries a ``resolved`` figure.
+
+**A row in status Credit that its owner DELETED** goes to the same status, day
+and basis, and holds no payment.  Deleting one occurrence of a recurring item
+hides its row and keeps it (``transaction_service._delete``'s soft arm), so the
+schedule does not put it back; the old door left it in status Credit and
+deleted its payback.  A row pressed Credit today is Paid, and the same delete
+takes its payment off the books, so Paid, dated and holding nothing is what
+that door leaves.  Nothing goes on the card for it, so it asks for no card and
+no payback, and it counts in no balance before or after.
 
 Per purchase carrying the CC flag, what the CC tick writes when it moves a
 purchase onto the card (``tick_edit``, its posting day voided by
@@ -104,8 +115,9 @@ statement link it carried.  A purchase still linked to one through
   (``ref.account_types.has_revolving_credit``): the rows go on THE card, which
   must exist first (ruling#5573), and with two the conversion cannot say which
   card the money went on;
-* a Credit row holding no live payback (``uq_transactions_credit_payback_
-  unique`` admits at most one, so this is "exactly one");
+* a Credit row, not deleted, holding no live payback
+  (``uq_transactions_credit_payback_unique`` admits at most one, so this is
+  "exactly one");
 * a Credit row holding a movement of its own: a row Paid, set back to
   Projected and then pressed Credit keeps its payment (ruling **R-BAL61**),
   and choosing between that figure and the payback's is a judgment;
@@ -114,10 +126,11 @@ statement link it carried.  A purchase still linked to one through
 * a Credit row whose payback records no figure, or ``$0.00``: nothing went on
   the card, and a movement of nothing is not one (``amount <> 0``);
 * a day on or before the books of the account it lands on: the credit day on
-  the card and on the row's own account, a flagged purchase's own date on the
-  card.  Asked through ``budget.books_hold`` and
-  ``budget.account_books_opened_on``, the comparison the books-boundary
-  triggers ask, so this refuses in words what a COMMIT would refuse;
+  the card and on the row's own account (a deleted row's on its own account
+  alone), a flagged purchase's own date on the card.  Asked through
+  ``budget.books_hold`` and ``budget.account_books_opened_on``, the comparison
+  the books-boundary triggers ask, so this refuses in words what a COMMIT would
+  refuse;
 * a statement match naming a payback, a payback's movement or a flagged
   purchase: the conversion deletes or moves what each names, and the keys of
   ``budget.statement_match_members`` / ``statement_match_creations`` refuse
@@ -129,7 +142,8 @@ reads none, so a fresh database, and every test database, migrates as before.
 **Proved after the write, and refused if false**: no row is left in status
 Credit, no purchase carries the flag or a payback link and no CC Payback row is
 left; each converted row is Paid on its day holding exactly one movement, the
-covering one, on its card at its figure; each moved purchase is on its card,
+covering one, on its card at its figure; each deleted one is Paid on its day,
+deleted still, holding no movement; each moved purchase is on its card,
 unflagged and undated.
 
 **The books-boundary triggers' events are fired here.**  Those triggers are
@@ -194,12 +208,16 @@ _RESOLVED = _ref_id("movement_figure_sources", "resolved")
 #: The owner's civil today, as ``app.utils.dates.display_today`` reads it.
 _TODAY = "(now() AT TIME ZONE 'America/New_York')::date"
 
-#: Every owner the conversion reaches: whoever holds a row in status Credit or a
-#: purchase carrying the CC flag.  A purchase's owner is ``owner_id``, the row's
+#: A row in status Credit whose money goes on the card: one its owner has not
+#: deleted.  A deleted one is :data:`_DELETED_CREDIT_SQL`'s (module docstring).
+_LIVE_CREDIT = f"t.status_id = {_CREDIT} AND NOT t.is_deleted"
+
+#: Every owner who needs the card: whoever holds such a row or a purchase
+#: carrying the CC flag.  A purchase's owner is ``owner_id``, the row's
 #: (``fk_transaction_entries_owner_transaction``), never ``user_id``, its author.
 _OLD_ROW_OWNERS = (
     f"SELECT t.user_id AS owner_id FROM budget.transactions t "
-    f"WHERE t.status_id = {_CREDIT} "
+    f"WHERE {_LIVE_CREDIT} "
     "UNION "
     "SELECT e.owner_id FROM budget.transaction_entries e WHERE e.is_credit"
 )
@@ -224,7 +242,7 @@ _LIVE_PAYBACK_OF_T = (
 )
 
 _PAYBACKLESS_SQL = (
-    f"SELECT t.id FROM budget.transactions t WHERE t.status_id = {_CREDIT} "
+    f"SELECT t.id FROM budget.transactions t WHERE {_LIVE_CREDIT} "
     f"AND NOT EXISTS ({_LIVE_PAYBACK_OF_T}) ORDER BY t.id"
 )
 
@@ -240,7 +258,7 @@ _CREDIT_PAYBACKS_SQL = (
     "ORDER BY b.id"
 )
 
-#: Each Credit row with its owner's card, its live payback, that payback's
+#: Each live Credit row with its owner's card, its live payback, that payback's
 #: status and its covering movement where it holds one.  Read only once the
 #: refusals above have run, so the card join finds exactly one card and the
 #: payback join exactly one payback per row.
@@ -252,7 +270,7 @@ _CREDIT_ROWS_FROM = (
     "JOIN ref.statuses bs ON bs.id = b.status_id "
     "LEFT JOIN budget.transaction_entries m "
     "  ON m.transaction_id = b.id AND m.covers_settlement "
-    f"WHERE t.status_id = {_CREDIT}"
+    f"WHERE {_LIVE_CREDIT}"
 )
 
 #: What went on the card: what the payback's payment moved where the payback is
@@ -267,6 +285,12 @@ _FIGURE_SOURCE = (
 #: The Credit press's day (``transaction_service._card_day.credit_day``) for
 #: a row with a date, which every row converted here is (module docstring).
 _CREDIT_DAY = f"LEAST(t.due_date, {_TODAY})"
+
+#: Each Credit row its owner deleted, with the day it is Paid on.
+_DELETED_CREDIT_SQL = (
+    f"SELECT t.id, {_CREDIT_DAY} AS day FROM budget.transactions t "
+    f"WHERE t.status_id = {_CREDIT} AND t.is_deleted ORDER BY t.id"
+)
 
 _FIGURELESS_SQL = (
     f"SELECT t.id {_CREDIT_ROWS_FROM} "
@@ -295,12 +319,14 @@ def _outside_books(account: str, day: str) -> str:
     )
 
 
+#: A deleted row is asked of its own account alone: it is dated there, and
+#: puts nothing on the card.
 _ROWS_OUTSIDE_BOOKS_SQL = (
-    "SELECT t.id FROM budget.transactions t "
-    f"JOIN ({_ACTIVE_CARDS}) c ON c.owner_id = t.user_id "
-    f"WHERE t.status_id = {_CREDIT} "
-    f"AND ({_outside_books('c.card_id', _CREDIT_DAY)} "
-    f"     OR {_outside_books('t.account_id', _CREDIT_DAY)}) "
+    f"SELECT t.id FROM budget.transactions t WHERE t.status_id = {_CREDIT} "
+    f"AND ({_outside_books('t.account_id', _CREDIT_DAY)} "
+    f"     OR NOT t.is_deleted AND EXISTS (SELECT 1 FROM ({_ACTIVE_CARDS}) c "
+    f"         WHERE c.owner_id = t.user_id "
+    f"           AND {_outside_books('c.card_id', _CREDIT_DAY)})) "
     "ORDER BY t.id"
 )
 
@@ -438,7 +464,7 @@ def refuse_unconvertible(bind) -> None:
 
 
 def credit_rows_on_the_card(bind) -> list[dict]:
-    """Return what the conversion writes for each row in status Credit.
+    """Return what the conversion writes for each live row in status Credit.
 
     Read after :func:`refuse_unconvertible`, which leaves every row one card
     and one live payback stating a figure.
@@ -455,6 +481,20 @@ def credit_rows_on_the_card(bind) -> list[dict]:
             f"{_FIGURE_SOURCE} AS figure_source_id {_CREDIT_ROWS_FROM} "
             "ORDER BY t.id"
         )).mappings()
+    ]
+
+
+def deleted_credit_rows(bind) -> list[dict]:
+    """Return the day each deleted row in status Credit is Paid on.
+
+    Args:
+        bind: A SQLAlchemy connection.
+
+    Returns:
+        One ``{id, day}`` per row, by id.
+    """
+    return [
+        dict(row) for row in bind.execute(sa.text(_DELETED_CREDIT_SQL)).mappings()
     ]
 
 
@@ -511,8 +551,10 @@ _DELETE_PAYBACKS_SQL = (
 )
 
 
-def convert(bind, rows: list[dict], purchases: list[dict]) -> int:
-    """Write *rows* and *purchases* on the card and delete every CC Payback row.
+def convert(
+    bind, rows: list[dict], purchases: list[dict], deleted: list[dict],
+) -> int:
+    """Write *rows* and *purchases* on the card, *deleted* as Paid, and delete every CC Payback row.
 
     The rows' figures were read off their paybacks before anything is
     written, and the paybacks go last.  One statement per planned row, each
@@ -523,6 +565,7 @@ def convert(bind, rows: list[dict], purchases: list[dict]) -> int:
         bind: A SQLAlchemy connection.
         rows: :func:`credit_rows_on_the_card`'s answer.
         purchases: :func:`flagged_purchases_on_the_card`'s answer.
+        deleted: :func:`deleted_credit_rows`' answer.
 
     Returns:
         How many CC Payback rows were deleted.
@@ -533,6 +576,7 @@ def convert(bind, rows: list[dict], purchases: list[dict]) -> int:
     for sql, plan in (
         (_PUT_ON_THE_CARD_SQL, rows),
         (_SETTLE_SQL, rows),
+        (_SETTLE_SQL, deleted),
         (_MOVE_SQL, purchases),
     ):
         for planned in plan:
@@ -574,6 +618,14 @@ _ROW_AS_WRITTEN_SQL = (
     "FROM budget.transactions t WHERE t.id = :id"
 )
 
+_DELETED_ROW_AS_WRITTEN_SQL = (
+    f"SELECT t.status_id = {_PAID} AND t.settled_on = :day "
+    f"   AND t.settled_day_basis_id = {_ENTERED} AND t.is_deleted "
+    "   AND NOT EXISTS (SELECT 1 FROM budget.transaction_entries e "
+    "        WHERE e.transaction_id = t.id) "
+    "FROM budget.transactions t WHERE t.id = :id"
+)
+
 _PURCHASE_AS_WRITTEN_SQL = (
     "SELECT e.account_id = :card_id AND NOT e.is_credit "
     "   AND e.credit_payback_id IS NULL AND e.settled_on IS NULL "
@@ -582,7 +634,9 @@ _PURCHASE_AS_WRITTEN_SQL = (
 )
 
 
-def refuse_unless_converted(bind, rows: list[dict], purchases: list[dict]) -> None:
+def refuse_unless_converted(
+    bind, rows: list[dict], purchases: list[dict], deleted: list[dict],
+) -> None:
     """Refuse unless nothing of the old shape is left and each planned write stands.
 
     The proof of the total rule in both directions (module docstring), run
@@ -591,8 +645,9 @@ def refuse_unless_converted(bind, rows: list[dict], purchases: list[dict]) -> No
 
     Args:
         bind: A SQLAlchemy connection.
-        rows: What :func:`convert` was handed for the Credit rows.
+        rows: What :func:`convert` was handed for the live Credit rows.
         purchases: What it was handed for the flagged purchases.
+        deleted: What it was handed for the deleted Credit rows.
 
     Raises:
         RuntimeError: Naming what is left, or the row written otherwise than
@@ -607,6 +662,7 @@ def refuse_unless_converted(bind, rows: list[dict], purchases: list[dict]) -> No
         )
     for sql, plan, what in (
         (_ROW_AS_WRITTEN_SQL, rows, "budget.transactions"),
+        (_DELETED_ROW_AS_WRITTEN_SQL, deleted, "budget.transactions"),
         (_PURCHASE_AS_WRITTEN_SQL, purchases, "budget.transaction_entries"),
     ):
         for planned in plan:
@@ -627,52 +683,61 @@ def upgrade():
     refuse_unconvertible(bind)
     rows = credit_rows_on_the_card(bind)
     purchases = flagged_purchases_on_the_card(bind)
-    deleted = convert(bind, rows, purchases)
-    refuse_unless_converted(bind, rows, purchases)
+    deleted = deleted_credit_rows(bind)
+    paybacks = convert(bind, rows, purchases, deleted)
+    refuse_unless_converted(bind, rows, purchases, deleted)
     bind.execute(sa.text(f"SET CONSTRAINTS {_MOVEMENT_TRIGGER} IMMEDIATE"))
     bind.execute(sa.text(f"SET CONSTRAINTS {_MOVEMENT_TRIGGER} DEFERRED"))
     print(
         f"step#1034: put {len(rows)} Credit row(s) and {len(purchases)} "
-        f"purchase(s) ticked CC on the card; deleted {deleted} CC Payback "
-        "row(s)."
+        f"purchase(s) ticked CC on the card; deleted {paybacks} CC Payback "
+        f"row(s).  Marked {len(deleted)} deleted Credit row(s) Paid."
     )
 
 
 #: The upgrade's writes put back by hand, from ``system.audit_log``'s record
-#: of each row as it was.  Every audit row one transaction writes carries that
-#: transaction's start (``executed_at`` defaults to ``now()``), and the last CC
-#: Payback ever deleted is the upgrade's, so its instant names the upgrade's
-#: rows.  In order: the payments put on the card go; each converted row is back
-#: in status Credit with no day; each category a payback names and revision
-#: ``b7bf7238c785`` deleted since is back, from the log too; each payback and
-#: then each of its payments is back as it was; each purchase that carried the flag or a payback link is back
-#: on its account, flagged and linked as it was.
+#: of each row as it was.  In order: the payments put on the card go; each
+#: converted row is back in status Credit with the day it had; each category a
+#: payback names and revision ``b7bf7238c785`` deleted since is back, from the
+#: log too; each payback and then each of its payments is back as it was; each
+#: purchase that carried the flag or a payback link is back on its account,
+#: flagged and linked as it was.
 #:
-#: **A converted row is found by its payback, not by Credit's id.**  Revision
+#: **The upgrade is found by its instant**: every audit row one transaction
+#: writes carries that transaction's start (``executed_at`` defaults to
+#: ``now()``).  Every row the upgrade converted or deleted was of the old shape
+#: until it wrote it, and it proved none is left, so no later write can hold an
+#: old image of that shape: the last one that does is the upgrade's.  **Where
+#: the upgrade printed four zeros it wrote nothing**, so there is nothing to put
+#: back and this must not be run: that last write is then an older press's.
+#:
+#: **A converted row is one that transaction took out of Credit**, and Credit's
+#: id in the log is the one naming none of the other statuses.  Revision
 #: ``41dcb2a1f33f`` deletes Credit's ``ref.statuses`` row and its downgrade puts
-#: it back under a new id, so the id the log holds names nothing.  Each converted
-#: row is one a payback deleted in that transaction names, whose status that
-#: transaction changed (an envelope's payback names it too, and its status
-#: stayed), and it goes back to the Credit there is now.
+#: it back under a new id, so the id the log holds may name nothing; the row
+#: goes back to the Credit there is now.
 HAND_REVERT_SQL = """\
 CREATE TEMP TABLE old_credit_audit ON COMMIT DROP AS
 SELECT a.* FROM system.audit_log a
  WHERE a.table_schema = 'budget'
    AND a.table_name IN ('transactions', 'transaction_entries')
    AND a.executed_at = (
-     SELECT max(d.executed_at) FROM system.audit_log d
-      WHERE d.table_schema = 'budget' AND d.table_name = 'transactions'
-        AND d.operation = 'DELETE'
-        AND d.old_data->>'credit_payback_for_id' IS NOT NULL);
+     SELECT max(o.executed_at) FROM system.audit_log o
+      WHERE o.table_schema = 'budget'
+        AND (o.table_name = 'transactions'
+             AND (o.old_data->>'credit_payback_for_id' IS NOT NULL
+                  OR o.old_data->>'status_id' NOT IN (
+                    SELECT s.id::text FROM ref.statuses s WHERE s.name <> 'Credit'))
+          OR o.table_name = 'transaction_entries'
+             AND (o.old_data->>'is_credit' = 'true'
+                  OR o.old_data->>'credit_payback_id' IS NOT NULL)));
 
 CREATE TEMP TABLE old_credit_rows ON COMMIT DROP AS
 SELECT u.row_id, u.old_data FROM old_credit_audit u
  WHERE u.table_name = 'transactions' AND u.operation = 'UPDATE'
    AND u.old_data->>'status_id' <> u.new_data->>'status_id'
-   AND u.row_id IN (
-     SELECT (p.old_data->>'credit_payback_for_id')::integer
-       FROM old_credit_audit p
-      WHERE p.table_name = 'transactions' AND p.operation = 'DELETE');
+   AND u.old_data->>'status_id' NOT IN (
+     SELECT s.id::text FROM ref.statuses s WHERE s.name <> 'Credit');
 
 DELETE FROM budget.transaction_entries
  WHERE id IN (
@@ -742,8 +807,9 @@ def downgrade():
     """
     raise NotImplementedError(
         "Refusing to revert 3dc073ccf390: it deleted every CC Payback row and "
-        "its payment, put every row in status Credit on the card as Paid, and "
-        "moved every purchase ticked CC onto the card, and nothing stored in "
+        "its payment, marked every row in status Credit Paid with its payment "
+        "on the card (none for a row its owner deleted), and moved every "
+        "purchase ticked CC onto the card, and nothing stored in "
         "the budget afterwards says which rows were Credit, which purchases "
         "carried the flag, or what each payback was and when it was paid.  "
         "Restore the pre-deploy dump the deploy took (deploy/shekel-deploy.sh "

@@ -7,6 +7,8 @@ in the old shapes and converted by the shipped ``upgrade``:
   (``transaction_service.mark_as_credit``): a twin row pressed beside it ends
   column for column the same, on the day the press gives it
   (``transaction_service.credit_day``) at its CC Payback's figure;
+* **a row in status Credit its owner deleted** reads as deleting a row pressed
+  Credit leaves one today (``transaction_service.delete_transaction``);
 * **a purchase carrying the CC flag** reads as the CC tick moves one
   (``entry_service.update_entry`` with ``on_card``): a twin purchase moved by
   the door ends the same, and its envelope stays Paid at the same figure;
@@ -49,17 +51,21 @@ from ._helpers import (
     JAN_5,
     M,
     database_today,
+    deleted_old_credit,
     envelope,
     groceries,
+    is_hidden,
     movement,
     movements_of,
     old_credit,
     old_flagged_purchase,
     purchase_details,
+    recurring_bill,
     ref_id,
     row_exists,
     row_record,
     scalar,
+    undo_the_payback,
     upgrade,
 )
 
@@ -191,6 +197,54 @@ class TestACreditRow:
         assert ahead_movement["purchased_on"] == ahead_movement["settled_on"] == ahead_day
 
 
+class TestACreditRowItsOwnerDeleted:
+    """Paid on the press's day, hidden still, nothing on the card."""
+
+    def test_it_ends_as_deleting_a_row_pressed_credit_today_leaves_one(
+        self, seed_user, seed_periods,
+    ):
+        """The $80.00 Internet bill's Jan 2 row, pressed Credit and deleted, old and new.
+
+        The twin is pressed and deleted through today's doors: its press puts
+        $80.00 on the Visa and its delete takes it off, so neither row holds a
+        payment, both are Paid on the bill's own date, and both stay hidden.
+        """
+        add_card(seed_user)
+        old = deleted_old_credit(seed_user, seed_periods[0])
+        twin = recurring_bill(seed_user, seed_periods[0], name="Water")
+        db.session.commit()
+        transaction_service.mark_as_credit(twin)
+        db.session.commit()
+        assert [m["amount"] for m in movements_of(twin.id)] == [Decimal("80.00")]
+        transaction_service.delete_transaction(twin, seed_user["user"].id)
+        db.session.commit()
+        assert old.due_date == twin.due_date
+
+        upgrade()
+
+        assert (
+            row_record(old.id) == ("Paid", old.due_date, "entered") == row_record(twin.id)
+        )
+        assert movements_of(old.id) == [] == movements_of(twin.id)
+        assert is_hidden(old.id) is True is is_hidden(twin.id)
+
+    def test_it_needs_no_card(self, seed_user, seed_periods, capsys):
+        """Its owner holds no card and no other old row: converted, nothing refused.
+
+        Nothing of it goes on a card, so none has to exist.
+        """
+        old = deleted_old_credit(seed_user, seed_periods[0])
+
+        upgrade()
+
+        assert row_record(old.id) == ("Paid", old.due_date, "entered")
+        assert (movements_of(old.id), is_hidden(old.id)) == ([], True)
+        assert (
+            "put 0 Credit row(s) and 0 purchase(s) ticked CC on the card; "
+            "deleted 0 CC Payback row(s).  Marked 1 deleted Credit row(s) Paid."
+        ) in capsys.readouterr().out
+
+
 class TestAFlaggedPurchase:
     """On the card, unflagged, unlinked, undated; its envelope Paid at the same figure."""
 
@@ -262,7 +316,7 @@ class TestTheProof:
                 rf"{payback.id}; a row in status Credit {row.id}\.$"
             ),
         ):
-            M.refuse_unless_converted(db.session.connection(), [], [])
+            M.refuse_unless_converted(db.session.connection(), [], [], [])
 
     def test_a_row_or_purchase_written_otherwise_than_planned_is_refused(
         self, seed_user, seed_periods,
@@ -285,14 +339,28 @@ class TestTheProof:
             RuntimeError,
             match=rf"^budget\.transactions {row.id} does not stand as the conversion wrote it",
         ):
-            M.refuse_unless_converted(db.session.connection(), [planned_row], [])
+            M.refuse_unless_converted(db.session.connection(), [planned_row], [], [])
         with pytest.raises(
             RuntimeError,
             match=rf"^budget\.transaction_entries {kroger.id} does not stand as the conversion",
         ):
             M.refuse_unless_converted(
                 db.session.connection(), [],
-                [{"id": kroger.id, "card_id": seed_user["account"].id}],
+                [{"id": kroger.id, "card_id": seed_user["account"].id}], [],
+            )
+
+    def test_a_deleted_row_holding_a_payment_is_refused(self, seed_user, seed_periods):
+        """A live row planned as a deleted one: Paid on its day, and not hidden with nothing."""
+        add_card(seed_user)
+        row, _ = old_credit(seed_user, seed_periods[0])
+        upgrade()
+
+        with pytest.raises(
+            RuntimeError,
+            match=rf"^budget\.transactions {row.id} does not stand as the conversion wrote it",
+        ):
+            M.refuse_unless_converted(
+                db.session.connection(), [], [], [{"id": row.id, "day": JAN_3}],
             )
 
     def test_a_write_reaching_no_row_is_refused(self):
@@ -300,7 +368,7 @@ class TestTheProof:
         with pytest.raises(
             RuntimeError, match=r"^0 row\(s\) written for .* where one was planned",
         ):
-            M.convert(db.session.connection(), [], [{"id": -1, "card_id": -1}])
+            M.convert(db.session.connection(), [], [{"id": -1, "card_id": -1}], [])
 
 
 def _every_row():
@@ -328,7 +396,8 @@ class TestTheDowngrade:
         """Upgraded, then reverted by hand: both tables as they were, every column.
 
         Planted: a Credit row whose payback is Projected; one whose payback is
-        Paid, its payment cleared by checking's Jan 25 balance; an envelope
+        Paid, its payment cleared by checking's Jan 25 balance; one its owner
+        deleted, which no payback names; an envelope
         Paid at its two flagged purchases; and beside them an unflagged
         purchase still linked to that envelope's payback (staged by SQL: no
         constraint forbids the link without the flag, and the payback's
@@ -357,6 +426,7 @@ class TestTheDowngrade:
             "UPDATE budget.transaction_entries SET reconciled_by_id = :balance "
             "WHERE id = :id"
         ), {"balance": balance.id, "id": _payment_id(paid.id)})
+        deleted_old_credit(seed_user, seed_periods[0])
         weekly = envelope(seed_user, seed_periods[0])
         old_flagged_purchase(weekly, owner_id, "60.00")
         old_flagged_purchase(weekly, owner_id, "40.00")
@@ -392,6 +462,36 @@ class TestTheDowngrade:
         assert _every_row() == before
 
 
+    def test_it_finds_an_upgrade_that_deleted_no_payback(self, seed_user, seed_periods):
+        """The last CC Payback deleted is an older Undo CC's: that row is left as it was.
+
+        Groceries was pressed Credit and undone before the release: its
+        payback deleted, itself Projected.  Kroger $60.00 is flagged and its
+        payback already gone (each staged by SQL).  The upgrade moves Kroger
+        alone, and the revert puts Kroger alone back.
+        """
+        add_card(seed_user)
+        kroger = old_flagged_purchase(
+            weekly := envelope(seed_user, seed_periods[0]), seed_user["user"].id,
+        )
+        undo_the_payback(weekly)
+        db.session.commit()
+        undone, _ = old_credit(seed_user, seed_periods[0])
+        undo_the_payback(undone)
+        db.session.execute(text(
+            "UPDATE budget.transactions SET status_id = :projected WHERE id = :id"
+        ), {"projected": ref_id("statuses", "Projected"), "id": undone.id})
+        db.session.commit()
+        before = _every_row()
+
+        upgrade()
+        assert movement(kroger.id)["is_credit"] is False
+        db.session.connection().exec_driver_sql(M.HAND_REVERT_SQL)
+        db.session.commit()
+
+        assert _every_row() == before
+
+
 def _upgrade_uncommitted():
     """Run the revision's ``upgrade`` on the test connection and leave its transaction open."""
     with patch.object(M.op, "get_bind", return_value=db.session.connection()):
@@ -424,6 +524,7 @@ class TestTheBooksBoundaryEventsAreFired:
         M.refuse_unconvertible(bind)
         M.convert(
             bind, M.credit_rows_on_the_card(bind), M.flagged_purchases_on_the_card(bind),
+            M.deleted_credit_rows(bind),
         )
 
         with pytest.raises(DBAPIError, match="pending trigger events"):

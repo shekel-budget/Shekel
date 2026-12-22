@@ -222,7 +222,7 @@ jobs:
 
   tools:
     runs-on: ubuntu-26.04
-    timeout-minutes: 25  # longest: 11.37 min (GitHub, run 50982517562, with forge/host), 8.98 (the copy, before it)
+    timeout-minutes: 25  # longest: 11.37 min (GitHub, run 50982517562, with forge/host), 8.28 (the copy, run 35, with forge/host)
     steps:
       # ── 1. Check out the repository ──────────────────────────────
       - name: Checkout code

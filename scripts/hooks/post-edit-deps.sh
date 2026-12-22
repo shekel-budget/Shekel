@@ -25,7 +25,8 @@ esac
     echo "=== DEPENDENCY CHANGE: $FILE modified ==="
     echo "A new package (runtime AND dev: CI and the local venv install the dev group"
     echo "too) must meet the package policy in CLAUDE.md and be recorded as a Decision on"
-    echo "the card; anything outside the policy is asked of Josh before proceeding."
+    echo "the card, and a version change must be one the card calls for; anything else is"
+    echo "asked of Josh before proceeding."
     echo ""
     # hook_repo_root forks git, but its exit status is printf's and its own
     # || absorbs a git failure, so it

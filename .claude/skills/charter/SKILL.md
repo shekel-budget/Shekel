@@ -111,8 +111,8 @@ session has not. Then hold the work to this brief:
    is fine. Suite runs need no slot -- each gets its own cluster -- but the wrapper names any peer
    run it can see, and a gating run of yours slows theirs.
 7. **Decide, or ask one of the four kinds.** A design choice is decided and recorded by CLAUDE.md
-   rule 8, to the `/design-forks` standard. A question of rule 8's four kinds that research cannot
-   settle is a STOP for its step alone, asked and held as `/design-forks` says; never a fork taken
+   rule 8, to the `/design-forks` standard. A question of rule 8's four kinds is always asked, a
+   STOP for its step alone, sorted, asked and held as `/design-forks` says; never a fork taken
    alone, and never a question no step holds.
 8. **Read and answer Josh's comments.** He leaves a comment on a card for the session working it.
    Who wrote a comment is the door it came through, which its heading in `quill show` names: his

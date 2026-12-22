@@ -23,9 +23,9 @@ stop; this says how.
 ## 1. Stop at a clean boundary
 
 A clean boundary is a piece finished (its task's file committed), or a design loop closed (every
-fork ruled or refused, each ruling filed as a card and the spec edited to it). Let a task already
-running finish (a suite, a review); start nothing new. A stop forced mid-piece commits what is
-clean, and its note says what of the piece is not.
+fork decided, its Decision comment posted, or ruled, its ruling filed as a card and the spec edited
+to it). Let a task already running finish (a suite, a review); start nothing new. A stop forced
+mid-piece commits what is clean, and its note says what of the piece is not.
 
 The note goes on the card the lane claimed, `card/N`. A lane on any other branch claims its card
 first: `quill claim step#N --here` makes `card/N` at the work checked out.

@@ -17,22 +17,23 @@ reviewer remembers it. A gate is a floor: rules 2, 3, 6, 8, 10 and 13 are judgme
 
 1. **No shortcuts, workarounds or band-aids.** No stubbed `pass` or `TODO`, no hardcoded values, no
    broad `except Exception`. Fix the root cause: an override parameter or a wrapper that routes
-   around a wrong computation is a refusal to fix it. If the root cause is out of scope, say so and
-   stop; never ship the workaround silently.
+   around a wrong computation is a refusal to fix it. If the root cause is out of scope, file it as
+   a card your step needs (`quill block step#N --by step#R`); never ship the workaround.
 2. **Read before you write.** Read the whole file before changing it; never rely on memory or on a
    planning document's line numbers.
 3. **No guessing.** If uncertain, read the code and Josh's records (copies of production's data, his
    statements and exports); never assume what a function returns, what columns a table has or what
    state an object is in. Ask him only for a fact they cannot show (rule 8's first kind).
 4. **Never ignore a problem.** A failing test, bug, lint error or logic flaw you find, whether you
-   caused it or not, is either fixed or stopped on and reported in full. Never dismiss one as
+   caused it or not, is either fixed or filed as a card that states it in full. Never dismiss one as
    pre-existing, and never call one unrelated without investigating and reporting it.
 5. **Never modify a test to make it pass.** If a test fails after your change, your code is wrong:
    its financial assertions were computed by hand. An expected value changes only when the expected
-   behaviour has: where Josh's real balances or payments come out differently, by his ruling (rule
-   8's first kind); anywhere else, by a Decision (rule 8) recorded before any test is edited, each
-   new value worked by hand in it and graded by the card's adversarial review. A grade changed after
-   it fails is a test edited to pass.
+   behaviour has, by a record made before the change that moves it: Josh's ruling where that change
+   makes his real balances or payments come out differently than they do today (rule 8's first
+   kind), a Decision (rule 8) anywhere else. Each changed value is worked by hand from that record
+   and graded by the card's adversarial review. A failure no earlier ruling or Decision explains
+   means the code is wrong.
 6. **Stay in scope.** Change only code the task needs. File out-of-scope issues as cards, and fix
    them there: unscoped changes are unreviewed changes.
 7. **Trace impact before changing an interface.** Before changing a function signature, return
@@ -42,17 +43,18 @@ reviewer remembers it. A gate is a floor: rules 2, 3, 6, 8, 10 and 13 are judgme
    by the root cause and the best from-scratch design, to the standard `/design-forks` holds: the
    full option space, and the most correct design chosen, never the quickest. A card's fix is a
    proposal, and the root cause decides. What Josh cannot see yet, an unreleased screen or an edge
-   case, is decided the same way, its words to him plain (R-BAL207). A coordinator or planner
-   session never decides design (R-BAL335). Each decision is a comment on its card headed "Decision"
-   (the problem, the options, the choice, why), posted before the work that rests on it, and the
-   card's adversarial review grades it. Only four kinds of question reach Josh (ruling#5774): (1)
-   facts only he has: his bank, accounts and documents, what his money means, and where his real
-   balances or payments come out differently; (2) a change to a screen he uses today; (3) risk and
-   cost: release timing, production data and config, a package outside his policy, loosening
-   security, spending beyond a goal's estimate; (4) a goal's scope. A ruling of his binds until he
-   changes it only where it answered one of these; a Decision may depart from any other, naming it
-   (ruling#5832). One of these that a fresh subagent's research cannot settle is asked by the lane
-   holding its step, in the `/design-forks` shape, and is a stop for that step alone.
+   case, is decided the same way, and any text he reads is in clear plain language (R-BAL207). A
+   coordinator or planner session never decides design (R-BAL335). Each decision is a comment on its
+   card headed "Decision" (the problem, the options, the choice, why), posted before the work that
+   rests on it, and the card's adversarial review grades it. Only four kinds of question reach Josh
+   (ruling#5774): (1) facts only he has: his bank, accounts and documents, what his money means, and
+   where his real balances or payments would come out differently than they do today; (2) a change
+   to a screen he uses today; (3) risk and cost: release timing, production data and config, a
+   package outside his policy, loosening security, spending beyond a goal's estimate; (4) a goal's
+   scope. A ruling of his binds until he changes it only where it answered one of these; a Decision
+   may depart from any other, naming it (ruling#5832). A fact his records show is no question (rule
+   3); any other question of these kinds is always asked, never settled by research. The lane
+   holding its step asks it, as `/design-forks` says, and it is a stop for that step alone.
 9. **Show your work.** Show the actual terminal output of tests and lint, not a summary, so the
    developer can verify every claim.
 10. **Understand before you change.** Before changing a function over 20 lines, be able to say what
@@ -187,12 +189,12 @@ recorded as a Decision on its card (rule 8), when all of these hold: it is neede
 standard library nor a package the lock holds does the job as correctly, and a security check comes
 from a maintained library, never written by hand); it is maintained (a release in the last 12
 months, an open-source licence, a maintainer or organisation behind it); it is small (it brings at
-most 2 other packages into the lock, and caps no package the lock holds below the version the lock
-holds); it is pinned like the rest (a range in `pyproject.toml`, every file by its hash in
-`uv.lock`); and, if the image installs it, it makes no network call while the app runs and needs no
-new service, secret or system package. Anything else is asked (rule 8's third kind). Check the
-policy before `uv add` or `uv lock`: the edit hook flags a change to either file only after the edit
-is made, and never sees a `uv` command.
+most 2 other packages into the lock, and holds back no package the lock already holds); it is pinned
+like the rest (a range in `pyproject.toml`, every file by its hash in `uv.lock`); and, if the image
+installs it, it makes no network call while the app runs and needs no new service, secret or system
+package. Anything else is asked (rule 8's third kind). Check the policy before `uv add` or
+`uv lock`: the edit hook flags a change to either file only after the edit is made, and never sees a
+`uv` command.
 
 **Production is Docker (Gunicorn, Nginx, Cloudflare Tunnel) on bare-metal Arch Linux**: no Ubuntu
 packages, no exposed ports, no systemd, in any file that builds or runs it.

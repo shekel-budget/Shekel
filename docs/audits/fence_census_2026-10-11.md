@@ -23,9 +23,9 @@ were kept outside the repository, with that day's session records; this file is 
 ## The KEEP list R-BAL268 kept, overturned by ruling#5824 (83)
 
 The census classed a fence KEEP when it read it as a genuine boundary rather than scaffolding around
-a defect; ruling#5824 keeps none, and step#5826 sorts each again. The kinds and
-their counts are the synthesis's, as the developer confirmed them; where the synthesis named no kind
-for a fence, the kind is this record's reading.
+a defect; ruling#5824 keeps none, and step#5826 sorts each again. The kinds and their counts are the
+synthesis's, as the developer confirmed them; where the synthesis named no kind for a fence, the
+kind is this record's reading.
 
 ### Lint, CI and hook wiring, linter configs, checker unit tests (22)
 
@@ -170,12 +170,12 @@ for a fence, the kind is this record's reading.
 | A-221 | `scripts/_integrity_balance.py:202` (BA-05) | an anchor jump over half the balance | a heuristic |
 | A-234 | `scripts/_integrity_core.py:91` (`TRANSFER_LEG_RECORDS_JOIN`) | the raw-SQL join DC-11 and BA-06 read | the sweep's own SQL; a view both sides read is the alternative |
 
-## The fences kept by a ruling (7)
+## The fences kept by a ruling, overturned by ruling#5824 (7)
 
 Each stood because a developer ruling put it there, and a question step put the reopening to the
 developer with worked numbers (`balance:R-BAL267`). Ruling#5824 keeps none: step#5826 takes each
-still standing to its structural fix with the rest. The posted-ledger family is ruled by `R-DM`, `R-DU`,
-`R-DV`, `R-BAL98`, `R-BAL102` and `R-BAL122`, against rule 14's own (`R-JA`, `R-IY`).
+still standing to its structural fix with the rest. The posted-ledger family is ruled by `R-DM`,
+`R-DU`, `R-DV`, `R-BAL98`, `R-BAL102` and `R-BAL122`, against rule 14's own (`R-JA`, `R-IY`).
 
 | id | where | what it guards | ruled by | question |
 |---|---|---|---|---|

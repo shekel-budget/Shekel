@@ -1,22 +1,25 @@
 ---
 name: design-forks
 description: >
-  Josh's standing brief for a design fork: test whether research settles it, decide it by the
-  full option space and the most correct from-scratch design and record the decision on its card,
-  and ask Josh only one of CLAUDE.md rule 8's four kinds, in one shape. Invoke at any design
-  choice, before deciding or asking.
+  Josh's standing brief for a design fork: sort it first, a decision or one of CLAUDE.md rule 8's
+  four kinds of question; make a decision by the full option space and the most correct
+  from-scratch design and record it on its card; always ask Josh a question of the four kinds, and
+  nothing else, in the shape he answers. Invoke at any design choice, before deciding or asking.
 ---
 
 # A design fork
 
 CLAUDE.md rule 8 says who decides: the lane holding the step, but for its four kinds of question.
 
-0. **Can research settle it?** Before any question, hand a fresh subagent the problem and the
-   code, never your options, and have it settle the fork. If it can, or the fork is none of rule
-   8's four kinds, it is a decision: make it by items 1-5 and record it before the work that rests
-   on it, a comment on the card headed "Decision" (`quill comment step#N --body-file TEXT`): the
-   problem, the options, the choice, why, and any ruling of Josh's it departs from. Only a question
-   of the four kinds that research cannot settle is asked, by items 6 and 7, carrying items 1-5.
+0. **A decision, or one of the four kinds?** Sort it first. A fork that is none of rule 8's four
+   kinds is a decision: make it by items 1-5 and record it before the work that rests on it, a
+   comment on the card headed "Decision" (`quill comment step#N --body-file TEXT`): the problem,
+   the options, the choice, why, and any ruling of Josh's it departs from. A fork that looks like
+   one of the kinds is tested before it is asked: hand a fresh subagent the problem and the code,
+   never your options, to find only whether it really is one (a fact: do his records already show
+   it; any other: does it change what its kind names, such as a screen he uses today). One that is
+   not is a decision. One that is, is always asked, however sure the research, by items 6 and 7,
+   carrying items 1-5 and a recommendation.
 
 ## Deciding
 
@@ -36,13 +39,20 @@ CLAUDE.md rule 8 says who decides: the lane holding the step, but for its four k
 
 ## Asking (the four kinds only)
 
-6. **One shape.** Plain prose, the turn's last message, after the alert CLAUDE.md requires. Each
-   decision opens with its question in one plain sentence ending in "?" and names its kind; then
-   two or three lines of background in terms of his own money and screens (each identifier defined,
-   each screen by its own name); then lettered options, each a design he could sensibly pick, the
-   recommended one first with its reason. The ask ends asking for a letter per question ("1A 2A").
+6. **The shape.** After the alert CLAUDE.md requires, a question that needs background is plain
+   prose, the turn's last message. Each decision opens with its question in one plain sentence
+   ending in "?" and names its kind; then two or three lines of background in terms of his own
+   money and screens (each identifier defined, each screen by its own name); then lettered options,
+   each a design he could sensibly pick, the recommended one first with its reason. The ask ends
+   asking for a letter per question ("1A 2A"). A short single question whose options need no
+   background (a go-ahead, a fact) may be an AskUserQuestion instead, standing alone: he may never
+   see the text before it.
 7. **Held by its step.** The lane holding the step asks it live, and files his answer as a ruling,
    his words word for word (`quill file ruling --owner step#N`). A lane that stops before he answers
    files the question owning its step and blocks the step on it (`quill file question --owner
    step#N`, then `quill block step#N --by question#Q`), so no lane builds on a guess, and goes on
-   with what does not rest on the answer. Never a question no step holds.
+   with what does not rest on the answer. His answer to a filed question is filed from it (`quill
+   file ruling --from-question question#Q --answer-file TEXT`): the question becomes the ruling,
+   which lifts the block, where a ruling filed fresh leaves the step blocked. When every task left
+   waits on the answer, the lane posts its stop's note, then releases the claim (`quill release
+   step#N`), so the board says what the card waits on. Never a question no step holds.

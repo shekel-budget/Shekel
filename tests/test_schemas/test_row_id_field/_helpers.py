@@ -223,10 +223,15 @@ _NON_INTEGER_FIELD_FACTORIES = frozenset({
 #: field accepts exactly the strings an option posts
 #: (``month_reading_from_token``) -- ``"031"`` and ``" 31"`` included among
 #: the refused, which no integer parse would refuse.
+#: **``LoanMonthField`` holds a TOKEN on ``RepeatsOnField``'s terms** (task#5274
+#: of step#5047, ruling#5265): the Transfer pane's loan-month radio posts a
+#: due day in ISO form or ``principal``, and the field accepts exactly what
+#: ``LoanMonthAnswer.from_token`` reads, which is what the pane writes.
 _NON_INTEGER_FIELD_SPELLINGS = frozenset({
-    "Boolean", "Date", "Decimal", "Dict", "Nested", "RuleAnswerField",
-    "PurchaseDestination", "RepeatsOnField", "ReviewedDifferenceField",
-    "ReviewedLineField", "ReviewedRowField", "ShownIds", "String",
+    "Boolean", "Date", "Decimal", "Dict", "LoanMonthField", "Nested",
+    "RuleAnswerField", "PurchaseDestination", "RepeatsOnField",
+    "ReviewedDifferenceField", "ReviewedLineField", "ReviewedRowField",
+    "ShownIds", "String",
 })
 
 

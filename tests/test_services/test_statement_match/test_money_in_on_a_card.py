@@ -246,6 +246,56 @@ class TestAPaymentIsItsTransfer:
         assert only.suggested is None
         assert only.opens_on is Verb.MATCH
 
+    def test_a_transfer_beyond_the_pairing_window_is_not_offered_as_it(
+        self, app, db, seed_user, card, seed_periods,
+    ):
+        """A transfer in that does not fit THIS line leaves it on its own pane.
+
+        task#5274: MATCH's words are offered where a transfer fits the line,
+        not wherever the page holds any transfer in (the retired
+        ``ReviewSet.offers_a_transfer_in``).  $800.00 planned for January 2
+        and the bank's $800.00 on February 13 are 42 days apart, past the
+        14-day window; the case above is the control inside it.
+
+        **The January purchase is what makes this grade the window**: the
+        rows a card's pass holds are bounded to the days its statement's
+        lines span (``_reads._held_rows``), so with the payment alone the
+        transfer was never held at all, and the case passed with the window
+        test deleted (mutation, 2026-12-21).
+        """
+        create_transfer(
+            seed_user, seed_user["account"], card, seed_periods[0],
+            amount=Decimal("800.00"), due_date=seed_periods[0].start_date,
+        )
+        statement = an_import(
+            seed_user, card, source=StatementSourceEnum.CAPITAL_ONE_CARD_OFX,
+        )
+        a_bank_line(
+            seed_user, statement, amount="-35.00",
+            posted_on=seed_periods[0].start_date,
+            description=_STORE, merchant=_STORE,
+        )
+        payment = a_bank_line(
+            seed_user, statement, amount="800.00",
+            posted_on=seed_periods[3].start_date,
+            description=_PAYMENT, merchant=_PAYMENT,
+        )
+        db.session.commit()
+
+        (only,) = [
+            each
+            for section in to_explain_sections(
+                review_set(a_scope(seed_user, card)),
+            )
+            for each in section.cards
+            if each.line.line_id == payment.id
+        ]
+
+        assert _words(only) == (
+            "Transfer to this card pick the account it came from"
+        )
+        assert only.opens_on is Verb.TRANSFER
+
     @pytest.mark.parametrize("income", (False, True))
     def test_a_row_that_is_NOT_a_transfer_in_does_not_read_as_one(
         self, app, db, seed_user, card, income,

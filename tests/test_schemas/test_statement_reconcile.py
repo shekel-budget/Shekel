@@ -17,6 +17,7 @@ from datetime import date
 from decimal import Decimal
 
 import pytest
+from marshmallow import ValidationError
 from werkzeug.datastructures import MultiDict
 
 from app.schemas.validation.statement_reconcile import (
@@ -24,7 +25,12 @@ from app.schemas.validation.statement_reconcile import (
     reconcile_payload,
 )
 from app.schemas.validation.statements import StatementBatchSchema
-from app.services.statement_match import ReviewedLine, ReviewedRow, RowKind
+from app.services.statement_match import (
+    LoanMonthAnswer,
+    ReviewedLine,
+    ReviewedRow,
+    RowKind,
+)
 
 
 def _form(pairs):
@@ -53,6 +59,7 @@ class TestNothingIsAnActWithoutItsOwnOK:
 
         assert payload == {
             "matches": [], "creations": [], "incomes": [], "skips": [],
+            "transfers": [],
         }
         assert silent == ()
 
@@ -207,20 +214,20 @@ class TestAPressIsNeverLeftUnanswered:
 
         assert payload == {
             "matches": [], "creations": [], "incomes": [], "skips": [],
+            "transfers": [],
         }
         assert silent == ("7",)
 
-    def test_an_OK_on_a_verb_with_no_door_is_named(self):
-        """TRANSFER has no door in this build (**R-HW**).
+    def test_an_OK_on_TRANSFER_with_no_account_picked_is_named(self):
+        """The Transfer pane's picker opens on no account (**R-HS**).
 
-        Its tab renders an explanation and no submitting control, so a body
-        naming it is crafted or stale -- and it still gets an answer rather
-        than silence.
+        An OK pressed before it was moved names no act, and it gets an answer
+        rather than silence, as ADD's with no destination does above.
 
-        *This named SKIP too until plan step ``bank_import:X-gj-4b``*, which
-        lit that verb: a card OK'd on SKIP is an ACT now, so it is graded by
-        ``TestTheSKIPVerbReachesTheSchema`` rather than here.  TRANSFER is the
-        one verb left that this case is about.
+        *It graded TRANSFER as a verb with no door, and SKIP with it until
+        plan step ``bank_import:X-gj-4b``*; step#5047 lit TRANSFER (task#5274,
+        the developer's word 2026-12-21), and a card OK'd on it with an
+        account is graded by ``TestTheTRANSFERVerbReachesTheSchema``.
         """
         payload, silent = reconcile_payload(_form([
             ("ok", "7"), ("verb-7", "transfer"),
@@ -228,6 +235,7 @@ class TestAPressIsNeverLeftUnanswered:
 
         assert payload == {
             "matches": [], "creations": [], "incomes": [], "skips": [],
+            "transfers": [],
         }
         assert silent == ("7",)
 
@@ -296,6 +304,7 @@ class TestTheOrderIsTheBankLinesAndNotTheFieldNames:
 
         assert payload == {
             "matches": [], "creations": [], "incomes": [], "skips": [],
+            "transfers": [],
         }, why
         assert silent == (token,), why
 
@@ -487,3 +496,74 @@ class TestTheBOUNDCountsSkipsToo:
         loaded = StatementBatchSchema().load(payload)
 
         assert len(loaded["skips"]) == 500
+
+
+class TestTheTRANSFERVerbReachesTheSchema:
+    """task#5274 of step#5047: the Transfer pane's controls, on the wire.
+
+    A card OK'd on TRANSFER submits the account its picker names, the box
+    saying the line is separate from the transfers it may be, and a loan's
+    month.  What these grade is the reader's key against the schema's field
+    names, which no compile-time relationship ties together.
+    """
+
+    def test_an_OK_D_card_with_an_account_becomes_a_transfer_item(self):
+        """The account is the one value the pane asks for."""
+        payload, silent = reconcile_payload(_form([
+            ("ok", "7"), ("verb-7", "transfer"), ("other_account-7", "42"),
+        ]))
+
+        assert payload["transfers"] == [
+            {"line_id": "7", "other_account_id": "42"},
+        ]
+        assert payload["creations"] == [] and payload["skips"] == []
+        assert silent == ()
+
+    def test_an_UNTICKED_card_on_TRANSFER_submits_nothing(self):
+        """Ruling **R-HS**: OK is the consent, and the picker is not."""
+        payload, silent = reconcile_payload(_form([
+            ("verb-7", "transfer"), ("other_account-7", "42"),
+        ]))
+
+        assert payload["transfers"] == []
+        assert silent == ()
+
+    @pytest.mark.parametrize("token,installment", (
+        ("2026-02-22", date(2026, 2, 22)), ("principal", None),
+    ))
+    def test_the_batch_schema_LOADS_the_loan_month_the_pane_wrote(
+        self, token, installment,
+    ):
+        """Both answers the pane's radio can send read back as what it showed."""
+        payload, _ = reconcile_payload(_form([
+            ("ok", "7"), ("verb-7", "transfer"), ("other_account-7", "42"),
+            ("loan_month-7", token),
+        ]))
+
+        (loaded,) = StatementBatchSchema().load(payload)["transfers"]
+
+        assert loaded["line_id"] == 7
+        assert loaded["other_account_id"] == 42
+        assert loaded["loan_month"] == LoanMonthAnswer(installment=installment)
+        assert loaded["loan_month"].token == token
+
+    @pytest.mark.parametrize("token", ("2026-2-22", "Principal", "", "22"))
+    def test_a_loan_month_no_page_wrote_is_REFUSED(self, token):
+        """Only what :attr:`LoanMonthAnswer.token` spells is read."""
+        with pytest.raises(ValidationError):
+            StatementBatchSchema().load({
+                "matches": [], "creations": [], "incomes": [], "skips": [],
+                "transfers": [{
+                    "line_id": "7", "other_account_id": "42",
+                    "loan_month": token,
+                }],
+            })
+
+    def test_a_forged_account_id_is_REFUSED_by_the_schema(self):
+        """The door never sees an id ``RowId`` would not take."""
+        payload, _ = reconcile_payload(_form([
+            ("ok", "7"), ("verb-7", "transfer"), ("other_account-7", "-3"),
+        ]))
+
+        with pytest.raises(ValidationError):
+            StatementBatchSchema().load(payload)

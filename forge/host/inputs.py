@@ -107,9 +107,8 @@ def _units(machine: Machine, arch: _Arch) -> list[Input]:
     followed."""
     found = []
     followed: list[tuple[list[str], list[Input]]] = []
-    for row in machine.call("/org/freedesktop/systemd1", "org.freedesktop.systemd1.Manager",
-                            "ListUnits")[0]:
-        defining, files, runs = _unit(machine, row[0], row[6])
+    for name, _, path in machine.loaded():
+        defining, files, runs = _unit(machine, name, path)
         found += files
         if runs:
             followed.append((defining, runs))

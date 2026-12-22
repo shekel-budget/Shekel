@@ -113,22 +113,23 @@ units = json.load(open({units})) if os.path.exists({units}) else {{}}
 
 # The throwaway machine's systemctl: it notes each command it is told, a line each, and answers
 # ``is-active`` from the units the test gives it, as this host's systemctl answers (systemd 262,
-# measured 2026-12-22): a line for each unit in turn, ``active`` for a unit given, each running as
-# its busctl reports, and ``inactive`` for any other, then exit 0 when one is active, else 4.  At
-# a template's name it stops, as systemctl does, refusing it.  Any other command it does not run,
-# but exits as it is made to, saying so when it fails.
+# measured 2026-12-22): a line for each unit in turn, a given unit's own state and ``inactive`` for
+# any other, then exit 0 when one is active, else 4.  At a template's name it stops, as systemctl
+# does, refusing it.  Any other command it does not run, but exits as it is made to, saying so when
+# it fails.
 _SYSTEMCTL = _GIVEN + """\
 command = sys.argv[1:]
 with open({told}, "a", encoding="utf-8") as told:
     told.write(" ".join(command) + "\\n")
 if command[:2] == ["is-active", "--"]:
-    given = {{properties["Id"][1] for properties in units.values()}}
-    for unit in command[2:]:
+    given = {{properties["Id"][1]: properties["ActiveState"][1] for properties in units.values()}}
+    states = [given.get(unit, "inactive") for unit in command[2:]]
+    for unit, state in zip(command[2:], states):
         if unit.rpartition(".")[0].endswith("@"):
             sys.exit(f"Failed to retrieve unit state: Unit name {{unit}} is neither a valid "
                      "invocation ID nor unit name.")
-        print("active" if unit in given else "inactive")
-    sys.exit(0 if given.intersection(command[2:]) else 4)
+        print(state)
+    sys.exit(0 if "active" in states else 4)
 if {status}:
     print(f"Job for {{' '.join(command)}} failed.", file=sys.stderr)
 sys.exit({status})
@@ -141,7 +142,7 @@ _BUSCTL = _GIVEN + """\
 _, _, _, _, path, interface, method, *arguments = sys.argv
 if method == "ListUnits":
     print(json.dumps({{"type": "a(ssssssouso)", "data": [[
-        [properties["Id"][1], "", "loaded", "active", "running", "", path, 0, "", "/"]
+        [properties["Id"][1], "", "loaded", properties["ActiveState"][1], "", "", path, 0, "", "/"]
         for path, properties in units.items()]]}}))
 elif method == "GetAll" and arguments == ["s", ""]:
     print(json.dumps({{"type": "a{{sv}}", "data": [{{
@@ -197,12 +198,13 @@ def in_repository(machine: Machine, built: list[Built]) -> None:
 
 def service(user: str = "", command: list[str] | None = None, marks: list[str] | None = None,
             **settings: tuple[str, object]) -> dict[str, tuple[str, object]]:
-    """A service's properties, as systemd's bus reports them: run as ``user`` (root when empty),
-    running ``command`` with ``marks`` (``privileged`` for ``+``), and ``settings``, each a D-Bus
-    type and its value."""
+    """A service's properties, as systemd's bus reports them: active, run as ``user`` (root when
+    empty), running ``command`` with ``marks`` (``privileged`` for ``+``), and ``settings``, each a
+    D-Bus type and its value."""
     run = [command[0], command] if command else []
     times = [0, 0, 0, 0, 0, 0, 0]
-    return {"FragmentPath": ("s", ""), "DropInPaths": ("as", []), "SourcePath": ("s", ""),
+    return {"ActiveState": ("s", "active"),
+            "FragmentPath": ("s", ""), "DropInPaths": ("as", []), "SourcePath": ("s", ""),
             "User": ("s", user), "DynamicUser": ("b", False),
             "ExecStart": ("a(sasbttttuii)", [[*run, False, *times]] if run else []),
             "ExecStartEx": ("a(sasasttttuii)", [[*run, marks or [], *times]] if run else []),
@@ -233,7 +235,7 @@ def make_folder(machine: Machine, path: str) -> Path:
 
 
 def units(machine: Machine, given: dict[str, dict[str, tuple[str, object]]]) -> None:
-    """Give the throwaway ``machine``'s systemd the units ``given``, each running: each by its
+    """Give the throwaway ``machine``'s systemd the units ``given``, each loaded: each by its
     name, to its properties, each a D-Bus type and its value as busctl prints it."""
     (machine.root.parent / "units.json").write_text(json.dumps({
         f"/org/freedesktop/systemd1/unit/{index}": properties | {"Id": ("s", name)}

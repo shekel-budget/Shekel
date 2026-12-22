@@ -33,8 +33,10 @@ and gives Josh the commit to apply.
    account could write (`build.py`).
 4. It shows the diff: each file and link the install adds, changes or removes, a text file line by
    line, the units it restarts if they are running, the units it starts if they are not, and any
-   package pacman would add from Arch's repositories (`diff.py`). A character a terminal would act
-   on is shown as its escape.
+   package pacman would add from Arch's repositories (`diff.py`). A template, such as
+   `notify-failure@.service`, is no unit: it is listed as `notify-failure@*.service`, which stands
+   for all its instances, with each one running now. A character a terminal would act on is shown as
+   its escape.
 5. It asks for the first 7 or more characters of the commit, at the terminal. Anything else, or no
    answer, stops it with nothing installed (`approval.py`).
 6. It installs every package in one `pacman -U` transaction, so pacman refusing one refuses all.

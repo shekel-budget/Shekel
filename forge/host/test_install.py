@@ -247,6 +247,27 @@ def test_an_apply_starts_each_unit_a_package_enables(
                         f"{_CHECKED}")
 
 
+def test_an_apply_restarts_a_changed_templates_instances(
+        shekel: Repository, write_sources: Callable[[str], Path], machine: Machine,
+        tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """alpha installs a template, one of whose instances is running and one has ended: Josh is
+    shown the one running, and systemd is told to restart them by the pattern it names them by,
+    so one that starts while he reads is restarted too."""
+    units(machine, {"alpha@one.service": service(),
+                    "alpha@two.service": service(ActiveState=("s", "inactive"))})
+    commit = shekel.commit("packages", {"packages/alpha/PKGBUILD": pkgbuild(
+        "alpha", f'install -Dm644 /dev/null "{_UNITS}/alpha@.service"')})
+    _apply(commit, tmp_path, write_sources(_sources(
+        "shekel", shekel, "reachable from branch", {"dev": '"alpha"'})), machine)
+    assert machine.installed() == {"alpha"}
+    assert told(machine) == ["daemon-reload", "try-restart -- alpha@*.service"]
+    out = capsys.readouterr().out
+    assert ("  its units, restarted if running: alpha@*.service (now alpha@one.service active)\n"
+            in out)
+    assert out.endswith("systemd reloaded its units; restarted if running: alpha@*.service\n"
+                        f"{_CHECKED}")
+
+
 def test_a_package_that_changes_nothing_starts_no_unit(
         shekel: Repository, write_sources: Callable[[str], Path], machine: Machine,
         tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

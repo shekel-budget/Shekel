@@ -13,7 +13,8 @@ never what the commit changed in a repository.  It shows:
 - a package that changes nothing, as one line.  The install restarts and starts none of its
   units;
 - the units of each package that changes something, which the install restarts if they are
-  running, each with its state now;
+  running, each with its state now.  A template (``NAME@.service``) is no unit, but its instances
+  are: it is shown as systemctl's pattern for them, ``NAME@*.service``, with each one running now;
 - the units each package that changes something enables (``convention.py``), which the install
   starts if they are not running, each with its state now.  systemd starts what a unit wants only
   when that unit starts, at boot for a target, so a unit a package newly enables would not run
@@ -27,6 +28,7 @@ file's text can hide or rewrite a line Josh approves.
 import difflib
 import hashlib
 import os
+import re
 import stat
 from dataclasses import dataclass
 from pathlib import Path
@@ -37,10 +39,14 @@ from machine import Machine, named
 from refusal import Refusal
 from terminal import visible
 
-# The types of unit a package's file in ``UNITS`` may be.  Any other file there is not a unit,
-# and systemctl would read its name as another unit's: ``README`` as ``README.service``.
-_UNIT_TYPES = (".service", ".socket", ".timer", ".path", ".mount", ".automount", ".swap",
-               ".target", ".slice")
+# The name of a unit a package's file in ``UNITS`` may be, by systemd's rule for one
+# (systemd.unit(5)).  Any other file there is not a unit, and systemctl would read its name as
+# other units': ``README`` as ``README.service``, and ``*.service`` as every service.
+_UNIT = re.compile(r"[\w:.\\-][\w:.\\@-]*"
+                   r"\.(?:service|socket|timer|path|mount|automount|swap|target|slice)", re.ASCII)
+
+# The name of a unit that is a template: nothing stands between its first ``@`` and its type.
+_TEMPLATE = re.compile(r"([^@]+@)(\.[a-z]+)")
 
 # The folders in ``UNITS`` whose links enable a unit: a link ``UNIT.wants/NAME`` makes UNIT want
 # the unit NAME, as ``WantedBy=``, ``RequiredBy=`` and ``UpheldBy=`` make them (systemd.unit(5)).
@@ -55,9 +61,9 @@ class Change:
     """What installing the package ``name`` changes on the machine.
 
     ``shown`` is the diff's lines for it, unescaped: none when it changes nothing.  ``units`` maps
-    each of its units to its state now: the install restarts each that is running.  ``enabled``
-    maps each unit it enables to its state now: the install starts each that is not running.
-    Both are empty when the package changes nothing.
+    each of its units, and each pattern for a template's instances, to its state now: the install
+    restarts each that is running.  ``enabled`` maps each unit it enables to its state now: the
+    install starts each that is not running.  Both are empty when the package changes nothing.
     """
 
     name: str
@@ -100,8 +106,8 @@ class Diff:
         return "\n".join(visible(line) for line in lines)
 
     def restarted(self) -> list[str]:
-        """The units the install restarts if they are running, as Josh is shown them: those of
-        each package it changes."""
+        """The units, and the patterns for templates' instances, the install restarts if they are
+        running, as Josh is shown them: those of each package it changes."""
         return [unit for change in self.changes for unit in change.units]
 
     def started(self) -> list[str]:
@@ -125,8 +131,7 @@ def diff(built: list[Built], machine: Machine) -> Diff:
             shown += [f"/{path}: removed"
                       for path in sorted(machine.files(package.name) - installing)]
         units, enabled = (_units(package), _enabled(package)) if shown else ([], [])
-        asked = list(dict.fromkeys([*units, *enabled]))
-        states = machine.states(asked) if asked else {}
+        states = _now(machine, [*units, *enabled])
         changes.append(Change(package.name, shown, {unit: states[unit] for unit in units},
                               {unit: states[unit] for unit in enabled}))
     added = machine.added([package.path for package in built],
@@ -135,11 +140,21 @@ def diff(built: list[Built], machine: Machine) -> Diff:
 
 
 def _units(package: Built) -> list[str]:
-    """The units ``package`` installs: its files and links in ``UNITS`` named as a unit."""
+    """The units ``package`` installs: its files and links in ``UNITS`` named as a unit, each
+    template as the pattern for its instances, ``NAME@*.service``.
+
+    systemctl reads the pattern when the install restarts it, so an instance that starts after
+    Josh is shown the diff is restarted too, as a plain unit that does is.
+    """
     folder = f"{UNITS}/"
-    return [path.removeprefix(folder) for path, entry in sorted(package.entries.items())
-            if entry.kind != FOLDER and path.startswith(folder)
-            and "/" not in path.removeprefix(folder) and path.endswith(_UNIT_TYPES)]
+    units = []
+    for path, entry in sorted(package.entries.items()):
+        # A name with a ``/``, in a folder below ``UNITS``, is no unit's.
+        name = path.removeprefix(folder)
+        if entry.kind != FOLDER and path.startswith(folder) and _UNIT.fullmatch(name):
+            template = _TEMPLATE.fullmatch(name)
+            units.append(f"{template[1]}*{template[2]}" if template else name)
+    return units
 
 
 def _enabled(package: Built) -> list[str]:
@@ -153,12 +168,25 @@ def _enabled(package: Built) -> list[str]:
     folder = f"{UNITS}/"
     enabled = set()
     for path, entry in package.entries.items():
-        # A path with no folder below ``UNITS`` has no name, which ends in no unit's type.
+        # A path with no folder below ``UNITS`` has no name, which is no unit's.
         wanting, _, name = path.removeprefix(folder).partition("/")
         if (entry.kind == LINK and path.startswith(folder) and wanting.endswith(_ENABLING)
-                and "/" not in name and name.endswith(_UNIT_TYPES)):
+                and _UNIT.fullmatch(name)):
             enabled.add(name)
     return sorted(enabled)
+
+
+def _now(machine: Machine, units: list[str]) -> dict[str, str]:
+    """Each of ``units`` to its state now, as Josh is shown it: a pattern's, which no unit's name
+    can be, is each instance running with its own, or that none is.
+
+    Raises Refusal when systemd cannot say.
+    """
+    patterns = [unit for unit in units if "*" in unit]
+    plain = list(dict.fromkeys(unit for unit in units if "*" not in unit))
+    return (machine.states(plain) if plain else {}) | {
+        pattern: ", ".join(f"{unit} {state}" for unit, state in machine.running(pattern).items())
+        or "none running" for pattern in patterns}
 
 
 def _states(states: dict[str, str]) -> str:

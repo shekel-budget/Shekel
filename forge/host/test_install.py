@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from homelab_apply import apply
+from homelab_apply import Host, apply, install_production
 from machine import Machine
 from mirror import Mirror, installed
 from refusal import Refusal, Unfinished
@@ -193,20 +193,22 @@ def test_a_branch_that_does_not_take_the_commit_keeps_its_record(
     assert (machine.root / "usr/lib/alpha/run").read_text(encoding="utf-8") == "echo two\n"
 
 
+@pytest.mark.parametrize("door", [apply, install_production], ids=["homelab-apply",
+                                                                     "shekel-install"])
 def test_a_second_apply_while_one_runs_is_refused(
         shekel: Repository, write_sources: Callable[[str], Path], machine: Machine,
-        tmp_path: Path) -> None:
-    """Another apply holds the lock: this one is refused before it opens a terminal, fetches or
-    builds anything."""
+        tmp_path: Path, door: Callable[[str, Host], None]) -> None:
+    """Another apply, or production's deploy, holds the lock: this one, by either name, is
+    refused before it opens a terminal, fetches or builds anything."""
     commit = shekel.commit("packages", BOTH)
     sources = write_sources(_sources("shekel", shekel, "reachable from branch",
                                      {"dev": '"alpha", "beta"'}))
     lock = tmp_path / "lock"
     with lock.open("w", encoding="utf-8") as held:
         fcntl.flock(held, fcntl.LOCK_EX)
-        with pytest.raises(Refusal, match=f"^another apply is running, holding {lock}: one apply "
-                                          f"runs at a time$"):
-            apply(commit, host(tmp_path, sources, machine, tmp_path / "no terminal"))
+        with pytest.raises(Refusal, match=f"^another apply, or production's deploy, is running, "
+                                          f"holding {lock}: one of them runs at a time$"):
+            door(commit, host(tmp_path, sources, machine, tmp_path / "no terminal"))
     assert not (tmp_path / "mirrors").exists()
     assert not machine.installed()
 

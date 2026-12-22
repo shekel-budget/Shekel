@@ -4,18 +4,23 @@ What root runs on this host changes one way: Josh runs `sudo homelab-apply COMMI
 change the install would make, and types the commit's first characters back (ruling#5335). Each
 piece root runs is a local Arch package built from that commit (ruling#5333), so `pacman -Qkk` says
 whether an installed file has changed since. `root-inputs-check` finds each file root acts on that
-another account can write, at the end of every apply and each night. This file says how the two
-work, how `homelab-apply` is installed the first time, how a change reaches the machine, how one is
-undone, and what the check does.
+another account can write, at the end of every apply and each night. `shekel-install COMMIT` is
+`homelab-apply` by a second name, which installs production's package from a commit of Shekel's
+`main` and asks for no characters (ruling#5413, ruling#5295). This file says how the three work, how
+`homelab-apply` is installed the first time, how a change reaches the machine, how one is undone,
+and what the check does.
 
-Only Josh runs either command, as root. A session has no `sudo`: it writes a change in a repository
-and gives Josh the commit to apply.
+Only Josh runs `homelab-apply` and `root-inputs-check`, as root. A session has no `sudo` for either:
+it writes a change in a repository and gives Josh the commit to apply. The one command a session may
+run, on Josh's word, is `shekel-install`, which the `sudo` rule names, until his approval reaches
+his phone (step#5226).
 
 ## How an apply works
 
 `homelab-apply COMMIT` takes the full 40-character id of a commit. In order:
 
-1. It refuses unless it runs as root and from a terminal, and while another apply holds its lock.
+1. It refuses unless it runs as root and from a terminal, and while another apply, or production's
+   deploy, holds its lock.
 2. It fetches the commit into root's own mirror of the source holding it, never from a checkout. The
    sources are `sources.toml`, beside the program (`sources.py`). Today it names one: Shekel's
    `dev`, whose rule takes a commit `dev` holds, so only what landed past CI is installed, and which
@@ -49,7 +54,7 @@ and gives Josh the commit to apply.
 | File | What it is |
 | --- | --- |
 | `README.md` | This runbook. |
-| `homelab_apply.py` | `homelab-apply`: the steps above, in order. |
+| `homelab_apply.py` | `homelab-apply`: the steps above, in order; and `shekel-install`, the same program by a second name. |
 | `sources.toml`, `sources.py` | The sources, and how they are read. |
 | `fetch.py`, `mirror.py` | The fetch into root's mirror, and the one way it runs git. |
 | `convention.py` | The package convention: where packages are kept, which an apply installs, each version, and how a unit is enabled. |
@@ -68,11 +73,11 @@ On the host:
 
 | Path | What | Owner |
 | --- | --- | --- |
-| `/usr/bin/homelab-apply`, `/usr/bin/root-inputs-check` | Links to the two commands. | root, the package's |
+| `/usr/bin/homelab-apply`, `/usr/bin/root-inputs-check`, `/usr/bin/shekel-install` | Links to the commands. | root, the package's |
 | `/usr/lib/homelab-apply/` | The commands, their modules and `sources.toml`. | root, the package's |
 | `/usr/lib/systemd/system/root-inputs-check.*` | The check's service and timer, and the link in `timers.target.wants` that enables the timer. | root, the package's |
 | `/var/lib/homelab-apply/mirrors/NAME.git` | Root's mirror of each source. Its refs `refs/homelab-apply/installed/BRANCH` record the commit last installed from each branch. | root, 0700 |
-| `/var/lib/homelab-apply/builds/`, `lock` | Each apply's build, removed when it ends, and the lock one apply holds. | root, 0700 |
+| `/var/lib/homelab-apply/builds/`, `lock` | Each apply's build, removed when it ends, and the lock one apply, or production's deploy, holds. | root, 0700 |
 | `/etc/homelab-apply/keys/NAME`, `known_hosts` | Root's key for a source reached by `ssh`, and the host keys it trusts. Made by hand, in no package. Shekel's source needs neither. | root |
 
 ## Installing it the first time
@@ -124,6 +129,47 @@ A source whose rule is `descends from installed` (the homelab's, once it is a so
 commit whose history holds the one installed from its branch, and the branch's newest commit, so an
 approved change is never undone silently, and root moves the branch to each commit it installs
 (ruling#5336).
+
+## shekel-install: production's package
+
+`shekel-install COMMIT` is the same program, started by its second name (`homelab_apply.py`). It
+installs production's package, `shekel-prod` (`packages/shekel-prod`), and nothing else, from a
+commit of Shekel's `main`, so a release's files reach the machine as its image does: every release
+is `sudo shekel-install COMMIT`, then `sudo shekel-deploy` (ruling#5433). It is an apply's steps,
+but for these:
+
+- It opens no terminal and asks for no characters: Josh's word is the approval (ruling#5295).
+- It takes only a commit `main` takes, and builds, installs and records only what `main` installs.
+  `dev`, which holds every commit of `main`, takes the commit too; shekel-install says it leaves out
+  `dev`'s packages, and records the commit as `main`'s alone. A commit only `dev` holds is refused,
+  so no apply of a `dev` commit installs production's package, and nor does `homelab-apply` of one,
+  since `main` alone names it in the sources.
+- It refuses a commit of `main` that holds none of the packages `main` installs, one from before
+  production's package was kept here, rather than install nothing and record it.
+
+It prints where the commit was fetched, each package left out and why, every file the install
+changes, pacman's output and each step after it, as an apply does. Any commit `main` holds, an older
+one too, is taken, so the files of an older release are installed by its commit, as a rollback's
+warning names it.
+
+The deploy, the emergency command and the restore take the same lock as every apply, for their whole
+run, before they read a file of their tree (`deploy/shekel-deploy-launcher.sh`): an install never
+replaces a file under a run, and a run never starts during an install. Each refuses while the other
+runs, saying so.
+
+### The first install of production's package
+
+Once `homelab-apply` is installed from a commit of `dev` that holds `shekel-install`, Josh installs
+production's package by the command itself, with the full id of a commit of `main` that holds
+`packages/shekel-prod`:
+
+```bash
+sudo shekel-install COMMIT
+```
+
+pacman refuses a file the package installs that is on the machine already and in no package's list,
+so the cutover (task#5300) first moves aside what an earlier deploy left at those paths, such as the
+link `/usr/local/bin/shekel-deploy`.
 
 ## Undoing an apply
 

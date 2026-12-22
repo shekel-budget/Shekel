@@ -1,5 +1,5 @@
 """homelab-apply's own package, ``packages/homelab-apply``: built from this tree as an apply builds
-it, its two commands run from the links it installs, every module they import and no other, the
+it, its commands run from the links it installs, every module they import and no other, the
 sources file the program reads, and the check's nightly timer.
 
 The package is built once, from a throwaway commit of this tree's ``forge/host`` files and its
@@ -53,6 +53,8 @@ def _installed(tmp_path_factory: pytest.TempPathFactory) -> _Installed:
     written into a root folder."""
     folder = tmp_path_factory.mktemp("package")
     shekel = Repository(folder / "remote" / "shekel", "dev")
+    # main, which the sources file names too, before the commit: dev alone takes it.
+    shekel.git("branch", "main")
     files = {f"packages/{_NAME}/PKGBUILD": (_TREE / "packages" / _NAME / "PKGBUILD").read_text(
         encoding="utf-8")}
     files |= {f"forge/host/{path.name}": path.read_text(encoding="utf-8")
@@ -83,18 +85,21 @@ def _installed(tmp_path_factory: pytest.TempPathFactory) -> _Installed:
 
 
 def test_this_trees_sources_file_installs_the_package_from_dev() -> None:
-    """The sources file the package installs names it under Shekel's ``dev``, whose commits must
-    be reachable from it: only what landed in ``dev``, past CI, installs the door."""
+    """The sources file the package installs names it under Shekel's ``dev``, and production's
+    package under its ``main``, each taking commits reachable from it: only what landed in
+    ``dev``, past CI, installs the door, and only what was released to ``main`` installs
+    production's files (ruling#5413)."""
     assert read_sources(SOURCES) == [
         Source("shekel", "https://github.com/shekel-budget/Shekel.git",
-               (Branch("dev", REACHABLE, (_NAME,)),))]
+               (Branch("dev", REACHABLE, (_NAME,)),
+                Branch("main", REACHABLE, ("shekel-prod",))))]
 
 
-@pytest.mark.parametrize("command", ["homelab-apply", "root-inputs-check"])
+@pytest.mark.parametrize("command", ["homelab-apply", "shekel-install", "root-inputs-check"])
 def test_each_command_runs_from_the_link_the_package_installs(
         installed: _Installed, command: str) -> None:
     """Each command, run by its link on the path as sudo runs it, reads its modules from the
-    folder the link leads to: it prints its usage."""
+    folder the link leads to: it prints its usage, under its own name."""
     ran = subprocess.run([str(installed.root / "usr/bin" / command), "--help"], check=False,
                          capture_output=True, text=True, env={"PATH": "/usr/bin"})
     assert (ran.returncode, ran.stderr) == (0, "")

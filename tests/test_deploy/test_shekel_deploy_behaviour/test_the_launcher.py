@@ -1,22 +1,29 @@
 """The launcher production's ``shekel-deploy`` runs: it starts the deploy of the tree it sits
 in as a unit of root's service manager, handing it every argument as typed and handing
-``systemd-run`` none of the caller's environment (step#5223, task#5297, ruling#5376).
+``systemd-run`` none of the caller's environment (step#5223, task#5297, ruling#5376), and the
+unit holds the lock every install takes for the run's whole length (task#5299).
 
 The launcher names ``systemd-run`` by full path, as root's copy must, so nothing of a caller's
 can put another program in its place, and a test cannot either without a mount namespace of
 its own.  So each test runs a tree whose launcher's one ``/usr/bin/systemd-run`` is a stub's
-path, the stub recording what it was handed: the launcher's whole act is the command it hands
-``systemd-run``.  What ``systemd-run`` then does with that command (the unit, the system log,
-the stream, a killed reader, one run at a time) is systemd's, measured on 2026-12-21 and
-recorded in the launcher's header.
+path, and whose lock is a file of the test's.  The stub records what it was handed, then starts
+the command, as systemd starts a unit's, and the tree's deploy is a stub that records how it was
+started and whether the lock was held.  What ``systemd-run`` itself does with the command (the
+unit, the system log, the stream, a killed reader, one run at a time) is systemd's, measured on
+2026-12-21 and recorded in the launcher's header.
 """
 
 from __future__ import annotations
 
+import ast
+import fcntl
 import pathlib
+import re
 import subprocess
 
 import pytest
+
+from tests._repo_root import REPO_ROOT
 
 from ._helpers import _marker_program, _write_tree
 
@@ -34,52 +41,84 @@ _OPTIONS = {
 }
 
 
-#: The status the stub ``systemd-run`` exits with, which a deploy never does.
+#: The status the stub deploy exits with, which a deploy never does.
 _STUB_STATUS = 7
 
 
-class _Launch:
-    """An installed layout around a tree's launcher, with a stub ``systemd-run``.
+#: The launcher's line naming the lock, its one spelling of the path.
+_LOCK_LINE = re.compile(r"^_LOCK=(\S+)$", re.MULTILINE)
 
-    The layout is production's: the tree in a folder of its commit, a ``current`` link to it,
-    and a link to the launcher through ``current``, ``shekel-deploy``, the emergency command
-    ``shekel-deploy-unchecked`` or the restore ``shekel-restore``, as the installer lays it out
-    (task#5299).
+
+#: The stub deploy.  Started again with an environment of its own, as the deploy starts itself
+#: (its "Nothing of the caller's"), it records how it was started, NUL-separated, and whether
+#: the lock was held, by trying to take it on a descriptor of its own, then answers on both
+#: streams and exits with a status of its own.
+_STUB_DEPLOY = """#!/usr/bin/bash
+if [ "${{AGAIN:-}}" != yes ]; then
+    exec /usr/bin/env -i AGAIN=yes /usr/bin/bash "$0" "$@"
+fi
+printf '%s\\0' "$0" "$@" >'{started}'
+if /usr/bin/flock --nonblock '{lock}' /usr/bin/true; then
+    printf 'free' >'{held}'
+else
+    printf 'held' >'{held}'
+fi
+printf 'the deploy on stdout\\n'
+printf 'the deploy on stderr\\n' >&2
+exit {status}
+"""
+
+
+class _Launch:
+    """An installed layout around a tree's launcher, with a stub ``systemd-run`` and a stub
+    deploy.
+
+    The layout is production's (``packages/shekel-prod``): the tree, and a link to its launcher
+    by the command's name, ``shekel-deploy``, the emergency command ``shekel-deploy-unchecked``
+    or the restore ``shekel-restore``.
     """
 
     def __init__(self, root: pathlib.Path, name: str = "shekel-deploy") -> None:
-        """Write the layout and the stub under *root*; :attr:`script` is the commit's deploy.
+        """Write the layout and the stubs under *root*; :attr:`script` is the tree's deploy.
 
         Args:
             root: The test's folder.
             name: The name of the link to the launcher, the command the caller runs.
         """
         self.handed = root / "handed"
+        self.lock = root / "lock"
+        self.started = root / "started"
+        self.held = root / "held"
         stub = root / "systemd-run"
         # The stub records its arguments and the environment it was started with, each
-        # NUL-separated, then answers on both streams and exits with a status of its own.
+        # NUL-separated, then starts the command after its options, as the unit's.
         stub.write_text(
             "#!/usr/bin/bash\n"
             f"printf '%s\\0' \"$@\" >'{self.handed}.argv'\n"
             f"/usr/bin/cat /proc/$$/environ >'{self.handed}.environ'\n"
-            "printf 'the stub on stdout\\n'\n"
-            "printf 'the stub on stderr\\n' >&2\n"
-            f"exit {_STUB_STATUS}\n",
+            'while [ "$1" != -- ]; do shift; done\n'
+            "shift\n"
+            'exec "$@"\n',
             encoding="utf-8",
         )
         stub.chmod(0o755)
-        commit = root / "installed" / "commit-a"
-        self.script = _write_tree(commit)
+        self.script = _write_tree(root / "tree")
+        self.script.write_text(_STUB_DEPLOY.format(
+            started=self.started, lock=self.lock, held=self.held, status=_STUB_STATUS),
+            encoding="utf-8")
         launcher = self.script.parent / "shekel-deploy-launcher.sh"
         text = launcher.read_text(encoding="utf-8")
         assert text.count(_SYSTEMD_RUN) == 1, (
             f"{launcher} names {_SYSTEMD_RUN} {text.count(_SYSTEMD_RUN)} times, where it "
             "runs it once, by that path: these tests put their stub in its place")
-        launcher.write_text(text.replace(_SYSTEMD_RUN, str(stub)), encoding="utf-8")
-        (root / "installed" / "current").symlink_to("commit-a")
+        assert len(_LOCK_LINE.findall(text)) == 1, (
+            f"{launcher} names its lock on {len(_LOCK_LINE.findall(text))} `_LOCK=` lines, "
+            "where it has one: these tests put a lock of their own in its place")
+        text = _LOCK_LINE.sub(f"_LOCK={self.lock}", text.replace(_SYSTEMD_RUN, str(stub)))
+        launcher.write_text(text, encoding="utf-8")
         self.command = root / "usr-local-bin" / name
         self.command.parent.mkdir()
-        self.command.symlink_to(root / "installed" / "current" / "deploy" / launcher.name)
+        self.command.symlink_to(launcher)
 
     def run(self, *arguments: str,
             environment: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
@@ -99,40 +138,66 @@ class _Launch:
 
     def argv(self) -> list[str]:
         """The arguments the stub ``systemd-run`` was handed, in order."""
-        return (self.handed.parent / f"{self.handed.name}.argv").read_bytes().decode(
-            "utf-8").split("\0")[:-1]
+        return _nul_separated(self.handed.parent / f"{self.handed.name}.argv")
 
     def environ(self) -> bytes:
         """The environment the stub ``systemd-run`` was started with, as the kernel holds it."""
         return (self.handed.parent / f"{self.handed.name}.environ").read_bytes()
 
+    def deploy_started(self) -> list[str]:
+        """How the stub deploy was started: the path it was started by, then its arguments."""
+        return _nul_separated(self.started)
 
-def _split(argv: list[str]) -> tuple[set[str], list[str]]:
-    """Split ``systemd-run``'s arguments at the first ``--``.
+
+def _nul_separated(path: pathlib.Path) -> list[str]:
+    """The NUL-separated fields of the file at *path*.
+
+    Args:
+        path: The file a stub wrote.
+
+    Returns:
+        Its fields, in order.
+    """
+    return path.read_bytes().decode("utf-8").split("\0")[:-1]
+
+
+def _options(argv: list[str]) -> set[str]:
+    """The options handed to ``systemd-run`` ahead of the first ``--``.
 
     Args:
         argv: The arguments the stub was handed.
 
     Returns:
-        The options before it, and the command after it.
+        The options before it.
     """
     assert "--" in argv, f"systemd-run was handed no `--` ahead of the command: {argv}"
-    end = argv.index("--")
-    return set(argv[:end]), argv[end + 1:]
+    return set(argv[:argv.index("--")])
+
+
+def _said(result: subprocess.CompletedProcess[str]) -> str:
+    """A finished run's status and output, for an assertion's message.
+
+    Args:
+        result: The run.
+
+    Returns:
+        Its exit status, standard output and standard error.
+    """
+    return f"exit {result.returncode}\nstdout: {result.stdout}\nstderr: {result.stderr}"
 
 
 class TestTheLauncher:
     """``shekel-deploy`` starts its tree's deploy through ``systemd-run`` and nothing else."""
 
-    def test_it_starts_the_deploy_of_the_commit_it_resolves_to(self, tmp_path):
-        """Started through ``shekel-deploy`` and ``current``, with a caller's hostile
-        environment, it hands ``systemd-run`` its options, then the deploy in the commit's own
-        folder, which a later install's new ``current`` cannot change, and no environment at
-        all; its status and output are ``systemd-run``'s."""
+    def test_it_starts_the_deploy_of_the_tree_it_resolves_to(self, tmp_path):
+        """Started through ``shekel-deploy``, with a caller's hostile environment, it hands
+        ``systemd-run`` its options, then a command starting the deploy beside the launcher it
+        resolves to, under ``bash -p`` by full path, and no environment at all; its status and
+        output are the deploy's."""
         launch = _Launch(tmp_path)
         marker = tmp_path / "caller-ran.log"
         callers_bin = tmp_path / "callers-bin"
-        for program in ("env", "readlink", "systemd-run", "bash"):
+        for program in ("env", "readlink", "systemd-run", "bash", "flock"):
             _marker_program(callers_bin, program, marker)
         bash_env = tmp_path / "bash_env.sh"
         bash_env.write_text(f"printf 'BASH_ENV\\n' >>'{marker}'\n", encoding="utf-8")
@@ -145,29 +210,30 @@ class TestTheLauncher:
             "SHEKEL_IMAGE": f"registry.example/decoy@sha256:{'d' * 64}",
             "SYSTEMD_LOG_LEVEL": "debug",
         })
-        said = f"exit {result.returncode}\nstdout: {result.stdout}\nstderr: {result.stderr}"
+        said = _said(result)
         assert result.returncode == _STUB_STATUS, said
-        assert result.stdout == "the stub on stdout\n", said
-        assert result.stderr == "the stub on stderr\n", said
+        assert result.stdout == "the deploy on stdout\n", said
+        assert result.stderr == "the deploy on stderr\n", said
         assert not marker.exists(), (
             f"the caller's {marker.read_text(encoding='utf-8').split()} ran.  {said}")
-        options, command = _split(launch.argv())
-        assert options == _OPTIONS, said
-        assert command == [str(launch.script.resolve()), "--dry-run"], said
+        argv = launch.argv()
+        assert _options(argv) == _OPTIONS, said
+        assert argv[argv.index("--") + 1:][:3] == ["/usr/bin/bash", "-p", "-c"], argv
         assert launch.environ() == b"", launch.environ()
+        assert launch.deploy_started() == [str(launch.script.resolve()), "--dry-run"], said
 
     def test_each_argument_reaches_the_deploy_as_typed(self, tmp_path):
         """Arguments the shell or ``systemd-run`` could rewrite, split or read as their own (a
         variable, a specifier, a space, a newline, an empty one, a ``--`` and options of
-        ``systemd-run``'s) follow the deploy's path in order, unchanged: the deploy's parse is
-        the one that judges them."""
+        ``systemd-run``'s and ``flock``'s) reach the deploy in order, unchanged: the deploy's
+        parse is the one that judges them."""
         launch = _Launch(tmp_path)
         arguments = ("--rollback", "${HOME}", "$PATH", "%h", "a b", "x\ny", "", "--",
-                     "--unit=another", "-p", "User=nobody")
+                     "--unit=another", "-p", "User=nobody", "--nonblock", "9")
         result = launch.run(*arguments)
-        assert result.returncode == _STUB_STATUS, result.stderr
-        _, command = _split(launch.argv())
-        assert command == [str(launch.script.resolve()), *arguments], command
+        assert result.returncode == _STUB_STATUS, _said(result)
+        assert launch.deploy_started() == [str(launch.script.resolve()), *arguments], (
+            launch.deploy_started())
 
 
 class TestTheNameChoosesTheDeploy:
@@ -184,10 +250,10 @@ class TestTheNameChoosesTheDeploy:
         deploy takes which it is from that path."""
         launch = _Launch(tmp_path, name=name)
         result = launch.run("--dry-run")
-        assert result.returncode == _STUB_STATUS, result.stderr
-        options, command = _split(launch.argv())
-        assert options == _OPTIONS, options
-        assert command == [str(launch.script.resolve().parent / entry), "--dry-run"], command
+        assert result.returncode == _STUB_STATUS, _said(result)
+        assert _options(launch.argv()) == _OPTIONS, launch.argv()
+        assert launch.deploy_started() == [
+            str(launch.script.resolve().parent / entry), "--dry-run"], launch.deploy_started()
 
     @pytest.mark.parametrize("name", ["shekel-deploy-launcher.sh", "shekel-deploy-unchecked.sh",
                                       "Shekel-Deploy-Unchecked", "shekel-restore.sh",
@@ -196,6 +262,49 @@ class TestTheNameChoosesTheDeploy:
         """The launcher's own file name, the entry's and another spelling: the deploy."""
         launch = _Launch(tmp_path, name=name)
         result = launch.run("--no-verify")
-        assert result.returncode == _STUB_STATUS, result.stderr
-        _, command = _split(launch.argv())
-        assert command == [str(launch.script.resolve()), "--no-verify"], command
+        assert result.returncode == _STUB_STATUS, _said(result)
+        assert launch.deploy_started() == [str(launch.script.resolve()), "--no-verify"], (
+            launch.deploy_started())
+
+
+class TestTheLock:
+    """The unit takes the lock every install takes before it opens the deploy, and the deploy
+    holds it to its end (task#5299)."""
+
+    def test_the_deploy_runs_holding_the_lock(self, tmp_path):
+        """The deploy, started again with an environment of its own as the real one starts
+        itself, still holds it: a take of its own is refused."""
+        launch = _Launch(tmp_path)
+        result = launch.run("--dry-run")
+        assert result.returncode == _STUB_STATUS, _said(result)
+        assert launch.held.read_text(encoding="utf-8") == "held"
+
+    @pytest.mark.parametrize("name", ["shekel-deploy", "shekel-deploy-unchecked",
+                                      "shekel-restore"])
+    def test_while_an_install_holds_it_nothing_runs(self, tmp_path, name):
+        """An install holds the lock: the deploy, the emergency command and the restore are each
+        refused, saying so, and their entry never starts."""
+        launch = _Launch(tmp_path, name=name)
+        with launch.lock.open("w", encoding="utf-8") as held:
+            fcntl.flock(held, fcntl.LOCK_EX)
+            result = launch.run("--dry-run")
+        said = _said(result)
+        assert result.returncode == 1, said
+        assert result.stdout == "", said
+        assert result.stderr == (
+            f"[shekel-deploy] ERROR: an install is running, holding {launch.lock}: run it "
+            "again once the install ends; nothing was changed.\n"), said
+        assert not launch.started.exists(), launch.deploy_started()
+
+    def test_the_lock_is_the_one_every_apply_takes(self):
+        """The launcher's lock is homelab-apply's, by its one path, the program's ``LOCK``,
+        which shekel-install shares: a deploy and an install hold one lock."""
+        launcher = (REPO_ROOT / "deploy" / "shekel-deploy-launcher.sh").read_text(
+            encoding="utf-8")
+        program = ast.parse((REPO_ROOT / "forge" / "host" / "homelab_apply.py").read_text(
+            encoding="utf-8"))
+        locks = [node.value for node in program.body if isinstance(node, ast.Assign)
+                 and [ast.unparse(target) for target in node.targets] == ["LOCK"]]
+        assert len(locks) == 1, ast.unparse(program)
+        assert ast.unparse(locks[0]) == f"Path({_LOCK_LINE.findall(launcher)[0]!r})", (
+            ast.unparse(locks[0]))

@@ -47,9 +47,8 @@ def mark_credit(txn_id):
     """Put a row on the credit card: settle it with its money moved on the card.
 
     The HTTP shape of ``transaction_service.mark_as_credit``
-    (task#2929, ruling#2887 / ruling#2888), which writes no CC Payback row,
-    so the payback's unique-index backstop (commit C-19) has nothing left to
-    catch here.  Putting a reverted row's kept payment on the card takes it
+    (task#2929, ruling#2887 / ruling#2888).
+    Putting a reverted row's kept payment on the card takes it
     out of a match naming it, and a press naming no line frees none (ruling
     **R-CC127**; only Mark Paid's one-click is silent, **R-CC56**).  The door
     is the owner's, so a companion's press is a 404.

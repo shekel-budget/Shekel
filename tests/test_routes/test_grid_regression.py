@@ -506,7 +506,7 @@ class TestPaydayWorkflowRegression:
                 p for p in seed_periods_today
                 if derived_span(p).period_index == derived_span(current_period).period_index - 1
             )
-            # Future period: immediately after current (payback target).
+            # Future period: immediately after current, the card's payoff row's.
             future_period = next(
                 p for p in seed_periods_today
                 if derived_span(p).period_index == derived_span(current_period).period_index + 1

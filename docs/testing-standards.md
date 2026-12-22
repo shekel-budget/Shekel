@@ -447,8 +447,8 @@ app's for eighteen hours out of every twenty-four, and a test that mixes them fa
 That covers an `entry_date` posted to a route (`entry_service._reject_future_entry_date` refuses
 anything after `display_today()`, ruling R-M), a pay-period window that must contain the day
 `get_current_period` looks for, an anchor's `observed_on`, and any assertion on a date the app
-derived. Three live examples, all of which failed CI on 2026-08-01 and none of which was
-reproducible in a dev shell:
+derived. The examples below all failed CI on 2026-08-01 and none was reproducible in a dev shell
+(step#1034 deleted `test_c19_credit_payback_unique`, leaving `test_card_writers_at_once`):
 
 | site | was | is |
 |---|---|---|

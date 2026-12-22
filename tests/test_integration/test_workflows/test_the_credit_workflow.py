@@ -137,7 +137,7 @@ class TestCreditWorkflowEdgeCases:
     def test_mark_as_credit_on_cancelled_transaction(self, app, db, seed_user, seed_periods):
         """Cannot mark a 'Cancelled' transaction as credit -- raises ValidationError.
 
-        Cancelled transactions should not generate payback entries.
+        A cancelled bill moved no money, so there is none to put on the card.
         """
         with app.app_context():
             cancelled = db.session.query(Status).filter_by(name="Cancelled").one()

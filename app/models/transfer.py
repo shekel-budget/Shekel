@@ -260,8 +260,7 @@ class Transfer(
         # are protected by the index above and may legitimately repeat
         # across periods.  ``is_deleted = FALSE`` keeps soft-deleted
         # rows out of the index so a delete-and-recreate workflow
-        # remains legal, mirroring the predicate on
-        # ``uq_transactions_credit_payback_unique``.  scenario_id is
+        # remains legal.  scenario_id is
         # included so an ad-hoc transfer in the baseline scenario
         # does not block the same transfer in a what-if scenario.
         db.Index(

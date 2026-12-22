@@ -344,7 +344,7 @@ class TestEnvelopePostingLifecycle:
 
 
 class TestDeleteReversesPostings:
-    """Deleting a posted transaction (or a posted payback) takes its money off the ledger."""
+    """Deleting a posted transaction takes its money off the ledger."""
 
     def test_hard_delete_adhoc_settled_reverses(
         self, app, auth_client, seed_user, seed_periods,

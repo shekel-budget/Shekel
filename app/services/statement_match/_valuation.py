@@ -630,14 +630,14 @@ def repriced(
     ``entry_service.update_entry`` -- which every matched PURCHASE goes through
     -- called ``entry_credit_workflow.sync_entry_payback`` until step#1034
     deleted it, and that WROTE the envelope's CC Payback ``estimated_amount``.
-    A payback is a transaction on the SAME account, so it is a candidate, and
-    it is priced from that column.
-    The purchase and the payback are SIBLINGS under one envelope rather than a
-    parent and its own child, so no guard here can see the relation.  Measured:
-    matching a `$25.00` purchase and then the payback drops the payback from
-    `$60.00` to `$50.00`, and the second match is accepted against the stale
-    `$60.00` -- the ledger books `$50.00` for a `-$60.00` bank line and the
-    account reads **`$10.00` high**.  A fresh derivation refuses it by name.
+    A payback was a transaction on the SAME account, so it was a candidate, and
+    it was priced from that column.
+    The purchase and the payback were SIBLINGS under one envelope rather than a
+    parent and its own child, so no guard here could see the relation.  Measured:
+    matching a `$25.00` purchase and then the payback dropped the payback from
+    `$60.00` to `$50.00`, and the second match was accepted against the stale
+    `$60.00` -- the ledger booked `$50.00` for a `-$60.00` bank line and the
+    account read **`$10.00` high**.  A fresh derivation refused it by name.
 
     **So the figure is re-derived per act and the enumeration is abandoned.**
     Enumerating sibling writes is a guard the next unenumerated writer

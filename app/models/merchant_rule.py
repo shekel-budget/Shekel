@@ -23,8 +23,9 @@ for three reasons and the third is the one that settles it:
     merchant that matters most.  Measured on the developer's own statement:
     Capital One Credit Card is 9 of the 91 unexplained outflows and
     **`-$7,412.94` of the `-$11,336.36` in that list**, and every one of them
-    must NEVER become a purchase -- the app already holds that money as CC
-    Payback rows, so recording it would count it twice.  Without this table the
+    must NEVER become a purchase -- the app held that money as CC Payback rows
+    then, and holds it as the card's purchases since step#1034 (ruling#5552),
+    so recording it would count it twice.  Without this table the
     screen re-asks those 9 questions on every pass and there is nowhere to
     write down the answer.
 
@@ -36,9 +37,9 @@ that records a purchase is an explicit destination on one specific line
 
 **A rule is RESTATED freely and is never UN-stated** (ruling **R-GS**, plan step
 ``bank_import:X-gd-2``).  It is a statement about today's shape of the budget,
-not a judgement: when the credit card arc gives Capital One its own account,
-the Checking-side line stops being "not a purchase" and becomes a payment to
-MATCH against the card's payback row, and the card account gets rules of its
+not a judgement: once Capital One is an account of its own (the credit card
+arc), the Checking-side line stops being "not a purchase" and is a payment to
+MATCH against its transfer into the card, and the card account has rules of its
 own -- which is why the key carries the account.  What used to be a WITHDRAWAL
 -- delete the row, return the merchant to *you have not said* -- is now the
 fourth answer, *ask me every time*: the owner who wants no standing answer for

@@ -97,8 +97,8 @@ hide.
 **Why ``FOR NO KEY UPDATE`` and not the weaker ``FOR SHARE``.**  Either
 conflicts with a hide; the difference is what the same transaction does NEXT.
 A writer that inserts a movement and then writes the row -- a record's
-insert followed by its status ``UPDATE``, or a purchase followed by the
-payback sync's lock -- would have to upgrade a ``FOR SHARE`` this arm took,
+insert followed by its status ``UPDATE`` -- would have to upgrade a ``FOR
+SHARE`` this arm took,
 and two such writers each holding it then wait on each other.  Measured
 2026-09-23 on two raw connections, ``FOR SHARE`` then ``FOR NO KEY UPDATE`` on
 one row: ``DeadlockDetected`` for one of the two, where taking ``FOR NO KEY

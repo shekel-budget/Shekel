@@ -19,7 +19,7 @@
                           ``movement_account.tick_cards``): no tick when
                           empty, the tick alone for one card, and a "Which
                           card" pick beside it for two or more.  Ticked, the
-                          purchase goes ON the card and no CC payback is made;
+                          purchase goes ON the card;
                           on the edit form, changing it MOVES the purchase
                           (task#3142).
      cards_on          -- {entry id: Account or None}: the card each purchase
@@ -472,7 +472,7 @@
       {#- **The CC tick puts the purchase ON the card** (task#2930,
           ruling#2888: "the tick stays the one control, with a pick only
           for two or more cards").  The door files it on the owner's card,
-          dated the day it was bought, and makes no CC payback: checking pays
+          dated the day it was bought, and checking pays
           the card through the card's payoff row.  Drawn only where there is
           a card it could mean and the row does not already live on one
           (`tick_cards`); a companion's tick files on the owner's card.  It

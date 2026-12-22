@@ -37,8 +37,9 @@ was.**  The argument was that a candidate's figure is
 (:func:`app.services.cash_ledger.cash_leg_of`), so only a parent and its own
 child could move each other -- which the accept door's guard against an
 envelope named beside its own purchase refused.  **Measured FALSE on
-2026-08-19**: settling a matched purchase writes a SIBLING CC Payback's
-``estimated_amount``, which that guard could not see.  *(The guard itself is
+2026-08-19**: settling a matched purchase wrote a SIBLING CC Payback's
+``estimated_amount`` (until step#1034 deleted the paybacks), which that guard
+could not see.  *(The guard itself is
 deleted since plan step ``credit_card:CC-5-4a-5``, leaf 5c-2c-1, as
 unreachable: a row holding a purchase is worth ``$0.00`` to the offer,
 ruling **R-BAL81**; finding **CC-386**, ruling **R-CC144**.)*

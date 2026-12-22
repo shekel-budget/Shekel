@@ -349,9 +349,9 @@ class TestATickedRowStillOfferedIsRenderedWhateverListIsShowing:
     **A checkbox that is not in the document is not submitted.**  The pane
     renders one list at a time -- a pay period, or a search -- and a row the
     owner has ticked can fall outside the next one.  Without this rule,
-    ticking a payback found by one search and then searching for the second
-    takes the first silently out of the act, which is the very group a card
-    payment needs; and it is what would make the scriptless render's wider
+    ticking a row found by one search and then searching for the second
+    takes the first silently out of the act, which is the very group a line
+    split over two rows needs; and it is what would make the scriptless render's wider
     list unsafe on a browser that DOES have scripting, where the first
     re-price swaps the period's rows back in.
     """

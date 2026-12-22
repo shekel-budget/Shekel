@@ -134,8 +134,7 @@ class TestCreateEntry:
     # ``TestTheUpgrade::test_the_database_refuses_a_twin`` in
     # ``tests/test_models/test_a_transfer_is_one_row/test_the_upgrade.py``).
     # The envelope guard's refusal of a row that tracks no purchases is the
-    # case above's, and ``tracks_purchases`` still answers ``False`` for the
-    # one link-less row left, a card payback.
+    # case above's.
 
     def test_create_entry_rejects_income(
         self, app, db, seed_user, seed_periods,

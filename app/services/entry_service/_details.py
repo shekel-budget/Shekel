@@ -62,7 +62,7 @@ class EntryDetails:
         on_card:     Whether the owner ticked CC: the purchase went on a
             credit card, and the door files it ON the card
             (task#2930, ruling#2888), dated ``purchased_on`` there as every
-            swipe in flight is, and writes no CC Payback for it.  Which card is
+            swipe in flight is.  Which card is
             ``movement_account.the_card``'s: the owner's one card, or the one
             *card_account_id* names when there are two or more.  The edit
             door's tick moves a recorded purchase the same way

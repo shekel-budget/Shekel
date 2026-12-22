@@ -172,13 +172,15 @@ the resolver's dispatch ORDER is a rule rather than a convenience. And the 49 ad
 paybacks**, whose figure is derived from the purchases they repay and stored with no reconciler.
 That is the kind carrying NEITHER link, which is why R-FI's discriminator is declared rather than
 read off the columns. **That kind is no longer cut over here** -- X-au-i is withdrawn to the card
-arc, which deletes the payback outright. `template_id` and `transfer_id` are mutually
-exclusive across every row -- STRUCTURALLY since X-au-c1's `ck_transactions_one_pricing_link`,
-which widened the convention to the third link and was measured at 0 violations -- but the five rules
-are NOT a partition over those two columns (ruling R-FI). Stored-vs-derived drift TODAY is **0 rows /
-`$0.00`**, re-measured 2026-08-12 by X-au-b's exhaustive oracle -- which the planning
-conventions' rule 8 said is not resolved (a finding costing `$0.00` on today's data is a defect
-waiting for the data to change), and which the read-time repair is what hides.
+arc, which deleted the payback outright (step#1034, 2026-12-22: every row names a definition since,
+so `template_id` is NOT NULL and the CHECK named below is gone). `template_id` and `transfer_id` are
+mutually exclusive across every row -- STRUCTURALLY since X-au-c1's
+`ck_transactions_one_pricing_link`, which widened the convention to the third link and was measured
+at 0 violations -- but the five rules are NOT a partition over those two columns (ruling R-FI).
+Stored-vs-derived drift TODAY is **0 rows / `$0.00`**, re-measured 2026-08-12 by X-au-b's exhaustive
+oracle -- which the planning conventions' rule 8 said is not resolved (a finding costing `$0.00` on
+today's data is a defect waiting for the data to change), and which the read-time repair is what
+hides.
 
 **AND THE DISCRIMINATOR ITSELF IS RULED OUT, at `X-au-k` on 2026-09-02 (`R-IY`, `R-IZ`).**
 `amount_source_id` is a STORED DISCRIMINATOR over an EXCLUSIVE ARC whose legs the row already

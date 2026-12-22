@@ -713,7 +713,7 @@ def _entry_aware_amount(txn: PlanParent, basis: AmountBasis) -> Decimal:
         return _contribution_of(txn, basis)
 
     # Only apply the entry formula to projected transactions.
-    # Settled, cancelled, and credit statuses are already handled
+    # Settled and cancelled statuses are already handled
     # correctly by the valuation (zero for excluded statuses,
     # actual_amount for settled statuses).  Routed through the
     # centralized ``is_projected`` predicate (D6-09 / MED-02) so

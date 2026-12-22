@@ -18,14 +18,15 @@ The scripted pane opens on the line's own pay period and the
 SEARCH reaches the rest, which is what keeps a 27-card page off finding
 **N-374**; the scriptless render has no search at all, so a period-bounded list
 is a bound the owner cannot widen -- which is the cap **N-374** refused.  The
-measurement that decides it is :mod:`._panel`'s own (2026-08-30): all 9 of the
-9 card payments on the developer's Checking have payback rows their own period
-does NOT hold, so the class **R-KA** exists to give an act back is exactly the
-class a period-bounded list cannot serve.  The cost is bounded, and it is a
-RANGE rather than a figure: rendering this pane's own candidate-row loop body
-2026-09-05 gives **570 bytes** for a row with a 30-character label and no
-``not_shown_alone`` badge, and about **760** for one carrying that badge, whose
-sentence varies.  So 67 unexplained rows on ONE card is roughly **40 KB**,
+measurement that decided it is :mod:`._panel`'s own (2026-08-30): all 9 of the
+9 card payments on the developer's Checking had rows to match that their own
+period did NOT hold (CC Payback rows, until step#1034), so the class **R-KA**
+exists to give an act back was exactly the
+class a period-bounded list could not serve.  The cost is bounded: rendering
+this pane's own candidate-row loop body
+2026-09-05 gave **570 bytes** for a row with a 30-character label (about
+**760** for a CC Payback's, whose badge went with it).
+So 67 unexplained rows on ONE card is roughly **40 KB**,
 against the 143,298 bytes **R-KA** rejected for every card's period rows -- and
 paid only on a request that exists because the owner asked for that card.
 *Plan step ``bank_import:X-gz`` put the row's labelled dates and a gap
@@ -43,8 +44,8 @@ a per-row rate at all.  Adversarial review 2026-09-05.*
 **EVERY TICKED ROW THE PASS STILL OFFERS IS RENDERED, whatever list this
 render is otherwise showing**, and that is not a courtesy: a checkbox that is
 not in the document is not submitted.  Without it, ticking a search result and
-then searching again takes the first pick silently out of the act -- so a card
-payment could not be grouped against two paybacks found by two searches, which
+then searching again takes the first pick silently out of the act -- so a line
+could not be grouped against two rows found by two searches, which
 is the very act this module exists to make reachable.  The same hole is what
 would make :attr:`MatchReach.EVERY_ROW` unsafe on a browser that DOES have
 scripting: it would render all 67, and the first re-price would swap in the

@@ -548,8 +548,7 @@ def _remove(row: PlannedRemoval, owner_id: int) -> None:
     step#1034 deleted** (plan step ``credit_card:CC-5-4a-5``, leaf 5c-2b).
     Deleting an envelope's last CARD purchase deleted its payback in the same
     removal act, whose kept payment a second act could name; a purchase the
-    create arm records is born carrying no card flag
-    (:func:`~._create._born_purchase`), so it never was one.  Deleting a
+    create arm records was never such a card purchase.  Deleting a
     purchase now takes that purchase alone off the books
     (``entry_service._doors.delete_entry``).  Neither arm passes a press, so each
     removal is a press of one call naming nothing, which refuses any line it

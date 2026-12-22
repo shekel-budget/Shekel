@@ -90,17 +90,17 @@ column. TRANSFER lands nowhere.
 
 `app/models/merchant_rule.py` records the case the answer exists for: Capital One Credit Card is 9
 of the 91 unexplained outflows and `-$7,412.94` of the `-$11,336.36` in that list (measured
-2026-08-19), and every one must never become a purchase because the app already holds that money as
-CC Payback rows. `_bars.py` records the same shape one layer over: nine Capital One ACH payments
-became purchases in eight `$0.00`-budget envelopes holding `$7,412.94`, past a warning paragraph.
+2026-08-19), and every one must never become a purchase because the app held that money as CC
+Payback rows (step#1034 put it on the card). `_bars.py` records the same shape one layer over: nine
+Capital One ACH payments became purchases in eight `$0.00`-budget envelopes holding `$7,412.94`,
+past a warning paragraph.
 
 That is the strongest case for the answer, and the model's own docstring says what it really is:
-*"when the credit card arc gives Capital One its own account, the Checking-side line stops being
-'not a purchase' and becomes a payment to MATCH."* `_bars.py` said it of its own bar too, calling
-`PAYS_AN_ACCOUNT_YOU_HOLD` interim with a clean seam. So on the measured data `NEVER` was standing
-in for a verb the app could not yet offer. (Since then: TRANSFER is that verb, step#5047, and
-step#1034 keeps the bar for good, because a payment with no transfer in the app is still not a
-purchase.)
+once Capital One is an account of its own, the Checking-side line stops being "not a purchase" and
+is a payment to MATCH. `_bars.py` said it of its own bar too, calling `PAYS_AN_ACCOUNT_YOU_HOLD`
+interim with a clean seam. So on the measured data `NEVER` was standing in for a verb the app could
+not yet offer. (Since then: TRANSFER is that verb, step#5047, and step#1034 keeps the bar for good,
+because a payment with no transfer in the app is still not a purchase.)
 
 It does not follow that the answer is worthless. An owner often knows a line is not spending without
 knowing what it IS, and refusing a wrong door without naming the right one is a real, honest,

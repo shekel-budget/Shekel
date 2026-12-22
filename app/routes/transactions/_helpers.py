@@ -1,8 +1,8 @@
 """
 Shekel Budget App -- Transaction route package: shared helpers.
 
-The Marshmallow schema singletons, the credit-payback unique-index name
-constant, and the private render / ownership / FK helpers shared across the
+The Marshmallow schema singletons and the private render / ownership / FK
+helpers shared across the
 transaction route sub-modules.  The response-surface bundle and the phone
 card they answer with are shared with the transfer routes
 (:mod:`app.routes._mobile_card`, **ruling#1983**).  Schema
@@ -113,10 +113,9 @@ _delete_dialog_schema = TransactionDeleteSchema()
 # press puts on the card (ruling **R-CC127**).
 _credit_press_schema = CreditPressSchema()
 
-# Undo CC's: the bank lines the page named for what it frees -- the payback an
-# old Credit row's Undo CC deletes, or the payment one put on the card takes off
-# it -- a DELETE's query string (plan step ``credit_card:CC-5-4a-5``, ruling
-# **R-CC80**; task#3055).
+# Undo CC's: the bank lines the page named for what it frees, the payment it
+# takes off the card -- a DELETE's query string (plan step
+# ``credit_card:CC-5-4a-5``, ruling **R-CC80**; task#3055).
 _undo_credit_schema = ShownLinesSchema()
 
 

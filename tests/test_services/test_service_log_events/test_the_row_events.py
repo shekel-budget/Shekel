@@ -1,6 +1,5 @@
 """The events a row's own workflows emit: mark-as-credit and unmark, an entry's create, update and
-delete, a reconcile that lands (and none when it stamps nothing), an entry payback's create,
-update and delete, and the settle from entries.
+delete, a reconcile that lands (and none when it stamps nothing), and the settle from entries.
 """
 
 from datetime import date
@@ -116,7 +115,7 @@ class TestEntryServiceLogging:
     """entry_service emits one event per mutation."""
 
     def test_create_entry_emits_event(self, app, db, seed_user, _envelope_transaction):
-        """create_entry emits ``entry_created`` and propagates payback signal."""
+        """create_entry emits ``entry_created`` with the purchase's figure and account."""
         with app.app_context(), _LogCapture(
             "app.services.entry_service",
         ) as cap:

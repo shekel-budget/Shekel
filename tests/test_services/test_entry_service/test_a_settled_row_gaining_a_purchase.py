@@ -396,8 +396,8 @@ class TestAPurchaseMayBeBornCarryingItsPostingDay:
     ):
         """One act, not two.
 
-        A follow-up ``update_entry`` would re-run the payback sync (and, until
-        task#3097, the posting reconcile) against an intermediate state
+        A follow-up ``update_entry`` would act (and, until
+        task#3097, run the posting reconcile) on an intermediate state
         in which a purchase the bank has already taken looks outstanding -- and
         would leave that state committed if anything after it refused.
         """

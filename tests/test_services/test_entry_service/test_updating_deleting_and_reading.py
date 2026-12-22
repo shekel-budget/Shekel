@@ -339,7 +339,7 @@ class TestDeleteEntry:
     def test_delete_entry_returns_transaction_id(
         self, app, db, seed_user, seed_entry_template,
     ):
-        """delete_entry returns the parent transaction_id for CC Payback sync."""
+        """delete_entry returns the id of the row the purchase was filed under."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
             entry = _make_entry(txn, seed_user["user"])

@@ -121,7 +121,7 @@ def mark_as_credit(
     ``movement_account.the_card``, and not by "Paid from"'s gate, which
     refuses a card, task#3232), on the day the owner typed, else
     the day ``._card_day.credit_day`` gives it, so it records one covering movement
-    on the card carrying the row's figure, and no CC Payback row.
+    on the card carrying the row's figure.
 
     Refused, before anything is written: an income row (nothing is bought
     with a paycheck), a row whose purchases are tracked (its purchases each

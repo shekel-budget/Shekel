@@ -494,16 +494,13 @@ class BarredLine:
 
     Ruling **R-GJ**'s other arm: a line the create door is closed for is not
     hidden, it is LISTED -- with the reason, and still tickable on the
-    hand-build surface, which is where a card payment meets the payback rows
-    it repays.  *It said PARKED until plan step ``bank_import:X-gj-4c``*, which
+    hand-build surface, which is where a card payment meets its
+    transfer.  *It said PARKED until plan step ``bank_import:X-gj-4c``*, which
     is now true of only one of the two lists this value lands in
     (:attr:`~._reads.ReviewSet.parked`); the other is the inbox, and *listed
-    with the reason* is what both have in common.  Measured: the one Capital
-    One line handled that way
-    (`-$466.47`, 2026-06-17) is grouped with four ``CC Payback`` rows whose
-    RECORDED figures sum to exactly `$466.47`, so that one needed no difference
-    at all.  Naming one where a group does leave it is ruling **R-FN**'s
-    machinery, already built at ``X-f6d-4``.
+    with the reason* is what both have in common.  A group that leaves a
+    difference names it, which is ruling **R-FN**'s machinery, already built at
+    ``X-f6d-4``.
 
     **It is NOT a** :class:`~._leftovers.CreatableLine` **with the controls turned
     off.**  That value carries the destinations a line may be recorded into and

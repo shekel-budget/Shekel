@@ -182,12 +182,9 @@ def create_entry(
         raise ValidationError(deleted_row_purchase_refusal(HiddenRow.of(txn)))
 
     # Entry-capable: purchase tracking must be enabled on the row's
-    # DEFINITION (its ``is_envelope``).  Resolved by
-    # Transaction.tracks_purchases -- which also refuses a transfer shadow
-    # and a CC payback, since neither names a definition (ruling **R-BAL73**,
-    # plan step ``balance:X-bi-7d-2``).  A second guard on ``transfer_id``
-    # stood behind this one until that step made it unreachable: a shadow
-    # cannot track purchases, so it never got past this line.
+    # DEFINITION (its ``is_envelope``), which every row names.  Resolved by
+    # Transaction.tracks_purchases (ruling **R-BAL73**,
+    # plan step ``balance:X-bi-7d-2``).
     if not txn.tracks_purchases:
         raise ValidationError(
             "This transaction does not support individual purchase tracking. "
@@ -268,8 +265,6 @@ def create_entry(
         amount=details.figure.amount,
         description=details.description,
         purchased_on=details.purchased_on,
-        # No ``is_credit``: the column's default, ``False``, because this door
-        # writes no CC flag since task#2930 (``EntryDetails``).
         # WHO WROTE the figure, stated by the caller with the figure itself
         # (plan step **X-bi-3e-1**, ruling **R-BAL61**): the form says a
         # person did, the born-purchase builder says the bank did.  It was
@@ -608,9 +603,9 @@ def update_entry(
     # **Putting a purchase on the CARD released it too, and that arm was a 500
     # fix** (found by X-f3b's trace, 2026-08-15): the flag flipped on beside a
     # standing link, which ``ck_transaction_entries_card_purchase_clears_nowhere``
-    # refuses, raised an unhandled ``IntegrityError`` (reproduced on a
-    # production clone against entry 87).  No door flips the flag on since
-    # task#3142, and the tick's move releases the link in the one write
+    # refused, raised an unhandled ``IntegrityError`` (reproduced on a
+    # production clone against entry 87).  The flag and its CHECK went at
+    # step#1034, and the tick's move releases the link in the one write
     # of the account (``movement_account.re_point_movement``), for the same
     # reason: a statement of the old account never showed money on the new one.
     if releases_the_link:

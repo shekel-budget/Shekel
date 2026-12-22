@@ -88,9 +88,8 @@ class TestTheJobsGrossSetting:
         """A "no" job, gross 2964.62 holding the reimbursement: a 422 asking both, with the link.
 
         The setting's sentence ends in its link, then the full stop, inside
-        the printed gross's own feedback (rulings R-SAL114 to R-SAL116), after
-        the question whether the stub lists an amount taxed but not paid to
-        you (ruling#5392, which added it), and nothing is written.
+        the printed gross's own feedback (rulings R-SAL114 to R-SAL116), and
+        nothing is written.
         """
         response = auth_client.post(
             f"/salary/{world['profile_id']}/stubs",
@@ -103,9 +102,7 @@ class TestTheJobsGrossSetting:
         assert (
             "$20.00 less, the same as your untaxed earnings. Check the Gross Pay you "
             "typed. If it's right, is one of those earnings taxed on your stub? Then "
-            "choose Taxable earning for it. Or does the stub list an amount it taxes "
-            "but doesn't pay you, such as imputed income? Enter it and choose Taxed, "
-            "not paid to you for it. Or, if your stub counts untaxed pay in its "
+            "choose Taxable earning for it. Or, if your stub counts untaxed pay in its "
             "Gross Pay, " + _setting_link(world, "change that on your salary profile") + "."
         ) in feedback
         assert db.session.query(PayStub).count() == 0

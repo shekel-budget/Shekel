@@ -109,9 +109,7 @@ class TestThePrintedGross:
         refusal names the typed gross, asks after the entry AND names the job's
         setting (rulings R-SAL104 and R-SAL110: the developer's rulings of
         2026-10-04 changed this expectation from R-SAL99's single kind
-        question; worded by R-SAL114 and R-SAL116).  The stub records nothing
-        taxed but not paid to you and its figures come to less, so the refusal
-        asks whether it lists one (ruling#5392, which added that sentence).
+        question; worded by R-SAL114 and R-SAL116).
         """
         figures = _printed_under(
             world, _figures(world), phone=PaycheckLineKindEnum.AFTER_TAX_EARNING,
@@ -123,9 +121,7 @@ class TestThePrintedGross:
                 "Base pay plus your taxable earnings come to $2,939.62, but the stub's "
                 "Gross Pay is $2,999.62: $60.00 less, the same as your untaxed earnings.  "
                 "Check the Gross Pay you typed.  If it's right, is one of those earnings "
-                "taxed on your stub?  Then choose Taxable earning for it.  Or does the "
-                "stub list an amount it taxes but doesn't pay you, such as imputed "
-                "income?  Enter it and choose Taxed, not paid to you for it."
+                "taxed on your stub?  Then choose Taxable earning for it."
             ),
             "stub_gross_includes_after_tax": (
                 "Or, if your stub counts untaxed pay in its Gross Pay,"
@@ -329,8 +325,7 @@ class TestTheJobSaysWhatItsGrossHolds:
         "no": base + taxable = 2944.62, $20.00 short -- exactly the after-tax
         earnings, with the net exact -- so the refusal names the typed gross,
         asks after the entry and names the setting (R-SAL104, R-SAL110; worded
-        by R-SAL114 and R-SAL116), and asks whether the stub lists an amount
-        taxed but not paid to you, since it records none (ruling#5392).
+        by R-SAL114 and R-SAL116).
         """
         with pytest.raises(PayStubRefused) as refused:
             _record(world, _reimbursed(world), printed_net=Decimal("2067.62"),
@@ -340,9 +335,7 @@ class TestTheJobSaysWhatItsGrossHolds:
                 "Base pay plus your taxable earnings come to $2,944.62, but the stub's "
                 "Gross Pay is $2,964.62: $20.00 less, the same as your untaxed earnings.  "
                 "Check the Gross Pay you typed.  If it's right, is one of those earnings "
-                "taxed on your stub?  Then choose Taxable earning for it.  Or does the "
-                "stub list an amount it taxes but doesn't pay you, such as imputed "
-                "income?  Enter it and choose Taxed, not paid to you for it."
+                "taxed on your stub?  Then choose Taxable earning for it."
             ),
             "stub_gross_includes_after_tax": (
                 "Or, if your stub counts untaxed pay in its Gross Pay,"

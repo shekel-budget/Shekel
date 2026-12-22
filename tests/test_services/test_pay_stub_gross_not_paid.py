@@ -7,10 +7,11 @@ and never in its Net Pay), in the words of **ruling#5392**:
 
 * the printed-gross check counts it, on either answer of the job's setting,
   and a refusal's first sentence names it only where the stub records one;
-* beside an exact net, where it is the one amount the net cannot see, each
-  of the check's messages closes on it: check what is marked so where the
-  stub records one, ask whether the stub lists one where it records none and
-  the figures come to less;
+* beside an exact net, where it is the one amount the net cannot see, the
+  message that says "Your amounts match the stub's Net Pay" closes on it:
+  check what is marked so where the stub records one, ask whether the stub
+  lists one where it records none and the figures come to less.  R-SAL104's
+  two messages, a miss of exactly the untaxed earnings, do not;
 * beside an exact gross, the printed-net check asks after the two slips it
   invites: entered as a taxable earning (the net over by an amount marked
   Taxable earning), and the stub's take-back line entered too, as a
@@ -67,6 +68,9 @@ _LISTS_ONE = (
 #: The general words of a net miss (ruling R-SAL42's check).
 _EACH_FIGURE = "  Check each figure against the stub."
 
+#: The Net Pay of :func:`_reimbursed_with_group_life`'s figures, on either job.
+_REIMBURSED_NET = Decimal("2067.62")
+
 
 def _group_life(world, *, kind=PaycheckLineKindEnum.IMPUTED_INCOME, amount="4.14", extra=()):
     """The worked example with a one-off "Group life" of *amount* marked *kind*, and *extra*.
@@ -78,6 +82,21 @@ def _group_life(world, *, kind=PaycheckLineKindEnum.IMPUTED_INCOME, amount="4.14
         OneOffFigure("Retro pay", _kind(PaycheckLineKindEnum.TAXABLE_EARNING), Decimal("55.00")),
         OneOffFigure("Group life", _kind(kind), Decimal(amount)),
         *extra,
+    ))
+
+
+def _reimbursed_with_group_life(world):
+    """The worked example with a $20.00 after-tax "Reimbursement" and Group life, $4.14.
+
+    Retro pay is not among them.  Checked: "no" 2884.62 + 60.00 + 4.14 =
+    2948.76; "yes" adds the 20.00, 2968.76.  Net, either job: 2944.62 -
+    315.00 - 472.00 - 110.00 + 20.00 = 2067.62 (:data:`_REIMBURSED_NET`).
+    """
+    return _figures(world, one_offs=(
+        OneOffFigure("Reimbursement", _kind(PaycheckLineKindEnum.AFTER_TAX_EARNING),
+                     Decimal("20.00")),
+        OneOffFigure("Group life", _kind(PaycheckLineKindEnum.IMPUTED_INCOME),
+                     Decimal("4.14")),
     ))
 
 
@@ -178,14 +197,10 @@ class TestTheGrossHoldsIt:
         gross is $4.14 over with the net exact; typed as 2968.76, it saves.
         """
         _say_yes(world)
-        figures = _figures(world, one_offs=(
-            OneOffFigure("Reimbursement", _kind(PaycheckLineKindEnum.AFTER_TAX_EARNING),
-                         Decimal("20.00")),
-            OneOffFigure("Group life", _kind(PaycheckLineKindEnum.IMPUTED_INCOME),
-                         Decimal("4.14")),
-        ))
-        net = Decimal("2067.62")
-        assert _refusal(world, figures, printed_gross=Decimal("2964.62"), printed_net=net) == {
+        figures = _reimbursed_with_group_life(world)
+        assert _refusal(
+            world, figures, printed_gross=Decimal("2964.62"), printed_net=_REIMBURSED_NET,
+        ) == {
             "printed_gross": (
                 "Base pay plus your earnings, taxable and untaxed, and amounts taxed but "
                 "not paid to you come to $2,968.76, but the stub's Gross Pay is $2,964.62 "
@@ -193,37 +208,89 @@ class TestTheGrossHoldsIt:
                 "Pay you typed." + _CHECK_IT
             ),
         }
-        stub = _record(world, figures, printed_net=net, printed_gross=Decimal("2968.76"))
+        stub = _record(
+            world, figures, printed_net=_REIMBURSED_NET, printed_gross=Decimal("2968.76"),
+        )
         assert [one_off.name for one_off in _in_entry_order(stub)] == [
             "Reimbursement", "Group life",
         ]
 
-    def test_the_settings_message_closes_on_it_too(self, world):
-        """"yes", the same figures, Gross Pay typed 2948.76: $20.00 over, the untaxed total.
-
-        The setting's message (R-SAL104, R-SAL106) closes on the amount the
-        stub records, as every message beside an exact net does.
-        """
-        _say_yes(world)
-        figures = _figures(world, one_offs=(
-            OneOffFigure("Reimbursement", _kind(PaycheckLineKindEnum.AFTER_TAX_EARNING),
-                         Decimal("20.00")),
-            OneOffFigure("Group life", _kind(PaycheckLineKindEnum.IMPUTED_INCOME),
-                         Decimal("4.14")),
-        ))
-        assert _refusal(
-            world, figures, printed_gross=Decimal("2948.76"), printed_net=Decimal("2067.62"),
-        ) == {
+    @pytest.mark.parametrize(("yes", "printed_gross", "errors"), [
+        (False, "2968.76", {
+            "printed_gross": (
+                "Base pay plus your taxable earnings and amounts taxed but not paid to "
+                "you come to $2,948.76, but the stub's Gross Pay is $2,968.76: $20.00 "
+                "less, the same as your untaxed earnings.  Check the Gross Pay you typed."
+                "  If it's right, is one of those earnings taxed on your stub?  Then "
+                "choose Taxable earning for it."
+            ),
+            "stub_gross_includes_after_tax": (
+                "Or, if your stub counts untaxed pay in its Gross Pay,"
+            ),
+        }),
+        (True, "2948.76", {
             "printed_gross": (
                 "Base pay plus your earnings, taxable and untaxed, and amounts taxed but "
                 "not paid to you come to $2,968.76, but the stub's Gross Pay is $2,948.76: "
                 "$20.00 more, the same as your untaxed earnings.  Check the Gross Pay you "
-                "typed." + _CHECK_IT
+                "typed."
             ),
             "stub_gross_includes_after_tax": (
                 "If it's right, your stub leaves untaxed pay out of its Gross Pay:"
             ),
-        }
+        }),
+    ], ids=["no-job-short", "yes-job-over"])
+    def test_the_settings_messages_do_not_close_on_it(self, world, yes, printed_gross, errors):
+        """Group life recorded, the gross off by exactly the $20.00 untaxed: no closing sentence.
+
+        "no": checked 2948.76 against 2968.76, $20.00 short; "yes": checked
+        2968.76 against 2948.76, $20.00 over; the net exact on both
+        (2067.62).  ruling#5392 gives the closing sentence to the message
+        that says "Your amounts match the stub's Net Pay" alone, so R-SAL104's
+        two messages (the setting's, R-SAL106) end as they did before the kind
+        existed, though the stub records an amount taxed but not paid to you.
+        :meth:`test_the_match_message_closes_on_it_on_the_same_stub` is the
+        same stub with a miss of any other amount.
+        """
+        if yes:
+            _say_yes(world)
+        assert _refusal(
+            world, _reimbursed_with_group_life(world),
+            printed_gross=Decimal(printed_gross), printed_net=_REIMBURSED_NET,
+        ) == errors
+
+    @pytest.mark.parametrize(("yes", "printed_gross", "message"), [
+        (False, "2948.77", (
+            "Base pay plus your taxable earnings and amounts taxed but not paid to you "
+            "come to $2,948.76, but the stub's Gross Pay is $2,948.77 ($0.01 apart).  "
+            "Your amounts match the stub's Net Pay, so check the Gross Pay you typed, "
+            "and which earnings you marked Taxable earning and which After-tax "
+            "earning." + _CHECK_IT
+        )),
+        (True, "2968.77", (
+            "Base pay plus your earnings, taxable and untaxed, and amounts taxed but "
+            "not paid to you come to $2,968.76, but the stub's Gross Pay is $2,968.77 "
+            "($0.01 apart).  Your amounts match the stub's Net Pay, so check the Gross "
+            "Pay you typed." + _CHECK_IT
+        )),
+    ], ids=["no-job", "yes-job"])
+    def test_the_match_message_closes_on_it_on_the_same_stub(
+        self, world, yes, printed_gross, message,
+    ):
+        """The same stub, the gross typed a cent high: the figures $0.01 less, the net exact.
+
+        "no": 2948.76 against 2948.77; "yes": 2968.76 against 2968.77.  The
+        message that says "Your amounts match" closes on what is marked Taxed,
+        not paid to you, in both its variants (the headings clause on "no",
+        none on "yes"), and asks to check it rather than whether the stub
+        lists one, though the figures come to less: the stub records one.
+        """
+        if yes:
+            _say_yes(world)
+        assert _refusal(
+            world, _reimbursed_with_group_life(world),
+            printed_gross=Decimal(printed_gross), printed_net=_REIMBURSED_NET,
+        ) == {"printed_gross": message}
 
 
 class TestTheNetSeesTwoSlips:

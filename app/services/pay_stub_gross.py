@@ -166,18 +166,20 @@ def gross_refusals(
     * **net exact** -- if one mistake is all there is, every amount the net
       holds is right, so the gross is off in what it holds or in how it was
       typed, and the typed gross is named every time (R-SAL108, R-SAL110: a
-      typo in the gross box makes this pair at any amount).  So is an amount
-      taxed but not paid to you, which the gross holds and the net never
-      does (ruling#5392, :func:`_not_paid_check`): where the stub records
-      one, a typo in it makes this pair at any amount too; where it records
-      none and the figures come to less, the stub may list one left out.
-      On a "no" job short by
-      exactly the after-tax total, R-SAL104's question beside it (an earning
-      the stub taxes entered as after-tax) and the setting (a gross that
-      holds the after-tax earnings: the job should be "yes"); on a "yes" job
-      over by exactly that total, the setting (a gross that leaves them out:
-      on a "yes" job no heading moves the gross); otherwise, on a "no" job,
-      which earnings are taxable and which after-tax;
+      typo in the gross box makes this pair at any amount).  On a "no" job
+      short by exactly the after-tax total, R-SAL104's question beside it (an
+      earning the stub taxes entered as after-tax) and the setting (a gross
+      that holds the after-tax earnings: the job should be "yes"); on a "yes"
+      job over by exactly that total, the setting (a gross that leaves them
+      out: on a "yes" job no heading moves the gross).  Otherwise the words
+      "Your amounts match the stub's Net Pay": on a "no" job, which earnings
+      are taxable and which after-tax, and on either job an amount taxed but
+      not paid to you, which the gross holds and the net never does
+      (ruling#5392, :func:`_not_paid_check`): where the stub records one, a
+      typo in it makes this pair at any amount too; where it records none
+      and the figures come to less, the stub may list one left out.  The
+      ruling's text gives that closing to this message alone, so R-SAL104's
+      two end on the untaxed earnings they name;
     * **net off by the same** -- an amount the gross counts is off: base pay,
       an earning's amount, an earning left out or added.  When base pay
       equals the printed gross -- the gross can then only be over -- the two
@@ -257,21 +259,23 @@ def _net_exact(
     """Word a gross miss beside an exact net: how the gross was typed, or what it holds.
 
     The first bullet of :func:`gross_refusals`' rule (rulings R-SAL104,
-    R-SAL106, R-SAL108, R-SAL110; worded by R-SAL114 to R-SAL116), each of
-    its three messages closed by :func:`_not_paid_check` (ruling#5392).  The
-    choices it names are the kind select's own labels (R-SAL116: "the exact
-    words on the form"), read from their one home.
+    R-SAL106, R-SAL108, R-SAL110; worded by R-SAL114 to R-SAL116).  Of its
+    three messages, the one that says "Your amounts match the stub's Net Pay"
+    alone is closed by :func:`_not_paid_check`, with or without its headings
+    clause (ruling#5392's text).  R-SAL104's two, a miss of exactly the
+    untaxed earnings, name the typed gross and that total, and end as they
+    did before the "Taxed, not paid to you" kind.  The choices it names are
+    the kind select's own labels (R-SAL116: "the exact words on the form"),
+    read from their one home.
     """
     taxable = LABELS[PaycheckLineKindEnum.TAXABLE_EARNING]
     after_tax = totals.pay.after_tax
-    not_paid = _not_paid_check(gross_miss, totals.pay.not_paid)
     if not includes_after_tax and gross_miss == -after_tax:
         return {
             "printed_gross": (
                 f"{opening}: ${-gross_miss:,.2f} less, the same as your untaxed "
                 f"earnings.  Check the Gross Pay you typed.  If it's right, is one of "
                 f"those earnings taxed on your stub?  Then choose {taxable} for it."
-                f"{not_paid}"
             ),
             SETTING_KEY: "Or, if your stub counts untaxed pay in its Gross Pay,",
         }
@@ -279,7 +283,7 @@ def _net_exact(
         return {
             "printed_gross": (
                 f"{opening}: ${gross_miss:,.2f} more, the same as your untaxed "
-                f"earnings.  Check the Gross Pay you typed.{not_paid}"
+                f"earnings.  Check the Gross Pay you typed."
             ),
             SETTING_KEY: "If it's right, your stub leaves untaxed pay out of its Gross Pay:",
         }
@@ -287,6 +291,7 @@ def _net_exact(
         f", and which earnings you marked {taxable} and which "
         f"{LABELS[PaycheckLineKindEnum.AFTER_TAX_EARNING]}"
     )
+    not_paid = _not_paid_check(gross_miss, totals.pay.not_paid)
     return {"printed_gross": (
         f"{opening} (${abs(gross_miss):,.2f} apart).  Your amounts match the stub's "
         f"Net Pay, so check the Gross Pay you typed{headings}.{not_paid}"
@@ -298,8 +303,11 @@ def _not_paid_check(gross_miss: Decimal, not_paid: Decimal) -> str:
 
     **ruling#5392**: the stub's net never holds such an amount, so a typo in
     one, or one left out, misses the gross alone, at any amount, and the
-    gross check is the only one that can catch it.  The sentence closing each
-    of :func:`_net_exact`'s messages:
+    gross check is the only one that can catch it.  The sentence closing the
+    one of :func:`_net_exact`'s messages that says "Your amounts match the
+    stub's Net Pay", in both its variants (the ruling's text): R-SAL104's two
+    messages beside it, which name the untaxed earnings the miss equals, do
+    not carry it.  The sentence:
 
     * the stub records one: check what is marked "Taxed, not paid to you";
     * it records none and the figures come to LESS than the printed gross:

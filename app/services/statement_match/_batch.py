@@ -585,11 +585,15 @@ def _apply_incomes(tally, batch: ReviewedBatch, adds: AddPass) -> None:
             continue
         # **A redemption is counted by the item it is ON, never here**
         # (step#1038): the door says which it recorded
-        # (``RecordedIncome.redeemed_under``), and the outcome reads the
+        # (``RecordedIncome.filed_under``), and the outcome reads the
         # redemptions off the applied items below, so this count holds only
         # the deposits its captions are true of.
-        if deposited.redeemed_under is None:
+        filed_under = deposited.filed_under
+        if filed_under.cash_back_item is None:
             tally.deposited += 1
+            # The ones the owner still has to file: a rule's answer files the
+            # rest, on this press as at import (task#5678).
+            tally.uncategorized += 1 if filed_under.category is None else 0
         tally.applied.append(AppliedItem(
             line_ids=line_ids, summary=income_summary(deposited),
             # **Already the BANK's own direction.**  An income row's cash
@@ -598,7 +602,7 @@ def _apply_incomes(tally, batch: ReviewedBatch, adds: AddPass) -> None:
             # the purchase arm above there is no sign to flip -- and flipping
             # one here would report a deposit as a withdrawal.
             amount=deposited.amount,
-            redeemed_under=deposited.redeemed_under,
+            cash_back_item=filed_under.cash_back_item,
         ))
 
 
@@ -701,6 +705,7 @@ def apply_reviewed(
         refunded_count=tally.refunded,
         envelopes_created=tally.envelopes,
         deposited_count=tally.deposited,
+        uncategorized_count=tally.uncategorized,
         residual_count=tally.residuals,
         residual_total=tally.residual_total,
         skipped_count=tally.skipped,

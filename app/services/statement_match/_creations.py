@@ -44,7 +44,6 @@ from ._outcome import FiledMerchant
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from app.models.transaction import Transaction
-    from app.services.card_cash_back import RedeemedUnder
     from app.services.pay_calendar import DerivedPeriod
 
     from ._submission import ReviewedLine, ReviewedRow
@@ -663,6 +662,31 @@ class IncomeCreation:
 
 
 @dataclass(frozen=True)
+class FiledUnder:
+    """What the row holding one bank line of money coming in is filed under.
+
+    Read off the row the door wrote, so a receipt says what the books hold
+    (task#5678).  It said *with no category yet* of every row until then, a
+    rule-filed one included (finding#5658).
+
+    Attributes:
+        category: The display name of the row's category
+            (:attr:`~._subjects.CandidateRow.category_id`), or ``None`` while
+            it has none.  A deposit's is what the owner's rule says it is, a
+            redemption's its Cash back item's.
+        cash_back_item: For a redemption, the name of the card's Cash back
+            item it is recorded under; ``None`` for a deposit that is no
+            redemption (step#1038).  The batch counts a redemption apart from
+            a deposit by it and the receipts name the item from it, so a
+            redemption is never counted under a caption false of it
+            (:attr:`~._outcome.BatchOutcome.redeemed_count`).
+    """
+
+    category: "str | None"
+    cash_back_item: "str | None"
+
+
+@dataclass(frozen=True)
 class RecordedIncome:
     """What recording one bank line of money coming in did.
 
@@ -671,7 +695,7 @@ class RecordedIncome:
     is filed under nothing and IS the movement, so it has neither a budget
     line to name nor a day it was "made" apart from the day the bank credited
     it.  A card's cash back is an entry under its card's Cash back item
-    instead (step#1038, ruling#5812), and :attr:`redeemed_under` names it.
+    instead (step#1038, ruling#5812), and :attr:`filed_under` names it.
 
     Attributes:
         transaction_id: The ``budget.transactions`` row now holding the
@@ -692,14 +716,9 @@ class RecordedIncome:
             holding :attr:`posts_on`.  Carried out rather than re-derived,
             because it was resolved once BEFORE the write and a second
             derivation is how two answers to one question get made.
-        redeemed_under: For a redemption, the card's Cash back item it is
-            recorded under, read off the row the door wrote
-            (:func:`~app.services.card_cash_back.under`); ``None`` for a
-            deposit that is no redemption (step#1038).  **The door states it
-            and nothing re-derives it**: the batch counts a redemption apart
-            from a deposit by it, and the receipts name the item from it, so
-            a redemption is never counted under a caption false of it
-            (:attr:`~._outcome.BatchOutcome.redeemed_count`).
+        filed_under: The row's category, and for a redemption its item
+            (:class:`FiledUnder`).  **The door states it and nothing re-derives
+            it**: the receipt's sentence and the pass's counts read this one.
     """
 
     transaction_id: int
@@ -708,4 +727,4 @@ class RecordedIncome:
     amount: Decimal
     posts_on: date
     pay_period_id: int
-    redeemed_under: "RedeemedUnder | None"
+    filed_under: FiledUnder

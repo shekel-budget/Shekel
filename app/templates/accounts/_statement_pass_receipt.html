@@ -103,23 +103,26 @@
          line reads "recorded as a purchase your records did not have",
          which is FALSE of money coming in.  A count whose caption is false of
          half its members is this arc's recurring defect; every instance is
-         named at ``BatchOutcome.deposited_count`` rather than tallied here. #}
+         named at ``BatchOutcome.deposited_count`` rather than tallied here.
+         The no-category clause counts the ones that have none
+         (``BatchOutcome.uncategorized_count``, task#5678): it said so of all
+         of them, over a deposit the owner's rule had just filed. #}
       {% if outcome.deposited_count %}
       {# ONE LINE in the source on purpose, the rule its siblings above
          follow: Jinja keeps the newlines and the indentation it is given,
          so a sentence wrapped here is a sentence no test can assert as a
          sentence -- and this one is a MONEY receipt. #}
-      <li>{{ outcome.deposited_count }} bank line(s) recorded as money that arrived and your records did not hold. They have no category yet.</li>
+      <li>{{ outcome.deposited_count }} bank line(s) recorded as money that arrived and your records did not hold{% if outcome.uncategorized_count %}, {{ outcome.uncategorized_count }} of them with no category yet{% endif %}.</li>
       {% endif %}
       {# THE CASH BACK LINE (step#1038), its own beside the deposit one for
-         that one's reason: the same door records both, and "they have no
-         category yet" is false of an entry under the card's Cash back item, which
-         is filed under whatever the item is.  It names the item, by the name
-         the door wrote the entries under (BatchOutcome.redeemed_under), so the
+         that one's reason: the same door records both, and "money that
+         arrived and your records did not hold" is false of an entry under the
+         card's Cash back item.  It names the item, by the name
+         the door wrote the entries under (BatchOutcome.cash_back_item), so the
          owner knows where the money went.  ONE LINE in the source, the rule
          its siblings follow. #}
       {% if outcome.redeemed_count %}
-      <li>{{ outcome.redeemed_count }} bank line(s) recorded as the card's cash back, under its {{ outcome.redeemed_under.item }} item.</li>
+      <li>{{ outcome.redeemed_count }} bank line(s) recorded as the card's cash back, under its {{ outcome.cash_back_item }} item.</li>
       {% endif %}
       {# THE SKIP LINE (ruling bank_import:R-JG, plan step
          bank_import:X-gj-4b). Its own line beside every count above it, and

@@ -109,14 +109,14 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import TYPE_CHECKING
 
 from app.enums import MovementFigureSourceEnum, SettledDayBasisEnum
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.account import Account
+from app.models.category import Category
 from app.models.statement_import import BankStatementLine
-from app.services.card_cash_back import Redemption, place_redemption, under
+from app.services.card_cash_back import Redemption, place_redemption
 from app.services.pay_calendar import DerivedPeriod
 from app.services.scenario_resolver import require_baseline_scenario
 from app.services.settle_day import SettleDay
@@ -134,6 +134,7 @@ from ._bars import MerchantAnswers, reject_barred_line
 from ._candidates import MatchedSubjects, matched_subjects
 from ._creations import (
     CreatedSubject,
+    FiledUnder,
     IncomeCreation,
     RecordedIncome,
     created_with_its_row,
@@ -146,9 +147,6 @@ from ._scope import ReviewScope
 from ._subjects import CandidateRow
 from ._uncategorized import MovementToRecord, mint_uncategorized
 from ._valuation import purchase_candidate
-
-if TYPE_CHECKING:  # pragma: no cover -- annotations only
-    from app.services.card_cash_back import RedeemedUnder
 
 _logger = logging.getLogger(__name__)
 
@@ -283,14 +281,14 @@ class _Recorded:
             back.
         transaction_id: The row holding the money
             (:attr:`~._creations.RecordedIncome.transaction_id`).
-        redeemed_under: The item a redemption is recorded under, ``None`` for
-            a deposit.
+        cash_back_item: The name of the item a redemption is recorded under,
+            ``None`` for a deposit.
     """
 
     candidate: CandidateRow
     created: "tuple[CreatedSubject, ...]"
     transaction_id: int
-    redeemed_under: "RedeemedUnder | None" = None
+    cash_back_item: "str | None" = None
 
 
 def _redeemed(
@@ -312,8 +310,8 @@ def _redeemed(
         scope: The pass: whose card, and whose baseline scenario.
 
     Returns:
-        The :class:`_Recorded`, its item read off the row the entry is under
-        (:func:`~app.services.card_cash_back.under`).
+        The :class:`_Recorded`, its item's name read off the definition of the
+        row the entry is under.
     """
     placed = place_redemption(
         db.session.get(Account, scope.account_id), period,
@@ -337,7 +335,7 @@ def _redeemed(
         candidate=candidate,
         created=created_with_its_row(candidate, placed.row, placed.row_placed),
         transaction_id=placed.row.id,
-        redeemed_under=under(placed.row.template),
+        cash_back_item=placed.row.template.name,
     )
 
 
@@ -361,6 +359,26 @@ def _deposited(movement: MovementToRecord, scope: ReviewScope) -> _Recorded:
         candidate=candidate, created=(CreatedSubject.of(candidate),),
         transaction_id=candidate.row_id,
     )
+
+
+def _category_name(candidate: CandidateRow) -> "str | None":
+    """Return the display name of the category *candidate* is filed under.
+
+    Read off the row an arm has just written, for the receipt (task#5678), so
+    what the receipt says is what the books hold: a rule's category for a
+    deposit, the Cash back item's for a redemption.
+
+    Args:
+        candidate: The deposit's row, or the redemption's entry, whose
+            category is its row's
+            (:attr:`~._subjects.CandidateRow.category_id`).
+
+    Returns:
+        The name, or ``None`` for a row filed under no category.
+    """
+    if candidate.category_id is None:
+        return None
+    return db.session.get(Category, candidate.category_id).display_name
 
 
 def record_income_from_line(
@@ -470,9 +488,9 @@ def record_income_from_line(
         None if redeems
         else inflow_placement_for(line.merchant_id, answers.view)
     )
-    # **ONE reading of what the owner said, used by the WRITE and by the LOG.**
-    # Two expressions of the same rule are two things that can come to
-    # disagree, and here they would disagree about what a money row records.
+    # What the owner SAID a deposit is, for the WRITE alone.  The receipt and
+    # the log read the row that was written (``wrote.candidate``), so neither
+    # can say anything of it but what it holds.
     filed_under = (
         placement.category_id
         if placement is not None and placement.records else None
@@ -538,7 +556,10 @@ def record_income_from_line(
         amount=wrote.candidate.cash_amount,
         posts_on=line.posted_on,
         pay_period_id=period.period_id,
-        redeemed_under=wrote.redeemed_under,
+        filed_under=FiledUnder(
+            category=_category_name(wrote.candidate),
+            cash_back_item=wrote.cash_back_item,
+        ),
     )
     log_event(
         _logger, logging.INFO, EVT_STATEMENT_INCOME_RECORDED, BUSINESS,
@@ -551,9 +572,10 @@ def record_income_from_line(
         amount=str(recorded.amount),
         # **WHICH category, or none**, so the log tells the two cases apart --
         # a rule-filed deposit and a hand-ticked one write different rows and
-        # an event that named neither could not say which had happened.  A
-        # redemption is filed under its item's category, and says it is one.
-        category_id=filed_under,
+        # an event that named neither could not say which had happened.  Read
+        # off the row, so a redemption names its item's category, which no
+        # answer of the owner's states; the event says it is one besides.
+        category_id=wrote.candidate.category_id,
         redeems_cash_back=redeems,
         posts_on=recorded.posts_on.isoformat(),
         pay_period_id=recorded.pay_period_id,

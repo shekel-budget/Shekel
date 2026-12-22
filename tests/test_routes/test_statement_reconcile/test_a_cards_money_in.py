@@ -7,6 +7,7 @@ kind of line gets, that this page calls none of it income, and that the bytes
 the page emits do what the pane says.
 """
 
+import logging
 from datetime import timedelta
 from decimal import Decimal
 
@@ -17,6 +18,7 @@ from app.enums import StatementSourceEnum
 from app.models.transaction import Transaction
 from app.services.card_cash_back import held_cash_back_item
 from app.models.transaction_entry import TransactionEntry
+from app.utils.log_events import EVT_STATEMENT_BATCH_APPLIED
 from tests._test_helpers import create_account_of_type
 from tests.test_routes._statement_forms import reconcile_form_fields
 from tests.test_services.test_statement_match._builders import (
@@ -126,11 +128,11 @@ class TestWhatEachKindOfLineIsOffered:
     def test_a_TICKED_redemption_s_receipt_line_names_the_item(
         self, auth_client, db, seed_user, card,
     ):
-        """What the press did says cash back, under the item, and never "no category yet".
+        """What the press did says cash back, under the item, and never a deposit.
 
-        step#1038, task#5697: the deposit line's captions (money "your records
-        did not hold"; "They have no category yet") are false of a row of the
-        card's Cash back item, so a redemption is a line of its own.
+        step#1038, task#5697: the deposit line's caption (money "your records
+        did not hold") is false of a row of the card's Cash back item, so a
+        redemption is a line of its own.
         """
         line = _money_in(db, seed_user, card, "CASH BACK", "15.00")
         page = _rendered(auth_client, _url(card.id))
@@ -149,6 +151,73 @@ class TestWhatEachKindOfLineIsOffered:
             "Cash back item.</li>"
         ) in said
         assert "recorded as money that arrived" not in said
+
+    def test_the_pass_s_event_counts_the_redemption(
+        self, auth_client, db, seed_user, card, caplog,
+    ):
+        """A press that recorded $15.00 of cash back and nothing else logs it.
+
+        Every other count is zero, so without its own the event said one act
+        landed and nothing was recorded, over money it had moved.
+        """
+        line = _money_in(db, seed_user, card, "CASH BACK", "15.00")
+        page = _rendered(auth_client, _url(card.id))
+
+        with caplog.at_level(
+            logging.INFO, logger="app.routes.accounts.statement_reconcile",
+        ):
+            auth_client.post(
+                _url(card.id),
+                data=MultiDict(
+                    reconcile_form_fields(page) + [("ok", str(line.id))],
+                ),
+            )
+
+        (event,) = [
+            record for record in caplog.records
+            if getattr(record, "event", None) == EVT_STATEMENT_BATCH_APPLIED
+        ]
+        assert (
+            event.applied_count, event.redeemed_count, event.deposited_count,
+            event.uncategorized_count,
+        ) == (1, 1, 0, 0)
+
+    @pytest.mark.parametrize(
+        "ruled, clause", [(False, ", 1 of them with no category yet"), (True, "")],
+    )
+    def test_a_TICKED_deposit_s_receipt_line_counts_what_has_no_category(
+        self, auth_client, db, seed_user, ruled, clause,
+    ):
+        """The deposit line says it of the ones that have none, and of no other.
+
+        finding#5658: it said "They have no category yet" over a deposit the
+        owner's rule had just filed.
+        """
+        account = seed_user["account"]
+        name = "Dividend Paid"
+        if ruled:
+            a_rule(
+                seed_user, name, account=account,
+                income_category_id=seed_user["categories"]["Salary"].id,
+            )
+        line = _money_in(
+            db, seed_user, account, name, "15.00",
+            source=StatementSourceEnum.SECU_CHECKING_CSV,
+        )
+        page = _rendered(auth_client, _url(account.id))
+
+        answered = auth_client.post(
+            _url(account.id),
+            data=MultiDict(
+                reconcile_form_fields(page) + [("ok", str(line.id))],
+            ),
+        )
+
+        assert answered.status_code == 200
+        assert (
+            "<li>1 bank line(s) recorded as money that arrived and your "
+            f"records did not hold{clause}.</li>"
+        ) in _said(answered.get_data(as_text=True))
 
     def test_a_REDEMPTION_pane_says_the_items_category_and_never_a_rules(
         self, auth_client, db, seed_user, card,

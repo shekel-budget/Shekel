@@ -505,12 +505,12 @@ def _cash_back_sentence(filing) -> str:
         The sentence, or the empty string where the import recorded no cash
         back.
     """
-    redeemed = filing.outcome.redeemed_under
-    if redeemed is None:
+    item = filing.outcome.cash_back_item
+    if item is None:
         return ""
     return (
         f"  Recorded {filing.outcome.redeemed_count} line(s) of this card's "
-        f"cash back under its {redeemed.item} item, "
+        f"cash back under its {item} item, "
         f"{filing.redeemed_total:+,.2f} in total."
     )
 

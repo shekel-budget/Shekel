@@ -180,27 +180,6 @@ class RedeemedUnder:
     category: "str | None"
 
 
-def under(item: TransactionTemplate) -> RedeemedUnder:
-    """Return what a redemption of the Cash back item *item* is recorded under.
-
-    The one reading of an item as a :class:`RedeemedUnder`, for a page that
-    reads the card's item (:func:`redeemed_under`) and for a door that has just
-    written a row of it (the statement import's receipt, step#1038), so the
-    two cannot name it differently.
-
-    Args:
-        item: A card's Cash back item.
-
-    Returns:
-        Its name, and its category's display name or ``None`` while it has
-        none.
-    """
-    return RedeemedUnder(
-        item=item.name,
-        category=None if item.category is None else item.category.display_name,
-    )
-
-
 def redeemed_under(card_id: int) -> RedeemedUnder:
     """Return what a redemption on the card *card_id* would be recorded under.
 
@@ -214,7 +193,10 @@ def redeemed_under(card_id: int) -> RedeemedUnder:
     held = held_cash_back_item(card_id)
     if held is None:
         return RedeemedUnder(item=CASH_BACK_ITEM_NAME, category=None)
-    return under(held)
+    return RedeemedUnder(
+        item=held.name,
+        category=None if held.category is None else held.category.display_name,
+    )
 
 
 def cash_back_item_for(card: Account, *, priced_from: date) -> TransactionTemplate:
@@ -574,5 +556,4 @@ __all__ = [
     "place_redemption",
     "redeem_by_hand",
     "redeemed_under",
-    "under",
 ]

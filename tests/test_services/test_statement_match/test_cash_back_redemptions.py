@@ -35,8 +35,11 @@ from app.services import balance_at, statement_match
 from app.services.balance_at import BalanceContext
 from app.services.card_cash_back import CASH_BACK_ITEM_NAME, held_cash_back_item
 from app.services.statement_match import (
+    Consent,
     IncomeCreation,
+    ReviewedBatch,
     RuleAnswer,
+    apply_reviewed,
     merchant_directory,
     review_set,
     state_rules,
@@ -54,6 +57,7 @@ from tests.test_services.test_statement_match._builders import (
     add_income,
     an_answers,
     an_import,
+    answered,
 )
 
 #: Capital One's two names for cash back, off the real files.
@@ -375,6 +379,65 @@ class TestTheRuleDoorTakesOnlyNever:
         assert entry.summary.redeems_cash_back
         assert entry.summary.takes_only_never
         assert not entry.summary.pays_this_account
+
+
+class TestTheReceiptNamesWhatItIsFiledUnder:
+    """The pass receipt names the item, and the category its row is filed under."""
+
+    def _receipt(self, seed_user, card, line):
+        """Tick *line* on the card's Reconcile page and return what the pass did."""
+        scope = a_scope(seed_user, card)
+        outcome = apply_reviewed(
+            ReviewedBatch(
+                skips=(), consent=Consent.TICKED, matches=(), creations=(),
+                incomes=answered(scope, IncomeCreation(line_id=line.id)),
+            ),
+            scope,
+        )
+        db.session.commit()
+        return outcome
+
+    def test_an_item_with_no_category_says_so(self, app, db, seed_user, card):
+        """The first redemption makes the item, filed under none."""
+        line = _money_in(seed_user, card, _CASH_BACK[0], "15.00")
+
+        outcome = self._receipt(seed_user, card, line)
+
+        assert [item.summary for item in outcome.applied] == [
+            f"Recorded $15.00 your bank paid in on {line.posted_on} as this "
+            f"card's cash back, under its Cash back item, with no category "
+            f"yet.",
+        ]
+        # A redemption is no deposit, so it is not one the deposit line counts
+        # as still to file.
+        assert (outcome.redeemed_count, outcome.uncategorized_count) == (1, 0)
+
+    def test_an_item_the_owner_renamed_and_filed_names_both(
+        self, app, db, seed_user, card,
+    ):
+        """finding#5658: it said *no category yet* over an item that has one.
+
+        The item and its row take the name and the category together, as the
+        definition's own edit writes them.
+        """
+        first = _recorded(
+            seed_user, card, _money_in(seed_user, card, _CASH_BACK[0], "15.00"),
+        )
+        salary = seed_user["categories"]["Salary"]
+        row = db.session.get(Transaction, first.transaction_id)
+        for held in (row, held_cash_back_item(card.id)):
+            held.name = "Card rewards"
+            held.category_id = salary.id
+        db.session.commit()
+        line = _money_in(seed_user, card, _CASH_BACK[1], "25.00", offset=7)
+
+        outcome = self._receipt(seed_user, card, line)
+
+        assert [item.summary for item in outcome.applied] == [
+            f"Recorded $25.00 your bank paid in on {line.posted_on} as this "
+            f"card's cash back, under its Card rewards item, filed under "
+            f"{salary.display_name}.",
+        ]
 
 
 class TestTheReconcileCardNamesTheItem:

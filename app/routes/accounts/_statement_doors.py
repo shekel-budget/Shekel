@@ -656,8 +656,8 @@ def outcome_counts(outcome) -> dict:
     **Every count, including the ones a given door cannot produce.**  A
     hand-built match carries no creation, no income and no skip, so
     ``recorded_count``, ``refunded_count``, ``envelopes_created``,
-    ``deposited_count``, ``skipped_count`` and ``already_skipped_count`` are
-    structurally zero there
+    ``deposited_count``, ``uncategorized_count``, ``redeemed_count``,
+    ``skipped_count`` and ``already_skipped_count`` are structurally zero there
     -- and they are still emitted, because an audit trail whose FIELDS depend
     on which door wrote the row cannot be queried across the two.
 
@@ -688,6 +688,11 @@ def outcome_counts(outcome) -> dict:
         "refunded_count": outcome.refunded_count,
         "envelopes_created": outcome.envelopes_created,
         "deposited_count": outcome.deposited_count,
+        "uncategorized_count": outcome.uncategorized_count,
+        # The card's cash back, split out of ``deposited_count`` at step#1038:
+        # without it a pass that recorded nothing else logged every count but
+        # ``applied_count`` as zero over money it had moved.
+        "redeemed_count": outcome.redeemed_count,
         # Added at plan step ``bank_import:X-gj-4b`` with the fourth act
         # class, for this function's own stated reason.  **They are the two
         # counts here of acts that LANDED and moved no money** -- the scope

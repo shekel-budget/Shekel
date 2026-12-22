@@ -130,7 +130,7 @@ def test_a_failed_build_is_refused_with_its_log(built: Build) -> None:
      r"packages/alpha is named \['beta'\], not alpha"),
     ({"packages/alpha/PKGBUILD": pkgbuild("alpha", "true").replace(
         '"${HOMELAB_APPLY_PKGVER:?homelab-apply builds this package}"', "1.0")},
-     r"packages/alpha has the version \['1.0-1'\], not r\d+\.[0-9a-f]{12}-1"),
+     r"packages/alpha has the version \['1.0-1'\], not r\d+\.[0-9a-f]{40}-1"),
     ({"packages/alpha/PKGBUILD": pkgbuild("alpha", "true", "install=alpha.install"),
       "packages/alpha/alpha.install": "post_install() { true; }\n"},
      "packages/alpha has an install script"),

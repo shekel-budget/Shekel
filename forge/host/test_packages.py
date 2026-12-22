@@ -47,10 +47,9 @@ def test_a_commit_with_no_packages_holds_none(
 
 def test_the_version_is_the_commits_count_and_id(
         sources: list[Source], shekel: Repository, tmp_path: Path) -> None:
-    """The first commit's child is the history's second: ``r2.`` and its id's first 12."""
+    """The first commit's child is the history's second: ``r2.`` and its whole id."""
     commit = shekel.commit("second")
-    assert version(fetch(sources, commit, tmp_path / "mirrors").mirror, commit) == (
-        f"r2.{commit[:12]}")
+    assert version(fetch(sources, commit, tmp_path / "mirrors").mirror, commit) == f"r2.{commit}"
 
 
 def test_a_descendant_has_the_greater_count_across_a_merge(

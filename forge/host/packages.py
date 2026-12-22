@@ -5,9 +5,10 @@ Every piece root runs is a local Arch package (ruling#5333), built from the comm
 - **Where:** a repository's packages are its folders ``packages/NAME/``, each holding a
   ``PKGBUILD`` and the files it installs.  NAME is the package's name.
 - **Its version** is made from the commit it is built from, ``rCOUNT.ID``: COUNT the number of
-  commits in the commit's history, ID its first 12 characters.  A commit's history holds every
-  commit its parents' does, and itself, so a commit that descends from another always makes the
-  greater version, and pacman ranks its package newer.  makepkg is given it in its environment, as
+  commits in the commit's history, ID its whole id, so the installed version names the commit
+  exactly (ruling#5434).  A commit's history holds every commit its parents' does, and itself, so
+  a commit that descends from another always makes the greater version, and pacman ranks its
+  package newer.  makepkg is given it in its environment, as
   ``VERSION_VARIABLE``, so a ``PKGBUILD`` begins::
 
       pkgver="${HOMELAB_APPLY_PKGVER:?homelab-apply builds this package}"
@@ -55,4 +56,4 @@ def names(mirror: Mirror, commit: str) -> list[str]:
 
 def version(mirror: Mirror, commit: str) -> str:
     """The version of every package built from ``commit``, in ``mirror``."""
-    return f"r{mirror.output('rev-list', '--count', commit).strip()}.{commit[:12]}"
+    return f"r{mirror.output('rev-list', '--count', commit).strip()}.{commit}"

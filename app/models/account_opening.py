@@ -108,6 +108,24 @@ FORWARD past a movement either -- and against a writer nobody enumerated.
 the boundary asks where an account's books START, and this row is where they
 start for every account but a configured loan.
 
+**A credit card's row states a SECOND quantity at the same close: the cash
+back it held** (step#1038, **ruling#5567**).  ``opening_rewards`` is the cash
+back a card had earned and not yet redeemed at the close of ``opened_on``, and
+it is to the card's rewards walk what ``opening_equity`` is to its money fold:
+the level the rewards earned after that day are stacked on.  **It shares the row because the
+figure and its day are ONE fact.**  A table of its own with its own date would
+be a second home for the books' opening day, and where the two days
+disagreed a purchase between them would earn its cash back twice or not at
+all; on this row, restating the day restates both, and the restatement form
+pre-fills the standing figure beside the day for exactly that reason.  It is
+NULL where nobody stated one, which is every account that is not a card, and
+a card whose owner has not said.  The column cannot say WHICH accounts may
+state one -- the kind lives on ``ref.account_types``, which a check on this
+table cannot read -- so the one writer refuses a stated figure on any account
+that is not revolving
+(:func:`app.services.opening_service.stage_account_opening`), and the check
+here bounds only the figure itself.
+
 **Append-only, latest governs -- the same shape as its two siblings.**
 :class:`~app.models.account.AccountAnchorHistory` records what a bank said and
 :class:`~app.models.loan_anchor_event.LoanAnchorEvent` records what a loan owed;
@@ -194,8 +212,8 @@ class AccountOpening(AccountScopedMixin, CreatedAtMixin, db.Model):
 
     See the module docstring for what the quantity is, why it is stored, and
     why every account carries one.  The GOVERNING row for an account is the one
-    with the greatest ``(created_at, id)``; earlier rows are the restatement
-    history.
+    with the greatest ``id`` (the module docstring says why ``created_at`` lost
+    its place in that order); earlier rows are the restatement history.
 
     Attributes:
         opened_on: The civil day the account's books opened -- the day this
@@ -213,6 +231,11 @@ class AccountOpening(AccountScopedMixin, CreatedAtMixin, db.Model):
             measures one wrong by ``$436.05``); a ``user_declared`` one is an
             observation.  A reader that cannot tell them apart presents a guess
             and a fact identically.
+        opening_rewards: The cash back a credit card held, earned and not yet
+            redeemed, at the close of ``opened_on`` (**ruling#5567**), or
+            ``None`` where nobody stated one.  Zero or more
+            (``ck_account_openings_opening_rewards``).  ``Decimal`` money,
+            never ``float``.
         created_at: The recording instant, from :class:`CreatedAtMixin`.  It
             ORDERS the restatements and dates nothing -- ``opened_on`` is the
             business date, exactly the two-clock split
@@ -233,6 +256,14 @@ class AccountOpening(AccountScopedMixin, CreatedAtMixin, db.Model):
             "idx_account_openings_account",
             "account_id",
             "created_at",
+        ),
+        # The figure's own bound and nothing more: WHICH accounts may state
+        # one is the kind on ``ref.account_types``, out of a check's reach, so
+        # the one writer refuses it there (``opening_service``), and the
+        # create and restatement schemas refuse a negative figure before this.
+        db.CheckConstraint(
+            "opening_rewards IS NULL OR opening_rewards >= 0",
+            name="ck_account_openings_opening_rewards",
         ),
         {"schema": "budget"},
     )
@@ -257,11 +288,19 @@ class AccountOpening(AccountScopedMixin, CreatedAtMixin, db.Model):
         ),
         nullable=False,
     )
+    # NULLABLE, and NULL is an answer of its own: "not stated".  Only a
+    # revolving account has cash back, and the kind lives on
+    # ``ref.account_types``, which the schema cannot read from this table, so
+    # every other account's row is NULL by necessity -- and a card whose owner
+    # has not said is NULL too, which a stored ``0.00`` could not tell apart
+    # from a card that held none.
+    opening_rewards = db.Column(db.Numeric(12, 2), nullable=True)
 
     def __repr__(self):
         return (
             f"<AccountOpening account={self.account_id} "
-            f"opened_on={self.opened_on} equity={self.opening_equity}>"
+            f"opened_on={self.opened_on} equity={self.opening_equity} "
+            f"rewards={self.opening_rewards}>"
         )
 
 

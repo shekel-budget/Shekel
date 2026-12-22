@@ -91,7 +91,10 @@
 # without Pull requests write.
 # No read either job makes needs a permission, the repository being public:
 # under the metadata alone, each read what the developer's own token read in
-# every field the job uses, check results and commit statuses included.
+# every field the job uses, check results and commit statuses included.  The
+# queue's compare of a head with its trial merge's base, for their merge base
+# (task#5559), came later and was not among those reads; the token's Contents
+# write reads it.
 #
 # WORKFLOWS (ruling#2807).  GitHub puts a pull request that edits a file
 # under .github/workflows/, as Dependabot's Actions updates do, in the merge
@@ -293,8 +296,9 @@ jobs:
     timeout-minutes: 35
     environment: update
     steps:
-      # The queue fetches each trial merge it judges from origin by its sha,
-      # with no credential: the repository is public.
+      # The queue fetches each trial merge it judges, and each merge base its
+      # compare names, from origin by its sha, with no credential: the
+      # repository is public.
       - name: Checkout code
         timeout-minutes: 5
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

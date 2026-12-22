@@ -22,8 +22,9 @@ decision is here, once, so the two cannot come to differ.
    is in ``dev`` already, as when a session takes a prepared major into ``dev`` in a commit of
    its own while the Monday update's pull request for it is open.  Left, told nothing and never
    queued, until it is closed: the Monday publish deletes a branch of its own whose change is
-   gone (ruling#5556).  Its checks are not read, as they tell nothing of a change ``dev`` holds:
-   the head's own fail by design, the landing check refusing its change with no card.
+   gone (ruling#5556), and another's waits to be closed.  Its checks decide nothing, whatever
+   they say: where they ran while ``dev`` lacked its change, the landing check refused that
+   change with no card, so they failed by design.
 7. One that moves pinned versions alone: put in the merge queue, at the head judged and no other,
    once every check there passed; told where one failed; left until tomorrow otherwise.
 
@@ -255,8 +256,8 @@ def _in_dev(reasons: Sequence[Reason]) -> str:
     of it and it is never queued (ruling#5556)."""
     clauses = "; ".join(reason.clause for reason in reasons)
     return (f"left: what it was opened for is in {INTO} already: its own change waits for a "
-            f"card ({clauses}), its merge onto {INTO} for none; nothing is told, and it waits to "
-            f"be closed, as the Monday update closes its own")
+            f"card ({clauses}), its merge onto {INTO} for none; nothing is told, and it is left "
+            f"until it is closed (the Monday update deletes a branch of its own)")
 
 
 def _red(judge: Judge, pull: Pull) -> str:

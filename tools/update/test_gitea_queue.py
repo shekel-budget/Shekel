@@ -375,8 +375,8 @@ _MAJOR = "forge/updates/docker-compose.yml"
 #: The line of a pull request whose major there ``dev`` holds already (ruling#5556).
 _IN_DEV = ("left: what it was opened for is in dev already: its own change waits for a card "
            f"({_MAJOR} moves postgres from 18.1 to 19.0, a new major version), its merge onto "
-           "dev for none; nothing is told, and it waits to be closed, as the Monday update "
-           "closes its own\n")
+           "dev for none; nothing is told, and it is left until it is closed (the Monday "
+           "update deletes a branch of its own)\n")
 
 
 @pytest.mark.parametrize("state", ["failure", "success"])
@@ -403,7 +403,8 @@ def test_a_branch_holding_another_s_commit_is_judged_from_its_merge_base(world, 
     first = world.head(16, {_COMPOSE: _image("18.2", "b"), _MAJOR: _image("19.0", "c")})
     head = world.head(16, {_COMPOSE: _image("18.3", "d")}, on=first)
     land(world.work, "dev", {_MAJOR: _image("19.0", "c")})
-    forge = _Forge([_pull(16, head)], statuses={head: [_status("failure")]})
+    forge = _Forge([_pull(16, head, user={"login": _UPDATES})],
+                   statuses={head: [_status("failure")]})
     assert world.queue(forge) == 0
     assert (forge.writes, world.told) == ([], [])
     assert f"#16 (renovate/16): {_IN_DEV}" in capsys.readouterr().out

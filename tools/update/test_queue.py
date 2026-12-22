@@ -93,11 +93,13 @@ class _Response:
 class _Compare:
     """GitHub's compare of two commits by their full ids, as :class:`_GitHub` answers it: their
     merge base as git finds it in ``origin``, the repository the run fetches from, which
-    :func:`_run` names; each pair compared kept in ``asked``."""
+    :func:`_run` names, or a 404 where the head is one of ``refused``; each pair compared kept
+    in ``asked``."""
 
     def __init__(self):
-        """Hold no origin yet, and nothing asked."""
+        """Hold no origin yet, nothing refused and nothing asked."""
         self.origin = None
+        self.refused = set()
         self.asked = []
 
     def __call__(self, url):
@@ -107,6 +109,8 @@ class _Compare:
         onto, head = pair.split("...")
         assert all(re.fullmatch("[0-9a-f]{40}", commit) for commit in (onto, head))
         self.asked.append((onto, head))
+        if head in self.refused:
+            return _Response(404, {"message": "Not Found"})
         return _Response(200, {"merge_base_commit": {
             "sha": run(self.origin, "merge-base", onto, head)}})
 
@@ -383,12 +387,13 @@ def test_a_full_clone_the_queue_judges_in_stays_whole(world):
 
 def test_a_shallow_checkout_takes_the_trial_merge_its_two_parents_and_the_merge_base_alone(
         world, tmp_path):
-    """As the workflow's checkout, at depth 1 on ``main`` while ``dev`` has moved on three
-    times, the pull request made on the first of them: the trial merge comes with its two
+    """As the workflow's checkout, at depth 1 on ``main`` while ``dev`` has moved on four
+    times, the pull request made on the second of them: the trial merge comes with its two
     parents, and the head's merge base GitHub's compare names comes alone, never the commit of
-    ``dev`` between, and the checkout stays shallow."""
-    moved = [land(world.work, "dev", {"app/x.py": f"{step}\n"}) for step in "bcd"]
-    head, merge = world.pull(7, {LOCK: _lock("12.4.1")}, on=moved[0], onto=moved[2])
+    ``dev`` before it, which the checkout did not hold either, nor the one between, and the
+    checkout stays shallow."""
+    moved = [land(world.work, "dev", {"app/x.py": f"{step}\n"}) for step in "bcde"]
+    head, merge = world.pull(7, {LOCK: _lock("12.4.1")}, on=moved[1], onto=moved[3])
     checkout = tmp_path / "checkout"
     run(tmp_path, "clone", "--quiet", "--no-checkout", "--depth=1", "--branch=main",
         f"file://{world.origin}", str(checkout))
@@ -399,12 +404,12 @@ def test_a_shallow_checkout_takes_the_trial_merge_its_two_parents_and_the_merge_
     assert queue.run(queue.Queue(GitHub("token", session=fake), _REPOSITORY, _APP, checkout,
                                  lambda seconds: None, _Plan())) == 0
     assert fake.writes == [("enqueue", "PR_7", head)]
-    assert fake.compare.asked == [(moved[2], head)]
+    assert fake.compare.asked == [(moved[3], head)]
     assert run(checkout, "rev-parse", "--is-shallow-repository") == "true"
     assert run(checkout, "rev-list", "--count", merge) == "3"
     held = {commit: gitcmd.run(checkout, "cat-file", "-e", commit).returncode == 0
             for commit in moved}
-    assert held == {moved[0]: True, moved[1]: False, moved[2]: True}
+    assert held == {moved[0]: False, moved[1]: True, moved[2]: False, moved[3]: True}
 
 
 def test_a_security_update_into_main_is_retargeted_to_dev_and_judged_on_a_later_run(
@@ -559,6 +564,23 @@ def test_a_refused_write_fails_the_run_once_every_other_pull_request_is_tried(wo
     assert "#7 (update/7): failed: graphql:" in err
     assert "Pull request is not mergeable" in err
     assert f"#8 (update/8): queued at {second[:12]}" in out
+
+
+def test_a_compare_github_refuses_fails_that_pull_request_alone(world, capsys):
+    """#7's trial merge moves pinned versions alone, but GitHub refuses the compare its own
+    change is read from: #7's line says why and the run fails, nothing told or queued of it, and
+    #8 is still queued."""
+    first, first_merge = world.pull(7, {LOCK: _lock("12.4.1")})
+    second, second_merge = world.pull(8, {LOCK: _lock("12.3.1")})
+    fake, plan = _GitHub([_node(7, first, first_merge), _node(8, second, second_merge)]), _Plan()
+    fake.compare.refused.add(first)
+    assert _run(world, fake, plan=plan) == (1, [])
+    assert (fake.writes, plan.sent) == ([("enqueue", "PR_8", second)], [])
+    out, err = capsys.readouterr()
+    assert (f"#7 (update/7): failed: GET https://api.github.com/repos/{_REPOSITORY}/compare/"
+            f"{world.base}...{first} -> 404: ") in err
+    assert f"#8 (update/8): queued at {second[:12]}" in out
+    assert out.endswith("1 failed\n")
 
 
 def test_a_listing_github_refuses_fails_the_run_reading_nothing(world, capsys):
@@ -725,8 +747,8 @@ def _taken(world):
 #: The line of a pull request whose zeta major ``dev`` holds already.
 _IN_DEV = ("left: what it was opened for is in dev already: its own change waits for a card "
            "(uv.lock moves zeta from 1.0.0 to 2.0.0, a new major version), its merge onto dev "
-           "for none; nothing is told, and it waits to be closed, as the Monday update closes "
-           "its own\n")
+           "for none; nothing is told, and it is left until it is closed (the Monday update "
+           "deletes a branch of its own)\n")
 
 
 @pytest.mark.parametrize("checks", ["FAILURE", "SUCCESS"])
@@ -741,7 +763,8 @@ def test_a_prepared_major_dev_holds_already_is_left_untold_and_never_queued(worl
     monday, taken = _taken(world)
     head, merge = world.pull(16, {LOCK: _held("12.4.1", "2.0.0", "0.2.0")}, on=monday,
                              onto=taken)
-    fake, plan = _GitHub([_node(16, head, merge, commits=_checks(checks, head))]), _Plan()
+    fake, plan = _GitHub([_node(16, head, merge, author=_by(_APP),
+                                 commits=_checks(checks, head))]), _Plan()
     assert _run(world, fake, plan=plan) == (0, [])
     assert (fake.writes, plan.sent) == ([], [])
     assert fake.compare.asked == [(taken, head)]
@@ -759,7 +782,8 @@ def test_a_branch_holding_another_s_commit_is_judged_from_the_commit_it_was_made
     first, _ = world.pull(16, {LOCK: _held("12.4.1", "2.0.0", "0.2.0")}, on=monday)
     head, merge = world.pull(16, {LOCK: _held("12.4.2", "2.0.0", "0.2.0")}, on=first,
                              onto=taken)
-    fake, plan = _GitHub([_node(16, head, merge, commits=_checks("FAILURE", head))]), _Plan()
+    fake, plan = _GitHub([_node(16, head, merge, author=_by(_APP),
+                                 commits=_checks("FAILURE", head))]), _Plan()
     assert _run(world, fake, plan=plan) == (0, [])
     assert (fake.writes, plan.sent) == ([], [])
     assert f"#16 (update/16): {_IN_DEV}" in capsys.readouterr().out
@@ -774,7 +798,8 @@ def test_beside_it_the_week_s_lock_and_a_major_dev_lacks_are_judged_as_before(wo
                                   onto=taken)
     rumdl, rumdl_merge = world.pull(19, {LOCK: _held("12.4.1", "1.0.0", "0.3.0")}, on=monday,
                                     onto=taken)
-    fake, plan = _GitHub([_node(14, week, week_merge), _node(19, rumdl, rumdl_merge)]), _Plan()
+    fake, plan = _GitHub([_node(14, week, week_merge, author=_by(_APP)),
+                          _node(19, rumdl, rumdl_merge, author=_by(_APP))]), _Plan()
     assert _run(world, fake, plan=plan) == (0, [])
     assert fake.writes == [("enqueue", "PR_14", week)]
     assert fake.compare.asked == [(taken, week)]

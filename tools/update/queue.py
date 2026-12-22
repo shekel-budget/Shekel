@@ -37,10 +37,11 @@ judged afresh.
 moved requirement uv cannot lock carries ``pyproject.toml`` alone, which pins no version, so the
 walk reads no major in it and it waits on that one refusal, whichever major its requirement
 later moves to.  Such a pull request's own checks fail by design (the landing check refuses it
-with no card), so they tell nothing more, as no prepared change's do: not while its trial merge
-waits for a card, and not once a session has taken its change into ``dev``, when its trial merge
-waits for none but its own change still does, so it is left, told nothing, until the Monday
-publish deletes its branch (:mod:`tools.update.judge`'s sixth decision, ruling#5556).
+with no card), so they tell nothing more, nor do those of any change the refresh prepares alone:
+not while its trial merge waits for a card, nor once a session has taken its change into
+``dev``, when its trial merge waits for none but its own change still does, so it is left, told
+nothing, until the Monday publish deletes its branch (:mod:`tools.update.judge`'s sixth
+decision, ruling#5556).
 
 **Why the queue and not auto-merge** (measured 2026-10-31): GitHub's ``AutoMergeRequest`` holds
 no head commit, and its documentation turns auto-merge off on a push only when the pusher has

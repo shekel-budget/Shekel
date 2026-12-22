@@ -12,8 +12,8 @@ and every redemption is an entry under it")::
     budget.check_cash_back_card_revolves(integer)
     budget.cash_back_card_revolves()      NEW, three attachments
 
-**The row names the card's Cash back item**: the income definition every
-redemption on the card is a row of, so a row is a redemption by its
+**The row names the card's Cash back item**: the definition every redemption
+on the card is an entry under, so an entry is a redemption by its row's
 definition's id and never by a name.  One per card
 (``uq_card_cash_back_items_card_account_id``); the definition's unique key
 (``uq_card_cash_back_items_transaction_template_id``) is the index a lookup by

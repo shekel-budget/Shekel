@@ -1,18 +1,19 @@
-"""a card's cash-back one-offs are rows of its Cash back item
+"""a card's cash-back one-offs are redemptions under its Cash back item
 
 Revision ID: d98d419b349b
 Revises: b5c8e2d7f914
 Create Date: 2026-12-22
 
-step#1038, task#5677; **ruling#5568** ("The card owns one 'Cash back' item,
-and every redemption is an entry under it").  It moves data and changes no
-schema.
+step#1038, task#5677 and task#5815; **ruling#5568** ("The card owns one 'Cash
+back' item, and every redemption is an entry under it") and **ruling#5812**
+("the Cash back item becomes a spending item whose entries are money back").
+It moves data and changes no schema.
 
-**What it moves.**  Until this step the statement import recorded a line the
+**What it moves.**  Until step#1038 the statement import recorded a line the
 card's own statement calls cash back as an income ONE-OFF of its own: a
 rule-less definition and its one placed row, matched to the line
 (``statement_match._uncategorized.mint_uncategorized``).  Since step#1038 it
-records such a line as a row of the card's Cash back item
+records such a line as an entry below zero under the card's Cash back item
 (``card_cash_back.place_redemption``).  This revision makes every existing
 redemption what the import now writes, so one card's redemptions are never
 split across the two shapes.  A row moves when all of these hold:
@@ -22,8 +23,8 @@ split across the two shapes.  A row moves when all of these hold:
   that holds a movement (ruling **R-CC92**,
   ``app.deleted_row_infrastructure``), and a matched row holds the movement
   its match names, so no deleted row is ever one;
-* it is a one-off: its definition has no repeat, holds no other row, deleted
-  rows counted, and is no card's Cash back item already;
+* it is a one-off: its definition has no repeat, and holds no other row,
+  deleted rows counted;
 * the match its movement belongs to names no other row, and names a bank
   line, every one of which is CASH BACK by the rule the import itself asks
   (``CreationBars.redeems_cash_back`` beside ``is_inflow``): money coming in
@@ -33,75 +34,77 @@ split across the two shapes.  A row moves when all of these hold:
   own cash-back words (``statement_match.SOURCE_WORDS``, read the way
   ``_vocabulary.filed_merchants`` reads it).
 
-**What each row becomes** is what ``place_redemption`` writes: a row of the
-card's item, named and filed as the item is (the definition's derived fields,
-``recurrence_engine._amounts.unruled_row_fields``), OWNING its figure with
-``is_override`` beside it (ruling **R-BAL43**'s shape for one occurrence of a
-many-row definition).  The figure is the one the row had: its own where it
-owned one, else its definition's version in effect on its due date (the newest
-at or before it, else the earliest: ``template_amount_service.amount_as_of``'s
-rule, as ``596408fab6f1`` spells it in SQL).  A card with no item is given one
-first, as ``card_cash_back.cash_back_item_for`` makes it: named
-``CASH_BACK_ITEM_NAME``, no category, not an envelope, not shown to a
-companion, one ``NO_PRICE`` version dated on the earliest moved row's due
-date (the series is flat before its earliest version, so the day prices
-nothing), and its ``card_cash_back_items`` link.  The emptied one-off
-definitions are then deleted, as a rule-less definition with no row defines
-nothing (ruling **R-BAL27**); their price series go with them by cascade.
+**What each becomes** is what ``place_redemption`` writes.  The one-off's
+payment BECOMES the redemption: the same movement, its figure below zero (an
+income row's movement is money in as it is stored, an expense row's as its
+negative: ``cash_ledger.movement_figure_for``), a purchase rather than its
+row's settlement record, its figure ``observed``, and named as the one-off
+was, for the bank's merchant.  It moves under the item's row for the same
+paycheck, made here where the paycheck holds none: named, filed and priced as
+the item is, due on the paycheck's first day (``one_off.place_row_of``), Paid,
+and closed on the day of the earliest redemption it takes.  A card with no
+item is given one first, as ``card_cash_back.cash_back_item_for`` makes it:
+named ``CASH_BACK_ITEM_NAME``, an expense envelope with no category, not shown
+to a companion, one ``NO_PRICE`` version dated on the first day of the
+earliest paycheck it takes a redemption in, and its ``card_cash_back_items``
+link.  The emptied one-offs are then deleted, rows and definitions, as a
+rule-less definition with no row defines nothing (ruling **R-BAL27**); their
+price series go with them by cascade.
 
-**What stays as it was**: the row's id, paycheck, due date and the occurrence
-it answers, status, settle day and its basis, its movements, the match and its
-members, and the match's record of having CREATED the row.  The row's
-``version_id`` is not moved, so that record's ``created_version_id`` still
-says nothing has edited the row since its act, and undoing the match takes the
-row back whole, as it takes back one the import placed under the item
-(``statement_match._release``).  No balance moves: a settled row is worth its
-movements, untouched here, and its plan figure is restated to the cent.
+**What stays as it was**: the movement's id, account, figure, settle day and
+its basis, and the match with its members, which name the movement.  So no
+balance moves: the card's money is its movements, and an income row's $15.00
+and an expense row's -$15.00 are the same $15.00 onto the card.  What an undo
+of the match would take back stays too: the act's record of having CREATED the
+one-off becomes its record of having created the redemption, and, on the
+earliest redemption of a row made here, the row, exactly as the import now
+records them (``statement_match._creations.created_with_its_row``).  A one-off
+the owner had edited since its act is one the undo refuses to take
+(``statement_match._release``), and its redemption still is: the edit its row's
+``version_id`` counted is counted on the movement's.
 
-**What does not stay**: the one-off's own name (the bank's words, which the
-line keeps) and its category.  The item has one category for all its rows,
-none when it is made, and the import files a cash-back line under the item
-whatever the owner had answered for that merchant (ruling#5675), so a moved
-row carries the item's, as a line imported today would.
+**What does not stay**: the one-off's category and any note on it.  The item
+has one category for all its redemptions, none when it is made, and the import
+files a cash-back line under the item whatever the owner had answered for that
+merchant (ruling#5675), so a moved redemption carries the item's, as a line
+imported today would.
 
-**It refuses, naming each row and changing nothing**, where moving would merge
-or guess money:
-
-* two moved rows, or a moved row and one the card's item already holds, on one
-  card, scenario and day: the item holds one row a day
-  (``idx_transactions_template_scenario_occurrence``), as ``place_redemption``
-  refuses a second;
-* a row whose match names a cash-back line and another line or another row
-  besides (a group the owner built by hand): the row is in part something
-  other than a redemption, or the cash back is in part another row's, and only
-  the owner can say how much.  Several cash-back lines on one row are not
-  refused: the item's own sentence for a card that redeemed twice in a day is
-  to state the two on one row (``place_redemption``).
+**It refuses, naming each row and changing nothing**, a row whose match names
+a cash-back line and another line or another row besides (a group the owner
+built by hand): the row is in part something other than a redemption, or the
+cash back is in part another row's, and only the owner can say how much.  And
+a row the owner set back to Projected with its match standing: the owner says
+the money has not come and the matched line says it has, and a redemption
+under the item is always one that happened.  Several cash-back lines on one row are not refused: they are one redemption of
+their sum, as the owner's match says.
 
 **It does not reach a cash-back line filed as something other than an income
 one-off** (a refund into an envelope, by an envelope answer the owner stored
 for that merchant): no such row is an income row of the card.
 
-**The downgrade** moves every row of every Cash back item back to a one-off of
-its own, as the import made one before this step: named as its line's merchant
-label (the line's merchant, else what the bank calls the line now:
-``statement_match.merchant_label``), filed under the category the row carries,
-priced by one version of the row's figure dated on its due date, and no longer
-an override (ruling **R-BAL28**).  A row whose match names several lines takes
-the label of the earliest posted.  It then deletes the emptied items, and their
-links with them, so the revision below (``b5c8e2d7f914``) can drop the table.
-It REFUSES, naming each and changing nothing, while any item row matches no
-bank line (a redemption added by hand, task#5577): such a row has no line to
-take a name from, and the shape the downgrade restores held none.  It loses
-the item's own name and category, which the restored shape has no place for.
+**The downgrade** gives each redemption back a one-off of its own, as the
+import made one before this step: an income definition and its one row, named
+as its line's merchant label (the line's merchant, else what the bank calls
+the line now: ``statement_match.merchant_label``), filed under the category
+its item has, priced by one version of its figure dated on the day it settled,
+due and Received that day, with the same movement as its settlement record.  A
+redemption whose match names several lines takes the label of the earliest
+posted.  It then deletes the items, their emptied rows and their links, so the
+revision below (``b5c8e2d7f914``) can drop the table.  It REFUSES, naming each
+and changing nothing, while any entry under an item matches no bank line (a
+redemption recorded by hand, task#5577), which has no line to take a name
+from, or carries no bank day, which a Received row needs, or is not money back
+(a figure the owner edited above zero), which no income row can state.  It
+loses the item's own name, and any note on its rows, which the restored shape
+has no place for.
 
 **Imports from ``app``**, where this chain's revisions are often
 self-contained: the item's name and price (``app.services.card_cash_back``),
-the source words (``app.services.statement_match``) and the two reference
-names (``app.enums``).  Each is the value the application holds, so the rows
-this revision moves are the ones the import calls cash back, and the item it
-makes is the one the producer makes; the construction ``b5c8e2d7f914`` uses
-for its trigger's SQL.
+the source words (``app.services.statement_match``) and the reference names
+(``app.enums``).  Each is the value the application holds, so the rows this
+revision moves are the ones the import calls cash back, and the item it makes
+is the one the producer makes; the construction ``b5c8e2d7f914`` uses for its
+trigger's SQL.
 
 **No ``Review:`` line is owed**: no drop, rename, type change or constraint
 removal, in either direction (``docs/coding-standards.md``, Migrations).
@@ -109,7 +112,12 @@ removal, in either direction (``docs/coding-standards.md``, Migrations).
 from alembic import op
 import sqlalchemy as sa
 
-from app.enums import AmountSourceEnum, TxnTypeEnum
+from app.enums import (
+    AmountSourceEnum,
+    MovementFigureSourceEnum,
+    StatusEnum,
+    TxnTypeEnum,
+)
 from app.services.card_cash_back import CASH_BACK_ITEM_NAME, NO_PRICE
 from app.services.statement_match import SOURCE_WORDS
 
@@ -121,34 +129,16 @@ branch_labels = None
 depends_on = None
 
 
-#: The income type's id, resolved by NAME in the statement that uses it (a
-#: migration cannot read ``app.ref_cache``), the construction ``596408fab6f1``
-#: uses.
+#: The reference ids this revision writes, resolved by NAME in the statement
+#: that uses each (a migration cannot read ``app.ref_cache``), the construction
+#: ``596408fab6f1`` uses.  :func:`_names` binds every one.
 _INCOME_SQL = "(SELECT id FROM ref.transaction_types WHERE name = :income)"
-
-#: The definition-priced declaration's id, the same way.
+_EXPENSE_SQL = "(SELECT id FROM ref.transaction_types WHERE name = :expense)"
+_PAID_SQL = "(SELECT id FROM ref.statuses WHERE name = :paid)"
+_RECEIVED_SQL = "(SELECT id FROM ref.statuses WHERE name = :received)"
 _TEMPLATE_SOURCE_SQL = "(SELECT id FROM ref.amount_sources WHERE name = :template)"
-
-#: The version of definition ``{definition}`` in effect on ``{day}``: the
-#: newest at or before it, else the earliest (``amount_as_of``'s rule).
-_IN_EFFECT_SQL = """
-    COALESCE(
-        (SELECT v.amount FROM budget.template_amount_versions v
-          WHERE v.transaction_template_id = {definition}
-            AND v.effective_date <= {day}
-          ORDER BY v.effective_date DESC, v.id DESC LIMIT 1),
-        (SELECT v.amount FROM budget.template_amount_versions v
-          WHERE v.transaction_template_id = {definition}
-          ORDER BY v.effective_date ASC, v.id ASC LIMIT 1))
-"""
-
-#: The figure row ``t`` holds: its own, else its definition's in effect on its
-#: due date.
-_FIGURE_SQL = (
-    "CASE WHEN t.amount_source_id IS NULL THEN t.estimated_amount ELSE "
-    + _IN_EFFECT_SQL.format(definition="t.template_id", day="t.due_date")
-    + " END"
-)
+_OBSERVED_SQL = "(SELECT id FROM ref.movement_figure_sources WHERE name = :observed)"
+_RESOLVED_SQL = "(SELECT id FROM ref.movement_figure_sources WHERE name = :resolved)"
 
 #: Each bank line with the merchant it answers with, the earliest naming
 #: sighting's by the act order (ruling R-BI16), and its own figure.  Not
@@ -222,8 +212,8 @@ _ROW_LINES_SQL = """
 #: whether it names no movement of another row (or of no row: a transfer's).
 _CASH_BACK_ONE_OFFS_SQL = f"""
     WITH {_CASH_BACK_LINES_SQL}, {_ROW_LINES_SQL}
-    SELECT t.id, t.account_id, t.scenario_id, t.occurs_on, t.due_date,
-           t.template_id,
+    SELECT t.id, t.account_id, t.template_id,
+           t.settled_on IS NOT NULL AS settled,
            bool_and(cb.line_id IS NOT NULL) AS only_cash_back,
            NOT EXISTS (
                SELECT 1
@@ -250,26 +240,22 @@ _CASH_BACK_ONE_OFFS_SQL = f"""
                         WHERE r.transaction_template_id = t.template_id)
        AND NOT EXISTS (SELECT 1 FROM budget.transactions o
                         WHERE o.template_id = t.template_id AND o.id <> t.id)
-       AND NOT EXISTS (SELECT 1 FROM budget.card_cash_back_items ci
-                        WHERE ci.transaction_template_id = t.template_id)
      GROUP BY t.id
     HAVING bool_or(cb.line_id IS NOT NULL)
      ORDER BY t.id
 """
 
-#: The occurrences each card's item already answers: its live dated rows.
-_ITEM_OCCURRENCES_SQL = """
-    SELECT t.id, ci.card_account_id, t.scenario_id, t.occurs_on
-      FROM budget.card_cash_back_items ci
-      JOIN budget.transactions t ON t.template_id = ci.transaction_template_id
-     WHERE NOT t.is_deleted AND t.occurs_on IS NOT NULL
-     ORDER BY t.id
-"""
-
-#: The cards in ``:cards`` that hold an item already.
-_HELD_ITEMS_SQL = """
-    SELECT card_account_id FROM budget.card_cash_back_items
-     WHERE card_account_id = ANY(CAST(:cards AS integer[]))
+#: The cards the one-offs in ``:rows`` are on that hold no item yet, each with
+#: the first day of the earliest paycheck one of them is in.
+_CARDS_WITH_NO_ITEM_SQL = """
+    SELECT t.account_id AS card, min(p.start_date) AS priced_from
+      FROM budget.transactions t
+      JOIN budget.pay_periods p ON p.id = t.pay_period_id
+     WHERE t.id = ANY(CAST(:rows AS integer[]))
+       AND NOT EXISTS (SELECT 1 FROM budget.card_cash_back_items ci
+                        WHERE ci.card_account_id = t.account_id)
+     GROUP BY t.account_id
+     ORDER BY t.account_id
 """
 
 _MAKE_ITEM_SQL = f"""
@@ -277,17 +263,17 @@ _MAKE_ITEM_SQL = f"""
         user_id, account_id, category_id, transaction_type_id, name,
         is_envelope, companion_visible, is_active, sort_order, version_id
     )
-    SELECT a.user_id, a.id, NULL, {_INCOME_SQL}, :name,
-           FALSE, FALSE, TRUE, 0, 1
+    SELECT a.user_id, a.id, NULL, {_EXPENSE_SQL}, :name,
+           TRUE, FALSE, TRUE, 0, 1
       FROM budget.accounts a
      WHERE a.id = :card
     RETURNING id, user_id
 """
 
-_PRICE_ITEM_SQL = """
+_PRICE_SQL = """
     INSERT INTO budget.template_amount_versions (
         transaction_template_id, effective_date, amount
-    ) VALUES (:item, :priced_from, :price)
+    ) VALUES (:definition, :effective, :amount)
 """
 
 _LINK_ITEM_SQL = """
@@ -296,33 +282,115 @@ _LINK_ITEM_SQL = """
     ) VALUES (:card, :item, :user_id)
 """
 
-#: Each moved row under its card's item, named and filed as the item is,
-#: owning the figure it had.  Every expression reads the row as it was, so
-#: ``t.template_id`` in the figure is the one-off's.
-_REHOME_SQL = f"""
-    UPDATE budget.transactions AS t
-       SET template_id = d.id,
-           name = d.name,
-           category_id = d.category_id,
-           estimated_amount = {_FIGURE_SQL},
-           amount_source_id = NULL,
-           is_override = TRUE
-      FROM budget.card_cash_back_items ci
+#: One row of its card's item for each card, scenario and paycheck the one-offs
+#: in ``:rows`` are in and the item holds no live row in, closed on the day of
+#: the earliest of them.
+_PLACE_ROWS_SQL = f"""
+    INSERT INTO budget.transactions (
+        user_id, account_id, template_id, pay_period_id, scenario_id,
+        status_id, name, category_id, transaction_type_id,
+        estimated_amount, amount_source_id, due_date, occurs_on,
+        settled_on, settled_day_basis_id, is_override, is_deleted, version_id
+    )
+    SELECT DISTINCT ON (t.account_id, t.scenario_id, t.pay_period_id)
+           t.user_id, t.account_id, d.id, t.pay_period_id, t.scenario_id,
+           {_PAID_SQL}, d.name, d.category_id, d.transaction_type_id,
+           NULL, {_TEMPLATE_SOURCE_SQL}, p.start_date, p.start_date,
+           t.settled_on, t.settled_day_basis_id, FALSE, FALSE, 1
+      FROM budget.transactions t
+      JOIN budget.pay_periods p ON p.id = t.pay_period_id
+      JOIN budget.card_cash_back_items ci ON ci.card_account_id = t.account_id
       JOIN budget.transaction_templates d ON d.id = ci.transaction_template_id
-     WHERE ci.card_account_id = t.account_id
-       AND t.id = ANY(CAST(:rows AS integer[]))
+     WHERE t.id = ANY(CAST(:rows AS integer[]))
+       AND NOT EXISTS (SELECT 1 FROM budget.transactions o
+                        WHERE o.template_id = d.id
+                          AND o.scenario_id = t.scenario_id
+                          AND o.pay_period_id = t.pay_period_id
+                          AND NOT o.is_deleted)
+     ORDER BY t.account_id, t.scenario_id, t.pay_period_id, t.settled_on, t.id
+    RETURNING id
+"""
+
+#: Each one-off in ``:rows`` with the item's row for its paycheck, its payment,
+#: and whether its act made it and nothing has edited it since.
+_MOVES_SQL = """
+    SELECT t.id AS one_off, t.name, e.id AS entry, o.id AS item_row,
+           c.id AS creation, c.created_version_id = t.version_id AS untouched
+      FROM budget.transactions t
+      JOIN budget.transaction_entries e ON e.transaction_id = t.id
+      JOIN budget.card_cash_back_items ci ON ci.card_account_id = t.account_id
+      JOIN budget.transactions o
+        ON o.template_id = ci.transaction_template_id
+       AND o.scenario_id = t.scenario_id
+       AND o.pay_period_id = t.pay_period_id
+       AND NOT o.is_deleted
+      LEFT JOIN budget.statement_match_creations c ON c.transaction_id = t.id
+     WHERE t.id = ANY(CAST(:rows AS integer[]))
+     ORDER BY t.settled_on, t.id
+"""
+
+#: One one-off's payment as the redemption it is.
+_REDEEM_SQL = f"""
+    UPDATE budget.transaction_entries
+       SET transaction_id = :item_row,
+           amount = -amount,
+           description = :name,
+           covers_settlement = FALSE,
+           figure_source_id = {_OBSERVED_SQL}
+     WHERE id = :entry
+"""
+
+#: The act that made the one-off made the redemption; the counter stands as the
+#: act left it.
+_RECORD_ENTRY_MADE_SQL = """
+    UPDATE budget.statement_match_creations c
+       SET transaction_id = NULL,
+           transaction_entry_id = e.id,
+           created_version_id = e.version_id
+      FROM budget.transaction_entries e
+     WHERE c.id = :creation AND e.id = :entry
+"""
+
+#: ...and the item's row :data:`_PLACE_ROWS_SQL` made for it.
+_RECORD_ROW_MADE_SQL = """
+    INSERT INTO budget.statement_match_creations (
+        match_id, account_id, user_id, transaction_id, created_version_id
+    )
+    SELECT c.match_id, c.account_id, c.user_id, o.id, o.version_id
+      FROM budget.statement_match_creations c
+      JOIN budget.transactions o ON o.id = :item_row
+     WHERE c.id = :creation
+"""
+
+#: The owner's edit of a one-off since its act, counted on its movement.
+_COUNT_THE_EDIT_SQL = """
+    UPDATE budget.transaction_entries SET version_id = version_id + 1
+     WHERE id = :entry
+"""
+
+_DELETE_ROWS_SQL = """
+    DELETE FROM budget.transactions WHERE id = ANY(CAST(:rows AS integer[]))
 """
 
 _DELETE_DEFINITIONS_SQL = """
     DELETE FROM budget.transaction_templates WHERE id = ANY(CAST(:definitions AS integer[]))
 """
 
-#: Every row of every Cash back item, its figure and the label of the earliest
-#: posted line its match names, or NULL where it names none.
-_ITEM_ROWS_SQL = f"""
-    WITH {_ROW_LINES_SQL}
-    SELECT t.id, t.account_id, t.due_date,
-           {_FIGURE_SQL} AS figure,
+#: Every entry under every Cash back item, what it paid out, and the label of
+#: the earliest posted line its match names, or NULL where it names none.
+_REDEMPTIONS_SQL = """
+    WITH entry_line AS (
+        SELECT me.transaction_entry_id AS entry_id,
+               ml.bank_statement_line_id AS line_id
+          FROM budget.statement_match_members me
+          JOIN budget.statement_match_members ml
+            ON ml.match_id = me.match_id
+           AND ml.bank_statement_line_id IS NOT NULL
+         WHERE me.transaction_entry_id IS NOT NULL
+    )
+    SELECT e.id AS entry, t.id AS item_row, t.account_id AS card,
+           -e.amount AS paid_out, e.settled_on,
+           c.id AS creation, c.created_version_id = e.version_id AS untouched,
            (SELECT COALESCE(
                        (SELECT m.name
                           FROM budget.statement_line_sightings s
@@ -340,44 +408,84 @@ _ITEM_ROWS_SQL = f"""
                          WHERE s.line_id = l.id AND s.account_id = l.account_id
                          ORDER BY i.created_at DESC, i.id DESC
                          LIMIT 1))
-              FROM row_line rl
-              JOIN budget.bank_statement_lines l ON l.id = rl.line_id
-             WHERE rl.transaction_id = t.id
+              FROM entry_line el
+              JOIN budget.bank_statement_lines l ON l.id = el.line_id
+             WHERE el.entry_id = e.id
              ORDER BY l.posted_on, l.id
              LIMIT 1) AS label
       FROM budget.card_cash_back_items ci
       JOIN budget.transactions t ON t.template_id = ci.transaction_template_id
-     ORDER BY t.id
+      JOIN budget.transaction_entries e ON e.transaction_id = t.id
+      LEFT JOIN budget.statement_match_creations c ON c.transaction_entry_id = e.id
+     ORDER BY e.id
 """
 
-#: A one-off definition for item row ``:row``, as the import made one.
-_MAKE_ONE_OFF_SQL = """
+#: A one-off definition for the redemption under ``:item_row``, as the import
+#: made one.
+_MAKE_ONE_OFF_SQL = f"""
     INSERT INTO budget.transaction_templates (
         user_id, account_id, category_id, transaction_type_id, name,
         is_envelope, companion_visible, is_active, sort_order, version_id
     )
-    SELECT t.user_id, t.account_id, t.category_id, t.transaction_type_id,
-           :name, FALSE, FALSE, TRUE, 0, 1
+    SELECT t.user_id, t.account_id, t.category_id, {_INCOME_SQL}, :name,
+           FALSE, FALSE, TRUE, 0, 1
       FROM budget.transactions t
-     WHERE t.id = :row
+     WHERE t.id = :item_row
     RETURNING id
 """
 
-_PRICE_ONE_OFF_SQL = """
-    INSERT INTO budget.template_amount_versions (
-        transaction_template_id, effective_date, amount
-    ) VALUES (:definition, :due, :figure)
+#: ...and its one row, Received on the day redemption ``:entry`` settled.
+_PLACE_ONE_OFF_SQL = f"""
+    INSERT INTO budget.transactions (
+        user_id, account_id, template_id, pay_period_id, scenario_id,
+        status_id, name, category_id, transaction_type_id,
+        estimated_amount, amount_source_id, due_date, occurs_on,
+        settled_on, settled_day_basis_id, is_override, is_deleted, version_id
+    )
+    SELECT t.user_id, t.account_id, d.id, t.pay_period_id, t.scenario_id,
+           {_RECEIVED_SQL}, d.name, d.category_id, d.transaction_type_id,
+           NULL, {_TEMPLATE_SOURCE_SQL}, e.settled_on, e.settled_on,
+           e.settled_on, e.settled_day_basis_id, FALSE, FALSE, 1
+      FROM budget.transactions t
+      JOIN budget.transaction_entries e ON e.transaction_id = t.id
+      JOIN budget.transaction_templates d ON d.id = :definition
+     WHERE e.id = :entry
+    RETURNING id
 """
 
-#: Item row ``:row`` as the only row of its one-off, priced by it.
-_RESTORE_ROW_SQL = f"""
-    UPDATE budget.transactions
-       SET template_id = :definition,
-           name = :name,
-           estimated_amount = NULL,
-           amount_source_id = {_TEMPLATE_SOURCE_SQL},
-           is_override = FALSE
-     WHERE id = :row
+#: Redemption ``:entry`` as its one-off's settlement record.
+_UNREDEEM_SQL = f"""
+    UPDATE budget.transaction_entries
+       SET transaction_id = :one_off,
+           amount = -amount,
+           description = :name,
+           purchased_on = settled_on,
+           covers_settlement = TRUE,
+           figure_source_id = {_RESOLVED_SQL}
+     WHERE id = :entry
+"""
+
+#: The act that made the redemption made the one-off, at the counter it was
+#: placed with.
+_RECORD_ONE_OFF_MADE_SQL = """
+    UPDATE budget.statement_match_creations c
+       SET transaction_entry_id = NULL,
+           transaction_id = o.id,
+           created_version_id = o.version_id
+      FROM budget.transactions o
+     WHERE c.id = :creation AND o.id = :one_off
+"""
+
+#: The owner's edit of a redemption since its act, counted on its one-off.
+_COUNT_THE_EDIT_ON_THE_ROW_SQL = """
+    UPDATE budget.transactions SET version_id = version_id + 1 WHERE id = :one_off
+"""
+
+#: Every row of every Cash back item, each emptied by then.
+_DELETE_ITEM_ROWS_SQL = """
+    DELETE FROM budget.transactions t
+     USING budget.card_cash_back_items ci
+     WHERE ci.transaction_template_id = t.template_id
 """
 
 #: Every Cash back item's definition: its link and its series go with it.
@@ -386,6 +494,27 @@ _DELETE_ITEMS_SQL = """
      USING budget.card_cash_back_items ci
      WHERE ci.transaction_template_id = d.id
 """
+
+
+def _names(*wanted: str) -> dict:
+    """Return the reference names the statements bind, for those *wanted*.
+
+    Args:
+        wanted: The parameter names a statement's ``_..._SQL`` ids take.
+
+    Returns:
+        ``{parameter: the reference row's name}``.
+    """
+    names = {
+        "income": TxnTypeEnum.INCOME.value,
+        "expense": TxnTypeEnum.EXPENSE.value,
+        "paid": StatusEnum.DONE.value,
+        "received": StatusEnum.RECEIVED.value,
+        "template": AmountSourceEnum.TEMPLATE.value,
+        "observed": MovementFigureSourceEnum.OBSERVED.value,
+        "resolved": MovementFigureSourceEnum.RESOLVED.value,
+    }
+    return {name: names[name] for name in wanted}
 
 
 def _cash_back_words() -> dict:
@@ -419,61 +548,70 @@ def cash_back_one_offs(bind) -> list:
 
     Returns:
         One row per one-off, ascending by id: ``id``, ``account_id``,
-        ``scenario_id``, ``occurs_on``, ``due_date``, ``template_id``,
+        ``template_id``, ``settled``, whether it carries its day,
         ``only_cash_back``, whether every line its match names is cash back,
         and ``alone``, whether its match names no other row's movement.  A
-        row moves when both hold.
+        row moves when all three hold.
     """
     return bind.execute(
         sa.text(_CASH_BACK_ONE_OFFS_SQL),
-        {"income": TxnTypeEnum.INCOME.value, **_cash_back_words()},
+        {**_names("income"), **_cash_back_words()},
     ).all()
 
 
-def refusals(bind, one_offs: list) -> list:
+def refusals(one_offs: list) -> list:
     """Return why the upgrade cannot move *one_offs*, one sentence per refusal.
 
-    The two refusals the module docstring names, asked of the database before
-    anything is written: a match that names another line or another row beside
-    the cash back, and two redemptions on one card, scenario and day, counting
-    the rows the card's item already holds.
+    The two refusals the module docstring names, asked before anything is
+    written: a match that names another line or another row beside the cash
+    back, and a row set back to Projected.
 
     Args:
-        bind: A SQLAlchemy connection to read through.
         one_offs: :func:`cash_back_one_offs`' rows.
 
     Returns:
         The sentences, empty when every row can move.
     """
-    found = [
+    return [
         f"transaction {row.id} on card {row.account_id} is matched to a cash "
         f"back line together with another line or another row"
         for row in one_offs if not (row.only_cash_back and row.alone)
+    ] + [
+        f"transaction {row.id} on card {row.account_id} is matched to a cash "
+        f"back line and set back to Projected"
+        for row in one_offs if not row.settled
     ]
-    by_day: dict = {}
-    held = bind.execute(sa.text(_ITEM_OCCURRENCES_SQL)).all()
-    moving = [
-        (row.id, row.account_id, row.scenario_id, row.occurs_on)
-        for row in one_offs if row.occurs_on is not None
-    ]
-    for row_id, card, scenario, day in [*held, *moving]:
-        by_day.setdefault((card, scenario, day), []).append(row_id)
-    found.extend(
-        f"transactions {', '.join(str(row_id) for row_id in row_ids)} are "
-        f"cash back on card {card} on {day} (scenario {scenario}), and its "
-        f"Cash back item holds one row a day"
-        for (card, scenario, day), row_ids in by_day.items()
-        if len(row_ids) > 1
-    )
-    return found
+
+
+def _make_items(bind, rows: list) -> int:
+    """Give each card the one-offs *rows* are on its Cash back item, where it has none.
+
+    Args:
+        bind: A SQLAlchemy connection to write through.
+        rows: The one-offs' ids.
+
+    Returns:
+        How many items were made.
+    """
+    cards = bind.execute(sa.text(_CARDS_WITH_NO_ITEM_SQL), {"rows": rows}).all()
+    for card in cards:
+        item = bind.execute(sa.text(_MAKE_ITEM_SQL), {
+            **_names("expense"), "name": CASH_BACK_ITEM_NAME, "card": card.card,
+        }).one()
+        bind.execute(sa.text(_PRICE_SQL), {
+            "definition": item.id, "effective": card.priced_from,
+            "amount": NO_PRICE,
+        })
+        bind.execute(sa.text(_LINK_ITEM_SQL), {
+            "card": card.card, "item": item.id, "user_id": item.user_id,
+        })
+    return len(cards)
 
 
 def rehome(bind, one_offs: list) -> tuple:
-    """Move *one_offs* under their cards' Cash back items; delete their emptied definitions.
+    """Make *one_offs* redemptions under their cards' Cash back items; delete them.
 
-    The writes of the upgrade, module-level so a test can drive them.  A card
-    with no item is given one first; the rows then move in one statement, so
-    ``ck_transactions_amount_ownership`` sees each whole.
+    The writes of the upgrade, module-level so a test can drive them.
 
     Args:
         bind: A SQLAlchemy connection to write through.
@@ -481,74 +619,107 @@ def rehome(bind, one_offs: list) -> tuple:
             :func:`refusals` has passed.
 
     Returns:
-        ``(moved, made)``: how many rows moved, and how many items were made.
+        ``(moved, made)``: how many redemptions there are, and how many items
+        were made.
     """
-    priced_from: dict = {}
-    for row in one_offs:
-        priced_from[row.account_id] = min(
-            row.due_date, priced_from.get(row.account_id, row.due_date),
-        )
-    held = set(bind.execute(
-        sa.text(_HELD_ITEMS_SQL), {"cards": sorted(priced_from)},
+    rows = [row.id for row in one_offs]
+    made = _make_items(bind, rows)
+    # The rows made here that no act is recorded as having made yet: each
+    # earliest redemption's act made it, where an act made that one.
+    unclaimed = set(bind.execute(
+        sa.text(_PLACE_ROWS_SQL), {**_names("paid", "template"), "rows": rows},
     ).scalars())
-    made = 0
-    for card in sorted(set(priced_from) - held):
-        item = bind.execute(
-            sa.text(_MAKE_ITEM_SQL),
-            {
-                "income": TxnTypeEnum.INCOME.value,
-                "name": CASH_BACK_ITEM_NAME,
-                "card": card,
-            },
-        ).one()
-        bind.execute(sa.text(_PRICE_ITEM_SQL), {
-            "item": item.id, "priced_from": priced_from[card],
-            "price": NO_PRICE,
+    moves = bind.execute(sa.text(_MOVES_SQL), {"rows": rows}).all()
+    for move in moves:
+        bind.execute(sa.text(_REDEEM_SQL), {
+            **_names("observed"), "item_row": move.item_row,
+            "name": move.name, "entry": move.entry,
         })
-        bind.execute(sa.text(_LINK_ITEM_SQL), {
-            "card": card, "item": item.id, "user_id": item.user_id,
-        })
-        made += 1
-    moved = bind.execute(
-        sa.text(_REHOME_SQL), {"rows": [row.id for row in one_offs]},
-    ).rowcount
+        first_in_its_row = move.item_row in unclaimed
+        unclaimed.discard(move.item_row)
+        if move.creation is None:
+            continue
+        ids = {"creation": move.creation, "entry": move.entry}
+        bind.execute(sa.text(_RECORD_ENTRY_MADE_SQL), ids)
+        if first_in_its_row:
+            bind.execute(sa.text(_RECORD_ROW_MADE_SQL), {
+                "creation": move.creation, "item_row": move.item_row,
+            })
+        if not move.untouched:
+            bind.execute(sa.text(_COUNT_THE_EDIT_SQL), {"entry": move.entry})
+    bind.execute(sa.text(_DELETE_ROWS_SQL), {"rows": rows})
     bind.execute(
         sa.text(_DELETE_DEFINITIONS_SQL),
         {"definitions": [row.template_id for row in one_offs]},
     )
-    return moved, made
+    return len(moves), made
 
 
-def restore_one_offs(bind, item_rows: list) -> int:
-    """Make each of *item_rows* the only row of a one-off of its own; delete the items.
+def _unplaceable(redemption) -> "str | None":
+    """Return why the downgrade cannot give *redemption* a one-off, or ``None``.
+
+    Args:
+        redemption: One of ``_REDEMPTIONS_SQL``'s rows.
+
+    Returns:
+        What it lacks of an income row named for its bank line, as the end of
+        the sentence that names it.
+    """
+    if redemption.label is None:
+        return "matches no bank line"
+    if redemption.settled_on is None:
+        return "carries no bank day"
+    if redemption.paid_out <= 0:
+        return "is not money back"
+    return None
+
+
+def restore_one_offs(bind, redemptions: list) -> int:
+    """Make each of *redemptions* a one-off of its own; delete the items.
 
     The writes of the downgrade, module-level so a test can drive them.
 
     Args:
         bind: A SQLAlchemy connection to write through.
-        item_rows: Every row of every Cash back item (``_ITEM_ROWS_SQL``),
-            each naming a line.
+        redemptions: Every entry under every Cash back item
+            (``_REDEMPTIONS_SQL``), each of which :func:`_unplaceable` has
+            passed.
 
     Returns:
         How many items were deleted.
     """
-    for row in item_rows:
-        definition = bind.execute(
-            sa.text(_MAKE_ONE_OFF_SQL), {"row": row.id, "name": row.label},
-        ).scalar_one()
-        bind.execute(sa.text(_PRICE_ONE_OFF_SQL), {
-            "definition": definition, "due": row.due_date,
-            "figure": row.figure,
+    for redemption in redemptions:
+        definition = bind.execute(sa.text(_MAKE_ONE_OFF_SQL), {
+            **_names("income"), "item_row": redemption.item_row,
+            "name": redemption.label,
+        }).scalar_one()
+        bind.execute(sa.text(_PRICE_SQL), {
+            "definition": definition, "effective": redemption.settled_on,
+            "amount": redemption.paid_out,
         })
-        bind.execute(sa.text(_RESTORE_ROW_SQL), {
-            "definition": definition, "name": row.label, "row": row.id,
-            "template": AmountSourceEnum.TEMPLATE.value,
+        one_off = bind.execute(sa.text(_PLACE_ONE_OFF_SQL), {
+            **_names("received", "template"), "definition": definition,
+            "entry": redemption.entry,
+        }).scalar_one()
+        bind.execute(sa.text(_UNREDEEM_SQL), {
+            **_names("resolved"), "one_off": one_off,
+            "name": redemption.label, "entry": redemption.entry,
         })
+        if redemption.creation is None:
+            continue
+        bind.execute(sa.text(_RECORD_ONE_OFF_MADE_SQL), {
+            "creation": redemption.creation, "one_off": one_off,
+        })
+        if not redemption.untouched:
+            bind.execute(
+                sa.text(_COUNT_THE_EDIT_ON_THE_ROW_SQL), {"one_off": one_off},
+            )
+    bind.execute(sa.text(_DELETE_ITEM_ROWS_SQL))
     return bind.execute(sa.text(_DELETE_ITEMS_SQL)).rowcount
 
 
 def upgrade():
-    """Move every cash-back one-off on a card under the card's Cash back item.
+    """Make every cash-back one-off on a card a redemption under its Cash back item.
 
     Raises:
         RuntimeError: Where :func:`refusals` finds a row it cannot move,
@@ -556,44 +727,47 @@ def upgrade():
     """
     bind = op.get_bind()
     one_offs = cash_back_one_offs(bind)
-    refused = refusals(bind, one_offs)
+    refused = refusals(one_offs)
     if refused:
         raise RuntimeError(
             f"d98d419b349b: {len(refused)} cash back row(s) cannot be moved "
             f"under their card's Cash back item: {'; '.join(refused)}.  "
-            f"Leave each card one row a day, holding every cash back line of "
-            f"that day, and each match naming only cash back, then upgrade "
-            f"again.  Nothing was changed."
+            f"Leave each match naming only cash back and each row "
+            f"Received, then upgrade again.  "
+            f"Nothing was changed."
         )
     moved, made = rehome(bind, one_offs)
     print(
-        f"d98d419b349b: moved {moved} cash back row(s) under their cards' "
-        f"Cash back items, making {made} item(s)."
+        f"d98d419b349b: moved {moved} cash back redemption(s) under their "
+        f"cards' Cash back items, making {made} item(s)."
     )
 
 
 def downgrade():
-    """Move every Cash back item's rows back to one-offs of their own; delete the items.
+    """Give every redemption back a one-off of its own; delete the Cash back items.
 
     Raises:
-        RuntimeError: While any item row matches no bank line, naming each.
-            Nothing has been changed.
+        RuntimeError: While :func:`_unplaceable` finds an entry under an item
+            the restored shape cannot hold, naming each.  Nothing has been
+            changed.
     """
     bind = op.get_bind()
-    item_rows = bind.execute(sa.text(_ITEM_ROWS_SQL)).all()
-    unmatched = [row for row in item_rows if row.label is None]
-    if unmatched:
-        named = ", ".join(
-            f"transaction {row.id} on card {row.account_id}" for row in unmatched
-        )
+    redemptions = bind.execute(sa.text(_REDEMPTIONS_SQL)).all()
+    stuck = [
+        f"entry {row.entry} of transaction {row.item_row} on card {row.card} "
+        f"{why}"
+        for row in redemptions if (why := _unplaceable(row)) is not None
+    ]
+    if stuck:
         raise RuntimeError(
-            f"Cannot downgrade past d98d419b349b: {len(unmatched)} cash back "
-            f"row(s) match no bank line ({named}), and the shape it restores "
-            f"names each one-off for its line.  Match each to its line, or "
-            f"delete it, then downgrade again.  Nothing was changed."
+            f"Cannot downgrade past d98d419b349b: {len(stuck)} cash back "
+            f"redemption(s) have no place in the shape it restores, an income "
+            f"row named for its bank line: {'; '.join(stuck)}.  Match each to "
+            f"its line, or delete it, then downgrade again.  Nothing was "
+            f"changed."
         )
-    deleted = restore_one_offs(bind, item_rows)
+    deleted = restore_one_offs(bind, redemptions)
     print(
-        f"d98d419b349b: moved {len(item_rows)} cash back row(s) back to "
-        f"one-offs of their own, deleting {deleted} Cash back item(s)."
+        f"d98d419b349b: gave {len(redemptions)} cash back redemption(s) back a "
+        f"one-off of their own, deleting {deleted} Cash back item(s)."
     )

@@ -365,12 +365,11 @@ class TestPropertyEquityChartProducer:
         equity band equals ``home_equity.equity`` to the cent -- both read from
         the SAME single resolution.  This needs REAL confirmed history: settling
         monthly payments INTO the loan books confirmed payments the resolver
-        replays.  The reconciliation month is the LAST CONFIRMED month, NOT
-        ``today_index`` -- a still-projected current month sits one payment below
-        ``current_balance``, which is exactly why the identity test alone is not
-        enough.  Today is frozen to April with the last confirmed payment in
-        March, so the reconciliation month strictly PRECEDES today's month and
-        the test can prove today's month does not reconcile.
+        replays.  The reconciliation month is found from the last confirmed row,
+        NOT from ``today_index``: today is frozen to April and that row is the
+        March 1 installment, so the month strictly PRECEDES today's and the two
+        are graded apart.  Today's month reconciles as well, since no payment
+        settles between them and the fold values it on the read day itself (C5).
         """
         freeze_today(monkeypatch, date(2026, 4, 20))
         today = date(2026, 4, 20)
@@ -637,14 +636,14 @@ class TestPropertyEquityChartProducer:
                 "a loan that never pays off must still chart its future debt; "
                 "ending the span at today draws phantom debt-free equity"
             )
-            # It runs to the plan's last modelled installment, and the debt is
-            # still real there (growing, not zero).
+            # It runs to the plan's last modelled installment, and the debt has
+            # GROWN there, past the $900,000.00 it was trued up to.
             plan_end = max(
                 payment.due_date
                 for payment in memoized_plan(loan, ctx).payments
             )
             assert last_month == (plan_end.year, plan_end.month)
-            assert series.month_balances[last_month][0] > Decimal("240000.00")
+            assert series.month_balances[last_month][0] > Decimal("900000.00")
 
     def test_a_matured_loan_still_owing_spans_only_its_history(
         self, app, db, seed_user, seed_periods, monkeypatch,
@@ -654,10 +653,10 @@ class TestPropertyEquityChartProducer:
         The empty-plan case, and it is not a degenerate: the loan has no
         recurring payment, so it is planned as its contract line
         (ruling#3982), and its record -- the balance stated today -- is past
-        every installment of its term, so the contract bills nothing after it.  The loan is not retired (it
-        owes $50,000, asserted TODAY) and has no derived payoff, so it takes the
-        never-clears branch -- which must fall back to today rather than index
-        an empty plan.
+        every installment of its term, so the contract bills nothing after it.
+        The loan is not retired (it owes $50,000, asserted TODAY) and has no
+        derived payoff, so it takes the never-clears branch -- which must fall
+        back to today rather than index an empty plan.
 
         The $50,000 is asserted today rather than on the helper's default
         (the day after origination) since plan step R16-b-2 (ruling R-R71): a

@@ -118,8 +118,8 @@ from ._stub_figures import (
     _pricing_stub,
     _printed_taxes,
     _tax_rows,
-    records_year_to_date,
     stub_totals,
+    year_to_date_stubs,
 )
 from ._withholding import _income_taxes, _IncomeTaxes, _WageBasis
 
@@ -347,7 +347,7 @@ class _YearWalk:
 
     Attributes:
         starts: The year's switched-on pay stubs that record their year
-            to date (:func:`~._stub_figures.records_year_to_date`), by
+            to date (:func:`~._stub_figures.year_to_date_stubs`), by
             payday: where the count starts again from the employer's figure.
         reach: Every payday and start of the year strictly before this day
             is walked.
@@ -604,20 +604,16 @@ class YearToDate:
     def _walk_of(self, year: int) -> _YearWalk:
         """Return *year*'s walk, begun on the first ask with the stubs it starts again from.
 
-        A start is a switched-on stub of the year that records its year to
-        date (:func:`~._stub_figures.records_year_to_date`), of any lines: the count starts
-        from the latest one whichever stub prices the paycheck.
+        A start is one of :func:`~._stub_figures.year_to_date_stubs`: a
+        switched-on stub of the year that records its year to date, of any
+        lines, so the count starts from the latest one whichever stub prices
+        the paycheck, and the Taxes tab measures from the stub this count
+        starts from.
         """
         walk = self._walks.get(year)
         if walk is None:
             walk = self._walks[year] = _YearWalk(
-                starts={
-                    stub.payday: stub for stub in self._basis.profile.pay_stubs
-                    if stub.use_for_pricing and stub.payday.year == year
-                    and records_year_to_date(
-                        stub.ytd_gross, (row.ytd_amount for row in stub.withholdings),
-                    )
-                },
+                starts=year_to_date_stubs(self._basis.profile.pay_stubs, year),
                 reach=date(year, 1, 1),
             )
         return walk

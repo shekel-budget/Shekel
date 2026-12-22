@@ -36,11 +36,12 @@ year and so price no surtax.
 from dataclasses import replace
 from datetime import date, timedelta
 from decimal import Decimal
+from types import SimpleNamespace
 
 import pytest
 
 from app.services.balance_at import BalanceContext
-from app.services.paycheck_calculator import records_year_to_date
+from app.services.paycheck_calculator import records_year_to_date, year_to_date_stubs
 from app.services.salary_paydays import paycheck_on
 from app.tax_law import TaxLaw
 from tests._test_helpers import (
@@ -312,3 +313,38 @@ class TestWhatCountsAsRecorded:
         taxes = self._TAXES
         assert records_year_to_date(None, taxes) is False
         assert records_year_to_date(Decimal("9000.00"), (*taxes[:3], None)) is False
+
+
+class TestWhichStubsTheCountStartsFrom:
+    """:func:`year_to_date_stubs`: the one answer the count and the Taxes tab share (ruling#5247).
+
+    A switched-on stub of the year asked that records its year-to-date
+    column, by payday.  Stand-ins carry the four attributes it reads.
+    """
+
+    @staticmethod
+    def _stub(payday, *, on=True, recorded=True):
+        """A stand-in stub: its payday, switch, year-to-date gross and four taxes' year to date."""
+        ytd = Decimal("100.00") if recorded else None
+        return SimpleNamespace(
+            payday=payday, use_for_pricing=on, ytd_gross=ytd,
+            withholdings=[SimpleNamespace(ytd_amount=ytd) for _ in range(4)],
+        )
+
+    def test_only_switched_on_stubs_of_the_year_recording_it(self):
+        """A switched-off stub, one recording none and one of another year are passed over."""
+        kept = self._stub(date(2026, 3, 13))
+        latest = self._stub(date(2026, 6, 19))
+        stubs = [
+            kept, latest,
+            self._stub(date(2026, 7, 3), on=False),
+            self._stub(date(2026, 7, 17), recorded=False),
+            self._stub(date(2027, 1, 1)),
+        ]
+        assert year_to_date_stubs(stubs, 2026) == {
+            date(2026, 3, 13): kept, date(2026, 6, 19): latest,
+        }
+
+    def test_none_qualifying_is_empty(self):
+        """No stub of the year recording it: nothing to start from."""
+        assert year_to_date_stubs([self._stub(date(2025, 12, 19))], 2026) == {}

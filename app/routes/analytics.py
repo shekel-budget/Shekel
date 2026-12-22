@@ -31,14 +31,12 @@ from app.utils.digit_strings import integer_arg
 from app.extensions import db
 from app.models.account import Account
 from app.models.pay_period import PayPeriod
-from app.models.salary_profile import SalaryProfile
 from app.models.user import UserSettings
 from app.services import (
     calendar_service,
     ledger_report_service,
     spending_report_service,
     tax_report_service,
-    tax_withholding_service,
 )
 from app.services.calendar_service import CalendarAccountNotResolvableError
 from app.services.pay_calendar import calendar_for
@@ -229,11 +227,11 @@ def taxes_tab():
     """HTMX partial: the Taxes tab (refund hero, W-2 preview, Schedule A).
 
     Renders :func:`app.services.tax_report_service.compute_tax_report` for
-    one tax year: the refund hero band with rate/timing chips, the YTD
-    checkpoint card (the T-P2 partial, wired to the primary profile), the
-    assumptions card, the derivation ledger, the hybrid W-2 preview, and
-    the Schedule A check.  A user with no baseline scenario or no active
-    salary profile gets the empty state.
+    one tax year: the refund hero band with rate/timing chips, the
+    year-to-date card (each job's measured figures, linked to the pay stub
+    they were read from, step#2637), the assumptions card, the derivation
+    ledger, the hybrid W-2 preview, and the Schedule A check.  A user with
+    no baseline scenario or no active salary profile gets the empty state.
 
     Query parameters:
         year: Tax year (default: the display-timezone current year),
@@ -281,25 +279,12 @@ def taxes_tab():
             available_years=available_years,
         )
 
-    # The checkpoint card partial's contract (T-P2): the owned profile for
-    # its form action plus the year's latest checkpoint.  The report's
-    # primary_profile_id carries the service-resolved primary so the
-    # primary-profile rule is not re-derived here.
-    profile = db.session.get(SalaryProfile, report.primary_profile_id)
-    checkpoint = tax_withholding_service.latest_checkpoint(
-        report.primary_profile_id, year,
-    )
     return render_template(
         "analytics/_taxes.html",
         report=report,
         year=year,
         available_years=available_years,
         display=analytics_view.build_taxes_display(report),
-        profile=profile,
-        checkpoint=checkpoint,
-        errors={},
-        save_error=None,
-        form_values={},
     )
 
 

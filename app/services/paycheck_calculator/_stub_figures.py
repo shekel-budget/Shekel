@@ -42,9 +42,16 @@ paycheck runs (:func:`~._breakdown.waterfall_gross`,
 the door checked is the gross the formulas price.  It lives here because the
 door's module imports the engine and the engine may not import it back.
 
+**Which stubs the year's count starts from, and what each prints for the
+year to date,** are here too (:func:`year_to_date_stubs`,
+:func:`printed_year_to_date`, step#2637): the engine's count and the Taxes
+tab's measured side read the same answer.
+
 Imports :mod:`._breakdown`.  :mod:`._stubs` and :mod:`._pricing` read
 it, and the package re-exports the names a caller outside it reads
-(:class:`StubTotals`, :func:`stub_totals`, :func:`one_offs_change_taxes`).
+(:class:`StubTotals`, :func:`stub_totals`, :func:`one_offs_change_taxes`,
+:func:`records_year_to_date`, :func:`year_to_date_stubs`,
+:func:`printed_year_to_date`).
 """
 
 from collections.abc import Iterable
@@ -212,6 +219,54 @@ def records_year_to_date(ytd_gross: Decimal | None, tax_ytds: Iterable[Decimal |
     return ytd_gross is not None and all(ytd is not None for ytd in tax_ytds)
 
 
+def year_to_date_stubs(stubs, year: int) -> dict:
+    """Return the stubs *year*'s count starts again from, by payday (step#2637, ruling#5247).
+
+    A switched-on stub (its "Use for pricing" switch, fork 8a of **R-SAL42**)
+    dated in *year* that records its year-to-date column
+    (:func:`records_year_to_date`), of any lines.  The ONE answer two readers
+    share, so neither can start from a stub the other passes over: the
+    engine's count of the year's Social Security and Medicare starts again
+    at each (:class:`~._stubs.YearToDate`), and the Taxes tab's measured side
+    is the latest one's year to date
+    (:func:`app.services.tax_withholding_service.compute_withholding_to_date`),
+    so the paychecks the tab models after that stub are counted from the
+    figures it shows as measured.
+
+    Args:
+        stubs: A profile's pay stubs.
+        year: The tax year.
+
+    Returns:
+        ``{payday: stub}``, empty when no stub of *year* qualifies.  A
+        profile holds one stub per payday, so no payday is a tie.
+    """
+    return {
+        stub.payday: stub for stub in stubs
+        if stub.use_for_pricing and stub.payday.year == year
+        and records_year_to_date(stub.ytd_gross, (row.ytd_amount for row in stub.withholdings))
+    }
+
+
+def printed_year_to_date(stub) -> dict[WithholdingKindEnum, Decimal]:
+    """Return the year to date *stub* prints for each of its four taxes, by kind (step#2637).
+
+    The year-to-date column beside each printed tax, through the stub's own
+    paycheck, read through :func:`_tax_rows` as the engine's count reads it
+    (:meth:`~._stubs.YearToDate._printed`), so the two refuse a missing tax
+    by one rule.  Read off a stub :func:`year_to_date_stubs` returns, whose
+    figures are all recorded.
+
+    Returns:
+        ``{kind: year to date}`` over every
+        :class:`~app.enums.WithholdingKindEnum` member.
+
+    Raises:
+        ValueError: The stub lacks one of the four (:func:`_tax_rows`).
+    """
+    return {member: row.ytd_amount for member, row in _tax_rows(stub).items()}
+
+
 def _carried(lines) -> frozenset:
     """Return the taxed paycheck lines a priced paycheck or a stub carries money on.
 
@@ -293,9 +348,10 @@ def _printed_taxes(stub) -> dict[WithholdingKindEnum, Decimal]:
 def _tax_rows(stub) -> dict:
     """Return *stub*'s four tax rows, by kind: its printed taxes and their year to date.
 
-    The one read of a stub's taxes, so :func:`_printed_taxes` and the year
-    to date the count starts from (:meth:`~._stubs.YearToDate._printed`)
-    refuse a missing tax by one rule.
+    The one read of a stub's taxes, so :func:`_printed_taxes`, the year
+    to date the count starts from (:meth:`~._stubs.YearToDate._printed`) and
+    the one the Taxes tab measures (:func:`printed_year_to_date`) refuse a
+    missing tax by one rule.
 
     Returns:
         ``{kind: PayStubWithholding}`` over every

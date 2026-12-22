@@ -6,8 +6,9 @@ the two T-P1/T-P2 building blocks into the four surfaces the locked Taxes
 anatomy shows -- the refund estimate, the hero chips, the hybrid W-2
 preview, and the Schedule A check -- for one tax year:
 
-* **Refund** = withholding-to-date TOTAL (measured checkpoint + modeled
-  remainder, from :mod:`tax_withholding_service`) minus the filing-time
+* **Refund** = withholding-to-date TOTAL (the measured year to date a pay
+  stub prints + the modeled remainder, from :mod:`tax_withholding_service`)
+  minus the filing-time
   liability (from :mod:`tax_liability_service`), computed SEPARATELY for
   federal and NC state.  The federal refund ADDS the refundable Additional
   Child Tax Credit (T-P5), so a household whose CTC exceeds its tax still
@@ -39,9 +40,9 @@ plus AGI-tiered per-child deduction -- all owned by
 :func:`tax_liability_service.compute_annual_liability`; this module only
 feeds it the hybrid wage and the modeled pre-tax.
 
-Pre-tax modelling (assumptions disclosure): the YTD checkpoint captures no
-pre-tax figure, so the annual pre-tax that reduces the liability's taxable
-base is MODELED over the FULL year (``project_salary`` pre-tax totals across
+Pre-tax modelling (assumptions disclosure): a pay stub's year-to-date column
+records no pre-tax figure, so the annual pre-tax that reduces the liability's
+taxable base is MODELED over the FULL year (``project_salary`` pre-tax totals across
 every one of the year's periods), even for the elapsed periods whose
 WITHHOLDING is measured.  Disclosed via ``pretax_modeled_for_elapsed``.  The
 all-payroll-taxes share of it, which leaves the W-2's Social Security and
@@ -71,6 +72,7 @@ seam, :func:`app.services.balance_at.loan_interest_in_year`).
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal, ROUND_HALF_UP
+from typing import TYPE_CHECKING
 
 from app import ref_cache
 from app.enums import AcctTypeEnum
@@ -97,6 +99,9 @@ from app.services.tax_withholding_service import (
     year_paydays,
 )
 
+if TYPE_CHECKING:
+    from app.models.pay_stub import PayStub
+
 ZERO = Decimal("0")
 
 # Effective-rate resolution: four decimal places (0.01%), matching the four
@@ -106,7 +111,7 @@ ZERO = Decimal("0")
 _RATE_QUANTUM = Decimal("0.0001")
 
 # The all-zero components: the summed measured/modeled sides degrade to this
-# when there are no periods and no checkpoint.
+# when there are no periods and no stub records its year to date.
 _ZERO_COMPONENTS = WithholdingComponents(ZERO, ZERO, ZERO, ZERO, ZERO)
 
 
@@ -159,6 +164,31 @@ def _basis_of(job: str, priced_from: tuple[date | None, ...]) -> WithholdingBasi
 
 
 @dataclass(frozen=True)
+class MeasuredFrom:
+    """What ONE job's measured side was read from (step#2637, ruling#5247).
+
+    The Taxes tab's year-to-date card shows, per job, the figures its
+    latest pay stub of the year prints in its year-to-date column, linked
+    to that stub, or a link to enter one.  Per job for the reason
+    :class:`WithholdingBasis` is: each job's year to date is its own stub's.
+
+    Attributes:
+        job: The salary profile's name, which the tab shows only when more
+            than one profile is active.
+        profile_id: The salary profile's id, for the link that enters a stub.
+        stub: The pay stub the job's measured side is read from
+            (:attr:`~app.services.tax_withholding_service.WithholdingToDate
+            .measured_from`), or ``None`` when its year is fully modeled.
+        figures: Its five year-to-date figures, all ``$0.00`` with no stub.
+    """
+
+    job: str
+    profile_id: int
+    stub: "PayStub | None"
+    figures: WithholdingComponents
+
+
+@dataclass(frozen=True)
 class WithholdingSummary:
     """Per-filer withholding-to-date summed across the active profiles.
 
@@ -169,8 +199,9 @@ class WithholdingSummary:
     ``measured_through`` is the LATEST stub date any profile is measured
     through (exact for the single-profile case; the representative date for
     the multi-profile combined preview), or ``None`` when every profile is
-    fully modeled.  ``has_checkpoint`` records whether ANY profile carried
-    a checkpoint (the pre-tax-modelling disclosure keys off it).
+    fully modeled, which the pre-tax-modelling disclosure keys off too.
+    ``measured_from`` is what each job's measured side was read from, one
+    :class:`MeasuredFrom` per active profile, in the profiles' order.
     ``bases`` is what priced each job's modeled paychecks, one
     :class:`WithholdingBasis` per active profile with any paycheck modeled,
     in the profiles' order (empty when nothing is modeled).  It is read off
@@ -183,7 +214,7 @@ class WithholdingSummary:
     measured: WithholdingComponents
     modeled: WithholdingComponents
     measured_through: date | None
-    has_checkpoint: bool
+    measured_from: tuple[MeasuredFrom, ...]
     bases: tuple[WithholdingBasis, ...]
 
 
@@ -245,6 +276,17 @@ class W2Wages:
     all-payroll-taxes lines the employer's W-2 leaves out.  Box 3 caps the
     COMBINED figure at one wage base -- an estimate for a multi-job filer
     whose real per-W-2 caps apply per employer.
+
+    **Boxes 3 and 5 are WAGES, so they are not read off the engine's count of
+    the year** (judged at step#2637).  That count
+    (``paycheck_calculator._stubs.YearToDate``) holds Social Security in tax
+    withheld, and Medicare in the wages each paycheck's Medicare stands for
+    -- its wages plus what its pay stub's Medicare difference stands for at
+    the base rate -- so a stub printing a cent over the rule would add wages
+    no W-2 reports.  The employer's box 5 is the gross less the
+    all-payroll-taxes lines, which is this rule on the measured gross (the
+    stub's printed year to date, the employer's own count) plus the modeled
+    remainder's; the TAX boxes 4 and 6 are the engine's charge.
     """
 
     box1_wages: Decimal
@@ -257,7 +299,7 @@ class W2Wages:
 class W2Withheld:
     """The four per-filer W-2 withholding boxes (the hybrid lines).
 
-    Each is the summed hybrid withholding line (measured checkpoint +
+    Each is the summed hybrid withholding line (measured year to date +
     modeled remainder) for its tax: federal, Social Security, Medicare, and
     state.
     """
@@ -365,10 +407,11 @@ class ModellingDisclosures:
     here: it is :attr:`WithholdingSummary.bases`, per job, read off the
     engine's breakdowns (plan step salary:S11-c-2c, ruling **R-SAL100**,
     which deleted the primary profile's calibration state this carried).
-    ``checkpoint_as_of_date`` is the measured stub date (``None`` = fully
-    modeled);
-    ``pretax_modeled_for_elapsed`` is ``True`` when a checkpoint exists (the
-    elapsed withholding is measured but its pre-tax is still modeled).
+    The measured stub date is not here either: it is
+    :attr:`WithholdingSummary.measured_through`.
+    ``pretax_modeled_for_elapsed`` is ``True`` when any withholding is
+    measured (the elapsed withholding is measured but its pre-tax is still
+    modeled).
     ``actc_modeled`` is always ``True``
     (T-P5: the refundable Additional Child Tax Credit IS now modeled, so the
     liability's zero clamp no longer swallows a CTC-heavy household's refund);
@@ -377,7 +420,6 @@ class ModellingDisclosures:
     below them).
     """
 
-    checkpoint_as_of_date: date | None
     pretax_modeled_for_elapsed: bool
     actc_modeled: bool
     phase_out_not_modeled: bool
@@ -403,7 +445,7 @@ class TaxAssumptions:
 
 
 @dataclass(frozen=True)
-class TaxReport:  # pylint: disable=too-many-instance-attributes
+class TaxReport:
     """The complete analytics Taxes tab dataset for one filer and year.
 
     One bundle per T-P4 card: ``refund`` + ``chips`` (hero band),
@@ -412,19 +454,8 @@ class TaxReport:  # pylint: disable=too-many-instance-attributes
     and state rate the assumptions card shows),
     ``w2_preview`` (hybrid W-2), ``schedule_a`` (Schedule A check),
     ``assumptions`` (assumptions card).  ``withholding`` carries the shared
-    measured/modeled split the hero and W-2 both read.
-
-    ``primary_profile_id`` is the resolved primary profile's id, carried so
-    the route can wire the YTD checkpoint card's form action (and its
-    ``latest_checkpoint`` read) WITHOUT re-deriving the primary-profile
-    rule -- this module's resolution stays the single implementation.
-
-    Pylint: ``too-many-instance-attributes`` (8/7) -- suppressed because
-    this is the one top-level bundle the Taxes tab renders: one cohesive
-    field per locked-anatomy card plus the primary-profile pointer; the
-    per-card sub-bundles already group everything groupable, so the only
-    "fix" would be an artificial extra nesting level no consumer reads as
-    a unit.
+    measured/modeled split the hero and W-2 both read, and what each job's
+    measured side was read from, which the year-to-date card shows.
     """
 
     refund: RefundEstimate
@@ -434,7 +465,6 @@ class TaxReport:  # pylint: disable=too-many-instance-attributes
     schedule_a: ScheduleACheck
     chips: TaxChips
     assumptions: TaxAssumptions
-    primary_profile_id: int
 
 
 def compute_tax_report(user_id: int, year: int, today: date) -> TaxReport | None:
@@ -526,7 +556,6 @@ def compute_tax_report(user_id: int, year: int, today: date) -> TaxReport | None
             liability, box1_wages, law["bracket_set"], next_stub,
         ),
         assumptions=_build_assumptions(primary, withholding, profiles),
-        primary_profile_id=primary.id,
     )
 
 
@@ -542,12 +571,14 @@ def _aggregate_withholding(
     """Sum withholding-to-date across the active profiles (one filer).
 
     Calls :func:`tax_withholding_service.compute_withholding_to_date` per
-    profile -- so the measured-checkpoint + modeled-remainder hybrid (and
+    profile -- so the measured-year-to-date + modeled-remainder hybrid (and
     its full-year cumulative context) is owned by T-P2, not re-derived --
     and sums the ``total`` / ``measured`` / ``modeled`` sides component-wise.
     ``measured_through`` is the LATEST stub date any profile is measured
-    through (``None`` when all are fully modeled), and ``bases`` what priced
-    each profile's modeled paychecks (:func:`_basis_of`).
+    through (``None`` when all are fully modeled), ``measured_from`` what
+    each profile's measured side was read from (:class:`MeasuredFrom`), and
+    ``bases`` what priced each profile's modeled paychecks
+    (:func:`_basis_of`).
 
     Args:
         year: The tax year.
@@ -566,16 +597,18 @@ def _aggregate_withholding(
     measures: list[WithholdingComponents] = []
     models: list[WithholdingComponents] = []
     stub_dates: list[date] = []
+    measured_from: list[MeasuredFrom] = []
     bases: list[WithholdingBasis] = []
-    has_checkpoint = False
 
     for profile in profiles:
         wtd = compute_withholding_to_date(profile, year, ctx)
         totals.append(wtd.total)
         measures.append(wtd.measured)
         models.append(wtd.projected)
-        if wtd.checkpoint is not None:
-            has_checkpoint = True
+        measured_from.append(MeasuredFrom(
+            job=profile.name, profile_id=profile.id,
+            stub=wtd.measured_from, figures=wtd.measured,
+        ))
         if wtd.measured_through is not None:
             stub_dates.append(wtd.measured_through)
         if wtd.priced_from:
@@ -586,7 +619,7 @@ def _aggregate_withholding(
         measured=_sum_components(measures),
         modeled=_sum_components(models),
         measured_through=max(stub_dates) if stub_dates else None,
-        has_checkpoint=has_checkpoint,
+        measured_from=tuple(measured_from),
         bases=tuple(bases),
     )
 
@@ -596,9 +629,10 @@ def _aggregate_modeled_pretax(
 ) -> ModeledPretax:
     """Sum the FULL-year modeled pre-tax across the active profiles.
 
-    The checkpoint captures no pre-tax figure, so the annual pre-tax that
-    reduces the liability's taxable base is modelled over EVERY one of the
-    year's periods (not just the remainder): the read pass's pricer prices
+    A pay stub's year-to-date column records no pre-tax figure, so the
+    annual pre-tax that reduces the liability's taxable base is modelled
+    over EVERY one of the year's periods (not just the remainder): the read
+    pass's pricer prices
     the full period list and each breakdown's ``deductions.total_pre_tax``
     is summed, and beside it, from the same breakdowns, its
     ``deductions.total_pre_fica``: the all-payroll-taxes lines the W-2's
@@ -913,12 +947,13 @@ def _build_assumptions(
 
     Filing inputs come from the PRIMARY profile; when more than one profile
     is active the ``filing_inputs_from`` field names it (else ``None``).
-    ``pretax_modeled_for_elapsed`` fires when any profile carries a
-    checkpoint (the elapsed WITHHOLDING is measured but its pre-tax is not).
+    ``pretax_modeled_for_elapsed`` fires when any profile's withholding is
+    measured from a stub (the elapsed WITHHOLDING is measured but its
+    pre-tax is not).
 
     Args:
         primary: The primary :class:`SalaryProfile` (filing inputs + state).
-        withholding: The summed withholding (checkpoint presence + date).
+        withholding: The summed withholding (whether any is measured).
         profiles: The active profiles (for the multi-profile disclosure).
 
     Returns:
@@ -931,8 +966,7 @@ def _build_assumptions(
             state_code=primary.state_code,
         ),
         disclosures=ModellingDisclosures(
-            checkpoint_as_of_date=withholding.measured_through,
-            pretax_modeled_for_elapsed=withholding.has_checkpoint,
+            pretax_modeled_for_elapsed=withholding.measured_through is not None,
             actc_modeled=True,
             phase_out_not_modeled=True,
         ),

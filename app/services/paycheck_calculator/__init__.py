@@ -227,7 +227,14 @@ from ._breakdown import (
 )
 from ._lines import line_per_paycheck
 from ._pricing import calculate_paycheck, project_salary
-from ._stub_figures import StubTotals, one_offs_change_taxes, records_year_to_date, stub_totals
+from ._stub_figures import (
+    StubTotals,
+    one_offs_change_taxes,
+    printed_year_to_date,
+    records_year_to_date,
+    stub_totals,
+    year_to_date_stubs,
+)
 from ._stubs import Payroll
 
 __all__ = [
@@ -243,10 +250,12 @@ __all__ = [
     "line_per_paycheck",
     "project_salary",
     "one_offs_change_taxes",
+    "printed_year_to_date",
     "records_year_to_date",
     "stub_totals",
     "waterfall_fica_wages",
     "waterfall_gross",
     "waterfall_net",
     "waterfall_taxable",
+    "year_to_date_stubs",
 ]
